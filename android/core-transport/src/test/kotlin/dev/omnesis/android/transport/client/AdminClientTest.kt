@@ -659,26 +659,6 @@ class AdminClientTest {
     }
 
     @Test
-    fun source_debug_pretty_prints_freeform_json() = runTest {
-        server.enqueue(MockResponse().setBody("""{"cursor":"abc","docs":42}"""))
-        val pretty = client().sourceDebug("notes:local")
-        val req = server.takeRequest()
-        assertEquals("GET", req.method)
-        assertEquals("/admin/sources/notes:local/debug", req.path)
-        // Pretty-printed: indented, multi-line, key/values preserved.
-        assertTrue(pretty.contains("\n"))
-        assertTrue(pretty.contains("\"cursor\": \"abc\""))
-        assertTrue(pretty.contains("\"docs\": 42"))
-    }
-
-    @Test
-    fun source_debug_returns_raw_when_unparseable() = runTest {
-        // A genuinely malformed payload (lenient parse fails) falls back to the raw body.
-        server.enqueue(MockResponse().setBody("""{"unbalanced": """))
-        assertEquals("""{"unbalanced": """, client().sourceDebug("notes:local"))
-    }
-
-    @Test
     fun delete_all_for_source_posts_and_decodes_counts() = runTest {
         server.enqueue(MockResponse().setBody("""{"deleted":128,"analyticsDropped":["health_body"]}"""))
         val resp = client().deleteAllForSource("notes:local")

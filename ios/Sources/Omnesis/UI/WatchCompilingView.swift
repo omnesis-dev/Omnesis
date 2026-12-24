@@ -60,6 +60,8 @@ struct WatchCompilingView: View {
     @Environment(\.scenePhase) private var scenePhase
 
     let request: WatchCompilingRoute
+    /// Puts a request that ended without a watch away from the list.
+    var onDismissRequest: () -> Void = {}
     let onSettled: () async -> Void
 
     @State private var transcript = WatchCompileTranscript()
@@ -68,8 +70,8 @@ struct WatchCompilingView: View {
     private static let pollInterval: Duration = .seconds(3)
 
     var body: some View {
-        WatchCompilingContent(request: request, transcript: transcript, mode: mode)
-            .navigationTitle(request.title)
+        WatchCompilingContent(request: request, transcript: transcript, mode: mode, onDismissRequest: onDismissRequest)
+            .navigationTitle("Watch request")
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(Theme.bgPrimary, for: .navigationBar)
             // Followed only while the app is in front; coming back reads the
@@ -192,6 +194,7 @@ struct WatchCompilingContent: View {
     let request: WatchCompilingRoute
     let transcript: WatchCompileTranscript
     let mode: WatchCompileFollowMode
+    var onDismissRequest: () -> Void = {}
 
     private var notCompiled: Bool {
         transcript.done.map { !$0.compiled } ?? false
@@ -203,68 +206,61 @@ struct WatchCompilingContent: View {
 
     var body: some View {
         ScrollViewReader { proxy in
-            ScrollView {
-                VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
-                    header
-                    if request.condition != request.title, !request.condition.isEmpty {
-                        FlatSection(String(localized: "What was asked")) {
-                            Text(request.condition)
-                                .scaledFont(size: 14)
-                                .foregroundStyle(Theme.textPrimary)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        }
+            Form {
+                Section { header }
+                if let ended = request.ended {
+                    Section {
+                        Text(watchNotCompiledReason(ended.reasons)).foregroundStyle(Theme.textPrimary)
+                    } header: {
+                        GroupHeading(String(localized: "Why it could not be compiled"))
                     }
-                    if let ended = request.ended {
-                        FlatSection(String(localized: "Why it could not be compiled")) {
-                            Text(watchNotCompiledReason(ended.reasons))
-                                .scaledFont(size: 14)
-                                .foregroundStyle(Theme.textPrimary)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                    }
-                    if request.ended == nil || !transcript.entries.isEmpty {
-                        FlatSection(notCompiled ? String(localized: "How it was compiled") : String(localized: "Compiling")) {
-                            transcriptBody
-                        }
-                    }
-                    Color.clear.frame(height: 1).id(Self.bottom)
+                    .groupedRows()
                 }
-                .padding(Theme.Spacing.lg)
+                if request.ended == nil || !transcript.entries.isEmpty {
+                    Section {
+                        transcriptBody
+                    } header: {
+                        GroupHeading(notCompiled ? String(localized: "How it was compiled") : String(localized: "Compiling"))
+                    } footer: {
+                        if let model = transcript.model {
+                            Text(String(localized: "Compiled by \(model)")).font(.footnote).foregroundStyle(Theme.textSecondary)
+                        }
+                    }
+                    .groupedRows()
+                }
+                if request.ended != nil {
+                    Section {
+                        GroupedActionRow(title: String(localized: "Dismiss request"), action: onDismissRequest)
+                            .accessibilityIdentifier("watch-request-dismiss")
+                    }
+                    .groupedRows()
+                }
             }
+            .groupedPage()
             .onChange(of: transcript.entries) { _, _ in
-                withAnimation { proxy.scrollTo(Self.bottom, anchor: .bottom) }
+                if let last = transcript.entries.last { withAnimation { proxy.scrollTo(last.id, anchor: .bottom) } }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.bgPrimary.ignoresSafeArea())
     }
 
-    private static let bottom = "compile-bottom"
-
     private var header: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            Text(request.title)
-                .scaledFont(size: 18, weight: .semibold)
-                .foregroundStyle(Theme.textPrimary)
-                .fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: Theme.Spacing.sm) {
+        PageHeader(
+            title: request.title,
+            detail: request.condition == request.title || request.condition.isEmpty ? nil : request.condition
+        ) {
+            VStack(alignment: .leading, spacing: 4) {
                 if notCompiled {
-                    WatchStateChip.notCompiled
+                    StatusLine(text: String(localized: "Not compiled"), color: Theme.warning)
                 } else if running {
-                    WatchStateChip(label: String(localized: "Compiling…"), tint: Theme.textSecondary)
+                    StatusLine(text: String(localized: "Compiling…"), color: Theme.accent)
                 } else {
-                    WatchStateChip(label: String(localized: "Compiled"), tint: Theme.success)
+                    StatusLine(text: String(localized: "Compiled"), color: Theme.success)
                 }
                 Text(String(localized: "Asked by \(request.agentName)"))
-                    .scaledFont(size: 12)
+                    .font(.footnote)
                     .foregroundStyle(Theme.textSecondary)
-                    .lineLimit(1)
-            }
-            if let model = transcript.model {
-                Text(String(localized: "Compiled by \(model)"))
-                    .scaledFont(size: 12)
-                    .foregroundStyle(Theme.textMuted)
-                    .lineLimit(1)
             }
         }
     }
@@ -277,7 +273,6 @@ struct WatchCompilingContent: View {
                     ? String(localized: "The compiler's transcript is no longer kept.")
                     : String(localized: "Omnesis is turning the request into a watch. This page updates when it is done.")
             )
-            .scaledFont(size: 13)
             .foregroundStyle(Theme.textSecondary)
             if running { working(String(localized: "Working…")) }
         } else if let ahead = transcript.queuedAhead, running, transcript.entries.isEmpty {
@@ -285,57 +280,51 @@ struct WatchCompilingContent: View {
         } else if transcript.entries.isEmpty {
             working(running ? String(localized: "Starting the compiler…") : String(localized: "Nothing was recorded."))
         } else {
-            VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-                if transcript.truncated {
-                    Text(String(localized: "Earlier steps are not shown."))
-                        .scaledFont(size: 11)
-                        .foregroundStyle(Theme.textMuted)
-                }
-                ForEach(transcript.entries) { entry in
-                    WatchCompileEntryRow(entry: entry)
-                }
-                if running { working(String(localized: "Working…")) }
+            if transcript.truncated {
+                Text(String(localized: "Earlier steps are not shown.")).font(.footnote).foregroundStyle(Theme.textSecondary)
             }
+            ForEach(transcript.entries) { entry in
+                WatchCompileEntryRow(entry: entry).id(entry.id)
+            }
+            if running { working(String(localized: "Working…")) }
         }
     }
 
     private func working(_ text: String) -> some View {
         HStack(spacing: Theme.Spacing.sm) {
             if running { ProgressView().controlSize(.small) }
-            Text(text)
-                .scaledFont(size: 13)
-                .foregroundStyle(Theme.textSecondary)
+            Text(text).foregroundStyle(Theme.textSecondary)
         }
     }
 }
 
-/// One step of the compiler's transcript.
+/// One step of the compiler's transcript: what it is, when, and its words.
 @available(iOS 17.0, *)
 struct WatchCompileEntryRow: View {
     let entry: WatchCompileEntry
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: Theme.Spacing.sm) {
+            HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.sm) {
                 Text(watchCompileEntryKindLabel(entry))
-                    .scaledFont(size: 11, weight: .semibold)
-                    .foregroundStyle(entry.kind == "error" ? Theme.danger : Theme.textSecondary)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(entry.kind == "error" ? Theme.danger : Theme.textPrimary)
+                Spacer(minLength: 0)
                 if let at = entry.at {
                     Text(Date(timeIntervalSince1970: TimeInterval(at) / 1000)
                         .formatted(date: .omitted, time: .standard))
-                        .scaledFont(size: 11)
+                        .font(.footnote)
                         .monospacedDigit()
                         .foregroundStyle(Theme.textMuted)
                 }
             }
             Text(entry.text)
-                .scaledFont(size: 13)
-                .foregroundStyle(entry.kind == "thinking" ? Theme.textSecondary : Theme.textPrimary)
+                .font(.subheadline)
+                .foregroundStyle(Theme.textSecondary)
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(Theme.Spacing.md)
-        .background(Theme.bgSecondary, in: RoundedRectangle(cornerRadius: Theme.Radius.medium))
+        .padding(.vertical, 2)
     }
 }
 

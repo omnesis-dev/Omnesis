@@ -170,7 +170,7 @@ fun DirectAuditDetailContent(
                         Icon(
                             Icons.AutoMirrored.Outlined.ArrowBack,
                             contentDescription = "Back",
-                            tint = c.accent,
+                            tint = c.textPrimary,
                         )
                     }
                 },

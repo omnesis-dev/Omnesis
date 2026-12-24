@@ -21,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.PauseCircleOutline
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -76,14 +77,15 @@ class RecordingRestoreViewModel @Inject constructor(private val reviewer: Record
     fun dismissNotice() = reviewer.dismissNotice()
 }
 
-/** Tells the owner, above any screen, that work on restored recordings waits for them. */
+/** Whether restored recordings wait for a review: what dismisses the notice about them, or null when there is none. */
 @Composable
-fun RecordingRestoreBanner(onReview: () -> Unit, vm: RecordingRestoreViewModel = hiltViewModel()) {
+fun recordingRestoreNotice(vm: RecordingRestoreViewModel = hiltViewModel()): (() -> Unit)? {
     val state by vm.state.collectAsStateWithLifecycle()
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.refresh() }
-    if (state.paused && !state.noticeDismissed) RecordingRestoreNotice(onReview, vm::dismissNotice)
+    return if (state.paused && !state.noticeDismissed) vm::dismissNotice else null
 }
 
+/** Says that automatic work on restored recordings waits. */
 @Composable
 fun RecordingRestoreNotice(onReview: () -> Unit, onDismiss: () -> Unit) {
     val c = OmTheme.colors
@@ -155,13 +157,13 @@ fun RecordingRestoreReviewContent(
     val c = OmTheme.colors
     Column(
         modifier.fillMaxSize().background(c.bgPrimary).verticalScroll(rememberScrollState()).padding(OmSpacing.lg),
-        verticalArrangement = Arrangement.spacedBy(OmSpacing.md),
+        verticalArrangement = Arrangement.spacedBy(OmSpacing.xl),
     ) {
         val review = state.review
         when {
             review != null && state.paused -> {
                 BodyText(stringResource(R.string.recording_restore_intro))
-                ChoicesCard(review, onOpenModels)
+                Choices(review, onOpenModels)
                 ResumeCard(review, state, onCheck, onAcknowledge, onResume)
             }
             state.resumed && state.verified -> BodyText(stringResource(R.string.recording_restore_resumed), c.success)
@@ -181,28 +183,16 @@ fun RecordingRestoreReviewContent(
 }
 
 @Composable
-private fun ChoicesCard(review: RecordingRestoreReview, onOpenModels: () -> Unit) {
+private fun Choices(review: RecordingRestoreReview, onOpenModels: () -> Unit) {
     val resources = LocalContext.current.resources
-    OmnesisCard(modifier = Modifier.fillMaxWidth(), padding = OmSpacing.lg) {
-        Column(verticalArrangement = Arrangement.spacedBy(OmSpacing.md)) {
-            Text(
-                stringResource(R.string.recording_restore_what_happens),
-                style = MaterialTheme.typography.titleSmall,
-                color = OmTheme.colors.textPrimary,
-            )
-            Fact(R.string.recording_restore_audio, resources.recordingRestoreDeletion(review.keepAudioDays))
-            Column {
-                Fact(
-                    R.string.recording_restore_model,
-                    review.transcriberAssignment ?: stringResource(R.string.recording_restore_no_model),
-                )
-                TextButton(onClick = onOpenModels, modifier = Modifier.offset(x = -OmSpacing.md)) {
-                    Text(stringResource(R.string.recording_restore_choose_model))
-                }
-            }
-            Fact(R.string.recording_restore_speakers, resources.recordingRestoreSpeakers(review.speakers))
-            QuietText(stringResource(R.string.recording_restore_choices_note))
+    val chooseModel = stringResource(R.string.recording_restore_choose_model)
+    RecordingGroup(stringResource(R.string.recording_restore_what_happens), stringResource(R.string.recording_restore_choices_note)) {
+        row { Fact(R.string.recording_restore_audio, resources.recordingRestoreDeletion(review.keepAudioDays)) }
+        row { Fact(R.string.recording_restore_speakers, resources.recordingRestoreSpeakers(review.speakers)) }
+        row {
+            Fact(R.string.recording_restore_model, review.transcriberAssignment ?: stringResource(R.string.recording_restore_no_model))
         }
+        action(chooseModel, Icons.Outlined.Tune, onClick = onOpenModels)
     }
 }
 
@@ -252,9 +242,11 @@ private fun CheckAgain(enabled: Boolean, onCheck: () -> Unit) {
 }
 
 @Composable
-private fun Fact(title: Int, value: String) = Column {
-    QuietText(stringResource(title))
-    BodyText(value)
+private fun Fact(title: Int, value: String) = GroupRow {
+    Column(Modifier.weight(1f)) {
+        QuietText(stringResource(title))
+        BodyText(value)
+    }
 }
 
 @Composable

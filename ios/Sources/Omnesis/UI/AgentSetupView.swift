@@ -8,7 +8,6 @@ import SwiftUI
 /// cannot use the address.
 @available(iOS 17.0, *)
 struct AgentSetupView: View {
-    @Environment(\.dismiss) private var dismiss
     let model: AgentConnectModel
     let agentId: String
     var previewLogo: UIImage?
@@ -50,102 +49,130 @@ struct AgentSetupView: View {
     }
 
     var body: some View {
-        AccessFrame {
-            AccessTopBar(title: setup?.name ?? "") { AccessBarButton(String(localized: "Back")) { dismiss() } }
-        } content: {
-            AccessScroll {
-                if let setup {
-                    page(setup)
-                } else {
-                    AccessBanner(message: String(localized: "This address is no longer offered. Go back and pick another."))
+        Form {
+            if let setup { page(setup) } else {
+                Section {
+                    AccessProblemRow(text: String(localized: "This address is no longer offered. Go back and pick another."))
                 }
+                .groupedRows()
             }
-        } footer: { EmptyView() }
-            .sheet(item: $certificate) { AgentShareSheet(file: $0.url) }
-            .task(id: setup?.pairs) {
-                guard setup?.pairs == true, !pairing.loaded else { return }
-                pairing.devices = await model.reconnectableDevices(harness: agentId)
-                pairing.loaded = true
-            }
+        }
+        .groupedPage()
+        .navigationTitle(String(localized: "Set up the agent"))
+        .navigationBarTitleDisplayMode(.inline)
+        .sheet(item: $certificate) { AgentShareSheet(file: $0.url) }
+        .task(id: setup?.pairs) {
+            guard setup?.pairs == true, !pairing.loaded else { return }
+            pairing.devices = await model.reconnectableDevices(harness: agentId)
+            pairing.loaded = true
+        }
     }
 
     @ViewBuilder private func page(_ setup: AgentSetup) -> some View {
         AgentArrivalCard(arrival: model.arrival, review: review)
-        HStack(spacing: 12) {
-            AgentSetupLogo(name: setup.name, preview: previewLogo, size: 32)
-            Text(verbatim: setup.name).accessText(.title)
+        Section {
+            PageHeader(title: "", detail: setup.reach) {
+                HStack(spacing: Theme.Spacing.md) {
+                    AgentSetupLogo(name: setup.name, preview: previewLogo, size: 32)
+                    Text(verbatim: setup.name)
+                        .font(.title2.weight(.semibold))
+                        .foregroundStyle(Theme.textPrimary)
+                        .accessibilityAddTraits(.isHeader)
+                }
+            }
         }
-        .padding(.bottom, AccessUI.headerGap)
         if let block = setup.block {
             blocked(block.text(name: setup.name))
         } else {
-            VStack(alignment: .leading, spacing: 20) {
-                if let reach = setup.reach { note(reach) }
-                if let trust = setup.trust { trustStep(trust, name: setup.name) }
-                if setup.pairs { AgentPairingSection(model: model, name: setup.name, addresses: harnessAddresses, state: $pairing) }
-                if setup.commands.isEmpty, let address = model.address {
-                    AgentCopyBox(value: address.resource, title: String(localized: "MCP server address"))
-                }
-                commands(setup)
-                if let text = setup.note { note(text) }
-                if let headless = setup.headless { headlessStep(headless) }
-            }
+            if let trust = setup.trust { trustStep(trust, name: setup.name) }
+            if setup.pairs { AgentPairingSection(model: model, name: setup.name, addresses: harnessAddresses, state: $pairing) }
+            commands(setup)
+            if let headless = setup.headless { headlessStep(headless) }
         }
-        Link(destination: setup.docs) {
-            Text(String(localized: "\(setup.name) setup in the docs")).accessText(.rowTitle, color: Theme.accent).frame(minHeight: 44)
+        Section {
+            Link(destination: setup.docs) { Label(String(localized: "\(setup.name) setup in the docs"), systemImage: "arrow.up.right") }
         }
-        .padding(.top, 12)
+        .groupedRows()
     }
 
-    @ViewBuilder private func commands(_ setup: AgentSetup) -> some View {
-        if setup.alternatives, setup.commands.count > 1 {
-            VStack(spacing: 10) {
+    private func commands(_ setup: AgentSetup) -> some View {
+        Section {
+            if setup.commands.isEmpty, let address = model.address {
+                AgentCopyBox(value: address.resource, title: String(localized: "MCP server address"))
+            } else if setup.alternatives, setup.commands.count > 1 {
                 ForEach(Array(setup.commands.enumerated()), id: \.offset) { index, command in
-                    AccessOptionCard(title: command.title, selected: index == alternative).onTapGesture { alternative = index }
+                    GroupedChoice(selected: index == alternative) { alternative = index } label: { GroupedRow(title: command.title) }
                 }
+                AgentCopyBox(value: setup.commands[min(alternative, setup.commands.count - 1)].value)
+            } else {
+                ForEach(setup.commands) { AgentCopyBox(value: $0.value, title: $0.title) }
             }
-            AgentCopyBox(value: setup.commands[min(alternative, setup.commands.count - 1)].value)
-        } else {
-            ForEach(setup.commands) { AgentCopyBox(value: $0.value, title: $0.title) }
+        } header: {
+            Text(String(localized: "Connect \(setup.name)"))
+        } footer: {
+            if let text = setup.note { Text(text) }
         }
+        .groupedRows()
     }
 
     private func headlessStep(_ headless: AgentSetup.Headless) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(String(localized: "No browser on this machine?")).accessText(.cardTitle)
-            note(headless.note)
-            if let command = headless.command { AgentCopyBox(value: command, title: String(localized: "Sign in without a browser")) }
+        Section {
+            GroupedDisclosure {
+                note(headless.note)
+                if let command = headless.command { AgentCopyBox(value: command, title: String(localized: "Sign in without a browser")) }
+            } label: {
+                Text(String(localized: "No browser on this machine?"))
+            }
         }
+        .groupedRows()
     }
 
     private func trustStep(_ trust: AgentTrustStep, name: String) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(String(localized: "Trust this gateway's certificate first")).accessText(.cardTitle)
+        Section {
             if let file = trust.savedAs {
+                Button { Task { await shareCertificate(file) } } label: {
+                    Label(String(localized: "Share the certificate"), systemImage: "square.and.arrow.up")
+                }
+                .joinedBelow(certificateProblem != nil)
+                AccessProblemRow(text: certificateProblem).joinedAbove()
                 note(String(localized: "Save it in your home folder as \(file) on the computer \(name) runs on, then:"))
-                Button(String(localized: "Share the certificate")) { Task { await shareCertificate(file) } }
-                    .buttonStyle(AccessSecondaryButtonStyle())
-                AccessProblemText(text: certificateProblem, top: 0)
+            }
+            AgentCopyBox(value: trust.command)
+            Link(String(localized: "Trusting the gateway's certificate"), destination: agentDocs("trust-certificate"))
+        } header: {
+            Text(String(localized: "Trust this gateway's certificate first"))
+        } footer: {
+            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                Text(String(localized: "Ensure \(trust.variable) is set where \(name) runs."))
                 if trust.isAuthority {
-                    note(String(localized: """
+                    Text(String(localized: """
                     This is the mkcert authority of this gateway's computer: a computer that trusts it also trusts every other \
                     certificate made with it there, so keep it to computers you own.
                     """))
                 }
             }
-            AgentCopyBox(value: trust.command)
-            note(String(localized: "Ensure \(trust.variable) is set where \(name) runs."))
-            Link(String(localized: "Trusting the gateway's certificate"), destination: agentDocs("trust-certificate"))
-                .accessText(.label, color: Theme.accent)
         }
+        .groupedRows()
     }
 
     private func blocked(_ text: AgentBlockText) -> some View {
-        AccessBanner(message: [text.title, text.detail, text.remedy].filter { !$0.isEmpty }.joined(separator: "\n\n"))
+        Section {
+            GatewaySettingsNote(text: text.title, symbol: "exclamationmark.triangle.fill", tint: Theme.warning).joinedBelow(true)
+            note([text.detail, text.remedy].filter { !$0.isEmpty }.joined(separator: "\n\n")).joinedAbove()
+            switch text.fix {
+            case .connectivity: AgentConnectivityLink()
+            case .account:
+                NavigationLink(value: SettingsDestination.omnesisAccount) {
+                    Text(String(localized: "Omnesis account")).foregroundStyle(Theme.accent)
+                }
+            case nil: EmptyView()
+            }
+        }
+        .groupedRows()
     }
 
     private func note(_ text: String) -> some View {
-        Text(text).accessText(.rowSecondary, color: AccessUI.secondary).fixedSize(horizontal: false, vertical: true)
+        Text(text).font(.subheadline).foregroundStyle(Theme.textSecondary).fixedSize(horizontal: false, vertical: true)
     }
 
     private func shareCertificate(_ name: String) async {
@@ -220,61 +247,77 @@ struct AgentPairingSection: View {
     @Binding var state: AgentPairingState
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            if addresses.count > 1 {
-                Text(String(localized: "Address the agent machine connects to")).accessText(.cardTitle)
+        if addresses.count > 1 {
+            Section(String(localized: "Address the agent machine connects to")) {
                 ForEach(addresses) { address in
-                    AccessOptionCard(
-                        title: address.gatewayUrl,
-                        detail: address.direct
-                            ? String(localized: "direct to the gateway (recommended)")
-                            : String(localized: "public address through a proxy, for machines outside your network"),
-                        selected: address.gatewayUrl == (state.gatewayUrl ?? addresses.first?.gatewayUrl)
-                    )
-                    .onTapGesture { state.gatewayUrl = address.gatewayUrl }
+                    GroupedChoice(selected: address.gatewayUrl == (state.gatewayUrl ?? addresses.first?.gatewayUrl)) {
+                        state.gatewayUrl = address.gatewayUrl
+                    } label: {
+                        GroupedRow(
+                            title: address.gatewayUrl,
+                            caption: address.direct
+                                ? String(localized: "direct to the gateway (recommended)")
+                                : String(localized: "public address through a proxy, for machines outside your network")
+                        )
+                    }
                 }
             }
-            if !state.devices.isEmpty { reconnectChoice }
-            code
-            AccessProblemText(text: state.problem, top: 0)
+            .groupedRows()
+            .disabled(state.busy)
         }
+        if !state.devices.isEmpty { reconnectChoice }
+        code
+    }
+
+    private var reconnectChoice: some View {
+        Section {
+            ForEach(state.devices) { device in
+                GroupedChoice(selected: state.target == .device(device.id)) { state.choose(.device(device.id)) } label: {
+                    GroupedRow(
+                        title: String(localized: "Reconnect \(device.name)"),
+                        caption: status(device) + "\n" + String(localized: """
+                        Same device, new credentials: its watches and history stay, and its old credentials stop working. \
+                        Run the command on that machine, or on the machine replacing it.
+                        """)
+                    )
+                }
+            }
+            GroupedChoice(selected: state.target == .another) { state.choose(.another) } label: {
+                GroupedRow(
+                    title: String(localized: "Connect another machine"),
+                    caption: String(localized: "A separate agent device, for a machine that is not connected yet.")
+                )
+            }
+        } header: {
+            Text(String(localized: "\(name) is already connected to this gateway. What is this code for?"))
+        }
+        .groupedRows()
         .disabled(state.busy)
     }
 
-    @ViewBuilder private var reconnectChoice: some View {
-        Text(String(localized: "\(name) is already connected to this gateway. What is this code for?")).accessText(.cardTitle)
-        ForEach(state.devices) { device in
-            AccessOptionCard(
-                title: String(localized: "Reconnect \(device.name)"),
-                detail: status(device) + "\n" + String(localized: """
-                Same device, new credentials: its watches and history stay, and its old credentials stop working. \
-                Run the command on that machine, or on the machine replacing it.
-                """),
-                selected: state.target == .device(device.id)
-            )
-            .onTapGesture { state.choose(.device(device.id)) }
+    private var code: some View {
+        Section {
+            if let pending = state.pending {
+                HStack {
+                    Text(verbatim: pending.pairingCode)
+                        .font(Theme.monospace(size: 20))
+                        .foregroundStyle(Theme.textPrimary)
+                        .textSelection(.enabled)
+                    Spacer(minLength: Theme.Spacing.md)
+                    ExpiryCountdown(expiresAt: pending.expiresAt)
+                }
+            } else {
+                Button(buttonTitle) { Task { await create() } }
+                    .disabled(!state.isChosen || state.busy)
+                    .joinedBelow(state.problem != nil)
+            }
+            AccessProblemRow(text: state.problem).joinedAbove()
+        } header: {
+            Text(String(localized: "Pairing code"))
+        } footer: {
+            Text(state.pending == nil ? hint : String(localized: "It is in the commands below, and works once."))
         }
-        AccessOptionCard(
-            title: String(localized: "Connect another machine"),
-            detail: String(localized: "A separate agent device, for a machine that is not connected yet."),
-            selected: state.target == .another
-        )
-        .onTapGesture { state.choose(.another) }
-    }
-
-    @ViewBuilder private var code: some View {
-        if let pending = state.pending {
-            Text(String(localized: """
-            Pairing code \(pending.pairingCode) is in the commands below. It works once and expires at \(time(pending.expiresAt)).
-            """))
-            .accessText(.rowSecondary)
-            .fixedSize(horizontal: false, vertical: true)
-        } else {
-            Button(buttonTitle) { Task { await create() } }
-                .buttonStyle(AccessSecondaryButtonStyle())
-                .disabled(!state.isChosen)
-            Text(hint).accessText(.rowSecondary, color: AccessUI.secondary).fixedSize(horizontal: false, vertical: true)
-        }
+        .groupedRows()
     }
 
     private var buttonTitle: String {
@@ -292,10 +335,6 @@ struct AgentPairingSection: View {
     private func status(_ device: DeviceRecord) -> String {
         if device.isRevoked { return String(localized: "revoked") }
         return device.online == true ? String(localized: "connected now") : String(localized: "offline")
-    }
-
-    private func time(_ millis: Int64) -> String {
-        Date(timeIntervalSince1970: Double(millis) / 1000).formatted(date: .omitted, time: .shortened)
     }
 
     private func create() async {

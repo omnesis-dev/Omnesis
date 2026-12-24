@@ -147,25 +147,30 @@ extension PreviewSnapshotTests {
         let json = "[\(group("maya", "Maya Reeves", judgement)),\(group("jamie", "Jamie Lopez", ""))]"
         let identities = try JSONDecoder().decode([MergeRuleGroup].self, from: Data(json.utf8)).map(MergeIdentity.init)
         func list(selected: Set<String> = [], undoError: String? = nil) -> some View {
-            page("Merge rules") {
-                MergeRulesList(
+            page("Merged people") {
+                MergedPeopleList(
                     identities: identities,
                     query: .constant(""),
                     filter: .constant(.all),
-                    undoError: undoError,
-                    selected: selected
+                    selected: selected,
+                    undoError: undoError
                 )
             }
         }
-        snapshot(list(selected: [identities[0].id]), name: "29s-merge-rules-selected", size: CGSize(width: 393, height: 1100))
-        snapshot(list(undoError: "Failed to undo merge: This device isn’t allowed to do that."), name: "29t-merge-rules-undo-failed")
+        snapshot(list(selected: [identities[0].id]), name: "29s-merge-rules-selected")
+        snapshot(list(undoError: "This device isn’t allowed to do that."), name: "29t-merge-rules-undo-failed")
+        snapshot(
+            page("Merged person") { MergedPersonView(identity: identities[0], failure: "This device isn’t allowed to do that.") },
+            name: "29u-merged-person"
+        )
     }
 
-    func testMergeCandidateOpinions() {
-        func side(_ id: String, _ name: String, _ type: String, _ alias: String) -> [MergeRulePerson] {
-            [MergeRulePerson(id: id, canonicalName: name, aliases: [MergeRuleSide(aliasType: type, alias: alias)])]
-        }
-        let items = [
+    private static func side(_ id: String, _ name: String, _ type: String, _ alias: String) -> [MergeRulePerson] {
+        [MergeRulePerson(id: id, canonicalName: name, aliases: [MergeRuleSide(aliasType: type, alias: alias)])]
+    }
+
+    private static let suggestions = MergeCandidatesPage(
+        items: [
             MergeCandidate(
                 id: "c1", clusterId: "c1",
                 resolvedSideA: side("p1", "Maya Reeves", "email", "maya.reeves@example.com"),
@@ -180,33 +185,81 @@ extension PreviewSnapshotTests {
                 resolvedSideB: side("p4", "J. Lopez", "email", "j.lopez@example.org"),
                 judgement: MergeJudgement(id: "d2", lane: "merge-held", score: 0.71, threshold: 0.9, enforced: true)
             ),
-        ]
-        snapshot(page("Merge candidates") {
+        ],
+        counts: MergeCandidateCounts(pending: 2, accepted: 0, denied: 0)
+    )
+
+    private func candidates(
+        settled: [SettledSuggestion] = [],
+        failures: [String: String] = [:],
+        status: MergeCandidateStatus = .pending
+    )
+        -> some View {
+        page("Possible duplicates") {
             MergeCandidatesList(
-                page: MergeCandidatesPage(items: items, counts: MergeCandidateCounts(pending: 2, accepted: 0, denied: 0)),
-                status: .constant(.pending),
-                query: .constant("")
+                page: Self.suggestions,
+                status: .constant(status),
+                query: .constant(""),
+                settled: settled,
+                failures: failures
             )
-        }, name: "30s-merge-candidates-opinions", size: CGSize(width: 393, height: 1300))
+        }
+    }
+
+    func testMergeCandidateOpinions() {
+        snapshot(candidates(), name: "30s-merge-candidates-opinions", size: CGSize(width: 393, height: 1100))
+        snapshot(candidates(status: .denied), name: "30v-merge-candidates-dismissed")
+        snapshot(
+            candidates().environment(\.dynamicTypeSize, .accessibility2),
+            name: "30w-merge-candidates-large-text", size: CGSize(width: 393, height: 1500)
+        )
+        snapshot(candidates().preferredColorScheme(.light), name: "30x-merge-candidates-light", size: CGSize(width: 393, height: 1100))
+    }
+
+    func testMergeCandidateOutcomesStandWhereTheSuggestionStood() {
+        snapshot(
+            candidates(
+                settled: [SettledSuggestion(id: "c1", position: 0, text: "Merged 2 people. You can undo this in Merged people.")],
+                failures: ["c2": "This device isn’t allowed to do that."]
+            ),
+            name: "30u-merge-candidates-outcomes"
+        )
     }
 
     func testMergeDecision() throws {
-        func inspection(_ json: String) throws -> MergeDecisionInspection {
-            try JSONDecoder().decode(MergeDecisionInspection.self, from: Data(json.utf8))
-        }
-        let whole = try inspection("""
+        let whole = try JSONDecoder().decode(MergeDecisionInspection.self, from: Data("""
         {"input":{"availability":"available",
-          "request":{"state":{"left":"Maya Reeves, maya.reeves@example.com","right":"Maya (mobile), +1 (555) 010-0143"},
-            "questions":{"same_person":{"instructions":"Are these one person?","criteria":["Different people","One person"]}}},
-          "response":{"model":"example-judge","answers":{"same_person":{"type":"score","score":0.94,"confidence":0.8,
-            "explanation":"Both were invited to the same rehearsal.","probabilities":{"0":0.06,"1":0.94}}}}}}
-        """)
-        snapshot(panel {
-            MergeJudgementCard(judgement: Self.judged)
-            MergeDecisionBody(inspection: whole)
-            Divider()
-            MergeDecisionBody(inspection: MergeDecisionInspection())
-        }, name: "30t-merge-decision", size: CGSize(width: 393, height: 1000))
+          "request":{"state":"Side A: Maya Reeves, maya.reeves@example.com. Side B: Maya (mobile), +1 (555) 010-0143.",
+            "questions":{
+              "individuals":{"instructions":"Is each side one human being?",
+                "criteria":["At least one side is not a person: a room, a list or a team mailbox.",
+                "Both sides are people."]},
+              "samePerson":{"instructions":"Do both sides describe the same human being?",
+                "criteria":["Different people.","Cannot tell from this evidence.","The same person: one individual, two addresses."]}}},
+          "response":{"model":"example-judge","answers":{
+            "individuals":{"type":"score","score":0.98,"probabilities":{"0":0.02,"1":0.98}},
+            "samePerson":{"type":"score","score":1.9,"confidence":0.8,
+              "explanation":"Both were invited to the same rehearsal.","probabilities":{"0":0.02,"1":0.06,"2":0.92}}}}}}
+        """.utf8))
+        func judged(_ record: MergeJudgementDetails.Record, technical: Bool = false) -> some View {
+            Form {
+                Section {
+                    MergeJudgementDetails(
+                        judgement: Self.judged, people: "Maya Reeves and Maya (mobile)", record: record, showsTechnical: technical
+                    )
+                }
+                .groupedRows()
+            }
+            .groupedPage()
+            .environment(AppStore.preview())
+        }
+        snapshot(judged(.loaded(whole)), name: "30t-merge-decision", size: CGSize(width: 393, height: 800))
+        snapshot(judged(.loaded(whole), technical: true), name: "30t-merge-decision-technical", size: CGSize(width: 393, height: 1400))
+        snapshot(judged(.missing, technical: true), name: "30t-merge-decision-missing", size: CGSize(width: 393, height: 500))
+        snapshot(
+            judged(.loaded(whole)).environment(\.dynamicTypeSize, .accessibility2),
+            name: "30t-merge-decision-large-text", size: CGSize(width: 393, height: 1300)
+        )
     }
 }
 

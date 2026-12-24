@@ -209,7 +209,8 @@ struct DesktopModelsView: View {
                     DesktopAICapabilityCard(
                         capability: capability, overview: overview, context: model.context,
                         setup: model.setupLine(for: capability.role),
-                        progress: capability.role == DesktopImageSearch.role ? model.imageSearch?.progress : nil
+                        progress: capability.role == DesktopImageSearch.role ? model.imageSearch?.progress : nil,
+                        failing: capability.role == DesktopImageSearch.role && model.imageSearch?.status.state == .unavailable
                     ) {
                         route = .capability(capability.role)
                     }
@@ -295,6 +296,8 @@ struct DesktopAICapabilityCard: View {
     var setup: (setup: DesktopLocalModelSetup, line: String)?
     /// How far the work itself is, in place of what it does.
     var progress: String?
+    /// The work itself is not getting done, though its model is listed as available.
+    var failing = false
     let action: () -> Void
     @State private var hovered = false
 
@@ -304,7 +307,7 @@ struct DesktopAICapabilityCard: View {
         let configured = display?.configured == true
         let status: (DesktopStatusKind, String) = capability.unresolvedModelReason(in: overview) != nil
             ? (.attention, "Unavailable") : configured
-            ? (display?.available == true ? (.ready, "Ready") : (.attention, "Not responding"))
+            ? (display?.available == true && !failing ? (.ready, "Ready") : (.attention, "Not responding"))
             : setup?.setup.settingUp == true ? (.working, "Setting up") : (.off, "Not set up")
         Button(action: action) {
             VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.small) {

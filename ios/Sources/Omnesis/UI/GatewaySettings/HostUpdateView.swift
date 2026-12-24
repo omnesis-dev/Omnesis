@@ -33,7 +33,7 @@ struct HostUpdateView: View {
                     status
                     devices
                 }
-                .scrollContentBackground(.hidden)
+                .groupedPage()
                 .refreshable { await model.load(store.admin) }
             } else if let error = model.loadError {
                 GatewayErrorView(context: "check for an update", error: error) { Task { await model.load(store.admin) } }
@@ -78,9 +78,9 @@ struct HostUpdateView: View {
                     "This gateway can't be updated from the app yet. Run this command on the computer running it:"))
                 GatewaySettingsCopyRow(text: "omnesis update")
             }
-            .listRowBackground(Theme.bgSecondary)
+            .groupedRows()
         }
-        .scrollContentBackground(.hidden)
+        .groupedPage()
     }
 
     private var status: some View {
@@ -114,7 +114,7 @@ struct HostUpdateView: View {
                 Button("Check again") { Task { await model.load(store.admin) } }
             }
         }
-        .listRowBackground(Theme.bgSecondary)
+        .groupedRows()
     }
 
     @ViewBuilder
@@ -140,18 +140,11 @@ struct HostUpdateView: View {
         } footer: {
             Text(String(localized: "Your other computers are updated from Devices."))
         }
-        .listRowBackground(Theme.bgSecondary)
+        .groupedRows()
     }
 
     private func progress(_ target: String, _ text: String) -> some View {
-        HStack(spacing: 12) {
-            ProgressView()
-            VStack(alignment: .leading, spacing: 2) {
-                Text(text)
-                Text(String(localized: "Target \(target)")).font(.footnote).foregroundStyle(Theme.textSecondary)
-            }
-        }
-        .accessibilityElement(children: .combine)
+        GatewaySettingsWaitingRow(text: text, detail: String(localized: "Target \(target)"))
     }
 
     private func problem(_ text: String) -> some View {

@@ -80,9 +80,9 @@ fun SourceSettings(
                 .clickable(role = Role.Button, onClickLabel = "Manage $title") { managing = true }
                 .semantics { contentDescription = "Manage $title" },
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(OmSpacing.sm),
+            horizontalArrangement = Arrangement.spacedBy(OmSpacing.md),
         ) {
-            Icon(copy.glyph, contentDescription = null, tint = copy.tint, modifier = Modifier.size(24.dp))
+            Icon(copy.glyph, contentDescription = null, tint = copy.tint, modifier = Modifier.size(22.dp))
             Column(Modifier.weight(1f)) {
                 Text(title, style = MaterialTheme.typography.bodyLarge, color = c.textPrimary)
                 if (enabled) status() else Text(attention ?: "Off", style = MaterialTheme.typography.bodySmall, color = if (attention != null) c.warning else c.textSecondary)

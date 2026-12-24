@@ -205,25 +205,16 @@ struct WatchInstructionChangeCard: View {
 
     private func pending(_ change: WatchInstructionsChange) -> some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-            HStack(alignment: .top, spacing: Theme.Spacing.md) {
-                Image(systemName: "square.and.pencil")
-                    .font(.system(size: 14))
-                    .foregroundStyle(Theme.warning)
-                    .frame(width: 26, height: 26)
-                    .background(Theme.warning.opacity(0.13))
-                    .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.small))
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(String(localized: "\(presentation.agentName) wants to change what happens when this watch fires"))
-                        .scaledFont(size: 15, weight: .semibold)
-                        .foregroundStyle(Theme.textPrimary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityAddTraits(.isHeader)
-                    Text(lede(change))
-                        .scaledFont(size: 12)
-                        .foregroundStyle(Theme.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+            VStack(alignment: .leading, spacing: 4) {
+                Text(String(localized: "\(presentation.agentName) wants to change what happens when this watch fires"))
+                    .font(.headline)
+                    .foregroundStyle(Theme.textPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+                Text(lede(change))
+                    .font(.footnote)
+                    .foregroundStyle(Theme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             WatchInstructionsVersionBlock(
                 title: String(localized: "Now"),
@@ -239,7 +230,7 @@ struct WatchInstructionChangeCard: View {
             )
             if let message = presentation.message {
                 Label(message, systemImage: "exclamationmark.triangle")
-                    .scaledFont(size: 12)
+                    .font(.footnote)
                     .foregroundStyle(Theme.warning)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -247,7 +238,7 @@ struct WatchInstructionChangeCard: View {
                 actions
             } else {
                 Label(watchInstructionsPortalOnly, systemImage: "info.circle")
-                    .scaledFont(size: 12)
+                    .font(.footnote)
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
                 if let portalURL = presentation.portalURL {
@@ -259,13 +250,7 @@ struct WatchInstructionChangeCard: View {
                 }
             }
         }
-        .padding(Theme.Spacing.md)
-        .background(Theme.bgSecondary)
-        .overlay {
-            RoundedRectangle(cornerRadius: Theme.Radius.medium)
-                .stroke(Theme.warning.opacity(0.45), lineWidth: 1)
-        }
-        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.medium))
+        .padding(.vertical, Theme.Spacing.xs)
         .accessibilityIdentifier("watch-instruction-change")
     }
 
@@ -281,7 +266,7 @@ struct WatchInstructionChangeCard: View {
         VStack(spacing: Theme.Spacing.sm) {
             if presentation.stepUpRequired {
                 Text(String(localized: "Approving opens your gateway's own page, where your passkey confirms it."))
-                    .scaledFont(size: 12)
+                    .font(.footnote)
                     .foregroundStyle(Theme.textSecondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -295,7 +280,7 @@ struct WatchInstructionChangeCard: View {
                         Text(watchInstructionsApproveLabel(stepUpRequired: presentation.stepUpRequired))
                     }
                 }
-                .frame(maxWidth: .infinity)
+                .frame(maxWidth: .infinity, minHeight: 32)
             }
             .buttonStyle(.borderedProminent)
             .accessibilityIdentifier("watch-instruction-change-approve")
@@ -309,7 +294,7 @@ struct WatchInstructionChangeCard: View {
                         Text(String(localized: "Keep current"))
                     }
                 }
-                .frame(maxWidth: .infinity)
+                .frame(maxWidth: .infinity, minHeight: 32)
             }
             .buttonStyle(.bordered)
             .accessibilityIdentifier("watch-instruction-change-keep")
@@ -327,12 +312,12 @@ struct WatchInstructionChangeCard: View {
                     : String(localized: "Kept the current instructions. The agent's change was dropped."),
                 systemImage: "checkmark.circle"
             )
-            .scaledFont(size: 13)
+            .font(.subheadline)
             .foregroundStyle(Theme.success)
             .fixedSize(horizontal: false, vertical: true)
         } else if let message = presentation.message {
             Label(message, systemImage: "info.circle")
-                .scaledFont(size: 13)
+                .font(.subheadline)
                 .foregroundStyle(Theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -349,32 +334,21 @@ private struct WatchInstructionsVersionBlock: View {
     let proposed: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(title.uppercased())
-                .scaledFont(size: 11, weight: .semibold)
-                .tracking(0.5)
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title)
+                .font(.footnote.weight(.semibold))
                 .foregroundStyle(proposed ? Theme.accent : Theme.textSecondary)
-            VStack(alignment: .leading, spacing: 6) {
-                Text(version?.instructions ?? empty)
-                    .scaledFont(size: 14)
-                    .foregroundStyle(version?.instructions == nil ? Theme.textSecondary : Theme.textPrimary)
+            Text(version?.instructions ?? empty)
+                .foregroundStyle(version?.instructions == nil ? Theme.textSecondary : Theme.textPrimary)
+                .fixedSize(horizontal: false, vertical: true)
+            if let prefer = version?.prefer {
+                Text(prefer.text)
+                    .font(.footnote)
+                    .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
-                if let prefer = version?.prefer {
-                    Text(prefer.text)
-                        .scaledFont(size: 12)
-                        .foregroundStyle(Theme.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(Theme.Spacing.md)
-            .background(Theme.bgPrimary)
-            .overlay {
-                RoundedRectangle(cornerRadius: Theme.Radius.small)
-                    .stroke(proposed ? Theme.accent.opacity(0.6) : Theme.border, lineWidth: 1)
-            }
-            .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.small))
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
     }
 }
@@ -385,11 +359,10 @@ private struct WatchInstructionChangeHarness: View {
     let presentation: WatchInstructionChangePresentation
 
     var body: some View {
-        ScrollView {
-            WatchInstructionChangeCard(presentation: presentation)
-                .padding(Theme.Spacing.lg)
+        Form {
+            Section { WatchInstructionChangeCard(presentation: presentation) }.groupedRows()
         }
-        .background(Theme.bgPrimary)
+        .groupedPage()
         .omnesisColorScheme()
     }
 }

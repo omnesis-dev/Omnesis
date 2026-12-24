@@ -8,6 +8,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
@@ -111,7 +112,7 @@ class HomeScaffoldLaunchNavigationTest {
         val sent = harness.gateway.recordedRequests.single { it.path == "$path/hook/confirm" }
         assertEquals("POST", sent.method)
         assertEquals("""{"askGrantId":"reader"}""", sent.body.clone().readUtf8())
-        compose.onNodeWithText("Audit").performClick()
+        compose.onNodeWithText("Watch activity", substring = true).performScrollTo().performClick()
         harness.waitUntil { compose.onAllNodesWithText("Parcel arrived", substring = true).fetchSemanticsNodes().isNotEmpty() }
         assertTrue(compose.onAllNodesWithText("Other parcel", substring = true).fetchSemanticsNodes().isEmpty())
         assertTrue(harness.gateway.requestPaths.any { it.startsWith("/admin/watch/agents/activity?") && "watchId=watch-example" in it })

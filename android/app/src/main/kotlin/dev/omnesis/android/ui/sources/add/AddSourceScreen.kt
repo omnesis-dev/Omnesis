@@ -14,55 +14,49 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Computer
 import androidx.compose.material.icons.outlined.PhoneAndroid
-import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material3.CenterAlignedTopAppBar
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.omnesis.android.R
 import dev.omnesis.android.designsystem.components.LoadingStyle
 import dev.omnesis.android.designsystem.components.LoadingView
-import dev.omnesis.android.designsystem.components.OmnesisPill
 import dev.omnesis.android.designsystem.components.SourceIcon
 import dev.omnesis.android.designsystem.components.SourceIconModel
 import dev.omnesis.android.designsystem.theme.OmSpacing
 import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.designsystem.theme.OmnesisTheme
-import dev.omnesis.android.designsystem.theme.pill
 import dev.omnesis.android.transport.sourcesetup.HostDevice
 import dev.omnesis.android.transport.sourcesetup.SourceOffer
 import dev.omnesis.android.ui.common.GatewayErrorView
+import dev.omnesis.android.ui.common.GroupedRow
+import dev.omnesis.android.ui.common.GroupedSearchField
 import dev.omnesis.android.ui.common.Loadable
+import dev.omnesis.android.ui.common.RowGroup
 import dev.omnesis.android.ui.devices.DevicesViewModel
 import dev.omnesis.android.ui.devices.PairDeviceHost
+import dev.omnesis.android.ui.sources.SourcePage
+import dev.omnesis.android.ui.sources.SourcePageColumn
 
 /** Adding a source: the catalogue, then the steps of the one picked. */
 @Composable
@@ -74,10 +68,12 @@ fun AddSourceScreen(
     /** The list of sources has changed. */
     onChange: () -> Unit,
     vm: AddSourceViewModel = hiltViewModel(),
+    pairing: DevicesViewModel = hiltViewModel(),
 ) {
     LaunchedEffect(vm.hasChanged) { if (vm.hasChanged) onChange() }
     val flow = vm.flow
     if (flow == null) {
+        PairingEnds(pairing, vm::load)
         AddSourceFrame(stringResource(R.string.add_source_title), onBack) {
             AddSourceCatalogue(
                 state = vm.catalogue,
@@ -85,39 +81,34 @@ fun AddSourceScreen(
                 onFilter = { vm.filter = it },
                 onPick = vm::open,
                 onOpenPhoneSources = onOpenPhoneSources,
+                onConnect = pairing::openPair,
                 onRetry = vm::load,
                 onOpenSettings = onOpenSettings,
             )
         }
-        return
+    } else {
+        BackHandler(onBack = vm::close)
+        AddSourceFrame(flow.offer.name, vm::close) {
+            AddSourceFlowContent(flow, vm.widgetHost, onLeave = vm::close, onDone = onBack, onOpenSource = onOpenSource, onPair = pairing::openPair)
+        }
     }
-    BackHandler(onBack = vm::close)
-    AddSourceFrame(flow.offer.name, vm::close) {
-        val pairing: DevicesViewModel = hiltViewModel()
-        AddSourceFlowContent(flow, vm.widgetHost, onLeave = vm::close, onDone = onBack, onOpenSource = onOpenSource, onPair = pairing::openPair)
-        PairDeviceHost(pairing)
+    PairDeviceHost(pairing)
+}
+
+/** Calls [onEnd] each time the pairing sheet closes: a computer paired there brings its own sources. */
+@Composable
+private fun PairingEnds(pairing: DevicesViewModel, onEnd: () -> Unit) {
+    val open = pairing.pair.collectAsStateWithLifecycle().value != null
+    var wasOpen by remember { mutableStateOf(open) }
+    LaunchedEffect(open) {
+        if (wasOpen && !open) onEnd()
+        wasOpen = open
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun AddSourceFrame(title: String, onBack: () -> Unit, content: @Composable () -> Unit) {
-    val c = OmTheme.colors
-    Scaffold(
-        containerColor = c.bgPrimary,
-        topBar = {
-            CenterAlignedTopAppBar(
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = stringResource(R.string.add_source_back), tint = c.accent)
-                    }
-                },
-                title = { Text(title, style = MaterialTheme.typography.titleMedium, color = c.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = c.bgPrimary, titleContentColor = c.textPrimary),
-            )
-        },
-    ) { padding -> Box(Modifier.padding(padding).fillMaxSize().imePadding()) { content() } }
-}
+internal fun AddSourceFrame(title: String, onBack: () -> Unit, content: @Composable () -> Unit) =
+    SourcePage(title, onBack) { modifier -> Box(modifier.fillMaxSize().imePadding()) { content() } }
 
 /** Every source the connected computers can collect. */
 @Composable
@@ -127,6 +118,8 @@ internal fun AddSourceCatalogue(
     onFilter: (String) -> Unit,
     onPick: (SourceOffer) -> Unit,
     onOpenPhoneSources: () -> Unit,
+    /** Opens the pairing of a computer. */
+    onConnect: () -> Unit,
     onRetry: () -> Unit,
     onOpenSettings: () -> Unit,
 ) {
@@ -136,41 +129,35 @@ internal fun AddSourceCatalogue(
         is Loadable.Content -> {
             val catalogue = state.value
             val tiles = catalogue.tiles(filter)
-            LazyColumn(Modifier.fillMaxSize()) {
-                item { FilterField(filter, onFilter) }
+            SourcePageColumn(Modifier) {
+                if (catalogue.offers.isNotEmpty()) GroupedSearchField(filter, stringResource(R.string.add_source_filter), onFilter)
+                RowGroup {
+                    link(
+                        text(R.string.add_source_phone_sources_title),
+                        caption = text(R.string.add_source_phone_sources_body),
+                        icon = Icons.Outlined.PhoneAndroid,
+                        onClick = onOpenPhoneSources,
+                    )
+                }
                 when {
-                    catalogue.offers.isEmpty() -> item {
-                        Box(Modifier.padding(OmSpacing.lg)) {
-                            SetupNote(
-                                NoteTone.INFO,
-                                title = stringResource(R.string.add_source_no_collector_title),
-                                text = stringResource(R.string.add_source_no_collector_body),
+                    catalogue.offers.isEmpty() -> RowGroup {
+                        row(hasIcon = true) {
+                            GroupedRow(
+                                stringResource(R.string.add_source_no_collector_title),
+                                stringResource(R.string.add_source_no_collector_body),
+                                Icons.Outlined.Computer,
                             )
                         }
+                        action(text(R.string.add_source_connect_computer), onClick = onConnect)
                     }
-                    tiles.isEmpty() -> item {
-                        Box(Modifier.padding(OmSpacing.lg)) { SetupLead(stringResource(R.string.add_source_no_match, filter.trim())) }
+                    tiles.isEmpty() -> RowGroup { note(text(R.string.add_source_no_match, filter.trim())) }
+                    else -> RowGroup(header = stringResource(R.string.add_source_more_sources)) {
+                        tiles.forEach { tile -> row(hasIcon = true) { CatalogueRow(tile) { onPick(tile.offer) } } }
                     }
-                    else -> items(tiles, key = { it.offer.id }) { tile -> CatalogueRow(tile) { onPick(tile.offer) } }
                 }
-                if (filter.isBlank()) item { PhoneSourcesRow(onOpenPhoneSources) }
             }
         }
     }
-}
-
-@Composable
-private fun FilterField(filter: String, onFilter: (String) -> Unit) {
-    val c = OmTheme.colors
-    OutlinedTextField(
-        value = filter,
-        onValueChange = onFilter,
-        placeholder = { Text(stringResource(R.string.add_source_filter), color = c.textMuted) },
-        leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null, tint = c.textMuted) },
-        singleLine = true,
-        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false),
-        modifier = Modifier.fillMaxWidth().padding(horizontal = OmSpacing.lg, vertical = OmSpacing.sm),
-    )
 }
 
 /** A source's icon as its descriptor carries it. */
@@ -180,67 +167,33 @@ internal fun OfferIcon(offer: SourceOffer, size: Dp = 28.dp) {
 }
 
 @Composable
-internal fun ExperimentalPill() {
-    OmnesisPill(stringResource(R.string.add_source_experimental), OmTheme.colors.pill("idle"))
-}
-
-@Composable
 private fun CatalogueRow(tile: SetupCatalogue.Tile, onClick: () -> Unit) {
     val c = OmTheme.colors
     val isSettled = tile.state is SourceTileState.Configured
-    CatalogueLine(
-        icon = { OfferIcon(tile.offer) },
-        trailing = if (isSettled) Icons.Outlined.Check else Icons.AutoMirrored.Outlined.KeyboardArrowRight,
-        isEnabled = !isSettled,
-        onClick = onClick,
+    val state = listOfNotNull(
+        stringResource(R.string.add_source_experimental).takeIf { tile.offer.experimental },
+        tile.state.label?.text(),
+    ).joinToString(" · ")
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(enabled = !isSettled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = OmSpacing.lg, vertical = OmSpacing.md),
+        horizontalArrangement = Arrangement.spacedBy(OmSpacing.md),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(OmSpacing.sm), verticalAlignment = Alignment.CenterVertically) {
-            Text(tile.offer.name, style = SetupBody, fontWeight = FontWeight.Medium, color = c.textPrimary, modifier = Modifier.weight(1f, fill = false))
-            if (tile.offer.experimental) ExperimentalPill()
+        OfferIcon(tile.offer, size = 22.dp)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(tile.offer.name, style = MaterialTheme.typography.bodyLarge, color = if (isSettled) c.textSecondary else c.textPrimary)
+            if (tile.offer.summary.isNotEmpty()) Text(tile.offer.summary, style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+            if (state.isNotEmpty()) Text(state, style = MaterialTheme.typography.bodySmall, color = c.textMuted)
         }
-        if (tile.offer.summary.isNotEmpty()) {
-            Text(tile.offer.summary, style = SetupSmall, color = c.textSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        }
-        tile.state.label?.let {
-            Text(it.text().capitalizedFirst(), style = SetupSmall, fontWeight = FontWeight.Medium, color = if (isSettled) c.textMuted else c.accent)
-        }
-    }
-}
-
-/** What this phone collects by itself has a setup of its own. */
-@Composable
-private fun PhoneSourcesRow(onClick: () -> Unit) {
-    val c = OmTheme.colors
-    CatalogueLine(
-        icon = { Icon(Icons.Outlined.PhoneAndroid, contentDescription = null, tint = c.accent, modifier = Modifier.size(28.dp)) },
-        trailing = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
-        isEnabled = true,
-        onClick = onClick,
-    ) {
-        Text(stringResource(R.string.add_source_phone_sources_title), style = SetupBody, fontWeight = FontWeight.Medium, color = c.textPrimary)
-        Text(stringResource(R.string.add_source_phone_sources_body), style = SetupSmall, color = c.textSecondary)
-    }
-}
-
-@Composable
-private fun CatalogueLine(
-    icon: @Composable () -> Unit,
-    trailing: ImageVector,
-    isEnabled: Boolean,
-    onClick: () -> Unit,
-    text: @Composable () -> Unit,
-) {
-    val c = OmTheme.colors
-    Column(Modifier.fillMaxWidth().clickable(enabled = isEnabled, role = Role.Button, onClick = onClick)) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = OmSpacing.lg, vertical = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(OmSpacing.md),
-        ) {
-            icon()
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) { text() }
-            Icon(trailing, contentDescription = null, tint = c.textMuted, modifier = Modifier.padding(top = 2.dp).size(20.dp))
-        }
-        HorizontalDivider(color = c.borderLight, modifier = Modifier.padding(start = 44.dp + OmSpacing.lg))
+        Icon(
+            if (isSettled) Icons.Outlined.Check else Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+            contentDescription = null,
+            tint = c.textMuted,
+            modifier = Modifier.size(20.dp),
+        )
     }
 }
 
@@ -256,7 +209,7 @@ private fun AddSourceCataloguePreview() {
     )
     OmnesisTheme(darkTheme = true) {
         AddSourceFrame("Add a source", {}) {
-            AddSourceCatalogue(Loadable.Content(SetupCatalogue(offers, emptyList(), listOf(studio))), "", {}, {}, {}, {}, {})
+            AddSourceCatalogue(Loadable.Content(SetupCatalogue(offers, emptyList(), listOf(studio))), "", {}, {}, {}, {}, {}, {})
         }
     }
 }

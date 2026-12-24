@@ -9,9 +9,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -24,9 +24,9 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.CallMerge
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.MailOutline
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Phone
@@ -50,9 +50,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -69,8 +69,8 @@ import dev.omnesis.android.designsystem.components.SourceIcon
 import dev.omnesis.android.designsystem.components.SourceIconModel
 import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.designsystem.theme.OmnesisTheme
-import dev.omnesis.android.transport.dto.MergedFromPerson
 import dev.omnesis.android.transport.dto.Annotation
+import dev.omnesis.android.transport.dto.MergedFromPerson
 import dev.omnesis.android.transport.dto.PersonAlias
 import dev.omnesis.android.transport.dto.PersonDetail
 import dev.omnesis.android.transport.dto.displayName
@@ -133,6 +133,7 @@ fun PersonDetailScreen(
                 onKeepTarget = mergeVm::setKeepTarget,
                 onReasonChange = mergeVm::setReason,
                 onCreate = { mergeVm.create(person) },
+                onOpenPerson = onOpenPerson,
             )
         }
     }
@@ -349,7 +350,6 @@ private fun Body(
                 merged = merged,
                 canonicalName = person.canonicalName,
                 iconFor = iconFor,
-                onDone = { showSheet = false },
                 onOpenPerson = { id, name -> showSheet = false; onOpenPerson(id, name) },
             )
         }
@@ -449,7 +449,7 @@ private fun Header(person: PersonDetail) {
                     modifier = Modifier.weight(1f, fill = false),
                 )
                 if (person.isSelf) {
-                    Text("(self)", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = c.success)
+                    Text(stringResource(R.string.document_item_you), fontSize = 12.sp, fontWeight = FontWeight.Medium, color = c.success)
                 }
             }
             val first = personRelativeTime(person.firstSeen)
@@ -518,7 +518,7 @@ private fun InteractionSection(person: PersonDetail) {
                 "Lifetime", scoreText(person.interactionScore), Modifier.weight(1f),
                 detail = scoreSplit(person.inboundScore, person.outboundScore),
             )
-            StatBlock("Edges", "${person.inboundCount ?: 0} in / ${person.outboundCount ?: 0} out", Modifier.weight(1f))
+            StatBlock("Exchanges", "${person.inboundCount ?: 0} in / ${person.outboundCount ?: 0} out", Modifier.weight(1f))
         }
     }
 }

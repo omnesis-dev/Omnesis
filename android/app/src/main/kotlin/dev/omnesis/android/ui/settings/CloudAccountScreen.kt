@@ -259,7 +259,7 @@ fun CloudAccountContent(
             CenterAlignedTopAppBar(
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back to Settings", tint = c.accent)
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back to Settings", tint = c.textPrimary)
                     }
                 },
                 title = { Text("Omnesis account", style = MaterialTheme.typography.titleMedium, color = c.textPrimary) },

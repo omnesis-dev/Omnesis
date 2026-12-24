@@ -3,6 +3,7 @@
 
 package dev.omnesis.android.ui.devices
 
+import dev.omnesis.android.R
 import dev.omnesis.android.transport.dto.DeviceRecord
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -60,7 +61,7 @@ class DeviceGroupingTest {
     fun statusLine() {
         val now = 10_000L
         assertEquals(
-            "Active now",
+            words(R.string.device_active_now),
             DeviceGrouping.statusLine(
                 device("x", online = false, lastSeenAt = null),
                 isCurrent = true,
@@ -68,15 +69,15 @@ class DeviceGroupingTest {
             ),
         )
         assertEquals(
-            "Live connection",
+            words(R.string.device_live),
             DeviceGrouping.statusLine(device("x", online = true, lastSeenAt = 1), now = now),
         )
-        assertTrue(
-            DeviceGrouping.statusLine(device("x", online = false, lastSeenAt = 1), now = now)
-                .startsWith("Last active "),
+        assertEquals(
+            words(R.string.device_last_active, "just now"),
+            DeviceGrouping.statusLine(device("x", online = false, lastSeenAt = 9_000), now = now),
         )
         assertEquals(
-            "No activity recorded",
+            words(R.string.device_no_activity),
             DeviceGrouping.statusLine(device("x", online = false, lastSeenAt = null), now = now),
         )
     }
@@ -110,8 +111,8 @@ class DeviceGroupingTest {
     fun revokedStatusOutranksCurrentAndLive() {
         val now = 10_000L
         val revoked = device("x", online = true, lastSeenAt = 9_000, revokedAt = 9_500)
-        assertEquals("Revoked just now", DeviceGrouping.statusLine(revoked, isCurrent = true, now = now))
-        assertEquals("Revoked just now", DeviceGrouping.statusLine(revoked, now = now))
+        assertEquals(words(R.string.device_status_revoked, "just now"), DeviceGrouping.statusLine(revoked, isCurrent = true, now = now))
+        assertEquals(words(R.string.device_status_revoked, "just now"), DeviceGrouping.statusLine(revoked, now = now))
     }
 
     @Test

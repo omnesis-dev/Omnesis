@@ -9,13 +9,9 @@ import SwiftUI
 struct StorageSettingsView: View {
     @Environment(AppStore.self) private var store
     @State private var resource: GatewaySettingsResource<StorageSnapshot>
-    @State private var limit = ""
-    @State private var limitProblem = false
-    @FocusState private var editingLimit: Bool
 
     init(resource: GatewaySettingsResource<StorageSnapshot>? = nil) {
         _resource = State(initialValue: resource ?? .init())
-        _limit = State(initialValue: StorageSnapshot.limitText(resource?.value?.policy?.maxBytes))
     }
 
     var body: some View {
@@ -27,142 +23,83 @@ struct StorageSettingsView: View {
             read: { try await $0.storage() },
             content: sections
         )
-        .scrollDismissesKeyboard(.interactively)
-        .onChange(of: resource.value?.policy?.maxBytes) { _, bytes in
-            if !editingLimit { limit = StorageSnapshot.limitText(bytes) }
-        }
     }
 
     @ViewBuilder
     private func sections(_ value: StorageSnapshot) -> some View {
+        Section { StorageUsedHeader(value: value) }
         StoragePressureSection(pressure: value.pressure)
-        diskSection(value)
         limitSection(value)
         sourcesSection(value)
-        filesSection(value)
-        cleanupSection(value)
-    }
-
-    private func diskSection(_ value: StorageSnapshot) -> some View {
         Section {
-            LabeledContent("Omnesis files", value: gatewayBytes(value.physical?.totalBytes ?? value.pressure.usageBytes))
-            ForEach(Array((value.pressure.volumes ?? []).enumerated()), id: \.offset) { _, volume in
-                VStack(alignment: .leading, spacing: 6) {
-                    LabeledContent("Gateway disk", value: String(localized:
-                        "\(gatewayBytes(volume.availableBytes)) available of \(gatewayBytes(volume.totalBytes))"))
-                    ProgressView(value: volume.usedShare).tint(value.pressure.state == "normal" ? Theme.accent : Theme.warning)
-                }
+            NavigationLink { StorageMeasurementView(resource: resource) } label: {
+                GroupedRow(
+                    title: String(localized: "Storage details"),
+                    caption: String(localized: "What each part takes, and how it is measured")
+                )
             }
-            Button {
-                Task {
-                    guard let admin = store.admin else { return }
-                    await resource.perform("measure") { try await admin.measureStorage() }
-                }
-            } label: {
-                HStack {
-                    Text(value.accounting?.refreshing == true
-                        ? String(localized: "Measuring storage…")
-                        : String(localized: "Measure again"))
-                    if value.accounting?.refreshing == true {
-                        Spacer()
-                        ProgressView()
-                    }
-                }
-            }
-            .disabled(resource.busy != nil || value.accounting?.refreshing == true)
-            if let error = value.accounting?.error { GatewaySettingsNote(text: error, tint: Theme.danger) }
         }
-        .listRowBackground(Theme.bgSecondary)
+        .groupedRows()
+        cleanupSection(value)
     }
 
     private func limitSection(_ value: StorageSnapshot) -> some View {
         Section {
-            HStack {
-                TextField("No custom limit", text: $limit)
-                    .keyboardType(.decimalPad)
-                    .focused($editingLimit)
-                Text(verbatim: "GiB").foregroundStyle(Theme.textSecondary)
-                Button("Save") { saveLimit() }
-                    .buttonStyle(.borderless)
-                    .disabled(resource.busy != nil || limit == StorageSnapshot.limitText(value.policy?.maxBytes))
-            }
-            if limitProblem {
-                GatewaySettingsNote(
-                    text: String(localized: "Enter a positive storage limit, or clear the field to use disk protection."),
-                    tint: Theme.danger
+            NavigationLink { StorageLimitView(resource: resource) } label: {
+                GroupedRow(
+                    title: String(localized: "Storage limit"),
+                    value: value.policy?.maxBytes.map { gatewayBytes($0) } ?? String(localized: "None")
                 )
             }
-        } header: {
-            Text(String(localized: "Omnesis storage limit"))
+            ForEach(Array((value.pressure.volumes ?? []).enumerated()), id: \.offset) { _, volume in
+                GroupedRow(
+                    title: String(localized: "Gateway disk"),
+                    caption: String(localized: "\(gatewayBytes(volume.availableBytes)) free of \(gatewayBytes(volume.totalBytes))")
+                )
+            }
         } footer: {
-            VStack(alignment: .leading, spacing: 4) {
-                if value.policy?.maxBytes != nil { Text(String(localized: "Sync pauses when Omnesis reaches this limit.")) }
-                if let percent = value.policy?.maxDiskUsedPercent {
-                    Text(String(localized: """
-                    Disk protection is always on: sync pauses at \((percent / 100).formatted(.percent)) disk \
-                    usage.
-                    """))
-                }
+            if let percent = value.policy?.maxDiskUsedPercent {
+                Text(String(localized: "Sync also pauses when the disk is \((percent / 100).formatted(.percent)) full."))
             }
         }
-        .listRowBackground(Theme.bgSecondary)
+        .groupedRows()
     }
 
     private func sourcesSection(_ value: StorageSnapshot) -> some View {
         let totals = value.sourceTotals()
-        let largest = max(1, totals.map(\.bytes).max() ?? 1)
         return Section {
             if totals.isEmpty { GatewaySettingsNote(text: String(localized: "No source documents are stored.")) }
             ForEach(totals) { total in
                 NavigationLink {
                     StorageSourceView(sourceId: total.id, resource: resource)
                 } label: {
-                    HStack(spacing: 12) {
-                        SourceIconView(sourceId: total.id, store: store, size: 26)
-                        VStack(alignment: .leading, spacing: 4) {
-                            HStack {
-                                Text(store.storageName(total.id)).foregroundStyle(Theme.textPrimary).lineLimit(1)
-                                Spacer()
-                                Text(gatewayBytes(total.bytes)).foregroundStyle(Theme.textSecondary).monospacedDigit()
-                            }
-                            // Two accounts of one source share a name.
-                            Text(verbatim: total.id)
-                                .font(.caption)
-                                .foregroundStyle(Theme.textSecondary)
-                                .lineLimit(1)
-                                .truncationMode(.middle)
-                            ProgressView(value: Double(total.bytes) / Double(largest)).tint(Theme.accent)
-                            if let days = value.retentionDays(total.id) {
-                                Text(String(localized: "Keeps \(days.formatted()) days"))
-                                    .font(.caption).foregroundStyle(Theme.textSecondary)
-                            }
-                            if value.visibleTrims(total.id).contains(where: \.active) {
-                                Text(String(localized: "Trimming…")).font(.caption).foregroundStyle(Theme.warning)
-                            }
-                        }
+                    Label {
+                        GroupedRow(
+                            title: store.storageName(total.id),
+                            caption: note(total, of: totals, value),
+                            value: gatewayBytes(total.bytes)
+                        )
+                    } icon: {
+                        SourceIconView(sourceId: total.id, store: store, size: 24)
                     }
                 }
             }
         } header: {
             Text(String(localized: "By source"))
-        } footer: {
-            Text(String(localized: """
-            Totals estimate stored documents, vector payload, indexed text and each source’s share of the lexical \
-            index. Shared database space, graph files and analytics are excluded. Measurements can lag recent \
-            changes.
-            """))
         }
-        .listRowBackground(Theme.bgSecondary)
+        .groupedRows()
     }
 
-    @ViewBuilder
-    private func filesSection(_ value: StorageSnapshot) -> some View {
-        if let stores = value.physical?.stores, !stores.isEmpty {
-            Section("On disk") {
-                ForEach(stores, id: \.id) { LabeledContent($0.label ?? $0.id, value: gatewayBytes($0.bytes)) }
-            }
-            .listRowBackground(Theme.bgSecondary)
-        }
+    /// The account when two sources share a name, and what is done with the source's history.
+    private func note(_ total: StorageSourceTotal, of totals: [StorageSourceTotal], _ value: StorageSnapshot) -> String? {
+        let name = store.storageName(total.id)
+        let shared = totals.count { store.storageName($0.id) == name } > 1
+        let notes = [
+            shared ? storageAccount(total.id) : nil,
+            value.visibleTrims(total.id).contains(where: \.active) ? String(localized: "Trimming…") : nil,
+            value.retentionDays(total.id).map { String(localized: "Keeps \($0.formatted()) days") },
+        ].compactMap(\.self)
+        return notes.isEmpty ? nil : notes.joined(separator: " · ")
     }
 
     private func cleanupSection(_ value: StorageSnapshot) -> some View {
@@ -170,24 +107,15 @@ struct StorageSettingsView: View {
             ForEach(value.visibleCleanups()) { job in
                 StorageCleanupRow(job: job, busy: resource.busy != nil) { cancel(job) }
             }
-            NavigationLink("Clean up old files") { StorageCleanupView(resource: resource) }
+            NavigationLink { StorageCleanupView(resource: resource) } label: {
+                GroupedRow(title: String(localized: "Clean up old files"))
+            }
         } header: {
             Text(String(localized: "Clean up"))
         } footer: {
             Text(String(localized: "This is a one-off cleanup. Existing retention settings stay the same."))
         }
-        .listRowBackground(Theme.bgSecondary)
-    }
-
-    private func saveLimit() {
-        let cleared = limit.trimmingCharacters(in: .whitespaces).isEmpty
-        let bytes = cleared ? nil : StorageSnapshot.limitBytes(limit)
-        limitProblem = !cleared && bytes == nil
-        guard !limitProblem, let admin = store.admin else { return }
-        editingLimit = false
-        Task {
-            await resource.perform("limit") { try await admin.setStorageLimit(bytes) }
-        }
+        .groupedRows()
     }
 
     private func cancel(_ job: StorageSnapshot.CleanupJob) {
@@ -212,6 +140,51 @@ extension AppStore {
 extension StorageSnapshot.Volume {
     var usedShare: Double {
         totalBytes > 0 ? min(1, max(0, 1 - Double(availableBytes) / Double(totalBytes))) : 0
+    }
+}
+
+/// The account in a source's id, unless it only says that the source is on one computer.
+func storageAccount(_ sourceId: String) -> String? {
+    guard let colon = sourceId.firstIndex(of: ":") else { return nil }
+    let account = String(sourceId[sourceId.index(after: colon)...])
+    return account.isEmpty || account == "local" ? nil : account
+}
+
+/// What Omnesis takes, large, and how much of the owner's limit that is.
+@available(iOS 17.0, *)
+private struct StorageUsedHeader: View {
+    let value: StorageSnapshot
+
+    var body: some View {
+        let used = value.physical?.totalBytes ?? value.pressure.usageBytes
+        let limit = value.policy?.maxBytes.flatMap { $0 > 0 ? $0 : nil }
+        PageHeader(title: "", detail: explanation(limit)) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.sm) { amount(used, limit) }
+                    VStack(alignment: .leading, spacing: 2) { amount(used, limit) }
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(.isHeader)
+                if let used, let limit {
+                    ProgressView(value: min(1, Double(used) / Double(limit)))
+                        .tint(value.pressure.state == "normal" ? Theme.accent : Theme.warning)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func amount(_ used: Int64?, _ limit: Int64?) -> some View {
+        Text(gatewayBytes(used)).font(.largeTitle.weight(.semibold)).foregroundStyle(Theme.textPrimary)
+        if let limit {
+            Text(String(localized: "of \(gatewayBytes(limit))")).font(.body).foregroundStyle(Theme.textSecondary)
+        }
+    }
+
+    private func explanation(_ limit: Int64?) -> String? {
+        if value.pressure.state == "blocked" { return nil }
+        return limit == nil ? String(localized: "No limit of your own is set.") : String(localized: "Sync pauses at the limit.")
     }
 }
 
@@ -243,7 +216,7 @@ private struct StoragePressureSection: View {
                         .foregroundStyle(pressure.state == "blocked" ? Theme.danger : Theme.warning)
                 }
             }
-            .listRowBackground(Theme.bgSecondary)
+            .groupedRows()
         }
     }
 
@@ -275,7 +248,7 @@ private struct StorageCleanupRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text(StorageCleanupTarget.title(job.target)).font(.body.weight(.medium))
+                Text(StorageCleanupTarget.title(job.target)).foregroundStyle(Theme.textPrimary)
                 Spacer()
                 if job.active { ProgressView() }
             }

@@ -71,6 +71,7 @@ class SettingsViewModel @Inject constructor(
     val pushConfigured: Boolean get() = pushManager.configured
     val labAvailable = session.labAvailable
     val modelHealth = session.modelHealth
+    val gatewayNotices = session.gatewayNotices
     val accessLevelEditing = session.accessLevelEditingAvailable
     val pushPlan = session.pushPlan
     val pushRegistrationFailed = session.pushRegistrationFailed

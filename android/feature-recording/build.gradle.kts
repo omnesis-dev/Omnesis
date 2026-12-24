@@ -67,6 +67,8 @@ dependencies {
     implementation(libs.onnxruntime.android)
     ksp(libs.hilt.compiler)
     debugImplementation(libs.androidx.compose.ui.tooling)
+    // The activity that hosts a Compose rule in a local test.
+    debugImplementation(libs.androidx.compose.ui.test.manifest)
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)

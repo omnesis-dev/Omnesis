@@ -67,7 +67,7 @@
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Omnesis uses your location to record the places you spend time when Places is on, and to attach a location to a note you capture. Both are securely sent to your paired gateway.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Omnesis uses the microphone when you dictate to the agent, a brief or Tell Omnesis. When gateway dictation is on, what you dictate to Tell Omnesis is also recorded and sent to your own Omnesis gateway to be transcribed. When you enrol a voice for Recordings, the passage read aloud is recorded and sent to your gateway too.</string>
+	<string>Omnesis uses the microphone when you dictate to the agent, a brief or Tell Omnesis. When gateway dictation is on, what you dictate to Tell Omnesis is also recorded and sent to your own Omnesis gateway to be transcribed.</string>
 	<key>NSMotionUsageDescription</key>
 	<string>Omnesis reads the motion-activity history you enable and securely sends it to your paired gateway for your private search and analytics.</string>
 	<key>NSPhotoLibraryUsageDescription</key>

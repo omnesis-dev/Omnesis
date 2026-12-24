@@ -39,16 +39,14 @@ struct SweepsView: View {
     @ViewBuilder
     private func sections(_ value: SweepList) -> some View {
         Section {
-            GatewaySettingsNote(text: String(localized:
-                """
-                Sweeps are scheduled passes the background agent makes over your corpus — each one a rhythm and a \
-                paragraph saying what to look for.
-                """))
+            PageHeader(title: "", detail: String(localized: "A sweep looks through your data on a schedule for one thing you describe."))
+        }
+        Section {
             if value.laneEnabled == false {
                 GatewaySettingsNote(
                     text: String(localized: """
                     Sweeps are switched off on this gateway, so nothing below runs. Turn them on in \
-                    Configuration, under Brain.
+                    Advanced configuration, under Brain.
                     """),
                     symbol: "exclamationmark.triangle.fill",
                     tint: Theme.warning
@@ -74,7 +72,7 @@ struct SweepsView: View {
                 )
             }
         }
-        .listRowBackground(Theme.bgSecondary)
+        .groupedRows()
         Section {
             ForEach(value.items) { sweep in
                 NavigationLink {
@@ -91,7 +89,7 @@ struct SweepsView: View {
                 }
             }
         }
-        .listRowBackground(Theme.bgSecondary)
+        .groupedRows()
     }
 }
 
@@ -125,8 +123,7 @@ struct SweepDetailView: View {
             if let failure = resource.failure { GatewaySettingsFailureRow(error: failure) }
             if let sweep = resource.value?.items.first(where: { $0.id == id }) { sections(sweep) }
         }
-        .scrollContentBackground(.hidden)
-        .background(Theme.bgPrimary)
+        .groupedPage()
         .navigationTitle(resource.value?.items.first { $0.id == id }?.name ?? id)
         .navigationBarTitleDisplayMode(.inline)
         .sheet(item: $editing) { SweepEditorView(draft: $0, resource: resource).omnesisColorScheme() }
@@ -143,7 +140,7 @@ struct SweepDetailView: View {
             LabeledContent("Schedule", value: sweep.schedule)
             LabeledContent("Kind", value: sweep.origin)
         }
-        .listRowBackground(Theme.bgSecondary)
+        .groupedRows()
         Section {
             Text(sweep.steeringPrompt ?? "").textSelection(.enabled)
             if sweep.editable {
@@ -168,7 +165,7 @@ struct SweepDetailView: View {
                 """))
             }
         }
-        .listRowBackground(Theme.bgSecondary)
+        .groupedRows()
         if let stats = sweep.stats { statistics(stats) }
         if sweep.editable { removal(sweep) }
     }
@@ -183,7 +180,7 @@ struct SweepDetailView: View {
             LabeledContent("Tokens", value: ((stats.promptTokens ?? 0) + (stats.completionTokens ?? 0)).formatted())
             LabeledContent("Last run", value: gatewayTime(stats.lastRunAt) ?? String(localized: "never"))
         }
-        .listRowBackground(Theme.bgSecondary)
+        .groupedRows()
     }
 
     private func removal(_ sweep: SweepList.Sweep) -> some View {
@@ -207,7 +204,7 @@ struct SweepDetailView: View {
                         : "Its file is deleted and it stops running. This cannot be undone.")
                 }
         }
-        .listRowBackground(Theme.bgSecondary)
+        .groupedRows()
     }
 
     private func change(_ action: @escaping (AdminClient) async throws -> SweepList, then: @escaping () -> Void = {}) {
@@ -246,27 +243,30 @@ struct SweepEditorView: View {
                         }))
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
+                        .joinedBelow(showProblem && draft.problem == .id)
                         if showProblem, draft.problem == .id {
                             GatewaySettingsNote(
                                 text: String(localized: "Id must be lower-case letters, digits and hyphens, e.g. commitments-made."),
                                 tint: Theme.danger
                             )
+                            .joinedAbove()
                         }
                     }
                     Toggle("Enabled", isOn: $draft.enabled).tint(Theme.accent)
                 }
-                .listRowBackground(Theme.bgSecondary)
+                .groupedRows()
                 schedule
                 Section("What to look for") {
                     TextEditor(text: $draft.steeringPrompt).frame(minHeight: 200)
+                        .joinedBelow(showProblem && draft.problem == .prompt)
                     if showProblem, draft.problem == .prompt {
                         GatewaySettingsNote(text: String(localized: "Say what this sweep should look for."), tint: Theme.danger)
+                            .joinedAbove()
                     }
                 }
-                .listRowBackground(Theme.bgSecondary)
+                .groupedRows()
             }
-            .scrollContentBackground(.hidden)
-            .background(Theme.bgPrimary)
+            .groupedPage()
             .navigationTitle(draft.isNew ? "New sweep" : "Sweep")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -301,7 +301,7 @@ struct SweepEditorView: View {
             Sweeps run one at a time, so sharing a time makes them queue.
             """))
         }
-        .listRowBackground(Theme.bgSecondary)
+        .groupedRows()
     }
 
     private func save() {

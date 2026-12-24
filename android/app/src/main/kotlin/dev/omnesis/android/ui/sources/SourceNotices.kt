@@ -3,7 +3,7 @@
 
 package dev.omnesis.android.ui.sources
 
-import dev.omnesis.android.designsystem.components.NoticeGroup
+import dev.omnesis.android.designsystem.components.NoticeUi
 import dev.omnesis.android.setup.notices.toNoticeUi
 import dev.omnesis.android.transport.dto.SourceNotice
 import dev.omnesis.android.transport.dto.SourceSyncStatus
@@ -50,31 +50,10 @@ internal fun attributeNotices(status: SourceSyncStatus?, hostIds: List<String>):
     }
 }
 
-/**
- * Every notice of [status], one group per device that has any. [deviceName] resolves a
- * device id to its display name; an unknown id shows as a shortened id.
- */
-internal fun noticeGroups(status: SourceSyncStatus?, deviceName: (String) -> String?): List<NoticeGroup> {
-    if (status == null) return emptyList()
-    fun label(id: String?): String? = id?.let { deviceName(it)?.takeIf(String::isNotBlank) ?: shortDeviceId(it) }
-    val members = status.members
-    if (members != null) {
-        return members
-            .filter { it.displayNotices.isNotEmpty() }
-            .map { NoticeGroup(label(it.deviceId), it.displayNotices.toNoticeUi()) }
-    }
-    val notices = status.displayNotices
-    return if (notices.isEmpty()) emptyList() else listOf(NoticeGroup(label(status.deviceId), notices.toNoticeUi()))
-}
-
-/**
- * The list row's device label: "N devices" when several devices contribute to the
- * source, so one host's name never stands for notices that may belong to another;
- * otherwise the host's name.
- */
-internal fun rowDeviceLabel(status: SourceSyncStatus?, hostName: String?): String? {
-    val members = status?.members?.size ?: 0
-    return if (members > 1) "$members devices" else hostName
-}
+/** The most serious of [status]'s notices across its devices, the first of them when several are as serious. */
+internal fun worstNotice(status: SourceSyncStatus?): NoticeUi? =
+    status?.let { it.members?.flatMap(SourceSyncStatus::displayNotices) ?: it.displayNotices }
+        ?.toNoticeUi()
+        ?.maxByOrNull { it.severity }
 
 internal fun shortDeviceId(id: String): String = if (id.length > 12) id.take(12) + "…" else id

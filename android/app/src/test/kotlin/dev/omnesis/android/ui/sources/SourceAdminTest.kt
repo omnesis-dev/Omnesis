@@ -51,9 +51,9 @@ class SourceAdminTest {
         assertEquals(listOf("third"), ui.join.map { it.id })
         assertEquals(ResyncMode.entries, ui.memberModes)
         assertTrue(ui.move.isEmpty())
-        val body = hostChangeBody(res, HostChange.Detach, "notes:local", ui, ui.members[1])
-        assertTrue(body.startsWith("Delete travel-laptop's managed gateway contribution to notes:local."))
-        assertTrue(body.contains("the last member cannot detach"))
+        val said = consequence(res, HostChange.Detach, "Notes", ui, ui.members[1])
+        assertEquals("Everything travel-laptop sent for Notes is deleted from Omnesis. What the other devices sent stays.", said.text)
+        assertTrue(said.details.orEmpty().contains("The last device cannot be removed."))
     }
 
     @Test
@@ -61,7 +61,10 @@ class SourceAdminTest {
         val ui = sourceAdminUi(shared("replicated"), null, listOf(device("studio"), device("travel")), null)
         assertFalse(ui.detachDeletes)
         assertEquals(listOf(ResyncMode.IN_PLACE), ui.memberModes)
-        assertTrue(hostChangeBody(res, HostChange.Detach, "notes:local", ui, ui.members[0]).startsWith("studio-mac stops contributing"))
+        assertEquals(
+            "studio-mac stops reading Notes. What is already in Omnesis stays.",
+            consequence(res, HostChange.Detach, "Notes", ui, ui.members[0]).text,
+        )
         // Hosts that take turns share one position, so one of them cannot be re-read alone.
         assertTrue(sourceAdminUi(shared("handoff"), null, emptyList(), null).memberModes.isEmpty())
     }
@@ -80,9 +83,9 @@ class SourceAdminTest {
         assertEquals(listOf("travel"), ui.move.map { it.id })
         assertFalse(ui.sharesHosts)
         assertEquals(
-            "travel-laptop takes over notes:local; studio-mac stops syncing it. Indexed documents stay, but credentials do " +
-                "not travel — if the source needs a sign-in, sign in on travel-laptop afterwards.",
-            hostChangeBody(res, HostChange.Move, "notes:local", ui, ui.move.single()),
+            "travel-laptop reads Notes from now on, and studio-mac stops. What is already in Omnesis stays. " +
+                "If the source needs a sign-in, sign in again on travel-laptop afterwards.",
+            consequence(res, HostChange.Move, "Notes", ui, ui.move.single()).text,
         )
     }
 
@@ -143,24 +146,22 @@ class SourceAdminTest {
             "Sync skipped; the source is paused on studio-mac",
             said(SourceActionAnswer.Sync(SourceSyncOutcome("studio", SourceSyncCounts(triggered = 0, disabled = 1)))),
         )
-        assertEquals(
-            "Sync sent to studio-mac; failed on travel-laptop (offline)",
-            said(
-                SourceActionAnswer.Sync(
-                    SourceSyncOutcome(
-                        results = listOf(
-                            SourceSyncMember("studio", ok = true, triggered = 1),
-                            SourceSyncMember("travel", ok = false, error = "offline"),
-                        ),
-                    ),
+        val partly = SourceActionAnswer.Sync(
+            SourceSyncOutcome(
+                results = listOf(
+                    SourceSyncMember("studio", ok = true, triggered = 1),
+                    SourceSyncMember("travel", ok = false, error = "offline"),
                 ),
             ),
         )
+        assertEquals("Sync sent to studio-mac; failed on travel-laptop (offline)", said(partly))
+        assertTrue(SourceActionNote(SourceActionNote.Kind.Answered(partly), names).failed)
+        assertFalse(SourceActionNote(SourceActionNote.Kind.Answered(SourceActionAnswer.Sync(SourceSyncOutcome())), names).failed)
     }
 
     @Test
     fun a_resync_says_where_it_went_and_whether_it_deleted() {
-        assertEquals("Resync queued; no member is online", said(SourceActionAnswer.Resync(SourceResyncOutcome())))
+        assertEquals("Resync queued; no device is online", said(SourceActionAnswer.Resync(SourceResyncOutcome())))
         assertEquals(
             "Resync sent to studio-mac; travel-laptop was already syncing; nothing was deleted",
             said(SourceActionAnswer.Resync(SourceResyncOutcome("in-place", deviceIds = listOf("studio"), skipped = listOf("travel")))),
@@ -174,8 +175,8 @@ class SourceAdminTest {
     @Test
     fun a_move_names_the_device_that_took_over() {
         assertEquals(
-            "Moved notes:local to travel-laptop.",
-            SourceActionNote(SourceActionNote.Kind.Moved("notes:local", "travel"), names).text(res),
+            "travel-laptop reads Notes from now on.",
+            SourceActionNote(SourceActionNote.Kind.Moved("Notes", "travel"), names).text(res),
         )
     }
 }

@@ -143,7 +143,7 @@ struct PhotoCopiesSettingsSection: View {
                 }
                 if offersDeletion { deleteButton }
             }
-            .listRowBackground(Theme.bgSecondary)
+            .groupedRows()
             .alert("Delete the small copies too?", isPresented: $asksAboutCopies) {
                 Button("Delete copies", role: .destructive) { Task { await copies.turnOff(deleteCopies: true) } }
                 Button("Keep copies") { Task { await copies.turnOff(deleteCopies: false) } }

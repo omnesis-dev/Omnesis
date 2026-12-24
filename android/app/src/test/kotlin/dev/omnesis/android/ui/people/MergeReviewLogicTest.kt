@@ -3,6 +3,7 @@
 
 package dev.omnesis.android.ui.people
 
+import dev.omnesis.android.R
 import dev.omnesis.android.designsystem.components.SourceIconModel
 import dev.omnesis.android.transport.GatewayException
 import dev.omnesis.android.transport.dto.MergeCandidate
@@ -106,6 +107,28 @@ class MergeReviewLogicTest {
         assertEquals("Shared phone", later.reason)
         val shadow = mergeOpinion(candidate("same", "Shared phone", at = judgedAt.toString(), judgement = judgement.copy(enforced = false)))!!
         assertEquals("Shared phone", shadow.reason)
+    }
+
+    @Test
+    fun an_opinion_reads_as_one_sentence() {
+        assertEquals(R.string.merge_opinion_same, mergeOpinion(candidate("merge", "Shared phone"))!!.sentence())
+        assertEquals(R.string.merge_opinion_different, mergeOpinion(candidate("distinct", "Two companies"))!!.sentence())
+        assertEquals(R.string.merge_opinion_yours, mergeOpinion(candidate("unsure", "Same name", needsOperator = true))!!.sentence())
+        assertEquals(R.string.merge_opinion_unsure, mergeOpinion(candidate("unsure", "Same name"))!!.sentence())
+        val judged = MergeJudgement("d1", lane = "distinct", enforced = false)
+        assertEquals("the automatic check stands in for a missing note", R.string.merge_opinion_different, mergeOpinion(candidate(judgement = judged))!!.sentence())
+    }
+
+    @Test
+    fun a_person_is_told_apart_by_addresses_before_names_and_never_by_an_internal_identifier() {
+        val lid = MergeRuleSide("lid", "88120104412233")
+        val person = MergeRulePerson(
+            "p", "Maya",
+            aliases = listOf(MergeRuleSide("name", "Maya R."), lid, MergeRuleSide("phone", "+1 (555) 010-0143"), MergeRuleSide("email", "maya@example.com"), MergeRuleSide("name", "Maya")),
+        )
+        assertEquals(listOf("maya@example.com", "+1 (555) 010-0143", "Maya R."), mergeIdentifiers(person))
+        assertEquals(emptyList<String>(), mergeIdentifiers(MergeRulePerson("q", "Maya", aliases = listOf(lid))))
+        assertEquals(listOf(lid.alias), mergeIdentifiers(MergeRulePerson("r", "", aliases = listOf(lid))))
     }
 
     // --- Judgements ----------------------------------------------------------------

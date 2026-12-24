@@ -3,6 +3,7 @@
 
 package dev.omnesis.android.ui.privacy
 
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -107,7 +108,7 @@ class PrivacyPolicyScreenUiTest {
     fun aRouteWithoutANameFallsBackToAGenericTitle() {
         show { copy(familyName = null) }
 
-        compose.onNodeWithText("Privacy policy").assertIsDisplayed()
+        compose.onAllNodesWithText("Privacy policy")[0].assertIsDisplayed()
     }
 
     @Test
@@ -209,6 +210,30 @@ class PrivacyPolicyScreenUiTest {
         assertAsked("access", "save")
     }
 
+    /** What changes is named rule by rule; every changed line is one tap away, and back returns to the review. */
+    @Test
+    fun aReviewNamesTheChangedRulesAndOpensEveryLine() {
+        val table = "| Topic | Summary |\n| --- | --- |\n| Files | Allow |\n| Money | Deny |"
+        show {
+            copy(
+                page = PrivacyPolicyPage.REVIEW,
+                policy = policy?.copy(policy = table),
+                draft = PrivacyPolicyDraft("| Topic | Summary |\n| --- | --- |\n| Files | Deny |", "r1"),
+                overview = AccessOverview(emptyList(), emptyList()),
+            )
+        }
+
+        compose.onNodeWithText("Summary: Allow → Deny").assertIsDisplayed()
+        compose.onNodeWithText("Money").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Removed").assertExists()
+        tap("Line by line")
+        compose.onNodeWithContentDescription("| Money | Deny |", substring = true).assertExists()
+        compose.onNodeWithText("Save").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNodeWithText("Save").assertIsEnabled()
+        assertAsked()
+    }
+
     /* ── Versions ── */
 
     @Test
@@ -223,7 +248,7 @@ class PrivacyPolicyScreenUiTest {
             )
         }
 
-        compose.onNodeWithText("CURRENT").assertIsDisplayed()
+        compose.onNodeWithText("Current").assertIsDisplayed()
         tap("Version 1")
         assertAsked("version 1")
     }

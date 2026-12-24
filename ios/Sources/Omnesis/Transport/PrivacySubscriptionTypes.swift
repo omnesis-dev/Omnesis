@@ -725,17 +725,6 @@ func subscriptionStatusLabel(_ status: String) -> String {
     }
 }
 
-/// What became of one disclosure the record sent.
-func firingDeliveryStatusLabel(_ status: String) -> String {
-    switch status {
-    case "pending": "Queued"
-    case "delivered": "Delivered"
-    case "blocked": "Blocked"
-    case "failed": "Failed"
-    default: "Unknown"
-    }
-}
-
 /// The store keeps its instants as epoch milliseconds.
 func subscriptionDate(_ millis: Int64) -> String {
     Date(timeIntervalSince1970: TimeInterval(millis) / 1000).formatted(

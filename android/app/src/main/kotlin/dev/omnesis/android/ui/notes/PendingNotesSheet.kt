@@ -3,6 +3,8 @@
 
 package dev.omnesis.android.ui.notes
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -15,8 +17,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -28,9 +28,9 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -45,10 +45,9 @@ import dev.omnesis.android.designsystem.theme.OmSpacing
 import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.notes.PendingNote
 import dev.omnesis.android.notes.exportPendingNoteAudio
+import dev.omnesis.android.ui.common.TimeFormat
 import java.time.Duration
 import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -186,12 +185,10 @@ private fun PendingNoteDiagnosticRow(
     }
 }
 
-private val CAPTURE_TIME = DateTimeFormatter.ofPattern("d MMM, HH:mm")
-
 internal fun captureSummary(note: PendingNote, now: Instant): String {
     val captured = runCatching { Instant.parse(note.capturedAt) }.getOrNull()
     val whenLabel = captured?.let {
-        "${CAPTURE_TIME.withZone(ZoneId.systemDefault()).format(it)} (${durationLabel(Duration.between(it, now))} ago)"
+        "${TimeFormat.dateTime(it.toEpochMilli())} (${durationLabel(Duration.between(it, now))} ago)"
     } ?: "Capture time unavailable"
     return "$whenLabel · ${surfaceLabel(note.surface)}"
 }

@@ -25,26 +25,22 @@ struct AccessRenameConnectionSheet: View {
     }
 
     var body: some View {
-        AccessFrame {
-            AccessTopBar(title: String(localized: "Rename")) { AccessBarButton(String(localized: "Cancel")) { dismiss() } }
-        } content: {
-            AccessScroll {
-                TextField(
-                    AccessConnectionCopy.nameLabel,
-                    text: $name,
-                    prompt: Text(AccessConnectionCopy.nameLabel).foregroundStyle(AccessUI.secondary)
-                )
-                .submitLabel(.done)
-                .modifier(AccessFieldChrome())
-                .onChange(of: name) { name = accessConnectionClampedName(name) }
-                AccessProblemText(text: trimmed == nil ? AccessConnectionCopy.nameEmpty : problem)
+        GroupedSheet(
+            title: String(localized: "Rename"),
+            confirm: .init(
+                title: String(localized: "Save"), enabled: trimmed != nil && trimmed != connection.name
+            ) { Task { await save() } },
+            busy: saving,
+            detents: [.medium, .large]
+        ) {
+            Section {
+                TextField(AccessConnectionCopy.nameLabel, text: $name)
+                    .submitLabel(.done)
+                    .onChange(of: name) { name = accessConnectionClampedName(name) }
+                    .joinedBelow(trimmed == nil || problem != nil)
+                AccessProblemRow(text: trimmed == nil ? AccessConnectionCopy.nameEmpty : problem).joinedAbove()
             }
-        } footer: {
-            AccessFooter {
-                Button(saving ? String(localized: "Saving…") : String(localized: "Save")) { Task { await save() } }
-                    .buttonStyle(AccessPrimaryButtonStyle())
-                    .disabled(saving || trimmed == nil || trimmed == connection.name)
-            }
+            .groupedRows()
         }
     }
 
@@ -109,30 +105,37 @@ struct AccessMoveConnectionSheet: View {
     }
 
     var body: some View {
-        AccessFrame {
-            AccessTopBar(title: connection.name) { AccessBarButton(String(localized: "Cancel")) { dismiss() } }
-        } content: {
-            AccessScroll {
-                AccessHeader(title: String(localized: "Move to another access level"), subtitle: AccessConnectionCopy.levelHelper)
-                VStack(alignment: .leading, spacing: 10) {
-                    ForEach(levels) { level in
-                        AccessLevelChoiceCard(level: level, selected: chosen?.id == level.id) { choice = .level(level.id) }
+        GroupedSheet(
+            title: String(localized: "Access level"),
+            confirm: .init(
+                title: String(localized: "Move"), enabled: nameProblem == nil && (choice == .new || chosen != nil)
+            ) { Task { await move() } },
+            busy: saving
+        ) {
+            Section {
+                PageHeader(title: connection.name, detail: AccessConnectionCopy.levelHelper)
+            }
+            if let problem { Section { AccessProblemRow(text: problem) }.groupedRows() }
+            Section {
+                ForEach(levels) { level in
+                    GroupedChoice(selected: chosen?.id == level.id) { choice = .level(level.id) } label: {
+                        AccessLevelSummaryLabel(level: level)
                     }
-                    AccessOptionCard(title: AccessConnectionCopy.newLevel, selected: choice == .new).onTapGesture { choice = .new }
-                    if choice == .new { AccessLevelNameField(name: $newName, problem: nameProblem) }
                 }
-                if let outcome {
-                    Text(outcome).accessText(.rowSecondary, color: AccessUI.secondary).padding(.top, 16)
+                GroupedChoice(selected: choice == .new) { choice = .new } label: { GroupedRow(title: AccessConnectionCopy.newLevel) }
+                if choice == .new {
+                    TextField(AccessConnectionCopy.levelNameLabel, text: $newName)
+                        .submitLabel(.done)
+                        .accessibilityIdentifier("access-level-name")
+                        .joinedBelow(nameProblem != nil)
+                    AccessProblemRow(text: nameProblem).joinedAbove()
                 }
-                AccessProblemText(text: problem)
+            } header: {
+                Text(String(localized: "Move to another access level"))
+            } footer: {
+                if let outcome { Text(outcome) }
             }
-            .disabled(saving)
-        } footer: {
-            AccessFooter {
-                Button(saving ? String(localized: "Moving…") : String(localized: "Move")) { Task { await move() } }
-                    .buttonStyle(AccessPrimaryButtonStyle())
-                    .disabled(saving || nameProblem != nil || (choice != .new && chosen == nil))
-            }
+            .groupedRows()
         }
     }
 
@@ -177,31 +180,51 @@ struct AccessMoveConnectionSheet: View {
     }
 }
 
-/// An access level to pick, with what it allows.
+/// Confirms the end of a connection, and asks whether the level it leaves unused goes with it.
 @available(iOS 17.0, *)
-struct AccessLevelChoiceCard: View {
-    let level: AccessLevelSummary
-    let selected: Bool
-    let select: () -> Void
+struct AccessRemoveConnectionSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let connection: AccessConnectionDetail
+    /// The level nothing else would use.
+    let level: AccessLevelSummary?
+    let remove: (AccessLevelSummary?) async -> Void
+    @State private var deletesLevel = false
 
     var body: some View {
-        HStack(alignment: .top, spacing: AccessUI.iconGap) {
-            AccessControlMark(kind: .radio, selected: selected)
-            VStack(alignment: .leading, spacing: 8) {
-                Text(level.name).accessText(.cardTitle).fixedSize(horizontal: false, vertical: true)
-                AccessCapabilityPills(holdings: accessCapabilityHoldings(rules: level.rules))
+        GroupedSheet(title: "", detents: [.medium, .large]) {
+            Section {
+                PageHeader(
+                    title: String(localized: "Remove “\(connection.name)”?"),
+                    detail: String(localized: "Its sign-in stops working immediately.")
+                )
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            if let level {
+                Section {
+                    Toggle(String(localized: "Also delete the access level “\(level.name)”"), isOn: $deletesLevel).tint(Theme.accent)
+                } footer: {
+                    Text(String(localized: "Nothing else uses it. Keep it to connect another assistant with the same access."))
+                }
+                .groupedRows()
+            }
+            Section {
+                Button(String(localized: "Remove connection"), role: .destructive) {
+                    dismiss()
+                    Task { await remove(deletesLevel ? level : nil) }
+                }
+                .accessibilityIdentifier("access.connection.remove.confirm")
+            }
+            .groupedRows()
         }
-        .padding(AccessUI.cardPadding)
-        .background(AccessUI.surface, in: .rect(cornerRadius: AccessUI.cardRadius))
-        .overlay {
-            if selected { RoundedRectangle(cornerRadius: AccessUI.cardRadius).strokeBorder(Theme.accent, lineWidth: 1.5) }
-        }
-        .contentShape(.rect(cornerRadius: AccessUI.cardRadius))
-        .onTapGesture(perform: select)
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(selected ? [.isSelected, .isButton] : .isButton)
+    }
+}
+
+/// Why something was not done, on its own row; nothing when there is no reason to give.
+@available(iOS 17.0, *)
+struct AccessProblemRow: View {
+    let text: String?
+
+    var body: some View {
+        if let text { GatewaySettingsNote(text: text, symbol: "exclamationmark.triangle.fill", tint: Theme.danger) }
     }
 }
 
@@ -245,44 +268,42 @@ struct AccessIntegrationLevelSheet: View {
     }
 
     var body: some View {
-        AccessFrame {
-            AccessTopBar(title: name) { AccessBarButton(String(localized: "Cancel")) { dismiss() } }
-        } content: {
-            AccessScroll {
-                AccessHeader(title: AccessConnectionCopy.levelSection, subtitle: String(localized: """
+        GroupedSheet(
+            title: AccessConnectionCopy.levelSection,
+            confirm: .init(title: String(localized: "Save"), enabled: overview != nil && selected != current) { Task { await save() } },
+            busy: saving
+        ) {
+            Section {
+                PageHeader(title: name, detail: String(localized: """
                 An integration reads your data only through its access level: the sources its answers may use and the privacy \
                 policy that reviews them.
                 """))
+            }
+            if let refusal { Section { AccessProblemRow(text: refusal) }.groupedRows() }
+            Section {
                 if overview != nil {
-                    if let current, !offered.contains(where: { $0.id == current }) {
-                        AccessBanner(message: String(localized: """
-                        Its access level is gone or can no longer answer, so this integration's questions are refused.
-                        """))
-                    }
-                    VStack(spacing: 10) {
-                        ForEach(offered) { level in
-                            AccessLevelChoiceCard(level: level, selected: selected == level.id) { selected = level.id }
+                    ForEach(offered) { level in
+                        GroupedChoice(selected: selected == level.id) { selected = level.id } label: {
+                            AccessLevelSummaryLabel(level: level)
                         }
-                        AccessOptionCard(
-                            title: String(localized: "No access level — questions refused"),
-                            selected: selected == nil
-                        )
-                        .onTapGesture { selected = nil }
+                    }
+                    GroupedChoice(selected: selected == nil) { selected = nil } label: {
+                        GroupedRow(title: String(localized: "No access level"), caption: String(localized: "Its questions are refused."))
                     }
                 } else if problem == nil {
-                    LoadingSkeleton(style: .cards, label: String(localized: "Loading access…"))
+                    GatewaySettingsWaitingRow(text: String(localized: "Loading access…"))
                 }
-                AccessProblemText(text: problem)
             }
-            .disabled(saving)
-        } footer: {
-            AccessFooter {
-                Button(saving ? String(localized: "Saving…") : String(localized: "Save")) { Task { await save() } }
-                    .buttonStyle(AccessPrimaryButtonStyle())
-                    .disabled(saving || overview == nil || selected == current)
-            }
+            .groupedRows()
         }
         .task { if overview == nil { await load() } }
+    }
+
+    /// Why the last save failed, else that the level it is on answers nothing.
+    private var refusal: String? {
+        if let problem { return problem }
+        guard overview != nil, let current, !offered.contains(where: { $0.id == current }) else { return nil }
+        return String(localized: "Its access level is gone or can no longer answer, so this integration's questions are refused.")
     }
 
     private func load() async {

@@ -67,34 +67,26 @@ struct WatchHookEditor: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("Send firings to") {
+                Section {
                     ForEach(WatchDestinationChoice.allCases) { option in
-                        Button { choice = option } label: {
-                            HStack {
-                                Text(option.title(app: app)).foregroundStyle(Theme.textPrimary)
-                                Spacer()
-                                if choice == option { Image(systemName: "checkmark").foregroundStyle(Theme.accent) }
-                            }
-                        }
-                        .accessibilityAddTraits(choice == option ? .isSelected : [])
+                        Button { choice = option } label: { choiceRow(option) }
+                            .accessibilityAddTraits(choice == option ? .isSelected : [])
+                    }
+                } header: {
+                    GroupHeading(String(localized: "Send firings to"))
+                } footer: {
+                    if choice == .app {
+                        note(String(localized: "Each firing wakes \(app). While it is not connected, a firing waits until it reconnects."))
                     }
                 }
+                .groupedRows()
                 switch choice {
-                case .app:
-                    Section {} footer: {
-                        Text(String(localized: "Each firing wakes \(app). While it is not connected, a firing waits until it reconnects."))
-                    }
+                case .app: EmptyView()
                 case .signed: signedFields
                 case .claudeTask: claudeFields
                 }
-                if let failure {
-                    Section {
-                        Label(failure, systemImage: "exclamationmark.triangle")
-                            .font(.subheadline)
-                            .foregroundStyle(Theme.danger)
-                    }
-                }
             }
+            .groupedPage(startsWithHeading: true)
             .disabled(busy)
             .navigationTitle("Where firings go")
             .navigationBarTitleDisplayMode(.inline)
@@ -120,22 +112,49 @@ struct WatchHookEditor: View {
         .interactiveDismissDisabled(busy)
     }
 
-    private var signedFields: some View {
-        Section {
-            addressField(prompt: "https://hooks.example.com/omnesis", label: "Address")
-        } header: {
-            Text(String(localized: "Address"))
-        } footer: {
-            VStack(alignment: .leading, spacing: 8) {
-                Text(addressWarning)
-                Text(String(localized:
-                    """
-                    Each firing is a Standard Webhooks POST signed with a secret shown once after saving. A private or Tailscale \
-                    address may use plain http.
-                    """
-                ))
+    private func choiceRow(_ option: WatchDestinationChoice) -> some View {
+        HStack(spacing: Theme.Spacing.md) {
+            GroupedRow(
+                title: option.title(app: app),
+                caption: option == .app ? String(localized: "The app that asked for this watch") : nil
+            )
+            Spacer(minLength: 0)
+            if choice == option {
+                Image(systemName: "checkmark").font(.body.weight(.semibold)).foregroundStyle(Theme.accent)
             }
         }
+        .frame(minHeight: 32)
+        .contentShape(Rectangle())
+    }
+
+    private func note(_ text: String) -> some View {
+        Text(text).font(.footnote).foregroundStyle(Theme.textSecondary)
+    }
+
+    /// Why the last save did not go through, under the field it is about.
+    @ViewBuilder
+    private var refusal: some View {
+        if let failure { GroupedOutcome(text: failure, failed: true) }
+    }
+
+    private var signedFields: some View {
+        Section {
+            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                addressField(prompt: "https://hooks.example.com/omnesis", label: "Address")
+                refusal
+            }
+        } header: {
+            GroupHeading(String(localized: "Address"))
+        } footer: {
+            VStack(alignment: .leading, spacing: 8) {
+                note(addressWarning)
+                note(String(localized: """
+                Each firing is a Standard Webhooks POST signed with a secret shown once after saving. A private or Tailscale \
+                address may use plain http.
+                """))
+            }
+        }
+        .groupedRows()
     }
 
     @ViewBuilder
@@ -145,30 +164,36 @@ struct WatchHookEditor: View {
                 prompt: "https://api.anthropic.com/v1/claude_code/routines/trig_…/fire",
                 label: "API trigger address"
             )
+            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                SecureField("API token", text: $token)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                refusal
+            }
         } header: {
-            Text(String(localized: "API trigger address"))
+            GroupHeading(String(localized: "API trigger address and token"))
         } footer: {
-            Text(addressWarning)
+            note(addressWarning)
         }
+        .groupedRows()
         Section {
-            SecureField("API token", text: $token)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-            Picker("Connection that may ask Omnesis about each firing", selection: $askGrantId) {
+            Picker(selection: $askGrantId) {
                 Text(String(localized: "This watch's connection")).tag(String?.none)
                 ForEach(askConnections, id: \.grantId) { connection in
                     Text(connection.name).tag(String?.some(connection.grantId))
                 }
+            } label: {
+                Text(String(localized: "Connection"))
             }
             .pickerStyle(.navigationLink)
+        } header: {
+            GroupHeading(String(localized: "Asks Omnesis through"))
         } footer: {
-            Text(String(localized:
-                """
-                The task is told the watch and firing ids only. To learn what the watch saw, it calls ask_omnesis with the firing \
-                id through the connection chosen here.
-                """
-            ))
+            note(String(localized: """
+            The task is told only that the watch fired. To learn what it saw, it asks Omnesis through this connection.
+            """))
         }
+        .groupedRows()
     }
 
     private var addressWarning: String {

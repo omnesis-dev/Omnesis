@@ -6,6 +6,20 @@ import XCTest
 
 /// Finding documents, people, notes and past conversations, against a live gateway.
 final class GatewayLiveE2EFindingTests: GatewayLiveE2ECase {
+    /// The app has no list of these, so the test asks the gateway's own read-only SQL.
+    private func documentsNamingADate() async throws -> [String] {
+        struct Answer: Decodable { let rows: [[String]] }
+        var request = URLRequest(url: baseURL.appendingPathComponent("sql"))
+        request.httpMethod = "POST"
+        request.setValue("Bearer \(token ?? "")", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = Data(
+            #"{"sql":"SELECT DISTINCT document_id FROM document_extracted_dates ORDER BY document_id LIMIT 30"}"#.utf8
+        )
+        let (data, _) = try await session.data(for: request)
+        return try JSONDecoder().decode(Answer.self, from: data).rows.compactMap(\.first)
+    }
+
     func testADocumentNamesItsPeopleAndDates() async throws {
         let readiness = try await search.indexerReadiness()
         // "disabled" is a host without the embedding model, where search answers by keyword.
@@ -17,13 +31,12 @@ final class GatewayLiveE2EFindingTests: GatewayLiveE2ECase {
             entry.people.contains { $0.personId == jane.id && $0.canonicalName == "Jane Doe" }
         })
         // The gateway leaves out the mentions it judged to be noise, so the first few may name none.
-        let mentioned = "SELECT DISTINCT document_id FROM document_extracted_dates ORDER BY document_id LIMIT 30"
-        let rows = try await admin.debug.query(.sqlite, sql: mentioned).rows
+        let mentioned = try await documentsNamingADate()
         var dated = false
-        for case .string(let id)? in rows.map(\.first) where !dated {
+        for id in mentioned where !dated {
             dated = try await search.documentDates(id: id).contains { $0.text?.isEmpty == false && $0.resolvedStart != nil }
         }
-        XCTAssertTrue(dated, "none of \(rows.count) documents names a date")
+        XCTAssertTrue(dated, "none of \(mentioned.count) documents names a date")
         // The corpus holds no Brain annotation and no judged merge.
         let dependents = try await refusal { try await search.annotationDependents(store: "doc", id: "missing") }
         XCTAssertEqual(dependents.status, 404)

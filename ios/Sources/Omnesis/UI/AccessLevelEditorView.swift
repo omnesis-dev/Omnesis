@@ -11,6 +11,8 @@ struct AccessLevelEditorView: View {
     @Environment(\.dismiss) var dismiss
     let level: AccessLevelSummary?
     @State var overview: AccessOverview
+    /// How many agents and defaults of agent hosts get this level, which keeps it from being deleted.
+    let hostUses: Int
     let saved: () -> Void
     @State var baseline: AccessLevelDraft
     @State var draft: AccessLevelDraft
@@ -39,6 +41,7 @@ struct AccessLevelEditorView: View {
         level: AccessLevelSummary?,
         overview: AccessOverview,
         offerWatches: Bool = false,
+        hostUses: Int = 0,
         previewConflict: Bool = false,
         previewStep: AccessFlowStep? = nil,
         previewChange: (inout AccessLevelDraft) -> Void = { _ in },
@@ -47,6 +50,7 @@ struct AccessLevelEditorView: View {
         saved: @escaping () -> Void = {}
     ) {
         self.level = level
+        self.hostUses = hostUses
         _navigation = State(initialValue: previewStep.map { AccessFlowNavigation(step: $0, started: true) } ?? AccessFlowNavigation())
         _overview = State(initialValue: overview)
         self.saved = saved
@@ -116,6 +120,12 @@ struct AccessLevelEditorView: View {
                 )
                 .accessibilityFocused($questionFocused)
                 stepContent
+                if current == .overview, let level {
+                    AccessLevelDeletionButton(level: level, overview: overview, hostUses: hostUses) {
+                        saved()
+                        dismiss()
+                    }
+                }
                 AccessProblemText(text: refusal, top: 16)
                 if let error, !conflict {
                     GatewayErrorView(context: "save this access level", error: error, onRetry: {

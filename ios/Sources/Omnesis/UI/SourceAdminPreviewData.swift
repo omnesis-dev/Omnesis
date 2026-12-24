@@ -9,7 +9,7 @@ enum SourceAdminPreviewData {
     static let devices: [DeviceRecord] = decode("""
     [{"id":"dev_studio","name":"studio-mac","kind":"collector","pairedAt":0,"online":true},
      {"id":"dev_travel","name":"travel-laptop","kind":"collector","pairedAt":0,"online":true},
-     {"id":"dev_home","name":"home-server","kind":"collector","pairedAt":0,"online":true}]
+     {"id":"dev_home","name":"home-server","kind":"collector","pairedAt":0,"online":false}]
     """)
 
     static let partitioned: SourceRecord = record("partitioned", members: ["dev_studio", "dev_travel"])
@@ -37,9 +37,14 @@ enum SourceAdminPreviewData {
     )
 
     static let status: SourceSyncStatus = decode("""
-    {"sourceId":"notes:local","deviceId":"dev_studio","state":"needs-auth","lastSyncAt":"2026-01-06T09:00:00Z",
+    {"sourceId":"notes:local","deviceId":"dev_studio","state":"needs-auth","providerId":"notes:maya","lastSyncAt":"2026-01-06T09:00:00Z",
      "members":[{"sourceId":"notes:local","deviceId":"dev_studio","state":"synced","lastSyncAt":"2026-01-06T09:00:00Z"},
                 {"sourceId":"notes:local","deviceId":"dev_travel","state":"needs-auth"}]}
+    """)
+
+    static let watermark: SourceWatermark = decode("""
+    {"sourceId":"notes:local","guarantee":"change-cut","semanticTimeThrough":"2026-01-06T08:55:00Z",
+     "observedAt":"2026-01-06T09:00:00Z","committedAt":"2026-01-06T09:00:01Z"}
     """)
 
     private static func record(_ mode: String, members: [String]) -> SourceRecord {

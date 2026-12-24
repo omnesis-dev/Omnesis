@@ -10,9 +10,9 @@ public enum DeviceAction: String, CaseIterable, Sendable {
     public var title: String {
         switch self {
         case .update: DeviceCareCopy.updateMenu
-        case .repair: "Repair device"
-        case .revoke: "Revoke device"
-        case .forget: "Forget device"
+        case .repair: String(localized: "Repair device")
+        case .revoke: String(localized: "Revoke device")
+        case .forget: String(localized: "Forget device")
         }
     }
 

@@ -3,35 +3,25 @@
 
 package dev.omnesis.android.ui.devices
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import dev.omnesis.android.R
-import dev.omnesis.android.designsystem.theme.OmSpacing
 import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.transport.dto.AccessLevelSummary
 import dev.omnesis.android.transport.dto.AccessOverview
 import dev.omnesis.android.transport.dto.DeviceRecord
 import dev.omnesis.android.transport.dto.MAX_ACCESS_NAME_LENGTH
-import dev.omnesis.android.ui.access.AccessChoice
-import dev.omnesis.android.ui.access.AccessCopyBox
-import dev.omnesis.android.ui.access.AccessDetailText
-import dev.omnesis.android.ui.access.AccessLevelChoice
-import dev.omnesis.android.ui.access.AccessOptions
-import dev.omnesis.android.ui.access.AccessTextField
+import dev.omnesis.android.ui.access.AccessLevelPickRow
+import dev.omnesis.android.ui.access.AgentCopyRow
 import dev.omnesis.android.ui.access.levelsForIntegrations
 import dev.omnesis.android.ui.access.utf16Prefix
+import dev.omnesis.android.ui.common.GroupedContent
+import dev.omnesis.android.ui.common.GroupedRow
+import dev.omnesis.android.ui.common.GroupedSection
+import dev.omnesis.android.ui.common.GroupedTextField
+import dev.omnesis.android.ui.common.PickRow
 
 internal const val INTEGRATION_KIND = "integration"
 
@@ -69,19 +59,22 @@ internal fun integrationRedeemCommands(gatewayUrl: String, pairingCode: String):
 /** The two things an integration's code is made with: its name, and the access level its questions are answered under. */
 @Composable
 internal fun IntegrationPairFields(request: DevicePairingRequest, overview: AccessOverview?, enabled: Boolean, change: (DevicePairingRequest) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(OmSpacing.sm)) {
-        AccessTextField(request.name, { change(request.copy(name = utf16Prefix(it, MAX_ACCESS_NAME_LENGTH))) }, stringResource(R.string.access_pair_name), enabled = enabled)
-        Text(
-            stringResource(R.string.access_connect_level_heading),
-            fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = OmTheme.colors.textSecondary, modifier = Modifier.padding(top = 8.dp),
-        )
-        AccessOptions {
-            overview?.let(::levelsForIntegrations).orEmpty().forEach { level ->
-                AccessLevelChoice(level, request.level?.id == level.id, enabled) { change(request.copy(level = level)) }
-            }
-            AccessChoice(stringResource(R.string.access_pair_level_later), null, request.level == null, enabled) { change(request.copy(level = null)) }
+    GroupedSection {
+        GroupedContent {
+            GroupedTextField(
+                stringResource(R.string.access_pair_name), request.name,
+                { change(request.copy(name = utf16Prefix(it, MAX_ACCESS_NAME_LENGTH))) },
+                enabled = enabled, prose = true,
+            )
         }
-        AccessDetailText(stringResource(R.string.access_integration_explanation))
+    }
+    GroupedSection(stringResource(R.string.access_connect_level_heading), stringResource(R.string.access_integration_explanation)) {
+        overview?.let(::levelsForIntegrations).orEmpty().forEach { level ->
+            AccessLevelPickRow(level, request.level?.id == level.id, enabled) { change(request.copy(level = level)) }
+        }
+        PickRow(stringResource(R.string.pair_level_later), request.level == null, enabled, stringResource(R.string.pair_level_later_help)) {
+            change(request.copy(level = null))
+        }
     }
 }
 
@@ -89,34 +82,29 @@ internal fun IntegrationPairFields(request: DevicePairingRequest, overview: Acce
 @Composable
 internal fun IntegrationRedeemSteps(gatewayUrl: String, pairingCode: String, levelName: String?, repaired: Boolean) {
     val (cli, http) = integrationRedeemCommands(gatewayUrl, pairingCode)
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(OmSpacing.md)) {
-        AccessDetailText(stringResource(R.string.access_pair_redeem))
-        AccessCopyBox(cli)
-        AccessDetailText(stringResource(R.string.access_pair_redeem_http))
-        AccessCopyBox(http)
-        AccessDetailText(when {
-            levelName == null -> stringResource(R.string.access_pair_no_level)
-            repaired -> stringResource(R.string.access_pair_level_kept, levelName)
-            else -> stringResource(R.string.access_pair_level_used, levelName)
-        })
+    val outcome = when {
+        levelName == null -> stringResource(R.string.pair_level_missing)
+        repaired -> stringResource(R.string.access_pair_level_kept, levelName)
+        else -> stringResource(R.string.access_pair_level_used, levelName)
     }
+    PairingStepGroup(stringResource(R.string.pair_integration_redeem)) { AgentCopyRow(cli) }
+    PairingStepGroup(stringResource(R.string.pair_integration_http), outcome) { AgentCopyRow(http) }
 }
 
-/** An integration's access level on its device card, and the way to change it. */
+/** An integration's access level on its device's page, and the way to change it. */
 @Composable
 internal fun IntegrationLevelRow(device: DeviceRecord, access: IntegrationAccess) {
-    val c = OmTheme.colors
     val levelId = device.accessLevelId
     val summary = when {
         levelId == null -> stringResource(R.string.access_integration_refused)
         access.overview == null -> "–"
         else -> levelsForIntegrations(access.overview).firstOrNull { it.id == levelId }?.name ?: stringResource(R.string.access_integration_level_lost)
     }
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OmSpacing.sm)) {
-        Column(Modifier.weight(1f)) {
-            Text(stringResource(R.string.access_connect_level_heading), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = c.textSecondary)
-            Text(summary, fontSize = 14.sp, color = c.textPrimary)
-        }
-        TextButton(onClick = { access.onChange(device) }) { Text(stringResource(R.string.access_action_change), color = c.accent) }
-    }
+    GroupedRow(
+        stringResource(R.string.access_connect_level_heading),
+        summary,
+        trailing = {
+            TextButton(onClick = { access.onChange(device) }) { Text(stringResource(R.string.access_action_change), color = OmTheme.colors.accent) }
+        },
+    )
 }

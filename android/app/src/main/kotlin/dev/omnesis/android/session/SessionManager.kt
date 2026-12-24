@@ -453,6 +453,11 @@ class SessionManager @Inject constructor(
     private val _ownerActionsAvailable = MutableStateFlow(false)
     val ownerActionsAvailable: StateFlow<Boolean> = _ownerActionsAvailable.asStateFlow()
 
+    private val _gatewayNotices = MutableStateFlow(GatewayNotices())
+
+    /** What waits on the gateway's own settings pages: storage running out, or a newer version. */
+    val gatewayNotices: StateFlow<GatewayNotices> = _gatewayNotices.asStateFlow()
+
     private val _taskConversationsAvailable = MutableStateFlow(false)
     val taskConversationsAvailable: StateFlow<Boolean> = _taskConversationsAvailable.asStateFlow()
 
@@ -689,6 +694,7 @@ class SessionManager @Inject constructor(
         _taskConversationsAvailable.value = false
         _accessLevelEditingAvailable.value = false
         _ownerActionsAvailable.value = false
+        _gatewayNotices.value = GatewayNotices()
         _sourceSettingsAvailable.value = false
         _dictation.value = null
         _watchRelayStatus.value = null
@@ -1099,6 +1105,7 @@ class SessionManager @Inject constructor(
         _taskConversationsAvailable.value = status.taskConversations
         _accessLevelEditingAvailable.value = status.accessLevelEditing
         _ownerActionsAvailable.value = status.ownerActions
+        _gatewayNotices.value = GatewayNotices.of(status)
         _sourceSettingsAvailable.value = status.sourceSettings
         _dictation.value = status.dictation
         _watchRelayStatus.value =

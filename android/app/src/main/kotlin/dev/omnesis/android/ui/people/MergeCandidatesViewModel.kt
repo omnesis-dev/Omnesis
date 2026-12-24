@@ -13,15 +13,15 @@ import dev.omnesis.android.transport.dto.MergeCandidatesResponse
 import dev.omnesis.android.transport.dto.MergeDecisionInspection
 import dev.omnesis.android.ui.common.CursorPagingState
 import dev.omnesis.android.ui.common.Loadable
-import dev.omnesis.android.ui.common.reloading
 import dev.omnesis.android.ui.common.appendUnique
+import dev.omnesis.android.ui.common.reloading
+import javax.inject.Inject
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import javax.inject.Inject
 
 /**
  * Drives the merge-candidate review queue. Holds the loaded page; the merge /
@@ -138,10 +138,9 @@ class MergeCandidatesViewModel @Inject constructor(
     suspend fun decision(id: String): MergeDecisionInspection = session.requireSession().search.mergeDecision(id)
 
     /** Merge the checked members of a cluster, then reload. Throws on failure. */
-    suspend fun merge(personIds: List<String>): Int {
-        val result = session.requireSession().search.mergeCluster(personIds)
+    suspend fun merge(personIds: List<String>) {
+        session.requireSession().search.mergeCluster(personIds)
         reload()
-        return result.rulesCreated
     }
 
     /** Deny every candidate in a cluster, then reload. Throws on failure. */

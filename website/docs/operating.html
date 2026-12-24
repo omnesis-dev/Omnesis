@@ -328,10 +328,12 @@ collector    omnesis-collector.service                running        41283</pre>
         <p>
           Three tools answer “is it working”: <code>omnesis status</code> for sources,
           <code>omnesis doctor</code> for everything else, and the service logs for detail. On the
-          portal's Sources page and in the mobile apps, anything worth knowing about a source
-          appears as a small icon beside the device it concerns: an information mark for a standing
-          note, a warning mark for something partly broken, an error mark for a source that has
-          stopped. Select the icon to read what it means and what to do.
+          portal's Sources page and on a source's own page in the mobile apps, anything worth
+          knowing about a source appears as a small icon beside the device it concerns: an
+          information mark for a standing note, a warning mark for something partly broken, an error
+          mark for a source that has stopped. Select the icon to read what it means and what to do.
+          In the apps, the list of sources names what is wrong under the source, and the source's
+          page opens with the most serious problem.
         </p>
 
         <h3 id="status">Status</h3>
@@ -391,8 +393,7 @@ Gateway 1.4.0  <span class="t-dim">·</span>  <span class="t-dim">devices: 3 cur
           install or assign the model that restores semantic search.
         </p>
         <p>
-          The same report is in the portal under <strong>Debug → Health</strong>, and in the iPhone
-          and Android apps under <strong>Settings → Debug → Health</strong>. A collector's own
+          The same report is in the portal under <strong>Debug → Health</strong>. A collector's own
           report covers its configuration, source access, disk, process, keyring and service; run it
           from <strong>Settings → Devices</strong> by expanding the collector and choosing
           <strong>Run</strong> under <strong>Health</strong>, or
@@ -482,11 +483,6 @@ Gateway 1.4.0  <span class="t-dim">·</span>  <span class="t-dim">devices: 3 cur
           <strong>Activity</strong> for a dated episode. Dates and times use your browser's
           timezone. An <strong>active</strong> status does not confirm that an entry is happening
           now.
-        </p>
-        <p>
-          The iPhone and Android apps have the same calendar under
-          <strong>Settings → Debug → Calendar</strong>, by day, week or month, with the origin
-          filter and the upcoming deadlines. Times there use the phone's timezone.
         </p>
 
         <h3 id="logs">Logs</h3>
@@ -865,8 +861,8 @@ omnesis storage cancel JOB_ID --yes</pre>
         </p>
         <p>
           The portal's <strong>Settings → Config</strong> tab, and
-          <strong>Settings → Gateway settings → Configuration</strong> on a phone, list every other
-          key with its current value and description. Two worth knowing:
+          <strong>Settings → Gateway settings → Advanced configuration</strong> on a phone, list
+          every other key with its current value and description. Two worth knowing:
           <code>gateway.pushWakeRetry</code> tunes how long the gateway keeps retrying a failed
           phone wake (about an hour by default), and
           <code>gateway.analyticsStreamRekeyMaxRows</code> (default <code>100000</code>) caps how

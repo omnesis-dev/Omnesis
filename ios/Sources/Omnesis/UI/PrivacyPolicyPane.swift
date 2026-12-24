@@ -16,78 +16,98 @@ struct PrivacyPolicyPane: View {
     let onRetry: () async -> Void
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-                if editing == .needsUpdate { PrivacyPolicyUpdateNote() }
-                if let notice = model.notice {
-                    PrivacyBanner(text: notice.text, tone: notice.failed ? .error : .ok)
+        Form {
+            Section { PageHeader(title: privacyPolicyDisplayName(model.name)) }
+            if editing == .needsUpdate { PrivacyPolicyUpdateNote() }
+            if let notice = model.notice {
+                Section {
+                    GatewaySettingsNote(
+                        text: notice.text,
+                        symbol: notice.failed ? "exclamationmark.triangle.fill" : "checkmark.circle.fill",
+                        tint: notice.failed ? Theme.danger : Theme.success
+                    )
                 }
-                if editing == .allowed, model.isDirty { draftNotice }
-                if let loadError = model.loadError, model.document != nil {
-                    PrivacyRefreshFailureBanner(error: loadError)
-                }
-                content
+                .groupedRows()
             }
-            .padding(.horizontal, Theme.Spacing.lg)
-            .padding(.bottom, Theme.Spacing.xl)
+            if editing == .allowed, model.isDirty { draftNotice }
+            if let loadError = model.loadError, model.document != nil {
+                PrivacyRefreshFailureSection(error: loadError)
+            }
+            content
         }
+        .groupedPage()
         .refreshable { await onRetry() }
     }
 
     private var draftNotice: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            Text(String(localized: "You have changes to this policy that are not saved."))
-                .scaledFont(size: 14)
-                .foregroundStyle(Theme.textPrimary)
-                .fixedSize(horizontal: false, vertical: true)
+        Section {
+            Text(String(localized: "You have changes to this policy that are not saved.")).foregroundStyle(Theme.textPrimary)
             Button(String(localized: "Continue editing"), action: onContinueDraft)
-                .scaledFont(size: 14, weight: .semibold)
-                .foregroundStyle(Theme.accent)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(Theme.Spacing.md)
-        .background(Theme.bgSecondary)
-        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.medium))
+        .groupedRows()
     }
 
     @ViewBuilder
     private var content: some View {
         if let policy = model.document {
-            FlatSection(
-                String(localized: "Privacy policy"),
-                trailing: policy.familyVersion.map { String(localized: "Version \($0)") }
-            ) {
-                PrivacyPolicyText(text: policy.policy)
+            Section {
+                PrivacyPolicyText(text: PrivacyPolicyText.underTitle(policy.policy, title: privacyPolicyDisplayName(model.name)))
+            } header: {
+                if let version = policy.familyVersion {
+                    Text(String(localized: "Version \(version)"))
+                }
             }
+            .groupedRows()
         } else if let loadError = model.loadError {
             GatewayErrorView(
                 context: "load the privacy policy",
                 error: loadError,
                 onRetry: { Task { await onRetry() } }
             )
-            .frame(minHeight: GatewayErrorView.minScrollHeight)
+            .listRowBackground(Color.clear)
         } else {
-            LoadingSkeleton(style: .detail, label: String(localized: "Loading policy…"))
+            LoadingSkeleton(style: .detail, label: String(localized: "Loading policy…")).listRowBackground(Color.clear)
         }
     }
 }
 
-/// A policy's Markdown, set on its own surface.
+/// A policy's Markdown, on a row of its own.
 @available(iOS 17.0, *)
 struct PrivacyPolicyText: View {
     let text: String
 
+    /// `text` without its first heading where that only repeats `title`, which the page already shows above it.
+    static func underTitle(_ text: String, title: String) -> String {
+        let body = text.drop(while: \.isWhitespace)
+        let first = body.prefix { !$0.isNewline }
+        guard first.hasPrefix("# ") else { return text }
+        let heading = first.dropFirst(2).trimmingCharacters(in: .whitespaces)
+        guard heading.caseInsensitiveCompare(title.trimmingCharacters(in: .whitespaces)) == .orderedSame else { return text }
+        return String(body.dropFirst(first.count).drop(while: \.isWhitespace))
+    }
+
     var body: some View {
-        MarkdownView(text: text)
-            .padding(Theme.Spacing.md)
+        MarkdownView(text: text, fitsTables: true)
+            .padding(.vertical, Theme.Spacing.xs)
             .frame(maxWidth: .infinity, alignment: .leading)
             .fixedSize(horizontal: false, vertical: true)
-            .background(Theme.bgSecondary)
-            .overlay {
-                RoundedRectangle(cornerRadius: Theme.Radius.medium)
-                    .stroke(Theme.borderLight, lineWidth: 1)
-            }
-            .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.medium))
+    }
+}
+
+/// Over a list or a text that is still the last one read: why it could not be read again.
+@available(iOS 17.0, *)
+struct PrivacyRefreshFailureSection: View {
+    let error: Error
+
+    var body: some View {
+        Section {
+            GatewaySettingsNote(
+                text: String(localized: "Refresh failed: \(GatewayErrorView.classify(error).title)"),
+                symbol: "exclamationmark.triangle.fill",
+                tint: Theme.warning
+            )
+        }
+        .groupedRows()
     }
 }
 
@@ -106,25 +126,11 @@ struct PrivacyReviewedUnderRow: View {
                     .scaledFont(size: 13, weight: .semibold)
                     .foregroundStyle(Theme.accent)
                 Spacer(minLength: Theme.Spacing.sm)
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(Theme.textMuted)
+                GroupedChevron()
             }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-    }
-}
-
-/// The one-line banner a screen that still shows its last good data puts
-/// above that data when a refresh fails: the failure is stated, the data is
-/// not replaced by it.
-@available(iOS 17.0, *)
-struct PrivacyRefreshFailureBanner: View {
-    let error: Error
-
-    var body: some View {
-        PrivacyBanner(text: "Refresh failed: \(GatewayErrorView.classify(error).title)")
     }
 }
 

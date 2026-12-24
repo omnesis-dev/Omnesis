@@ -43,7 +43,7 @@ func watchRouteText(_ route: WatchRoute?) -> String {
             ? String(localized: "this watch's Claude task")
             : String(localized: "this watch's webhook at \(host)")
         return route?.suspended == true
-            ? String(localized: "Firings go to \(name). It is suspended after a day of failed deliveries, until you save it again below.")
+            ? String(localized: "Firings go to \(name). It is suspended after a day of failed deliveries, until you save it again.")
             : String(localized: "Firings go to \(name), before any other route.")
     case "webhook":
         return route?.suspended == true
@@ -266,11 +266,11 @@ func isDriftedWatch(status: String, stoppedCause: String?, note: String?) -> Boo
 }
 
 /// Whether the owner may pause or resume this watch: it runs, or it is held by
-/// the owner or the agent rather than by Omnesis.
+/// the owner or the agent (`held`) rather than by Omnesis.
 func watchOwnerPausable(_ page: WatchPage) -> Bool {
     guard page.disclosure?.status != "pending_approval" else { return false }
     if page.status == "active" { return true }
-    return page.status == "paused" && (page.stoppedCause == nil)
+    return page.status == "paused" && [nil, "held"].contains(page.stoppedCause)
         && !isDriftedWatch(status: page.status, stoppedCause: page.stoppedCause, note: page.note)
 }
 
@@ -359,22 +359,6 @@ private func isWatchDecision(_ item: WatchAgentActivity, watchId: String) -> Boo
     }
 }
 
-/// What made a watch fire, in one sentence; nil for a firing nothing in the
-/// corpus is behind.
-func watchFiringSentence(documents: [WatchFiringDocument], items: [WatchFiringItem]) -> String? {
-    if items.count > 1 { return String(localized: "It matched \(items.count) items.") }
-    if let item = items.first {
-        let title = item.title ?? documents.first { $0.id == item.docId }?.title
-        guard let title, !title.isEmpty else { return String(localized: "It matched one item.") }
-        return String(localized: "It matched one item in “\(title)”.")
-    }
-    if documents.count > 1 { return String(localized: "It matched \(documents.count) documents.") }
-    guard let document = documents.first else { return nil }
-    return document.title.isEmpty
-        ? String(localized: "It matched one document.")
-        : String(localized: "It matched “\(document.title)”.")
-}
-
 /// A firing's items, each once, and the documents none of them already opens.
 func watchFiringEvidence(
     documents: [WatchFiringDocument],
@@ -387,17 +371,18 @@ func watchFiringEvidence(
     return (unique, documents.filter { !covered.contains($0.id) })
 }
 
-/// What re-stamping every stopped watch did, in one line.
+/// How many of the stopped watches run again, in one line.
 func watchRestampSummary(_ report: WatchRestampReport) -> String {
     let resumed = report.restamped.count(where: \.resumed)
-    let done = String(localized: "Re-stamped \(report.restamped.count), resumed \(resumed).")
-    guard !report.refused.isEmpty else { return done }
-    return done + " " + String(localized: "\(report.refused.count) refused and left paused.")
+    let left = report.restamped.count - resumed + report.refused.count
+    let done = String(localized: "Resumed: \(resumed).")
+    guard left > 0 else { return done }
+    return done + " " + String(localized: "Still paused: \(left).")
 }
 
 // MARK: - The watch's own hook
 
-/// What the hook's status line says: its state, its last delivery or error.
+/// What the hook's status line says: its state and its last delivery.
 func watchHookFacts(_ hook: WatchHook) -> [String] {
     var facts: [String] = []
     if hook.awaitingOwner {
@@ -411,10 +396,6 @@ func watchHookFacts(_ hook: WatchHook) -> [String] {
                 String(localized: "Last delivery \($0.formatted(date: .abbreviated, time: .shortened))")
             } ?? String(localized: "Nothing delivered yet")
         )
-    }
-    if let error = hook.lastError { facts.append(String(localized: "Last error: \(error)")) }
-    if hook.previousSecretSigning {
-        facts.append(String(localized: "The previous secret also signs until a day after it was replaced."))
     }
     return facts
 }
@@ -443,7 +424,7 @@ enum WatchDestinationChoice: String, CaseIterable, Identifiable {
 
     func title(app: String) -> String {
         switch self {
-        case .app: String(localized: "\(app), the app that asked")
+        case .app: app
         case .claudeTask: String(localized: "Claude scheduled task")
         case .signed: String(localized: "Signed webhook")
         }

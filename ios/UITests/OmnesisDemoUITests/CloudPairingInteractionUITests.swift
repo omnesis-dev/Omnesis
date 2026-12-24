@@ -268,11 +268,13 @@ final class CloudPairingInteractionUITests: XCTestCase {
         let revoked = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Revoked row")).firstMatch
         XCTAssertTrue(revoked.exists)
         XCTAssertTrue(revoked.label.contains("Revoked"))
-        XCTAssertFalse(revoked.label.contains("Gateway connection:"))
-        let unknown = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Unknown row")).firstMatch
-        XCTAssertTrue(unknown.label.contains("Active now"))
-        let missing = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Missing row")).firstMatch
-        XCTAssertTrue(missing.label.contains("Active now"))
+        XCTAssertFalse(revoked.label.contains("Live connection"), "a revoked device's open socket does not count")
+        // This iPhone has its own section in the list, so its row states no activity.
+        for name in ["Unknown row", "Missing row"] {
+            let current = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", name)).firstMatch
+            XCTAssertTrue(current.exists)
+            XCTAssertFalse(current.label.contains("Live connection"))
+        }
         launch("settings")
         showEachSettingsPath()
     }

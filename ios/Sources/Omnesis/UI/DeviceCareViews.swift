@@ -5,23 +5,8 @@ import Foundation
 #if canImport(SwiftUI) && canImport(UIKit)
 import SwiftUI
 
-// The parts of a device's card that look after it, and the sheet that reviews
+// The parts of a device's page that look after it, and the sheet that reviews
 // a revoke.
-
-/// What a device's card can show and do beyond its identity and credentials.
-struct DeviceCardCare {
-    /// The latest health check; nil when the gateway has none to give.
-    var health: DeviceDoctorEntry?
-    /// A health check is being asked for, so no other can be.
-    var asking = false
-    /// Why the device must stay paired, when another program depends on it.
-    var managedReason: String?
-    /// The gateway would command this device to update.
-    var canUpdate = false
-    var onUpdate: () -> Void = {}
-    var onRunHealth: () -> Void = {}
-    var onWithdrawRelay: () -> Void = {}
-}
 
 /// What the list needs to look after devices, and how it does.
 @available(iOS 17.0, *)
@@ -43,41 +28,10 @@ func withCode(_ text: String) -> AttributedString {
     return (try? AttributedString(markdown: text, options: options)) ?? AttributedString(text)
 }
 
-/// What needs knowing about a device; the explanations and the remedy only
-/// once its card is open.
-@available(iOS 17.0, *)
-struct DeviceNoticesView: View {
-    let notices: [DeviceNotice]
-    let expanded: Bool
-    let care: DeviceCardCare
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            ForEach(notices) { notice in
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Circle().fill(tint(notice.tone)).frame(width: 6, height: 6).alignmentGuide(.firstTextBaseline) { $0[.bottom] + 2 }
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(notice.title)
-                            .scaledFont(size: 12, weight: .medium)
-                            .foregroundStyle(tint(notice.tone))
-                        if expanded {
-                            ForEach(notice.detail, id: \.self) { line in
-                                Text(withCode(line)).scaledFont(size: 12).foregroundStyle(Theme.textSecondary)
-                            }
-                            if notice.updateResolves, care.canUpdate {
-                                DeviceCardButton(title: DeviceCareCopy.updateNow, action: care.onUpdate)
-                            }
-                        }
-                    }
-                    .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-        }
-    }
-
-    private func tint(_ tone: DeviceNotice.Tone) -> Color {
+extension DeviceNotice {
+    var tint: Color {
         switch tone {
-        case .muted: Theme.textMuted
+        case .muted: Theme.textSecondary
         case .active: Theme.accent
         case .warning: Theme.warning
         case .danger: Theme.danger
@@ -85,40 +39,35 @@ struct DeviceNoticesView: View {
     }
 }
 
+/// Something to know about a device, with the explanation and the remedy.
 @available(iOS 17.0, *)
-struct DeviceCardButton: View {
-    let title: String
-    var destructive = false
-    let action: () -> Void
-    @Environment(\.isEnabled) private var isEnabled
+struct DeviceNoticeRow: View {
+    let notice: DeviceNotice
 
     var body: some View {
-        Button(action: action) {
-            Text(title)
-                .scaledFont(size: 13, weight: .semibold)
-                .foregroundStyle(!isEnabled ? Theme.textMuted : destructive ? Theme.danger : Theme.accent)
-                .frame(minHeight: 32)
-                .contentShape(Rectangle())
+        Label {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(notice.title).foregroundStyle(Theme.textPrimary)
+                ForEach(notice.detail, id: \.self) { line in
+                    Text(withCode(line)).font(.footnote).foregroundStyle(Theme.textSecondary)
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+        } icon: {
+            Image(systemName: symbol).foregroundStyle(notice.tint)
         }
-        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var symbol: String {
+        switch notice.tone {
+        case .muted, .active: "arrow.down.circle"
+        case .warning, .danger: "exclamationmark.triangle.fill"
+        }
     }
 }
 
-@available(iOS 17.0, *)
-private struct DeviceSectionTitle: View {
-    let text: String
-
-    var body: some View {
-        Text(text)
-            .scaledFont(size: 10, weight: .semibold)
-            .tracking(0.6)
-            .textCase(.uppercase)
-            .foregroundStyle(Theme.textMuted)
-    }
-}
-
-/// The latest health check of one device, and the button that asks for
-/// another.
+/// The latest health check of one device: what is wrong first, what passed behind one row, and another check.
 @available(iOS 17.0, *)
 struct DeviceHealthSection: View {
     let entry: DeviceDoctorEntry
@@ -126,34 +75,28 @@ struct DeviceHealthSection: View {
     let onRun: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                DeviceSectionTitle(text: DeviceCareCopy.healthHeading)
-                Spacer(minLength: 0)
-                if entry.canRun {
-                    DeviceCardButton(title: action, action: onRun).disabled(asking)
-                }
+        Section {
+            if entry.outstanding, let line = entry.line {
+                GatewaySettingsWaitingRow(text: line)
+            } else if let line = entry.line {
+                let went = entry.state != .failed && entry.state != .complete
+                Text(withCode(line)).foregroundStyle(went ? Theme.textSecondary : Theme.danger)
             }
-            if let line = entry.line {
-                Text(withCode(line))
-                    .scaledFont(size: 12)
-                    .foregroundStyle(entry.state == .failed || entry.state == .complete ? Theme.danger : Theme.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            if entry.state == .complete, let report = entry.report {
-                if let done = isoDate(entry.completedAt) {
-                    Text(DeviceCareCopy.healthCompleted(done.formatted(.relative(presentation: .named))))
-                        .scaledFont(size: 11)
-                        .foregroundStyle(Theme.textMuted)
-                }
-                DeviceHealthReport(report: report)
+            if entry.state == .complete, let report = entry.report { DeviceHealthReport(report: report) }
+            if entry.canRun { Button(action, action: onRun).disabled(asking) }
+        } header: {
+            Text(DeviceCareCopy.healthHeading)
+        } footer: {
+            if entry.state == .complete, let done = isoDate(entry.completedAt) {
+                Text(DeviceCareCopy.healthCompleted(done.formatted(.relative(presentation: .named))))
             }
         }
+        .groupedRows()
     }
 
     private var action: String {
         switch entry.state {
-        case .notRun: DeviceCareCopy.healthRun
+        case .notRun: DeviceCareCopy.healthRunAll
         case .complete: DeviceCareCopy.healthRunAgain
         default: DeviceCareCopy.healthRetry
         }
@@ -164,51 +107,51 @@ struct DeviceHealthSection: View {
 private struct DeviceHealthReport: View {
     let report: DoctorReport
 
+    private var checks: [DoctorCheck] {
+        report.sections.flatMap(\.checks)
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(verdict)
-                .scaledFont(size: 13, weight: .semibold)
-                .foregroundStyle(!report.ok ? Theme.danger : healthy ? Theme.success : Theme.warning)
-            ForEach(report.sections, id: \.section) { section in
-                Text(section.section)
-                    .scaledFont(size: 11, weight: .semibold)
-                    .foregroundStyle(Theme.textMuted)
-                ForEach(section.checks, content: row)
+        let problems = checks.filter { $0.status == .fail } + checks.filter { $0.status == .warn }
+        let others = checks.filter { $0.status != .fail && $0.status != .warn }
+        if problems.isEmpty {
+            GatewaySettingsNote(text: DeviceCareCopy.healthHealthy, symbol: "checkmark.circle.fill", tint: Theme.success)
+        }
+        ForEach(problems) { DeviceHealthCheckRow(check: $0) }
+        if !others.isEmpty {
+            GroupedDisclosure {
+                ForEach(others) { DeviceHealthCheckRow(check: $0) }
+            } label: {
+                Text(DeviceCareCopy.healthOthers(others.count))
             }
         }
     }
+}
 
-    private var healthy: Bool {
-        report.ok && report.summary.warnings == 0
-    }
+@available(iOS 17.0, *)
+private struct DeviceHealthCheckRow: View {
+    let check: DoctorCheck
 
-    private var verdict: String {
-        healthy
-            ? DeviceCareCopy.healthHealthy
-            : DeviceCareCopy.healthProblems(errors: report.summary.errors, warnings: report.summary.warnings)
-    }
-
-    private func row(_ check: DoctorCheck) -> some View {
+    var body: some View {
         let (symbol, tint): (String, Color) = switch check.status {
         case .pass: ("checkmark", Theme.success)
-        case .warn: ("exclamationmark", Theme.warning)
-        case .fail: ("xmark", Theme.danger)
+        case .warn: ("exclamationmark.triangle.fill", Theme.warning)
+        case .fail: ("xmark.circle.fill", Theme.danger)
         case .notApplicable: ("minus", Theme.textMuted)
         case .unknown: ("questionmark", Theme.textMuted)
         }
-        return HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Image(systemName: symbol)
-                .font(.system(size: 10, weight: .bold))
-                .foregroundStyle(tint)
-                .frame(width: 14)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(withCode(check.message)).scaledFont(size: 12).foregroundStyle(Theme.textPrimary)
+        Label {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(withCode(check.message)).foregroundStyle(Theme.textPrimary)
                 if let hint = check.hint {
-                    Text(withCode(hint)).scaledFont(size: 11).foregroundStyle(Theme.textMuted)
+                    Text(withCode(hint)).font(.footnote).foregroundStyle(Theme.textSecondary)
                 }
             }
             .fixedSize(horizontal: false, vertical: true)
+        } icon: {
+            Image(systemName: symbol).foregroundStyle(tint)
         }
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -220,30 +163,18 @@ struct DeviceNotificationsSection: View {
     let onWithdraw: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            DeviceSectionTitle(text: DeviceCareCopy.notifications)
-            HStack {
-                Text(DeviceCareCopy.transport).foregroundStyle(Theme.textSecondary)
-                Spacer(minLength: Theme.Spacing.sm)
-                Text(device.notificationTransport).foregroundStyle(Theme.textPrimary)
-            }
-            .scaledFont(size: 12)
+        Section {
+            LabeledContent(DeviceCareCopy.transport, value: device.notificationTransport)
             if let consent = device.relayConsent {
-                HStack {
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(DeviceCareCopy.relayAllowed).scaledFont(size: 12).foregroundStyle(Theme.textPrimary)
-                        Text(approval(consent)).scaledFont(size: 11).foregroundStyle(Theme.textMuted)
-                    }
-                    Spacer(minLength: Theme.Spacing.sm)
-                    DeviceCardButton(title: DeviceCareCopy.withdraw, destructive: true, action: onWithdraw)
-                }
-            } else if device.pushPlan?.reasonCode == "relay-disabled" {
-                Text(DeviceCareCopy.relayWaiting)
-                    .scaledFont(size: 12)
-                    .foregroundStyle(Theme.textMuted)
-                    .fixedSize(horizontal: false, vertical: true)
+                GroupedRow(title: DeviceCareCopy.relayAllowed, caption: approval(consent))
+                Button("\(DeviceCareCopy.withdraw)…", role: .destructive, action: onWithdraw)
             }
+        } header: {
+            Text(DeviceCareCopy.notifications)
+        } footer: {
+            if device.relayConsent == nil, device.pushPlan?.reasonCode == "relay-disabled" { Text(DeviceCareCopy.relayWaiting) }
         }
+        .groupedRows()
     }
 
     private func approval(_ consent: DeviceRelayConsent) -> String {
@@ -306,42 +237,56 @@ struct RevokeDeviceSheet: View {
 
     var body: some View {
         let review = RevocationReview(device)
-        SourceSheet(title: DeviceCareCopy.revokeTitle(device.name)) {
-            SourceSheetNote(text: DeviceCareCopy.revokeBody)
-            if !review.connections.isEmpty {
-                SourceSheetNote(text: review.connections.count == 1 ? DeviceCareCopy.revokeStopsOne : DeviceCareCopy.revokeStopsMany)
-                ForEach(Array(review.connections.enumerated()), id: \.offset) { _, connection in
-                    Text(verbatim: "• " + connection)
-                        .scaledFont(size: 13, weight: .medium)
-                        .foregroundStyle(Theme.textPrimary)
-                }
-                SourceSheetNote(text: DeviceCareCopy.revokeOthers)
-            }
-            if !review.complete {
-                Text(DeviceCareCopy.revokeIncomplete)
-                    .scaledFont(size: 13)
-                    .foregroundStyle(Theme.warning)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            if let signIn {
-                Toggle(isOn: $stopTrusting) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(DeviceCareCopy.stopTrusting(signIn.label))
-                            .scaledFont(size: 14, weight: .medium)
-                            .foregroundStyle(Theme.textPrimary)
-                        Text(DeviceCareCopy.stopTrustingHint(signIn.label))
-                            .scaledFont(size: 12)
-                            .foregroundStyle(Theme.textSecondary)
+        NavigationStack {
+            Form {
+                Section { PageHeader(title: DeviceCareCopy.revokeTitle(device.name), detail: DeviceCareCopy.revokeBody) }
+                if !review.connections.isEmpty { connections(review.connections) }
+                if !review.complete {
+                    Section {
+                        GatewaySettingsNote(
+                            text: DeviceCareCopy.revokeIncomplete, symbol: "exclamationmark.triangle.fill", tint: Theme.warning
+                        )
                     }
-                    .fixedSize(horizontal: false, vertical: true)
+                    .groupedRows()
                 }
-                .tint(Theme.accent)
+                if let signIn {
+                    Section {
+                        Toggle(DeviceCareCopy.stopTrusting(signIn.label), isOn: $stopTrusting).tint(Theme.accent)
+                    } footer: {
+                        Text(DeviceCareCopy.stopTrustingHint(signIn.label))
+                    }
+                    .groupedRows()
+                }
+                Section {
+                    Button(DeviceAction.revoke.title, role: .destructive) {
+                        dismiss()
+                        onRevoke(stopTrusting ? signIn : nil)
+                    }
+                    .accessibilityIdentifier("devices.revoke.confirm")
+                }
+                .groupedRows()
             }
-            SourceSheetActions(confirm: DeviceCareCopy.revokeConfirm, destructive: true, onCancel: { dismiss() }, onConfirm: {
-                dismiss()
-                onRevoke(stopTrusting ? signIn : nil)
-            })
+            .groupedPage()
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+            }
         }
+        .omnesisColorScheme()
+        // The button that revokes is in sight from the start.
+        .presentationDetents(review.connections.isEmpty && signIn == nil ? [.medium, .large] : [.large])
+        .presentationDragIndicator(.visible)
+    }
+
+    private func connections(_ names: [String]) -> some View {
+        Section {
+            ForEach(names, id: \.self) { Text($0) }
+        } header: {
+            Text(names.count == 1 ? DeviceCareCopy.revokeStopsOne : DeviceCareCopy.revokeStopsMany)
+        } footer: {
+            Text(DeviceCareCopy.revokeOthers)
+        }
+        .groupedRows()
     }
 }
 #endif

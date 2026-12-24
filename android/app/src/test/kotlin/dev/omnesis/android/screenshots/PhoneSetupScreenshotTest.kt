@@ -36,6 +36,7 @@ import dev.omnesis.android.setup.ui.SetupProgress
 import dev.omnesis.android.setup.ui.SetupStepPage
 import dev.omnesis.android.setup.ui.SetupStepPageActions
 import dev.omnesis.android.setup.ui.SetupStepPageUi
+import dev.omnesis.android.ui.common.GroupedSection
 import dev.omnesis.android.ui.common.NotificationHealthBanner
 import dev.omnesis.android.ui.phonesetup.BackgroundSyncingSetupCopy
 import dev.omnesis.android.ui.phonesetup.BackgroundSyncingState
@@ -280,13 +281,15 @@ class PhoneSetupScreenshotTest {
 
     private fun settingsRows(ready: Boolean, background: BackgroundSyncingState?): @Composable () -> Unit = {
         Column(Modifier.fillMaxWidth().background(OmTheme.colors.bgPrimary).padding(OmSpacing.lg)) {
-            PhoneSetupSettingsSection(
-                summary = PhoneSetupSummary(on = 2, total = 4),
-                setupReady = ready,
-                backgroundSyncing = background,
-                onOpenSetup = {},
-                onOpenBackgroundSettings = {},
-            )
+            GroupedSection {
+                PhoneSetupSettingsSection(
+                    summary = PhoneSetupSummary(on = 2, total = 4),
+                    setupReady = ready,
+                    backgroundSyncing = background,
+                    onOpenSetup = {},
+                    onOpenBackgroundSettings = {},
+                )
+            }
         }
     }
 

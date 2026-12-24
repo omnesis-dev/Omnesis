@@ -3,6 +3,12 @@
 
 package dev.omnesis.android.screenshots
 
+import dev.omnesis.android.transport.dto.AccessOverview
+import dev.omnesis.android.transport.dto.AccessLevelSummary
+import dev.omnesis.android.transport.dto.AccessAnswerRelease
+import dev.omnesis.android.transport.dto.AccessSourceMode
+import dev.omnesis.android.transport.dto.AccessSourceBoundary
+import dev.omnesis.android.transport.dto.AccessGrantRule
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalInspectionMode
@@ -58,6 +64,14 @@ class PoliciesListScreenshotTest {
         ),
     )
 
+    private val access = AccessOverview(
+        principals = emptyList(), sources = emptyList(),
+        levels = listOf("Research assistant" to defaultFamilyId, "Kitchen helper" to defaultFamilyId, "Weekly report" to "family-work").map { (name, policy) ->
+            val everything = AccessSourceBoundary(AccessSourceMode.ALL, emptyList())
+            AccessLevelSummary(name, name, 1, listOf(AccessGrantRule.answer(everything, AccessAnswerRelease.reviewed(policy))), 1)
+        },
+    )
+
     private fun capture(name: String, dark: Boolean, content: @Composable () -> Unit) {
         captureRoboImage(filePath = "src/test/roborazzi/$name.png") {
             CompositionLocalProvider(LocalInspectionMode provides true) {
@@ -70,7 +84,7 @@ class PoliciesListScreenshotTest {
     private fun populated() = PoliciesListContent(
         state = PoliciesListUiState(
             loading = false,
-            policies = policyFamilyRows(families, defaultFamilyId),
+            policies = policyFamilyRows(families, defaultFamilyId, access),
             editability = PrivacyPolicyEditability.ALLOWED,
         ),
         onBack = {},

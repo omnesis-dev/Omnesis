@@ -198,7 +198,7 @@ fun PrivacyExchangeDetailContent(
                         Icon(
                             Icons.AutoMirrored.Outlined.ArrowBack,
                             contentDescription = "Back",
-                            tint = c.accent,
+                            tint = c.textPrimary,
                         )
                     }
                 },
@@ -446,7 +446,7 @@ fun PrivacyApprovalContent(
                         Icon(
                             Icons.AutoMirrored.Outlined.ArrowBack,
                             contentDescription = "Back",
-                            tint = c.accent,
+                            tint = c.textPrimary,
                         )
                     }
                 },

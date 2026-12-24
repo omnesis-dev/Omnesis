@@ -1459,6 +1459,8 @@ public struct StatusSnapshot: Decodable, Sendable {
     /// Everything the gateway keeps on disk. `nil` from a gateway that predates
     /// the field, or before its first measurement finishes.
     public let diskUsage: DiskUsage?
+    public var storagePressure: StoragePressure?
+    public var release: ReleaseCheck?
     public let latestActivityBySource: [String: LatestActivity]?
     /// Whether the gateway runs in experimental mode (`OMNESIS_EXPERIMENTAL`
     /// or synthetic mode). Gates not-yet-battle-tested UI such as the Watches
@@ -1548,6 +1550,8 @@ public struct StatusSnapshot: Decodable, Sendable {
         case documents
         case dbSizeBytes
         case diskUsage
+        case storagePressure
+        case release
         case latestActivityBySource
         case experimental
         case lab
@@ -1571,6 +1575,8 @@ public struct StatusSnapshot: Decodable, Sendable {
         documents = try c.decode(Documents.self, forKey: .documents)
         dbSizeBytes = try c.decodeIfPresent(Int64.self, forKey: .dbSizeBytes)
         diskUsage = try c.decodeIfPresent(DiskUsage.self, forKey: .diskUsage)
+        storagePressure = try? c.decodeIfPresent(StoragePressure.self, forKey: .storagePressure)
+        release = try? c.decodeIfPresent(ReleaseCheck.self, forKey: .release)
         latestActivityBySource = try c.decodeIfPresent(
             [String: LatestActivity].self, forKey: .latestActivityBySource
         )
@@ -1594,12 +1600,6 @@ public struct StatusSnapshot: Decodable, Sendable {
         imageSearch = try? c.decodeIfPresent(ImageSearchStatus.self, forKey: .imageSearch)
         // An unreadable map offers no features rather than failing the snapshot.
         capabilities = (try? c.decodeIfPresent(GatewayCapabilities.self, forKey: .capabilities)) ?? GatewayCapabilities()
-    }
-
-    /// What the "on disk" stat shows: the gateway's whole footprint, or the
-    /// main database alone from a gateway that does not report one.
-    public var onDiskBytes: Int64? {
-        diskUsage?.totalBytes ?? dbSizeBytes
     }
 
     /// The total of `GET /status`'s `diskUsage`; the per-store breakdown is

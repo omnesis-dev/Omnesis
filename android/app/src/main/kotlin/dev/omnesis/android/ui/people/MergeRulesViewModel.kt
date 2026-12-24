@@ -11,10 +11,11 @@ import dev.omnesis.android.session.SessionManager
 import dev.omnesis.android.sources.SourceCatalog
 import dev.omnesis.android.transport.GatewayException
 import dev.omnesis.android.transport.dto.MergeDecisionInspection
-import dev.omnesis.android.ui.common.Loadable
-import dev.omnesis.android.ui.common.reloading
 import dev.omnesis.android.ui.common.CursorPagingState
+import dev.omnesis.android.ui.common.Loadable
 import dev.omnesis.android.ui.common.appendUnique
+import dev.omnesis.android.ui.common.reloading
+import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -22,7 +23,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import javax.inject.Inject
 
 @HiltViewModel
 class MergeRulesViewModel @Inject constructor(
@@ -117,8 +117,6 @@ class MergeRulesViewModel @Inject constructor(
             load()
         }
     }
-
-    fun dismissUndoError() = _undo.update { it.copy(error = null) }
 
     suspend fun decision(id: String): MergeDecisionInspection = session.requireSession().search.mergeDecision(id)
 

@@ -128,7 +128,7 @@ class FindingThingsScreenshotTest {
     }
 
     @Test
-    @Config(qualifiers = "w411dp-h1500dp-xxhdpi")
+    @Config(qualifiers = "w411dp-h1700dp-xxhdpi")
     fun search_syntax() = capture("search_syntax") {
         Column(Modifier.background(OmTheme.colors.bgPrimary)) { SearchHelp(anchors, {}, startExpanded = true) }
     }
@@ -142,8 +142,9 @@ class FindingThingsScreenshotTest {
     fun indexer_states() = capture("indexer_states") {
         Column(Modifier.fillMaxSize().background(OmTheme.colors.bgPrimary)) {
             IndexerReadinessCard(IndexerNotice.Warming(42, "warmup", "Checking the index")) {}
-            IndexerReadinessCard(IndexerNotice.Failed("worker exited with code 1")) {}
-            IndexerReadinessCard(IndexerNotice.NeedsModel(true, "Embedding model not found")) {}
+            IndexerReadinessCard(IndexerNotice.Warming(42, "warmup", "Checking the index"), startExpanded = true) {}
+            IndexerReadinessCard(IndexerNotice.Failed("worker exited with code 1"), startExpanded = true) {}
+            IndexerReadinessCard(IndexerNotice.NeedsModel(true, "Embedding model not found"), startExpanded = true) {}
             IndexerReadinessCard(IndexerNotice.Disabled("Turned off")) {}
         }
     }

@@ -203,7 +203,7 @@ fun SearchContent(
                     },
                 )
             }
-            indexerNotice(guide.indexer)?.let { IndexerReadinessCard(it, onOpenModels) }
+            indexerNotice(guide.indexer)?.let { IndexerReadinessCard(it, onOpenModels = onOpenModels) }
 
             when (val status = state.status) {
                 SearchViewModel.Status.Idle -> SearchHelp(
@@ -400,7 +400,7 @@ private fun ResultsList(
                 HorizontalDivider(
                     thickness = 1.dp,
                     color = OmTheme.colors.borderLight,
-                    modifier = Modifier.padding(start = 44.dp),
+                    modifier = Modifier.padding(start = 44.dp, end = OmSpacing.md),
                 )
             }
         }

@@ -3,7 +3,14 @@
 
 package dev.omnesis.android.ui.settings.gateway
 
-import android.text.format.Formatter
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.icu.text.MeasureFormat
+import android.icu.util.Measure
+import android.icu.util.MeasureUnit
+import android.icu.util.ULocale
+import android.os.PersistableBundle
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,12 +25,9 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.CheckCircle
@@ -40,11 +44,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
@@ -58,13 +58,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -81,17 +81,20 @@ import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.transport.GatewayException
 import dev.omnesis.android.transport.http.GatewayStepUpException
 import dev.omnesis.android.transport.settings.GatewaySettingsResource
+import dev.omnesis.android.ui.common.ActionRow
 import dev.omnesis.android.ui.common.GatewayErrorView
+import dev.omnesis.android.ui.common.GroupedContent
+import dev.omnesis.android.ui.common.GroupedRow
 import dev.omnesis.android.ui.common.gatewayErrorKind
-import dev.omnesis.android.ui.settings.RowDivider
-import dev.omnesis.android.ui.settings.SectionLabel
+import dev.omnesis.android.ui.common.joinedAbove
 import dev.omnesis.android.ui.settings.openInCustomTab
-import kotlinx.coroutines.delay
 import java.text.NumberFormat
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import java.util.Locale
+import kotlinx.coroutines.delay
 
 /** The frame of every gateway settings screen. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -103,18 +106,21 @@ internal fun GatewaySettingsPage(
     bottomBar: @Composable () -> Unit = {},
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    GatewaySettingsScaffold(title, onBack, actions, bottomBar) { modifier ->
-        Column(
-            modifier.verticalScroll(rememberScrollState()).padding(OmSpacing.lg),
-            verticalArrangement = Arrangement.spacedBy(OmSpacing.lg),
-            content = content,
-        )
-    }
+    GatewaySettingsScaffold(title, onBack, actions, bottomBar) { modifier -> GroupedColumn(modifier, content) }
 }
 
+/** The groups of a page, one under the other. */
+@Composable
+internal fun GroupedColumn(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) = Column(
+    modifier.verticalScroll(rememberScrollState()).padding(OmSpacing.lg),
+    verticalArrangement = Arrangement.spacedBy(OmSpacing.xl),
+    content = content,
+)
+
+/** The bar and background of a page whose content scrolls in its own way. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun GatewaySettingsScaffold(
+internal fun GatewaySettingsScaffold(
     title: String,
     onBack: () -> Unit,
     actions: @Composable RowScope.() -> Unit = {},
@@ -238,22 +244,15 @@ internal fun ReadWhileShown(key: Any? = Unit, pause: () -> Long? = { null }, loa
     }
 }
 
+/** Saves what the page edits, from its bar. */
 @Composable
-internal fun Section(header: String? = null, footer: String? = null, content: @Composable ColumnScope.() -> Unit) {
-    Column {
-        header?.let { SectionLabel(it) }
-        OmnesisCard(Modifier.fillMaxWidth(), padding = OmSpacing.lg) {
-            Column(verticalArrangement = Arrangement.spacedBy(OmSpacing.md), content = content)
-        }
-        footer?.let {
-            Text(
-                it,
-                style = MaterialTheme.typography.bodySmall,
-                color = OmTheme.colors.textSecondary,
-                modifier = Modifier.padding(horizontal = OmSpacing.xs, vertical = OmSpacing.sm),
-            )
-        }
-    }
+internal fun SaveAction(enabled: Boolean, saving: Boolean, onSave: () -> Unit) =
+    BarAction(stringResource(if (saving) R.string.gateway_settings_saving else R.string.settings_save), enabled && !saving, onSave)
+
+/** The one thing a page is for, in its bar. */
+@Composable
+internal fun BarAction(label: String, enabled: Boolean, onClick: () -> Unit) = TextButton(onClick = onClick, enabled = enabled) {
+    Text(label, color = if (enabled) OmTheme.colors.accent else OmTheme.colors.textMuted)
 }
 
 enum class Tone { PLAIN, SUCCESS, WARNING, DANGER }
@@ -282,83 +281,15 @@ internal fun Note(text: String, tone: Tone = Tone.PLAIN) {
     }
 }
 
+/** A [Note] as a row of a group. [joined] to the row over it, it says what is wrong with that one, or how it went. */
 @Composable
-internal fun WaitingRow(text: String, detail: String? = null) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OmSpacing.md)) {
-        OmSpinner(Modifier.size(18.dp), color = OmTheme.colors.accent, strokeWidth = 2.dp)
-        Column {
-            Text(text, style = MaterialTheme.typography.bodyMedium, color = OmTheme.colors.textPrimary)
-            detail?.let { Note(it) }
-        }
-    }
-}
+internal fun NoteRow(text: String, tone: Tone = Tone.PLAIN, joined: Boolean = false) =
+    GroupedContent(if (joined) Modifier.joinedAbove() else Modifier) { Note(text, tone) }
 
+/** Something the gateway is doing now. */
 @Composable
-internal fun ValueRow(label: String, value: String) {
-    val c = OmTheme.colors
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(OmSpacing.lg)) {
-        Text(label, style = MaterialTheme.typography.bodyMedium, color = c.textPrimary, modifier = Modifier.weight(1f))
-        Text(
-            value,
-            style = MaterialTheme.typography.bodyMedium,
-            color = c.textSecondary,
-            textAlign = TextAlign.End,
-            modifier = Modifier.weight(1f),
-        )
-    }
-}
-
-/** Opens another screen. [content] stands in for the plain label when a row shows more. */
-@Composable
-internal fun LinkRow(onClick: () -> Unit, content: @Composable RowScope.() -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).heightIn(min = 40.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(OmSpacing.md),
-    ) {
-        content()
-        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = OmTheme.colors.textMuted, modifier = Modifier.size(20.dp))
-    }
-}
-
-@Composable
-internal fun LinkRow(label: String, detail: String? = null, onClick: () -> Unit) {
-    LinkRow(onClick) {
-        Column(Modifier.weight(1f)) {
-            Text(label, style = MaterialTheme.typography.bodyMedium, color = OmTheme.colors.textPrimary)
-            detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = OmTheme.colors.textSecondary) }
-        }
-    }
-}
-
-@Composable
-internal fun Divider() = RowDivider()
-
-@Composable
-internal fun ActionButton(label: String, enabled: Boolean = true, danger: Boolean = false, onClick: () -> Unit) {
-    val c = OmTheme.colors
-    Text(
-        label,
-        style = MaterialTheme.typography.bodyMedium,
-        color = if (!enabled) c.textMuted else if (danger) c.danger else c.accent,
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(vertical = OmSpacing.sm),
-    )
-}
-
-@Composable
-internal fun ToggleRow(label: String, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
-    val c = OmTheme.colors
-    Row(
-        Modifier.fillMaxWidth().toggleable(checked, enabled, Role.Switch, onChange),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(label, style = MaterialTheme.typography.bodyMedium, color = c.textPrimary, modifier = Modifier.weight(1f))
-        Switch(checked, onCheckedChange = null, enabled = enabled, colors = SwitchDefaults.colors(checkedTrackColor = c.accent))
-    }
-}
+internal fun WaitingRow(text: String, detail: String? = null) =
+    GroupedRow(text, detail, trailing = { OmSpinner(Modifier.size(18.dp), color = OmTheme.colors.accent, strokeWidth = 2.dp) })
 
 /** A choice shown as its current answer, with the others in a menu. */
 @Composable
@@ -373,11 +304,12 @@ internal fun <T> ChoiceRow(
     val c = OmTheme.colors
     var open by remember { mutableStateOf(false) }
     Row(
-        Modifier.fillMaxWidth().clickable(enabled = enabled, role = Role.DropdownList) { open = true }.heightIn(min = 40.dp),
+        Modifier.fillMaxWidth().clickable(enabled = enabled, role = Role.DropdownList) { open = true }
+            .heightIn(min = 52.dp).padding(horizontal = OmSpacing.lg, vertical = OmSpacing.md),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(OmSpacing.md),
     ) {
-        Text(label, style = MaterialTheme.typography.bodyMedium, color = c.textPrimary, modifier = Modifier.weight(1f))
+        Text(label, style = MaterialTheme.typography.bodyLarge, color = c.textPrimary, modifier = Modifier.weight(1f))
         Box(Modifier.weight(1.4f), contentAlignment = Alignment.CenterEnd) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
@@ -405,44 +337,12 @@ internal fun <T> ChoiceRow(
     }
 }
 
+/** A value to copy: an address, or a command for the gateway's computer. Android hides a [secret] in its clipboard preview. */
 @Composable
-internal fun Field(
-    value: String,
-    onChange: (String) -> Unit,
-    label: String? = null,
-    placeholder: String? = null,
-    modifier: Modifier = Modifier,
-    keyboard: KeyboardType = KeyboardType.Text,
-    monospace: Boolean = false,
-    singleLine: Boolean = true,
-    minLines: Int = 1,
-    error: Boolean = false,
-) {
-    val c = OmTheme.colors
-    OutlinedTextField(
-        value = value,
-        onValueChange = onChange,
-        modifier = modifier.fillMaxWidth(),
-        label = label?.let { { Text(it) } },
-        placeholder = placeholder?.let { { Text(it, color = c.textMuted) } },
-        singleLine = singleLine,
-        minLines = minLines,
-        isError = error,
-        textStyle = MaterialTheme.typography.bodyMedium.let { if (monospace) it.copy(fontFamily = FontFamily.Monospace) else it },
-        keyboardOptions = KeyboardOptions(autoCorrectEnabled = !monospace && keyboard == KeyboardType.Text, keyboardType = keyboard),
-        colors = OutlinedTextFieldDefaults.colors(
-            focusedBorderColor = c.accent, unfocusedBorderColor = c.border, errorBorderColor = c.danger,
-            focusedTextColor = c.textPrimary, unfocusedTextColor = c.textPrimary, errorTextColor = c.textPrimary,
-            focusedLabelColor = c.accent, unfocusedLabelColor = c.textSecondary, errorLabelColor = c.danger, cursorColor = c.accent,
-        ),
-    )
-}
-
-/** A value to copy: an address, or a command for the gateway's computer. */
-@Composable
-internal fun CopyRow(text: String) {
+internal fun CopyRow(text: String, label: String? = null, secret: Boolean = false) {
     val c = OmTheme.colors
     val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
     var copied by remember { mutableStateOf(false) }
     LaunchedEffect(copied) {
         if (copied) {
@@ -450,12 +350,18 @@ internal fun CopyRow(text: String) {
             copied = false
         }
     }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        SelectionContainer(Modifier.weight(1f)) {
-            Text(text, style = MaterialTheme.typography.bodySmall.monospaced(), color = c.textPrimary)
+    Row(
+        Modifier.fillMaxWidth().padding(start = OmSpacing.lg, end = OmSpacing.xs, top = OmSpacing.xs, bottom = OmSpacing.xs),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f).padding(vertical = OmSpacing.xs), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            label?.let { Text(it, style = MaterialTheme.typography.bodyLarge, color = c.textPrimary) }
+            SelectionContainer {
+                Text(text, style = MaterialTheme.typography.bodySmall.monospaced(), color = if (label == null) c.textPrimary else c.textSecondary)
+            }
         }
         IconButton(onClick = {
-            clipboard.setText(AnnotatedString(text))
+            if (secret) context.copySecret(text) else clipboard.setText(AnnotatedString(text))
             copied = true
         }) {
             Icon(
@@ -468,13 +374,19 @@ internal fun CopyRow(text: String) {
     }
 }
 
+private fun Context.copySecret(secret: String) {
+    val clip = ClipData.newPlainText("", secret)
+    clip.description.extras = PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
+    getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
+}
+
 private fun TextStyle.monospaced() = copy(fontFamily = FontFamily.Monospace)
 
 /** Opens a page outside the app. Anything but https is not offered. */
 @Composable
 internal fun WebLink(label: String, url: String) {
     val context = LocalContext.current
-    if (url.startsWith("https://")) ActionButton(label) { openInCustomTab(context, url) }
+    if (url.startsWith("https://")) ActionRow(label) { openInCustomTab(context, url) }
 }
 
 @Composable
@@ -518,15 +430,29 @@ internal fun Confirm(
 /** What to run on the gateway's computer when Omnesis may not run it itself. */
 @Composable
 internal fun HostCommand(reason: String?, command: String?) {
-    reason?.let { Note(it, Tone.WARNING) }
+    reason?.let { NoteRow(it, Tone.WARNING) }
     command?.let {
-        Note(stringResource(R.string.gateway_settings_run_this_on_the_gateways_computer_this))
+        NoteRow(stringResource(R.string.gateway_settings_run_this_on_the_gateways_computer_this))
         CopyRow(it)
     }
 }
 
+/** A size as every page writes it: "48 GB", "4.2 GB", "310 MB". */
 @Composable
-internal fun bytes(count: Long?): String = count?.let { Formatter.formatShortFileSize(LocalContext.current, it) } ?: "–"
+internal fun bytes(count: Long?): String = count?.let { sizeText(it, LocalConfiguration.current.locales[0]) } ?: "–"
+
+/** Whole units once a size has three digits, and one decimal below that, in the reader's own language. */
+internal fun sizeText(count: Long, locale: Locale): String {
+    val (size, unit) = when {
+        count >= 1e12 -> count / 1e12 to MeasureUnit.TERABYTE
+        count >= 1e9 -> count / 1e9 to MeasureUnit.GIGABYTE
+        count >= 1e6 -> count / 1e6 to MeasureUnit.MEGABYTE
+        else -> count / 1e3 to MeasureUnit.KILOBYTE
+    }
+    val whole = size >= 100 || (count < 1e9 && size >= 10)
+    val numbers = android.icu.text.NumberFormat.getInstance(locale).apply { maximumFractionDigits = if (whole) 0 else 1 }
+    return MeasureFormat.getInstance(ULocale.forLocale(locale), MeasureFormat.FormatWidth.SHORT, numbers).format(Measure(size, unit))
+}
 
 internal fun number(value: Number): String = NumberFormat.getNumberInstance().format(value)
 

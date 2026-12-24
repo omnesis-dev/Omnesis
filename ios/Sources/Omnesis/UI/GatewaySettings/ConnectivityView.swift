@@ -33,11 +33,22 @@ struct ConnectivityView: View {
             NavigationLink { McpAddressesView(resource: resource) } label: {
                 WayRow(title: "MCP server", detail: mcpDetail(value), on: mcpOn(value))
             }
+        } header: {
+            Text(String(localized: "Assistants"))
         } footer: {
             Text(String(localized: "Agents like Claude Code, Codex or ChatGPT connect to an MCP address."))
         }
-        .listRowBackground(Theme.bgSecondary)
+        .groupedRows()
         NewDevicesSection(value: value, resource: resource)
+        if let host = value.host, host.state != "unsupported", host.servesGateway != true {
+            Section("Advanced") { hostRow(host) }.groupedRows()
+        }
+    }
+
+    private func hostRow(_ host: HostTailscale) -> some View {
+        NavigationLink { HostTailscaleView(resource: resource) } label: {
+            WayRow(title: "Tailscale on the gateway's computer", detail: host.summary, on: host.servesGateway == true)
+        }
     }
 
     private func ways(_ value: Connectivity) -> some View {
@@ -54,11 +65,7 @@ struct ConnectivityView: View {
                     )
                 }
             }
-            if let host = value.host, host.state != "unsupported" {
-                NavigationLink { HostTailscaleView(resource: resource) } label: {
-                    WayRow(title: "Tailscale on the gateway's computer", detail: host.summary, on: host.servesGateway == true)
-                }
-            }
+            if let host = value.host, host.servesGateway == true { hostRow(host) }
             NavigationLink { OwnAddressView(resource: resource) } label: {
                 WayRow(
                     title: "Your own domain or reverse proxy",
@@ -71,7 +78,7 @@ struct ConnectivityView: View {
         } footer: {
             Text(String(localized: "At home your devices always connect directly, over your home network. These work side by side."))
         }
-        .listRowBackground(Theme.bgSecondary)
+        .groupedRows()
     }
 
     private func priority(_ value: Connectivity) -> some View {
@@ -95,7 +102,7 @@ struct ConnectivityView: View {
                 ? "A device that pairs gets the relay address, which works on every device with nothing to install."
                 : "A device that pairs gets the Tailscale address, which keeps its traffic on your Tailscale network.")
         }
-        .listRowBackground(Theme.bgSecondary)
+        .groupedRows()
     }
 
     private func relayDetail(_ value: Connectivity) -> String {
@@ -128,12 +135,14 @@ private struct WayRow: View {
     let on: Bool
 
     var body: some View {
-        HStack(spacing: 10) {
-            Circle().fill(on ? Theme.success : Theme.textMuted).frame(width: 8, height: 8).accessibilityHidden(true)
+        Label {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).foregroundStyle(Theme.textPrimary)
-                Text(detail).font(.footnote).foregroundStyle(Theme.textSecondary).lineLimit(2)
+                Text(detail).font(.footnote).foregroundStyle(Theme.textSecondary)
             }
+            .fixedSize(horizontal: false, vertical: true)
+        } icon: {
+            Circle().fill(on ? Theme.success : Theme.textMuted).frame(width: 8, height: 8).accessibilityHidden(true)
         }
     }
 }
@@ -152,7 +161,6 @@ private struct NewDevicesSection: View {
                     ForEach(value.policy.choices + (answer == .split ? [.split] : []), id: \.self) { Text($0.title).tag($0) }
                 }
                 .disabled(resource.busy != nil || value.relay?.incidentHold != nil)
-                Text(answer.explanation).font(.footnote).foregroundStyle(Theme.textSecondary)
                 if value.relay?.incidentHold != nil {
                     GatewaySettingsNote(
                         text: String(localized:
@@ -166,8 +174,10 @@ private struct NewDevicesSection: View {
                 }
             } header: {
                 Text(String(localized: "When a new device asks to join"))
+            } footer: {
+                Text(answer.explanation)
             }
-            .listRowBackground(Theme.bgSecondary)
+            .groupedRows()
         }
     }
 
@@ -270,8 +280,7 @@ struct ConnectivityPage<Content: View>: View {
             if let failure = resource.failure { GatewaySettingsFailureRow(error: failure) }
             if let value = resource.value { content(value) }
         }
-        .scrollContentBackground(.hidden)
-        .background(Theme.bgPrimary)
+        .groupedPage()
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await load() }

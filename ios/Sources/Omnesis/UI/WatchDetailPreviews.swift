@@ -17,7 +17,7 @@ import SwiftUI
             loadError: nil,
             onRetry: {}
         )
-        .navigationTitle("listing-unanswered")
+        .navigationTitle("Watch")
         .navigationBarTitleDisplayMode(.inline)
     }
     .preferredColorScheme(.dark)
@@ -35,7 +35,7 @@ import SwiftUI
             loadError: nil,
             onRetry: {}
         )
-        .navigationTitle("listing-unanswered")
+        .navigationTitle("Watch")
         .navigationBarTitleDisplayMode(.inline)
     }
     .preferredColorScheme(.dark)
@@ -54,7 +54,7 @@ import SwiftUI
             loadError: nil,
             onRetry: {}
         )
-        .navigationTitle("listing-unanswered")
+        .navigationTitle("Watch")
         .navigationBarTitleDisplayMode(.inline)
     }
     .preferredColorScheme(.dark)
@@ -72,7 +72,7 @@ import SwiftUI
             loadError: nil,
             onRetry: {}
         )
-        .navigationTitle("listing-unanswered")
+        .navigationTitle("Watch")
         .navigationBarTitleDisplayMode(.inline)
     }
     .preferredColorScheme(.dark)
@@ -95,7 +95,7 @@ import SwiftUI
             egressError: URLError(.cannotConnectToHost),
             onRevoke: {}
         )
-        .navigationTitle("invoice-due")
+        .navigationTitle("Watch")
         .navigationBarTitleDisplayMode(.inline)
     }
     .preferredColorScheme(.dark)
@@ -116,7 +116,7 @@ import SwiftUI
             egressLoading: true,
             onRevoke: {}
         )
-        .navigationTitle("invoice-due")
+        .navigationTitle("Watch")
         .navigationBarTitleDisplayMode(.inline)
     }
     .preferredColorScheme(.dark)
@@ -133,7 +133,7 @@ import SwiftUI
             loadError: nil,
             onRetry: {}
         )
-        .navigationTitle("large-payment")
+        .navigationTitle("Watch")
         .navigationBarTitleDisplayMode(.inline)
     }
     .preferredColorScheme(.dark)
@@ -179,7 +179,7 @@ private let previewDefinition = """
             onRetry: {},
             definition: previewDefinition
         )
-        .navigationTitle("listing-unanswered")
+        .navigationTitle("Watch")
         .navigationBarTitleDisplayMode(.inline)
     }
     .preferredColorScheme(.dark)
@@ -197,7 +197,7 @@ private let previewDefinition = """
             onRetry: {},
             definitionLoading: true
         )
-        .navigationTitle("listing-unanswered")
+        .navigationTitle("Watch")
         .navigationBarTitleDisplayMode(.inline)
     }
     .preferredColorScheme(.dark)
@@ -215,7 +215,7 @@ private let previewDefinition = """
             onRetry: {},
             definitionError: URLError(.cannotConnectToHost)
         )
-        .navigationTitle("listing-unanswered")
+        .navigationTitle("Watch")
         .navigationBarTitleDisplayMode(.inline)
     }
     .preferredColorScheme(.dark)
