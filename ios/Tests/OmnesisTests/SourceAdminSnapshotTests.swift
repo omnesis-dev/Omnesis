@@ -10,14 +10,23 @@ import XCTest
 extension PreviewSnapshotTests {
     private func sourceDetail(
         _ source: SourceRecord,
-        outcomes: [SourceDetailAction: ActionOutcome] = [:]
+        outcomes: [SourceDetailAction: ActionOutcome] = [:],
+        setup: ((inout SourceOffer) -> Void)? = nil
     )
         -> some View {
         let devices = SourceAdminPreviewData.devices
+        let catalogue = setup.map { change in
+            var offer = SourceOffer(id: source.type, name: "Notes", provider: .init(id: "notes", name: "Notes"))
+            change(&offer)
+            let listed = ListedSource(id: source.id, type: source.type, accountId: source.accountId, deviceId: source.deviceId)
+            return SourceCatalogue(offers: [offer], sources: [listed])
+        }
         return NavigationStack {
             SourceDetailView(
                 sourceId: source.id,
-                admin: SourceAdminModel(devices: devices, descriptor: SourceAdminPreviewData.descriptor),
+                admin: SourceAdminModel(
+                    devices: devices, descriptor: SourceAdminPreviewData.descriptor, catalogue: catalogue
+                ),
                 outcomes: outcomes
             )
         }
@@ -32,6 +41,21 @@ extension PreviewSnapshotTests {
     func testSourceAdminDetail() {
         snapshot(sourceDetail(SourceAdminPreviewData.partitioned), name: "source-admin-shared")
         snapshot(sourceDetail(SourceAdminPreviewData.exclusive), name: "source-admin-one-device")
+    }
+
+    /// What setting the type up again adds, from the page of the source there is.
+    func testSourceSetsUpAnother() {
+        let source = SourceAdminPreviewData.exclusive
+        let wholePage = CGSize(width: 393, height: 1250)
+        snapshot(sourceDetail(source) { _ in }, name: "source-admin-another-account", size: wholePage)
+        snapshot(
+            sourceDetail(source) {
+                $0.singleInstance = true
+                $0.multiDeviceMode = "partitioned"
+            },
+            name: "source-admin-another-device",
+            size: wholePage
+        )
     }
 
     func testSourceAdminOutcomesStayBesideWhatWasPressed() {
