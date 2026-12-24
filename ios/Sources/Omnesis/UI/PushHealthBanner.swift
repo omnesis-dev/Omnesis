@@ -57,27 +57,76 @@ struct PushHealthBanner: View {
     let onDiscardUndelivered: () -> Void
 
     @State private var confirmingDiscard = false
+    @State private var isOpen: Bool
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            if !blockedSourceIds.isEmpty {
-                blockedRow
-            }
-            if PushHealth.isBacklogged(oldestBufferedAge, blockedSourceIds: blockedSourceIds) {
-                backlogRow
-            }
-            if undelivered.setAside > 0 {
-                undeliveredRow
-            }
-        }
-        .padding(.vertical, 4)
+    /// `initiallyOpen` shows the details from the start, for previews and snapshots.
+    init(
+        blockedSourceIds: [String],
+        bufferedBatches: Int,
+        oldestBufferedAge: TimeInterval?,
+        undelivered: PushHealth.Undelivered,
+        labelForSourceId: @escaping (String) -> String,
+        retryPhase: PushHealth.RetryPhase,
+        initiallyOpen: Bool = false,
+        onRetry: @escaping () -> Void,
+        onDiscardUndelivered: @escaping () -> Void
+    ) {
+        self.blockedSourceIds = blockedSourceIds
+        self.bufferedBatches = bufferedBatches
+        self.oldestBufferedAge = oldestBufferedAge
+        self.undelivered = undelivered
+        self.labelForSourceId = labelForSourceId
+        self.retryPhase = retryPhase
+        self.onRetry = onRetry
+        self.onDiscardUndelivered = onDiscardUndelivered
+        _isOpen = State(initialValue: initiallyOpen)
     }
 
-    private var blockedRow: some View {
+    /// The ways delivery fails right now, the one that needs the owner most first.
+    private enum Failure {
+        case blocked, backlog, undelivered
+
+        var title: String {
+            switch self {
+            case .blocked: "Omnesis isn't accepting some data"
+            case .backlog: "Data isn't reaching Omnesis"
+            case .undelivered: "Some data never reached Omnesis"
+            }
+        }
+    }
+
+    private var failures: [Failure] {
+        var failures: [Failure] = []
+        if !blockedSourceIds.isEmpty { failures.append(.blocked) }
+        if PushHealth.isBacklogged(oldestBufferedAge, blockedSourceIds: blockedSourceIds) { failures.append(.backlog) }
+        if undelivered.setAside > 0 { failures.append(.undelivered) }
+        return failures
+    }
+
+    var body: some View {
+        let failures = failures
+        if let worst = failures.first {
+            AttentionNotice(tone: worst == .blocked ? .danger : .warning, title: worst.title, isOpen: $isOpen) {
+                ForEach(failures, id: \.self) { failure in
+                    VStack(alignment: .leading, spacing: 6) {
+                        if failure != worst {
+                            Text(failure.title).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.textPrimary)
+                        }
+                        switch failure {
+                        case .blocked: blockedDetails
+                        case .backlog: backlogDetails
+                        case .undelivered: undeliveredDetails
+                        }
+                    }
+                }
+            }
+            .listRowInsets(EdgeInsets())
+            .listRowBackground(Color.clear)
+        }
+    }
+
+    private var blockedDetails: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Label("Omnesis isn't accepting some data", systemImage: "lock.trianglebadge.exclamationmark.fill")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Theme.danger)
             Text(blockedNames)
                 .font(.footnote.weight(.medium))
                 .foregroundStyle(Theme.textPrimary)
@@ -87,28 +136,22 @@ struct PushHealthBanner: View {
                     + "phone only keeps a limited backlog, so collecting pauses once it is full."
             )
             .font(.footnote)
-            .foregroundStyle(Theme.textMuted)
+            .foregroundStyle(Theme.textSecondary)
             .fixedSize(horizontal: false, vertical: true)
         }
         .accessibilityElement(children: .combine)
     }
 
-    private var backlogRow: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Label("Data isn't reaching Omnesis", systemImage: "exclamationmark.arrow.trianglehead.2.clockwise.rotate.90")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Theme.warning)
-            Text(backlogDetail)
-                .font(.footnote)
-                .foregroundStyle(Theme.textMuted)
-                .fixedSize(horizontal: false, vertical: true)
-            retryControl
-            if case .reported(let outcome) = retryPhase {
-                RetryStatusLine(outcome: outcome)
-            }
+    @ViewBuilder
+    private var backlogDetails: some View {
+        Text(backlogDetail)
+            .font(.footnote)
+            .foregroundStyle(Theme.textSecondary)
+            .fixedSize(horizontal: false, vertical: true)
+        retryControl
+        if case .reported(let outcome) = retryPhase {
+            RetryStatusLine(outcome: outcome)
         }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Delivery backlog")
     }
 
     @ViewBuilder
@@ -122,26 +165,21 @@ struct PushHealthBanner: View {
             }
         } else {
             Button(retryPhase == .idle ? "Retry now" : "Try again", action: onRetry)
-                .font(.footnote.weight(.semibold))
-                .buttonStyle(.borderless)
+                .buttonStyle(AccessSecondaryButtonStyle())
         }
     }
 
-    private var undeliveredRow: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Label("Some data never reached Omnesis", systemImage: "tray.full")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Theme.textPrimary)
+    private var undeliveredDetails: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
             Text(undeliveredDetail)
                 .font(.footnote)
-                .foregroundStyle(Theme.textMuted)
+                .foregroundStyle(Theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
             Button("Discard", role: .destructive) { confirmingDiscard = true }
-                .font(.footnote.weight(.semibold))
+                .frame(minHeight: Theme.tapTarget)
+                .foregroundStyle(Theme.danger)
                 .buttonStyle(.borderless)
         }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Undelivered data")
         .confirmationDialog(
             "Discard undelivered data?",
             isPresented: $confirmingDiscard,
@@ -229,6 +267,7 @@ private struct PushHealthPreview: View {
                     undelivered: PushHealth.Undelivered(setAside: quarantinedBatches, held: heldUndeliverableBatches),
                     labelForSourceId: { _ in "Places" },
                     retryPhase: retryPhase,
+                    initiallyOpen: true,
                     onRetry: {},
                     onDiscardUndelivered: {}
                 )

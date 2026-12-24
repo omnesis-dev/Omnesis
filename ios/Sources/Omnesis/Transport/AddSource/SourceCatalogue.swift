@@ -37,7 +37,7 @@ enum SourceTileState: Equatable {
             }
         case .paused(_, let host): AddSourceCopy.tilePaused(host)
         case .join(_, let host, _, _): AddSourceCopy.tileJoin(host)
-        case .enable(_, _, let mode): AddSourceCopy.tileEnable(mode)
+        case .enable: AddSourceCopy.tileEnable
         case .exclusive(_, let host), .configure(_, let host, _), .configured(_, let host):
             AddSourceCopy.tileConfigured(host)
         }

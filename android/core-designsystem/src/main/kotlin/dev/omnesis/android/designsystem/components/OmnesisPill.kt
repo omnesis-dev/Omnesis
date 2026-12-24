@@ -15,7 +15,6 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.omnesis.android.designsystem.theme.OmRadius
-import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.designsystem.theme.PillColors
 import dev.omnesis.android.designsystem.theme.pill
 
@@ -44,17 +43,3 @@ fun OmnesisPill(
             .padding(horizontal = 8.dp, vertical = 2.dp),
     )
 }
-
-/**
- * Convenience for a sync-state string — resolves the [PillColors] from the active palette.
- * The colour always keys off the raw [state] token; [label] overrides only the rendered text
- * (e.g. raw `needs-auth` colour with a "needs auth" label), mirroring the iOS `OmnesisPill`
- * which separates `text:` from `colors:`.
- */
-@Composable
-fun OmnesisStatePill(
-    state: String?,
-    paused: Boolean = false,
-    label: String? = null,
-    modifier: Modifier = Modifier,
-) = OmnesisPill(label ?: state.orEmpty(), OmTheme.colors.pill(state, paused), modifier)

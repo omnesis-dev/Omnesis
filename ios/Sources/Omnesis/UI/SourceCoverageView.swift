@@ -12,42 +12,96 @@ enum SourceCoverageState {
     case unavailable(String)
 }
 
+/// The technical facts about a source: what it is called inside Omnesis, where it runs, and how far its data reaches.
+@available(iOS 17.0, *)
+struct SourceAboutView: View {
+    @Environment(AppStore.self) private var store
+    let source: SourceRecord
+    @State private var coverage: SourceCoverageState?
+
+    /// `coverage` shows a known reach without a request; previews and snapshots pass it.
+    init(source: SourceRecord, coverage: SourceCoverageState? = nil) {
+        self.source = source
+        _coverage = State(initialValue: coverage)
+    }
+
+    var body: some View {
+        Form {
+            Section {
+                if let ago = formatTimeAgo(store.syncStatusesBySource[source.id]?.lastSyncAt) {
+                    GroupedRow(title: SourceDetailCopy.lastSync, value: ago)
+                }
+                if let percent = store.indexStats?.bySource?[source.id]?.percentIndexed {
+                    GroupedRow(title: SourceDetailCopy.indexed, value: "\(Int(percent))%")
+                }
+                GroupedRow(
+                    title: source.archived ? SourceDetailCopy.dataFrom : SourceDetailCopy.runsOn,
+                    value: store.hostNoticeEntries(for: source).map(\.name).joined(separator: ", ")
+                )
+                if source.accountId != "local" {
+                    GroupedRow(title: SourceDetailCopy.account, value: source.accountId)
+                }
+                GroupedRow(title: SourceDetailCopy.type, value: source.type)
+                GroupedRow(title: SourceDetailCopy.sourceId, value: source.id)
+            }
+            .textSelection(.enabled)
+            .groupedRows()
+            if let coverage { SourceCoverageSection(state: coverage).groupedRows() }
+        }
+        .groupedPage()
+        .navigationTitle(SourceDetailCopy.about)
+        .navigationBarTitleDisplayMode(.inline)
+        .task {
+            guard coverage == nil, !store.isInternalSource(source.id), let admin = store.admin else { return }
+            do {
+                coverage = try await .read(admin.sourceWatermark(sourceId: source.id))
+            } catch is CancellationError {
+                return
+            } catch {
+                coverage = .unavailable(gatewayActionError(error))
+            }
+        }
+    }
+}
+
 /// How far the source's data is known to reach.
 @available(iOS 17.0, *)
-struct SourceCoverageView: View {
+private struct SourceCoverageSection: View {
     let state: SourceCoverageState
 
     var body: some View {
-        FlatSection(SourceAdminCopy.coverageTitle) {
+        Section {
             switch state {
-            case .unavailable(let reason):
-                SourceSheetNote(text: SourceAdminCopy.coverageUnavailable(reason))
-            case .read(nil):
-                SourceSheetNote(text: SourceAdminCopy.coverageNone)
+            case .unavailable(let reason): Text(SourceAdminCopy.coverageUnavailable(reason)).foregroundStyle(Theme.textSecondary)
+            case .read(nil): Text(SourceAdminCopy.coverageNone).foregroundStyle(Theme.textSecondary)
             case .read(let mark?):
-                if let guarantee = mark.guaranteeText {
-                    SourceSheetNote(text: guarantee)
-                }
-                row(SourceAdminCopy.coverageObserved, mark.observedAt)
                 row(SourceAdminCopy.coverageThrough, mark.semanticTimeThrough)
+                row(SourceAdminCopy.coverageObserved, mark.observedAt)
                 row(SourceAdminCopy.coverageUpdated, mark.committedAt)
-                if let detail = mark.detail, !detail.isEmpty {
-                    SourceSheetNote(text: detail)
-                }
+            }
+        } header: {
+            Text(SourceAdminCopy.coverageTitle)
+        } footer: {
+            if case .read(let mark?) = state {
+                Text([mark.guaranteeText, mark.detail].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " "))
             }
         }
+        .textCase(nil)
     }
 
     @ViewBuilder
     private func row(_ label: String, _ time: String?) -> some View {
-        if let time {
-            HStack {
-                Text(label).foregroundStyle(Theme.textSecondary)
-                Spacer(minLength: 12)
-                Text(formatTimeAgo(time) ?? time).foregroundStyle(Theme.textPrimary)
-            }
-            .scaledFont(size: 12)
-        }
+        if let time { GroupedRow(title: label, value: formatTimeAgo(time) ?? time) }
     }
 }
+
+#if DEBUG
+@available(iOS 17.0, *)
+#Preview("About a source") {
+    NavigationStack {
+        SourceAboutView(source: PreviewMocks.sourceGmail, coverage: .read(nil))
+    }
+    .environment(AppStore.preview(sources: PreviewMocks.sources, statusesBySource: PreviewMocks.syncStatuses))
+}
+#endif
 #endif

@@ -1971,6 +1971,7 @@ final class PreviewSnapshotTests: XCTestCase {
         quarantinedBatches: Int = 0,
         heldUndeliverableBatches: Int = 0,
         retryPhase: PushHealth.RetryPhase = .idle,
+        isOpen: Bool = true,
         labelForSourceId: @escaping (String) -> String = { $0 }
     )
         -> some View {
@@ -1983,6 +1984,7 @@ final class PreviewSnapshotTests: XCTestCase {
                     undelivered: PushHealth.Undelivered(setAside: quarantinedBatches, held: heldUndeliverableBatches),
                     labelForSourceId: labelForSourceId,
                     retryPhase: retryPhase,
+                    initiallyOpen: isOpen,
                     onRetry: {},
                     onDiscardUndelivered: {}
                 )
@@ -2039,6 +2041,17 @@ final class PreviewSnapshotTests: XCTestCase {
                 labelForSourceId: { _ in "Location Visits" }
             ),
             name: "178-push-health-blocked-empty-queue"
+        )
+    }
+
+    /// What the banner takes until it is opened: one line, naming the failure that matters most.
+    func testPushHealthBannerCollapsed() {
+        snapshot(
+            pushHealthCanvas(
+                bufferedBatches: 87, oldestBufferedAge: 3 * 24 * 60 * 60, quarantinedBatches: 2, isOpen: false
+            ),
+            name: "179-push-health-collapsed",
+            size: CGSize(width: 393, height: 300)
         )
     }
 

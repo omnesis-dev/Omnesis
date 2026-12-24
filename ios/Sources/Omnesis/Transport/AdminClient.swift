@@ -667,20 +667,6 @@ extension AdminClient {
         return try decodeOrThrow(SourceMembership.self, from: data)
     }
 
-    /// GET `/admin/sources/:id/debug` — collector-side debug snapshot.
-    /// The gateway proxies this to the device that owns the source via
-    /// the WS `source.debug` command, so the response shape is whatever
-    /// the source returns. We expose it as a free-form JSONValue so the
-    /// debug view can pretty-print it without per-source decoders.
-    public func sourceDebug(sourceId: String) async throws -> JSONValue {
-        let (data, _) = try await dispatch(
-            method: "GET",
-            path: "/admin/sources/\(percentEncode(sourceId))/debug",
-            body: nil
-        )
-        return try decodeOrThrow(JSONValue.self, from: data)
-    }
-
     /// Delete all ingested documents (and analytics rows) for a source.
     /// The first step of a resync from scratch on a gateway that predates
     /// resync modes — followed by `syncSource(...)` to fetch everything

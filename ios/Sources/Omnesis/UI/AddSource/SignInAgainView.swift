@@ -30,6 +30,7 @@ struct SignInAgainView: View {
                             AddSourceLead(text: AddSourceCopy.affects(sourceNames.joined(separator: ", ")))
                         }
                     }
+                    .padding(.bottom, Theme.Spacing.lg)
                     stage
                 }
                 .padding(Theme.Spacing.lg)
@@ -45,8 +46,17 @@ struct SignInAgainView: View {
             }
         }
         .task { await flow.start() }
+        // A stray swipe would stop the sign-in and lose what was typed; Close still leaves.
+        .interactiveDismissDisabled(isSigningIn)
         .onDisappear { flow.leave() }
         .omnesisColorScheme()
+    }
+
+    private var isSigningIn: Bool {
+        switch flow.stage {
+        case .credentials, .signIn: true
+        default: false
+        }
     }
 
     @ViewBuilder
@@ -89,7 +99,7 @@ struct SignInAgainView: View {
                 text: AddSourceCopy.renewedTail
             )
             SignInAftermath(notices: record.notices, accessEndsAt: record.accessEndsAt)
-            Button(AddSourceCopy.done) { dismiss() }.buttonStyle(AccessPrimaryButtonStyle())
+            Button(AddSourceCopy.done) { dismiss() }.buttonStyle(GroupedConfirmButtonStyle())
         case .failed(let text):
             AddSourceNote(tone: .danger, text: text)
             retryButton
@@ -97,7 +107,7 @@ struct SignInAgainView: View {
     }
 
     private var retryButton: some View {
-        Button(AddSourceCopy.tryAgain) { flow.retrySignIn() }.buttonStyle(AccessPrimaryButtonStyle())
+        Button(AddSourceCopy.tryAgain) { flow.retrySignIn() }.buttonStyle(GroupedConfirmButtonStyle())
     }
 }
 
@@ -161,7 +171,7 @@ struct SourceAttentionSection: View {
     }
 
     private func providerName(_ group: SignInAgainGroup) -> String {
-        providerNames[group.providerType] ?? group.providerType.capitalized
+        providerNames[group.providerType] ?? names(group.sourceIds)
     }
 
     private func card(_ group: SignInAgainGroup, tone: AddSourceNote.Tone, title: String, details: [String]) -> some View {
@@ -173,7 +183,7 @@ struct SourceAttentionSection: View {
             .foregroundStyle(Theme.textSecondary)
             .fixedSize(horizontal: false, vertical: true)
             Button(AddSourceCopy.signInAgain) { signingIn = group }
-                .buttonStyle(AccessSecondaryButtonStyle())
+                .buttonStyle(GroupedSecondaryButtonStyle())
         }
     }
 
@@ -187,7 +197,7 @@ struct SourceAttentionSection: View {
 }
 
 /// One thing that waits for the person: its title, and what to do about it once opened.
-private struct AttentionNotice<Content: View>: View {
+struct AttentionNotice<Content: View>: View {
     let tone: AddSourceNote.Tone
     let title: String
     @Binding var isOpen: Bool
@@ -214,7 +224,7 @@ private struct AttentionNotice<Content: View>: View {
                         .accessibilityHidden(true)
                 }
                 .font(.subheadline)
-                .padding(.horizontal, Theme.Spacing.md)
+                .padding(.horizontal, Theme.Spacing.lg)
                 .padding(.vertical, Theme.Spacing.sm)
                 .frame(minHeight: 44)
                 .contentShape(.rect)
@@ -224,12 +234,12 @@ private struct AttentionNotice<Content: View>: View {
             if isOpen {
                 VStack(alignment: .leading, spacing: Theme.Spacing.md) { content() }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding([.horizontal, .bottom], Theme.Spacing.md)
+                    .padding([.horizontal, .bottom], Theme.Spacing.lg)
                     .transition(.opacity)
             }
         }
-        .background(tone.color.opacity(0.1), in: RoundedRectangle(cornerRadius: Theme.Radius.large))
-        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.large))
+        .background(tone.color.opacity(0.1), in: RoundedRectangle(cornerRadius: 22))
+        .clipShape(RoundedRectangle(cornerRadius: 22))
     }
 }
 
@@ -246,7 +256,7 @@ private struct RemediationSteps: View {
         ForEach(Array(steps.enumerated()), id: \.offset) { index, step in
             HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.sm) {
                 Text(verbatim: "\(index + 1).").monospacedDigit()
-                MarkdownView(text: step, bodySize: 14)
+                MarkdownView(text: step, bodySize: 14, bodyColor: Theme.textSecondary)
             }
             .font(.subheadline)
             .foregroundStyle(Theme.textSecondary)
@@ -266,43 +276,6 @@ private struct RemediationSteps: View {
 
     private var steps: [String] {
         group.remediation.steps + (group.remediation.restartRequired ? [AddSourceCopy.restartCollector] : [])
-    }
-}
-
-/// Signs in again from a source's own page, when the source runs on a sign-in.
-struct SignInAgainRow: View {
-    let source: SourceRecord
-    @Environment(AppStore.self) private var store
-    @State private var signingIn: SignInAgainGroup?
-    @State private var hasSignIn = false
-
-    var body: some View {
-        let group = store.signInBehind(source)
-        // A stack rather than a group: it is there before the row is, which the
-        // task that decides on the row needs.
-        VStack(spacing: 0) {
-            if let group, hasSignIn || store.sourceAttention.needsSignIn(source.id) {
-                Button { signingIn = group } label: { label }.buttonStyle(.plain)
-                Divider().background(Theme.borderLight)
-            }
-        }
-        .signInAgainSheet($signingIn)
-        .task {
-            guard group != nil, let offers = try? await store.admin?.sourceOffers() else { return }
-            hasSignIn = offers.first { $0.id == source.type }?.hasAuthFlow == true
-        }
-    }
-
-    private var label: some View {
-        HStack(spacing: Theme.Spacing.sm) {
-            Image(systemName: "person.badge.key").font(.system(size: 14)).foregroundStyle(Theme.accent).frame(width: 20)
-            Text(AddSourceCopy.signInAgain).scaledFont(size: 14).foregroundStyle(Theme.accent)
-            Spacer()
-            Image(systemName: "chevron.right").font(.system(size: 11)).foregroundStyle(Theme.textMuted)
-        }
-        .padding(.horizontal, Theme.Spacing.md)
-        .padding(.vertical, 12)
-        .contentShape(.rect)
     }
 }
 

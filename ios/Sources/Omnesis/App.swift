@@ -906,17 +906,6 @@ public final class AppStore {
         adminCoord.sourceLabelByType[type] ?? humanName(for: type)
     }
 
-    /// Provider-declared unit noun for a source ("emails", "messages",
-    /// "activities", …). Resolved from the descriptor cache loaded at
-    /// startup so source-specific labels remain owned by the provider
-    /// package — see `SourceDescriptor.unitName`.
-    ///
-    /// Takes the descriptor id (matches `AgentDocRef.sourceType`), not
-    /// the full per-account sourceId.
-    public func sourceUnitName(forSourceType sourceType: String) -> String? {
-        adminCoord.sourceUnitName(forSourceType: sourceType)
-    }
-
     public var statusSnapshot: StatusSnapshot? {
         adminCoord.statusSnapshot
     }
@@ -3465,7 +3454,6 @@ extension AppStore {
         sourceIconByType: [String: String] = [:],
         sourceIconById: [String: String] = [:],
         sourceLabelByType: [String: String] = [:],
-        sourceUnitNameByType: [String: String] = PreviewMocks.agentSourceUnitNames,
         sourceBgColorByType: [String: String] = PreviewMocks.sourceBgColorByType,
         sourceAccentColorByType: [String: String] = PreviewMocks.sourceAccentColorByType,
         sourcesError: Error? = nil,
@@ -3513,7 +3501,6 @@ extension AppStore {
             sourceIconByType: sourceIconByType,
             sourceIconById: sourceIconById,
             sourceLabelByType: sourceLabelByType,
-            sourceUnitNameByType: sourceUnitNameByType,
             sourceBgColorByType: sourceBgColorByType,
             sourceAccentColorByType: sourceAccentColorByType,
             tasksTodayCount: tasksTodayCount,

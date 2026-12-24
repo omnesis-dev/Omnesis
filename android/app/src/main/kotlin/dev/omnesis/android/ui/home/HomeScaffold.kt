@@ -103,6 +103,7 @@ import dev.omnesis.android.ui.settings.gateway.GatewaySettingsScreenHost
 import dev.omnesis.android.ui.settings.SettingsScreen
 import dev.omnesis.android.setup.flow.PhoneSetupEntry
 import dev.omnesis.android.ui.phonesetup.PhoneSetupScreen
+import dev.omnesis.android.ui.sources.SourceAboutScreen
 import dev.omnesis.android.ui.sources.SourceDetailScreen
 import dev.omnesis.android.ui.sources.SourceRecentScreen
 import dev.omnesis.android.ui.sources.SourceSettingsScreen
@@ -1315,7 +1316,14 @@ fun HomeScaffold(
                     onOpenSettings = openSettings,
                     onOpenSourceSettings = { nav.navigate("source/${Uri.encode(it)}/settings") },
                     onOpenPageCapture = { nav.navigate("source/${Uri.encode(it)}/capture") },
+                    onOpenAbout = { nav.navigate("source/${Uri.encode(it)}/about") },
                 )
+            }
+            composable(
+                route = "source/{id}/about",
+                arguments = listOf(navArgument("id") { type = NavType.StringType }),
+            ) {
+                SourceAboutScreen(onBack = { nav.popBackStack() }, onOpenSettings = openSettings)
             }
             composable(
                 route = "source/{id}/capture",

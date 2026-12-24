@@ -8,32 +8,34 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Menu
-import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -41,20 +43,16 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -63,25 +61,23 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.omnesis.android.R
 import dev.omnesis.android.designsystem.components.LoadingStyle
 import dev.omnesis.android.designsystem.components.LoadingView
-import dev.omnesis.android.designsystem.components.NoticeButton
-import dev.omnesis.android.designsystem.components.NoticeGroup
 import dev.omnesis.android.designsystem.components.NoticeSeverity
-import dev.omnesis.android.designsystem.components.NoticeSheet
 import dev.omnesis.android.designsystem.components.NoticeUi
-import dev.omnesis.android.designsystem.components.OmnesisStatePill
 import dev.omnesis.android.designsystem.components.SourceIcon
 import dev.omnesis.android.designsystem.components.SourceIconModel
 import dev.omnesis.android.designsystem.components.SyncProgressIndicator
 import dev.omnesis.android.designsystem.theme.OmSpacing
 import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.designsystem.theme.OmnesisTheme
+import dev.omnesis.android.designsystem.theme.pill
 import dev.omnesis.android.transport.ws.DeviceSocket.ConnectionState
 import dev.omnesis.android.ui.common.GatewayErrorView
 import dev.omnesis.android.ui.common.Loadable
-import dev.omnesis.android.ui.common.isReloading
 import dev.omnesis.android.ui.common.PullToRefresh
 import dev.omnesis.android.ui.common.PushHealthBanner
+import dev.omnesis.android.ui.common.StatusLine
 import dev.omnesis.android.ui.common.inlineRefreshErrorText
+import dev.omnesis.android.ui.common.isReloading
 import dev.omnesis.android.ui.sources.add.AttentionNames
 import dev.omnesis.android.ui.sources.add.SignInAgainViewModel
 import dev.omnesis.android.ui.sources.add.SourceAttentionHost
@@ -154,8 +150,6 @@ fun SourcesContent(
     deliveryBanner: @Composable () -> Unit = {},
 ) {
     val c = OmTheme.colors
-    // The source whose notice sheet is open, by id so a refresh shows its latest notices.
-    var noticesFor by rememberSaveable { mutableStateOf<String?>(null) }
     Scaffold(
         containerColor = c.bgPrimary,
         topBar = {
@@ -196,7 +190,7 @@ fun SourcesContent(
             )
             is Loadable.Content -> {
                 val content = state.value
-                if (content.sources.isEmpty() && content.pendingRemovals.isEmpty()) {
+                if (content.sources.isEmpty() && content.removals.isEmpty()) {
                     SourcesEmptyState(onAddSource = onAddSource, onRefresh = onRetry, modifier = Modifier.padding(padding))
                 } else {
                     PullToRefresh(
@@ -225,49 +219,61 @@ fun SourcesContent(
                                 )
                             }
                         }
-                        itemsIndexed(content.pendingRemovals, key = { _, row -> "removing:${row.id}" }) { _, row ->
-                            Column(
-                                Modifier.fillMaxWidth().padding(horizontal = OmSpacing.lg, vertical = OmSpacing.sm),
-                                verticalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                Text("Removing ${row.id}", color = c.warning, style = MaterialTheme.typography.bodyMedium)
-                                Text("Managed gateway data is being deleted. Re-add is blocked until cleanup finishes. Pull to refresh status.", color = c.textSecondary, style = MaterialTheme.typography.bodySmall)
-                            }
-                        }
+                        item { Spacer(Modifier.height(OmSpacing.sm)) }
                         itemsIndexed(content.sources, key = { _, row -> row.sourceId }) { i, row ->
                             SourceRow(
                                 row,
                                 onClick = { onOpenSource(row.sourceId) },
-                                onOpenNotices = { noticesFor = row.sourceId },
-                                modifier = Modifier.padding(horizontal = OmSpacing.lg),
                             )
-                            if (i < content.sources.lastIndex) {
-                                HorizontalDivider(
-                                    color = c.borderLight,
-                                    modifier = Modifier.padding(start = 44.dp + OmSpacing.lg),
-                                )
-                            }
+                            if (i < content.sources.lastIndex || content.removals.isNotEmpty()) RowHairline()
+                        }
+                        itemsIndexed(content.removals, key = { _, row -> "removing:${row.sourceId}" }) { i, row ->
+                            RemovingSourceRow(row)
+                            if (i < content.removals.lastIndex) RowHairline()
                         }
                         item { Spacer(Modifier.height(OmSpacing.lg)) }
                     }
                     }
                 }
-                content.sources
-                    .firstOrNull { it.sourceId == noticesFor && it.noticeGroups.isNotEmpty() }
-                    ?.let { row ->
-                        NoticeSheet(
-                            title = row.label,
-                            groups = row.noticeGroups,
-                            onDismiss = { noticesFor = null },
-                            deviceHeadings = true,
-                        )
-                    }
             }
         }
     }
 }
 
+/** From where a row's text starts to where it ends. */
+@Composable
+private fun RowHairline() = HorizontalDivider(
+    color = OmTheme.colors.borderLight,
+    modifier = Modifier.padding(start = OmSpacing.lg + ROW_ICON + OmSpacing.md, end = OmSpacing.lg),
+)
+
+private val ROW_ICON = 32.dp
+
+/** One source in the list: its icon, its name, and under them whatever [content] says about it. */
+@Composable
+private fun SourceRowLayout(icon: SourceIconModel, label: String, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) = Row(
+    modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = OmSpacing.lg, vertical = OmSpacing.md),
+    horizontalArrangement = Arrangement.spacedBy(OmSpacing.md),
+) {
+    SourceIcon(icon, size = ROW_ICON, modifier = Modifier.padding(top = 2.dp))
+    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(label, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, color = OmTheme.colors.textPrimary)
+        content()
+    }
+}
+
+/** A source that is going away, once its data is deleted. */
+@Composable
+private fun RemovingSourceRow(row: SourceRemovalUi) {
+    val c = OmTheme.colors
+    SourceRowLayout(row.icon, row.label, Modifier.alpha(0.75f).semantics(mergeDescendants = true) {}) {
+        StatusLine(stringResource(R.string.source_detail_removing), c.textSecondary)
+        Text(stringResource(R.string.source_detail_removing_hint), style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+    }
+}
+
 /** Borderless overview block (iOS `OverviewCard`): indexing pill, stat grid, embedding model. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun OverviewHero(overview: SourcesOverview, modifier: Modifier = Modifier) {
     val c = OmTheme.colors
@@ -296,7 +302,7 @@ private fun OverviewHero(overview: SourcesOverview, modifier: Modifier = Modifie
         }
 
         // Stats grid — leading aligned, fixed 16dp gaps
-        Row(horizontalArrangement = Arrangement.spacedBy(OmSpacing.lg)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(OmSpacing.lg), verticalArrangement = Arrangement.spacedBy(OmSpacing.sm)) {
             StatCell(value = formatCount(overview.sourceCount), label = "sources")
             overview.totalDocs?.let { StatCell(value = formatCount(it), label = "docs") }
             overview.totalChunks?.let { StatCell(value = formatCount(it), label = "chunks") }
@@ -306,9 +312,10 @@ private fun OverviewHero(overview: SourcesOverview, modifier: Modifier = Modifie
 
         // Embedding model row
         overview.embeddingModel?.let { model ->
-            Row(horizontalArrangement = Arrangement.spacedBy(OmSpacing.sm), verticalAlignment = Alignment.CenterVertically) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(OmSpacing.sm)) {
                 Text(
                     "EMBEDDING MODEL",
+                    Modifier.align(Alignment.CenterVertically),
                     fontSize = 10.sp,
                     fontWeight = FontWeight.SemiBold,
                     letterSpacing = 0.5.sp,
@@ -316,11 +323,10 @@ private fun OverviewHero(overview: SourcesOverview, modifier: Modifier = Modifie
                 )
                 Text(
                     model,
+                    Modifier.align(Alignment.CenterVertically),
                     fontFamily = FontFamily.Monospace,
                     fontSize = 11.sp,
                     color = c.textSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -343,65 +349,20 @@ private fun StatCell(value: String, label: String) {
 }
 
 @Composable
-private fun SourceRow(
-    row: SourceRowUi,
-    onClick: () -> Unit,
-    onOpenNotices: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val c = OmTheme.colors
-    Row(
-        modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(vertical = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(OmSpacing.sm),
-        verticalAlignment = Alignment.Top,
-    ) {
-        SourceIcon(row.icon, size = 28.dp, modifier = Modifier.padding(top = 2.dp))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            // Title row
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    row.label,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = c.textPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-                Spacer(Modifier.weight(1f))
-                OmnesisStatePill(
-                    state = row.syncState,
-                    paused = row.paused,
-                    label = stateLabel(row.syncState, row.paused, compact = true),
-                )
-            }
-            // Account id
-            Text(
-                row.accountId,
-                fontFamily = FontFamily.Monospace,
-                fontSize = 11.sp,
-                color = c.textMuted,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+private fun SourceRow(row: SourceRowUi, onClick: () -> Unit) {
+    val (status, color) = sourceRowStatus(row)
+    SourceRowLayout(row.icon, row.label, Modifier.clickable(role = Role.Button, onClick = onClick)) {
+        row.account?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = OmTheme.colors.textSecondary) }
+        StatusLine(status, color)
+        if (row.syncState == "syncing" && row.hasProgress()) {
+            SyncProgressIndicator(
+                label = row.progressMessage,
+                processed = row.progressDone ?: 0,
+                total = row.progressTotal,
+                fraction = row.progressPercent?.let { (it / 100.0).toFloat() },
+                dense = true,
+                modifier = Modifier.padding(top = 4.dp),
             )
-            // Metadata row, with the notice icon beside the host device
-            MetadataRow(row, onOpenNotices)
-            if (row.syncState == "syncing" && row.hasProgress()) {
-                SyncProgressIndicator(
-                    label = row.progressMessage,
-                    processed = row.progressDone ?: 0,
-                    total = row.progressTotal,
-                    fraction = row.progressPercent?.let { (it / 100.0).toFloat() },
-                    dense = true,
-                )
-            }
-            // Latest-activity line
-            if (row.lastActivity != null) {
-                ActivityLine(row.lastActivity, row.activityAgo)
-            }
         }
     }
 }
@@ -409,85 +370,6 @@ private fun SourceRow(
 /** Whether the running sync has said anything a progress bar can show. */
 internal fun SourceRowUi.hasProgress(): Boolean =
     progressPercent != null || progressDone != null || progressMessage != null
-
-/** Whether the metadata line shows anything before the host device, which a `·` then separates it from. */
-internal fun SourceRowUi.hostFollowsMetadata(): Boolean =
-    (count != null && unit != null) || countLabel != null || percentIndexed != null
-
-@Composable
-private fun MetadataRow(row: SourceRowUi, onOpenNotices: () -> Unit) {
-    val c = OmTheme.colors
-    val count = row.count
-    val unit = row.unit
-    val pct = row.percentIndexed
-    val host = row.hostDevice
-    val notices = row.noticeGroups.flatMap { it.notices }
-    if (count == null && pct == null && host == null && row.countLabel == null && notices.isEmpty()) return
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(OmSpacing.sm),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (count != null && unit != null) {
-            Text(
-                buildAnnotatedString {
-                    withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = c.textSecondary, fontFeatureSettings = "tnum")) {
-                        append("%,d ".format(count))
-                    }
-                    withStyle(SpanStyle(color = c.textMuted)) { append(unit) }
-                },
-                fontSize = 11.sp,
-            )
-        } else if (row.countLabel != null) {
-            Text(row.countLabel, fontSize = 11.sp, color = c.textMuted)
-        }
-        if (pct != null) {
-            val p = pct.coerceIn(0.0, 100.0)
-            val pctColor = if (p >= 100.0) c.success else c.warning
-            Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(5.dp).clip(CircleShape).background(pctColor))
-                Text(
-                    "${p.toInt()}% indexed",
-                    fontSize = 11.sp,
-                    color = pctColor,
-                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                )
-            }
-        }
-        if (host != null) {
-            if (row.hostFollowsMetadata()) Text("·", fontSize = 11.sp, color = c.textMuted)
-            Text(
-                host,
-                fontSize = 11.sp,
-                color = c.textMuted,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false),
-            )
-        }
-        // One icon at the worst level across every device; the sheet names each device.
-        NoticeButton(notices, target = row.label, onOpen = onOpenNotices, worstOnly = true)
-    }
-}
-
-@Composable
-private fun ActivityLine(title: String, ago: String?) {
-    val c = OmTheme.colors
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(Icons.Outlined.Description, contentDescription = null, tint = c.textMuted, modifier = Modifier.size(10.dp))
-        Text(
-            title,
-            fontSize = 11.sp,
-            color = c.textSecondary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false),
-        )
-        if (ago != null) {
-            Text("·", fontSize = 11.sp, color = c.textMuted)
-            Text(ago, fontSize = 11.sp, color = c.textMuted, maxLines = 1)
-        }
-    }
-}
 
 /** Warning-tinted label shown when cached rows are served after a failed refresh. */
 @Composable
@@ -558,29 +440,6 @@ private fun indexingState(overview: SourcesOverview): IndexingPillState {
     }
 }
 
-/**
- * iOS sync-state → pill label. paused trumps the raw state. The list-row pill uses a
- * tighter `needs-auth → "auth"` label (`compact = true`, mirroring iOS
- * `SourcesView.pillLabel`) while the detail STATUS pill spells out `"needs auth"`
- * (mirroring iOS `SourcesView.stateLabel`).
- */
-internal fun stateLabel(state: String, paused: Boolean, compact: Boolean = false): String = when {
-    paused -> "paused"
-    else -> when (state) {
-        "syncing" -> "syncing"
-        "synced", "completed" -> "synced"
-        "error" -> "error"
-        "needs-auth" -> if (compact) "auth" else "needs auth"
-        "auth-expiring" -> "expiring"
-        "rate-limited" -> if (compact) "limited" else "rate limited"
-        "stale" -> "stale"
-        "disabled" -> "disabled"
-        // Anything unrecognised is shown under its own name rather than
-        // relabelled: calling an unknown state "idle" hides it entirely.
-        else -> state.ifBlank { "idle" }
-    }
-}
-
 // MARK: - Previews
 
 private fun sampleContent() = SourcesContent(
@@ -591,39 +450,22 @@ private fun sampleContent() = SourcesContent(
     ),
     sources = listOf(
         SourceRowUi(
-            sourceId = "gmail:user@example.com", label = "Gmail", accountId = "user@example.com",
-            icon = SourceIconModel(fallbackInitial = "G"), countLabel = "509 emails",
-            syncState = "syncing", percentIndexed = 100.0, hostDevice = "studio-desktop",
-            lastActivity = "Welcome to your weekly summary", progressPercent = 50.0,
-            progressMessage = "Page 6 of 12", paused = false, count = 509, unit = "emails",
-            activityAgo = "1m ago",
+            sourceId = "gmail:user@example.com", label = "Gmail", account = "user@example.com",
+            icon = SourceIconModel(fallbackInitial = "G"), syncState = "syncing", percentIndexed = 100.0,
+            progressPercent = 50.0, progressMessage = "Fetching messages", progressDone = 6, progressTotal = 12,
         ),
         SourceRowUi(
-            sourceId = "apple-notes:user@example.com", label = "Apple Notes", accountId = "user@example.com",
-            icon = SourceIconModel(fallbackInitial = "N"), countLabel = "4 notes",
-            syncState = "synced", percentIndexed = null, hostDevice = "studio-desktop",
-            lastActivity = "Standup notes — Mar 9", progressPercent = null, progressMessage = null,
-            paused = false, count = 4, unit = "notes", activityAgo = "20m ago",
+            sourceId = "apple-notes:user@example.com", label = "Apple Notes", account = "user@example.com",
+            icon = SourceIconModel(fallbackInitial = "N"), syncState = "synced", percentIndexed = 98.0,
         ),
         SourceRowUi(
-            sourceId = "whatsapp-messages:+15550100000", label = "WhatsApp", accountId = "+15550100000",
-            icon = SourceIconModel(fallbackInitial = "W"), countLabel = "17,421 messages",
-            syncState = "error", percentIndexed = 100.0, hostDevice = "studio-desktop",
-            lastActivity = null, progressPercent = null, progressMessage = null,
-            paused = false, count = 17_421, unit = "messages", activityAgo = null,
-            noticeGroups = listOf(
-                NoticeGroup(
-                    "studio-desktop",
-                    listOf(NoticeUi(NoticeSeverity.ERROR, "The last sync failed")),
-                ),
-            ),
+            sourceId = "whatsapp-messages:+15550100000", label = "WhatsApp", account = "+15550100000",
+            icon = SourceIconModel(fallbackInitial = "W"), syncState = "error",
+            worstNotice = NoticeUi(NoticeSeverity.ERROR, "The last sync failed"),
         ),
         SourceRowUi(
-            sourceId = "strava:1234567", label = "Strava", accountId = "1234567",
-            icon = SourceIconModel(fallbackInitial = "S"), countLabel = "10 activities",
-            syncState = "idle", percentIndexed = null, hostDevice = "studio-desktop",
-            lastActivity = null, progressPercent = null, progressMessage = null,
-            paused = true, count = 10, unit = "activities", activityAgo = null,
+            sourceId = "strava:1234567", label = "Strava", account = "1234567",
+            icon = SourceIconModel(fallbackInitial = "S"), syncState = "idle", paused = true,
         ),
     ),
 )

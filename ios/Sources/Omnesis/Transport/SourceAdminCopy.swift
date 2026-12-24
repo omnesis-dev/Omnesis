@@ -6,11 +6,11 @@ import Foundation
 /// The words of managing a source that already exists.
 enum SourceAdminCopy {
     static var joinMenu: String {
-        String(localized: "Join a device…")
+        String(localized: "Add another device")
     }
 
     static var detachMenu: String {
-        String(localized: "Detach a device…")
+        String(localized: "Remove a device")
     }
 
     static var importMenu: String {
@@ -18,88 +18,94 @@ enum SourceAdminCopy {
     }
 
     static var moveMenu: String {
-        String(localized: "Move to another device…")
+        String(localized: "Move to another device")
+    }
+
+    static var details: String {
+        String(localized: "Details")
+    }
+
+    static var deviceOffline: String {
+        String(localized: "Offline")
     }
 
     static var captureMenu: String {
         String(localized: "Page capture")
     }
 
-    static func joinTitle(_ label: String) -> String {
-        String(localized: "Join a device to \(label)")
+    static func joinTitle(_ source: String) -> String {
+        String(localized: "Which device should also read \(source)?")
     }
 
-    static func joinBodyOne(name: String, id: String) -> String {
-        String(format: String(localized: "%1$@ starts contributing to %2$@ alongside its current device."), name, id)
+    static func joinBodyOne(name: String, source: String) -> String {
+        String(format: String(localized: "%1$@ starts reading %2$@ too, alongside the device that reads it now."), name, source)
     }
 
-    static func joinBodyMany(name: String, id: String) -> String {
-        String(format: String(localized: "%1$@ starts contributing to %2$@ alongside its current devices."), name, id)
+    static func joinBodyMany(name: String, source: String) -> String {
+        String(format: String(localized: "%1$@ starts reading %2$@ too, alongside the devices that read it now."), name, source)
     }
 
     static var joinEmpty: String {
-        String(localized: "No other device can host this source: every device that could is already a member.")
+        String(localized: "Every device that can read this source already does.")
     }
 
     static var joinConfirm: String {
-        String(localized: "Join")
+        String(localized: "Add device")
     }
 
-    static func detachTitle(_ label: String) -> String {
-        String(localized: "Detach a device from \(label)")
+    static func detachTitle(_ source: String) -> String {
+        String(localized: "Which device should stop reading \(source)?")
     }
 
     static var detachConfirm: String {
-        String(localized: "Detach device")
+        String(localized: "Remove device")
     }
 
     static var detachConfirmDelete: String {
-        String(localized: "Detach and delete device data")
+        String(localized: "Remove device and its data")
     }
 
-    static func detachPartitioned(device: String, id: String) -> String {
+    static func detachPartitioned(device: String, source: String) -> String {
         let format = String(localized: """
-        Delete %1$@'s managed gateway contribution to %2$@. Other members' data stays. Originals, \
-        backups and exports are not deleted; this is not physical secure erasure.
+        Everything %1$@ sent for %2$@ is deleted from Omnesis. What the other devices sent stays.
         """)
-        return String(format: format, device, id)
+        return String(format: format, device, source)
     }
 
-    static func detachShared(device: String, id: String) -> String {
-        let format = String(localized: """
-        %1$@ stops contributing to %2$@. Shared indexed data stays; if the source is partitioned when \
-        the gateway handles the request, this device’s contribution is deleted. Other members’ data \
-        stays. Originals, backups and exports are not deleted; this is not physical secure erasure.
-        """)
-        return String(format: format, device, id)
+    static func detachShared(device: String, source: String) -> String {
+        String(format: String(localized: "%1$@ stops reading %2$@. What is already in Omnesis stays."), device, source)
     }
 
-    static var detachTail: String {
+    static var detachSharedDetails: String {
+        String(localized: "If each device keeps its own data by the time this runs, what this device sent is deleted.")
+    }
+
+    static var detachDetails: String {
         String(localized: """
-        If this device owns the source, ownership passes to a remaining member. The gateway checks \
-        current membership: the last member cannot detach. An offline device learns the change when it \
-        reconnects.
+        The originals, your backups and files you exported are not deleted. If this device is in charge \
+        of the source, another one takes over. The last device cannot be removed. A device that is \
+        offline finds out when it reconnects.
         """)
     }
 
-    static func moveTitle(_ label: String) -> String {
-        String(localized: "Move \(label) to another device")
+    static func moveTitle(_ source: String) -> String {
+        String(localized: "Which device should read \(source)?")
     }
 
-    static func moveBody(toName: String, id: String, fromName: String) -> String {
+    static func moveBody(toName: String, source: String, fromName: String) -> String {
         let format = String(localized: """
-        %1$@ takes over %2$@; %3$@ stops syncing it. Indexed documents stay, but credentials do not \
-        travel — if the source needs a sign-in, sign in on %1$@ afterwards.
+        %1$@ reads %2$@ from now on, and %3$@ stops. What is already in Omnesis stays. If the source \
+        needs a sign-in, sign in again on %1$@ afterwards.
         """)
-        return String(format: format, toName, id, fromName)
+        return String(format: format, toName, source, fromName)
     }
 
     static var moveConfirm: String {
         String(localized: "Move")
     }
 
-    static func moveDone(id: String, device: String) -> String {
-        String(format: String(localized: "Moved %1$@ to %2$@."), id, device)
+    static func moveDone(source: String, device: String) -> String {
+        String(format: String(localized: "%2$@ reads %1$@ from now on."), source, device)
     }
 
     static var memberSyncing: String {
@@ -167,7 +173,7 @@ enum SourceAdminCopy {
     }
 
     static var resyncQueuedOffline: String {
-        String(localized: "Resync queued; no member is online")
+        String(localized: "Resync queued; no device is online")
     }
 
     static func resyncSentTo(_ names: String) -> String {
@@ -218,12 +224,20 @@ enum SourceAdminCopy {
         String(localized: "How")
     }
 
+    static var resyncInPlaceSummary: String {
+        String(localized: "Updates what is here; nothing is deleted")
+    }
+
+    static var resyncFromScratchSummary: String {
+        String(localized: "Deletes everything, then imports it again")
+    }
+
     static var wholeSource: String {
         String(localized: "Whole source")
     }
 
     static var everyDevice: String {
-        String(localized: "every device")
+        String(localized: "Every device")
     }
 
     static func memberInPlace(device: String, label: String) -> String {
@@ -259,7 +273,7 @@ enum SourceAdminCopy {
 
     static var importUnknown: String {
         String(localized: """
-        The gateway no longer knows this import; it may have restarted. Check the source’s recent items \
+        Omnesis no longer knows this import; it may have restarted. Check the source’s recent items \
         before importing again.
         """)
     }
@@ -329,11 +343,11 @@ enum SourceAdminCopy {
     }
 
     static var coverageTitle: String {
-        String(localized: "Coverage watermark")
+        String(localized: "How far the data reaches")
     }
 
     static var coverageNone: String {
-        String(localized: "No completed sync has recorded coverage yet.")
+        String(localized: "Not known yet. It is recorded when a sync finishes.")
     }
 
     static func coverageUnavailable(_ error: String) -> String {
@@ -341,31 +355,31 @@ enum SourceAdminCopy {
     }
 
     static var coverageObserved: String {
-        String(localized: "Observed")
+        String(localized: "Last checked")
     }
 
     static var coverageThrough: String {
-        String(localized: "Semantic time through")
+        String(localized: "Covers up to")
     }
 
     static var coverageUpdated: String {
-        String(localized: "Updated")
+        String(localized: "Recorded")
     }
 
     static var coverageChangeCut: String {
-        String(localized: "The source reported a durable upstream change position.")
+        String(localized: "The source says exactly how far it has read.")
     }
 
     static var coverageSnapshot: String {
-        String(localized: "The source completed a bounded snapshot of its configured scope.")
+        String(localized: "The source read everything it is set to cover.")
     }
 
     static var coverageBestEffort: String {
-        String(localized: "The source finished a scan, but cannot prove a complete upstream cut.")
+        String(localized: "The source finished reading, but cannot tell whether it missed anything.")
     }
 
     static var coverageObservation: String {
-        String(localized: "A source sync completed at this time; it does not prove upstream completeness.")
+        String(localized: "A sync finished then. That does not prove nothing was missed.")
     }
 
     static var capturePauseTitle: String {
@@ -416,19 +430,22 @@ enum SourceAdminCopy {
     }
 
     static var captureExcludedEmpty: String {
-        String(localized: "No domains excluded yet.")
+        String(localized: "No sites excluded yet.")
     }
 
-    static var captureAddDomain: String {
-        String(localized: "Add a domain")
+    static var captureAddTitle: String {
+        String(localized: "Exclude a site")
     }
+
+    /// An address, the same in every language.
+    static let captureAddDomain = "example.com"
 
     static func captureInvalidDomain(_ value: String) -> String {
         String(localized: "\"\(value)\" isn't a valid domain.")
     }
 
     static var captureExclude: String {
-        String(localized: "Exclude domain")
+        String(localized: "Exclude site")
     }
 
     static var capturePurge: String {
@@ -471,18 +488,15 @@ enum SourceAdminCopy {
 
     static var captureScreenshotsHint: String {
         String(localized: """
-        Every browser that captures pages, Safari on a paired iPhone or iPad included, also saves a \
-        screenshot of the visible part of each page it captures, shown as the page's preview. \
-        Screenshots are not redacted the way captured text is: whatever the page shows on screen is in \
-        the image. Each is deleted with its page. Off unless you turn it on; turning it off keeps the \
-        screenshots already saved.
+        Saves the visible part of each captured page as its preview, from every browser, Safari on iPhone \
+        and iPad included. Nothing in the image is hidden, unlike in captured text. It is deleted with \
+        its page; turning this off keeps the ones already saved.
         """)
     }
 
     static var captureScreenshotsUnavailable: String {
         String(localized: """
-        The preview store could not be opened, so this gateway keeps no screenshots and browsers take \
-        none. See the gateway log.
+        Omnesis could not open the place where it keeps screenshots, so browsers take none. See its log.
         """)
     }
 }

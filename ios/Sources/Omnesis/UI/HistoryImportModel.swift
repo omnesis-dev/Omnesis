@@ -20,8 +20,8 @@ enum HistoryImportPhase: Equatable {
 }
 
 /// Starts a source's history import and follows it. The import runs on the
-/// computer that hosts the source, so closing the sheet does not stop it:
-/// opening the sheet again shows it as it stands.
+/// computer that hosts the source, so closing the sheet or leaving the source
+/// does not stop it: coming back shows it as it stands.
 @available(iOS 17.0, *)
 @MainActor
 @Observable
@@ -104,5 +104,26 @@ final class HistoryImportModel {
     private func end(_ phase: HistoryImportPhase) {
         flowId = nil
         self.phase = phase
+    }
+}
+
+/// The history imports of the paired gateway's sources, kept while the app
+/// runs so that leaving a source's page never loses one.
+@available(iOS 17.0, *)
+@MainActor
+final class HistoryImports {
+    private var models: [String: HistoryImportModel] = [:]
+
+    func model(for sourceId: String) -> HistoryImportModel {
+        if let model = models[sourceId] { return model }
+        let model = HistoryImportModel()
+        models[sourceId] = model
+        return model
+    }
+
+    /// Stops following every import, as when the phone is unpaired. What runs
+    /// on a computer goes on there.
+    func forgetAll() {
+        models = [:]
     }
 }

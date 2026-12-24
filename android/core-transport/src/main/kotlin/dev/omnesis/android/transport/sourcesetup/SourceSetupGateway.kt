@@ -85,6 +85,9 @@ interface SourceSetupGateway {
     suspend fun joinSource(sourceId: String, deviceId: String, params: Map<String, String>)
     suspend fun changeMemberParams(sourceId: String, deviceId: String, params: Map<String, String>)
     suspend fun changeMode(sourceId: String, mode: String)
+
+    /** Hands a source to another computer, which reads it from then on. */
+    suspend fun moveSource(sourceId: String, deviceId: String)
     suspend fun resumeSource(sourceId: String)
 }
 
@@ -214,6 +217,9 @@ class SourceSetupClient(
 
     override suspend fun changeMode(sourceId: String, mode: String) =
         patch(listOf("admin", "sources", sourceId), texts("multiDeviceMode" to mode))
+
+    override suspend fun moveSource(sourceId: String, deviceId: String) =
+        patch(listOf("admin", "sources", sourceId), texts("deviceId" to deviceId))
 
     override suspend fun resumeSource(sourceId: String) =
         patch(listOf("admin", "sources", sourceId), JsonObject(mapOf("enabled" to JsonPrimitive(true))))

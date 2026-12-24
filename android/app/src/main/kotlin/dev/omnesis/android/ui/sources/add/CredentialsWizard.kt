@@ -22,7 +22,13 @@ import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.transport.sourcesetup.SignInAddress
 import dev.omnesis.android.transport.sourcesetup.SourceCredentialsSpec
 import dev.omnesis.android.ui.access.AccessPrimaryButton
-import dev.omnesis.android.ui.access.AccessSecondaryButton
+import dev.omnesis.android.ui.common.FoldedGroup
+import dev.omnesis.android.ui.common.GroupedContent
+import dev.omnesis.android.ui.common.GroupedOutcome
+import dev.omnesis.android.ui.common.GroupedSecondaryButton
+import dev.omnesis.android.ui.common.GroupedTextField
+import dev.omnesis.android.ui.common.NoteTone
+import dev.omnesis.android.ui.common.RowGroup
 
 /** Walks through getting a provider's credentials, then takes them. */
 @Composable
@@ -37,9 +43,8 @@ internal fun CredentialsWizard(
     val steps = ask.spec.steps
     var page by rememberSaveable { mutableIntStateOf(initialPage) }
     Column(verticalArrangement = Arrangement.spacedBy(OmSpacing.lg)) {
-        SetupHeading(stringResource(R.string.add_source_creds_title, ask.providerName))
         when {
-            page < 0 -> Introduction(ask.spec, onStart = { page = 0 }, onSkip = { page = steps.size })
+            page < 0 -> Introduction(ask, onStart = { page = 0 }, onSkip = { page = steps.size })
             page < steps.size -> GuideStep(steps[page], page, steps.size, onNext = { page += 1 }, onBack = { page -= 1 })
             else -> CredentialsForm(ask, isSaving, problem, onSubmit, onBack = { page -= 1 })
         }
@@ -47,17 +52,18 @@ internal fun CredentialsWizard(
 }
 
 @Composable
-private fun Introduction(spec: SourceCredentialsSpec, onStart: () -> Unit, onSkip: () -> Unit) {
-    var showsWhy by rememberSaveable { mutableStateOf(false) }
+private fun Introduction(ask: CredentialsAsk, onStart: () -> Unit, onSkip: () -> Unit) {
+    val spec = ask.spec
+    SetupQuestion(stringResource(R.string.add_source_creds_title, ask.providerName))
     if (spec.intro.isNotEmpty()) MarkdownText(spec.intro, color = OmTheme.colors.textPrimary, style = SetupBody)
+    spec.estMinutes?.let { SetupLead(stringResource(R.string.add_source_creds_minutes, it.toString())) }
+    if (spec.steps.isNotEmpty()) AccessPrimaryButton(stringResource(R.string.add_source_creds_start), enabled = true, onClick = onStart)
+    RowGroup { link(text(R.string.add_source_creds_have), onClick = onSkip) }
     if (spec.why.isNotEmpty()) {
-        SetupDisclosure(stringResource(R.string.add_source_creds_why), showsWhy, { showsWhy = !showsWhy }) {
+        FoldedGroup(stringResource(R.string.add_source_creds_why)) {
             MarkdownText(spec.why, color = OmTheme.colors.textSecondary, style = SetupBody)
         }
     }
-    spec.estMinutes?.let { SetupLead(stringResource(R.string.add_source_creds_minutes, it.toString())) }
-    if (spec.steps.isNotEmpty()) AccessPrimaryButton(stringResource(R.string.add_source_creds_start), enabled = true, onClick = onStart)
-    AccessSecondaryButton(stringResource(R.string.add_source_creds_have), onClick = onSkip)
 }
 
 @Composable
@@ -70,7 +76,7 @@ private fun GuideStep(step: SourceCredentialsSpec.Step, index: Int, count: Int, 
     )
     SetupHeading(step.title, step.body)
     step.url?.takeIf(SignInAddress::isWebPage)?.let { url ->
-        AccessSecondaryButton(stringResource(R.string.add_source_creds_open_page)) { browser.openWebPage(url) }
+        GroupedSecondaryButton(stringResource(R.string.add_source_creds_open_page)) { browser.openWebPage(url) }
     }
     AccessPrimaryButton(stringResource(R.string.add_source_continue), enabled = true, onClick = onNext)
     SetupQuietButton(stringResource(R.string.add_source_back), onClick = onBack)
@@ -86,15 +92,23 @@ private fun CredentialsForm(ask: CredentialsAsk, isSaving: Boolean, problem: Wor
         if (ask.isAccount) stringResource(R.string.add_source_creds_collect_only)
         else stringResource(R.string.add_source_creds_saved_on, ask.deviceName),
     )
-    ask.spec.fields.forEach { field ->
-        SetupTextInput(
-            field.label,
-            values[field.name].orEmpty(),
-            { values = values + (field.name to it) },
-            field.placeholder,
-            isSecret = field.secret,
-            problem = problems[field.name]?.text(),
-        )
+    RowGroup {
+        ask.spec.fields.forEach { field ->
+            row {
+                GroupedContent {
+                    val wrong = problems[field.name]?.text()
+                    GroupedTextField(
+                        field.label,
+                        values[field.name].orEmpty(),
+                        { values = values + (field.name to it) },
+                        placeholder = field.placeholder,
+                        secret = field.secret,
+                        problem = wrong,
+                    )
+                    wrong?.let { GroupedOutcome(it, failed = true) }
+                }
+            }
+        }
     }
     problem?.let { SetupNote(NoteTone.DANGER, text = it.text()) }
     AccessPrimaryButton(
