@@ -194,7 +194,7 @@ fun SearchContent(
                     },
                 )
             }
-            indexerNotice(guide.indexer)?.let { IndexerReadinessCard(it, onOpenModels) }
+            indexerNotice(guide.indexer)?.let { IndexerReadinessCard(it, onOpenModels = onOpenModels) }
 
             when (val status = state.status) {
                 SearchViewModel.Status.Idle -> SearchHelp(

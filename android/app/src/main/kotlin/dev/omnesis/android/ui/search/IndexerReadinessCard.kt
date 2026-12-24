@@ -4,14 +4,25 @@
 package dev.omnesis.android.ui.search
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.HourglassEmpty
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.WarningAmber
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -19,14 +30,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import dev.omnesis.android.R
 import dev.omnesis.android.designsystem.theme.OmRadius
 import dev.omnesis.android.designsystem.theme.OmSpacing
@@ -77,92 +91,112 @@ internal fun indexerNotice(indexer: IndexerReadiness?): IndexerNotice? {
     }
 }
 
+/** What search cannot do right now, in one line. A tap says why and what to do about it. */
 @Composable
-internal fun IndexerReadinessCard(notice: IndexerNotice, onOpenModels: () -> Unit) {
+internal fun IndexerReadinessCard(notice: IndexerNotice, startExpanded: Boolean = false, onOpenModels: () -> Unit) {
     val c = OmTheme.colors
+    var open by rememberSaveable { mutableStateOf(startExpanded) }
     val tone = when (notice) {
         is IndexerNotice.Warming -> c.warning
         is IndexerNotice.Failed, is IndexerNotice.Disabled -> c.danger
-        is IndexerNotice.NeedsModel -> c.border
+        is IndexerNotice.NeedsModel -> c.accent
     }
-    val shape = RoundedCornerShape(OmRadius.medium)
+    val icon = when (notice) {
+        is IndexerNotice.Warming -> Icons.Outlined.HourglassEmpty
+        is IndexerNotice.Failed, is IndexerNotice.Disabled -> Icons.Outlined.WarningAmber
+        is IndexerNotice.NeedsModel -> Icons.Outlined.Info
+    }
+    val headline = when (notice) {
+        is IndexerNotice.Warming -> R.string.search_indexer_warming
+        is IndexerNotice.Failed -> R.string.search_indexer_failed
+        is IndexerNotice.NeedsModel -> if (notice.keywordOnly) R.string.search_indexer_keyword else R.string.search_indexer_not_set_up
+        is IndexerNotice.Disabled -> R.string.search_indexer_disabled
+    }
+    val state = stringResource(if (open) R.string.merge_expanded else R.string.merge_collapsed)
     Column(
         Modifier
             .fillMaxWidth()
             .padding(horizontal = OmSpacing.lg, vertical = OmSpacing.sm)
-            .clip(shape)
-            .background(c.bgSecondary)
-            .border(1.dp, tone, shape)
-            .padding(OmSpacing.md)
-            .testTag("search.indexer"),
-        verticalArrangement = Arrangement.spacedBy(OmSpacing.sm),
+            .clip(RoundedCornerShape(OmRadius.large))
+            .background(c.bgSecondary),
     ) {
-        when (notice) {
-            is IndexerNotice.Warming -> {
-                NoticeText(R.string.search_indexer_warming_title, R.string.search_indexer_warming_body)
-                notice.percent?.let { percent ->
-                    LinearProgressIndicator(
-                        progress = { percent / 100f },
-                        modifier = Modifier.fillMaxWidth(),
-                        color = c.accent,
-                        trackColor = c.bgTertiary,
-                    )
-                }
-                val stage = notice.stage?.let { stageLabel(it) }
-                listOfNotNull(stage, notice.percent?.let { "$it%" }, notice.message)
-                    .takeIf { it.isNotEmpty() }
-                    ?.let { Text(it.joinToString(" · "), fontSize = 12.sp, color = c.textMuted) }
-            }
-            is IndexerNotice.Failed -> {
-                NoticeText(R.string.search_indexer_failed_title, R.string.search_indexer_failed_body)
-                Diagnostic(notice.reason)
-                Text(
-                    stringResource(R.string.search_indexer_failed_hint, "~/.config/omnesis/"),
-                    fontSize = 12.sp,
-                    color = c.textMuted,
-                )
-            }
-            is IndexerNotice.NeedsModel -> {
-                NoticeText(
-                    if (notice.keywordOnly) R.string.search_indexer_keyword_title else R.string.search_indexer_model_title,
-                    R.string.search_indexer_model_body,
-                )
-                notice.diagnostic?.let { TechnicalDetails(it) }
-                TextButton(onClick = onOpenModels, contentPadding = PaddingValues()) {
-                    Text(stringResource(R.string.search_indexer_model_action), color = c.accent)
-                }
-            }
-            is IndexerNotice.Disabled -> {
-                NoticeText(R.string.search_indexer_disabled_title, R.string.search_indexer_disabled_body)
-                Diagnostic(notice.reason)
-            }
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clickable(role = Role.Button) { open = !open }
+                .semantics { stateDescription = state }
+                .testTag("search.indexer")
+                .heightIn(min = 48.dp)
+                .padding(horizontal = OmSpacing.lg, vertical = OmSpacing.sm),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(OmSpacing.md),
+        ) {
+            Icon(icon, contentDescription = null, tint = tone, modifier = Modifier.size(20.dp))
+            Text(stringResource(headline), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = c.textPrimary)
+            Icon(
+                Icons.Outlined.KeyboardArrowDown,
+                contentDescription = null,
+                tint = c.textMuted,
+                modifier = Modifier.size(20.dp).rotate(if (open) 180f else 0f),
+            )
+        }
+        if (open) {
+            Column(
+                Modifier.fillMaxWidth().padding(start = OmSpacing.lg, end = OmSpacing.lg, bottom = OmSpacing.md),
+                verticalArrangement = Arrangement.spacedBy(OmSpacing.sm),
+            ) { NoticeDetails(notice, onOpenModels) }
         }
     }
 }
 
 @Composable
-private fun NoticeText(title: Int, body: Int) {
+private fun NoticeDetails(notice: IndexerNotice, onOpenModels: () -> Unit) {
     val c = OmTheme.colors
-    Text(stringResource(title), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = c.textPrimary)
-    Text(stringResource(body), fontSize = 13.sp, color = c.textSecondary)
-}
-
-@Composable
-private fun TechnicalDetails(text: String) {
-    var open by rememberSaveable { mutableStateOf(false) }
-    if (open) {
-        Diagnostic(text)
-    } else {
-        TextButton(onClick = { open = true }, contentPadding = PaddingValues()) {
-            Text(stringResource(R.string.search_indexer_details), fontSize = 13.sp, color = OmTheme.colors.textMuted)
+    when (notice) {
+        is IndexerNotice.Warming -> {
+            Explanation(R.string.search_indexer_warming_body)
+            notice.percent?.let { percent ->
+                LinearProgressIndicator(
+                    progress = { percent / 100f },
+                    modifier = Modifier.fillMaxWidth(),
+                    color = c.accent,
+                    trackColor = c.bgTertiary,
+                )
+            }
+            val stage = notice.stage?.let { stageLabel(it) }
+            listOfNotNull(stage, notice.percent?.let { "$it%" }, notice.message)
+                .takeIf { it.isNotEmpty() }
+                ?.let { Text(it.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = c.textSecondary) }
+        }
+        is IndexerNotice.Failed -> {
+            Explanation(R.string.search_indexer_failed_hint)
+            Reported(notice.reason)
+        }
+        is IndexerNotice.NeedsModel -> {
+            Explanation(R.string.search_indexer_model_body)
+            Reported(notice.diagnostic)
+            TextButton(onClick = onOpenModels, contentPadding = PaddingValues()) {
+                Text(stringResource(R.string.search_indexer_model_action), color = c.accent)
+            }
+        }
+        is IndexerNotice.Disabled -> {
+            Explanation(R.string.search_indexer_disabled_body)
+            Reported(notice.reason)
         }
     }
 }
 
 @Composable
-private fun Diagnostic(text: String?) {
+private fun Explanation(text: Int) =
+    Text(stringResource(text), style = MaterialTheme.typography.bodySmall, color = OmTheme.colors.textSecondary)
+
+/** What the gateway reported, in its own words. */
+@Composable
+private fun Reported(text: String?) {
     if (text == null) return
-    Text(text, fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = OmTheme.colors.textMuted)
+    SelectionContainer {
+        Text(text, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace, color = OmTheme.colors.textSecondary)
+    }
 }
 
 /** A stage this build has no words for is shown as the gateway named it. */
