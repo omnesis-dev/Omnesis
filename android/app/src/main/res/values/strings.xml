@@ -2059,7 +2059,7 @@
     <string name="merge_candidate_dismissed">Dismissed. Omnesis won’t suggest this again.</string>
     <string name="merge_candidate_gone">This suggestion is no longer there. Pull down to refresh.</string>
     <string name="merge_candidate_merged">Merged %1$d people. You can undo this in Merged people.</string>
-    <string name="merge_candidates_hint">Untick anyone who isn’t the same person, then merge the rest.</string>
+    <string name="merge_candidates_hint">Tick the people who are the same person and untick anyone who isn’t, then merge them.</string>
     <string name="merge_candidates_none">No possible duplicates</string>
     <string name="merge_candidates_none_body">When two people look like the same person, Omnesis asks you here.</string>
     <string name="merge_candidates_title">Possible duplicates</string>
@@ -2068,7 +2068,6 @@
     <string name="merge_count_one">1 merge</string>
     <string name="merge_count_many">%1$d merges</string>
     <string name="merge_count_so_far">%1$s loaded so far</string>
-    <string name="merge_details">Details</string>
     <string name="merge_dismiss_title">Not the same person?</string>
     <string name="merge_dismiss_body">Omnesis won’t suggest merging them again.</string>
     <string name="merge_dismiss_confirm">Dismiss suggestion</string>
@@ -2076,15 +2075,14 @@
     <string name="merge_dismissed_none_body">Suggestions you dismiss are listed here.</string>
     <string name="merge_do">Merge</string>
     <string name="merge_do_people">Merge %1$d people</string>
-    <string name="merge_how_decided">How this was decided</string>
     <string name="merge_identifiers_more">and %1$d more</string>
     <string name="merge_into_this">Merged into this person</string>
     <string name="merge_nobody_matches">Nobody matches.</string>
     <string name="merge_not_same">Not the same person…</string>
-    <string name="merge_opinion_same">Omnesis thinks this is the same person, but wants you to check.</string>
+    <string name="merge_opinion_same">Omnesis thinks this is the same person.</string>
     <string name="merge_opinion_different">Omnesis thinks these are different people.</string>
     <string name="merge_opinion_yours">Omnesis isn’t sure and leaves this to you.</string>
-    <string name="merge_opinion_unsure">Omnesis isn’t sure yet.</string>
+    <string name="merge_opinion_unchecked">Omnesis couldn’t check this one.</string>
     <string name="merge_pair">%1$s and %2$s</string>
     <string name="merge_rule_title">Merged person</string>
     <string name="merge_rules_title">Merged people</string>

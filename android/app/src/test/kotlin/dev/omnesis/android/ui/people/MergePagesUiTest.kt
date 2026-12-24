@@ -46,7 +46,7 @@ class MergePagesUiTest {
                 id = "c1", clusterId = "maya",
                 resolvedSideA = listOf(MergeRulePerson("p1", "Maya Reeves", aliases = listOf(MergeRuleSide("email", "maya.reeves@example.com")))),
                 resolvedSideB = listOf(MergeRulePerson("p2", "Maya (mobile)", aliases = listOf(MergeRuleSide("phone", "+1 (555) 010-0143")))),
-                judgement = MergeJudgement("d1", lane = "merge-held", score = 0.71, threshold = 0.9, enforced = true),
+                judgement = MergeJudgement("d1", lane = "merge", score = 3.1, threshold = 3.0, enforced = false),
             ),
         ),
         counts = MergeCandidateCounts(pending = 1),
@@ -89,11 +89,41 @@ class MergePagesUiTest {
 
     @Test fun `the score is behind the technical details`() {
         show { Duplicates() }
+        compose.onNodeWithText("Omnesis thinks this is the same person.").assertExists()
         compose.onNodeWithText("Score", substring = true).assertDoesNotExist()
-        compose.onNodeWithText("Details").performScrollTo().performClick()
-        compose.onNodeWithText("Score", substring = true).assertDoesNotExist()
-        compose.onNodeWithTag("merge-judgement-technical").performScrollTo().performClick()
+        compose.onNodeWithText("Technical details").performScrollTo().performClick()
         compose.onNodeWithText("Score", substring = true).assertExists()
+    }
+
+    private fun judged(lane: String) = page.copy(
+        items = page.items.map { it.copy(judgement = MergeJudgement("d1", lane = lane, score = 2.0, threshold = 3.0)) },
+    )
+
+    @Test fun `nobody starts ticked when Omnesis is not sure`() {
+        show { MergeCandidatesContent(Loadable.Content(judged("unsure")), onBack = {}, onRetry = {}) }
+        compose.onNodeWithText("Omnesis isn’t sure and leaves this to you.").assertExists()
+        compose.onNodeWithText("0 of 2 selected").assertExists()
+        compose.onNodeWithTag("merge-candidate-merge").assertIsNotEnabled()
+        compose.onNodeWithText("+1 (555) 010-0143").performClick()
+        compose.onNodeWithText("maya.reeves@example.com").performClick()
+        compose.onNodeWithText("Merge 2 people").assertExists()
+    }
+
+    @Test fun `a choice outlives a reload that failed and one that changed the opinion`() {
+        var state by mutableStateOf<Loadable<MergeCandidatesResponse>>(Loadable.Content(page))
+        show { MergeCandidatesContent(state, onBack = {}, onRetry = {}) }
+        compose.onNodeWithText("+1 (555) 010-0143").performClick()
+        compose.onNodeWithText("maya.reeves@example.com").performClick()
+        compose.onNodeWithText("maya.reeves@example.com").performClick()
+        compose.onNodeWithText("1 of 2 selected").assertExists()
+        state = Loadable.Error(GatewayException.NotFound())
+        compose.waitForIdle()
+        state = Loadable.Content(judged("unsure"))
+        compose.waitForIdle()
+        compose.onNodeWithText("1 of 2 selected").assertExists()
+        state = Loadable.Content(page)
+        compose.waitForIdle()
+        compose.onNodeWithText("1 of 2 selected").assertExists()
     }
 
     private val maya = MergeIdentity(
@@ -126,6 +156,18 @@ class MergePagesUiTest {
         people = emptyList()
         compose.waitForIdle()
         compose.onNodeWithText("Nobody is merged").assertIsDisplayed()
+    }
+
+    @Test fun `a merge Omnesis made says so and folds the scores it went by`() {
+        val judged = maya.sources.single().copy(
+            reason = "example-judge scored it 3.8", judgement = MergeJudgement("d2", lane = "merge", score = 3.8, threshold = 3.0, enforced = true),
+        )
+        show { MergeRulesContent(Loadable.Content(listOf(maya.copy(sources = listOf(judged)))), onBack = {}, onRetry = {}) }
+        compose.onNodeWithText("Maya Reeves").performClick()
+        compose.onNodeWithText("Omnesis merged them. You can undo it.").assertExists()
+        compose.onNodeWithText("3.8", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Technical details").performScrollTo().performClick()
+        compose.onNodeWithText("3.80", substring = true).assertExists()
     }
 
     @Test fun `the back arrow leaves the merged person before the list`() {

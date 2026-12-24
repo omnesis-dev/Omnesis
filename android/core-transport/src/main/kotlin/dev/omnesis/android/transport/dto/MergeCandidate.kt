@@ -25,8 +25,6 @@ data class MergeCandidate(
     val adjudicationReason: String? = null,
     /** ISO-8601. */
     val adjudicatedAt: String? = null,
-    /** The assistant left this pair for the owner to decide. */
-    val needsOperator: Boolean? = null,
     @Serializable(with = LenientMergeJudgementSerializer::class)
     val judgement: MergeJudgement? = null,
 )

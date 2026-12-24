@@ -19,33 +19,57 @@ import dev.omnesis.android.transport.dto.MergeRulePerson
 import dev.omnesis.android.ui.common.GroupedContent
 import java.time.Instant
 
-/** What has been said about one candidate pair, by the assistant and by the merge judge. */
+/** What Omnesis makes of two people who may be the same. */
+enum class MergeStance(@StringRes val sentence: Int) {
+    SAME(R.string.merge_opinion_same),
+    DIFFERENT(R.string.merge_opinion_different),
+    UNSURE(R.string.merge_opinion_yours),
+    UNCHECKED(R.string.merge_opinion_unchecked),
+}
+
+/**
+ * Null when nothing has looked at the pair. The judgement's lane is its answer, and a held or unknown lane settled
+ * nothing; its verdict only says whether the model replied. An assistant and a judgement that disagree leave the pair
+ * unsure. The cases every client agrees on are in `wire-fixtures/merge-suggestions.json`.
+ */
+internal fun mergeStance(candidate: MergeCandidate): MergeStance? {
+    val assistant = when (candidate.adjudicationVerdict) {
+        null, "" -> null
+        "merge" -> MergeStance.SAME
+        "distinct" -> MergeStance.DIFFERENT
+        else -> MergeStance.UNSURE
+    }
+    val check = candidate.judgement?.let {
+        when (it.lane) {
+            "merge" -> MergeStance.SAME
+            "distinct" -> MergeStance.DIFFERENT
+            "unavailable" -> MergeStance.UNCHECKED
+            else -> MergeStance.UNSURE
+        }
+    }
+    return if (assistant != null && check != null && assistant != check) MergeStance.UNSURE else assistant ?: check
+}
+
+/** What has been said about one candidate pair, by the assistant and by the automatic check. */
 data class MergeOpinion(
     val names: Pair<String, String>,
-    /** The assistant's verdict and why; null when it has not looked, or the judge's own decision is all there is. */
-    val verdict: String?,
+    val stance: MergeStance,
+    /** Why the assistant thinks so. */
     val reason: String?,
-    /** The assistant has said all it can on the current evidence and left the pair to the owner. */
-    val needsOperator: Boolean,
     val judgement: MergeJudgement?,
 )
 
 /** Null when nothing has looked at the pair. */
-internal fun mergeOpinion(candidate: MergeCandidate): MergeOpinion? {
-    val verdict = candidate.adjudicationVerdict?.takeIf { it.isNotBlank() }
-    val reason = candidate.adjudicationReason?.takeIf { it.isNotBlank() }
-    val hasNote = verdict != null && reason != null && !stampedByJudge(candidate)
-    if (!hasNote && candidate.judgement == null) return null
-    return MergeOpinion(
+internal fun mergeOpinion(candidate: MergeCandidate): MergeOpinion? = mergeStance(candidate)?.let { stance ->
+    MergeOpinion(
         names = pairName(candidate.resolvedSideA) to pairName(candidate.resolvedSideB),
-        verdict = verdict.takeIf { hasNote },
-        reason = reason.takeIf { hasNote },
-        needsOperator = hasNote && candidate.needsOperator == true,
+        stance = stance,
+        reason = candidate.adjudicationReason?.takeIf { it.isNotBlank() && !stampedByJudge(candidate) },
         judgement = candidate.judgement,
     )
 }
 
-/** An acting judge writes its decision into the assistant's fields too; its own card already says it. */
+/** An acting judge writes its decision into the assistant's fields too, with a reason made of its scores. */
 private fun stampedByJudge(candidate: MergeCandidate): Boolean {
     val judgement = candidate.judgement?.takeIf { it.enforced == true } ?: return false
     val judgedAt = judgement.createdAt ?: return false
@@ -58,19 +82,6 @@ private fun pairName(side: List<MergeRulePerson>): String =
     side.firstOrNull()?.let { person ->
         person.canonicalName.ifBlank { person.aliases?.firstOrNull()?.alias.orEmpty() }
     }?.ifBlank { null } ?: "?"
-
-/** What Omnesis makes of the pair: the assistant's view, or the automatic check's where the assistant has none. */
-@StringRes
-internal fun MergeOpinion.sentence(): Int = when (verdict) {
-    "merge" -> R.string.merge_opinion_same
-    "distinct" -> R.string.merge_opinion_different
-    null -> when (judgement?.let(::judgementOutcome)) {
-        JudgementOutcome.MERGED, JudgementOutcome.WOULD_MERGE, JudgementOutcome.MERGE_HELD -> R.string.merge_opinion_same
-        JudgementOutcome.DISMISSED, JudgementOutcome.WOULD_DISMISS, JudgementOutcome.DISTINCT_HELD -> R.string.merge_opinion_different
-        else -> R.string.merge_opinion_unsure
-    }
-    else -> if (needsOperator) R.string.merge_opinion_yours else R.string.merge_opinion_unsure
-}
 
 /**
  * How to tell a person from others of the same name, strongest first: addresses and numbers, then other names. An app's
@@ -98,7 +109,7 @@ internal fun MergeOpinionRow(opinion: MergeOpinion, showPair: Boolean) {
                     color = c.textSecondary,
                 )
             }
-            Text(stringResource(opinion.sentence()), style = MaterialTheme.typography.bodyMedium, color = c.textPrimary)
+            Text(stringResource(opinion.stance.sentence), style = MaterialTheme.typography.bodyMedium, color = c.textPrimary)
             opinion.reason?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = c.textSecondary) }
         }
     }

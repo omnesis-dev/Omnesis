@@ -2045,7 +2045,7 @@
     <string name="merge_candidate_dismissed">却下しました。Omnesisが再び提案することはありません。</string>
     <string name="merge_candidate_gone">この候補はもうありません。下に引いて更新してください。</string>
     <string name="merge_candidate_merged">%1$d人を統合しました。「統合した人物」から取り消せます。</string>
-    <string name="merge_candidates_hint">同じ人物でない人のチェックを外してから、残りを統合してください。</string>
+    <string name="merge_candidates_hint">同じ人物にチェックを付け、そうでない人のチェックを外してから、統合してください。</string>
     <string name="merge_candidates_none">重複の可能性はありません</string>
     <string name="merge_candidates_none_body">2人が同じ人物と思われるとき、Omnesisがここで確認します。</string>
     <string name="merge_candidates_title">重複の可能性</string>
@@ -2054,7 +2054,6 @@
     <string name="merge_count_one">統合1件</string>
     <string name="merge_count_many">統合%1$d件</string>
     <string name="merge_count_so_far">現在%1$sを読み込み済み</string>
-    <string name="merge_details">詳細</string>
     <string name="merge_dismiss_title">同じ人物ではありませんか？</string>
     <string name="merge_dismiss_body">Omnesisが統合を再び提案することはありません。</string>
     <string name="merge_dismiss_confirm">候補を却下</string>
@@ -2062,15 +2061,14 @@
     <string name="merge_dismissed_none_body">却下した候補がここに表示されます。</string>
     <string name="merge_do">統合</string>
     <string name="merge_do_people">%1$d人を統合</string>
-    <string name="merge_how_decided">判断の経緯</string>
     <string name="merge_identifiers_more">ほか%1$d件</string>
     <string name="merge_into_this">この人物に統合済み</string>
     <string name="merge_nobody_matches">該当する人はいません。</string>
     <string name="merge_not_same">同じ人物ではない…</string>
-    <string name="merge_opinion_same">Omnesisは同じ人物だと考えていますが、確認をお願いしています。</string>
+    <string name="merge_opinion_same">Omnesisは同じ人物だと考えています。</string>
     <string name="merge_opinion_different">Omnesisは別の人物だと考えています。</string>
     <string name="merge_opinion_yours">Omnesisは判断できないため、あなたにお任せします。</string>
-    <string name="merge_opinion_unsure">Omnesisはまだ判断できていません。</string>
+    <string name="merge_opinion_unchecked">Omnesisは確認できませんでした。</string>
     <string name="merge_pair">%1$sと%2$s</string>
     <string name="merge_rule_title">統合した人物</string>
     <string name="merge_rules_title">統合した人物</string>
