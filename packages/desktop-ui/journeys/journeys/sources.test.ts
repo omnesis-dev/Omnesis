@@ -12,16 +12,19 @@ function calendar(initial: string, loseSave?: number) {
   const edits: string[] = [];
   let saved = initial;
   let draft = initial;
-  let page: "table" | "loading" | "ready" | "notice" = "table";
-  const stage: Pick<
-    Stage,
-    "part" | "click" | "read" | "see" | "fill" | "back" | "gone" | "picture"
-  > = {
-    async part() {
-      return "calendar";
+  let page: "search" | "table" | "loading" | "ready" | "notice" = "search";
+  const stage: Pick<Stage, "part" | "click" | "read" | "see" | "fill" | "gone" | "picture"> = {
+    part() {
+      return Promise.resolve("calendar");
     },
-    async click(name: string) {
-      if (name === "sources-table") {
+    click(name: string) {
+      if (name === "sidebar-place-search") {
+        expect(page).toBe("notice");
+        page = "search";
+      } else if (name === "sidebar-place-sources") {
+        expect(page).toBe("search");
+        page = "table";
+      } else if (name === "sources-table") {
         expect(page).toBe("table");
         draft = saved;
         page = "loading";
@@ -29,15 +32,18 @@ function calendar(initial: string, loseSave?: number) {
         if (edits.length !== loseSave) saved = draft;
         page = "notice";
       }
+      return Promise.resolve();
     },
-    async read(pattern: RegExp) {
+    read(pattern: RegExp) {
       expect("Recently collected").toMatch(pattern);
       expect(page).toBe("loading");
       page = "ready";
+      return Promise.resolve();
     },
-    async see(name: string) {
+    see(name: string) {
       if (name === "source-settings-omnesis-notice") expect(page).toBe("notice");
-      return {
+      if (name === "library-search-input") expect(page).toBe("search");
+      return Promise.resolve({
         id: 1,
         name,
         kind: "textRow",
@@ -46,20 +52,17 @@ function calendar(initial: string, loseSave?: number) {
         focused: false,
         parts: [],
         props: { value: draft },
-      };
+      });
     },
-    async fill(name: string, text: string) {
+    fill(name: string, text: string) {
       expect(name).toBe("source-setting-syncInterval");
       expect(page).toBe("ready");
       edits.push(text);
       draft = text;
+      return Promise.resolve();
     },
-    async back() {
-      expect(page).toBe("notice");
-      page = "table";
-    },
-    async gone() {},
-    async picture() {},
+    gone: () => Promise.resolve(),
+    picture: () => Promise.resolve(),
   };
   return { run: () => settings.run(stage as Stage), edits };
 }

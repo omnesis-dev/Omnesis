@@ -94,7 +94,9 @@ export const sourcesJourneys: readonly Journey[] = [
         await stage.see("source-settings-omnesis-notice");
         // Saving moves the fields as the notice appears and the footer leaves. Reopen
         // the source to check the persisted value before targeting the editor again.
-        await stage.back();
+        await stage.click("sidebar-place-search");
+        await stage.see("library-search-input");
+        await stage.click("sidebar-place-sources");
         if ((await openInterval()) !== expected) {
           throw new Error("The saved sync interval was not retained when reopening the source.");
         }
