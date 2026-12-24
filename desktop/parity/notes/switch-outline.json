@@ -1,0 +1,6 @@
+{
+  "area": "renderers",
+  "changed": "winui",
+  "status": "settled",
+  "reason": "WinUI animates the outline and fill of a switch by color, so those theme entries have to be colors and not brushes. GTK styles its switch in CSS and keeps the outline in every state."
+}
