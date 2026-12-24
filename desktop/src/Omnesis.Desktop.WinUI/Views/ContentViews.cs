@@ -335,7 +335,7 @@ internal sealed class SearchFieldView : WinView<SearchFieldProps>
     private readonly AutoSuggestBox box = new() { QueryIcon = Symbols.NewIcon(SymbolName.Search, 12), VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly BusyMark busy = new();
     private readonly PanelSlot trailing = PanelSlot.Line(8);
-    private string value = "";
+    private readonly TypedText typed = new();
 
     public SearchFieldView(SearchFieldEvents events, Kit kit)
     {
@@ -364,9 +364,7 @@ internal sealed class SearchFieldView : WinView<SearchFieldProps>
 
         void TakeText()
         {
-            if (box.Text == value) return;
-            value = box.Text;
-            events.Change(value);
+            if (typed.Take(box.Text)) events.Change(typed.Agreed);
         }
     }
 
@@ -376,8 +374,7 @@ internal sealed class SearchFieldView : WinView<SearchFieldProps>
 
     public override void Update(SearchFieldProps props, PropertyChanges changes)
     {
-        value = props.Value;
-        if (box.Text != value) box.Text = value;
+        if (typed.Show(props.Value, box.Text) is { } text) box.Text = text;
         box.PlaceholderText = props.Placeholder;
         AutomationProperties.SetName(box, props.Placeholder);
         busy.Show(props.Busy == true);
