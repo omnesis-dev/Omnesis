@@ -25,6 +25,7 @@ import {
   desktopRestoreActivationArguments,
   type DesktopRestoreActivation,
 } from "./restore-start-arguments.js";
+import { requestDesktopChildStop } from "./parent-lifetime.js";
 import { desktopRuntimeEpoch } from "./update-state.js";
 import { readDesktopRestartIdentity } from "./collector-restart-identity.js";
 import { DesktopCollectorRestart } from "./collector-restart.js";
@@ -32,12 +33,15 @@ import { desktopEpochMayStart, desktopUpdateBlocked } from "./update-admission.j
 import { claimDesktopUpdateEpoch } from "./update-claim.js";
 import { probeDesktopRemoteProtection, watchDesktopRemoteProtection } from "./remote-protection.js";
 import { startDesktopDaemonControl } from "./daemon-control.js";
+import { waitForDesktopKeyring } from "./keyring-lock.js";
 import { desktopCollectorNearbyParent } from "./collector-nearby-channel.js";
 import { readDesktopRuntime } from "./runtime-state.js";
 import {
   ensureDesktopJoinedManagedInstallation,
   ensureDesktopManagedInstallation,
 } from "./managed-installation.js";
+import { ownerOnlyMode } from "./platform/private-path.js";
+import { desktopPlatform, desktopSecretBackend, desktopText } from "./platform/index.js";
 
 export type DesktopComponent = "gateway" | "collector";
 export interface DesktopChildExit {
@@ -75,6 +79,7 @@ interface DaemonDependencies {
   encrypted(profile: DesktopProfile): boolean;
   paired(profile: DesktopProfile): Promise<boolean>;
   pairingStamp(profile: DesktopProfile): Promise<string | null>;
+  keyring: typeof waitForDesktopKeyring;
   control: typeof startDesktopDaemonControl;
   spawn(
     component: DesktopComponent,
@@ -118,7 +123,7 @@ const defaults: DaemonDependencies = {
     const options = {
       configDir: profile.configDir,
       service: profile.secretService,
-      backend: "macos-keychain" as const,
+      backend: desktopSecretBackend,
     };
     const value = await readSecretJsonFile(
       join(profile.configDir, "cloud-relay", "collector-device.json"),
@@ -133,10 +138,11 @@ const defaults: DaemonDependencies = {
     const token = await readSecretTextFile(join(profile.configDir, "collector-token"), {
       configDir: profile.configDir,
       service: profile.secretService,
-      backend: "macos-keychain",
+      backend: desktopSecretBackend,
     });
     return token?.trim() ? createHash("sha256").update(token.trim()).digest("hex") : null;
   },
+  keyring: waitForDesktopKeyring,
   control: startDesktopDaemonControl,
   spawn: (component, env, restoreActivation, nearby) => {
     const entry = resolveSubprocessEntry("./component-process.ts", import.meta.url);
@@ -146,6 +152,7 @@ const defaults: DaemonDependencies = {
       {
         env: { ...env, ...desktopComponentLog(component) },
         stdio: ["ignore", "ignore", "ignore", "ipc"],
+        windowsHide: true,
       },
     );
     const channel =
@@ -176,7 +183,8 @@ const defaults: DaemonDependencies = {
       collectorReady,
       ...(channel ? { closeNearby: channel.close } : {}),
       kill: (signal) => {
-        child.kill(signal);
+        if (signal === "SIGTERM") requestDesktopChildStop(child);
+        else child.kill(signal);
       },
     };
   },
@@ -221,7 +229,7 @@ export async function runDesktopDaemon(
   if (
     !ownerStat.isDirectory() ||
     ownerStat.isSymbolicLink() ||
-    (ownerStat.mode & 0o077) !== 0 ||
+    !ownerOnlyMode(ownerStat) ||
     (process.getuid && ownerStat.uid !== process.getuid())
   ) {
     throw new Error("The desktop runtime owner folder must be private");
@@ -245,7 +253,7 @@ export async function runDesktopDaemon(
   // A joined Mac that only uses its library runs no collector; the service stays up without one.
   const collects = desktopInstallCollects(install);
   const collectorRestart = new DesktopCollectorRestart(async () => {
-    if (!collects) throw new Error("This Mac does not collect for its library");
+    if (!collects) throw new Error(desktopText("This Mac does not collect for its library"));
     if (install.mode === "joined" && !(await deps.paired(profile)))
       throw new Error("A saved paired collector is required before restarting collection");
     return deps.restartIdentity(profile);
@@ -272,6 +280,12 @@ export async function runDesktopDaemon(
         collectorRestart.request(AbortSignal.any([signal, requestSignal])),
     });
     const env = { ...desktopEnvironment(profile), OMNESIS_GATEWAY_PORT: String(runtime.port) };
+    try {
+      await deps.keyring(profile, signal);
+    } catch (error) {
+      if (signal.aborted) return "stopped";
+      throw error;
+    }
     if (install.mode === "joined" && collects && !(await deps.paired(profile))) return "stopped";
     if (
       (await deps.retired(profile)) ||
@@ -292,6 +306,7 @@ export async function runDesktopDaemon(
       while (!signal.aborted) {
         const started = deps.now();
         try {
+          await deps.keyring(profile, signal);
           await superviseHome(
             profile,
             env,
@@ -340,7 +355,7 @@ async function superviseHome(
     "gateway",
     {
       ...env,
-      ...(process.platform === "darwin" && process.env.OMNESIS_RUNTIME_MODE !== "test"
+      ...(desktopPlatform.offersLan && process.env.OMNESIS_RUNTIME_MODE !== "test"
         ? { OMNESIS_DESKTOP_LAN: "1" }
         : {}),
     },
@@ -385,11 +400,13 @@ async function superviseHome(
       }
       let linked = false;
       try {
-        linked =
-          !(await deps.restoreBlocked(profile)) &&
-          deps.encrypted(profile) &&
-          accountSchema.parse(await deps.request(profile, "/admin/cloud-relay", { signal: epoch }))
-            .account.linked;
+        if (!(await deps.restoreBlocked(profile)) && deps.encrypted(profile)) {
+          // A busy gateway that misses one answer has not unlinked its account.
+          linked = collector !== undefined;
+          linked = accountSchema.parse(
+            await deps.request(profile, "/admin/cloud-relay", { signal: epoch }),
+          ).account.linked;
+        }
       } catch {
         epoch.throwIfAborted();
       }

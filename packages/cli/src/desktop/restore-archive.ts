@@ -19,6 +19,7 @@ import {
   readEncryptedArtifactStream,
   type BackupManifest,
 } from "@omnesis/core";
+import { ownerOnlyMode } from "./platform/private-path.js";
 
 export interface DesktopBackupArchive {
   manifest: BackupManifest;
@@ -81,7 +82,7 @@ export async function extractDesktopBackupArchive(options: {
       (options.inputProtection
         ? before.size < BigInt(options.bytes) || before.size > BigInt(options.bytes + 16_384)
         : before.size !== BigInt(options.bytes)) ||
-      (before.mode & 0o077n) !== 0n ||
+      !ownerOnlyMode(before) ||
       (process.getuid && before.uid !== BigInt(process.getuid()))
     )
       throw refusal();

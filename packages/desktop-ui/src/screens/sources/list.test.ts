@@ -1,0 +1,471 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { openTestApp, type TestApplication } from "../../testing/harness.js";
+import {
+  collectingState,
+  CollectingLibrary,
+  computer,
+  HERE,
+  joinedState,
+  kind,
+  source,
+  THERE,
+} from "../../testing/collecting-library.js";
+import { refusal } from "../../testing/library-stub.js";
+import { pass, stopClock } from "../../testing/timers.js";
+import type { App } from "../../app/app.js";
+import type { DataRow } from "../../protocol/shapes.js";
+
+let library: CollectingLibrary;
+let app: App;
+let ui: TestApplication;
+
+beforeEach(() => {
+  stopClock();
+  library = new CollectingLibrary();
+});
+
+afterEach(async () => {
+  await app.close();
+  library.restore();
+  vi.useRealTimers();
+});
+
+async function open(state = collectingState): Promise<void> {
+  ({ app, ui } = await openTestApp(state));
+  app.show("sources");
+  await ui.settle();
+}
+
+const rows = () => ui.get("sources-table").props.rows as DataRow[];
+const row = (id: string) => rows().find((entry) => entry.id === id)!;
+const state = (id: string) => row(id).cells[1]!.status?.label;
+const menu = (id: string) => row(id).menu!.map((item) => item.id);
+const choose = (id: string, choice: string) => ui.act("sources-table", "menu", { row: id, choice });
+
+describe("the list of sources", () => {
+  it("shows every source in order with its state, its items and where it is collected", async () => {
+    library.kinds = [kind("notes", "Notes"), kind("mail", "Mail", { unitName: "emails" })];
+    library.sources = [
+      source("notes"),
+      source("mail", { accountId: "maya@example.com" }),
+      source("mail", { accountId: "team@example.com", deviceId: THERE, enabled: false }),
+    ];
+    library.devices.push(computer(THERE, "Studio"));
+    library.health = [
+      { sourceId: "notes:local", state: "synced" },
+      {
+        sourceId: "mail:maya@example.com",
+        state: "syncing",
+        progress: { total: 400, processed: 100, phase: "Reading messages" },
+      },
+    ];
+    library.on("GET", "/status", {
+      documents: { bySource: { "notes:local": 1200, "mail:maya@example.com": 1 } },
+    });
+    await open();
+    expect(rows().map(({ id }) => id)).toEqual([
+      "mail:maya@example.com",
+      "mail:team@example.com",
+      "notes:local",
+    ]);
+    expect(rows().map(({ id }) => state(id))).toEqual(["Collecting 25%", "Paused", "Up to date"]);
+    const mail = row("mail:maya@example.com").cells;
+    expect(mail[0]).toMatchObject({ text: "Mail", detail: "maya@example.com" });
+    expect(mail[1]!.detail).toBe("Reading messages · 100 of 400");
+    expect(mail[2]).toMatchObject({ text: "1", tooltip: "1 email" });
+    expect(row("mail:team@example.com").cells[6]!.text).toBe("Studio");
+    expect(ui.get("sources-summary").props.text).toBe("3 sources · 1,201 items");
+  });
+
+  it("suggests what to connect first when there is nothing yet", async () => {
+    library.kinds = [
+      kind("mail", "Mail", { catalogRank: 1 }),
+      kind("lab", "Lab", { experimental: true }),
+      kind("steps", "Steps", { pushBased: true }),
+    ];
+    await open();
+    expect(ui.find("sources-table")).toBeUndefined();
+    expect(ui.find("sources-start-lab")).toBeUndefined();
+    expect(ui.find("sources-start-steps")).toBeUndefined();
+    await ui.act("sources-start-mail");
+    expect(ui.page.props.title).toBe("Connect Mail");
+  });
+
+  it("starts with what one scanned code connects when the library ranks nothing", async () => {
+    library.kinds = [
+      kind("bank", "Bank", {
+        authType: "qr",
+        hasAuthFlow: true,
+        credentials: { fileKey: "bank", fields: [] },
+      }),
+      kind("chats", "Chats", { authType: "qr", hasAuthFlow: true }),
+      kind("albums", "Albums"),
+    ];
+    await open();
+    const names = ui
+      .all()
+      .flatMap(({ name }) => (name?.startsWith("sources-start-") ? [name] : []));
+    expect(names).toEqual(["sources-start-chats", "sources-start-albums", "sources-start-bank"]);
+  });
+
+  it("says when the library is out of reach and recovers without the owner", async () => {
+    let down = true;
+    library.sources = [source("notes")];
+    library.on("GET", "/admin/sources", () => {
+      if (down) throw refusal(503);
+      return { items: library.sources };
+    });
+    await open();
+    expect(ui.get("sources-unreachable").props.title).toContain("Can’t reach");
+    down = false;
+    await pass(ui, 30_000);
+    expect(ui.find("sources-unreachable")).toBeUndefined();
+    expect(rows()).toHaveLength(1);
+  });
+
+  it("offers a phone, the browser extension and an assistant until each is connected", async () => {
+    library.sources = [source("notes")];
+    library.kinds = [
+      kind("pages", "Web pages", {
+        pushBased: true,
+        setupGuideContent: {
+          version: 1,
+          title: "Install it",
+          paragraphs: ["Add it to your browser."],
+          pairing: { deviceKind: "browser", label: "Pair it" },
+        },
+      }),
+    ];
+    library.on("GET", "/admin/access", { principals: [], oauth: {} });
+    await open();
+    for (const name of ["sources-phone", "sources-browser-extension", "sources-assistant"]) {
+      expect(ui.find(name)).toBeDefined();
+    }
+    library.devices.push(
+      computer("p1", "Maya’s phone", { kind: "ios" }),
+      computer("b1", "Browser", { kind: "browser" }),
+    );
+    library.on("GET", "/admin/access", { principals: [{ id: "a1" }], oauth: {} });
+    await pass(ui, 30_000);
+    expect(ui.text()).not.toContain("More connections");
+  });
+
+  it("shows the logos of assistants the library has a logo for", async () => {
+    library.sources = [source("notes")];
+    library.on("GET", "/admin/access", { principals: [], oauth: {} });
+    library.on("GET", "/portal/img/agents/claude.svg", {
+      mime: "image/svg+xml",
+      data: Buffer.from("<svg/>"),
+    });
+    await open();
+    await ui.settle();
+    const logos = ui.all().filter(({ kind: type }) => type === "icon");
+    expect(logos.map(({ props }) => props.icon)).toMatchObject([
+      { asset: "/portal/img/agents/claude.svg" },
+    ]);
+  });
+
+  it("offers no assistant without an address for one, and no phone after one collected", async () => {
+    library.sources = [
+      source("steps", { archivedDevices: [{ deviceId: "p1", name: "Pocket", kind: "android" }] }),
+    ];
+    library.on("GET", "/admin/access", { principals: [], oauth: null });
+    await open();
+    expect(ui.text()).not.toContain("More connections");
+    library.sources = [source("steps", { deviceId: "p2" })];
+    library.devices.push(computer("p2", "Pocket", { kind: "ios", revokedAt: 4 }));
+    await pass(ui, 30_000);
+    expect(ui.text()).not.toContain("More connections");
+  });
+
+  it("shows a computer that only uses the library what others collect, and how to join in", async () => {
+    library.sources = [source("notes", { deviceId: THERE })];
+    library.devices = [computer(THERE, "Studio")];
+    library.health = [{ sourceId: "notes:local", state: "needs-auth" }];
+    await open({
+      ...joinedState,
+      collecting: false,
+      connection: { url: "https://library.example.com", token: "test-token" },
+    });
+    expect(ui.find("add-source")).toBeUndefined();
+    expect(ui.text()).not.toContain("More connections");
+    expect(menu("notes:local")).toEqual(["recent"]);
+    expect(ui.find(`source-fix-notes:local-${THERE}`)).toBeUndefined();
+    await ui.act("sources-start-collecting");
+    expect(ui.page.name).toBe("collecting");
+  });
+});
+
+describe("a source that needs its owner", () => {
+  it("asks once to sign in again for the sources that share a sign-in", async () => {
+    library.sources = [source("mail"), source("calendar")];
+    library.health = ["mail", "calendar"].map((type) => ({
+      sourceId: `${type}:local`,
+      state: "needs-auth",
+      providerId: "example:maya@example.com",
+    }));
+    await open();
+    expect(ui.all().filter(({ name }) => name?.startsWith("source-problem-"))).toHaveLength(1);
+    expect(ui.get(`source-problem-calendar:local-${HERE}`).props.title).toBe(
+      "Sign in to Calendar and Mail again",
+    );
+    library.kinds = [kind("calendar", "Calendar", { hasAuthFlow: true })];
+    library.on("POST", "/admin/auth-flows", { flowId: "f1" });
+    library.on("GET", "/admin/auth-flows/f1", { state: "pending" });
+    library.on("POST", "/admin/auth-flows/f1/cancel", {});
+    await ui.act(`source-reauth-calendar:local-${HERE}`);
+    expect(ui.page.props.title).toBe("Sign in to Calendar again");
+  });
+
+  it("takes the lost sign-in an older collector reports as an error for what it is", async () => {
+    const report = (command: string) => [
+      {
+        sourceId: "mail:local",
+        state: "error",
+        errorMessage: `Unlinked. Run 'omnesis sources ${command} other:account' to reconnect.`,
+      },
+    ];
+    library.sources = [source("mail")];
+    library.health = report("reauth");
+    await open();
+    expect(ui.get(`source-reauth-mail:local-${HERE}`)).toBeDefined();
+    expect(ui.text()).not.toContain("omnesis sources");
+    library.health = report("resync");
+    await open();
+    expect(ui.find(`source-reauth-mail:local-${HERE}`)).toBeUndefined();
+  });
+
+  it("offers to reconnect a computer once, whatever each of its sources reports", async () => {
+    library.sources = [
+      source("mail", { deviceId: THERE }),
+      source("notes", { deviceId: THERE }),
+      source("photos"),
+    ];
+    library.devices.push(computer(THERE, "studio-pc", { revokedAt: 4, needsPairing: true }));
+    library.health = [
+      { sourceId: "mail:local", state: "needs-auth", deviceId: THERE },
+      {
+        sourceId: "notes:local",
+        state: "error",
+        deviceId: THERE,
+        remediation: { summary: "This device needs to be paired again", steps: ["Pair it."] },
+      },
+      { sourceId: "photos:local", state: "synced", deviceId: HERE },
+    ];
+    await open();
+    expect(ui.all().filter(({ name }) => name?.startsWith("source-problem-"))).toHaveLength(1);
+    expect(rows().map(({ id }) => state(id))).toEqual([
+      "Needs reconnecting",
+      "Needs reconnecting",
+      "Up to date",
+    ]);
+    const card = ui.get(`source-problem-mail:local-${THERE}`);
+    expect(card.props.title).toBe("Reconnect studio-pc");
+    expect(card.props.message).toContain("Mail and Notes");
+    await ui.act(`source-fix-mail:local-${THERE}`);
+    expect(ui.page.props.title).toContain("studio-pc");
+  });
+
+  it("says which permission is missing, where, and tries again when asked", async () => {
+    library.sources = [source("notes")];
+    library.health = [
+      {
+        sourceId: "notes:local",
+        state: "permission-degraded",
+        deviceId: HERE,
+        remediation: {
+          summary: "Omnesis can’t open the notes folder.",
+          steps: ["Open the folder’s properties.", "Allow your account to read it."],
+          executable: "/opt/omnesis/bin/omnesis",
+        },
+      },
+    ];
+    library.on("POST", "/admin/sources/notes:local/sync", {});
+    await open();
+    expect(state("notes:local")).toBe("Needs permission");
+    const card = ui.get(`source-problem-notes:local-${HERE}`);
+    expect(card.props.title).toBe("Omnesis needs permission to read Notes");
+    expect(ui.text()).toContain("2. Allow your account to read it.");
+    await ui.act(`source-fix-notes:local-${HERE}`);
+    expect(library.to("POST", "/admin/sources/notes:local/sync")).toHaveLength(1);
+  });
+
+  it("keeps the text of an error behind the card, in words instead of a network library’s", async () => {
+    library.sources = [source("steps")];
+    library.health = [
+      {
+        sourceId: "steps:local",
+        state: "error",
+        deviceId: HERE,
+        errorMessage: "NSURLErrorDomain Code=-1200 failure",
+        erroredAt: new Date().toISOString(),
+      },
+    ];
+    await open();
+    const name = `source-problem-steps:local-${HERE}`;
+    expect(ui.get(name).props.title).toBe("Steps can’t be collected on this computer");
+    expect(ui.get(name).props.expanded).toBe(false);
+    expect(ui.text()).not.toContain("NSURLErrorDomain");
+    await ui.act(name, "toggle", true);
+    await ui.act("source-details-steps:local");
+    expect(ui.page.name).toBe("source-settings");
+  });
+
+  it("waits half an hour before a lost connection becomes a problem", async () => {
+    library.sources = [source("steps")];
+    library.health = [
+      {
+        sourceId: "steps:local",
+        state: "error",
+        errorMessage: "java.net.ConnectException: failed",
+        erroredAt: new Date().toISOString(),
+      },
+    ];
+    await open();
+    expect(state("steps:local")).toBe("Retrying soon");
+    await pass(ui, 31 * 60_000);
+    expect(state("steps:local")).toBe("Needs attention");
+  });
+});
+
+describe("the commands of a source", () => {
+  it("collects now, pauses and resumes, saying so beside the source", async () => {
+    library.sources = [source("notes")];
+    library.on("POST", "/admin/sources/notes:local/sync", {});
+    library.on("PATCH", "/admin/sources/notes:local", ({ body }: { body: unknown }) => {
+      Object.assign(library.sources[0]!, body);
+    });
+    await open();
+    await choose("notes:local", "sync");
+    expect(library.to("POST", "/admin/sources/notes:local/sync")).toHaveLength(1);
+    await choose("notes:local", "pause");
+    expect(state("notes:local")).toBe("Paused");
+    expect(menu("notes:local")).toContain("resume");
+    await choose("notes:local", "resume");
+    await pass(ui, 5_000);
+    expect(library.sources[0]!.enabled).toBe(true);
+    expect(menu("notes:local")).toContain("pause");
+  });
+
+  it("explains a refusal above the list, and tries again from there", async () => {
+    library.sources = [source("notes")];
+    library.on("POST", "/admin/sources/notes:local/sync", () => {
+      throw refusal(502);
+    });
+    await open();
+    await choose("notes:local", "sync");
+    expect(ui.get("source-failure-notes:local").props.title).toBe("Couldn’t collect Notes now");
+    library.on("POST", "/admin/sources/notes:local/sync", {});
+    await ui.act("source-failure-retry-notes:local");
+    expect(library.to("POST", "/admin/sources/notes:local/sync")).toHaveLength(2);
+    expect(ui.find("source-failure-notes:local")).toBeUndefined();
+    expect(state("notes:local")).toBe("Collection started");
+  });
+
+  it("closes a refusal, and removes on a second try without asking twice", async () => {
+    library.sources = [source("notes")];
+    library.on("GET", "/admin/sources/notes:local", { revision: "r7" });
+    library.on("DELETE", "/admin/sources/notes:local", () => {
+      throw refusal(502);
+    });
+    await open();
+    await choose("notes:local", "remove");
+    await ui.act("source-remove", "choose", "confirm");
+    await ui.act("source-failure-retry-notes:local");
+    expect(ui.find("source-remove")).toBeUndefined();
+    expect(library.to("DELETE", "/admin/sources/notes:local")).toHaveLength(2);
+    await ui.act("source-failure-notes:local", "close");
+    expect(ui.find("source-failure-notes:local")).toBeUndefined();
+  });
+
+  it("reads a source again in place, or from the start, only after asking", async () => {
+    library.sources = [source("notes")];
+    library.on("POST", "/admin/sources/notes:local/resync", {});
+    await open();
+    await choose("notes:local", "read-again");
+    await ui.act("source-read-again", "choose", "cancel");
+    await choose("notes:local", "read-again");
+    await ui.act("source-read-again", "choose", "in-place");
+    await pass(ui, 5_000);
+    await choose("notes:local", "read-again");
+    expect(ui.get("source-read-again").props.message).toContain("deletes what Omnesis collected");
+    await ui.act("source-read-again", "choose", "from-scratch");
+    expect(library.to("POST", "/admin/sources/notes:local/resync").map(({ body }) => body)).toEqual(
+      [{ mode: "in-place" }, { mode: "from-scratch" }],
+    );
+  });
+
+  it.each([undefined, []])(
+    "offers no second reading unless the library does: %s",
+    async (modes) => {
+      library.sources = [source("notes", { resyncModes: modes })];
+      await open();
+      expect(menu("notes:local")).not.toContain("read-again");
+    },
+  );
+
+  it("offers no fresh start where a source cannot be read twice", async () => {
+    library.sources = [source("notes", { resyncModes: ["in-place"] })];
+    await open();
+    await choose("notes:local", "read-again");
+    const actions = ui.get("source-read-again").props.actions as { id: string }[];
+    expect(actions.map(({ id }) => id)).toEqual(["cancel", "in-place"]);
+  });
+
+  it("removes a source against the version it was shown, and follows the deletion", async () => {
+    library.sources = [source("notes")];
+    library.on("GET", "/admin/sources/notes:local", { revision: "r7" });
+    library.on("DELETE", "/admin/sources/notes:local", () => {
+      library.removing = library.sources.splice(0);
+    });
+    await open();
+    await choose("notes:local", "remove");
+    expect(ui.get("source-remove").props.message).toContain("original accounts and files");
+    await ui.act("source-remove", "choose", "confirm");
+    const [request] = library.to("DELETE", "/admin/sources/notes:local");
+    expect(request!.headers["if-match"]).toBe('"r7"');
+    expect(ui.text()).toContain("Being removed");
+    library.removing = [];
+    await pass(ui, 30_000);
+    expect(ui.text()).not.toContain("Being removed");
+  });
+
+  it("counts a removal as done when only its answer was lost", async () => {
+    library.sources = [source("notes")];
+    library.on("GET", "/admin/sources/notes:local", { revision: "r7" });
+    library.on("DELETE", "/admin/sources/notes:local", () => {
+      library.sources = [];
+      throw refusal(502);
+    });
+    await open();
+    await choose("notes:local", "remove");
+    await ui.act("source-remove", "choose", "confirm");
+    expect(ui.find("source-failure-notes:local")).toBeUndefined();
+  });
+
+  it("adds a computer that has nothing to ask, and stops collecting on one", async () => {
+    library.devices.push(computer(THERE, "Studio"));
+    library.kinds = [kind("notes", "Notes")];
+    library.sources = [
+      source("notes", { multiDeviceMode: "replicated", members: [HERE], joinCandidates: [THERE] }),
+    ];
+    library.on("POST", "/admin/sources/notes:local/members", () => {
+      library.sources[0]!.members = [HERE, THERE];
+    });
+    library.on("DELETE", `/admin/sources/notes:local/members/${THERE}`, {});
+    await open();
+    await choose("notes:local", `join:${THERE}`);
+    expect(library.to("POST", "/admin/sources/notes:local/members")[0]!.body).toEqual({
+      deviceId: THERE,
+    });
+    await pass(ui, 5_000);
+    expect(row("notes:local").cells[6]!.text).toBe("2 devices");
+    await choose("notes:local", `detach:${THERE}`);
+    expect(ui.get("source-detach").props.title).toBe("Stop collecting Notes on Studio?");
+    await ui.act("source-detach", "choose", "confirm");
+    expect(library.to("DELETE", `/admin/sources/notes:local/members/${THERE}`)).toHaveLength(1);
+  });
+});

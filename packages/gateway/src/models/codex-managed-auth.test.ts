@@ -83,6 +83,7 @@ async function fixture(extraEnv: NodeJS.ProcessEnv = {}) {
       PATH: process.env.PATH,
       ...inheritedHomeEnvironment(),
       OMNESIS_DESKTOP_MANAGED: "1",
+      OMNESIS_SECRET_STORE: "macos-keychain",
       OMNESIS_FAKE_CODEX_VERSION: CODEX_RUNTIME_COMPAT.testedVersion,
       OMNESIS_SERVICE_INSTANCE: "desktop-0000000000000001",
       OMNESIS_CONFIG_DIR: dir,
@@ -149,7 +150,7 @@ test(platformTestNames.deviceLogin, async () => {
   await vi.waitFor(() =>
     expect(service.getLoginFlow()).toMatchObject({
       status: "failed",
-      reason: expect.stringMatching(/Keychain/),
+      reason: expect.stringMatching(/Keychain|system secret store/),
     }),
   );
 });
@@ -157,13 +158,15 @@ test(platformTestNames.deviceLogin, async () => {
 test(platformTestNames.weakenedPolicy, async () => {
   const { service } = await fixture({ OMNESIS_FAKE_CODEX_SCENARIO: "managed-policy-refused" });
   await expect(service.startDeviceLogin()).rejects.toThrow(
-    nativePosix ? /strict Keychain/u : /isolated process policy/u,
+    nativePosix ? /strict .* and history/u : /isolated process policy/u,
   );
   expect(service.getLoginFlow()).toBeNull();
   expect(await service.refresh()).toMatchObject({
     loggedIn: false,
     status: "unreachable",
-    reason: expect.stringMatching(nativePosix ? /strict Keychain/u : /isolated process policy/u),
+    reason: expect.stringMatching(
+      nativePosix ? /strict .* and history/u : /isolated process policy/u,
+    ),
   });
 });
 
@@ -173,11 +176,12 @@ test("sign-out refuses a remaining scoped Keychain entry and only reports succes
     core.codexKeyringAccount(core.codexPaths(dir, "desktop-0000000000000001").home),
     core.codexKeyringAccount(core.codexPaths(dir).home),
   ];
-  const absence = vi.spyOn(core, "confirmMacosKeychainEntriesAbsent").mockResolvedValue(false);
+  const absence = vi.spyOn(core, "confirmOsSecretEntriesAbsent").mockResolvedValue(false);
   await expect(service.logout()).rejects.toThrow(/remains in Keychain/);
   expect(absence).toHaveBeenCalledWith(accounts, {
     backend: "macos-keychain",
     service: core.CODEX_KEYRING_SERVICE,
+    layout: "keyring-crate",
   });
   absence.mockResolvedValue(true);
   expect(await service.logout()).toMatchObject({ ok: true, status: { loggedIn: false } });

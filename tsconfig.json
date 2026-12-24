@@ -19,6 +19,8 @@
     { "path": "packages/cli-shared" },
     { "path": "packages/eval" },
     { "path": "packages/near-dupes" },
+    { "path": "packages/desktop-ui" },
+    { "path": "packages/desktop-ui/tsconfig.tests.json" },
     { "path": "packages/watch" },
     { "path": "packages/watch/tsconfig.tests.json" },
     { "path": "packages/relay" },

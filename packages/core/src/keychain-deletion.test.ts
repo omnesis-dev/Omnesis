@@ -4,7 +4,7 @@
 import { expect, test, vi } from "vitest";
 import {
   createSecretStore,
-  confirmMacosKeychainEntriesAbsent,
+  confirmOsSecretEntriesAbsent,
   type SecretCommandRunner,
 } from "./secret-store.js";
 const options = { backend: "macos-keychain" as const, service: "dev.example.invented-keychain" };
@@ -61,7 +61,7 @@ test("fresh-install absence checks require authoritative metadata not-found for 
     stderr: "",
   }));
   expect(
-    await confirmMacosKeychainEntriesAbsent(["invented-root", "invented-marker"], {
+    await confirmOsSecretEntriesAbsent(["invented-root", "invented-marker"], {
       ...options,
       runCommand,
     }),
@@ -73,7 +73,7 @@ test("fresh-install absence checks require authoritative metadata not-found for 
     stderr: "",
   }));
   expect(
-    await confirmMacosKeychainEntriesAbsent(["invented-root", "invented-marker"], {
+    await confirmOsSecretEntriesAbsent(["invented-root", "invented-marker"], {
       ...options,
       runCommand,
     }),
@@ -84,9 +84,9 @@ test("fresh-install absence checks require authoritative metadata not-found for 
     stderr: "locked",
   }));
   await expect(
-    confirmMacosKeychainEntriesAbsent(["invented-root"], { ...options, runCommand }),
+    confirmOsSecretEntriesAbsent(["invented-root"], { ...options, runCommand }),
   ).rejects.toThrow("could not confirm absence");
   await expect(
-    confirmMacosKeychainEntriesAbsent(["invented-root"], { backend: "file", runCommand }),
-  ).rejects.toThrow("scoped macOS");
+    confirmOsSecretEntriesAbsent(["invented-root"], { backend: "file", runCommand }),
+  ).rejects.toThrow("scoped operating-system");
 });

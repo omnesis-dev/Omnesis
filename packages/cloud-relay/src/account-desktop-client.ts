@@ -118,7 +118,7 @@ export async function listenForCompletion(): Promise<LoopbackCompletion> {
       res,
       200,
       "Sign-in finished",
-      "Omnesis on this computer has your sign-in. You can close this page and return to the terminal.",
+      "Omnesis on this computer has your sign-in. You can close this page and go back to Omnesis.",
     );
   });
   server.requestTimeout = 10_000;

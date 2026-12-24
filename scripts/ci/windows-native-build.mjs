@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { execFile } from "node:child_process";
-import { copyFile, mkdir } from "node:fs/promises";
+import { copyFile, mkdir, rm } from "node:fs/promises";
 import { join, win32 } from "node:path";
 import { bootstrapWindowsPlatform } from "../lib/bootstrap-platform.mjs";
 
@@ -245,3 +245,7 @@ export async function prepareWindowsNodeBuild({
   childEnv.npm_package_config_node_gyp_nodedir = headers;
   return { headers, nodeGyp, options };
 }
+
+/** Windows can keep a library in use for a while after the process that loaded it ended. */
+export const removeScratch = (path) =>
+  rm(path, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });

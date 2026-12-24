@@ -6,6 +6,7 @@ import { lstat, open, realpath } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { atomicWriteFile } from "@omnesis/core";
 import { assertDesktopProfileGeneration } from "./generation.js";
+import { ownerOnlyMode } from "./platform/private-path.js";
 import type { DesktopProfile } from "./environment.js";
 
 type RecordName =
@@ -32,7 +33,7 @@ export async function readDesktopPrivateRecord<T>(
       if (
         !metadata.isFile() ||
         metadata.nlink !== 1 ||
-        (metadata.mode & 0o077) !== 0 ||
+        !ownerOnlyMode(metadata) ||
         (process.getuid && metadata.uid !== process.getuid())
       )
         throw new Error("The desktop lifecycle record must be private and owned by you");
@@ -67,7 +68,7 @@ async function privateParent(profile: DesktopProfile): Promise<void> {
   if (
     !metadata.isDirectory() ||
     metadata.isSymbolicLink() ||
-    (metadata.mode & 0o077) !== 0 ||
+    !ownerOnlyMode(metadata) ||
     (process.getuid && metadata.uid !== process.getuid()) ||
     (await realpath(path)) !== resolve(path)
   )

@@ -1,0 +1,103 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import type { Journey } from "../journey.js";
+
+export const libraryJourneys: readonly Journey[] = [
+  {
+    id: "search-document",
+    title: "Search, open a result, look around in it and come back to the results",
+    areas: ["library"],
+    starts: "library",
+    async run(stage) {
+      await stage.click("sidebar-place-search");
+      await stage.see("search-suggestions");
+      await stage.fill("library-search-input", "budget");
+      await stage.press("Return");
+      const result = await stage.first("search-document-");
+      await stage.picture("results");
+      await stage.click(result);
+      await stage.read(/^Details$/u);
+      await stage.picture("document");
+      await stage.back();
+      await stage.see(result);
+      await stage.click("library-search-sources");
+      await stage.click(await stage.first("search-source-option-"));
+      await stage.picture("source-filter");
+    },
+  },
+  {
+    id: "search-escape",
+    title: "Leave a dialog and a page with Escape while their search field has the keyboard",
+    areas: ["library", "sources"],
+    starts: "library",
+    async run(stage) {
+      await stage.click("sidebar-place-search");
+      await stage.click("library-search-sources");
+      await stage.fill("search-source-filter", "umbrella");
+      await stage.read(/^No matching sources$/u);
+      await stage.press("Escape");
+      await stage.first("search-source-option-");
+      await stage.press("Escape");
+      await stage.gone("source-picker");
+      await stage.click("sidebar-place-sources");
+      await stage.click("add-source");
+      await stage.fill("add-source-search", "notion");
+      await stage.gone("add-source-gmail");
+      await stage.press("Escape");
+      await stage.see("add-source-gmail");
+      await stage.press("Escape");
+      await stage.gone("add-source-page");
+    },
+  },
+  {
+    id: "search-nothing",
+    title: "Search for something the library does not have",
+    areas: ["library"],
+    starts: "library",
+    async run(stage) {
+      await stage.click("sidebar-place-search");
+      await stage.fill("library-search-input", "from:nobody@example.com umbrella");
+      await stage.click("library-search-submit");
+      await stage.read(/^(No results|Nothing)/u);
+      await stage.picture("nothing");
+    },
+  },
+  {
+    id: "person",
+    title: "Find a person, open them and read one of their documents",
+    areas: ["people"],
+    starts: "library",
+    async run(stage) {
+      await stage.click("sidebar-place-people");
+      await stage.fill("people-search", "Emma");
+      const person = await stage.titled("person-", "Emma Park");
+      await stage.click(person);
+      await stage.see("person-documents");
+      await stage.picture("person");
+      await stage.click("person-merge");
+      await stage.picture("merge");
+      await stage.back();
+      await stage.see("person-documents");
+    },
+  },
+  {
+    id: "note",
+    title: "Tell Omnesis something, find it in the list and delete it",
+    areas: ["notes"],
+    starts: "library",
+    async run(stage) {
+      const text = "The spare key is in the blue drawer";
+      await stage.click("sidebar-place-notes");
+      await stage.fill("notes-composer", text);
+      await stage.click("notes-save");
+      const note = await stage.titled("notes-note-", text);
+      await stage.picture("saved");
+      await stage.click(note, { part: "menu" });
+      await stage.picture("menu");
+      await stage.click(note, { part: "delete" });
+      await stage.click("notes-confirm-delete", { part: "confirm" });
+      await stage.gone(note);
+    },
+  },
+];

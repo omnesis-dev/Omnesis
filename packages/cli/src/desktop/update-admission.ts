@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { desktopSourceDevelopment, readDesktopActiveRuntime } from "./update-active.js";
+import {
+  desktopRuntimeMayFollow,
+  desktopSourceDevelopment,
+  readDesktopActiveRuntime,
+} from "./update-active.js";
 import { readDesktopRetirement } from "./retirement.js";
 import { desktopRestoreBlocked } from "./restore-intent.js";
 import {
@@ -63,6 +67,6 @@ export async function desktopEpochMayStart(
   const state = await readDesktopUpdateState(profile);
   if (state) return desktopUpdateEpochDisposition(state, epoch) !== "block";
   const active = await readDesktopActiveRuntime(profile);
-  if (active) return active.epoch === epoch;
+  if (active) return desktopRuntimeMayFollow(active, epoch);
   return epoch !== null || desktopSourceDevelopment();
 }

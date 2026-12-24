@@ -10,6 +10,7 @@ import {
   type StorageKeyName,
   type StorageKeyOptions,
 } from "@omnesis/core";
+import { desktopSecretBackend, desktopText } from "./platform/index.js";
 import type { DesktopProfile } from "./environment.js";
 import type { DesktopRestoreEntries } from "./restore-entries.js";
 
@@ -41,7 +42,7 @@ export class DesktopRestoreStoreKeys {
       for (const name of names) {
         options.signal.throwIfAborted();
         const keyOptions: StorageKeyOptions = {
-          backend: "macos-keychain",
+          backend: desktopSecretBackend,
           service: options.profile.secretService,
           configDir: options.profile.configDir,
         };
@@ -73,12 +74,12 @@ export class DesktopRestoreStoreKeys {
         result.#wrapped.set(name, { logical, path });
       }
       if (!result.#target.has("main-db"))
-        throw new Error("Start this Mac's managed library before restoring a backup");
+        throw new Error(desktopText("Start this Mac's managed library before restoring a backup"));
       return result;
     } catch {
       result.close();
       options.signal.throwIfAborted();
-      throw new Error("The backup storage keys could not be reconciled with this Mac");
+      throw new Error(desktopText("The backup storage keys could not be reconciled with this Mac"));
     }
   }
   source(name: StorageKeyName): Buffer | null {

@@ -23,9 +23,11 @@
  * and runs (transcription just reports unavailable). See `whisper-transcriber.ts`.
  */
 
+import { existsSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { createLogger, ensurePrivateDirs } from "@omnesis/core";
 import {
   processLauncher,
@@ -52,12 +54,24 @@ export type AudioDecoder = (
 /** Resolve the bundled ffmpeg binary path, or null if ffmpeg-static is absent. */
 export async function resolveFfmpegPath(): Promise<string | null> {
   try {
-    const mod = (await import(FFMPEG_STATIC_SPECIFIER)) as { default?: string } | string;
+    const mod = (await import(FFMPEG_STATIC_SPECIFIER)) as { default?: string | null } | string;
     const path = typeof mod === "string" ? mod : mod.default;
-    return path && path.length > 0 ? path : null;
+    if (path && path.length > 0) return path;
+    return process.platform === "win32" && process.arch === "arm64"
+      ? emulatedFfmpegPath(createRequire(import.meta.url).resolve(FFMPEG_STATIC_SPECIFIER))
+      : null;
   } catch {
     return null;
   }
+}
+
+/**
+ * ffmpeg-static names no program for Windows on ARM, where Windows runs the x64 one.
+ * `scripts/ci/npm-ci.mjs` puts it beside the package's `entry`.
+ */
+export function emulatedFfmpegPath(entry: string): string | null {
+  const path = join(dirname(entry), "ffmpeg.exe");
+  return existsSync(path) ? path : null;
 }
 
 /** Missing, unusable, or blocked decoders cannot serve any transcription backend. */

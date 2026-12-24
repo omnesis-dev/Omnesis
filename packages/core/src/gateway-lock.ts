@@ -21,7 +21,7 @@
  * predecessor's shutdown under a supervisor that restarts on exit.
  */
 
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync, spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { hostname } from "node:os";
 import {
@@ -37,7 +37,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as waitForRetry } from "node:timers/promises";
-import { windowsPowerShellExecutable, windowsProcessStart } from "./windows-process-tree.js";
+import { windowsProcessStart } from "./windows-process-tree.js";
 
 export const GATEWAY_LOCK_FILE = "gateway.lock";
 
@@ -200,6 +200,26 @@ export async function acquireGatewayLock(
   }
 }
 
+type ClaimGuardStart =
+  typeof import("@omnesis/platform/windows-claim-guard").spawnWindowsClaimGuard;
+
+function startClaimGuard(
+  path: string,
+  pid: number,
+  windows?: ClaimGuardStart,
+): { command: string; keeper: ChildProcessWithoutNullStreams } {
+  const guard = `${path}.guard`;
+  if (windows) return { command: "Windows", keeper: windows(guard, path, pid) };
+  if (process.platform !== "darwin" && process.platform !== "linux")
+    throw new Error(`Gateway locking is unsupported on ${process.platform}`);
+  const command = process.platform === "darwin" ? "lockf" : "flock";
+  // The keeper is a system shell, not process.execPath: in the desktop app's managed
+  // runtime that path is a launcher that only runs Omnesis entrypoints.
+  const shell = ["/bin/sh", "-c", "printf 'ready\\n'; exec cat >/dev/null"];
+  const args = process.platform === "linux" ? ["-x", guard, ...shell] : [guard, ...shell];
+  return { command, keeper: spawn(command, args, { stdio: ["pipe", "pipe", "pipe"] }) };
+}
+
 /**
  * Serialize inspection, stale cleanup, and claiming across gateway processes.
  * The sidecar inode is never removed: the kernel drops its advisory lock if a
@@ -212,38 +232,12 @@ async function withClaimGuard<T>(
   operation: (births?: GuardBirths) => T,
   signal?: AbortSignal,
 ): Promise<T> {
-  const command =
+  const windows =
     process.platform === "win32"
-      ? windowsPowerShellExecutable()
-      : process.platform === "darwin"
-        ? "lockf"
-        : process.platform === "linux"
-          ? "flock"
-          : null;
-  if (!command) throw new Error(`Gateway locking is unsupported on ${process.platform}`);
-  const args = process.platform === "linux" ? ["-x", `${path}.guard`] : [`${path}.guard`];
-  const keeper = spawn(
-    command,
-    process.platform === "win32"
-      ? ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", WINDOWS_CLAIM_GUARD]
-      : // The keeper is a system shell, not process.execPath: in the desktop app's managed
-        // runtime that path is a launcher that only runs Omnesis entrypoints.
-        [...args, "/bin/sh", "-c", "printf 'ready\\n'; exec cat >/dev/null"],
-    {
-      stdio: ["pipe", "pipe", "pipe"],
-      ...(process.platform === "win32"
-        ? {
-            windowsHide: true,
-            env: {
-              ...process.env,
-              OMNESIS_GATEWAY_GUARD_PATH: `${path}.guard`,
-              OMNESIS_GATEWAY_RECORD_PATH: path,
-              OMNESIS_GATEWAY_OWNER_PID: String(pid),
-            },
-          }
-        : {}),
-    },
-  );
+      ? (await import("@omnesis/platform/windows-claim-guard")).spawnWindowsClaimGuard
+      : undefined;
+  // Nothing awaits between the start and the listeners below: a failed start reports itself once.
+  const { command, keeper } = startClaimGuard(path, pid, windows);
   let errorOutput = "";
   keeper.stderr!.on("data", (chunk: Buffer) => {
     errorOutput += String(chunk);
@@ -324,55 +318,6 @@ async function withClaimGuard<T>(
   if (failed) throw failure;
   return result as T;
 }
-
-/**
- * FileShare.None serializes claims through a stable kernel-owned file handle.
- * A crashed starter closes stdin; a crashed guard releases the handle. The path
- * is passed through the environment so PowerShell never interprets its content.
- */
-const WINDOWS_CLAIM_GUARD = `
-$ErrorActionPreference = 'Stop'
-$guard = $null
-try {
-  while ($null -eq $guard) {
-    try {
-      $guard = [System.IO.File]::Open($env:OMNESIS_GATEWAY_GUARD_PATH, [System.IO.FileMode]::OpenOrCreate, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None)
-    } catch [System.IO.IOException] {
-      $cause = $_.Exception
-      while ($null -ne $cause.InnerException) { $cause = $cause.InnerException }
-      $code = $cause.HResult -band 65535
-      if ($code -ne 32 -and $code -ne 33) { throw }
-      Start-Sleep -Milliseconds 50
-    }
-  }
-  # Sample identities while holding the same claim guard. The caller consumes
-  # this snapshot only in its synchronous guarded callback; no foreign birth is
-  # cached beyond this claim attempt. Failed probes stay conservatively unknown.
-  $births = @{}
-  $identityPids = @([int]$env:OMNESIS_GATEWAY_OWNER_PID)
-  try {
-    $record = [IO.File]::ReadAllText($env:OMNESIS_GATEWAY_RECORD_PATH)
-    if ($record.Length -le 65536) {
-      $holder = ConvertFrom-Json -InputObject $record
-      if ($holder.pid -gt 0 -and $holder.pid -le [int]::MaxValue) { $identityPids += [int]$holder.pid }
-    }
-  } catch { }
-  foreach ($identityPid in $identityPids) {
-    $birth = $null
-    $target = $null
-    try {
-      $target = [Diagnostics.Process]::GetProcessById($identityPid)
-      $birth = $target.StartTime.ToUniversalTime().Ticks.ToString([Globalization.CultureInfo]::InvariantCulture)
-    } catch { } finally { if ($null -ne $target) { $target.Dispose() } }
-    $births[[string]$identityPid] = $birth
-  }
-  [Console]::Out.Write("ready:" + (ConvertTo-Json -InputObject $births -Compress) + "\`n")
-  [Console]::Out.Flush()
-  [Console]::In.ReadToEnd() | Out-Null
-} finally {
-  if ($null -ne $guard) { $guard.Dispose() }
-}
-`;
 
 /** Only call while holding the stable advisory sidecar guard. */
 function retire(path: string, pid: number): void {

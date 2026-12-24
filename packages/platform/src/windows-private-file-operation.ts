@@ -30,6 +30,9 @@ export type Operation =
       replaceExisting?: boolean;
     }
   | { action: "storage-directory"; path: string }
+  | { action: "claim-guard"; path: string; record: string; pid: number }
+  | { action: "volume"; path: string }
+  | { action: "directory-flags"; paths: readonly string[] }
   | { action: "cleanup"; path: string; identity: string }
   | { action: "copy-private"; path: string; source: string }
   | { action: "regular-prefix"; path: string; limit: number }
@@ -54,9 +57,13 @@ export function privateFileInvocation(
   const paths =
     operation.action === "inspect"
       ? operation.paths.map((entry) => entry.path)
-      : operation.action === "copy-private"
-        ? [operation.path, operation.source]
-        : [operation.path];
+      : operation.action === "directory-flags"
+        ? [...operation.paths]
+        : operation.action === "copy-private"
+          ? [operation.path, operation.source]
+          : operation.action === "claim-guard"
+            ? [operation.path, operation.record]
+            : [operation.path];
   if (operation.action === "read" || operation.action === "delete") {
     if (operation.exactBasename !== undefined) paths.push(operation.exactBasename);
     if (operation.exactParentBasename !== undefined) paths.push(operation.exactParentBasename);

@@ -17,6 +17,8 @@ import {
   type DesktopRestoreActivation,
 } from "./restore-start-arguments.js";
 import { desktopRuntimeEpoch } from "./update-state.js";
+import { ownerOnlyMode } from "./platform/private-path.js";
+import { desktopSecretBackend } from "./platform/index.js";
 export { desktopComponentOwner } from "./runtime-leases.js";
 
 export type DesktopManagedComponent = "gateway" | "collector";
@@ -50,7 +52,7 @@ export async function withDesktopComponentOwnership(
   if (
     !metadata.isDirectory() ||
     metadata.isSymbolicLink() ||
-    (metadata.mode & 0o077) !== 0 ||
+    !ownerOnlyMode(metadata) ||
     (process.getuid && metadata.uid !== process.getuid())
   )
     throw new Error("The managed component owner folder must be private");
@@ -85,7 +87,7 @@ async function main(): Promise<void> {
   if (
     process.env.OMNESIS_CONFIG_DIR !== profile.configDir ||
     process.env.OMNESIS_SECRET_SERVICE !== profile.secretService ||
-    process.env.OMNESIS_SECRET_STORE !== "macos-keychain" ||
+    process.env.OMNESIS_SECRET_STORE !== desktopSecretBackend ||
     typeof process.send !== "function"
   )
     throw new Error(

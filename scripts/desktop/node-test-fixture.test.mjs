@@ -8,6 +8,7 @@ import { promisify } from "node:util";
 import { join } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
 import { prepareNodeTestFixture } from "./prepare-node-test-fixture.mjs";
+import { privateKeyTestFixture } from "./private-key-test-fixture.mjs";
 import { prepareNativeNodeFixture } from "./native-check.mjs";
 import { hashFile } from "./native-inventory.mjs";
 import { nodeArchiveSpec } from "./node-runtime.mjs";
@@ -101,4 +102,30 @@ test("admitted native preflight selects the target architecture before staging s
     prepareNativeNodeFixture({ host: "fixture-native-host" }, { run, prepare }, f.root),
   ).rejects.toThrow("macOS");
   expect(prepare).toHaveBeenCalledOnce();
+});
+test("compiled fixture modules load side by side with only core's node-command export", async () => {
+  const root = await mkdtemp(join(tmpdir(), "omnesis-fixture-modules-"));
+  roots.push(root);
+  const { files } = await privateKeyTestFixture();
+  const core = join(root, "node_modules/@omnesis/core");
+  await mkdir(core, { recursive: true });
+  await writeFile(
+    join(core, "package.json"),
+    '{"type":"module","exports":{"./node-command":"./node-command.js"}}',
+  );
+  await writeFile(join(core, "node-command.js"), files["node-command.js"]);
+  for (const [name, body] of Object.entries(files)) await writeFile(join(root, name), body);
+  // These two act on their process as soon as they load.
+  const acting = ["managed-runtime-bootstrap.js", "snapshot-retention-host.js"];
+  const names = Object.keys(files).filter((name) => name.endsWith(".js") && !acting.includes(name));
+  const program = `${names.map((name) => `await import("./${name}");`).join("")}console.log("loaded")`;
+  await writeFile(join(root, "load.mjs"), program);
+  const { stdout } = await promisify(execFile)(process.execPath, [join(root, "load.mjs")], {
+    timeout: 30_000,
+  });
+  expect(stdout).toBe("loaded\n");
+  // The acting modules reach nothing the native tests do not place beside them.
+  for (const name of acting)
+    for (const [, target] of files[name].matchAll(/^import .* from "(\.[^"]+)";$/gm))
+      expect(Object.keys(files)).toContain(target.slice(2));
 });

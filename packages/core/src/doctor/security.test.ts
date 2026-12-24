@@ -160,15 +160,15 @@ function linuxKeyringRunner(rootKey: string | null): SecurityCommandRunner {
         ? { code: 1, stdout: "", stderr: "" }
         : { code: 0, stdout: rootKey, stderr: "" };
     }
-    if (cmd === "busctl" && args.at(-1) === "Collections") {
+    if (cmd === "busctl" && args.at(-1) === "org.freedesktop.Secret.Service") {
       return {
         code: 0,
         stdout: 'ao 1 "/org/freedesktop/secrets/collection/login"\n',
         stderr: "",
       };
     }
-    if (cmd === "busctl" && args.at(-1) === "Locked") {
-      return { code: 0, stdout: "b false\n", stderr: "" };
+    if (cmd === "busctl" && args.at(-1) === "org.freedesktop.Secret.Collection") {
+      return { code: 0, stdout: 'a{sv} 1 "Locked" b false\n', stderr: "" };
     }
     return { code: 127, stdout: "", stderr: "not found" };
   };
@@ -899,7 +899,7 @@ describe("collectSecurityData — keyring", () => {
         if (cmd === "secret-tool" && args[0] === "lookup") {
           return { code: 1, stdout: "", stderr: "" };
         }
-        if (cmd === "busctl" && args.at(-1) === "Collections") {
+        if (cmd === "busctl" && args.at(-1) === "org.freedesktop.Secret.Service") {
           return {
             code: 0,
             stdout: 'ao 1 "/org/freedesktop/secrets/collection/session"\n',

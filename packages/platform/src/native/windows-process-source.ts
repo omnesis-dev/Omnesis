@@ -61,6 +61,14 @@ public static class OmnesisProcessMetadata {
     if(!GetProcessTimes(handle,out created,out exited,out kernel,out user)) throw Failure("birth",Marshal.GetLastWin32Error());
     return checked(created+FILETIME_EPOCH);
   }
+  /** A process's UTC creation ticks, or null when it has gone or cannot be read. */
+  public static string CreationTicks(uint pid) {
+    try {
+      using(SafeFileHandle handle=Open(pid,QUERY_LIMITED)) {
+        return handle==null || Exited(handle) ? null : Birth(handle).ToString(CultureInfo.InvariantCulture);
+      }
+    } catch(Win32Exception) {return null;}
+  }
   // The system listing records each process's creator PID and creation time
   // without opening it. A recorded creator PID can name an earlier holder of
   // that number, so the listing only proposes candidates.

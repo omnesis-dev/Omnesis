@@ -334,10 +334,14 @@ else process.exit(2);
 
 function fakeBusctlScript(): string {
   return `const args = process.argv.slice(2);
-if (args.includes('Collections')) {
+if (!args.includes('GetAll')) process.exit(2);
+if (args.includes('org.freedesktop.Secret.Service')) {
   const collection = process.env.FAKE_SECRET_COLLECTIONS === 'session' ? 'session' : 'login';
-  process.stdout.write('ao 1 "/org/freedesktop/secrets/collection/' + collection + '"');
-} else if (args.includes('Locked')) process.stdout.write('b ' + (process.env.FAKE_SECRET_LOGIN_LOCKED === 'true' ? 'true' : 'false'));
+  process.stdout.write('a{sv} 1 "Collections" ao 1 "/org/freedesktop/secrets/collection/' + collection + '"');
+} else if (args.includes('org.freedesktop.Secret.Collection')) {
+  const locked = process.env.FAKE_SECRET_LOGIN_LOCKED === 'true' ? 'true' : 'false';
+  process.stdout.write('a{sv} 2 "Label" s "Login" "Locked" b ' + locked);
+}
 else process.exit(2);
 `;
 }

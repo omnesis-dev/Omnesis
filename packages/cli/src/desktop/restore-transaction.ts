@@ -5,13 +5,13 @@ import { randomUUID } from "node:crypto";
 import { lstat, realpath } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import {
-  assertManagedDesktopDataAuthority,
   backupScopeEntryFor,
   BACKUP_STORE_NAMES,
   STORE_COMPANION_SUFFIXES,
   DERIVED_INDEX_FILE_PATTERN,
 } from "@omnesis/core";
 import { swapIntoPlace, type SwapPlan } from "../commands/restore-swap.js";
+import { assertDesktopDataAuthority } from "./data-authority.js";
 import { assertDesktopProcessAuthority } from "./process-authority.js";
 import {
   captureDesktopRestoreBackupRuntime,
@@ -47,6 +47,8 @@ import {
   DesktopRestoreProtection,
   type DesktopRestoreProtectionIdentity,
 } from "./restore-protection.js";
+import { ownerOnlyMode } from "./platform/private-path.js";
+import { desktopText } from "./platform/index.js";
 import type { DesktopProfile } from "./environment.js";
 
 export interface DesktopRestorePublication {
@@ -74,7 +76,7 @@ export interface DesktopRestoreTransactionPlan {
 interface TransactionDependencies {
   measure: typeof measureDesktopUpdateSnapshot;
   capacity: typeof assertDesktopRestoreCapacity;
-  authorize: typeof assertManagedDesktopDataAuthority;
+  authorize: typeof assertDesktopDataAuthority;
   /** Only the native rollback host may borrow its controller's live session lease. */
   sessionAlreadyOwned?: boolean;
   capture: typeof DesktopRestoreProtection.capture;
@@ -86,7 +88,7 @@ interface TransactionDependencies {
 const defaults: TransactionDependencies = {
   measure: measureDesktopUpdateSnapshot,
   capacity: assertDesktopRestoreCapacity,
-  authorize: assertManagedDesktopDataAuthority,
+  authorize: assertDesktopDataAuthority,
   capture: DesktopRestoreProtection.capture.bind(DesktopRestoreProtection),
   stop: stopDesktopDaemon,
   snapshot: createDesktopUpdateSnapshot,
@@ -316,7 +318,9 @@ export async function recoverDesktopRestoreTransaction(
           !sameDesktopRoot(intent.root, protection.identity().root) ||
           intent.targetKeyDigest !== protection.identity().keyDigest
         )
-          throw new Error("Recover this Mac's original library key before recovering its data");
+          throw new Error(
+            desktopText("Recover this Mac's original library key before recovering its data"),
+          );
         const stopped = await deps.stop(profile, signal);
         leases = await acquireDesktopRuntimeLeases(profile, {
           signal,
@@ -347,7 +351,9 @@ export async function recoverDesktopRestoreTransaction(
         if (signal.aborted) signal.throwIfAborted();
         throw new DesktopRestoreTransactionError(
           "RESTORE_RECOVERY_REQUIRED",
-          "Recovery has not finished. Keep the recovery copy and retry after unlocking this Mac's library.",
+          desktopText(
+            "Recovery has not finished. Keep the recovery copy and retry after unlocking this Mac's library.",
+          ),
         );
       } finally {
         leases?.release();
@@ -389,7 +395,7 @@ async function validatePublication(
       if (
         !metadata.isDirectory() ||
         metadata.isSymbolicLink() ||
-        (metadata.mode & 0o077) !== 0 ||
+        !ownerOnlyMode(metadata) ||
         (process.getuid && metadata.uid !== process.getuid()) ||
         (await realpath(path)) !== resolve(path)
       )
@@ -404,7 +410,7 @@ async function validatePublication(
       if (
         metadata.isSymbolicLink() ||
         (directory ? !metadata.isDirectory() : !metadata.isFile()) ||
-        (metadata.mode & 0o077) !== 0 ||
+        !ownerOnlyMode(metadata) ||
         (!directory && metadata.nlink !== 1) ||
         (process.getuid && metadata.uid !== process.getuid()) ||
         (await realpath(path)) !== resolve(path)
@@ -423,7 +429,7 @@ async function validatePublication(
     if (
       metadata.isSymbolicLink() ||
       (!metadata.isFile() && !metadata.isDirectory()) ||
-      (metadata.mode & 0o077) !== 0 ||
+      !ownerOnlyMode(metadata) ||
       (metadata.isFile() && metadata.nlink !== 1) ||
       (process.getuid && metadata.uid !== process.getuid()) ||
       (await realpath(item.from)) !== resolve(item.from)
@@ -503,7 +509,7 @@ async function validateStagingRoot(profile: DesktopProfile, directory: string): 
   if (
     !metadata.isDirectory() ||
     metadata.isSymbolicLink() ||
-    (metadata.mode & 0o077) !== 0 ||
+    !ownerOnlyMode(metadata) ||
     (process.getuid && metadata.uid !== process.getuid()) ||
     (await realpath(directory)) !== resolve(directory)
   )

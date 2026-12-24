@@ -11,6 +11,7 @@ import { withDesktopRestoreOperationLease } from "./restore-owner.js";
 import { desktopRootIdentity, readDesktopRetirement, sameDesktopRoot } from "./retirement.js";
 import { desktopSourceDevelopment, readDesktopActiveRuntime } from "./update-active.js";
 import { desktopRuntimeEpoch, readDesktopUpdateState } from "./update-state.js";
+import { desktopText } from "./platform/index.js";
 import type { DesktopProfile } from "./environment.js";
 
 const refused = () =>
@@ -22,7 +23,7 @@ async function binding(profile: DesktopProfile) {
     throw new Error("This installation has retired; recovery cannot revive it");
   const install = await readDesktopInstall(profile);
   if (!install || install.phase !== "configured" || install.mode !== "home")
-    throw new Error("Restore recovery protection on the Mac that owns this library.");
+    throw new Error(desktopText("Restore recovery protection on the Mac that owns this library."));
   const root = await desktopRootIdentity(profile);
   if (!root) throw refused();
   const update = await readDesktopUpdateState(profile);

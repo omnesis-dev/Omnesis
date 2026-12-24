@@ -4,13 +4,14 @@
 
 import { createHash } from "node:crypto";
 import { constants } from "node:fs";
-import { execFile, spawn } from "node:child_process";
+import { execFile } from "node:child_process";
 import { chmod, cp, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { isEntryScript } from "../lib/is-entry-script.mjs";
 import { parseArguments } from "./arguments.mjs";
+import { probeDesktopBridge } from "./bridge-probe.mjs";
 import { qualifyDesktopAnalytics, qualifyDesktopAnalyticsRestore } from "./qualify-analytics.mjs";
 import { inventoryBundle } from "./native-inventory.mjs";
 
@@ -183,59 +184,9 @@ export async function smokeRuntime(sourceRuntime, { analyticsRestore } = {}) {
         ],
         { cwd: join(runtime, "packages/gateway"), env, timeout: 30_000 },
       );
-      await new Promise((resolveSmoke, rejectSmoke) => {
-        const child = spawn(node, ["--node", script, "desktop", "bridge"], {
-          cwd: runtime,
-          env,
-          stdio: ["pipe", "pipe", "pipe"],
-        });
-        let failure;
-        let termination;
-        const stop = (message) => {
-          if (failure) return;
-          failure = new Error(message);
-          child.kill("SIGTERM");
-          termination = setTimeout(() => child.kill("SIGKILL"), 5000);
-        };
-        const timeout = setTimeout(() => stop("Bundled desktop bridge did not answer"), 30_000);
-        let stdout = "";
-        child.stdout.on("data", (chunk) => {
-          stdout += chunk;
-          if (stdout.length > 65_536) {
-            stop("Unexpected desktop bridge output");
-            return;
-          }
-          if (stdout.includes("\n")) child.stdin.end();
-        });
-        // Drain diagnostic output without putting credentials or local paths in CI logs.
-        child.stderr.resume();
-        child.on("error", (error) => {
-          clearTimeout(timeout);
-          clearTimeout(termination);
-          rejectSmoke(error);
-        });
-        child.on("close", (code) => {
-          clearTimeout(timeout);
-          clearTimeout(termination);
-          if (failure) return rejectSmoke(failure);
-          try {
-            const reply = JSON.parse(stdout.trim());
-            const answered =
-              code === 0 &&
-              reply.version === 1 &&
-              reply.id === "bundle-status" &&
-              reply.ok === true &&
-              reply.result?.phase === "welcome";
-            if (!answered) throw new Error("Bundled desktop bridge failed its first-run contract");
-            resolveSmoke();
-          } catch {
-            rejectSmoke(new Error("Bundled desktop bridge failed its first-run contract"));
-          }
-        });
-        child.stdin.on("error", () => {});
-        child.stdin.write(
-          JSON.stringify({ version: 1, id: "bundle-status", command: "status" }) + "\n",
-        );
+      await probeDesktopBridge(node, ["--node", script, "desktop", "bridge"], {
+        cwd: runtime,
+        env,
       });
     }
   } catch (error) {

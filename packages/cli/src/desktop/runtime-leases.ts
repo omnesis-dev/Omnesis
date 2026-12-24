@@ -5,6 +5,7 @@ import { lstat, mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { acquireGatewayLock } from "@omnesis/core";
 import { desktopRootIdentity, sameDesktopRoot, type DesktopRootIdentity } from "./retirement.js";
+import { ownerOnlyMode } from "./platform/private-path.js";
 import type { DesktopProfile } from "./environment.js";
 
 export interface DesktopRuntimeLeases {
@@ -69,7 +70,7 @@ export async function acquireDesktopRuntimeLeases(
       if (
         !metadata.isDirectory() ||
         metadata.isSymbolicLink() ||
-        (metadata.mode & 0o077) !== 0 ||
+        !ownerOnlyMode(metadata) ||
         (process.getuid && metadata.uid !== process.getuid())
       )
         throw new Error("The managed runtime owner folder must be private and owned by you");

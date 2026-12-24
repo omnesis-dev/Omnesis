@@ -1,0 +1,408 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import { hasGuide, listSetting } from "../../library/descriptors.js";
+import { Screen } from "../../app/navigator.js";
+import { ui, type Children, type UiNode } from "../../runtime/element.js";
+import { companionGuide } from "./guide.js";
+import { paramShape, settingShape, sourceField } from "./fields.js";
+import { deviceInSentence, deviceName, sourceIcon, sourceName, thisCollector } from "./identity.js";
+import { SetupFlow, type Recovery, type SetupStage, type SetupTarget } from "./setup-flow.js";
+import type { App } from "../../app/app.js";
+import type { DevicePairing } from "../devices/pairing.js";
+import type { SourceRow } from "../../library/library.js";
+
+const recoveries: { readonly [R in Recovery]: { name: string; title: string } } = {
+  retry: { name: "source-recovery-sign-in", title: "Try again" },
+  finish: { name: "source-recovery-registration", title: "Try again" },
+  credentials: { name: "source-recovery-credentials", title: "Check your access key" },
+  account: { name: "source-recovery-account", title: "Use another account" },
+};
+
+/** The page that connects one kind of source, or brings one that is already there back to work. */
+export class SourceSetupScreen extends Screen {
+  readonly #app: App;
+  readonly #type: string;
+  readonly #target: SetupTarget | undefined;
+  readonly #flow: SetupFlow;
+  readonly #chosen = new Set<string>();
+  /** The accounts found that the choice above is about. */
+  #offered: readonly string[] | undefined;
+  #settings = false;
+  #pairing: DevicePairing | undefined;
+
+  constructor(app: App, type: string, target?: SetupTarget) {
+    super();
+    this.#app = app;
+    this.#type = type;
+    this.#target = target;
+    this.#flow = this.adopt(new SetupFlow(app, type, target));
+    this.own(app.library.subscribe(() => this.#flow.follow()));
+    this.own(() => this.#pairing?.dispose());
+    void app.library.descriptors.refresh();
+  }
+
+  render(): UiNode {
+    const app = this.#app;
+    const flow = this.#flow;
+    const { descriptor } = flow;
+    const done = flow.stage.kind === "done";
+    return ui.page(
+      {
+        name: "source-setup",
+        title: this.#title(),
+        subtitle: done ? undefined : descriptor?.description || undefined,
+        icon: sourceIcon(app, this.#identity),
+        width: "reading",
+      },
+      this.#content(),
+      flow.notices.map((notice, index) =>
+        ui.statusCard({
+          key: `notice-${index}`,
+          kind: "info",
+          title: notice.title,
+          message: notice.detail ?? undefined,
+        }),
+      ),
+    );
+  }
+
+  get #identity(): { type: string; accountId: string } {
+    return this.#target?.source ?? { type: this.#type, accountId: "" };
+  }
+
+  get #name(): string {
+    return sourceName(this.#app, this.#identity);
+  }
+
+  #title(): string {
+    const target = this.#target;
+    if (this.#flow.stage.kind === "done") {
+      return target?.purpose === "move" ? `${this.#name} moved` : `${this.#name} is connected`;
+    }
+    switch (target?.purpose) {
+      case "signIn":
+        return `Sign in to ${this.#name} again`;
+      case "move":
+        return `Move ${this.#name}`;
+      default:
+        return `Connect ${this.#name}`;
+    }
+  }
+
+  #content(): Children {
+    const app = this.#app;
+    const { descriptor, stage } = this.#flow;
+    if (!descriptor) return this.#unknown();
+    if (!this.#target && hasGuide(descriptor)) {
+      return companionGuide(app, descriptor, this.#pairing, (pairing) => {
+        this.#pairing = this.adopt(pairing);
+        this.changed();
+      });
+    }
+    switch (stage.kind) {
+      case "form":
+        return this.#form();
+      case "working":
+        return ui.progress({ name: "source-setup-progress", label: stage.label });
+      case "access":
+        return stage.step.render({ chooseFolder: () => this.#flow.startOver() });
+      case "credentials":
+        return stage.step.render();
+      case "signIn":
+        return [stage.step.render(), this.#cancel()];
+      case "accounts":
+        return this.#accounts(stage.accounts);
+      case "move":
+        return this.#move(stage.source, () => this.#flow.decide("move"));
+      case "done":
+        return this.#done(stage.paused);
+      case "failed":
+        return this.#failed(stage);
+    }
+  }
+
+  /** The list of kinds is still on its way, or no computer that is on offers this one. */
+  #unknown(): Children {
+    const { library } = this.#app;
+    if (library.descriptors.items === undefined) return ui.skeleton({ shape: "rows", count: 3 });
+    return ui.statusCard({
+      name: "source-setup-unavailable",
+      kind: "info",
+      title: `No computer that is on can collect ${this.#name}`,
+      message: "Turn on a computer that collects it, or connect one. This page moves on by itself.",
+      actions: ui.button({
+        name: "source-setup-devices",
+        title: "Open Devices",
+        onActivate: () => this.#app.show("devices"),
+      }),
+    });
+  }
+
+  #cancel(): UiNode {
+    return ui.stack(
+      { direction: "horizontal", justify: "start" },
+      ui.button({
+        name: "source-cancel-sign-in",
+        title: "Cancel sign-in",
+        onActivate: () => (this.#target ? this.#app.nav.leave(this) : this.#flow.startOver()),
+      }),
+    );
+  }
+
+  #form(): Children {
+    const app = this.#app;
+    const flow = this.#flow;
+    const target = this.#target;
+    const hosts = flow.hosts;
+    const deviceId = flow.deviceId;
+    if (deviceId === undefined) {
+      return app.library.devices === undefined
+        ? ui.skeleton({ shape: "rows", count: 3 })
+        : this.#unknown();
+    }
+    const local = deviceId === thisCollector(app);
+    const elsewhere = !target && !local && thisCollector(app) !== undefined;
+    const failure =
+      flow.formFailure !== undefined &&
+      ui.statusCard({
+        name: "source-setup-error",
+        kind: "failed",
+        title: `Couldn’t connect ${this.#name}`,
+        message: flow.formFailure,
+      });
+    const fields =
+      flow.params.length > 0 &&
+      ui.group(
+        {},
+        flow.params.map((param) =>
+          sourceField(app, {
+            name: `source-param-${param.name}`,
+            field: {
+              ...paramShape(param, listSetting(flow.descriptor, param)),
+              required: param.required === true,
+            },
+            value: flow.value(param.name),
+            error: flow.error(param.name),
+            disabled: flow.busy,
+            local,
+            onChange: (value) => flow.setValue(param.name, String(value)),
+            onSubmit: () => flow.connect(),
+          }),
+        ),
+      );
+    if (target?.purpose === "move") {
+      return [failure, this.#move(target.source, () => flow.connect(), fields)];
+    }
+    const provider = flow.descriptor?.provider?.name ?? this.#name;
+    // A folder on the computer is all such a source asks for, whatever its declaration calls it.
+    const readsFolder = flow.params.some(
+      (param) => param.type === "path" || listSetting(flow.descriptor, param)?.of?.kind === "path",
+    );
+    const signsIn = flow.descriptor?.hasAuthFlow === true && !target && !readsFolder;
+    return [
+      failure,
+      !target &&
+        hosts.length > 1 &&
+        ui.group(
+          {},
+          ui.selectRow({
+            name: "source-setup-computer",
+            title: "Read from",
+            value: deviceId,
+            disabled: flow.busy,
+            options: hosts.map(({ id }) => ({ value: id, title: deviceName(app, id) })),
+            onChange: (id) => flow.chooseHost(id),
+          }),
+        ),
+      elsewhere &&
+        !hosts.some(({ id }) => id === thisCollector(app)) &&
+        ui.text({
+          name: "source-setup-elsewhere",
+          tone: "secondary",
+          text: `${app.words.ThisComputer} can’t collect ${this.#name}. ${deviceName(app, deviceId)} can, and what it collects is searchable here too.`,
+        }),
+      fields,
+      this.#moreSettings(local),
+      ui.stack(
+        { direction: "horizontal", justify: "end" },
+        ui.button({
+          name: "source-setup-continue",
+          title: signsIn ? `Sign in with ${provider}` : "Connect",
+          style: "suggested",
+          isDefault: true,
+          busy: flow.busy,
+          disabled: flow.busy,
+          onActivate: () => flow.connect(),
+        }),
+      ),
+    ];
+  }
+
+  #moreSettings(local: boolean): UiNode | false {
+    const flow = this.#flow;
+    const settings = flow.addTimeSettings;
+    const wrong = settings.some(({ field }) => flow.error(field.name) !== undefined);
+    return (
+      settings.length > 0 &&
+      ui.expander(
+        {
+          name: "source-setup-settings",
+          title: "More settings",
+          subtitle: "You can change these later too.",
+          expanded: this.#settings || wrong,
+          onToggle: (open) => {
+            this.#settings = open;
+            this.changed();
+          },
+        },
+        settings.map(({ field }) =>
+          sourceField(this.#app, {
+            name: `source-setting-${field.name}`,
+            field: { ...settingShape(field), required: false },
+            value: flow.setting(field),
+            unset: "Automatic",
+            error: flow.error(field.name),
+            disabled: flow.busy,
+            local,
+            onChange: (value) => flow.setSetting(field.name, value),
+          }),
+        ),
+      )
+    );
+  }
+
+  #accounts(accounts: readonly string[]): Children {
+    if (this.#offered !== accounts) {
+      this.#offered = accounts;
+      this.#chosen.clear();
+      for (const account of accounts) this.#chosen.add(account);
+    }
+    const flow = this.#flow;
+    return [
+      ui.group(
+        { title: accounts.length === 1 ? "Account found" : "Choose the accounts to connect" },
+        accounts.map((account) =>
+          ui.checkRow({
+            name: `source-account-${account}`,
+            title:
+              account === "local" && flow.deviceId !== undefined
+                ? deviceName(this.#app, flow.deviceId)
+                : account,
+            icon: sourceIcon(this.#app, { type: this.#type, accountId: account }),
+            value: this.#chosen.has(account),
+            onChange: (chosen) => {
+              if (chosen) this.#chosen.add(account);
+              else this.#chosen.delete(account);
+              this.changed();
+            },
+          }),
+        ),
+      ),
+      ui.stack(
+        { direction: "horizontal", gap: "normal", justify: "end" },
+        flow.descriptor?.hasAuthFlow === true &&
+          ui.button({
+            name: "source-accounts-another",
+            title: "Use another account",
+            onActivate: () => flow.decide("another"),
+          }),
+        ui.button({
+          name: "source-accounts-connect",
+          title: "Connect",
+          style: "suggested",
+          isDefault: true,
+          disabled: this.#chosen.size === 0,
+          onActivate: () => flow.decide({ accounts: [...this.#chosen] }),
+        }),
+      ),
+    ];
+  }
+
+  #move(source: SourceRow, move: () => void, fields: Children = null): Children {
+    const app = this.#app;
+    const flow = this.#flow;
+    const to = flow.deviceId!;
+    const where = deviceName(app, to);
+    return [
+      ui.text({
+        name: "source-move-title",
+        style: "heading",
+        text: `Move ${this.#name} to ${deviceInSentence(app, to)}?`,
+      }),
+      ui.text({
+        name: "source-move-consequence",
+        text: source.enabled
+          ? `${where} collects it from now on. What’s already in your library stays, and nothing changes on the other computer’s files or sign-ins.`
+          : `When you resume it, ${deviceInSentence(app, to)} collects it. What’s already in your library stays.`,
+      }),
+      !source.enabled &&
+        ui.text({
+          name: "source-move-paused",
+          tone: "secondary",
+          text: "It stays paused. Moving it doesn’t resume it.",
+        }),
+      fields,
+      ui.stack(
+        { direction: "horizontal", gap: "normal", justify: "end" },
+        ui.button({
+          name: "source-move-keep",
+          title: "Keep it where it is",
+          onActivate: () => app.nav.leave(this),
+        }),
+        ui.button({
+          name: "source-move-confirm",
+          title: "Move",
+          style: "suggested",
+          busy: flow.busy && flow.stage.kind === "form",
+          disabled: flow.busy && flow.stage.kind === "form",
+          onActivate: move,
+        }),
+      ),
+    ];
+  }
+
+  #done(paused: boolean): Children {
+    return ui.statusCard({
+      name: "source-setup-added",
+      kind: paused ? "paused" : "ready",
+      title: paused ? "Still paused" : "Collecting now",
+      message: paused
+        ? "Resume it from Sources when you’re ready."
+        : "New items appear in your library as Omnesis reads them.",
+      actions: ui.button({
+        name: "source-setup-done",
+        title: "Done",
+        style: "suggested",
+        isDefault: true,
+        onActivate: () => this.#app.nav.leave(this),
+      }),
+    });
+  }
+
+  #failed({ title, message, offers }: Extract<SetupStage, { kind: "failed" }>): Children {
+    const flow = this.#flow;
+    return [
+      ui.statusCard({
+        name: "source-auth-attention",
+        kind: "failed",
+        title,
+        message,
+        actions: offers.map((offer, index) =>
+          ui.button({
+            ...recoveries[offer],
+            ...(index === 0 ? { style: "suggested" as const } : {}),
+            onActivate: () => flow.recover(offer),
+          }),
+        ),
+      }),
+      !this.#target &&
+        ui.button({
+          name: "source-setup-form",
+          title: "Change what you entered",
+          style: "link",
+          onActivate: () => flow.startOver(),
+        }),
+    ];
+  }
+}

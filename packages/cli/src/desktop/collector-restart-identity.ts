@@ -12,6 +12,7 @@ import {
 import { assertDesktopProfileGeneration } from "./generation.js";
 import { assertDesktopProcessAuthority } from "./process-authority.js";
 import { assertDesktopMutationAllowed } from "./update-admission.js";
+import { desktopSecretBackend } from "./platform/index.js";
 import type { DesktopProfile } from "./environment.js";
 import type { CollectorIdentity } from "./collector-restart.js";
 
@@ -30,7 +31,7 @@ export async function readDesktopRestartIdentity(
   const token = await readSecretTextFile(join(profile.configDir, "collector-token"), {
     configDir: profile.configDir,
     service: profile.secretService,
-    backend: "macos-keychain",
+    backend: desktopSecretBackend,
   });
   if (
     !state ||

@@ -12,7 +12,11 @@ import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { installParentShutdownHandler } from "../../packages/core/src/parent-shutdown.ts";
 import { completeNodeHeaders, hasCleanupFailure, npmJavaScriptEntry } from "./npm-ci.mjs";
-import { prepareWindowsNodeBuild, runWindowsBuildNode } from "./windows-native-build.mjs";
+import {
+  prepareWindowsNodeBuild,
+  removeScratch,
+  runWindowsBuildNode,
+} from "./windows-native-build.mjs";
 import { isEntryScript } from "../lib/is-entry-script.mjs";
 
 const PACKAGES = [
@@ -181,7 +185,7 @@ export async function buildWindowsSqlite({
     }
     throw error;
   } finally {
-    if (!retained) await rm(scratch, { recursive: true, force: true });
+    if (!retained) await removeScratch(scratch);
   }
 }
 

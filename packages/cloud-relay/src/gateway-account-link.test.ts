@@ -188,10 +188,16 @@ async function managedFixture() {
     OMNESIS_DESKTOP_MANAGED: "1",
     OMNESIS_CONFIG_DIR: directory,
     OMNESIS_SECRET_SERVICE: service,
+    OMNESIS_SECRET_STORE: "macos-keychain",
   });
+  const managed = [
+    "OMNESIS_DESKTOP_MANAGED",
+    "OMNESIS_CONFIG_DIR",
+    "OMNESIS_SECRET_SERVICE",
+    "OMNESIS_SECRET_STORE",
+  ];
   for (const [key, value] of Object.entries(f.env))
-    if (["OMNESIS_DESKTOP_MANAGED", "OMNESIS_CONFIG_DIR", "OMNESIS_SECRET_SERVICE"].includes(key))
-      vi.stubEnv(key, value);
+    if (managed.includes(key)) vi.stubEnv(key, value);
   const original = credentialScope.gatewayCredentialOptions;
   vi.spyOn(credentialScope, "gatewayCredentialOptions").mockImplementation(
     (configDir, env = process.env) => {
@@ -370,6 +376,7 @@ test("an unprovisioned managed account cannot publish an unencrypted link record
     OMNESIS_DESKTOP_MANAGED: "1",
     OMNESIS_CONFIG_DIR: directory,
     OMNESIS_SECRET_SERVICE: service,
+    OMNESIS_SECRET_STORE: "macos-keychain",
   });
   vi.spyOn(credentialScope, "gatewayCredentialOptions").mockImplementation((configDir, env) => {
     const selected = actualOptions(configDir, env);
