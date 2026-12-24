@@ -43,7 +43,7 @@ internal data class Destination(
 @Serializable
 private data class StoredShare(val owner: String, val note: ShareNote, val files: Map<Int, String>)
 
-internal enum class Hold { OTHER_PAIRING, AUTH, UPDATE, REJECTED, DAMAGED }
+internal enum class Hold { OTHER_PAIRING, AUTH, UPDATE, REJECTED, APPEND_CONFLICT, DAMAGED }
 internal data class WaitingShare(val id: String, val capturedAt: String, val count: Int, val hold: Hold?)
 
 /**
@@ -172,6 +172,33 @@ internal class ShareOutbox(
         }
     }
 
+    /** Only a definite 409 on append can offer conversion. Reuse the operation ID so
+     * a late acknowledgement or double tap cannot create a second capture. */
+    suspend fun saveAsNew(id: String) = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val folder = folder(id)
+            val hold = File(folder, "hold")
+            if (!hold.isFile || hold.readText() != Hold.APPEND_CONFLICT.name) return@withLock
+            val stored = read(folder)
+            val target = destination() ?: return@withLock
+            if (!target.admin || stored.owner != target.key || !target.current()) return@withLock
+            val temp = File(folder, "replacement")
+            try {
+                // A process death after rename but before hold removal can safely repeat this step.
+                val next = stored.copy(note = stored.note.copy(appendTo = null))
+                val bytes = OmnesisJson.encodeToString(next).toByteArray()
+                temp.outputStream().use { it.write(bytes); it.fd.sync() }
+                if (!temp.renameTo(File(folder, "manifest")) || !hold.delete()) return@withLock
+                runCatching { schedule(id) }
+            } catch (_: java.io.IOException) {
+                // Keep the held row for another attempt when there is room to persist the manifest.
+            } finally {
+                temp.delete()
+                refresh()
+            }
+        }
+    }
+
     private fun folder(id: String): File {
         require(UUID.fromString(id).toString() == id)
         return File(pending, id)
@@ -216,7 +243,7 @@ internal class ShareOutbox(
         catch (_: GatewayException.NotFound) { Hold.UPDATE }
         catch (error: GatewayException.ServerError) {
             if (error.status !in 400..499 || error.status in setOf(408, 425, 429)) return@withContext true
-            Hold.REJECTED
+            if (error.status == 409 && stored.note.appendTo != null) Hold.APPEND_CONFLICT else Hold.REJECTED
         } catch (_: Exception) { return@withContext true }
         mutex.withLock {
             if (!folder.exists()) return@withLock false

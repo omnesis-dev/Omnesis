@@ -82,6 +82,8 @@ describe("individual public media", () => {
       text: "Creator: Example",
     });
     expect(deps.media).toHaveBeenCalledOnce();
+    if (extractor === "Reddit")
+      expect(deps.media.mock.calls[0]![0].hosts).toContain("old.reddit.com");
     expect(calls).toHaveLength(1);
     const { args, input } = calls[0]!;
     expect(input).toBe(

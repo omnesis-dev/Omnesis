@@ -84,6 +84,10 @@ class ShareActivityTest {
         vm.save(false)
         vm.save(false)
         await { vm.state.value.saved }
+        // Declining this one lookup must not change future preferences or bypass disclosure.
+        val options = SharePreferences(context).settings.value
+        assertEquals(LinkMode.ALWAYS, options.mode)
+        assertFalse(options.disclosed)
         val row = queue.waiting.value.single()
         runBlocking { assertFalse(queue.deliver(row.id)) }
         assertTrue(queue.waiting.value.isEmpty())

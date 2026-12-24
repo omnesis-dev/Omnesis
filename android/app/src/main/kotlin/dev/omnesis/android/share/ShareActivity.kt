@@ -210,10 +210,9 @@ internal class ShareViewModel @Inject constructor(
                     val current = preferences.settings.value
                     preferences.set(current.copy(excluded = current.excluded + deltas))
                 }
-                if (draft.needsConfirmation) {
+                if (draft.needsConfirmation && enrich) {
                     val current = preferences.settings.value
-                    preferences.set(current.copy(disclosed = true,
-                        mode = if (!enrich && !current.disclosed) LinkMode.NEVER else current.mode))
+                    preferences.set(current.copy(disclosed = true))
                 }
                 mutable.value = draft.copy(saved = true)
             } catch (cancelled: CancellationException) { throw cancelled }

@@ -73,7 +73,7 @@ export function mediaTarget(url: URL): Target | undefined {
     ["www.reddit.com", "reddit.com"].includes(host) &&
     /^\/r\/\w+\/comments\/\w+\/[-\w]+(?:\/\w+)?\/?$/.test(path)
   )
-    return { page, extractor: "Reddit", hosts: ["www.reddit.com", "reddit.com"] };
+    return { page, extractor: "Reddit", hosts: ["www.reddit.com", "reddit.com", "old.reddit.com"] };
   if (host === "bsky.app" && /^\/profile\/[\w.-]+\/post\/[\w-]+$/.test(path))
     return { page, extractor: "Bluesky", hosts: ["bsky.app", "public.api.bsky.app"] };
   if (host === "clips.twitch.tv" && /^\/[\w-]+$/.test(path))

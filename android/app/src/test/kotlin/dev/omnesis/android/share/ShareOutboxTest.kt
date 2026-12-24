@@ -160,6 +160,33 @@ class ShareOutboxTest {
         assertTrue(scheduled.isEmpty())
     }
 
+    @Test fun conflictingAppendRequiresOwnerActionAndCannotCreateDuplicates() = runTest {
+        val store = outbox()
+        val dir = store.newDraft()
+        val id = dir.name
+        store.save(dir, "first", listOf(DraftItem(ShareItem.Quote("A detail"))), "Remember", appendTo = UUID.randomUUID().toString())
+        reply = { _, _ -> throw GatewayException.ServerError(409, null) }
+        assertFalse(store.deliver(id))
+        assertEquals(Hold.APPEND_CONFLICT, store.waiting.value.single().hold)
+        val recovered = outbox()
+        recovered.recover()
+        assertFalse(recovered.deliver(id))
+        owner = "second"
+        recovered.saveAsNew(id)
+        assertEquals(listOf(id), scheduled)
+        owner = "first"
+        recovered.saveAsNew(id)
+        recovered.saveAsNew(id)
+        assertEquals(listOf(id, id), scheduled)
+        reply = { note, _ ->
+            assertEquals(sent.first().copy(appendTo = null), note)
+            ShareReceipt(id, "pending")
+        }
+        assertFalse(recovered.deliver(id))
+        assertEquals(2, sent.size)
+        assertTrue(recovered.waiting.value.isEmpty())
+    }
+
     @Test fun appendRetryUsesANewOperationIdAndAcceptsOnlyTheOriginalNoteId() = runTest {
         val store = outbox()
         val draft = store.newDraft()

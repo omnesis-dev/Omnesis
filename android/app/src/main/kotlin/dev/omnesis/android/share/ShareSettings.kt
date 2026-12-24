@@ -105,6 +105,7 @@ internal class ShareSettingsViewModel @Inject constructor(
     val preferences: SharePreferences,
 ) : ViewModel() {
     fun retry(id: String) { viewModelScope.launch { notes.outbox.retry(id) } }
+    fun saveAsNew(id: String) { viewModelScope.launch { notes.outbox.saveAsNew(id) } }
     fun discard(id: String) { viewModelScope.launch { notes.outbox.discard(id) } }
 }
 
@@ -113,7 +114,7 @@ internal fun ShareSettingsSection(vm: ShareSettingsViewModel = hiltViewModel()) 
     val options by vm.preferences.settings.collectAsStateWithLifecycle()
     val waiting by vm.notes.outbox.waiting.collectAsStateWithLifecycle()
     LaunchedEffect(vm) { vm.notes.outbox.recover() }
-    ShareSettingsContent(options, waiting, vm.preferences::set, vm::retry, vm::discard)
+    ShareSettingsContent(options, waiting, vm.preferences::set, vm::retry, vm::discard, vm::saveAsNew)
 }
 
 @Composable
@@ -132,6 +133,7 @@ internal fun ShareSettingsContent(
     onChange: (ShareOptions) -> Unit,
     retry: (String) -> Unit,
     discard: (String) -> Unit,
+    saveAsNew: (String) -> Unit = {},
 ) {
     var removing by remember { mutableStateOf<String?>(null) }
     Spacer(Modifier.height(16.dp))
@@ -174,11 +176,14 @@ internal fun ShareSettingsContent(
                         Hold.DAMAGED -> R.string.share_damaged
                         Hold.UPDATE -> R.string.share_update
                         Hold.REJECTED -> R.string.share_rejected
+                        Hold.APPEND_CONFLICT -> R.string.share_append_conflict
                         null -> R.string.share_waiting
                     }
                     Text(stringResource(status), style = MaterialTheme.typography.bodySmall, color = OmTheme.colors.textSecondary)
                     Row {
-                        if (entry.hold != Hold.OTHER_PAIRING && entry.hold != Hold.DAMAGED) {
+                        if (entry.hold == Hold.APPEND_CONFLICT) {
+                            TextButton(onClick = { saveAsNew(entry.id) }) { Text(stringResource(R.string.share_new_note)) }
+                        } else if (entry.hold != Hold.OTHER_PAIRING && entry.hold != Hold.DAMAGED) {
                             TextButton(onClick = { retry(entry.id) }) { Text(stringResource(R.string.share_retry)) }
                         }
                         TextButton(onClick = { removing = entry.id }) {

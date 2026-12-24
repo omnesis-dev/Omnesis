@@ -86,4 +86,6 @@
     <string name="share_add_screenshot">Attach a screenshot</string>
     <string name="share_picker_error">Could not add this image. Choose a smaller, accessible image.</string>
     <string name="share_rotate">Rotate 90°</string>
+    <string name="share_append_conflict">Could not add to the previous note. It may be full or deleted.</string>
+    <string name="share_new_note">Save as new note</string>
 </resources>
