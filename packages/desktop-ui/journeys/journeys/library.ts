@@ -100,4 +100,35 @@ export const libraryJourneys: readonly Journey[] = [
       await stage.gone(note);
     },
   },
+  {
+    id: "merge-people",
+    title: "Merge two people, then undo it",
+    areas: ["people"],
+    starts: "library",
+    async run(stage) {
+      const find = async (name: string): Promise<string> => {
+        await stage.click("sidebar-place-people");
+        await stage.fill("people-search", name);
+        return stage.titled("person-", name);
+      };
+      await stage.click(await find("Carol Nakamura"));
+      await stage.click("person-merge");
+      await stage.fill("merge-search", "Noor");
+      await stage.click(await stage.titled("merge-with-", "Noor Haddad"));
+      await stage.picture("question");
+      await stage.click("merge-confirm", { part: "confirm" });
+      await stage.gone("merge-search");
+      await stage.see("person-documents");
+      await stage.picture("merged");
+      await stage.click("sidebar-place-people");
+      await stage.click("people-merges");
+      await stage.click("people-merges", { part: "rules" });
+      const decision = await stage.titled("merge-rule-expand-", "Carol Nakamura");
+      await stage.picture("decisions");
+      await stage.click(decision.replace("expand", "undo"));
+      await stage.click("merge-rules-confirm", { part: "confirm" });
+      await stage.gone(decision);
+      await find("Noor Haddad");
+    },
+  },
 ];

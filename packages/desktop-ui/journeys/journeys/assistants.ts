@@ -59,4 +59,31 @@ export const assistantsJourneys: readonly Journey[] = [
       await stage.picture("policy");
     },
   },
+  {
+    id: "policy-change",
+    title: "Write a privacy policy, change it, compare both versions and delete it",
+    areas: ["assistants"],
+    starts: "library",
+    async run(stage) {
+      const name = `Family ${Date.now() % 100_000}`;
+      await stage.click("sidebar-place-assistants");
+      await stage.click("assistant-policies");
+      await stage.click("policies-new");
+      await stage.fill("policy-create-name", name);
+      await stage.click("policy-template-balanced");
+      await stage.picture("new");
+      await stage.click("policy-create");
+      await stage.gone("policy-create");
+      await stage.fill("policy-editor", "Share calendar titles. Ask before anything else.");
+      await stage.click("policy-review");
+      await stage.see("policy-diff");
+      await stage.picture("comparison");
+      await stage.click("policy-save");
+      await stage.gone("policy-save");
+      await stage.click("policy-actions");
+      await stage.click("policy-actions", { part: "delete" });
+      await stage.click("policy-delete-confirm", { part: "confirm" });
+      await stage.see("policies-new");
+    },
+  },
 ];

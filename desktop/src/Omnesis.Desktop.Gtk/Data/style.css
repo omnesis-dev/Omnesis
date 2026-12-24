@@ -711,6 +711,10 @@ textview.omn-composer-text > text {
   padding: 1px 12px;
 }
 
+.omn-diff-number {
+  color: @palette_tertiary;
+}
+
 .omn-diff-line.added {
   background: mix(@palette_elevated, @palette_success, 0.16);
 }

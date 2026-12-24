@@ -165,8 +165,11 @@ export class Stage {
     await this.#input.press("ctrl+a");
     if (text) await this.#input.type(text);
     else await this.#input.press("Delete");
+    // A text box may keep the line break its text ended with when everything in it is replaced.
     await this.#until(`"${name}" does not show what was typed.`, ({ nodes }) =>
-      (named(name, nodes)?.props?.["value"] ?? "") === text ? true : undefined,
+      String(named(name, nodes)?.props?.["value"] ?? "").replace(/\n$/, "") === text
+        ? true
+        : undefined,
     );
   }
 

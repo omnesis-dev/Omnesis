@@ -687,6 +687,7 @@ internal sealed class DiffView : GtkView<DiffProps>
         if (!changes.Has(nameof(DiffProps.Lines))) return;
         lines.Clear();
         while (box.GetFirstChild() is { } old) box.Remove(old);
+        bool numbered = props.Lines.Any(line => line.Before is not null || line.After is not null);
         foreach (DiffLine line in props.Lines)
         {
             (string mark, string name, string? spoken) = line.Kind switch
@@ -709,10 +710,27 @@ internal sealed class DiffView : GtkView<DiffProps>
             Gtk.Box row = Gtk.Box.New(Gtk.Orientation.Horizontal, 8);
             row.AddCssClass("omn-diff-line");
             row.AddCssClass(name);
+            if (numbered && line.Kind != DiffKind.Gap)
+            {
+                row.Append(Number(line.Before));
+                row.Append(Number(line.After));
+            }
+
             row.Append(sign);
             row.Append(text.Label);
             box.Append(row);
         }
+    }
+
+    private static Gtk.Label Number(long? line)
+    {
+        Gtk.Label number = Gtk.Label.New(line?.ToString(CultureInfo.CurrentCulture) ?? "");
+        number.SetWidthChars(4);
+        number.SetXalign(1);
+        number.SetValign(Gtk.Align.Start);
+        number.AddCssClass("monospace");
+        number.AddCssClass("omn-diff-number");
+        return number;
     }
 
     private void Refresh() => lines.ForEach(line => line.Refresh());

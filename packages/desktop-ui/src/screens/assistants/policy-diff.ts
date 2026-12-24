@@ -122,6 +122,17 @@ function lines(before: string, after: string): DiffLine[] {
   return result;
 }
 
+/** The same lines, each with its place in the texts that hold it. */
+function numbered(all: readonly DiffLine[]): DiffLine[] {
+  let before = 0;
+  let after = 0;
+  return all.map((line) => ({
+    ...line,
+    ...(line.kind === "added" ? {} : { before: ++before }),
+    ...(line.kind === "removed" ? {} : { after: ++after }),
+  }));
+}
+
 export interface TextChanges {
   readonly added: number;
   readonly removed: number;
@@ -131,7 +142,7 @@ export interface TextChanges {
 
 /** What turns one policy text into another. No change is ever left out. */
 export function textChanges(before: string, after: string): TextChanges {
-  const all = lines(before, after);
+  const all = numbered(lines(before, after));
   const rows: DiffLine[] = [];
   for (let index = 0; index < all.length;) {
     if (all[index]!.kind !== "same") {

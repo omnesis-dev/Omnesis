@@ -294,6 +294,14 @@ describe("the journeys", () => {
     for (const journey of journeys)
       for (const area of journey.areas) expect(Object.keys(map.areas)).toContain(area);
   });
+
+  it("prove every area of the parity map", async () => {
+    const map = JSON.parse(
+      await readFile(new URL("../../../desktop/parity/areas.json", import.meta.url), "utf8"),
+    ) as { areas: Record<string, unknown> };
+    const proven = new Set(journeys.flatMap(({ areas }) => areas));
+    expect(Object.keys(map.areas).filter((area) => !proven.has(area))).toEqual([]);
+  });
 });
 
 describe("typing on a US keyboard", () => {

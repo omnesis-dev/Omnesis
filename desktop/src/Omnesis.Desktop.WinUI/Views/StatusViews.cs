@@ -651,6 +651,7 @@ internal sealed class DiffView : WinView<DiffProps>
         AutomationProperties.SetName(lines, props.Label);
         if (!changes.Has(nameof(DiffProps.Lines))) return;
         lines.Children.Clear();
+        bool numbered = props.Lines.Any(line => line.Before is not null || line.After is not null);
         foreach (DiffLine line in props.Lines)
         {
             (string mark, string background, TextTone? tone, string? spoken) = line.Kind switch
@@ -668,13 +669,32 @@ internal sealed class DiffView : WinView<DiffProps>
             SpanLabel text = new(_ => { }, selectable: line.Kind != DiffKind.Gap, tone: line.Kind == DiffKind.Gap ? TextTone.Secondary : null);
             text.Show(line.Spans);
             Grid row = new() { Padding = new Thickness(8, 3, 12, 3), ColumnSpacing = 8 };
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(20) });
-            row.ColumnDefinitions.Add(new ColumnDefinition());
             row.Wear(null, ("Background", background));
-            Grid.SetColumn(text.Element, 1);
-            row.Children.Add(sign);
-            row.Children.Add(text.Element);
+            if (numbered && line.Kind != DiffKind.Gap)
+            {
+                Append(row, Number(line.Before), new GridLength(36));
+                Append(row, Number(line.After), new GridLength(36));
+            }
+
+            Append(row, sign, new GridLength(20));
+            Append(row, text.Element, new GridLength(1, GridUnitType.Star));
             lines.Children.Add(row);
         }
+    }
+
+    private static TextBlock Number(long? line)
+    {
+        TextBlock number = Look.NewText("BodyTextBlockStyle", TextTone.Tertiary, wrap: false);
+        number.Text = line?.ToString(CultureInfo.CurrentCulture) ?? "";
+        number.FontFamily = Look.Resource<FontFamily>("OmnesisMonospace");
+        number.HorizontalAlignment = HorizontalAlignment.Right;
+        return number;
+    }
+
+    private static void Append(Grid row, FrameworkElement cell, GridLength width)
+    {
+        Grid.SetColumn(cell, row.ColumnDefinitions.Count);
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = width });
+        row.Children.Add(cell);
     }
 }
