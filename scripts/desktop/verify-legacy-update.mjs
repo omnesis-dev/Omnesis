@@ -5,9 +5,9 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFile, readdir, readlink, writeFile } from "node:fs/promises";
-import { join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
+import { join } from "node:path";
 import { gt, lt } from "semver";
+import { isEntryScript } from "../lib/is-entry-script.mjs";
 
 const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const json = async (file) => JSON.parse(await readFile(file, "utf8"));
@@ -121,7 +121,7 @@ export function verifyTransition(previous, current) {
   }
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+if (isEntryScript(import.meta.url)) {
   const [stage, method, receipt] = process.argv.slice(2);
   assert(process.platform === "darwin" && ["before", "after"].includes(stage) && receipt);
   const team = process.env.OMNESIS_DESKTOP_TEAM_ID;
