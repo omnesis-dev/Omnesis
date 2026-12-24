@@ -68,7 +68,7 @@ test(
         expect(receipt).toMatchObject({
           status: "ready",
           items: [
-            { kind: "url", text: "https://example.org/demo?t=29" },
+            { kind: "url", text: "https://example.org/demo?t=29\nShared time marker: 00:00:29" },
             {
               kind: "file",
               text: expect.stringContaining("Jadegreenworkshop"),
