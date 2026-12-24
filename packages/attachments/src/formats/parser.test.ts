@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { AttachmentParser } from "./parser.js";
+import { AttachmentParser, parserArguments } from "./parser.js";
 import { createAttachmentExtractor } from "./extract.js";
 
 const parsers: AttachmentParser[] = [];
@@ -48,6 +48,17 @@ const scriptedParser = new URL(
 );
 
 describe("attachment parser isolation", () => {
+  test.each([
+    { prefix: [], script: ["--import", "tsx", "parser-worker.ts"] },
+    { prefix: ["--node"], script: ["parser-worker.js"] },
+    { prefix: ["--data-use", "scope", "--node"], script: ["parser-worker.js"] },
+  ])("places heap flags after the runtime prefix $prefix", ({ prefix, script }) => {
+    const flags = ["--max-old-space-size=256", "--max-semi-space-size=8"];
+    expect(parserArguments([...prefix, ...script])).toEqual([...prefix, ...flags, ...script]);
+    expect(
+      parserArguments([...prefix, ...script], new URL("data:text/javascript,process.exit(0)")),
+    ).toEqual([...prefix, ...flags, "--input-type=module", "--eval", "process.exit(0)"]);
+  });
   test.each(["busy", "starting"] as const)(
     "a %s production parser stops after its owning collector is killed",
     async (mode) => {

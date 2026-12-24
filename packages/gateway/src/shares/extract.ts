@@ -10,7 +10,11 @@ import type { enrichShareLink } from "../share-links/index.js";
 export interface ExtractionDeps {
   cacheDir: string;
   ocr?: OcrFn;
-  transcribe?: AudioTranscribeFn;
+  transcribe?: (
+    data: Uint8Array,
+    mime: string,
+    signal: AbortSignal,
+  ) => ReturnType<AudioTranscribeFn>;
   enrich?: typeof enrichShareLink;
 }
 function card(bytes: Uint8Array): Result {
@@ -30,17 +34,33 @@ async function extractFile(
   deps: ExtractionDeps,
   data: Uint8Array,
   mimeType: string,
+  signal: AbortSignal,
   transcribe = false,
 ): Promise<Result> {
+  signal.throwIfAborted();
   if (["text/vcard", "text/x-vcard"].includes(mimeType)) return card(data);
   const speech = mimeType.startsWith("audio/");
   if (speech && (!transcribe || !deps.transcribe)) return { status: "unavailable", text: "" };
   const { createAttachmentExtractor } = await import("@omnesis/attachments");
+  signal.throwIfAborted();
+  const { ocr, transcribe: speechToText } = deps;
   const extract = createAttachmentExtractor({
-    ocr: deps.ocr,
+    // A native PDF pass can finish after the owner deletes the note.
+    ocr: ocr
+      ? (...args) => {
+          signal.throwIfAborted();
+          return ocr(...args);
+        }
+      : undefined,
     pageReferences: true,
     scheduleOnly: true,
-    transcribe: transcribe ? deps.transcribe : undefined,
+    transcribe:
+      transcribe && speechToText
+        ? (bytes, mime) => {
+            signal.throwIfAborted();
+            return speechToText(bytes, mime, signal);
+          }
+        : undefined,
   });
   const result = await extract(data, mimeType, {
     maxTextLength: ATTACHMENT_PART_CHARS,
@@ -83,7 +103,7 @@ export async function extractItem(
   if (item.kind === "text") return { status: "ready", text: item.text };
   if (item.kind === "file") {
     const bytes = await load();
-    return extractFile(deps, bytes, row.mimeType, item.transcribe);
+    return extractFile(deps, bytes, row.mimeType, signal, item.transcribe);
   }
   const offset = item.offsetSeconds;
   const marker =
@@ -95,12 +115,13 @@ export async function extractItem(
     .join("\n");
   if (item.enrich === "off") return { status: "ready", text: supplied };
   const enrich = deps.enrich ?? (await import("../share-links/index.js")).enrichShareLink;
+  signal.throwIfAborted();
   const response = await enrich(item.url, { mode: item.enrich, signal, cacheDir: deps.cacheDir });
   signal.throwIfAborted();
   if (response.status !== "ok")
     return { status: response.status === "blocked" ? "blocked" : "unavailable", text: supplied };
   const file = response.file
-    ? await extractFile(deps, response.file.bytes, response.file.mimeType)
+    ? await extractFile(deps, response.file.bytes, response.file.mimeType, signal)
     : undefined;
   return {
     status: file?.status ?? "ready",

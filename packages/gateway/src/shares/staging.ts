@@ -35,6 +35,8 @@ export class ShareStaging {
     );
   }
   async discard(id: string) {
+    // A deletion marker can originate from an imported historical note.
+    if (!/^[a-f0-9-]{36}$/.test(id)) return;
     await rm(join(this.dir, id), { force: true });
   }
   // Run before admitting any new uploads, to avoid sweeping a file between

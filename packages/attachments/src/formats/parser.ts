@@ -17,8 +17,29 @@ interface ParserProcess {
   failure?: Error;
 }
 
+/** A managed desktop launcher consumes the lease and --node selector before
+ * Node sees any heap flags. An ordinary Node invocation has no prefix. */
+export function parserArguments(args: readonly string[], override?: URL): string[] {
+  const start = args.indexOf("--node") + 1;
+  const script = !override
+    ? args.slice(start)
+    : override.protocol === "data:"
+      ? [
+          "--input-type=module",
+          "--eval",
+          decodeURIComponent(override.href.split(",").slice(1).join(",")),
+        ]
+      : [fileURLToPath(override)];
+  return [
+    ...args.slice(0, start),
+    "--max-old-space-size=256",
+    "--max-semi-space-size=8",
+    ...script,
+  ];
+}
+
 /**
- * Complex file parsers run serially outside the collector process. Explicit
+ * Complex file parsers run serially outside the owning process. Explicit
  * Node CLI heap limits take precedence over inherited NODE_OPTIONS. A file
  * that exhausts its time or heap retires only its parser; every retirement
  * joins before the next file starts, so bad files cannot accumulate parsers.
@@ -59,25 +80,12 @@ export class AttachmentParser {
 
   private spawn(): ParserProcess {
     const entry = resolveSubprocessEntry("./parser-worker.ts", import.meta.url);
-    const args = this.parserEntry
-      ? this.parserEntry.protocol === "data:"
-        ? [
-            "--input-type=module",
-            "--eval",
-            decodeURIComponent(this.parserEntry.href.split(",").slice(1).join(",")),
-          ]
-        : [fileURLToPath(this.parserEntry)]
-      : entry.args;
-    const child = spawn(
-      entry.command,
-      ["--max-old-space-size=256", "--max-semi-space-size=8", ...args],
-      {
-        stdio: ["ignore", "ignore", "inherit", "ipc"],
-        windowsHide: true,
-        serialization: "advanced",
-        env: { ...process.env, OMNESIS_ATTACHMENT_PARSER_OWNER_PID: String(process.pid) },
-      },
-    );
+    const child = spawn(entry.command, parserArguments(entry.args, this.parserEntry), {
+      stdio: ["ignore", "ignore", "inherit", "ipc"],
+      windowsHide: true,
+      serialization: "advanced",
+      env: { ...process.env, OMNESIS_ATTACHMENT_PARSER_OWNER_PID: String(process.pid) },
+    });
     const handle: ParserProcess = {
       child,
       joined: new Promise((resolve) => child.once("close", () => resolve())),

@@ -88,6 +88,7 @@ test("no copied pending work can deliver private content or delete restored reco
   ]) {
     expect(desktopRestoreTablePolicy(name)).toBe("discard-work");
   }
+  expect(desktopRestoreTablePolicy("note_share_items")).toBe("pause-data");
   expect(desktopRestoreTablePolicy("note_agent_runs")).toBe("pause-data");
   expect(desktopRestoreTablePolicy("knowledge_candidates")).toBe("pause-data");
 });
@@ -99,6 +100,8 @@ test("source identities and personal history have separate review and data polic
     "documents",
     "people",
     "note_entries",
+    "note_shares",
+    "note_share_removed",
     "knowledge_nodes",
     "knowledge_revisions",
     "doc_annotations",

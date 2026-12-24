@@ -210,12 +210,12 @@ export function nextItem(db: Db, deferred: string[] = []): StoredItem | undefine
     .get(JSON.stringify(deferred));
   return row && decode(row);
 }
-export function nextRemoval(db: Db) {
+export function nextRemoval(db: Db, deferred: string[] = []) {
   return db
-    .prepare<[], { key: string; day: string }>(
-      "SELECT item_key AS key,day FROM note_share_removed LIMIT 1",
+    .prepare<[string], { key: string; day: string }>(
+      "SELECT item_key AS key,day FROM note_share_removed WHERE item_key NOT IN (SELECT value FROM json_each(?)) LIMIT 1",
     )
-    .get();
+    .get(JSON.stringify(deferred));
 }
 export function readOriginal(db: Db, key: string) {
   return db

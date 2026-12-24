@@ -196,7 +196,20 @@ export function reconcileRestoredMainDatabase(
           output.exec(
             "UPDATE voice_note_transcriptions SET next_attempt_at='9999-12-31T23:59:59.999Z'",
           );
+          // History can include retained documents and completed results, but
+          // a backup must not initiate external lookups, OCR or transcription.
+          // The temporary encrypted staging area belongs to the old installation.
+          output.exec(`UPDATE note_share_items SET secret=NULL, pending=0,
+            result=COALESCE(result,'{"status":"unavailable","text":""}')
+            WHERE pending<>0 OR dirty<>0 OR secret IS NOT NULL`);
           output.exec("UPDATE subscriptions SET status='paused' WHERE status='active'");
+          // Only honour a deletion for a missing share child. Never let an
+          // imported cleanup marker target a surviving item or arbitrary path.
+          output.exec(`DELETE FROM note_share_removed
+            WHERE length(item_key) <> 36 OR item_key GLOB '*[^a-f0-9-]*'
+              OR item_key NOT GLOB '????????-????-????-????-????????????'
+              OR day NOT GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'
+              OR EXISTS (SELECT 1 FROM note_share_items i WHERE i.item_key=note_share_removed.item_key)`);
           output.exec(
             "UPDATE cognition_runs SET status='failed',failure_code='restored_history',last_error=NULL WHERE status IN ('pending','running')",
           );

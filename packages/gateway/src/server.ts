@@ -2728,9 +2728,10 @@ export function createServer(
       ocr: opts.ocrService
         ? (data, mime, options) => opts.ocrService!.recognize(data, mime, options)
         : undefined,
-      transcribe: async (data, mime) => {
+      transcribe: async (data, mime, signal) => {
         if (!opts.transcribeService || !opts.getDictationStatus?.().enabled) return null;
         await opts.transcribeService.settledReadiness();
+        signal.throwIfAborted();
         return opts.transcribeService.transcribe(data, mime);
       },
     });

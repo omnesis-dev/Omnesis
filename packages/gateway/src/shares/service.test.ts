@@ -14,6 +14,7 @@ import { resolveFfmpegPath } from "../transcribe/audio-decode.js";
 import { processLauncher } from "../process-launcher/index.js";
 import { ShareService, type ShareDeps } from "./service.js";
 import { readItems } from "./storage.js";
+import { ShareStaging } from "./staging.js";
 import type { DocumentInput } from "@omnesis/types";
 
 let cacheDir: string;
@@ -342,3 +343,62 @@ test.each([
     expect(await readdir(join(cacheDir, "incoming"))).toEqual([]);
   },
 );
+
+test("deletion during decryption prevents the OCR request", async () => {
+  const started = Promise.withResolvers<void>();
+  const hold = Promise.withResolvers<void>();
+  const get = vi.spyOn(ShareStaging.prototype, "get").mockImplementationOnce(async () => {
+    started.resolve();
+    await hold.promise;
+    return new Uint8Array([1, 2, 3]);
+  });
+  const ocr = vi.fn(async () => ({ text: "late" }));
+  try {
+    start({ ocr });
+    await service.accept(note([photo]), data(), null);
+    await started.promise;
+    deleteNoteEntry(db, id);
+    service.deleted(id);
+  } finally {
+    hold.resolve();
+    get.mockRestore();
+  }
+  await service.idle();
+  expect(ocr).not.toHaveBeenCalled();
+  expect(await readdir(join(cacheDir, "incoming"))).toEqual([]);
+});
+
+test("a failed deletion and more than 32 rejected documents do not strand temporary images", async () => {
+  db.prepare("INSERT INTO note_share_removed VALUES(?,?)").run(randomUUID(), "2026-01-01");
+  const ingest = vi.fn(async () => {
+    throw new Error("Index unavailable");
+  });
+  const ocr = vi.fn(async () => ({ text: "Headline" }));
+  start({
+    ocr,
+    ingest,
+    remove: async () => {
+      throw new Error("Delete unavailable");
+    },
+  });
+  for (let i = 0; i < 3; i++) {
+    await service.accept(
+      note(
+        Array.from({ length: 12 }, () => text),
+        { id: randomUUID() },
+      ),
+      new Map(),
+      null,
+    );
+  }
+  await service.accept(note([photo]), data(), null);
+  await service.idle();
+  expect(ocr).toHaveBeenCalledOnce();
+  expect(ingest.mock.calls.length).toBeGreaterThanOrEqual(37);
+  expect(await readdir(join(cacheDir, "incoming"))).toEqual([]);
+  await service.dispose();
+  start();
+  await service.idle();
+  expect(docs.size).toBe(37);
+  expect(db.prepare("SELECT count(*) FROM note_share_removed").pluck().get()).toBe(0);
+});

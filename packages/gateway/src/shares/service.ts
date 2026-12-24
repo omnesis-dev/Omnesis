@@ -251,11 +251,15 @@ export class ShareService {
     const { db, writer } = this.deps;
     const deferred: string[] = [];
     while (!this.stopped) {
-      const removal = nextRemoval(db);
+      const removal = nextRemoval(db, deferred);
       if (removal) {
-        await this.staging.discard(removal.key);
-        await this.deps.remove([documentId(removal.day, removal.key)]);
-        await writer.writeShare({ op: "removed", key: removal.key });
+        try {
+          await this.staging.discard(removal.key);
+          await this.deps.remove([documentId(removal.day, removal.key)]);
+          await writer.writeShare({ op: "removed", key: removal.key });
+        } catch {
+          deferred.push(removal.key);
+        }
         continue;
       }
       const row = nextItem(db, deferred);
@@ -271,10 +275,6 @@ export class ShareService {
         } catch {
           // One rejected document must not block other uploads or their cleanup.
           deferred.push(key);
-          if (deferred.length >= 32) {
-            this.scheduleRetry();
-            return;
-          }
         }
         continue;
       }
