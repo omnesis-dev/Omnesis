@@ -397,12 +397,7 @@ export class RestoreScreen extends Screen {
       },
       Object.entries(review.modelAssignments)
         .sort(([a], [b]) => a.localeCompare(b))
-        .map(([role, model]) =>
-          ui.row({
-            title: roleTitle(role),
-            value: model ?? "No model chosen",
-          }),
-        ),
+        .map(([role, model]) => model !== null && ui.row({ title: roleTitle(role), value: model })),
       rules.slice(0, MAX_RULES).map((rule) =>
         ui.row({
           title: name(rule.sourceId),

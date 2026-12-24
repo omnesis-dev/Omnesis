@@ -614,6 +614,26 @@ describe("restoring a backup", () => {
     expect(ui.page.props.title).toBe("Ask");
   });
 
+  it("lists only the models that were chosen before the restore", async () => {
+    let phase = "idle";
+    const review = {
+      version: 1,
+      modelAssignments: { agent: null, embedder: "fictional-embedder", "watch-judge": null },
+      storageRetention: [],
+      activityRetention: {},
+    };
+    const { ui } = await replace({
+      restoreStatus: () => status(phase, phase === "idle" ? {} : { operationId: id, review }),
+      restoreApply: () => {
+        phase = "pending";
+        return applied;
+      },
+    });
+    const shown = JSON.stringify(ui.all());
+    expect(shown).toContain("fictional-embedder");
+    expect(shown).not.toContain("watch judge");
+  });
+
   it("offers to start the previous library when a restore was undone", async () => {
     let phase = "idle";
     const { ui } = await replace({
