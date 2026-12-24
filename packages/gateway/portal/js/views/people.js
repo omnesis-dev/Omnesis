@@ -1171,7 +1171,7 @@ export function PeopleView({ personId, tab = "list", initialQuery = "" }) {
         onSelect=${selectTab}
         tabs=${[
           { key: "list", label: t("content.people.tabPeople") },
-          { key: "candidates", label: t("content.people.tabCandidates") },
+          { key: "candidates", label: t("content.people.tabDuplicates") },
           { key: "rules", label: t("content.people.tabMergeRules") },
         ]}
       />

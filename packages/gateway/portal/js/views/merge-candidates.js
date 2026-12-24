@@ -4,8 +4,9 @@
 import { html } from "htm/preact";
 import { Loading } from "../components/loading.js";
 import { useState, useEffect, useMemo } from "preact/hooks";
-import { listMergeCandidates, denyMergeCandidate, mergeCluster, getMergeJudgeDecision } from "../api.js";
-import { DecisionCard } from "../components/decision-card.js";
+import { listMergeCandidates, denyMergeCandidate, mergeCluster } from "../api.js";
+import { MergeTechnicalDetails } from "../components/merge-technical-details.js";
+import { mergeStance, startsTicked } from "../lib/merge-suggestion.js";
 import { renderAvatar } from "../lib/person-card.js";
 import { t } from "../lib/i18n.js";
 import { navigate } from "../lib/router.js";
@@ -13,13 +14,13 @@ import { LoadMore } from "../components/load-more.js";
 import { useCursorPage } from "../lib/use-cursor-page.js";
 
 /**
- * Merge candidates — a triage queue of probable-duplicate clusters.
+ * Possible duplicates: groups of people who may be the same person, for the
+ * owner to merge or dismiss.
  *
- * Members are checked by default; untick anyone who isn't the same person, then
- * Merge to unify the rest, or Dismiss to veto the grouping for good. Each member
- * row shows its identifying attributes as calm, borderless tokens (a small
- * uppercase type label + a mono value) rather than bordered pills — the chrome
- * was the clutter the redesign removes.
+ * Everyone in a group starts ticked unless an opinion on it is anything but
+ * "the same person"; then nobody does. What the owner ticks or unticks is kept
+ * over that, across reloads. Each opinion reads as one sentence, with the
+ * check's scores and model folded under "Technical details".
  *
  * The API returns candidates already cluster-contiguous and cluster-ranked, so
  * iterating `items` in order preserves the queue ordering.
@@ -56,40 +57,16 @@ function buildClusters(items) {
       adjudicationVerdict: it.adjudicationVerdict ?? null,
       adjudicationReason: it.adjudicationReason ?? null,
       adjudicatedAt: it.adjudicatedAt ?? null,
-      needsOperator: it.needsOperator === true,
       judgement: it.judgement ?? null,
+      names: { first: personName(it.resolvedSideA?.[0]), second: personName(it.resolvedSideB?.[0]) },
     });
   }
   return [...clusters.values()].map((cl) => ({ ...cl, members: [...cl.members.values()] }));
 }
 
 /**
- * The background agent's takes on a cluster — one entry per adjudicated
- * candidate (a multi-candidate cluster can carry several, and they may
- * disagree). A still-pending candidate holds either an `unsure` verdict or a
- * `merge` verdict the writer guard refused to apply — the latter is labelled
- * as such, so a bare "merge" never appears on a cluster that visibly didn't
- * merge.
- *
- * `needsOperator` marks the ones the agent will not revisit: it has said all
- * it can about the current evidence. Without it, "unsure" reads as work in
- * progress when it is in fact a request.
- */
-function clusterAdjudications(cl) {
-  return cl.candidates
-    .filter((c) => c.adjudicationVerdict && c.adjudicationReason && !stampedByJudge(c))
-    .map((c) => ({
-      key: c.id,
-      label:
-        c.adjudicationVerdict === "merge" ? t("content.mergeCand.blockedNeedsReview") : c.adjudicationVerdict,
-      reason: c.adjudicationReason,
-      needsOperator: c.needsOperator,
-    }));
-}
-
-/**
  * Whether the verdict stamped on a candidate is the merge judge's own, which
- * its decision card already shows: the judge enforced it and nothing
+ * its technical details already show: the judge enforced it and nothing
  * adjudicated the candidate after the judge's ledger row was written.
  */
 function stampedByJudge(c) {
@@ -97,9 +74,21 @@ function stampedByJudge(c) {
   return c.judgement?.enforced === true && Number.isFinite(at) && at <= c.judgement.createdAt;
 }
 
-/** The merge judge's verdicts on a cluster's candidates, newest per candidate. */
-function clusterJudgements(cl) {
-  return cl.candidates.flatMap((c) => (c.judgement ? [c.judgement] : []));
+const personName = (person) => person?.canonicalName || t("content.mergeCand.unnamed");
+
+/** The opinion held on each of a group's pairs, for the pairs that have one. */
+function clusterOpinions(cl) {
+  return cl.candidates.flatMap((c) => {
+    const stance = mergeStance(c);
+    if (!stance) return [];
+    return [{
+      key: c.id,
+      stance,
+      pair: cl.candidates.length > 1 ? t("content.mergeCand.pair", c.names) : null,
+      reason: stampedByJudge(c) ? null : c.adjudicationReason,
+      judgement: c.judgement,
+    }];
+  });
 }
 
 /** Cluster title: a name-like member name, preferring the most active. */
@@ -128,8 +117,8 @@ export function MergeCandidatesView() {
   // materialization, and other cards stay usable.
   const [busyIds, setBusyIds] = useState(() => new Set());
   const [notice, setNotice] = useState(null);
-  // Per-cluster set of DESELECTED person ids. Absence = checked (default all).
-  const [deselected, setDeselected] = useState({});
+  // What the owner ticked or unticked: cluster id → person id → ticked.
+  const [ticks, setTicks] = useState({});
   const [collapsed, setCollapsed] = useState(() => new Set()); // cluster ids collapsed
   const [attrExpanded, setAttrExpanded] = useState(() => new Set()); // `${cid}:${pid}` expanded
 
@@ -155,40 +144,24 @@ export function MergeCandidatesView() {
     return buildClusters(page.items);
   }, [page.items]);
   useEffect(() => {
-    setDeselected({});
     setCollapsed(new Set());
     setAttrExpanded(new Set());
   }, [statusFilter, requestedQuery]);
 
   const isPending = statusFilter === "pending";
-  const isChecked = (clusterId, personId) => !(deselected[clusterId]?.has(personId) ?? false);
+  const isChecked = (cl, personId) => ticks[cl.id]?.[personId] ?? startsTicked(cl.candidates);
 
-  function toggleMember(clusterId, personId) {
-    setDeselected((prev) => {
-      const set = new Set(prev[clusterId] ?? []);
-      if (set.has(personId)) set.delete(personId);
-      else set.add(personId);
-      return { ...prev, [clusterId]: set };
-    });
+  function setTicked(cl, personIds, ticked) {
+    const chosen = Object.fromEntries(personIds.map((id) => [id, ticked]));
+    setTicks((prev) => ({ ...prev, [cl.id]: { ...prev[cl.id], ...chosen } }));
   }
 
   function checkedMemberIds(cl) {
-    return cl.members.filter((m) => isChecked(cl.id, m.id)).map((m) => m.id);
+    return cl.members.filter((m) => isChecked(cl, m.id)).map((m) => m.id);
   }
 
-  function toggleAll(cl, allChecked) {
-    setDeselected((prev) => ({
-      ...prev,
-      [cl.id]: allChecked ? new Set(cl.members.map((m) => m.id)) : new Set(),
-    }));
-  }
-
-  function dropDeselected(clusterId) {
-    setDeselected((prev) => {
-      if (!(clusterId in prev)) return prev;
-      const { [clusterId]: _removed, ...rest } = prev;
-      return rest;
-    });
+  function dropTicks(clusterId) {
+    setTicks(({ [clusterId]: _dropped, ...rest }) => rest);
   }
 
   function toggleCollapse(clusterId) {
@@ -220,19 +193,16 @@ export function MergeCandidatesView() {
 
   async function handleMerge(cl) {
     const ids = checkedMemberIds(cl);
-    if (ids.length < 2) {
-      setNotice({ kind: "err", text: t("content.mergeCand.needTwoError") });
-      return;
-    }
+    if (ids.length < 2) return;
     setBusy(cl.id, true);
     setNotice(null);
     try {
-      const result = await mergeCluster(ids);
-      dropDeselected(cl.id);
+      await mergeCluster(ids);
+      dropTicks(cl.id);
       await page.reload();
       setNotice({
         kind: "ok",
-        text: t("content.mergeCand.mergeSuccess", { count: ids.length, rules: result.rulesCreated }),
+        text: t("content.mergeCand.mergeSuccess", { count: ids.length }),
       });
     } catch (err) {
       setNotice({ kind: "err", text: t("content.mergeCand.mergeFailed", { error: err.message }) });
@@ -246,8 +216,8 @@ export function MergeCandidatesView() {
     setNotice(null);
     try {
       await Promise.all(cl.candidates.map((c) => denyMergeCandidate(c.id)));
-      setNotice({ kind: "ok", text: t("content.mergeCand.dismissSuccess", { count: cl.members.length }) });
-      dropDeselected(cl.id);
+      setNotice({ kind: "ok", text: t("content.mergeCand.dismissSuccess") });
+      dropTicks(cl.id);
       await page.reload();
     } catch (err) {
       setNotice({ kind: "err", text: t("content.mergeCand.dismissFailed", { error: err.message }) });
@@ -266,7 +236,8 @@ export function MergeCandidatesView() {
   }
 
   function renderMemberRow(cl, m) {
-    const checked = isChecked(cl.id, m.id);
+    const checked = isChecked(cl, m.id);
+    const name = personName(m);
     const attrs = sortedAliases(m);
     const key = `${cl.id}:${m.id}`;
     const expanded = attrExpanded.has(key);
@@ -280,18 +251,18 @@ export function MergeCandidatesView() {
               class=${`mc-check ${checked ? "checked" : ""}`}
               role="checkbox"
               aria-checked=${checked}
-              aria-label=${t("content.mergeCand.includeAria", { name: m.canonicalName || t("content.mergeCand.thisEntity") })}
+              aria-label=${t("content.mergeCand.includeAria", { name })}
               disabled=${busy}
-              onClick=${() => toggleMember(cl.id, m.id)}
+              onClick=${() => setTicked(cl, [m.id], !checked)}
             >${checked ? "✓" : ""}</button>`
           : html`<span class="mc-check-spacer"></span>`}
         <div class="mc-member-body">
           <a
             class="mc-member-title"
             href=${`/portal/people/${encodeURIComponent(m.id)}`}
-            title=${t("content.mergeRules.openName", { name: m.canonicalName || t("content.mergeCand.personFallback") })}
+            title=${t("content.mergeRules.openName", { name })}
             onClick=${(e) => { e.preventDefault(); e.stopPropagation(); navigate(`/portal/people/${encodeURIComponent(m.id)}`); }}
-          >${m.canonicalName || t("content.mergeCand.unnamed")}</a>
+          >${name}</a>
           <div class="mc-attr-line">
             ${shown.map((a) => renderAttr(a))}
             ${attrs.length > ATTR_LIMIT && html`
@@ -316,20 +287,20 @@ export function MergeCandidatesView() {
           ${renderAvatar(clusterTitle(cl.members), "sm")}
           <div class="mc-cluster-titlewrap" onClick=${() => toggleCollapse(cl.id)}>
             <span class="mc-cluster-name">${clusterTitle(cl.members)}</span>
-            <span class="mc-cluster-count">${cl.members.length === 1 ? t("content.mergeCand.entityOne", { count: cl.members.length }) : t("content.mergeCand.entityMany", { count: cl.members.length })}</span>
+            <span class="mc-cluster-count">${cl.members.length === 1 ? t("content.mergeCand.personOne", { count: cl.members.length }) : t("content.mergeCand.personMany", { count: cl.members.length })}</span>
           </div>
           ${isPending && html`<span class="mc-selected-count">${t("content.mergeCand.selectedOf", { selected: checkedCount, total: cl.members.length })}</span>`}
           <div style="flex:1 1 auto;"></div>
           ${isPending && html`
-            <button class="mc-toggle-all" disabled=${busy} onClick=${() => toggleAll(cl, allChecked)}>
-              ${allChecked ? t("content.mergeCand.uncheckAll") : t("content.mergeCand.checkAll")}
+            <button class="mc-toggle-all" disabled=${busy} onClick=${() => setTicked(cl, cl.members.map((m) => m.id), !allChecked)}>
+              ${allChecked ? t("content.mergeCand.untickAll") : t("content.mergeCand.tickAll")}
             </button>
             <button
               class="candidate-accept-btn"
               disabled=${busy || checkedCount < 2}
               onClick=${() => handleMerge(cl)}
               title=${t("content.mergeCand.mergeTitle")}
-            >${t("content.mergeCand.mergeBtn", { count: checkedCount })}</button>
+            >${checkedCount < 2 ? t("content.mergeCand.merge") : t("content.mergeCand.mergeBtn", { count: checkedCount })}</button>
             <button
               class="candidate-reject-btn"
               disabled=${busy}
@@ -345,17 +316,13 @@ export function MergeCandidatesView() {
           <div class="mc-member-list">
             ${cl.members.map((m) => renderMemberRow(cl, m))}
           </div>
-          ${clusterAdjudications(cl).map((adj) => html`
-            <div class="mc-adjudication" key=${adj.key} title=${adj.reason}>
-              <span class="mc-adjudication-verdict">${t("content.mergeCand.assistantVerdict", { label: adj.label })}</span>
-              ${adj.needsOperator && html`
-                <span class="mc-adjudication-await" title=${t("content.mergeCand.yourCallTitle")}>${t("content.mergeCand.yourCall")}</span>
-              `}
-              <span class="mc-adjudication-reason">${adj.reason}</span>
+          ${clusterOpinions(cl).map(({ key, stance, pair, reason, judgement }) => html`
+            <div class="mc-opinion" key=${key}>
+              ${pair && html`<div class="mc-opinion-pair">${pair}</div>`}
+              <div class="mc-opinion-sentence">${t(`content.mergeCand.stance.${stance}`)}</div>
+              ${reason && html`<div class="mc-opinion-reason">${reason}</div>`}
+              ${judgement && html`<${MergeTechnicalDetails} judgement=${judgement} />`}
             </div>
-          `)}
-          ${clusterJudgements(cl).map((decision) => html`
-            <${DecisionCard} key=${decision.id} decision=${decision} layout="compact" loadPayload=${getMergeJudgeDecision} />
           `)}
         `}
       </div>
@@ -377,9 +344,7 @@ export function MergeCandidatesView() {
             <span>${t("content.mergeCand.deniedCount", { count: page.meta.denied })}</span>
           </div>
         `}
-        <p class="mc-explainer">
-          ${t("content.mergeCand.explainerPrefix")}<strong>${t("content.mergeCand.explainerMerge")}</strong>${t("content.mergeCand.explainerMiddle")}<strong>${t("content.mergeCand.explainerDismiss")}</strong>${t("content.mergeCand.explainerSuffix")}
-        </p>
+        ${isPending && html`<p class="mc-explainer">${t("content.mergeCand.hint")}</p>`}
       </div>
 
       <div class="mr-toolbar">
@@ -400,14 +365,14 @@ export function MergeCandidatesView() {
         <div class=${`mc-notice ${notice.kind === "ok" ? "ok" : "err"}`}>${notice.text}</div>
       `}
 
-      ${page.loading && html`<${Loading} variant="people" label=${t("content.mergeCand.loadingCandidates")} />`}
+      ${page.loading && html`<${Loading} variant="people" label=${t("content.mergeCand.loading")} />`}
       ${page.error && html`<div class="sql-error">${page.error.message}</div>`}
 
       ${page.loaded && clusters.length === 0 && html`
         <div class="pc-empty-state">
           <div class="pc-empty-state-icon">${empty.icon}</div>
           <div class="pc-empty-state-title">${requestedQuery ? t("content.mergeCand.noMatchTitle") : empty.title}</div>
-          <div class="pc-empty-state-body">${requestedQuery ? t("content.mergeCand.noMatchBody") : empty.body}</div>
+          ${!requestedQuery && html`<div class="pc-empty-state-body">${empty.body}</div>`}
         </div>
       `}
 

@@ -1,0 +1,1066 @@
+[
+  {
+    "name": "nobody has an opinion",
+    "startsTicked": true,
+    "stances": [
+      null
+    ],
+    "items": [
+      {
+        "id": "candidate-0",
+        "clusterId": "group",
+        "resolvedSideA": [
+          {
+            "id": "person-0",
+            "canonicalName": "Maya Reeves 0",
+            "aliases": [
+              {
+                "aliasType": "email",
+                "alias": "maya.reeves0@example.com"
+              }
+            ],
+            "sourceIds": []
+          }
+        ],
+        "resolvedSideB": [
+          {
+            "id": "person-1",
+            "canonicalName": "Maya Reeves 1",
+            "aliases": [
+              {
+                "aliasType": "email",
+                "alias": "maya.reeves1@example.com"
+              }
+            ],
+            "sourceIds": []
+          }
+        ],
+        "adjudicationVerdict": null,
+        "adjudicationReason": null,
+        "adjudicatedAt": null,
+        "needsOperator": false,
+        "judgement": null
+      }
+    ]
+  },
+  {
+    "name": "the check says merge",
+    "startsTicked": true,
+    "stances": [
+      "same"
+    ],
+    "items": [
+      {
+        "id": "candidate-0",
+        "clusterId": "group",
+        "resolvedSideA": [
+          {
+            "id": "person-0",
+            "canonicalName": "Maya Reeves 0",
+            "aliases": [
+              {
+                "aliasType": "email",
+                "alias": "maya.reeves0@example.com"
+              }
+            ],
+            "sourceIds": []
+          }
+        ],
+        "resolvedSideB": [
+          {
+            "id": "person-1",
+            "canonicalName": "Maya Reeves 1",
+            "aliases": [
+              {
+                "aliasType": "email",
+                "alias": "maya.reeves1@example.com"
+              }
+            ],
+            "sourceIds": []
+          }
+        ],
+        "adjudicationVerdict": null,
+        "adjudicationReason": null,
+        "adjudicatedAt": null,
+        "needsOperator": false,
+        "judgement": {
+          "id": "decision-0",
+          "lane": "merge",
+          "verdict": "pass",
+          "score": 2,
+          "threshold": 3,
+          "enforced": false,
+          "createdAt": 1790845200000
+        }
+      }
+    ]
+  },
+  {
+    "name": "an acting check says merge",
+    "startsTicked": true,
+    "stances": [
+      "same"
+    ],
+    "items": [
+      {
+        "id": "candidate-0",
+        "clusterId": "group",
+        "resolvedSideA": [
+          {
+            "id": "person-0",
+            "canonicalName": "Maya Reeves 0",
+            "aliases": [
+              {
+                "aliasType": "email",
+                "alias": "maya.reeves0@example.com"
+              }
+            ],
+            "sourceIds": []
+          }
+        ],
+        "resolvedSideB": [
+          {
+            "id": "person-1",
+            "canonicalName": "Maya Reeves 1",
+            "aliases": [
+              {
+                "aliasType": "email",
+                "alias": "maya.reeves1@example.com"
+              }
+            ],
+            "sourceIds": []
+          }
+        ],
+        "adjudicationVerdict": null,
+        "adjudicationReason": null,
+        "adjudicatedAt": null,
+        "needsOperator": false,
+        "judgement": {
+          "id": "decision-0",
+          "lane": "merge",
+          "verdict": "pass",
+          "score": 2,
+          "threshold": 3,
+          "enforced": true,
+          "createdAt": 1790845200000
+        }
+      }
+    ]
+  },
+  {
+    "name": "the assistant says merge",
+    "startsTicked": true,
+    "stances": [
+      "same"
+    ],
+    "items": [
+      {
+        "id": "candidate-0",
+        "clusterId": "group",
+        "resolvedSideA": [
+          {
+            "id": "person-0",
+            "canonicalName": "Maya Reeves 0",
+            "aliases": [
+              {
+                "aliasType": "email",
+                "alias": "maya.reeves0@example.com"
+              }
+            ],
+            "sourceIds": []
+          }
+        ],
+        "resolvedSideB": [
+          {
+            "id": "person-1",
+            "canonicalName": "Maya Reeves 1",
+            "aliases": [
+              {
+                "aliasType": "email",
+                "alias": "maya.reeves1@example.com"
+              }
+            ],
+            "sourceIds": []
+          }
+        ],
+        "adjudicationVerdict": "merge",
+        "adjudicationReason": "They share a first name and a project.",
+        "adjudicatedAt": "2026-10-02T09:00:00.000Z",
+        "needsOperator": false,
+        "judgement": null
+      }
+    ]
+  },
+  {
+    "name": "both say merge",
+    "startsTicked": true,
+    "stances": [
+      "same"
+    ],
+    "items": [
+      {
+        "id": "candidate-0",
+        "clusterId": "group",
+        "resolvedSideA": [
+          {
+            "id": "person-0",
+            "canonicalName": "Maya Reeves 0",
+            "aliases": [
+              {
+                "aliasType": "email",
+                "alias": "maya.reeves0@example.com"
+              }
+            ],
+            "sourceIds": []
+          }
+        ],
+        "resolvedSideB": [
+          {
+            "id": "person-1",
+            "canonicalName": "Maya Reeves 1",
+            "aliases": [
+              {
+                "aliasType": "email",
+                "alias": "maya.reeves1@example.com"
+              }
+            ],
+            "sourceIds": []
+          }
+        ],
+        "adjudicationVerdict": "merge",
+        "adjudicationReason": "They share a first name and a project.",
+        "adjudicatedAt": "2026-10-02T09:00:00.000Z",
+        "needsOperator": false,
+        "judgement": {
+          "id": "decision-0",
+          "lane": "merge",
+          "verdict": "pass",
+          "score": 2,
+          "threshold": 3,
+          "enforced": false,
+          "createdAt": 1790845200000
+        }
+      }
+    ]
+  },
+  {
+    "name": "the check is unsure",
+    "startsTicked": false,
+    "stances": [
+      "unsure"
+    ],
+    "items": [
+      {
+        "id": "candidate-0",
+        "clusterId": "group",
+        "resolvedSideA": [
+          {
+            "id": "person-0",
+            "canonicalName": "Maya Reeves 0",
+            "aliases": [
+              {
+                "aliasType": "email",
+                "alias": "maya.reeves0@example.com"
+              }
+            ],
+            "sourceIds": []
+          }
+        ],
+        "resolvedSideB": [
+          {
+            "id": "person-1",
+            "canonicalName": "Maya Reeves 1",
+            "aliases": [
+              {
+                "aliasType": "email",
+                "alias": "maya.reeves1@example.com"
+              }
+            ],
+            "sourceIds": []
+          }
+        ],
+        "adjudicationVerdict": null,
+        "adjudicationReason": null,
+        "adjudicatedAt": null,
+        "needsOperator": false,
+        "judgement": {
+          "id": "decision-0",
+          "lane": "unsure",
+          "verdict": "pass",
+          "score": 2,
+          "threshold": 3,
+          "enforced": false,
+          "createdAt": 1790845200000
+        }
+      }
+    ]
+  },
+  {
+    "name": "the check says different",
+    "startsTicked": false,
+    "stances": [
+      "different"
+    ],
+    "items": [
+      {
+        "id": "candidate-0",
+        "clusterId": "group",
+        "resolvedSideA": [
+          {
+            "id": "person-0",
+            "canonicalName": "Maya Reeves 0",
+            "aliases": [
+              {
+                "aliasType": "email",
+                "alias": "maya.reeves0@example.com"
+              }
+            ],
+            "sourceIds": []
+          }
+        ],
+        "resolvedSideB": [
+          {
+            "id": "person-1",
+            "canonicalName": "Maya Reeves 1",
+            "aliases": [
+              {
+                "aliasType": "email",
+                "alias": "maya.reeves1@example.com"
+              }
+            ],
+            "sourceIds": []
+          }
+        ],
+        "adjudicationVerdict": null,
+        "adjudicationReason": null,
+        "adjudicatedAt": null,
+        "needsOperator": false,
+        "judgement": {
+          "id": "decision-0",
+          "lane": "distinct",
+          "verdict": "pass",
+          "score": 2,
+          "threshold": 3,
+          "enforced": false,
+          "createdAt": 1790845200000
+        }
+      }
+    ]
+  },
+  {
+    "name": "a merge was held",
+    "startsTicked": false,
+    "stances": [
+      "unsure"
+    ],
+    "items": [
+      {
+        "id": "candidate-0",
+        "clusterId": "group",
+        "resolvedSideA": [
+          {
+            "id": "person-0",
+            "canonicalName": "Maya Reeves 0",
+            "aliases": [
+              {
+                "aliasType": "email",
+                "alias": "maya.reeves0@example.com"
+              }
+            ],
+            "sourceIds": []
+          }
+        ],
+        "resolvedSideB": [
+          {
+            "id": "person-1",
+            "canonicalName": "Maya Reeves 1",
+            "aliases": [
+              {
+                "aliasType": "email",
+                "alias": "maya.reeves1@example.com"
+              }
+            ],
+            "sourceIds": []
+          }
+        ],
+        "adjudicationVerdict": null,
+        "adjudicationReason": null,
+        "adjudicatedAt": null,
+        "needsOperator": false,
+        "judgement": {
+          "id": "decision-0",
+          "lane": "merge-held",
+          "verdict": "pass",
+          "score": 2,
+          "threshold": 3,
+          "enforced": true,
+          "createdAt": 1790845200000
+        }
+      }
+    ]
+  },
+  {
+    "name": "a dismissal was held",
+    "startsTicked": false,
+    "stances": [
+      "unsure"
+    ],
+    "items": [
+      {
+        "id": "candidate-0",
+        "clusterId": "group",
+        "resolvedSideA": [
+          {
+            "id": "person-0",
+            "canonicalName": "Maya Reeves 0",
+            "aliases": [
+              {
+                "aliasType": "email",
+                "alias": "maya.reeves0@example.com"
+              }
+            ],
+            "sourceIds": []
+          }
+        ],
+        "resolvedSideB": [
+          {
+            "id": "person-1",
+            "canonicalName": "Maya Reeves 1",
+            "aliases": [
+              {
+                "aliasType": "email",
+                "alias": "maya.reeves1@example.com"
+              }
+            ],
+            "sourceIds": []
+          }
+        ],
+        "adjudicationVerdict": null,
+        "adjudicationReason": null,
+        "adjudicatedAt": null,
+        "needsOperator": false,
+        "judgement": {
+          "id": "decision-0",
+          "lane": "distinct-held",
+          "verdict": "pass",
+          "score": 2,
+          "threshold": 3,
+          "enforced": true,
+          "createdAt": 1790845200000
+        }
+      }
+    ]
+  },
+  {
+    "name": "the check could not run",
+    "startsTicked": false,
+    "stances": [
+      "unchecked"
+    ],
+    "items": [
+      {
+        "id": "candidate-0",
+        "clusterId": "group",
+        "resolvedSideA": [
+          {
+            "id": "person-0",
+            "canonicalName": "Maya Reeves 0",
+            "aliases": [
+              {
+                "aliasType": "email",
+                "alias": "maya.reeves0@example.com"
+              }
+            ],
+            "sourceIds": []
+          }
+        ],
+        "resolvedSideB": [
+          {
+            "id": "person-1",
+            "canonicalName": "Maya Reeves 1",
+            "aliases": [
+              {
+                "aliasType": "email",
+                "alias": "maya.reeves1@example.com"
+              }
+            ],
+            "sourceIds": []
+          }
+        ],
+        "adjudicationVerdict": null,
+        "adjudicationReason": null,
+        "adjudicatedAt": null,
+        "needsOperator": false,
+        "judgement": {
+          "id": "decision-0",
+          "lane": "unavailable",
+          "verdict": "unavailable",
+          "score": null,
+          "threshold": 3,
+          "enforced": false,
+          "createdAt": 1790845200000
+        }
+      }
+    ]
+  },
+  {
+    "name": "a lane from a newer gateway",
+    "startsTicked": false,
+    "stances": [
+      "unsure"
+    ],
+    "items": [
+      {
+        "id": "candidate-0",
+        "clusterId": "group",
+        "resolvedSideA": [
+          {
+            "id": "person-0",
+            "canonicalName": "Maya Reeves 0",
+            "aliases": [
+              {
+                "aliasType": "email",
+                "alias": "maya.reeves0@example.com"
+              }
+            ],
+            "sourceIds": []
+          }
+        ],
+        "resolvedSideB": [
+          {
+            "id": "person-1",
+            "canonicalName": "Maya Reeves 1",
+            "aliases": [
+              {
+                "aliasType": "email",
+                "alias": "maya.reeves1@example.com"
+              }
+            ],
+            "sourceIds": []
+          }
+        ],
+        "adjudicationVerdict": null,
+        "adjudicationReason": null,
+        "adjudicatedAt": null,
+        "needsOperator": false,
+        "judgement": {
+          "id": "decision-0",
+          "lane": "later",
+          "verdict": "pass",
+          "score": 2,
+          "threshold": 3,
+          "enforced": false,
+          "createdAt": 1790845200000
+        }
+      }
+    ]
+  },
+  {
+    "name": "the assistant is unsure",
+    "startsTicked": false,
+    "stances": [
+      "unsure"
+    ],
+    "items": [
+      {
+        "id": "candidate-0",
+        "clusterId": "group",
+        "resolvedSideA": [
+          {
+            "id": "person-0",
+            "canonicalName": "Maya Reeves 0",
+            "aliases": [
+              {
+                "aliasType": "email",
+                "alias": "maya.reeves0@example.com"
+              }
+            ],
+            "sourceIds": []
+          }
+        ],
+        "resolvedSideB": [
+          {
+            "id": "person-1",
+            "canonicalName": "Maya Reeves 1",
+            "aliases": [
+              {
+                "aliasType": "email",
+                "alias": "maya.reeves1@example.com"
+              }
+            ],
+            "sourceIds": []
+          }
+        ],
+        "adjudicationVerdict": "unsure",
+        "adjudicationReason": "They share a first name and a project.",
+        "adjudicatedAt": "2026-10-02T09:00:00.000Z",
+        "needsOperator": false,
+        "judgement": null
+      }
+    ]
+  },
+  {
+    "name": "the assistant says different",
+    "startsTicked": false,
+    "stances": [
+      "different"
+    ],
+    "items": [
+      {
+        "id": "candidate-0",
+        "clusterId": "group",
+        "resolvedSideA": [
+          {
+            "id": "person-0",
+            "canonicalName": "Maya Reeves 0",
+            "aliases": [
+              {
+                "aliasType": "email",
+                "alias": "maya.reeves0@example.com"
+              }
+            ],
+            "sourceIds": []
+          }
+        ],
+        "resolvedSideB": [
+          {
+            "id": "person-1",
+            "canonicalName": "Maya Reeves 1",
+            "aliases": [
+              {
+                "aliasType": "email",
+                "alias": "maya.reeves1@example.com"
+              }
+            ],
+            "sourceIds": []
+          }
+        ],
+        "adjudicationVerdict": "distinct",
+        "adjudicationReason": "They share a first name and a project.",
+        "adjudicatedAt": "2026-10-02T09:00:00.000Z",
+        "needsOperator": false,
+        "judgement": null
+      }
+    ]
+  },
+  {
+    "name": "the assistant says merge and the check is unsure",
+    "startsTicked": false,
+    "stances": [
+      "unsure"
+    ],
+    "items": [
+      {
+        "id": "candidate-0",
+        "clusterId": "group",
+        "resolvedSideA": [
+          {
+            "id": "person-0",
+            "canonicalName": "Maya Reeves 0",
+            "aliases": [
+              {
+                "aliasType": "email",
+                "alias": "maya.reeves0@example.com"
+              }
+            ],
+            "sourceIds": []
+          }
+        ],
+        "resolvedSideB": [
+          {
+            "id": "person-1",
+            "canonicalName": "Maya Reeves 1",
+            "aliases": [
+              {
+                "aliasType": "email",
+                "alias": "maya.reeves1@example.com"
+              }
+            ],
+            "sourceIds": []
+          }
+        ],
+        "adjudicationVerdict": "merge",
+        "adjudicationReason": "They share a first name and a project.",
+        "adjudicatedAt": "2026-10-02T09:00:00.000Z",
+        "needsOperator": false,
+        "judgement": {
+          "id": "decision-0",
+          "lane": "unsure",
+          "verdict": "pass",
+          "score": 2,
+          "threshold": 3,
+          "enforced": false,
+          "createdAt": 1790845200000
+        }
+      }
+    ]
+  },
+  {
+    "name": "the assistant is unsure and the check says merge",
+    "startsTicked": false,
+    "stances": [
+      "unsure"
+    ],
+    "items": [
+      {
+        "id": "candidate-0",
+        "clusterId": "group",
+        "resolvedSideA": [
+          {
+            "id": "person-0",
+            "canonicalName": "Maya Reeves 0",
+            "aliases": [
+              {
+                "aliasType": "email",
+                "alias": "maya.reeves0@example.com"
+              }
+            ],
+            "sourceIds": []
+          }
+        ],
+        "resolvedSideB": [
+          {
+            "id": "person-1",
+            "canonicalName": "Maya Reeves 1",
+            "aliases": [
+              {
+                "aliasType": "email",
+                "alias": "maya.reeves1@example.com"
+              }
+            ],
+            "sourceIds": []
+          }
+        ],
+        "adjudicationVerdict": "unsure",
+        "adjudicationReason": "They share a first name and a project.",
+        "adjudicatedAt": "2026-10-02T09:00:00.000Z",
+        "needsOperator": false,
+        "judgement": {
+          "id": "decision-0",
+          "lane": "merge",
+          "verdict": "pass",
+          "score": 2,
+          "threshold": 3,
+          "enforced": false,
+          "createdAt": 1790845200000
+        }
+      }
+    ]
+  },
+  {
+    "name": "the assistant says merge and the check could not run",
+    "startsTicked": false,
+    "stances": [
+      "unsure"
+    ],
+    "items": [
+      {
+        "id": "candidate-0",
+        "clusterId": "group",
+        "resolvedSideA": [
+          {
+            "id": "person-0",
+            "canonicalName": "Maya Reeves 0",
+            "aliases": [
+              {
+                "aliasType": "email",
+                "alias": "maya.reeves0@example.com"
+              }
+            ],
+            "sourceIds": []
+          }
+        ],
+        "resolvedSideB": [
+          {
+            "id": "person-1",
+            "canonicalName": "Maya Reeves 1",
+            "aliases": [
+              {
+                "aliasType": "email",
+                "alias": "maya.reeves1@example.com"
+              }
+            ],
+            "sourceIds": []
+          }
+        ],
+        "adjudicationVerdict": "merge",
+        "adjudicationReason": "They share a first name and a project.",
+        "adjudicatedAt": "2026-10-02T09:00:00.000Z",
+        "needsOperator": false,
+        "judgement": {
+          "id": "decision-0",
+          "lane": "unavailable",
+          "verdict": "unavailable",
+          "score": null,
+          "threshold": 3,
+          "enforced": false,
+          "createdAt": 1790845200000
+        }
+      }
+    ]
+  },
+  {
+    "name": "one pair says merge and the other has no opinion",
+    "startsTicked": true,
+    "stances": [
+      "same",
+      null
+    ],
+    "items": [
+      {
+        "id": "candidate-0",
+        "clusterId": "group",
+        "resolvedSideA": [
+          {
+            "id": "person-0",
+            "canonicalName": "Maya Reeves 0",
+            "aliases": [
+              {
+                "aliasType": "email",
+                "alias": "maya.reeves0@example.com"
+              }
+            ],
+            "sourceIds": []
+          }
+        ],
+        "resolvedSideB": [
+          {
+            "id": "person-1",
+            "canonicalName": "Maya Reeves 1",
+            "aliases": [
+              {
+                "aliasType": "email",
+                "alias": "maya.reeves1@example.com"
+              }
+            ],
+            "sourceIds": []
+          }
+        ],
+        "adjudicationVerdict": null,
+        "adjudicationReason": null,
+        "adjudicatedAt": null,
+        "needsOperator": false,
+        "judgement": {
+          "id": "decision-0",
+          "lane": "merge",
+          "verdict": "pass",
+          "score": 2,
+          "threshold": 3,
+          "enforced": false,
+          "createdAt": 1790845200000
+        }
+      },
+      {
+        "id": "candidate-1",
+        "clusterId": "group",
+        "resolvedSideA": [
+          {
+            "id": "person-0",
+            "canonicalName": "Maya Reeves 0",
+            "aliases": [
+              {
+                "aliasType": "email",
+                "alias": "maya.reeves0@example.com"
+              }
+            ],
+            "sourceIds": []
+          }
+        ],
+        "resolvedSideB": [
+          {
+            "id": "person-2",
+            "canonicalName": "Maya Reeves 2",
+            "aliases": [
+              {
+                "aliasType": "email",
+                "alias": "maya.reeves2@example.com"
+              }
+            ],
+            "sourceIds": []
+          }
+        ],
+        "adjudicationVerdict": null,
+        "adjudicationReason": null,
+        "adjudicatedAt": null,
+        "needsOperator": false,
+        "judgement": null
+      }
+    ]
+  },
+  {
+    "name": "one pair says merge and the other is unsure",
+    "startsTicked": false,
+    "stances": [
+      "same",
+      "unsure"
+    ],
+    "items": [
+      {
+        "id": "candidate-0",
+        "clusterId": "group",
+        "resolvedSideA": [
+          {
+            "id": "person-0",
+            "canonicalName": "Maya Reeves 0",
+            "aliases": [
+              {
+                "aliasType": "email",
+                "alias": "maya.reeves0@example.com"
+              }
+            ],
+            "sourceIds": []
+          }
+        ],
+        "resolvedSideB": [
+          {
+            "id": "person-1",
+            "canonicalName": "Maya Reeves 1",
+            "aliases": [
+              {
+                "aliasType": "email",
+                "alias": "maya.reeves1@example.com"
+              }
+            ],
+            "sourceIds": []
+          }
+        ],
+        "adjudicationVerdict": null,
+        "adjudicationReason": null,
+        "adjudicatedAt": null,
+        "needsOperator": false,
+        "judgement": {
+          "id": "decision-0",
+          "lane": "merge",
+          "verdict": "pass",
+          "score": 2,
+          "threshold": 3,
+          "enforced": false,
+          "createdAt": 1790845200000
+        }
+      },
+      {
+        "id": "candidate-1",
+        "clusterId": "group",
+        "resolvedSideA": [
+          {
+            "id": "person-0",
+            "canonicalName": "Maya Reeves 0",
+            "aliases": [
+              {
+                "aliasType": "email",
+                "alias": "maya.reeves0@example.com"
+              }
+            ],
+            "sourceIds": []
+          }
+        ],
+        "resolvedSideB": [
+          {
+            "id": "person-2",
+            "canonicalName": "Maya Reeves 2",
+            "aliases": [
+              {
+                "aliasType": "email",
+                "alias": "maya.reeves2@example.com"
+              }
+            ],
+            "sourceIds": []
+          }
+        ],
+        "adjudicationVerdict": null,
+        "adjudicationReason": null,
+        "adjudicatedAt": null,
+        "needsOperator": false,
+        "judgement": {
+          "id": "decision-1",
+          "lane": "unsure",
+          "verdict": "pass",
+          "score": 2,
+          "threshold": 3,
+          "enforced": false,
+          "createdAt": 1790845200000
+        }
+      }
+    ]
+  },
+  {
+    "name": "one pair has no opinion and the other says different",
+    "startsTicked": false,
+    "stances": [
+      null,
+      "different"
+    ],
+    "items": [
+      {
+        "id": "candidate-0",
+        "clusterId": "group",
+        "resolvedSideA": [
+          {
+            "id": "person-0",
+            "canonicalName": "Maya Reeves 0",
+            "aliases": [
+              {
+                "aliasType": "email",
+                "alias": "maya.reeves0@example.com"
+              }
+            ],
+            "sourceIds": []
+          }
+        ],
+        "resolvedSideB": [
+          {
+            "id": "person-1",
+            "canonicalName": "Maya Reeves 1",
+            "aliases": [
+              {
+                "aliasType": "email",
+                "alias": "maya.reeves1@example.com"
+              }
+            ],
+            "sourceIds": []
+          }
+        ],
+        "adjudicationVerdict": null,
+        "adjudicationReason": null,
+        "adjudicatedAt": null,
+        "needsOperator": false,
+        "judgement": null
+      },
+      {
+        "id": "candidate-1",
+        "clusterId": "group",
+        "resolvedSideA": [
+          {
+            "id": "person-0",
+            "canonicalName": "Maya Reeves 0",
+            "aliases": [
+              {
+                "aliasType": "email",
+                "alias": "maya.reeves0@example.com"
+              }
+            ],
+            "sourceIds": []
+          }
+        ],
+        "resolvedSideB": [
+          {
+            "id": "person-2",
+            "canonicalName": "Maya Reeves 2",
+            "aliases": [
+              {
+                "aliasType": "email",
+                "alias": "maya.reeves2@example.com"
+              }
+            ],
+            "sourceIds": []
+          }
+        ],
+        "adjudicationVerdict": "distinct",
+        "adjudicationReason": "They share a first name and a project.",
+        "adjudicatedAt": "2026-10-02T09:00:00.000Z",
+        "needsOperator": false,
+        "judgement": null
+      }
+    ]
+  }
+]
