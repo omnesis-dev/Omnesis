@@ -393,7 +393,7 @@ internal fun CopyRow(text: String, label: String? = null, secret: Boolean = fals
         Modifier.fillMaxWidth().padding(start = OmSpacing.lg, end = OmSpacing.xs, top = OmSpacing.xs, bottom = OmSpacing.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(Modifier.weight(1f).padding(vertical = OmSpacing.xs), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             label?.let { Text(it, style = MaterialTheme.typography.bodyLarge, color = c.textPrimary) }
             SelectionContainer {
                 Text(text, style = MaterialTheme.typography.bodySmall.monospaced(), color = if (label == null) c.textPrimary else c.textSecondary)
