@@ -1,5 +1,23 @@
 # omnesis
 
+## 0.10.4
+
+### Patch Changes
+
+- 6ae0c6f: Fix opening verified disk images during updates in the experimental Mac app. If you use the 0.10.3 app, quit it and install this update once by hand. Open the DMG for your Mac from this release and replace Omnesis in Applications. If you installed the cask, run `brew upgrade --cask --greedy omnesis-dev/tap/omnesis`. The fix takes effect for subsequent updates.
+- @omnesis/agent@0.10.4
+  - @omnesis/agent-integration@0.10.4
+  - @omnesis/cli-shared@0.10.4
+  - @omnesis/cloud-relay@0.10.4
+  - @omnesis/collector@0.10.4
+  - @omnesis/config@0.10.4
+  - @omnesis/core@0.10.4
+  - @omnesis/eval@0.10.4
+  - @omnesis/gateway@0.10.4
+  - @omnesis/gateway-client@0.10.4
+  - @omnesis/source-sdk@0.10.4
+  - @omnesis/types@0.10.4
+
 ## 0.10.3
 
 ### Patch Changes
