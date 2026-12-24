@@ -38,8 +38,8 @@ final class GatewaySettingsLogicTests: XCTestCase {
 
     func testALimitIsReadInTheOwnersNumberFormat() {
         let french = Locale(identifier: "fr_FR")
-        XCTAssertEqual(StorageSnapshot.limitBytes("1,5", locale: french), 1_610_612_736)
-        XCTAssertEqual(StorageSnapshot.limitText(1_610_612_736, locale: french), "1,5")
+        XCTAssertEqual(StorageSnapshot.limitBytes("1,5", locale: french), 1_500_000_000)
+        XCTAssertEqual(StorageSnapshot.limitText(1_500_000_000, locale: french), "1,5")
         for text in ["0", "-1", "lots", ""] {
             XCTAssertNil(StorageSnapshot.limitBytes(text, locale: Locale(identifier: "en_US")), text)
         }

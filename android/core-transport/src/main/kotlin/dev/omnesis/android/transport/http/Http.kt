@@ -224,10 +224,6 @@ suspend fun GatewayHttp.getBytes(segments: List<String>, accept: String, noStore
     }
 }
 
-/** GET returning the raw 2xx body string (for free-form payloads with no fixed schema). */
-suspend fun GatewayHttp.getRaw(path: String, query: Map<String, String> = emptyMap()): String =
-    execute(newRequest(urlFor(path, query)).get().build())
-
 suspend inline fun <reified B, reified T> GatewayHttp.postJson(path: String, body: B): T {
     val payload = OmnesisJson.encodeToString(body).toRequestBody(JSON_MEDIA)
     return decodeBody(execute(newRequest(urlFor(path)).post(payload).build()))

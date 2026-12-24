@@ -34,6 +34,7 @@ final class AdminCoordinator {
 
     private(set) var sources: [SourceRecord] = []
     private(set) var pendingSourceRemovals: [PendingSourceRemoval] = []
+    let historyImports = HistoryImports()
     /// Gateway-internal sources (a dataset the gateway hosts itself) from the same
     /// `/admin/sources` envelope. Rendered as read-only rows — counters,
     /// recent documents, per-document delete — with no sync actions.
@@ -73,14 +74,6 @@ final class AdminCoordinator {
     /// sent again whenever the socket connects (see `LocalSyncStatusLedger`).
     @ObservationIgnored
     private var publishedSyncStatuses = LocalSyncStatusLedger()
-    /// Per-source-type unit name ("gmail" → "emails", "strava" →
-    /// "activities") declared by the provider package via
-    /// `SourceDescriptor.unitName`. Populated from
-    /// `/admin/source-descriptors`. Consumers (e.g. the agent search
-    /// summary) read from here so source-specific nouns stay owned by
-    /// the provider package — adding a new provider with `unitName:
-    /// "voicemails"` automatically labels its results correctly.
-    private(set) var sourceUnitNameByType: [String: String] = [:]
     /// Source types whose descriptor is marked experimental. The search
     /// tab's source chips leave them out unless the gateway runs in
     /// experimental mode.
@@ -110,7 +103,6 @@ final class AdminCoordinator {
     private(set) var adminClient: AdminClient?
     private(set) var searchClient: SearchClient?
     private(set) var watchesClient: WatchesClient?
-    private(set) var recordingsClient: RecordingsClient?
     @ObservationIgnored
     private(set) var tasksClient: TasksClient?
     @ObservationIgnored
@@ -348,7 +340,6 @@ final class AdminCoordinator {
         adminClient = admin
         searchClient = SearchClient(baseURL: pairing.url, token: pairing.token)
         watchesClient = WatchesClient(baseURL: pairing.url, token: pairing.token)
-        recordingsClient = RecordingsClient(baseURL: pairing.url, token: pairing.token)
         tasksClient = TasksClient(baseURL: pairing.url, token: pairing.token)
         privacyClient = PrivacyClient(baseURL: pairing.url, token: pairing.token)
         accessClient = AccessClient(baseURL: pairing.url, token: pairing.token)
@@ -414,7 +405,6 @@ final class AdminCoordinator {
         statusSnapshot = nil
         indexStats = nil
         watchesClient = nil
-        recordingsClient = nil
         tasksClient = nil
         privacyClient = nil
         accessClient = nil
@@ -437,6 +427,7 @@ final class AdminCoordinator {
         sourceRegistryRevision += 1
         pendingSourceRemovals = []
         pendingSourceResumes = []
+        historyImports.forgetAll()
         sources = []
         syncStatusesBySource = [:]
         deviceNamesById = [:]
@@ -602,14 +593,12 @@ final class AdminCoordinator {
         var descriptorLabelByType: [String: String] = [:]
         var descriptorBgByType: [String: String] = [:]
         var descriptorAccentByType: [String: String] = [:]
-        var unitByType: [String: String] = [:]
         var experimentalTypes: Set<String> = []
         var providerByType: [String: SerializedDescriptor.Provider] = [:]
         do {
             for d in try await admin.listDescriptors() {
                 if d.experimental == true { experimentalTypes.insert(d.typeId) }
                 providerByType[d.typeId] = d.provider
-                if let unit = d.unitName, !unit.isEmpty { unitByType[d.typeId] = unit }
                 if !d.name.isEmpty { descriptorLabelByType[d.typeId] = d.name }
                 if let art = d.icon?.imageDataUri ?? d.icon?.url, !art.isEmpty {
                     descriptorIconByType[d.typeId] = art
@@ -619,7 +608,6 @@ final class AdminCoordinator {
                     descriptorAccentByType[d.typeId] = accent
                 }
             }
-            sourceUnitNameByType = unitByType
             experimentalSourceTypes = experimentalTypes
             sourceProviderByType = providerByType
         } catch {
@@ -726,18 +714,6 @@ final class AdminCoordinator {
     /// internal rows never reach a mutating action.
     func internalSourceRecord(for sourceId: String) -> SourceRecord {
         SourceRecord(id: sourceId, type: sourceId, accountId: sourceId, deviceId: "")
-    }
-
-    /// Resolve the provider-declared unit name for a source
-    /// ("emails", "messages", "activities", …) — read from the
-    /// descriptor cache loaded at startup. Returns nil when the
-    /// descriptor hasn't been fetched yet or the provider didn't
-    /// declare one; the caller falls back to a generic noun.
-    ///
-    /// Pass the descriptor id (matches `AgentDocRef.sourceType`), NOT
-    /// the full sourceId, whose account half matches no entry.
-    func sourceUnitName(forSourceType sourceType: String) -> String? {
-        sourceUnitNameByType[sourceType]
     }
 
     /// Push a phone-hosted source's declared identity into its `sync_state`
@@ -1222,7 +1198,6 @@ extension AdminCoordinator {
         sourceIconByType: [String: String],
         sourceIconById: [String: String] = [:],
         sourceLabelByType: [String: String] = [:],
-        sourceUnitNameByType: [String: String] = [:],
         sourceBgColorByType: [String: String] = [:],
         sourceAccentColorByType: [String: String] = [:],
         tasksTodayCount: Int = 0,
@@ -1252,7 +1227,6 @@ extension AdminCoordinator {
         self.sourceIconByType = sourceIconByType
         self.sourceIconById = sourceIconById
         self.sourceLabelByType = sourceLabelByType
-        self.sourceUnitNameByType = sourceUnitNameByType
         self.sourceBgColorByType = sourceBgColorByType
         self.sourceAccentColorByType = sourceAccentColorByType
     }

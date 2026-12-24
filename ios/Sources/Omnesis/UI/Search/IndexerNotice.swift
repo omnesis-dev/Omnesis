@@ -83,115 +83,115 @@ func watchIndexer(
 #if canImport(SwiftUI) && canImport(UIKit)
 import SwiftUI
 
+/// What search cannot do right now, in one line. A tap says why and what to do about it.
 @available(iOS 17.0, *)
 struct IndexerNoticeCard: View {
     @Environment(\.openModelSettings) private var openModelSettings
     let notice: IndexerNotice
-    @State private var showsDetails = false
+    @State var isOpen = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button {
+                withAnimation { isOpen.toggle() }
+            } label: {
+                HStack(spacing: Theme.Spacing.md) {
+                    Label {
+                        Text(headline).foregroundStyle(Theme.textPrimary)
+                    } icon: {
+                        Image(systemName: symbol).foregroundStyle(tone)
+                    }
+                    .font(.subheadline)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                    GroupedChevron(isOpen: isOpen)
+                }
+                .padding(.vertical, Theme.Spacing.md)
+                .frame(minHeight: Theme.tapTarget)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(String(localized: isOpen ? "Expanded" : "Collapsed"))
+            .accessibilityIdentifier("search.indexer")
+            if isOpen {
+                VStack(alignment: .leading, spacing: Theme.Spacing.sm) { details }
+                    .padding(.bottom, Theme.Spacing.md)
+            }
+        }
+        .padding(.horizontal, Theme.Spacing.lg)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.bgSecondary, in: RoundedRectangle(cornerRadius: Theme.Radius.large))
+    }
+
+    private var headline: String {
+        switch notice {
+        case .warming: String(localized: "Search is still getting ready. Results match exact words for now.")
+        case .failed: String(localized: "Searching by meaning could not start. Results match exact words only.")
+        case .needsModel(keywordOnly: true, _): String(localized: "Results match exact words only.")
+        case .needsModel: String(localized: "Search is not set up yet, so new items cannot be found.")
+        case .disabled: String(localized: "New items are not being added to search.")
+        }
+    }
+
+    private var symbol: String {
+        switch notice {
+        case .warming: "hourglass"
+        case .failed, .disabled: "exclamationmark.triangle"
+        case .needsModel: "info.circle"
+        }
+    }
 
     private var tone: Color {
         switch notice {
         case .warming: Theme.warning
         case .failed, .disabled: Theme.danger
-        case .needsModel: Theme.border
+        case .needsModel: Theme.accent
         }
     }
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            switch notice {
-            case .warming(let percent, let stage, let message): warming(percent: percent, stage: stage, message: message)
-            case .failed(let reason): failed(reason: reason)
-            case .needsModel(let keywordOnly, let diagnostic): needsModel(keywordOnly: keywordOnly, diagnostic: diagnostic)
-            case .disabled(let reason):
-                lines(
-                    String(localized: "Indexer disabled"),
-                    String(localized: "Indexing and vector search are unavailable.")
-                )
-                diagnosticText(reason)
+    @ViewBuilder
+    private var details: some View {
+        switch notice {
+        case .warming(let percent, let stage, let message):
+            explanation(String(localized: "Omnesis is loading what it needs to search by meaning. You can keep searching meanwhile."))
+            if let percent { ProgressView(value: Double(percent), total: 100).tint(Theme.accent) }
+            let parts = [stage.map(stageLabel), percent.map { "\($0)%" }, message].compactMap(\.self)
+            if !parts.isEmpty {
+                Text(parts.joined(separator: " · ")).font(.caption).foregroundStyle(Theme.textSecondary)
             }
-        }
-        .padding(Theme.Spacing.md)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.bgSecondary)
-        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.medium).stroke(tone, lineWidth: 1))
-        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.medium))
-        .accessibilityIdentifier("search.indexer")
-    }
-
-    @ViewBuilder
-    private func warming(percent: Int?, stage: String?, message: String?) -> some View {
-        lines(
-            String(localized: "Embedder warming up"),
-            String(
-                // swiftlint:disable:next line_length
-                localized: "The indexer worker is still loading the embedding model. Vector search isn't available yet, so results come from keyword matching alone for now."
-            )
-        )
-        if let percent { ProgressView(value: Double(percent), total: 100).tint(Theme.accent) }
-        let parts = [stage.map(stageLabel), percent.map { "\($0)%" }, message].compactMap(\.self)
-        if !parts.isEmpty {
-            Text(parts.joined(separator: " · "))
-                .scaledFont(size: 12)
-                .foregroundStyle(Theme.textMuted)
-        }
-    }
-
-    @ViewBuilder
-    private func failed(reason: String?) -> some View {
-        lines(
-            String(localized: "Indexer worker failed to start"),
-            String(localized: "Vector search is unavailable. Results come from keyword matching alone.")
-        )
-        diagnosticText(reason)
-        let folder = "~/.config/omnesis/"
-        Text(String(localized: "Restart the gateway. If the error repeats, check \(folder) for the reported DB file."))
-            .scaledFont(size: 12)
-            .foregroundStyle(Theme.textMuted)
-            .fixedSize(horizontal: false, vertical: true)
-    }
-
-    @ViewBuilder
-    private func needsModel(keywordOnly: Bool, diagnostic: String?) -> some View {
-        lines(
-            keywordOnly ? String(localized: "Keyword-only search") : String(localized: "Embedding model missing"),
-            String(localized: "Set up an embedding model to search by meaning as well as by keyword.")
-        )
-        if let diagnostic {
-            if showsDetails {
-                diagnosticText(diagnostic)
-            } else {
-                Button(String(localized: "Technical details")) { showsDetails = true }
-                    .scaledFont(size: 13)
-                    .foregroundStyle(Theme.textMuted)
-                    .frame(minHeight: 32)
+        case .failed(let reason):
+            explanation(String(localized: "Restart the gateway. If this comes back, the message below says what went wrong."))
+            reported(reason)
+        case .needsModel(_, let diagnostic):
+            explanation(String(localized: "Choose a model for search and Omnesis also finds what you mean, not only the words you type."))
+            reported(diagnostic)
+            if let openModelSettings {
+                Button(String(localized: "Choose a model"), action: openModelSettings)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Theme.accent)
+                    .frame(minHeight: Theme.tapTarget)
             }
-        }
-        if let openModelSettings {
-            Button(String(localized: "Set up an embedding model"), action: openModelSettings)
-                .scaledFont(size: 14, weight: .semibold)
-                .foregroundStyle(Theme.accent)
-                .frame(minHeight: 36)
+        case .disabled(let reason):
+            explanation(String(localized: "This part of search is turned off, so results match exact words only."))
+            reported(reason)
         }
     }
 
-    @ViewBuilder
-    private func lines(_ title: String, _ body: String) -> some View {
-        Text(title)
-            .scaledFont(size: 15, weight: .semibold)
-            .foregroundStyle(Theme.textPrimary)
-        Text(body)
-            .scaledFont(size: 13)
+    private func explanation(_ text: String) -> some View {
+        Text(text)
+            .font(.footnote)
             .foregroundStyle(Theme.textSecondary)
             .fixedSize(horizontal: false, vertical: true)
     }
 
+    /// What the gateway reported, in its own words.
     @ViewBuilder
-    private func diagnosticText(_ text: String?) -> some View {
+    private func reported(_ text: String?) -> some View {
         if let text {
             Text(text)
-                .scaledFont(size: 12, design: .monospaced)
-                .foregroundStyle(Theme.textMuted)
+                .font(.caption.monospaced())
+                .foregroundStyle(Theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
         }
@@ -201,9 +201,9 @@ struct IndexerNoticeCard: View {
     private func stageLabel(_ stage: String) -> String {
         switch stage {
         case "hnsw-backfill": String(localized: "Loading search index")
-        case "loading-model": String(localized: "Loading model weights")
+        case "loading-model": String(localized: "Loading the model")
         case "warmup": String(localized: "Warming up")
-        case "initial-cycle": String(localized: "Initial indexing")
+        case "initial-cycle": String(localized: "Reading your items for the first time")
         default: stage
         }
     }

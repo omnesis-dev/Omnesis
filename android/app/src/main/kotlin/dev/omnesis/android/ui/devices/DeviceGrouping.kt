@@ -3,6 +3,7 @@
 
 package dev.omnesis.android.ui.devices
 
+import dev.omnesis.android.R
 import dev.omnesis.android.transport.dto.DeviceRecord
 import dev.omnesis.android.ui.common.TimeFormat
 
@@ -62,15 +63,15 @@ object DeviceGrouping {
         device: DeviceRecord,
         isCurrent: Boolean = false,
         now: Long = System.currentTimeMillis(),
-    ): String {
+    ): DeviceText {
         val revokedAt = device.revokedAt
         val lastSeenAt = device.lastSeenAt
         return when {
-            revokedAt != null -> "Revoked ${TimeFormat.relative(revokedAt, now)}"
-            isCurrent -> "Active now"
-            device.online == true -> "Live connection"
-            lastSeenAt != null -> "Last active ${TimeFormat.relative(lastSeenAt, now)}"
-            else -> "No activity recorded"
+            revokedAt != null -> words(R.string.device_status_revoked, TimeFormat.relative(revokedAt, now))
+            isCurrent -> words(R.string.device_active_now)
+            device.online == true -> words(R.string.device_live)
+            lastSeenAt != null -> words(R.string.device_last_active, TimeFormat.relative(lastSeenAt, now))
+            else -> words(R.string.device_no_activity)
         }
     }
 

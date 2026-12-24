@@ -6,15 +6,17 @@ package dev.omnesis.android.ui.common
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+import java.util.Locale
 
-/** Epoch-millis formatting for the watch surfaces (firing times, created/updated). */
+/** Epoch-millis formatting in the phone's own date and time style. */
 object TimeFormat {
 
-    private val DATE_TIME = DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm")
-    private val DAY = DateTimeFormatter.ofPattern("d MMM yyyy")
-    private val CLOCK = DateTimeFormatter.ofPattern("HH:mm:ss")
+    private val DATE_TIME get() = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT).withLocale(Locale.getDefault())
+    private val DAY get() = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(Locale.getDefault())
+    private val CLOCK get() = DateTimeFormatter.ofLocalizedTime(FormatStyle.MEDIUM).withLocale(Locale.getDefault())
 
-    /** Absolute local date-time, e.g. "2 Jan 2026, 10:00". Blank for a non-positive epoch. */
+    /** Absolute local date-time, e.g. "Jan 2, 2026, 10:00 AM". Blank for a non-positive epoch. */
     fun dateTime(epochMillis: Long): String {
         if (epochMillis <= 0) return ""
         return DATE_TIME.withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(epochMillis))

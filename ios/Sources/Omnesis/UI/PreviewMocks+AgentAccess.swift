@@ -13,7 +13,7 @@ extension PreviewMocks {
         dbSizeBytes: statusSnapshot.dbSizeBytes,
         latestActivityBySource: statusSnapshot.latestActivityBySource,
         lab: .init(watches: true),
-        capabilities: .init(ownerActions: .init(min: 1, max: 1))
+        capabilities: .init(accessLevelEditing: .init(min: 1, max: 1), ownerActions: .init(min: 1, max: 1))
     )
 
     @MainActor static func agentConnectModel(
@@ -63,7 +63,7 @@ extension PreviewMocks {
     static var agentPairing: AgentPairingState {
         var state = AgentPairingState()
         state.loaded = true
-        state.pending = PendingPairing(pairingCode: "FICTION-2486", expiresAt: 1_893_456_000_000)
+        state.pending = PendingPairing(pairingCode: "FICTION-2486", expiresAt: Int64(Date().timeIntervalSince1970 * 1000) + 540_000)
         return state
     }
 

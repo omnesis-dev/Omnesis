@@ -35,10 +35,16 @@ extension PreviewSnapshotTests {
         let store = Self.searchStore
         let help = SearchHelp(anchors: store.searchAnchors(person: PreviewMocks.personDetail), onPick: { _ in }, showsSyntax: true)
             .background(Theme.bgPrimary.ignoresSafeArea())
-        snapshot(help, name: "10h-search-help-syntax", size: CGSize(width: 393, height: 1300))
+        snapshot(help, name: "10h-search-help-syntax", size: CGSize(width: 393, height: 1500))
+        snapshot(
+            SearchHelp(anchors: store.searchAnchors(person: PreviewMocks.personDetail), onPick: { _ in })
+                .background(Theme.bgPrimary.ignoresSafeArea())
+                .environment(\.dynamicTypeSize, .accessibility2),
+            name: "10k-search-help-large-text"
+        )
         let bare = SearchHelp(anchors: SearchAnchors(), onPick: { _ in }, showsSyntax: true)
             .background(Theme.bgPrimary.ignoresSafeArea())
-        snapshot(bare, name: "10i-search-help-no-anchors", size: CGSize(width: 393, height: 1000))
+        snapshot(bare, name: "10i-search-help-no-anchors", size: CGSize(width: 393, height: 1200))
     }
 
     func testSearchFacets() {
@@ -52,13 +58,14 @@ extension PreviewSnapshotTests {
         snapshot(
             panel {
                 IndexerNoticeCard(notice: .warming(percent: 42, stage: "loading-model", message: nil))
-                IndexerNoticeCard(notice: .needsModel(keywordOnly: true, diagnostic: "Model not found: example"))
-                IndexerNoticeCard(notice: .failed(reason: "database is locked"))
+                IndexerNoticeCard(notice: .warming(percent: 42, stage: "loading-model", message: nil), isOpen: true)
+                IndexerNoticeCard(notice: .needsModel(keywordOnly: true, diagnostic: "Model not found: example"), isOpen: true)
+                IndexerNoticeCard(notice: .failed(reason: "database is locked"), isOpen: true)
                 IndexerNoticeCard(notice: .disabled(reason: nil))
             }
             .environment(\.openModelSettings) {},
             name: "10j-search-indexer",
-            size: CGSize(width: 393, height: 900)
+            size: CGSize(width: 393, height: 800)
         )
     }
 

@@ -33,17 +33,13 @@ struct PrivacyPolicyHistoryView: View {
     #endif
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-                if let error = model.versionsError, model.versions != nil {
-                    PrivacyRefreshFailureBanner(error: error)
-                }
-                content
+        Form {
+            if let error = model.versionsError, model.versions != nil {
+                PrivacyRefreshFailureSection(error: error)
             }
-            .padding(.horizontal, Theme.Spacing.lg)
-            .padding(.bottom, Theme.Spacing.xl)
+            content
         }
-        .background(Theme.bgPrimary.ignoresSafeArea())
+        .groupedPage()
         .navigationTitle(String(localized: "Version history"))
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await load() }
@@ -63,41 +59,34 @@ struct PrivacyPolicyHistoryView: View {
     @ViewBuilder
     private var content: some View {
         if let versions = model.versions {
-            if versions.isEmpty {
-                PrivacyEmptyState(
-                    symbol: "clock.arrow.circlepath",
-                    title: String(localized: "No versions yet."),
-                    detail: String(localized: "Every saved change to this policy appears here.")
-                )
-            } else {
-                VStack(spacing: 0) {
-                    ForEach(versions) { version in
-                        Button { opened = version.id } label: {
-                            PrivacyPolicyVersionRow(
-                                version: version,
-                                isCurrent: version.revision == model.document?.revision
-                                    && version.id == versions.first?.id
-                            )
-                        }
-                        .buttonStyle(.plain)
-                        Divider().overlay(Theme.borderLight)
+            Section {
+                if versions.isEmpty {
+                    GroupedRow(
+                        title: String(localized: "No versions yet."),
+                        caption: String(localized: "Every saved change to this policy appears here.")
+                    )
+                }
+                ForEach(versions) { version in
+                    GroupedOpenRow { opened = version.id } label: {
+                        PrivacyPolicyVersionRow(
+                            version: version,
+                            isCurrent: version.revision == model.document?.revision && version.id == versions.first?.id
+                        )
                     }
                 }
                 if model.olderVersionsBefore != nil {
                     Button(String(localized: "Load older versions")) {
                         Task { await model.loadVersions(store.privacy, older: true) }
                     }
-                    .scaledFont(size: 14, weight: .semibold)
-                    .foregroundStyle(Theme.accent)
-                    .frame(minHeight: Theme.tapTarget)
                     .disabled(model.loadingVersions)
                 }
             }
+            .groupedRows()
         } else if let error = model.versionsError {
             GatewayErrorView(context: "load the version history", error: error, onRetry: { Task { await load() } })
-                .frame(minHeight: GatewayErrorView.minScrollHeight)
+                .listRowBackground(Color.clear)
         } else {
-            LoadingSkeleton(style: .list, label: String(localized: "Loading history…"))
+            LoadingSkeleton(style: .list, label: String(localized: "Loading history…")).listRowBackground(Color.clear)
         }
     }
 
@@ -112,28 +101,11 @@ private struct PrivacyPolicyVersionRow: View {
     let isCurrent: Bool
 
     var body: some View {
-        HStack(alignment: .top, spacing: Theme.Spacing.md) {
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: Theme.Spacing.sm) {
-                    Text(String(localized: "Version \(version.familyVersion)"))
-                        .scaledFont(size: 15, weight: .semibold)
-                        .foregroundStyle(Theme.textPrimary)
-                    if isCurrent { OmnesisPill(text: String(localized: "Current"), colors: Theme.PillColor.accentPill) }
-                }
-                Text(detail)
-                    .scaledFont(size: 13)
-                    .foregroundStyle(Theme.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: Theme.Spacing.sm)
-            Image(systemName: "chevron.right")
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(Theme.textMuted)
-                .padding(.top, 5)
-        }
-        .padding(.vertical, Theme.Spacing.md)
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
+        GroupedRow(
+            title: String(localized: "Version \(version.familyVersion)"),
+            caption: detail,
+            value: isCurrent ? String(localized: "Current") : nil
+        )
     }
 
     private var detail: String {
@@ -187,31 +159,33 @@ struct PrivacyPolicyVersionView: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-                if let notice = model.notice, notice.failed { PrivacyBanner(text: notice.text, tone: .error) }
-                if let text {
+        Form {
+            if let notice = model.notice, notice.failed { Section { AccessProblemRow(text: notice.text) }.groupedRows() }
+            if let text {
+                Section {
                     Picker(String(localized: "Show"), selection: $showing) {
                         Text(String(localized: "Text")).tag(Showing.text)
                         Text(String(localized: "Changes since")).tag(Showing.changes)
                     }
                     .pickerStyle(.segmented)
+                    .pageHeaderRow()
+                }
+                Section {
                     if showing == .text {
                         PrivacyPolicyText(text: text)
                     } else {
                         PrivacyPolicyDiffView(before: text, after: model.document?.policy ?? "")
                     }
-                } else if let loadError {
-                    GatewayErrorView(context: "load this version", error: loadError, onRetry: { Task { await load() } })
-                        .frame(minHeight: GatewayErrorView.minScrollHeight)
-                } else {
-                    LoadingSkeleton(style: .detail, label: String(localized: "Loading policy…"))
                 }
+                .groupedRows()
+            } else if let loadError {
+                GatewayErrorView(context: "load this version", error: loadError, onRetry: { Task { await load() } })
+                    .listRowBackground(Color.clear)
+            } else {
+                LoadingSkeleton(style: .detail, label: String(localized: "Loading policy…")).listRowBackground(Color.clear)
             }
-            .padding(.horizontal, Theme.Spacing.lg)
-            .padding(.vertical, Theme.Spacing.md)
         }
-        .background(Theme.bgPrimary.ignoresSafeArea())
+        .groupedPage()
         .navigationTitle(String(localized: "Version \(version)"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

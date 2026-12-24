@@ -290,7 +290,7 @@ public struct DeviceRecord: Decodable, Equatable, Sendable, Identifiable {
 }
 
 /// Reviewed source impact for permanently forgetting a device.
-public struct DeviceForgetImpact: Decodable, Equatable, Sendable {
+public struct DeviceForgetImpact: Decodable, Equatable, Identifiable, Sendable {
     public struct Source: Decodable, Equatable, Sendable {
         public let id: String
         public let type: String
@@ -302,6 +302,10 @@ public struct DeviceForgetImpact: Decodable, Equatable, Sendable {
 
     public let sources: [Source]
     public let fingerprint: String
+    public var id: String {
+        fingerprint
+    }
+
     public var hasSources: Bool {
         !sources.isEmpty
     }

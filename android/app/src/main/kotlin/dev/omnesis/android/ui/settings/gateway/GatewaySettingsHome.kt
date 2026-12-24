@@ -3,23 +3,39 @@
 
 package dev.omnesis.android.ui.settings.gateway
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.BarChart
+import androidx.compose.material.icons.outlined.EditNote
+import androidx.compose.material.icons.outlined.EventRepeat
+import androidx.compose.material.icons.outlined.Lan
+import androidx.compose.material.icons.outlined.ManageSearch
+import androidx.compose.material.icons.outlined.Storage
+import androidx.compose.material.icons.outlined.SystemUpdateAlt
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
-import androidx.hilt.navigation.compose.hiltViewModel
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dev.omnesis.android.R
+import dev.omnesis.android.designsystem.theme.OmTheme
+import dev.omnesis.android.session.GatewayNotices
 import dev.omnesis.android.session.SessionManager
 import dev.omnesis.android.transport.client.GatewaySettingsClient
 import dev.omnesis.android.transport.settings.GatewaySettingsResource
+import dev.omnesis.android.ui.common.GroupedRow
+import dev.omnesis.android.ui.common.GroupedSection
+import dev.omnesis.android.ui.common.LinkRow
+import javax.inject.Inject
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import javax.inject.Inject
 
 /** The screens under Settings, Gateway settings. [route] is the last part of each one's address. */
 internal enum class GatewaySettingsScreen(val route: String) {
@@ -63,9 +79,15 @@ abstract class GatewaySettingsViewModel<T : Any>(protected val session: SessionM
     }
 }
 
+
 @HiltViewModel
-class GatewaySettingsHomeViewModel @Inject constructor(session: SessionManager) : ViewModel() {
+class GatewaySettingsHomeViewModel @Inject constructor(private val session: SessionManager) : ViewModel() {
     val brain = session.lab.map { it.brain }.stateIn(viewModelScope, SharingStarted.Eagerly, session.lab.value.brain)
+    internal val notices = session.gatewayNotices
+
+    suspend fun load() {
+        session.refreshStatus()
+    }
 }
 
 @Composable
@@ -75,35 +97,77 @@ internal fun GatewaySettingsHomeScreen(
     vm: GatewaySettingsHomeViewModel = hiltViewModel(),
 ) {
     val brain by vm.brain.collectAsStateWithLifecycle()
-    GatewaySettingsHomeContent(brain, onBack, onOpen)
+    val notices by vm.notices.collectAsStateWithLifecycle()
+    ReadWhileShown { vm.load() }
+    GatewaySettingsHomeContent(brain, onBack, onOpen, notices)
 }
 
 /** What can be set on the gateway itself. */
 @Composable
-internal fun GatewaySettingsHomeContent(brain: Boolean, onBack: () -> Unit, onOpen: (GatewaySettingsScreen) -> Unit) {
+internal fun GatewaySettingsHomeContent(
+    brain: Boolean,
+    onBack: () -> Unit,
+    onOpen: (GatewaySettingsScreen) -> Unit,
+    notices: GatewayNotices = GatewayNotices(),
+) {
     GatewaySettingsPage(stringResource(R.string.gateway_settings_gateway_settings), onBack) {
-        Section {
-            LinkRow(stringResource(R.string.gateway_settings_standing_instructions)) { onOpen(GatewaySettingsScreen.INSTRUCTIONS) }
-            Divider()
-            LinkRow(stringResource(R.string.gateway_settings_connectivity)) { onOpen(GatewaySettingsScreen.CONNECTIVITY) }
-            Divider()
-            LinkRow(stringResource(R.string.gateway_settings_storage)) { onOpen(GatewaySettingsScreen.STORAGE) }
-            Divider()
-            LinkRow(stringResource(R.string.gateway_settings_search_index)) { onOpen(GatewaySettingsScreen.SEARCH_INDEX) }
-            if (brain) {
-                Divider()
-                LinkRow(stringResource(R.string.gateway_settings_sweeps)) { onOpen(GatewaySettingsScreen.SWEEPS) }
-            }
+        GroupedSection {
+            LinkRow(stringResource(R.string.gateway_settings_standing_instructions), icon = Icons.Outlined.EditNote) { onOpen(GatewaySettingsScreen.INSTRUCTIONS) }
+            LinkRow(stringResource(R.string.gateway_settings_connectivity), icon = Icons.Outlined.Lan) { onOpen(GatewaySettingsScreen.CONNECTIVITY) }
+            NoticeRow(
+                stringResource(R.string.gateway_settings_storage),
+                Icons.Outlined.Storage,
+                storageNotice(notices.storage),
+                if (notices.storage == GatewayNotices.Storage.BLOCKED) OmTheme.colors.danger else OmTheme.colors.warning,
+            ) { onOpen(GatewaySettingsScreen.STORAGE) }
+            LinkRow(stringResource(R.string.gateway_settings_search_index), icon = Icons.Outlined.ManageSearch) { onOpen(GatewaySettingsScreen.SEARCH_INDEX) }
+            if (brain) LinkRow(stringResource(R.string.gateway_settings_sweeps), icon = Icons.Outlined.EventRepeat) { onOpen(GatewaySettingsScreen.SWEEPS) }
         }
-        Section {
-            LinkRow(stringResource(R.string.gateway_settings_gateway_update)) { onOpen(GatewaySettingsScreen.UPDATE) }
-            Divider()
-            LinkRow(stringResource(R.string.gateway_settings_configuration)) { onOpen(GatewaySettingsScreen.CONFIGURATION) }
-            Divider()
-            LinkRow(stringResource(R.string.gateway_settings_installation_statistics)) { onOpen(GatewaySettingsScreen.STATISTICS) }
+        GroupedSection {
+            NoticeRow(
+                stringResource(R.string.gateway_settings_gateway_update),
+                Icons.Outlined.SystemUpdateAlt,
+                updateNotice(notices),
+                OmTheme.colors.accent,
+            ) { onOpen(GatewaySettingsScreen.UPDATE) }
+            LinkRow(stringResource(R.string.gateway_settings_installation_statistics), icon = Icons.Outlined.BarChart) { onOpen(GatewaySettingsScreen.STATISTICS) }
+            LinkRow(
+                stringResource(R.string.gateway_settings_advanced_configuration),
+                stringResource(R.string.gateway_settings_advanced_configuration_caption),
+                Icons.Outlined.Tune,
+            ) { onOpen(GatewaySettingsScreen.CONFIGURATION) }
         }
     }
 }
+
+@Composable
+private fun storageNotice(storage: GatewayNotices.Storage): String? = when (storage) {
+    GatewayNotices.Storage.NORMAL -> null
+    GatewayNotices.Storage.WARNING -> stringResource(R.string.gateway_settings_storage_almost_full)
+    GatewayNotices.Storage.BLOCKED -> stringResource(R.string.gateway_settings_storage_sync_paused)
+}
+
+@Composable
+private fun updateNotice(notices: GatewayNotices): String? =
+    notices.update?.let { stringResource(R.string.gateway_settings_available_version, it) }
+
+/** What waits on the gateway's settings pages, in one line; storage first, because it stops the sync. */
+@Composable
+internal fun gatewayNoticeText(notices: GatewayNotices): String? = when (notices.storage) {
+    GatewayNotices.Storage.NORMAL -> updateNotice(notices)
+    else -> stringResource(R.string.gateway_settings_storage) + ": " + storageNotice(notices.storage)
+}
+
+/** A row whose page has something waiting: the [notice] stands under its name, in [color]. */
+@Composable
+private fun NoticeRow(title: String, icon: ImageVector, notice: String?, color: Color, onClick: () -> Unit) = GroupedRow(
+    title,
+    notice,
+    icon,
+    captionColor = if (notice == null) null else color,
+    opensPage = true,
+    onClick = onClick,
+)
 
 @Composable
 internal fun GatewaySettingsScreenHost(screen: GatewaySettingsScreen, navigation: GatewaySettingsNavigation) = when (screen) {

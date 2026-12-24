@@ -103,20 +103,20 @@ extension StorageSnapshot {
         value.wholeMatch(of: #/\d{4}-(0[1-9]|1[0-2])/#) != nil
     }
 
-    static let gibibyte = 1_073_741_824.0
+    static let gigabyte = 1e9
 
-    /// The limit typed in GiB, in the reader's own number format; nil when it is not a positive size.
+    /// The limit typed in gigabytes, in the reader's own number format; nil when it is not a positive size.
     static func limitBytes(_ text: String, locale: Locale = .current) -> Int64? {
         let trimmed = text.trimmingCharacters(in: .whitespaces)
         guard let value = try? Double(trimmed, format: .number.locale(locale)), value.isFinite, value > 0,
               value <= 8_388_607 else { return nil }
-        let bytes = Int64((value * gibibyte).rounded())
+        let bytes = Int64((value * gigabyte).rounded())
         return bytes > 0 ? bytes : nil
     }
 
     static func limitText(_ bytes: Int64?, locale: Locale = .current) -> String {
         bytes.map {
-            (Double($0) / gibibyte).formatted(.number.precision(.fractionLength(0 ... 2)).grouping(.never).locale(locale))
+            (Double($0) / gigabyte).formatted(.number.precision(.fractionLength(0 ... 2)).grouping(.never).locale(locale))
         } ?? ""
     }
 

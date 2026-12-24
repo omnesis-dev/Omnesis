@@ -19,19 +19,23 @@ struct PrivacyPolicyEditorSheet: View {
     var body: some View {
         NavigationStack {
             VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                if model.draftIsStale { PrivacyPolicyStaleDraftBanner() }
+                Text(privacyPolicyDisplayName(model.name))
+                    .font(.title2.weight(.semibold))
+                    .foregroundStyle(Theme.textPrimary)
+                    .accessibilityAddTraits(.isHeader)
+                    .padding(.horizontal, Theme.Spacing.lg)
+                if model.draftIsStale { PrivacyPolicyStaleDraftNote() }
                 TextEditor(text: Binding(get: { model.editedText }, set: { model.edit($0) }))
                     .scaledFont(size: 14, design: .monospaced)
                     .foregroundStyle(Theme.textPrimary)
                     .scrollContentBackground(.hidden)
-                    .padding(Theme.Spacing.sm)
-                    .background(Theme.bgSecondary, in: RoundedRectangle(cornerRadius: Theme.Radius.medium))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: Theme.Radius.medium).stroke(Theme.border, lineWidth: 1)
-                    }
+                    // The text view keeps 5 points to itself on either side.
+                    .padding(.horizontal, Theme.Spacing.lg - 5)
+                    .padding(.vertical, Theme.Spacing.sm)
+                    .groupedCard()
                     .accessibilityLabel(String(localized: "Policy (Markdown)"))
                     .accessibilityIdentifier("policy.editor")
-                footer
+                footer.padding(.horizontal, Theme.Spacing.lg)
             }
             .padding(.horizontal, Theme.Spacing.lg)
             .padding(.vertical, Theme.Spacing.sm)
@@ -72,23 +76,27 @@ struct PrivacyPolicyEditorSheet: View {
         }
         if model.isDirty {
             Button(String(localized: "Discard changes"), role: .destructive) { confirmingDiscard = true }
-                .scaledFont(size: 14)
                 .foregroundStyle(Theme.danger)
+                .frame(minHeight: Theme.tapTarget)
         }
     }
 }
 
 /// Says a draft was started on text that has since changed, so the review is against the newer text.
 @available(iOS 17.0, *)
-struct PrivacyPolicyStaleDraftBanner: View {
+struct PrivacyPolicyStaleDraftNote: View {
     var body: some View {
-        PrivacyBanner(text: String(
-            localized: "This policy changed after you started editing. Your draft is kept; review it against the latest version."
-        ))
+        GatewaySettingsNote(
+            text: String(localized: """
+            This policy changed after you started editing. Your draft is kept; review it against the latest version.
+            """),
+            symbol: "exclamationmark.triangle.fill",
+            tint: Theme.warning
+        )
     }
 }
 
-/// The last step before a policy changes: every changed line, and the access the change reaches.
+/// The last step before a policy changes: what changes, the access it reaches, and every changed line one tap away.
 @available(iOS 17.0, *)
 struct PrivacyPolicyReviewView: View {
     let model: PrivacyPolicyModel
@@ -112,19 +120,14 @@ struct PrivacyPolicyReviewView: View {
     #endif
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-                if model.draftIsStale { PrivacyPolicyStaleDraftBanner() }
-                if let notice = model.notice, notice.failed { PrivacyBanner(text: notice.text, tone: .error) }
-                affected
-                FlatSection(String(localized: "Changes")) {
-                    PrivacyPolicyDiffView(before: model.document?.policy ?? "", after: model.editedText)
-                }
-            }
-            .padding(.horizontal, Theme.Spacing.lg)
-            .padding(.bottom, Theme.Spacing.xl)
+        Form {
+            Section { PageHeader(title: privacyPolicyDisplayName(model.name)) }
+            if model.draftIsStale { Section { PrivacyPolicyStaleDraftNote() }.groupedRows() }
+            if let notice = model.notice, notice.failed { Section { AccessProblemRow(text: notice.text) }.groupedRows() }
+            PrivacyPolicyChangesSection(before: model.document?.policy ?? "", after: model.editedText)
+            affected
         }
-        .background(Theme.bgPrimary.ignoresSafeArea())
+        .groupedPage()
         .navigationTitle(String(localized: "Review changes"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -144,27 +147,20 @@ struct PrivacyPolicyReviewView: View {
     }
 
     /// Saving waits until the owner can see who it reaches.
+    @ViewBuilder
     private var affected: some View {
-        FlatSection(String(localized: "Affected access")) {
-            if let overview = model.overview {
-                PrivacyPolicyAffectedAccessView(
-                    access: PrivacyPolicyAffectedAccess(overview: overview, familyId: model.familyId)
-                )
-            } else if model.loadingAccess {
-                Text(String(localized: "Checking current access…"))
-                    .scaledFont(size: 14)
-                    .foregroundStyle(Theme.textSecondary)
-            } else {
-                VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                    Text(String(localized: "Current access could not be loaded, so this cannot be saved yet."))
-                        .scaledFont(size: 14)
-                        .foregroundStyle(Theme.textPrimary)
-                        .fixedSize(horizontal: false, vertical: true)
+        if let overview = model.overview {
+            PrivacyPolicyAffectedAccessView(access: PrivacyPolicyAffectedAccess(overview: overview, familyId: model.familyId))
+        } else {
+            Section(String(localized: "Affected access")) {
+                if model.loadingAccess {
+                    GatewaySettingsWaitingRow(text: String(localized: "Checking current access…"))
+                } else {
+                    AccessProblemRow(text: String(localized: "Current access could not be loaded, so this cannot be saved yet."))
                     Button(String(localized: "Try again")) { Task { await loadAccess() } }
-                        .scaledFont(size: 14, weight: .semibold)
-                        .foregroundStyle(Theme.accent)
                 }
             }
+            .groupedRows()
         }
     }
 
@@ -183,45 +179,99 @@ struct PrivacyPolicyAffectedAccessView: View {
     let access: PrivacyPolicyAffectedAccess
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+        Section {
             if access.isEmpty {
-                line(String(localized: "No access levels or connections currently use this policy."))
-            } else {
-                line(String(localized: "Saving this version immediately changes privacy review for:"))
-                ForEach(access.levels) { level in
-                    row(
-                        level.name,
-                        detail: level.users.isEmpty
-                            ? String(localized: "Access level · No connections")
-                            : String(localized: "Access level · \(level.users.formatted(.list(type: .and)))")
-                    )
-                }
-                ForEach(access.connections) { connection in
-                    row(connection.name, detail: String(localized: "Connection"))
-                }
+                Text(String(localized: "No access levels or connections currently use this policy.")).foregroundStyle(Theme.textSecondary)
+            }
+            ForEach(access.levels) { level in
+                GroupedRow(
+                    title: level.name,
+                    caption: level.users.isEmpty
+                        ? String(localized: "Access level · No connections")
+                        : String(localized: "Access level · \(level.users.formatted(.list(type: .and)))")
+                )
+            }
+            ForEach(access.connections) { GroupedRow(title: $0.name, caption: String(localized: "Connection")) }
+        } header: {
+            Text(String(localized: "Affected access"))
+        } footer: {
+            if !access.isEmpty { Text(String(localized: "Saving changes their privacy review immediately.")) }
+        }
+        .groupedRows()
+    }
+}
+
+/// What two texts of a policy say differently, rule by rule, with every changed line one tap away.
+@available(iOS 17.0, *)
+struct PrivacyPolicyChangesSection: View {
+    let before: String
+    let after: String
+
+    var body: some View {
+        let changes = PrivacyPolicyChanges(before: before, after: after)
+        Section(String(localized: "Changes")) {
+            ForEach(changes.rules) { rule($0) }
+            if let wording = changes.wording { GroupedRow(title: String(localized: "Wording"), caption: wording) }
+            NavigationLink {
+                PrivacyPolicyLinesView(before: before, after: after)
+            } label: {
+                GroupedRow(title: String(localized: "Line by line"))
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .groupedRows()
     }
 
-    private func line(_ text: String) -> some View {
-        Text(text)
-            .scaledFont(size: 14)
-            .foregroundStyle(Theme.textPrimary)
-            .fixedSize(horizontal: false, vertical: true)
-    }
-
-    private func row(_ name: String, detail: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(name)
-                .scaledFont(size: 14, weight: .semibold)
-                .foregroundStyle(Theme.textPrimary)
-            Text(detail)
-                .scaledFont(size: 13)
-                .foregroundStyle(Theme.textSecondary)
+    private func rule(_ rule: PrivacyPolicyChanges.Rule) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.md) {
+            Image(systemName: rule.kind.symbol)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(rule.kind.tint)
+                .frame(width: 20)
+                .accessibilityLabel(rule.kind.spoken)
+            GroupedRow(title: rule.name, caption: rule.detail)
         }
-        .fixedSize(horizontal: false, vertical: true)
         .accessibilityElement(children: .combine)
+    }
+}
+
+@available(iOS 17.0, *)
+extension PrivacyPolicyChanges.Kind {
+    fileprivate var symbol: String {
+        switch self {
+        case .added: "plus"
+        case .removed: "minus"
+        case .changed: "arrow.right"
+        }
+    }
+
+    fileprivate var tint: Color {
+        switch self {
+        case .added: Theme.success
+        case .removed: Theme.danger
+        case .changed: Theme.accent
+        }
+    }
+
+    fileprivate var spoken: String {
+        switch self {
+        case .added: String(localized: "Added")
+        case .removed: String(localized: "Removed")
+        case .changed: String(localized: "Changed")
+        }
+    }
+}
+
+/// Every changed line between two texts of a policy.
+@available(iOS 17.0, *)
+struct PrivacyPolicyLinesView: View {
+    let before: String
+    let after: String
+
+    var body: some View {
+        Form { Section { PrivacyPolicyDiffView(before: before, after: after) }.groupedRows() }
+            .groupedPage()
+            .navigationTitle(String(localized: "Line by line"))
+            .navigationBarTitleDisplayMode(.inline)
     }
 }
 
@@ -242,6 +292,13 @@ struct PrivacyPolicyAffectedAccessView: View {
     NavigationStack { PrivacyPolicyReviewView(previewModel: PreviewMocks.privacyPolicyModelWithDraft()) }
         .environment(AppStore.preview())
         .omnesisColorScheme()
+}
+
+#Preview("Policy review — line by line") {
+    NavigationStack {
+        PrivacyPolicyLinesView(before: PreviewMocks.privacyPolicyEarlierText, after: PreviewMocks.privacyPolicyFamily.policy)
+    }
+    .omnesisColorScheme()
 }
 
 #Preview("Policy review — the policy changed meanwhile") {

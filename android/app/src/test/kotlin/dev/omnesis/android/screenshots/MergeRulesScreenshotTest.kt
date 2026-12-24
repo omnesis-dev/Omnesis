@@ -25,7 +25,7 @@ import java.time.Instant
 import java.time.temporal.ChronoUnit
 
 /**
- * Pixel-parity screenshots for the read-only merge-rules viewer, the Android
+ * Pixel-parity screenshots for the merged people, the Android
  * analogue of the iOS `29-merge-rules-list` /
  * `29b-merge-rules-empty` snapshots. Robolectric + Roborazzi. All sample data
  * is invented (privacy rule), never sourced from the corpus.

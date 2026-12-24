@@ -453,7 +453,7 @@ struct HomeView: View {
         }
         // Lets a gateway-error placeholder deep within any section (e.g.
         // the agent's "no model assigned" first-run state) jump straight
-        // to Settings → Configure Models, where the assignment is made.
+        // to Settings → Models, where the assignment is made.
         // HomeView owns the single Settings-sheet presentation so this route
         // and the drawer gear share the same navigation hierarchy.
         .environment(\.openModelSettings) {
@@ -791,7 +791,6 @@ struct HomeView: View {
         // /status is unresolved, so the section has to mount to consume the
         // queued target.
         case .watches: WatchesView(menuOpen: $menuOpen)
-        case .recordings: RecordingsView(menuOpen: $menuOpen)
         }
     }
 }

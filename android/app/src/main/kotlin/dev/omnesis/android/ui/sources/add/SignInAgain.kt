@@ -37,7 +37,9 @@ import dev.omnesis.android.transport.sourcesetup.SourceOffer
 import dev.omnesis.android.transport.sourcesetup.WidgetOrigins
 import dev.omnesis.android.ui.access.AccessFullscreenDialog
 import dev.omnesis.android.ui.access.AccessPrimaryButton
-import dev.omnesis.android.ui.access.AccessSecondaryButton
+import dev.omnesis.android.ui.common.AttentionNotice
+import dev.omnesis.android.ui.common.GroupedSecondaryButton
+import dev.omnesis.android.ui.common.NoteTone
 import javax.inject.Inject
 import kotlinx.coroutines.launch
 
@@ -167,35 +169,39 @@ internal fun SourceAttentionHost(attention: SourceAttention, names: AttentionNam
     SignInAgainHost(vm)
 }
 
-/** What waits for the person: a sign-in to renew, or a permission to give on a computer. */
+/**
+ * What waits for the person: a sign-in to renew, or a permission to give on a computer. Each shows its title alone
+ * until it is opened, so the sources stay in view beneath several of them. [startOpen] opens them all from the start.
+ */
 @Composable
 internal fun SourceAttentionSection(
     attention: SourceAttention,
     names: AttentionNames,
     /** Each provider's own name, once the catalogue has been read. */
     providerNames: Map<String, String>,
+    startOpen: Boolean = false,
     onSignIn: (SignInAgainGroup) -> Unit,
 ) {
     if (attention.isEmpty) return
     val locale = LocalContext.current.resources.configuration.locales[0]
-    fun provider(group: SignInAgainGroup) = providerNames[group.providerType] ?: group.providerType.capitalizedFirst()
+    fun provider(group: SignInAgainGroup) = providerNames[group.providerType] ?: names.sources(group.sourceIds)
     Column(
         Modifier.fillMaxWidth().padding(horizontal = OmSpacing.lg).padding(top = OmSpacing.md),
-        verticalArrangement = Arrangement.spacedBy(OmSpacing.md),
+        verticalArrangement = Arrangement.spacedBy(OmSpacing.sm),
     ) {
         attention.lapsed.forEach { group ->
             SignInCard(
                 group, NoteTone.DANGER, stringResource(R.string.add_source_needs_reauth, provider(group)),
-                stringResource(R.string.add_source_affects, names.sources(group.sourceIds)), names, onSignIn,
+                stringResource(R.string.add_source_affects, names.sources(group.sourceIds)), names, startOpen, onSignIn,
             )
         }
         attention.expiring.forEach { group ->
             SignInCard(
                 group, NoteTone.WARNING, stringResource(R.string.add_source_expires_soon, provider(group)),
-                group.expiresAt?.let { stringResource(R.string.add_source_expires_on, SourceMoment.day(it, locale)) }, names, onSignIn,
+                group.expiresAt?.let { stringResource(R.string.add_source_expires_on, SourceMoment.day(it, locale)) }, names, startOpen, onSignIn,
             )
         }
-        attention.remediations.forEach { RemediationCard(it, names) }
+        attention.remediations.forEach { RemediationCard(it, names, startOpen) }
     }
 }
 
@@ -206,36 +212,38 @@ private fun SignInCard(
     title: String,
     detail: String?,
     names: AttentionNames,
+    startsOpen: Boolean,
     onSignIn: (SignInAgainGroup) -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(OmSpacing.sm)) {
-        SetupNote(tone, title, "${group.accountId} · ${names.device(group.deviceId)}", listOfNotNull(detail))
-        AccessSecondaryButton(stringResource(R.string.add_source_sign_in_again)) { onSignIn(group) }
+    val c = OmTheme.colors
+    val where = "${group.accountId} · ${names.device(group.deviceId)}"
+    AttentionNotice(group.signInKey, tone, title, startsOpen) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(where, style = SetupBody, color = c.textSecondary)
+            detail?.let { Text(it, style = SetupSmall, color = c.textSecondary) }
+        }
+        GroupedSecondaryButton(stringResource(R.string.add_source_sign_in_again)) { onSignIn(group) }
     }
 }
 
 /** A fix to carry out on one computer, in the source's own steps. */
 @Composable
-private fun RemediationCard(group: RemediationGroup, names: AttentionNames) {
+private fun RemediationCard(group: RemediationGroup, names: AttentionNames, startsOpen: Boolean) {
     val c = OmTheme.colors
     val fix = group.remediation
     val device = group.deviceId?.let(names::device) ?: stringResource(R.string.add_source_its_collector)
     val steps = fix.steps + if (fix.restartRequired) listOf(stringResource(R.string.add_source_restart_collector)) else emptyList()
-    Column(verticalArrangement = Arrangement.spacedBy(OmSpacing.sm)) {
-        SetupNote(
-            NoteTone.WARNING,
-            title = stringResource(R.string.add_source_remedy_on, fix.summary, device),
-            details = listOf(stringResource(R.string.add_source_affects, names.sources(group.sourceIds))),
-        )
-        Column(Modifier.padding(horizontal = OmSpacing.md), verticalArrangement = Arrangement.spacedBy(OmSpacing.sm)) {
-            steps.forEachIndexed { index, step ->
-                val number = "${index + 1}."
-                Row(horizontalArrangement = Arrangement.spacedBy(OmSpacing.sm)) {
-                    Text(number, style = SetupSmall, color = c.textSecondary)
-                    MarkdownText(step, color = c.textSecondary, style = SetupSmall)
-                }
+    AttentionNotice("${group.deviceId} ${fix.summary}", NoteTone.WARNING, stringResource(R.string.add_source_remedy_on, fix.summary, device), startsOpen) {
+        Text(stringResource(R.string.add_source_affects, names.sources(group.sourceIds)), style = SetupSmall, color = c.textSecondary)
+        steps.forEachIndexed { index, step ->
+            val number = "${index + 1}."
+            Row(horizontalArrangement = Arrangement.spacedBy(OmSpacing.sm)) {
+                Text(number, style = SetupSmall, color = c.textSecondary)
+                MarkdownText(step, color = c.textSecondary, style = SetupSmall)
             }
-            fix.executable?.let { path ->
+        }
+        fix.executable?.let { path ->
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(stringResource(R.string.add_source_executable_label), style = SetupSmall, fontWeight = FontWeight.Medium, color = c.textPrimary)
                 SelectionContainer { Text(path, style = SetupSmall, fontFamily = FontFamily.Monospace, color = c.textPrimary) }
                 Text(stringResource(R.string.add_source_executable_title), style = SetupSmall, color = c.textSecondary)

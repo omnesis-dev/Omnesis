@@ -16,47 +16,54 @@ extension PreviewSnapshotTests {
                 tokensByDevice: [:],
                 care: DevicesListCare(model: model)
             )
-            .background(Theme.bgPrimary.ignoresSafeArea())
             .navigationTitle("Devices")
             .navigationBarTitleDisplayMode(.inline)
         }
         snapshot(list, name: "devices-care-list")
     }
 
-    private func card(_ device: DeviceRecord, tokens: [TokenRecord] = [], care: DeviceCardCare) -> some View {
-        ScrollView {
-            DeviceCard(device: device, tokens: tokens, care: care, startExpanded: true)
-                .padding(Theme.Spacing.lg)
-        }
-        .background(Theme.bgPrimary.ignoresSafeArea())
-        .environment(AppStore.preview())
+    private func page(_ device: DeviceRecord, health: DeviceDoctorEntry?, managed: ManagedInstallation? = nil) -> some View {
+        let model = DeviceCareModel(target: "0.10.0", health: health.map { [device.id: $0] } ?? [:])
+        return NavigationStack { DevicePage(device: device, care: DevicesListCare(model: model, managed: managed)) }
+            .environment(AppStore.preview())
     }
 
-    func testDeviceCareCards() {
+    func testDeviceCarePages() {
         let done = ISO8601DateFormatter().string(from: Date().addingTimeInterval(-3600))
+        let behind = DeviceCarePreviewData.behind
         let complete = DeviceDoctorEntry(
-            deviceId: "dev-studio", state: .complete, completedAt: done, report: DeviceCarePreviewData.report
+            deviceId: behind.id, state: .complete, completedAt: done, report: DeviceCarePreviewData.report
         )
-        snapshot(card(DeviceCarePreviewData.behind, care: .init(health: complete, canUpdate: true)), name: "device-care-health")
+        let size = CGSize(width: 393, height: 1000)
+        snapshot(page(behind, health: complete), name: "device-care-health", size: size)
+        snapshot(page(behind, health: complete).dynamicTypeSize(.accessibility2), name: "device-care-health-large", size: size)
+        let phone = DeviceCarePreviewData.phone
         let notApplicable = DeviceDoctorEntry(
-            deviceId: "dev-phone", state: .notApplicable, detail: "Phones have no health checks to run."
+            deviceId: phone.id, state: .notApplicable, detail: "Phones have no health checks to run."
         )
-        snapshot(card(DeviceCarePreviewData.phone, care: .init(health: notApplicable)), name: "device-care-phone")
-        let pending = DeviceDoctorEntry(deviceId: "dev-studio", online: false, state: .pending)
-        let managed = DeviceCardCare(health: pending, managedReason: DeviceCareCopy.managedDesktop)
-        snapshot(card(DeviceCarePreviewData.failed, care: managed), name: "device-care-managed")
+        snapshot(page(phone, health: notApplicable), name: "device-care-phone")
+        let failed = DeviceCarePreviewData.failed
+        let pending = DeviceDoctorEntry(deviceId: failed.id, online: false, state: .pending)
+        snapshot(page(failed, health: pending), name: "device-care-update-failed")
     }
 
     func testRevokeDeviceSheet() {
         let sheet = RevokeDeviceSheet(
             device: DeviceCarePreviewData.agent, signIn: DeviceCarePreviewData.signIn, onRevoke: { _ in }
         )
-        snapshot(sheet, name: "device-care-revoke", size: CGSize(width: 393, height: 480))
+        snapshot(sheet, name: "device-care-revoke", size: CGSize(width: 393, height: 620))
     }
 
     func testPairingSteps() {
         for kind in ["collector", "cli", "portal", "browser"] {
-            snapshot(pairingResultPreview(PreviewMocks.pairingAddressPlanAgent, kind: kind), name: "pair-steps-\(kind)")
+            snapshot(
+                NavigationStack {
+                    pairingResultPreview(PreviewMocks.pairingAddressPlanAgent, kind: kind)
+                        .navigationTitle("Pair a device")
+                        .navigationBarTitleDisplayMode(.inline)
+                },
+                name: "pair-steps-\(kind)"
+            )
         }
     }
 }

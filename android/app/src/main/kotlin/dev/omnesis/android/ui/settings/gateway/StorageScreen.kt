@@ -6,28 +6,30 @@ package dev.omnesis.android.ui.settings.gateway
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dev.omnesis.android.R
-import dev.omnesis.android.designsystem.components.OmSpinner
 import dev.omnesis.android.designsystem.components.SourceIcon
 import dev.omnesis.android.designsystem.theme.OmSpacing
 import dev.omnesis.android.designsystem.theme.OmTheme
@@ -44,9 +46,16 @@ import dev.omnesis.android.transport.settings.storageLimitBytes
 import dev.omnesis.android.transport.settings.storageLimitText
 import dev.omnesis.android.transport.settings.visibleCleanups
 import dev.omnesis.android.transport.settings.visibleTrims
+import dev.omnesis.android.ui.common.ActionRow
+import dev.omnesis.android.ui.common.GroupedContent
+import dev.omnesis.android.ui.common.GroupedRow
+import dev.omnesis.android.ui.common.GroupedSection
+import dev.omnesis.android.ui.common.GroupedTextField
+import dev.omnesis.android.ui.common.LinkRow
+import dev.omnesis.android.ui.common.ValueRow
+import java.text.NumberFormat
 import java.time.Instant
 import javax.inject.Inject
-import java.text.NumberFormat
 
 @HiltViewModel
 class StorageViewModel @Inject constructor(session: SessionManager, val catalog: SourceCatalog) :
@@ -92,21 +101,37 @@ internal data class StorageActions(
     val cancelCleanup: (String) -> Unit = {},
 )
 
+/** The pages under Storage that are not one source's. */
+private const val LIMIT_PAGE = "\u0000limit"
+private const val DETAILS_PAGE = "\u0000details"
 private const val CLEANUP_PAGE = "\u0000cleanup"
+
+/** Where the rows of the storage page lead. */
+internal data class StorageLinks(
+    val source: (String) -> Unit = {},
+    val limit: () -> Unit = {},
+    val details: () -> Unit = {},
+    val cleanUp: () -> Unit = {},
+)
 
 @Composable
 internal fun StorageScreen(navigation: GatewaySettingsNavigation, vm: StorageViewModel = hiltViewModel()) {
     val state by vm.state.collectAsStateWithLifecycle()
-    /** A source's id, or the clean-up page. */
+    /** A source's id, or one of the other pages. */
     var page by rememberSaveable { mutableStateOf<String?>(null) }
     ReadWhileShown(pause = { vm.pause }) { vm.load() }
     BackHandler(page != null) { page = null }
     val actions = remember(vm) {
         StorageActions(vm::retry, vm::measure, vm::limit, vm::retention, vm::trim, vm::cleanUp, vm::cancelCleanup)
     }
+    val links = remember {
+        StorageLinks({ page = it }, { page = LIMIT_PAGE }, { page = DETAILS_PAGE }, { page = CLEANUP_PAGE })
+    }
     val within = navigation.copy(onBack = { page = null })
     when (val open = page) {
-        null -> StorageContent(state, vm.catalog, navigation, actions, onSource = { page = it }, onCleanUp = { page = CLEANUP_PAGE })
+        null -> StorageContent(state, vm.catalog, navigation, actions, links)
+        LIMIT_PAGE -> StorageLimitContent(state, within, actions)
+        DETAILS_PAGE -> StorageMeasurementContent(state, within, actions)
         CLEANUP_PAGE -> StorageCleanupContent(state, within, actions)
         else -> StorageSourceContent(open, state, vm.catalog, within, actions)
     }
@@ -119,25 +144,79 @@ internal fun StorageContent(
     catalog: SourceCatalog,
     navigation: GatewaySettingsNavigation,
     actions: StorageActions = StorageActions(),
-    onSource: (String) -> Unit = {},
-    onCleanUp: () -> Unit = {},
+    links: StorageLinks = StorageLinks(),
 ) = GatewaySettingsPage(
     stringResource(R.string.gateway_settings_storage), "load storage", state, navigation.onBack, actions.retry, navigation.onOpenSettings,
 ) { value ->
-    val busy = state.busy != null
+    Used(value)
     Pressure(value.pressure)
-    Disk(value, busy, actions.measure)
-    Limit(value, busy, actions.limit)
-    Sources(value, catalog, onSource)
-    value.physical?.stores?.takeIf { it.isNotEmpty() }?.let { stores ->
-        Section(stringResource(R.string.gateway_settings_on_disk)) { stores.forEach { ValueRow(it.label ?: it.id, bytes(it.bytes)) } }
-    }
-    Section(stringResource(R.string.gateway_settings_clean_up), stringResource(R.string.gateway_settings_this_is_a_one_off_cleanup_existing)) {
-        value.visibleCleanups().forEach { job ->
-            CleanupJob(job, busy) { actions.cancelCleanup(job.id) }
-            Divider()
+    GroupedSection(
+        footer = value.policy?.maxDiskUsedPercent?.let {
+            stringResource(R.string.gateway_settings_storage_disk_pause, NumberFormat.getPercentInstance().format(it / 100))
+        },
+    ) {
+        LinkRow(
+            stringResource(R.string.gateway_settings_storage_limit),
+            value = value.policy?.maxBytes?.let { bytes(it) } ?: stringResource(R.string.gateway_settings_storage_limit_none),
+            onClick = links.limit,
+        )
+        value.pressure.volumes.orEmpty().forEach { volume ->
+            GroupedRow(
+                stringResource(R.string.gateway_settings_gateway_disk),
+                stringResource(R.string.gateway_settings_storage_disk_free, bytes(volume.availableBytes), bytes(volume.totalBytes)),
+            )
         }
-        LinkRow(stringResource(R.string.gateway_settings_clean_up_old_files), onClick = onCleanUp)
+    }
+    Sources(value, catalog, links.source)
+    GroupedSection {
+        LinkRow(
+            stringResource(R.string.gateway_settings_storage_details),
+            stringResource(R.string.gateway_settings_storage_details_caption),
+            onClick = links.details,
+        )
+    }
+    GroupedSection(
+        stringResource(R.string.gateway_settings_clean_up),
+        stringResource(R.string.gateway_settings_this_is_a_one_off_cleanup_existing),
+    ) {
+        value.visibleCleanups().forEach { job -> CleanupJob(job, state.busy != null) { actions.cancelCleanup(job.id) } }
+        LinkRow(stringResource(R.string.gateway_settings_clean_up_old_files), onClick = links.cleanUp)
+    }
+}
+
+/** What Omnesis takes, large, and how much of the owner's limit that is. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Used(value: StorageSnapshot) {
+    val c = OmTheme.colors
+    val used = value.physical?.totalBytes ?: value.pressure.usageBytes
+    val limit = value.policy?.maxBytes?.takeIf { it > 0 }
+    val near = value.pressure.state != "normal"
+    Column(Modifier.fillMaxWidth().padding(horizontal = OmSpacing.xs), verticalArrangement = Arrangement.spacedBy(OmSpacing.sm)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(OmSpacing.sm)) {
+            Text(
+                bytes(used),
+                style = MaterialTheme.typography.headlineLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = c.textPrimary,
+                modifier = Modifier.alignByBaseline().semantics { heading() },
+            )
+            limit?.let {
+                Text(
+                    stringResource(R.string.gateway_settings_storage_of_limit, bytes(it)),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = c.textSecondary,
+                    modifier = Modifier.alignByBaseline(),
+                )
+            }
+        }
+        if (limit != null && used != null) ShareBar(used.toFloat() / limit, if (near) c.warning else c.accent)
+        if (value.pressure.state != "blocked") {
+            Note(
+                if (limit == null) stringResource(R.string.gateway_settings_storage_no_limit)
+                else stringResource(R.string.gateway_settings_storage_pauses_at_limit),
+            )
+        }
     }
 }
 
@@ -145,102 +224,113 @@ internal fun StorageContent(
 @Composable
 private fun Pressure(pressure: StorageSnapshot.Pressure) {
     if (pressure.state == "normal") return
-    Section {
-        val blocked = pressure.state == "blocked"
-        Note(
-            when (pressure.state) {
-                "blocked" -> stringResource(R.string.gateway_settings_storage_protection_is_active)
-                "warning" -> stringResource(R.string.gateway_settings_storage_is_getting_low)
-                else -> stringResource(R.string.gateway_settings_storage_measurement_is_unavailable)
-            },
-            if (blocked) Tone.DANGER else Tone.WARNING,
-        )
-        pressure.reasons.orEmpty().forEach { reason ->
-            when (reason) {
-                "quota" -> Note(stringResource(R.string.gateway_settings_omnesis_reached_your_storage_limit))
-                "disk-used" -> Note(stringResource(R.string.gateway_settings_a_gateway_disk_is_nearly_full))
-                "disk-reserve" -> Note(stringResource(R.string.gateway_settings_available_space_is_below_the_safety))
-            }
-        }
-        if (blocked) Note(stringResource(R.string.gateway_settings_sync_and_other_work_that_uses_more))
-    }
-}
-
-@Composable
-private fun Disk(value: StorageSnapshot, busy: Boolean, onMeasure: () -> Unit) = Section {
-    val measuring = value.accounting?.refreshing == true
-    ValueRow(stringResource(R.string.gateway_settings_omnesis_files), bytes(value.physical?.totalBytes ?: value.pressure.usageBytes))
-    value.pressure.volumes.orEmpty().forEach { volume ->
-        ValueRow(stringResource(R.string.gateway_settings_gateway_disk), stringResource(R.string.gateway_settings_available_of, bytes(volume.availableBytes), bytes(volume.totalBytes)))
-        ShareBar(volume.usedShare, if (value.pressure.state == "normal") OmTheme.colors.accent else OmTheme.colors.warning)
-    }
-    if (measuring) WaitingRow(stringResource(R.string.gateway_settings_measuring_storage)) else ActionButton(stringResource(R.string.gateway_settings_measure_again), !busy, onClick = onMeasure)
-    value.accounting?.error?.let { Note(it, Tone.DANGER) }
-}
-
-@Composable
-private fun Limit(value: StorageSnapshot, busy: Boolean, onSave: (Long?) -> Unit) {
-    val saved = storageLimitText(value.policy?.maxBytes)
-    var text by remember(saved) { mutableStateOf(saved) }
-    var problem by remember { mutableStateOf(false) }
-    val percent = value.policy?.maxDiskUsedPercent
-    Section(
-        stringResource(R.string.gateway_settings_omnesis_storage_limit),
-        listOfNotNull(
-            if (value.policy?.maxBytes != null) stringResource(R.string.gateway_settings_sync_pauses_when_omnesis_reaches_this) else null,
-            if (percent != null) stringResource(R.string.gateway_settings_disk_protection_is_always_on_sync, NumberFormat.getPercentInstance().format(percent / 100)) else null,
-        ).joinToString(" "),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OmSpacing.sm)) {
-            Field(
-                text,
-                {
-                    text = it
-                    problem = false
+    val blocked = pressure.state == "blocked"
+    GroupedSection {
+        GroupedContent {
+            Note(
+                when (pressure.state) {
+                    "blocked" -> stringResource(R.string.gateway_settings_storage_protection_is_active)
+                    "warning" -> stringResource(R.string.gateway_settings_storage_is_getting_low)
+                    else -> stringResource(R.string.gateway_settings_storage_measurement_is_unavailable)
                 },
-                label = "GiB",
-                placeholder = stringResource(R.string.gateway_settings_no_custom_limit),
-                modifier = Modifier.weight(1f),
-                keyboard = KeyboardType.Decimal,
-                error = problem,
+                if (blocked) Tone.DANGER else Tone.WARNING,
             )
-            TextButton(
-                onClick = {
-                    val limit = storageLimitBytes(text)
-                    problem = text.isNotBlank() && limit == null
-                    if (!problem) onSave(limit)
-                },
-                enabled = !busy && text != saved,
-            ) { Text(stringResource(R.string.settings_save)) }
+            pressure.reasons.orEmpty().forEach { reason ->
+                when (reason) {
+                    "quota" -> Note(stringResource(R.string.gateway_settings_omnesis_reached_your_storage_limit))
+                    "disk-used" -> Note(stringResource(R.string.gateway_settings_a_gateway_disk_is_nearly_full))
+                    "disk-reserve" -> Note(stringResource(R.string.gateway_settings_available_space_is_below_the_safety))
+                }
+            }
+            if (blocked) Note(stringResource(R.string.gateway_settings_sync_and_other_work_that_uses_more))
         }
-        if (problem) Note(stringResource(R.string.gateway_settings_enter_a_positive_storage_limit_or_clear), Tone.DANGER)
     }
 }
 
 @Composable
 private fun Sources(value: StorageSnapshot, catalog: SourceCatalog, onSource: (String) -> Unit) {
     val totals = remember(value) { value.sourceTotals() }
-    val largest = totals.maxOfOrNull { it.bytes }?.coerceAtLeast(1) ?: 1
-    val c = OmTheme.colors
-    Section(
-        stringResource(R.string.gateway_settings_by_source),
-        stringResource(R.string.gateway_settings_totals_estimate_stored_documents_vector),
+    GroupedSection(stringResource(R.string.gateway_settings_by_source)) {
+        if (totals.isEmpty()) NoteRow(stringResource(R.string.gateway_settings_no_source_documents_are_stored))
+        totals.forEach { total ->
+            val name = catalog.familyLabel(total.id)
+            val account = total.id.substringAfter(':', "")
+            // The account tells two sources of one kind apart, and says nothing when there is one.
+            val shared = totals.count { catalog.familyLabel(it.id) == name } > 1
+            val notes = listOfNotNull(
+                account.takeIf { shared && it.isNotEmpty() },
+                if (value.visibleTrims(total.id).any { it.active }) stringResource(R.string.gateway_settings_trimming) else null,
+                value.retentionDays(total.id)?.let { stringResource(R.string.gateway_settings_keeps_days, number(it)) },
+            )
+            GroupedRow(
+                name,
+                notes.joinToString(" · ").ifEmpty { null },
+                leading = { SourceIcon(catalog.iconModel(total.id), size = 22.dp) },
+                value = bytes(total.bytes),
+                opensPage = true,
+            ) { onSource(total.id) }
+        }
+    }
+}
+
+/** The owner's own limit on what Omnesis may take. */
+@Composable
+internal fun StorageLimitContent(
+    state: GatewaySettingsResource.State<StorageSnapshot>,
+    navigation: GatewaySettingsNavigation,
+    actions: StorageActions = StorageActions(),
+    initialText: String? = null,
+) {
+    val saved = storageLimitText(state.value?.policy?.maxBytes)
+    var text by remember(saved) { mutableStateOf(initialText ?: saved) }
+    val limit = storageLimitBytes(text)
+    val problem = text.isNotBlank() && limit == null
+    GatewaySettingsPage(
+        stringResource(R.string.gateway_settings_storage_limit), "load storage", state, navigation.onBack, actions.retry, navigation.onOpenSettings,
+        actions = { SaveAction(enabled = state.busy == null && text != saved && !problem, saving = state.busy == "limit") { actions.limit(limit) } },
     ) {
-        if (totals.isEmpty()) Note(stringResource(R.string.gateway_settings_no_source_documents_are_stored))
-        totals.forEachIndexed { position, total ->
-            if (position > 0) Divider()
-            LinkRow({ onSource(total.id) }) {
-                SourceIcon(catalog.iconModel(total.id), size = 26.dp)
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(OmSpacing.xs)) {
-                    ValueRow(catalog.familyLabel(total.id), bytes(total.bytes))
-                    // Two accounts of one source share a name.
-                    Note(total.id)
-                    ShareBar(total.bytes.toFloat() / largest, c.accent)
-                    value.retentionDays(total.id)?.let { Note(stringResource(R.string.gateway_settings_keeps_days, number(it))) }
-                    if (value.visibleTrims(total.id).any { it.active }) Note(stringResource(R.string.gateway_settings_trimming))
-                }
+        GroupedSection(
+            footer = stringResource(R.string.gateway_settings_storage_pauses_at_limit) + " " + stringResource(R.string.gateway_settings_storage_limit_clear),
+        ) {
+            GroupedContent {
+                val wrong = if (problem) stringResource(R.string.gateway_settings_enter_a_positive_storage_limit_or_clear) else null
+                GroupedTextField(
+                    stringResource(R.string.gateway_settings_storage_limit_gb),
+                    text,
+                    { text = it },
+                    keyboardType = KeyboardType.Decimal,
+                    problem = wrong,
+                )
+                wrong?.let { Note(it, Tone.DANGER) }
             }
         }
+    }
+}
+
+/** What each part of the gateway's data takes, and what the sizes do and do not count. */
+@Composable
+internal fun StorageMeasurementContent(
+    state: GatewaySettingsResource.State<StorageSnapshot>,
+    navigation: GatewaySettingsNavigation,
+    actions: StorageActions = StorageActions(),
+) = GatewaySettingsPage(
+    stringResource(R.string.gateway_settings_storage_details), "load storage", state, navigation.onBack, actions.retry, navigation.onOpenSettings,
+) { value ->
+    value.physical?.stores?.takeIf { it.isNotEmpty() }?.let { stores ->
+        GroupedSection(stringResource(R.string.gateway_settings_on_disk)) { stores.forEach { ValueRow(it.label ?: it.id, bytes(it.bytes)) } }
+    }
+    GroupedSection(
+        stringResource(R.string.gateway_settings_storage_measurement),
+        stringResource(R.string.gateway_settings_storage_measurement_text),
+    ) {
+        val measuring = value.accounting?.refreshing == true
+        ActionRow(
+            stringResource(if (measuring) R.string.gateway_settings_measuring_storage else R.string.gateway_settings_measure_again),
+            enabled = state.busy == null,
+            busy = measuring,
+            onClick = actions.measure,
+        )
+        value.accounting?.error?.let { NoteRow(it, Tone.DANGER) }
     }
 }
 
@@ -248,15 +338,6 @@ private fun Sources(value: StorageSnapshot, catalog: SourceCatalog, onSource: (S
 @Composable
 private fun CleanupJob(job: StorageSnapshot.CleanupJob, busy: Boolean, onCancel: () -> Unit) {
     val stopping = job.cancelRequested == true
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            cleanupTitle(job.target),
-            style = MaterialTheme.typography.titleSmall,
-            color = OmTheme.colors.textPrimary,
-            modifier = Modifier.weight(1f),
-        )
-        if (job.active) OmSpinner(Modifier.size(18.dp), strokeWidth = 2.dp)
-    }
     val text = when {
         job.active && stopping -> stringResource(R.string.gateway_settings_stopping_after_the_current_cleanup)
         job.active && job.state == "failed" -> stringResource(R.string.gateway_settings_cleanup_paused_retrying_automatically)
@@ -267,14 +348,22 @@ private fun CleanupJob(job: StorageSnapshot.CleanupJob, busy: Boolean, onCancel:
         job.state == "failed" -> job.error ?: stringResource(R.string.gateway_settings_cleanup_failed)
         else -> job.state
     }
-    Note(text, if (job.state == "failed" && !job.active) Tone.DANGER else Tone.PLAIN)
-    Note(
-        stringResource(
-            R.string.gateway_settings_removed_protected_checked,
-            number(job.removed ?: 0), bytes(job.removedBytesEstimate ?: 0), number(job.kept ?: 0), number(job.scanned ?: 0),
-        ),
+    val counts = stringResource(
+        R.string.gateway_settings_removed_protected_checked,
+        number(job.removed ?: 0), bytes(job.removedBytesEstimate ?: 0), number(job.kept ?: 0), number(job.scanned ?: 0),
     )
-    if (job.active) ActionButton(stringResource(R.string.gateway_settings_stop_cleanup), !busy && !stopping, danger = true, onClick = onCancel)
+    if (job.state == "failed" && !job.active) {
+        GroupedContent {
+            Text(cleanupTitle(job.target), style = MaterialTheme.typography.bodyLarge, color = OmTheme.colors.textPrimary)
+            Note(text, Tone.DANGER)
+            Note(counts)
+        }
+    } else if (job.active) {
+        WaitingRow(cleanupTitle(job.target), "$text\n$counts")
+        ActionRow(stringResource(R.string.gateway_settings_stop_cleanup), enabled = !busy && !stopping, danger = true, onClick = onCancel)
+    } else {
+        GroupedRow(cleanupTitle(job.target), "$text\n$counts")
+    }
 }
 
 @Composable

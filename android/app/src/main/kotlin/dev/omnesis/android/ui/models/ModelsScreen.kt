@@ -222,7 +222,7 @@ fun ModelsContent(
                         Icon(
                             Icons.AutoMirrored.Outlined.ArrowBack,
                             contentDescription = "Back to Settings",
-                            tint = c.accent,
+                            tint = c.textPrimary,
                         )
                     }
                 },

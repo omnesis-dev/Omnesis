@@ -15,6 +15,7 @@ struct AgentConnectView: View {
     @State private var route: AgentSetupRoute?
     @State private var review: AgentReview?
     @State private var enteringCode = false
+    @State private var account = OmnesisAccountModel.live()
     /// Called once a request was reviewed, so the page beneath can read the access again.
     private let changed: () -> Void
     private var previewLogos: [String: UIImage] = [:]
@@ -32,69 +33,72 @@ struct AgentConnectView: View {
 
     var body: some View {
         NavigationStack {
-            AccessFrame {
-                AccessTopBar(title: AccessConnectionCopy.connectAgent) { AccessBarButton(String(localized: "Close")) { dismiss() } }
-            } content: {
-                if model.overview != nil {
-                    AccessScroll { page }.refreshable { await model.refresh() }
-                } else if let error = model.loadError {
-                    GatewayErrorView(context: "load the connect guide", error: error, onRetry: { Task { await model.refresh() } })
-                } else {
-                    LoadingSkeleton(style: .cards, label: String(localized: "Loading access…")).page
+            content
+                .navigationTitle(AccessConnectionCopy.connectAgent)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button(String(localized: "Close")) { dismiss() } }
                 }
-            } footer: { EmptyView() }
                 .navigationDestination(item: $route) { route in
                     AgentSetupView(model: model, agentId: route.id, previewLogo: previewLogos[route.id]) { review = .init(id: $0) }
                 }
+                .navigationDestination(for: SettingsDestination.self) { GatewayDestinationView(destination: $0, account: account) }
         }
+        .omnesisColorScheme()
         .task { await poll() }
         .sheet(item: $review, onDismiss: reviewed) { AccessAuthorizationSheet(requestId: $0.id) }
         .sheet(isPresented: $enteringCode, onDismiss: reviewed) { AccessAuthorizationSheet() }
     }
 
-    @ViewBuilder private var page: some View {
-        AgentArrivalCard(arrival: model.arrival) { review = .init(id: $0) }
-        AccessSectionHeading(String(localized: "Where does the agent run?"), first: true)
-        VStack(spacing: 10) {
-            ForEach(AgentLocation.allCases) { location in
-                AccessOptionCard(title: location.title, detail: location.detail, selected: model.location == location)
-                    .onTapGesture { model.location = location }
-            }
+    @ViewBuilder private var content: some View {
+        if model.overview != nil {
+            Form { page }.groupedPage().refreshable { await model.refresh() }
+        } else if let error = model.loadError {
+            GatewayErrorView(context: "load the connect guide", error: error, onRetry: { Task { await model.refresh() } })
+                .background(Theme.bgPrimary.ignoresSafeArea())
+        } else {
+            LoadingSkeleton(style: .cards, label: String(localized: "Loading access…"))
+                .page
+                .background(Theme.bgPrimary.ignoresSafeArea())
         }
-        AccessSectionHeading(String(localized: "MCP server address"))
-        AgentAddressSection(model: model)
-        if let guide = model.guide, let address = model.address {
-            AccessSectionHeading(String(localized: "Setup for common agents"))
-            let setups = guide.setups(at: model.location, address: address)
-            ForEach(Array(setups.enumerated()), id: \.element.id) { index, setup in
-                agentRow(setup, last: index == setups.count - 1)
-            }
-        }
-        AccessSectionHeading(String(localized: "If the sign-in page shows a code, enter it here"))
-        Button(String(localized: "Enter code")) { enteringCode = true }.buttonStyle(AccessSecondaryButtonStyle())
     }
 
-    private func agentRow(_ setup: AgentSetup, last: Bool) -> some View {
-        Button { route = .init(id: setup.id) } label: {
-            AccessRow(last: last, dividerInset: 38) {
-                HStack(spacing: 14) {
-                    AgentSetupLogo(name: setup.name, preview: previewLogos[setup.id], size: 24)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(verbatim: setup.name).accessText(.rowTitle)
-                        if setup.block != nil {
-                            Text(String(localized: "Cannot use this address")).accessText(.rowSecondary, color: Theme.danger)
-                        }
-                    }
-                    Spacer(minLength: 0)
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(AccessUI.muted)
-                        .accessibilityHidden(true)
+    @ViewBuilder private var page: some View {
+        AgentArrivalCard(arrival: model.arrival) { review = .init(id: $0) }
+        Section(String(localized: "Where does the agent run?")) {
+            ForEach(AgentLocation.allCases) { location in
+                GroupedChoice(selected: model.location == location) { model.location = location } label: {
+                    GroupedRow(title: location.title, caption: location.detail)
                 }
             }
-            .contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .groupedRows()
+        AgentAddressSection(model: model)
+        if let guide = model.guide, let address = model.address {
+            Section(String(localized: "Set up the agent")) {
+                ForEach(guide.setups(at: model.location, address: address)) { setup in
+                    GroupedOpenRow { route = .init(id: setup.id) } label: { agentRow(setup) }
+                }
+            }
+            .groupedRows()
+        }
+        Section {
+            Button(String(localized: "Enter code")) { enteringCode = true }
+        } footer: {
+            Text(String(localized: "If the sign-in page shows a code, enter it here"))
+        }
+        .groupedRows()
+    }
+
+    private func agentRow(_ setup: AgentSetup) -> some View {
+        HStack(spacing: Theme.Spacing.md) {
+            AgentSetupLogo(name: setup.name, preview: previewLogos[setup.id], size: 24)
+            GroupedRow(
+                title: setup.name,
+                caption: setup.block == nil ? nil : String(localized: "Cannot use this address"),
+                captionColor: Theme.warning
+            )
+        }
     }
 
     /// An agent signs in while its owner is still at the other computer, so the guide keeps looking while it is open.
@@ -147,26 +151,18 @@ struct AgentArrivalCard: View {
 
     var body: some View {
         if let request = arrival.request {
-            card(String(localized: "\(request.clientName) is asking to connect."), symbol: "person.badge.key") {
-                Button(String(localized: "Review request")) { review(request.id) }.buttonStyle(AccessPrimaryButtonStyle())
+            Section {
+                said(String(localized: "\(request.clientName) is asking to connect."), symbol: "person.badge.key")
+                Button(String(localized: "Review request")) { review(request.id) }
             }
+            .groupedRows()
         } else if let connection = arrival.connection {
-            card(String(localized: "\(connection) is connected."), symbol: "checkmark.circle.fill") { EmptyView() }
+            Section { said(String(localized: "\(connection) is connected."), symbol: "checkmark.circle.fill") }.groupedRows()
         }
     }
 
-    private func card(_ text: String, symbol: String, @ViewBuilder action: () -> some View) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 12) {
-                Image(systemName: symbol).foregroundStyle(Theme.success).accessibilityHidden(true)
-                Text(text).accessText(.cardTitle).fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
-            }
-            action()
-        }
-        .padding(AccessUI.cardPadding)
-        .background(AccessUI.surface, in: .rect(cornerRadius: AccessUI.cardRadius))
-        .padding(.bottom, AccessUI.headerGap)
+    private func said(_ text: String, symbol: String) -> some View {
+        GroupedRow(title: text, symbol: symbol, symbolColor: Theme.success)
     }
 }
 
@@ -176,82 +172,95 @@ struct AgentAddressSection: View {
     let model: AgentConnectModel
 
     var body: some View {
-        if let guide = model.guide {
-            switch model.location {
-            case _ where guide.predatesLocations && model.addresses.isEmpty:
-                AccessBanner(message: String(localized: "Your gateway needs an update before this app can show its addresses here."))
-            case .home where !guide.homeOffered:
-                AccessBanner(message: String(localized: """
-                This gateway listens on its own computer only, so other computers can't reach it. \
-                Run the agent on that computer, or reach the gateway from away.
-                """))
-            case .home where !guide.homeAllowed: allowHome
-            case .home where model.addresses.isEmpty:
-                AccessBanner(message: String(localized: """
-                This gateway found no address of its own on your home network. \
-                Check that its computer is connected to it.
-                """))
-            case .away where model.addresses.isEmpty:
-                AccessBanner(message: String(localized: """
-                This gateway has no address away from home yet. Set one up in Settings, Connectivity.
-                """))
-            case .machine where model.addresses.isEmpty:
-                AccessBanner(message: String(localized: "No address for the gateway's computer answers right now."))
-            default: choices(guide)
+        Section {
+            if let guide = model.guide { address(guide) } else {
+                missing(String(localized: "Agents need an address where they can reach this gateway. Set one up in Connectivity."))
+                AgentConnectivityLink()
             }
-        } else {
-            AccessBanner(message: String(localized: """
-            Authorizing an MCP client runs over OAuth, which needs an address for the gateway. \
-            Set one up in Settings, Connectivity and this page will offer it.
-            """))
-        }
-    }
-
-    private func choices(_ guide: AgentConnectGuide) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            if model.addresses.count > 1 {
-                VStack(spacing: 10) {
-                    ForEach(model.addresses) { address in
-                        AccessOptionCard(
-                            title: address.label,
-                            detail: address.resource,
-                            selected: address == model.address
-                        )
-                        .onTapGesture { model.pick(address) }
-                    }
-                }
-            }
-            if let address = model.address { AgentCopyBox(value: address.resource) }
-            if model.location == .machine {
-                note(guide.machineProblem?.message
+        } header: {
+            Text(String(localized: "MCP server address"))
+        } footer: {
+            if model.location == .machine, model.address != nil, let guide = model.guide {
+                Text(guide.machineProblem?.message
                     ?? String(localized: "Only programs on the gateway's computer can use this address, and it needs no certificate step."))
             }
         }
+        .groupedRows()
     }
 
-    private var allowHome: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(String(localized: "Agents on your home network can't sign in yet.")).accessText(.cardTitle)
-            note("• " + String(localized: "Any device on your network can reach the sign-in page. You still approve each agent."))
-            note("• " + String(localized: "The agent's computer has to trust this gateway's certificate."))
-            note("• " + String(localized: "Hosted apps such as ChatGPT can't use it."))
-            Button {
-                Task { await model.allowHomeNetwork() }
-            } label: {
-                Text(model.allowingHome ? String(localized: "Allowing…") : String(localized: "Allow agents on my home network"))
-            }
-            .buttonStyle(AccessSecondaryButtonStyle())
-            .disabled(model.allowingHome)
-            AccessProblemText(text: model.homeProblem, top: 0)
+    @ViewBuilder private func address(_ guide: AgentConnectGuide) -> some View {
+        switch model.location {
+        case _ where guide.predatesLocations && model.addresses.isEmpty:
+            missing(String(localized: "Your gateway needs an update before this app can show its addresses here."))
+        case .home where !guide.homeOffered:
+            missing(String(localized: """
+            This gateway listens on its own computer only, so other computers can't reach it. \
+            Run the agent on that computer, or reach the gateway from away.
+            """))
+        case .home where !guide.homeAllowed: allowHome
+        case .home where model.addresses.isEmpty:
+            missing(String(localized: """
+            This gateway found no address of its own on your home network. \
+            Check that its computer is connected to it.
+            """))
+        case .away where model.addresses.isEmpty:
+            missing(String(localized: "This gateway has no address away from home yet. Set one up in Connectivity."))
+            AgentConnectivityLink()
+        case .machine where model.addresses.isEmpty:
+            missing(String(localized: "No address for the gateway's computer answers right now."))
+        default: choices
         }
     }
 
-    private func note(_ text: String) -> some View {
-        Text(text).accessText(.rowSecondary, color: AccessUI.secondary).fixedSize(horizontal: false, vertical: true)
+    private func missing(_ text: String) -> some View {
+        GatewaySettingsNote(text: text, symbol: "exclamationmark.triangle.fill", tint: Theme.warning)
+    }
+
+    @ViewBuilder private var choices: some View {
+        if model.addresses.count > 1 {
+            ForEach(model.addresses) { address in
+                GroupedChoice(selected: address == model.address) { model.pick(address) } label: {
+                    GroupedRow(title: address.label, caption: address.resource)
+                }
+            }
+        }
+        if let address = model.address { AgentCopyBox(value: address.resource) }
+    }
+
+    @ViewBuilder private var allowHome: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+            Text(String(localized: "Agents on your home network can't sign in yet.")).foregroundStyle(Theme.textPrimary)
+            Group {
+                Text(String(localized: "Any device on your network can reach the sign-in page. You still approve each agent."))
+                Text(String(localized: "The agent's computer has to trust this gateway's certificate."))
+                Text(String(localized: "Hosted apps such as ChatGPT can't use it."))
+            }
+            .font(.footnote)
+            .foregroundStyle(Theme.textSecondary)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        Button {
+            Task { await model.allowHomeNetwork() }
+        } label: {
+            Text(model.allowingHome ? String(localized: "Allowing…") : String(localized: "Allow agents on my home network"))
+        }
+        .disabled(model.allowingHome)
+        .joinedBelow(model.homeProblem != nil)
+        AccessProblemRow(text: model.homeProblem).joinedAbove()
     }
 }
 
-/// Text meant for another computer: shown in full, with a button to copy it and one to send it there.
+/// Opens the page where the gateway gets an address agents can use.
+@available(iOS 17.0, *)
+struct AgentConnectivityLink: View {
+    var body: some View {
+        NavigationLink(value: SettingsDestination.gateway(.connectivity)) {
+            Text(String(localized: "Connectivity")).foregroundStyle(Theme.accent)
+        }
+    }
+}
+
+/// A row of text meant for another computer: shown in full, with a button to copy it and one to send it there.
 @available(iOS 17.0, *)
 struct AgentCopyBox: View {
     let value: String
@@ -259,38 +268,44 @@ struct AgentCopyBox: View {
     @State private var copied = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            if let title { Text(title).accessText(.label, color: AccessUI.secondary) }
+        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+            if let title { Text(title).font(.subheadline).foregroundStyle(Theme.textSecondary) }
             Text(verbatim: value)
-                .scaledFont(size: 14, design: .monospaced)
+                .font(Theme.monospace(size: 13))
                 .foregroundStyle(Theme.textPrimary)
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            HStack(spacing: 24) {
+            HStack(spacing: Theme.Spacing.xl) {
                 Button {
                     UIPasteboard.general.string = value
                     copied = true
                 } label: {
-                    Label(
-                        copied ? String(localized: "Copied") : String(localized: "Copy"),
-                        systemImage: copied ? "checkmark" : "doc.on.doc"
-                    )
+                    action(copied ? String(localized: "Copied") : String(localized: "Copy"), copied ? "checkmark" : "doc.on.doc")
                 }
-                ShareLink(item: value) { Label(String(localized: "Share"), systemImage: "square.and.arrow.up") }
-                Spacer(minLength: 0)
+                ShareLink(item: value) {
+                    action(String(localized: "Share"), "square.and.arrow.up")
+                }
             }
-            .buttonStyle(.plain)
-            .accessText(.label, color: Theme.accent)
-            .frame(minHeight: 28)
+            .font(.subheadline)
+            // Each answers its own tap: a plain button in a row of a form would take the whole row's.
+            .buttonStyle(.borderless)
+            .padding(.bottom, -Theme.Spacing.sm)
         }
-        .padding(AccessUI.cardPadding)
-        .background(AccessUI.surface, in: .rect(cornerRadius: AccessUI.cardRadius))
         .onChange(of: value) { copied = false }
         .task(id: copied) {
             guard copied, await (try? Task.sleep(for: .seconds(2))) != nil else { return }
             copied = false
         }
+    }
+
+    /// Not a `Label`: a form sets its icon apart and starts the hairline below at its title.
+    private func action(_ title: String, _ symbol: String) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: symbol).accessibilityHidden(true)
+            Text(title)
+        }
+        .frame(minHeight: Theme.tapTarget)
     }
 }
 #endif

@@ -16,7 +16,6 @@ export interface RowReaderInit {
   indexDbPath: string;
   /** Hex encryption key for `index.db` under storage encryption (omitted when off). */
   indexDbKeyHex?: string;
-  backgroundWorkerNice: number;
 }
 
 /** The reader has its handle open and takes jobs. */

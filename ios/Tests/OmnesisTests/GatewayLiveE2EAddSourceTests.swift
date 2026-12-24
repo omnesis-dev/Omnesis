@@ -96,7 +96,7 @@ final class GatewayLiveE2EAddSourceTests: GatewayLiveE2ECase {
         try await admin.resumeSource(sourceId: id)
         let resumed = try await listed(id)
         XCTAssertTrue(resumed.enabled)
-        try await admin.removeSource(sourceId: id)
+        try await removeSourceCompletely(id)
     }
 
     func testASourceAddedOnOneComputerBecomesShared() async throws {

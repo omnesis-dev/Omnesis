@@ -691,6 +691,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
         ...(storageEncryption.indexDbKeyHex ? { keyHex: storageEncryption.indexDbKeyHex } : {}),
       },
       backgroundWorkerNice: runtime.backgroundWorkerNice,
+      interactiveWorkers: runtime.ioReservedUserSlots,
       cacheSizeBytes: runtime.ioReadCacheSizeBytes,
       // The canonical path: the workers start before boot settles the journal,
       // and open it only when the Watch engine first asks.
@@ -1275,6 +1276,8 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     inflightSummary: () => scheduler.inflightSummary(),
   });
   searchPipeline.setGatewayDb(db);
+  // New background tasks give way for as long as somebody waits for a search.
+  searchPipeline.setBackgroundHold(() => scheduler.beginUserAdmission());
   // Search fences its candidate pool for knowledge readability, walks agent
   // search provenance and reads its results' links on the io worker.
   searchPipeline.setKnowledgeReadability(ioGate);
@@ -1302,7 +1305,6 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
             ),
             indexDbPath,
             indexDbKeyHex: storageEncryption.indexDbKeyHex,
-            backgroundWorkerNice: runtime.backgroundWorkerNice,
             maxThreads: runtime.rowReaderMaxThreads,
             headroom: () => spareMemory(memoryBudget),
             reserveBytes: graphAdmissionReserve(memoryBudget),
@@ -1316,7 +1318,6 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
       concurrency: runtime.searchWorkerConcurrency,
       maxInflightBeforeFallback: runtime.searchWorkerMaxInflight,
       filteredTimeoutMs: runtime.searchWorkerFilteredTimeoutMs,
-      backgroundWorkerNice: runtime.backgroundWorkerNice,
       workerUrl: searchWorker.url,
       workerExecArgv: searchWorker.execArgv,
       // The workers read each query's temporal intent, so they, not the main

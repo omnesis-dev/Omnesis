@@ -112,15 +112,6 @@ func watchNotCompiledReason(_ reasons: [String]) -> String {
     reasons.isEmpty ? String(localized: "The compiler did not produce a watch.") : reasons.joined(separator: " ")
 }
 
-/// The line under a request that ended without a watch: who asked, and how
-/// it ended.
-func watchNotCompiledSubtitle(_ request: WatchAgentRequest) -> String {
-    let agent = externalAgentNarrativeName(request.externalAgent)
-    return request.status == "refused"
-        ? String(localized: "\(agent)'s watch request could not be compiled")
-        : String(localized: "\(agent)'s watch request failed to compile")
-}
-
 /// What a compiling request is called: its label, else the request as asked.
 func watchRequestTitle(_ request: WatchAgentRequest) -> String {
     let label = request.label?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""

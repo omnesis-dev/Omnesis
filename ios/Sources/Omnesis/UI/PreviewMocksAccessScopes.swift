@@ -253,6 +253,11 @@ extension PreviewMocks {
         id: "policy-everyday", name: "Everyday privacy", revision: "policy-version-4"
     )
 
+    /// A gateway nothing is connected to yet.
+    static var accessEmptyOverview: AccessOverview {
+        AccessOverview(principals: [], sources: [accessGmail], policyFamilies: [accessCanonicalPolicyFamily], levels: [])
+    }
+
     /// "Research assistant", used by two connections and one integration, and "Notes capture", which nothing uses.
     static var accessCanonicalOverview: AccessOverview {
         accessOverview(direct: .direct(sources: .init(mode: .allowlist, sourceIds: [accessGmail.id])))

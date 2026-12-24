@@ -15,15 +15,24 @@
 import { EventEmitter } from "node:events";
 import { createLogger } from "@omnesis/core";
 import { afterEach, describe, expect, test } from "vitest";
+import { runWithPriority } from "../../priority.js";
 import { IoTaskRunner } from "./io.js";
 import type { Task, TaskContext, TaskOutcome } from "../types.js";
 
 /** Minimal fake of the main-side `Worker` handle for one io worker thread. */
 class FakeWorker extends EventEmitter {
+  public nice: number | undefined;
   public readonly calls: Array<{ id: number; op: string; args: unknown[] }> = [];
 
-  postMessage(msg: { type: string; id?: number; op?: string; args?: unknown[] }): void {
+  postMessage(msg: {
+    type: string;
+    id?: number;
+    op?: string;
+    args?: unknown[];
+    backgroundWorkerNice?: number;
+  }): void {
     if (msg.type === "init") {
+      this.nice = msg.backgroundWorkerNice;
       // Simulate the worker booting and reporting ready.
       queueMicrotask(() => this.emit("message", { type: "ready" }));
     } else if (msg.type === "call") {
@@ -76,11 +85,16 @@ describe("IoTaskRunner — idle-worker routing", () => {
     await runner.dispose();
   });
 
-  async function startRunner(concurrency: number): Promise<FakeWorker[]> {
+  async function startRunner(
+    concurrency: number,
+    interactiveWorkers?: number,
+  ): Promise<FakeWorker[]> {
     const fakes: FakeWorker[] = [];
     runner = new IoTaskRunner({
       gatewayDbPath: "/dev/null",
       concurrency,
+      interactiveWorkers,
+      backgroundWorkerNice: 7,
       workerUrl: new URL("file:///fake-io-worker"),
       createWorker: () => {
         const f = new FakeWorker();
@@ -137,5 +151,31 @@ describe("IoTaskRunner — idle-worker routing", () => {
     await flushMicrotasks();
     expect(fakes[0].calls.map((c) => c.op)).toEqual(["a", "c"]);
     expect(fakes[1].calls.map((c) => c.op)).toEqual(["b"]);
+  });
+
+  test("user reads go to the interactive workers first, everything else to the others", async () => {
+    const fakes = await startRunner(4, 2);
+    expect(fakes.map((f) => f.nice)).toEqual([undefined, undefined, 7, 7]);
+    const exec = (name: string, priority: "user" | "background") => {
+      const run = async () => runner.exec(makeTask(name), [], makeCtx());
+      void Promise.resolve(runWithPriority(priority, run)).catch(() => {});
+    };
+    exec("sweep-1", "background");
+    exec("read-1", "user");
+    exec("sweep-2", "background");
+    // Its own workers busy, background work takes the last interactive one.
+    exec("sweep-3", "background");
+    await flushMicrotasks();
+    expect(fakes.map((f) => f.calls.map((c) => c.op))).toEqual([
+      ["read-1"],
+      ["sweep-3"],
+      ["sweep-1"],
+      ["sweep-2"],
+    ]);
+  });
+
+  test("a pool always keeps one worker niced", async () => {
+    const fakes = await startRunner(2, 5);
+    expect(fakes.map((f) => f.nice)).toEqual([undefined, 7]);
   });
 });

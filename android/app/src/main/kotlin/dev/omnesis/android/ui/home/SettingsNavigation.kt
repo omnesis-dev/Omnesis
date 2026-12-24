@@ -10,7 +10,6 @@ import androidx.navigation.NavType
 import androidx.navigation.navArgument
 import dev.omnesis.android.access.AccessAuthorizationPairingIdentity
 import dev.omnesis.android.setup.flow.PhoneSetupEntry
-import dev.omnesis.android.ui.debug.DEBUG_ROUTE
 import dev.omnesis.android.ui.phonesetup.PHONE_SETUP_ENTRY_ARGUMENT
 import dev.omnesis.android.ui.phonesetup.PHONE_SETUP_STEP_ARGUMENT
 
@@ -96,7 +95,6 @@ private val settingsChildRoutes =
         ACCESS_AUTHORIZATION_ROUTE,
         OMNESIS_ACCOUNT_ROUTE,
         GATEWAY_SETTINGS_ROUTE,
-        DEBUG_ROUTE,
     )
 
 /**
@@ -144,7 +142,7 @@ private fun String?.isSettingsLineage(): Boolean =
     this == SETTINGS_ROUTE || this in settingsChildRoutes ||
         this == ACCESS_AUTHORIZATION_ROUTE_PATTERN || this == POLICY_ROUTE_PATTERN ||
         this == APPROVAL_HOOK_ROUTE || this == GATEWAY_SETTINGS_ROUTE_PATTERN ||
-        this?.startsWith("$MODELS_ROUTE/") == true || this?.startsWith("$DEBUG_ROUTE/") == true
+        this?.startsWith("$MODELS_ROUTE/") == true
 
 /** Both segments are URL-encoded so an id or a name with `/`, `?` or `&` round-trips. */
 internal fun policyRoute(familyId: String, name: String? = null): String {

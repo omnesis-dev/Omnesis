@@ -13,7 +13,7 @@ enum AddSourceCopy {
     }
 
     static var filter: String {
-        NSLocalizedString("Filter sources…", comment: "")
+        NSLocalizedString("Search sources", comment: "")
     }
 
     static func noMatch(_ filter: String) -> String {
@@ -25,109 +25,105 @@ enum AddSourceCopy {
     }
 
     static var noCollectorTitle: String {
-        NSLocalizedString("No collector connected", comment: "")
+        NSLocalizedString("No computer connected", comment: "")
     }
 
     static var noCollectorBody: String {
         NSLocalizedString(
-            "Sources are advertised by a running collector. Start one and it will pair with this gateway automatically.",
+            "Most sources are read by a computer running Omnesis. Connect one, and what it can read shows up here.",
             comment: ""
         )
     }
 
     static func tileAccounts(_ count: String) -> String {
-        String(format: NSLocalizedString("%@ configured", comment: ""), count)
+        String(format: NSLocalizedString("%@ added", comment: ""), count)
     }
 
     static func tileAccountsPaused(_ count: String, _ paused: String) -> String {
-        String(format: NSLocalizedString("%1$@ configured · %2$@ paused", comment: ""), count, paused)
+        String(format: NSLocalizedString("%1$@ added · %2$@ paused", comment: ""), count, paused)
     }
 
     static func tileSingle(_ count: String) -> String {
-        String(format: NSLocalizedString("%@ configured · set up on another device", comment: ""), count)
+        String(format: NSLocalizedString("%@ added · on another device", comment: ""), count)
     }
 
     static func tilePaused(_ host: String) -> String {
-        String(format: NSLocalizedString("resume · paused on %@", comment: ""), host)
+        String(format: NSLocalizedString("Paused on %@", comment: ""), host)
     }
 
     static func tileJoin(_ host: String) -> String {
-        String(format: NSLocalizedString("join · configured on %@", comment: ""), host)
+        String(format: NSLocalizedString("On %@ · add another device", comment: ""), host)
     }
 
-    static func tileEnable(_ mode: String) -> String {
-        String(format: NSLocalizedString("enable %@ mode", comment: ""), mode)
+    static var tileEnable: String {
+        NSLocalizedString("Can be shared with another computer", comment: "")
     }
 
     static func tileConfigured(_ host: String) -> String {
-        String(format: NSLocalizedString("configured on %@", comment: ""), host)
+        String(format: NSLocalizedString("Already on %@", comment: ""), host)
     }
 
     static func alreadySetUp(_ name: String, _ host: String) -> String {
-        String(format: NSLocalizedString("%1$@ is already set up on %2$@ — it supports one account.", comment: ""), name, host)
+        String(format: NSLocalizedString("%1$@ is already set up on %2$@. It allows one account.", comment: ""), name, host)
     }
 
-    static func exclusiveBanner(_ name: String, _ id: String, _ host: String) -> String {
-        String(format: NSLocalizedString("%1$@ (%2$@) lives on %3$@, and its type allows one host at a time.", comment: ""), name, id, host)
-    }
-
-    static func pickComputer(_ name: String) -> String {
-        String(format: NSLocalizedString("Multiple collectors host %@. Pick one:", comment: ""), name)
-    }
-
-    static func joinHint(_ name: String, _ id: String, _ host: String, _ mode: String) -> String {
+    static func exclusiveBanner(_ name: String, _ host: String) -> String {
         String(
-            format: NSLocalizedString("%1$@ (%2$@) is configured on %3$@, %4$@. Pick the device to join from:", comment: ""),
+            format: NSLocalizedString(
+                "%1$@ is already read by %2$@. Only one computer can read it at a time.",
+                comment: ""
+            ),
             name,
-            id,
-            host,
-            mode
+            host
         )
     }
 
+    static func pickComputer(_ name: String) -> String {
+        String(format: NSLocalizedString("Which computer should read %@?", comment: ""), name)
+    }
+
+    static func joinHint(_ name: String, _ host: String) -> String {
+        String(format: NSLocalizedString("%2$@ already reads %1$@. Which device should read it too?", comment: ""), name, host)
+    }
+
     static var orUpdateMember: String {
-        NSLocalizedString("Or update an existing member's device settings:", comment: "")
+        NSLocalizedString("Or change its settings on a device that already reads it", comment: "")
     }
 
     static func configureName(_ name: String) -> String {
-        String(format: NSLocalizedString("Configure %@", comment: ""), name)
-    }
-
-    static func joinFrom(_ name: String) -> String {
-        String(format: NSLocalizedString("Join from %@", comment: ""), name)
+        String(format: NSLocalizedString("Settings on %@", comment: ""), name)
     }
 
     static func memberConfigureHint(_ name: String) -> String {
         String(
             format: NSLocalizedString(
-                "%@ keeps these settings separately on each collector. Pick the collector to configure:",
+                "%@ has its own settings on each device. Which one do you want to change?",
                 comment: ""
             ),
             name
         )
     }
 
-    static func enableModeHint(_ name: String, _ mode: String) -> String {
+    static func enableModeHint(_ name: String) -> String {
         String(
             format: NSLocalizedString(
-                "%1$@ was stored before %2$@ mode was enabled. Omnesis will adopt its existing history before another collector can join.",
+                "%@ is read by one computer. Let another one read it too? What is already here stays.",
                 comment: ""
             ),
-            name,
-            mode
+            name
         )
     }
 
-    static func enableModeBtn(_ mode: String) -> String {
-        String(format: NSLocalizedString("Enable %@ mode", comment: ""), mode)
+    static var enableModeBtn: String {
+        NSLocalizedString("Allow another computer", comment: "")
     }
 
-    static func pausedBanner(_ name: String, _ id: String, _ host: String) -> String {
-        String(format: NSLocalizedString("%1$@ (%2$@) is configured on %3$@, and paused.", comment: ""), name, id, host)
+    static func pausedBanner(_ name: String, _ host: String) -> String {
+        String(format: NSLocalizedString("%1$@ is paused on %2$@.", comment: ""), name, host)
     }
 
     static func pausedHint(_ host: String) -> String {
-        String(format: NSLocalizedString("Resume it and %@ starts syncing it again on the next cycle.", comment: ""), host)
+        String(format: NSLocalizedString("Once you resume it, %@ starts reading it again.", comment: ""), host)
     }
 
     static var resume: String {
@@ -147,19 +143,19 @@ enum AddSourceCopy {
     }
 
     static func joinHandoff(_ name: String) -> String {
-        String(format: NSLocalizedString("Sync hands off to whichever machine is awake; %@ needs its own sign-in.", comment: ""), name)
+        String(format: NSLocalizedString("The computers take turns reading it. %@ needs its own sign-in.", comment: ""), name)
     }
 
     static func joinReplicated(_ name: String) -> String {
-        String(format: NSLocalizedString("%@ syncs its own copy alongside the others.", comment: ""), name)
+        String(format: NSLocalizedString("%@ reads it alongside the others.", comment: ""), name)
     }
 
     static func joinPartitioned(_ name: String) -> String {
-        String(format: NSLocalizedString("%@ contributes its own stream.", comment: ""), name)
+        String(format: NSLocalizedString("%@ adds its own data to it.", comment: ""), name)
     }
 
     static var moreSettings: String {
-        NSLocalizedString("More settings (optional)", comment: "")
+        NSLocalizedString("More settings", comment: "")
     }
 
     static var moreSettingsHint: String {
@@ -178,7 +174,7 @@ enum AddSourceCopy {
     }
 
     static func discovering(_ name: String) -> String {
-        String(format: NSLocalizedString("Discovering %@ accounts…", comment: ""), name)
+        String(format: NSLocalizedString("Looking for %@ accounts…", comment: ""), name)
     }
 
     static var foundOne: String {
@@ -198,11 +194,11 @@ enum AddSourceCopy {
     }
 
     static func alreadyList(_ list: String) -> String {
-        String(format: NSLocalizedString("Already configured: %@", comment: ""), list)
+        String(format: NSLocalizedString("Already added: %@", comment: ""), list)
     }
 
     static func connectDifferent(_ name: String) -> String {
-        String(format: NSLocalizedString("+ Connect a different %@ account", comment: ""), name)
+        String(format: NSLocalizedString("Use a different %@ account", comment: ""), name)
     }
 
     static func addedTitle(_ name: String) -> String {
@@ -210,31 +206,31 @@ enum AddSourceCopy {
     }
 
     static var addedTail: String {
-        NSLocalizedString("Sync will run on the next cycle.", comment: "")
+        NSLocalizedString("It starts syncing shortly.", comment: "")
     }
 
-    static func joinedTitle(_ device: String, _ id: String) -> String {
-        String(format: NSLocalizedString("%1$@ joined %2$@", comment: ""), device, id)
+    static func joinedTitle(_ device: String, _ name: String) -> String {
+        String(format: NSLocalizedString("%1$@ now reads %2$@.", comment: ""), device, name)
     }
 
-    static func updatedTitle(_ id: String, _ device: String) -> String {
-        String(format: NSLocalizedString("Updated %1$@ on %2$@.", comment: ""), id, device)
+    static func updatedTitle(_ device: String) -> String {
+        String(format: NSLocalizedString("Settings changed on %@.", comment: ""), device)
     }
 
     static var updatedTail: String {
-        NSLocalizedString("Its next sync uses that collector's local settings.", comment: "")
+        NSLocalizedString("They apply from its next sync.", comment: "")
     }
 
-    static func resumedTitle(_ id: String) -> String {
-        String(format: NSLocalizedString("Resumed %@.", comment: ""), id)
+    static func resumedTitle(_ name: String) -> String {
+        String(format: NSLocalizedString("%@ resumed.", comment: ""), name)
     }
 
     static func resumedTail(_ host: String) -> String {
-        String(format: NSLocalizedString("%@ syncs it again on the next cycle.", comment: ""), host)
+        String(format: NSLocalizedString("%@ starts reading it again shortly.", comment: ""), host)
     }
 
-    static func refusedTitle(_ id: String) -> String {
-        String(format: NSLocalizedString("Left %@ alone.", comment: ""), id)
+    static func refusedTitle(_ name: String) -> String {
+        String(format: NSLocalizedString("%@ was not changed.", comment: ""), name)
     }
 
     static var addAnother: String {
@@ -250,14 +246,11 @@ enum AddSourceCopy {
     }
 
     static var guideTitle: String {
-        NSLocalizedString("Companion setup", comment: "")
+        NSLocalizedString("Set up the companion app", comment: "")
     }
 
     static var guideUnavailable: String {
-        NSLocalizedString(
-            "This gateway does not provide a supported setup guide. Update Omnesis on the gateway before continuing.",
-            comment: ""
-        )
+        NSLocalizedString("This version of Omnesis has no guide for it. Update Omnesis, then try again.", comment: "")
     }
 }
 
@@ -276,10 +269,7 @@ extension AddSourceCopy {
     }
 
     static var credsCollectOnly: String {
-        NSLocalizedString(
-            "Stored under the account they turn out to belong to, once verified — nothing is written until then.",
-            comment: ""
-        )
+        NSLocalizedString("Kept under the account they belong to, and only once they are checked.", comment: "")
     }
 
     static var credsStart: String {
@@ -291,7 +281,7 @@ extension AddSourceCopy {
     }
 
     static var credsSaving: String {
-        NSLocalizedString("Saving...", comment: "")
+        NSLocalizedString("Saving…", comment: "")
     }
 
     static var credsSave: String {
@@ -307,11 +297,11 @@ extension AddSourceCopy {
     }
 
     static var starting: String {
-        NSLocalizedString("Starting authentication flow…", comment: "")
+        NSLocalizedString("Starting the sign-in…", comment: "")
     }
 
     static var waiting: String {
-        NSLocalizedString("Waiting for provider instructions…", comment: "")
+        NSLocalizedString("Waiting for the provider…", comment: "")
     }
 
     static func completeProvider(_ provider: String) -> String {
@@ -326,12 +316,12 @@ extension AddSourceCopy {
         String(format: NSLocalizedString("Open %@ on your phone and use its linked-devices setting.", comment: ""), provider)
     }
 
-    static var copyPayload: String {
-        NSLocalizedString("copy payload", comment: "")
+    static var copyCode: String {
+        NSLocalizedString("Copy code", comment: "")
     }
 
     static var loopbackMachine: String {
-        NSLocalizedString("the collector's computer", comment: "")
+        NSLocalizedString("the computer that reads this source", comment: "")
     }
 
     static func loopbackTitle(_ machine: String) -> String {
@@ -375,7 +365,7 @@ extension AddSourceCopy {
     }
 
     static var pasteLabel: String {
-        NSLocalizedString("Or paste the redirect URL / code:", comment: "")
+        NSLocalizedString("Address of the last page, or the code in it", comment: "")
     }
 
     static var pastePlaceholder: String {
@@ -391,37 +381,31 @@ extension AddSourceCopy {
     }
 
     static var codeSubmitted: String {
-        NSLocalizedString("Code submitted — finishing sign-in…", comment: "")
+        NSLocalizedString("Code sent. Finishing the sign-in…", comment: "")
     }
 
     static var codeAlready: String {
-        NSLocalizedString("This flow already received a code or completed — no need to submit again.", comment: "")
+        NSLocalizedString("This sign-in already has its code. Nothing more to paste.", comment: "")
     }
 
     static var codeEmpty: String {
-        NSLocalizedString("Empty input — paste the full redirect URL or the authorization code.", comment: "")
+        NSLocalizedString("Paste the whole address of the last page, or just the code.", comment: "")
     }
 
     static var codeBadUrl: String {
-        NSLocalizedString(
-            "That looks like a URL but could not be parsed — paste the full redirect URL including its query string.",
-            comment: ""
-        )
+        NSLocalizedString("That address could not be read. Paste all of it, from https to the end.", comment: "")
     }
 
     static var codeNoParam: String {
-        NSLocalizedString("No `code` query parameter in that URL — paste the full redirect URL including its query string.", comment: "")
+        NSLocalizedString("There is no code in that address. Paste all of it, from https to the end.", comment: "")
     }
 
     static var codeInvalid: String {
-        NSLocalizedString(
-            "That doesn't look like an authorization code — paste the full URL from the address bar, or just the code.",
-            comment: ""
-        )
+        NSLocalizedString("That is not a sign-in code. Paste the whole address of the last page, or just the code.", comment: "")
     }
 
     static var codeDecode: String {
-        NSLocalizedString("Code looks percent-encoded but could not be decoded — paste the raw code or the full redirect URL.", comment: "")
+        NSLocalizedString("That code could not be read. Paste the whole address of the last page.", comment: "")
     }
 
     static var chooseOne: String {
@@ -433,11 +417,11 @@ extension AddSourceCopy {
     }
 
     static var widgetFailed: String {
-        NSLocalizedString("The sign-in widget failed.", comment: "")
+        NSLocalizedString("The sign-in window failed.", comment: "")
     }
 
     static var widgetComplete: String {
-        NSLocalizedString("Complete sign-in in the widget…", comment: "")
+        NSLocalizedString("Finish the sign-in in the window that opens.", comment: "")
     }
 
     static var widgetOne: String {
@@ -476,7 +460,7 @@ extension AddSourceCopy {
 /// What needs attention.
 extension AddSourceCopy {
     static func needsReauth(_ provider: String) -> String {
-        String(format: NSLocalizedString("%@ needs to be re-authenticated", comment: ""), provider)
+        String(format: NSLocalizedString("Sign in to %@ again", comment: ""), provider)
     }
 
     static func signInOn(_ device: String) -> String {
@@ -484,7 +468,7 @@ extension AddSourceCopy {
     }
 
     static func expiresSoon(_ provider: String) -> String {
-        String(format: NSLocalizedString("%@ connection expires soon — reconnect to keep syncing", comment: ""), provider)
+        String(format: NSLocalizedString("Your %@ sign-in expires soon", comment: ""), provider)
     }
 
     static func expiresOn(_ date: String) -> String {
@@ -492,15 +476,15 @@ extension AddSourceCopy {
     }
 
     static var collectorOffline: String {
-        NSLocalizedString("The collector hosting this source is offline, so it cannot be re-authenticated right now.", comment: "")
+        NSLocalizedString("The computer that reads this source is offline, so you cannot sign in again right now.", comment: "")
     }
 
     static var refreshing: String {
         NSLocalizedString("Refreshing sources…", comment: "")
     }
 
-    static func renewedTitle(_ provider: String) -> String {
-        String(format: NSLocalizedString("%@ re-authenticated.", comment: ""), provider)
+    static func renewedTitle(_ name: String) -> String {
+        String(format: NSLocalizedString("Signed in to %@ again.", comment: ""), name)
     }
 
     static var wrongAccountTitle: String {
@@ -516,27 +500,43 @@ extension AddSourceCopy {
     }
 
     static var restartCollector: String {
-        NSLocalizedString("Restart the collector.", comment: "")
+        NSLocalizedString("Restart Omnesis on that computer.", comment: "")
     }
 
     static var executableLabel: String {
-        NSLocalizedString("Executable running the collector", comment: "")
+        NSLocalizedString("File to allow", comment: "")
     }
 
     static var executableTitle: String {
         NSLocalizedString(
-            "Add this file to the list — it is the process reading the data, not the terminal or app that started it",
+            "Add this file to the list. It is the program that reads the data, not the app that started it.",
             comment: ""
         )
     }
 
     static var itsCollector: String {
-        NSLocalizedString("its collector", comment: "")
+        NSLocalizedString("its computer", comment: "")
     }
 }
 
 /// Phone wording.
 extension AddSourceCopy {
+    static var connectComputer: String {
+        NSLocalizedString("Connect a computer", comment: "")
+    }
+
+    static var moreSources: String {
+        NSLocalizedString("More sources", comment: "")
+    }
+
+    static var moveInstead: String {
+        NSLocalizedString("Move it to another computer", comment: "")
+    }
+
+    static var notBack: String {
+        NSLocalizedString("Didn’t come back by itself?", comment: "")
+    }
+
     static var phoneSourcesTitle: String {
         NSLocalizedString("Sources this phone collects", comment: "")
     }
@@ -585,21 +585,28 @@ extension AddSourceCopy {
     }
 
     static func refusedPaused(_ host: String, _ device: String) -> String {
-        String(format: NSLocalizedString("Paused on %1$@. Resume it from Sources before adding it to %2$@.", comment: ""), host, device)
+        String(
+            format: NSLocalizedString(
+                "Paused on %1$@. Resume it from Sources before adding it to %2$@.",
+                comment: ""
+            ),
+            host,
+            device
+        )
     }
 
     static func refusedExclusive(_ host: String) -> String {
-        String(format: NSLocalizedString("Collected by %@. Only one computer can collect it at a time.", comment: ""), host)
+        String(format: NSLocalizedString("Read by %@. Only one computer can read it at a time.", comment: ""), host)
     }
 
-    static func nowUsesMode(_ id: String, _ mode: String) -> String {
-        String(format: NSLocalizedString("%1$@ now uses %2$@ mode.", comment: ""), id, mode)
+    static func nowShared(_ name: String) -> String {
+        String(format: NSLocalizedString("Another computer can now read %@.", comment: ""), name)
     }
 
     static func noHost(_ name: String) -> String {
         String(
             format: NSLocalizedString(
-                "No connected computer offers %@ right now. Start the collector that hosts it, then try again.",
+                "No connected computer can read %@ right now. Start Omnesis on the one that does, then try again.",
                 comment: ""
             ),
             name
@@ -607,11 +614,11 @@ extension AddSourceCopy {
     }
 
     static var gatewayUpdate: String {
-        NSLocalizedString("Update Omnesis on the gateway to do this from the app.", comment: "")
+        NSLocalizedString("Update Omnesis to do this from the app.", comment: "")
     }
 
     static var unreachable: String {
-        NSLocalizedString("Couldn’t reach the gateway. Check the connection and try again.", comment: "")
+        NSLocalizedString("Couldn’t reach Omnesis. Check the connection and try again.", comment: "")
     }
 
     static var credsWhy: String {
@@ -631,7 +638,7 @@ extension AddSourceCopy {
     }
 
     static var reconnecting: String {
-        NSLocalizedString("The gateway can’t be reached right now. This screen keeps trying.", comment: "")
+        NSLocalizedString("Omnesis can’t be reached right now. This screen keeps trying.", comment: "")
     }
 
     static var openSignIn: String {
@@ -665,7 +672,10 @@ extension AddSourceCopy {
     }
 
     static var qrSamePhone: String {
-        NSLocalizedString("If the app that scans it is on this phone, share the code to another screen and scan it there.", comment: "")
+        NSLocalizedString(
+            "If the app that scans it is on this phone, share the code to another screen and scan it there.",
+            comment: ""
+        )
     }
 
     static var unsupportedStep: String {

@@ -8,7 +8,7 @@
  *
  * Unlike the io/writer/cpu pools, this pool is NOT a Scheduler `TaskRunner`:
  * the search hot path calls it DIRECTLY from `SearchPipeline`, bypassing
- * admission control, priorities, preemption, and reserved slots. Search must be
+ * admission control and reserved slots. Search must be
  * a direct, low-latency call with a synchronous saturation gate — the
  * scheduler's queueing machinery is the wrong shape for it. So the pool lives
  * here next to its worker + protocol, exposes `isReady`/`isDisposed`/
@@ -20,6 +20,12 @@
  * for the whole query, so a worker runs one call at a time, and running it on
  * the main thread instead would stall every request and WebSocket the gateway
  * serves.
+ *
+ * A call made for background work (`workIsBackground`) waits behind every other
+ * call, reads its rows without the row readers, and gives its worker up: when
+ * another call finds no worker free, the background one stops at its next
+ * checkpoint and runs again later. That happens a few times at most, so a
+ * background call always ends.
  *
  * A call whose caller's `AbortSignal` fires while it waits is taken off the
  * queue and rejected with the signal's reason, never sent. One already running
@@ -69,7 +75,7 @@
 import { Worker } from "node:worker_threads";
 import { assertNever, createLogger } from "@omnesis/core";
 import { ambientAnswerProfiler, type AnswerProfiler } from "../privacy/answer-profile.js";
-import { DEFAULT_BACKGROUND_WORKER_NICE } from "./worker-priority.js";
+import { workIsBackground } from "../priority.js";
 import { shutdownWorker } from "./shutdown-worker.js";
 import type { LexicalIndexData } from "../search/lexical-index-data.js";
 import type { LexicalIndexAlert } from "../search/lexical-index.js";
@@ -95,7 +101,6 @@ export interface SearchWorkerPoolOptions {
   maxInflightBeforeFallback?: number;
   heartbeatIntervalMs?: number;
   heartbeatWarnGapMs?: number;
-  backgroundWorkerNice?: number;
   workerUrl: URL;
   workerExecArgv?: string[];
   /** Delay before the first respawn of a slot; doubles per consecutive crash. */
@@ -126,8 +131,17 @@ export interface SearchWorkerPoolOptions {
   rowReaders?: RowReaderPool;
 }
 
+/** Times a background call gives its worker up before it is left to finish. */
+const MAX_PREEMPTIONS = 3;
+
 interface Pending {
   readonly id: number;
+  /** Nobody waits for the answer; see the module comment. */
+  readonly background: boolean;
+  /** How often this call has given its worker up. */
+  preemptions: number;
+  /** Told to give up the worker it is on; back in the queue once the worker answers. */
+  preempting: boolean;
   /** The worker running the call; null while it waits in the queue. */
   slot: WorkerSlot | null;
   readonly message: MainToSearch;
@@ -250,7 +264,6 @@ export class SearchWorkerPool {
       maxInflightBeforeFallback: this.maxInflightBeforeFallback,
       heartbeatIntervalMs: opts.heartbeatIntervalMs ?? 5_000,
       heartbeatWarnGapMs: opts.heartbeatWarnGapMs ?? 30_000,
-      backgroundWorkerNice: opts.backgroundWorkerNice ?? DEFAULT_BACKGROUND_WORKER_NICE,
       workerUrl: opts.workerUrl,
       workerExecArgv: opts.workerExecArgv ?? [],
       respawnBaseDelayMs: opts.respawnBaseDelayMs ?? 1_000,
@@ -341,10 +354,11 @@ export class SearchWorkerPool {
 
   /**
    * A search has begun and will call {@link candidateGen} once its query is
-   * embedded, which is time enough for row readers to start.
+   * embedded, which is time enough for row readers to start. A background
+   * search uses none, so it starts none.
    */
   expectSearch(): void {
-    if (!this.disposed) this.opts.rowReaders?.touch();
+    if (!this.disposed && !workIsBackground()) this.opts.rowReaders?.touch();
   }
 
   /**
@@ -360,6 +374,7 @@ export class SearchWorkerPool {
     request: CandidateGenRequest,
     signal?: AbortSignal,
   ): Promise<CandidateGenResult> {
+    const background = workIsBackground();
     if (request.scopeAuthorization?.filters.length) {
       const deadline = AbortSignal.timeout(this.opts.filteredTimeoutMs);
       signal = signal ? AbortSignal.any([signal, deadline]) : deadline;
@@ -368,7 +383,14 @@ export class SearchWorkerPool {
       await this.firstReady(request.scopeAuthorization?.filters.length ? signal : undefined);
     return (await this.dispatch(
       "search-worker",
-      (id, enqueueMs, cancelled) => ({ type: "call", id, request, enqueueMs, cancelled }),
+      (id, enqueueMs, cancelled) => ({
+        type: "call",
+        id,
+        request,
+        background,
+        enqueueMs,
+        cancelled,
+      }),
       signal,
     )) as CandidateGenResult;
   }
@@ -479,6 +501,9 @@ export class SearchWorkerPool {
     return new Promise((resolve, reject) => {
       const call: Pending = {
         id,
+        background: workIsBackground(),
+        preemptions: 0,
+        preempting: false,
         slot: null,
         message: message(id, Date.now(), cancelled),
         resolve,
@@ -493,15 +518,42 @@ export class SearchWorkerPool {
       signal?.addEventListener("abort", call.onAbort, { once: true });
       this.queue.push(call);
       this.pump();
+      this.preemptBackground();
     });
   }
 
-  /** Hand queued calls to free workers, the oldest call first, rotating among free workers. */
+  /** The next call to run: the oldest somebody waits for, else the oldest. */
+  private takeNext(): Pending {
+    const waitedFor = this.queue.findIndex((call) => !call.background);
+    return this.queue.splice(Math.max(0, waitedFor), 1)[0];
+  }
+
+  /** Have background calls give up a worker for each call somebody waits for that found none. */
+  private preemptBackground(): void {
+    const running = [...this.inflight.values()];
+    let wanted =
+      this.queue.filter((call) => !call.background).length -
+      running.filter((call) => call.preempting).length;
+    for (const call of running) {
+      if (wanted <= 0) return;
+      if (!call.background || call.settled || call.preempting) continue;
+      if (call.preemptions >= MAX_PREEMPTIONS) continue;
+      call.preempting = true;
+      call.preemptions++;
+      Atomics.store(call.cancelled, 0, 1);
+      wanted--;
+    }
+  }
+
+  /**
+   * Hand queued calls to free workers, rotating among free workers: calls
+   * somebody waits for first, each kind oldest first.
+   */
   private pump(): void {
     while (!this.disposed && this.queue.length > 0) {
       const free = this.slots.filter((s) => s.ready && s.worker !== null && s.call === null);
       if (free.length === 0) return;
-      const call = this.queue.shift()!;
+      const call = this.takeNext();
       const slot = leastLoaded(free, [], call.id);
       call.slot = slot;
       slot.call = call;
@@ -625,7 +677,6 @@ export class SearchWorkerPool {
       indexDbPath: this.opts.indexDbPath,
       configDir: this.opts.configDir,
       heartbeatIntervalMs: this.opts.heartbeatIntervalMs,
-      backgroundWorkerNice: this.opts.backgroundWorkerNice,
       stopping: this.stopping.buffer,
       ...(this.opts.indexDbKeyHex ? { indexDbKeyHex: this.opts.indexDbKeyHex } : {}),
       ...(this.opts.cacheSizeBytes != null ? { cacheSizeBytes: this.opts.cacheSizeBytes } : {}),
@@ -754,7 +805,15 @@ export class SearchWorkerPool {
         }
         this.inflight.delete(msg.id);
         if (slot.call === pending) slot.call = null;
-        if (pending.settled) {
+        const preempted = pending.preempting;
+        pending.preempting = false;
+        if (preempted && !msg.ok && !pending.settled && !this.disposed) {
+          // It stopped for a call somebody waits for. The worker is done with
+          // it, so its flag can be lowered for the next run.
+          Atomics.store(pending.cancelled, 0, 0);
+          pending.slot = null;
+          this.queue.unshift(pending);
+        } else if (pending.settled) {
           // Its caller gave up while it ran; the answer has nobody to go to.
           log.info(
             `search worker ${slot.index} finished a call its caller had given up on ` +

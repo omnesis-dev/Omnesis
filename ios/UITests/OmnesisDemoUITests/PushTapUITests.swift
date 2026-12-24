@@ -149,7 +149,7 @@ final class PushTapUITests: XCTestCase {
         app.launchEnvironment["DEMO_SETTINGS_PREVIEW"] = "1"
         app.launch()
 
-        let authorize = app.buttons["Authorize an MCP connection"]
+        let authorize = app.buttons["Enter an assistant’s code"]
         XCTAssertTrue(authorize.waitForExistence(timeout: 20))
         for _ in 0 ..< 6 where !authorize.isHittable {
             app.swipeUp()

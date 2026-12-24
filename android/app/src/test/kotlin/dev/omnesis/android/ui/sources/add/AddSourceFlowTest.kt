@@ -238,6 +238,27 @@ class AddSourceFlowTest {
     }
 
     @Test
+    fun `the one source a computer can have moves to another`() = runTest {
+        val kept = offer.copy(singleInstance = true)
+        val gateway = gateway(kept, mine)
+        // The computer that would take it over must be able to read this source.
+        gateway.catalogue = gateway.catalogue.copy(devices = listOf(studio, laptop.copy(hostableSourceTypes = listOf("mail"))))
+        val flow = flow(gateway)
+        flow.start()
+        val stage = flow.stage as AddSourceFlow.Stage.Exclusive
+        assertEquals("Studio", stage.hostName)
+        gateway.failures = mapOf("move" to GatewayException.Network(IOException("timeout")))
+        flow.move(stage.source, stage.candidates.single())
+        settle()
+        assertEquals(stage.copy(problem = words(R.string.add_source_unreachable)), flow.stage)
+        gateway.failures = emptyMap()
+        flow.move(stage.source, stage.candidates.single())
+        settle()
+        assertEquals("move mail:me laptop", gateway.calls.last())
+        assertEquals(words(R.string.source_admin_move_done, "Example Mail (me)", "Laptop"), flow.report.lines.single().title)
+    }
+
+    @Test
     fun `leaving stops a sign-in, even while it starts`() = runTest {
         val gateway = gateway()
         val flow = flow(gateway)

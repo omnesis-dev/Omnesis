@@ -5,9 +5,8 @@ package dev.omnesis.android.ui.settings.gateway
 
 import android.text.format.DateFormat
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
@@ -27,7 +26,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -36,12 +34,21 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dev.omnesis.android.R
+import dev.omnesis.android.designsystem.theme.OmSpacing
 import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.session.SessionManager
 import dev.omnesis.android.transport.client.GatewaySettingsClient
 import dev.omnesis.android.transport.dto.SweepList
 import dev.omnesis.android.transport.settings.GatewaySettingsResource
 import dev.omnesis.android.transport.settings.SweepDraft
+import dev.omnesis.android.ui.common.ActionRow
+import dev.omnesis.android.ui.common.GroupedContent
+import dev.omnesis.android.ui.common.GroupedRow
+import dev.omnesis.android.ui.common.GroupedSection
+import dev.omnesis.android.ui.common.GroupedTextField
+import dev.omnesis.android.ui.common.LinkRow
+import dev.omnesis.android.ui.common.ToggleRow
+import dev.omnesis.android.ui.common.ValueRow
 import java.util.Locale
 import javax.inject.Inject
 
@@ -107,25 +114,28 @@ internal fun SweepsContent(
     missing = stringResource(R.string.gateway_settings_sweeps_run_with_the_brain_which_is_off),
     actions = { IconButton(onClick = onNew) { Icon(Icons.Outlined.Add, stringResource(R.string.gateway_settings_new_sweep), tint = OmTheme.colors.accent) } },
 ) { value ->
-    Section {
-        Note(stringResource(R.string.gateway_settings_sweeps_are_scheduled_passes_the))
-        if (value.laneEnabled == false) {
-            Note(stringResource(R.string.gateway_settings_sweeps_are_switched_off_on_this_gateway), Tone.WARNING)
-        }
-        value.issues.orEmpty().forEach {
-            Note(stringResource(R.string.gateway_settings_could_not_be_loaded_so_it_is_not, it.file, it.message), Tone.DANGER)
-        }
-        value.digestWindowConflicts?.takeIf { it.isNotEmpty() }?.let { conflicts ->
-            Note(
-                stringResource(R.string.gateway_settings_run_while_your_morning_brief_is_being, conflicts.joinToString(", ") { it.id }),
-                Tone.WARNING,
-            )
+    Text(
+        stringResource(R.string.gateway_settings_sweeps_are_scheduled_passes_the),
+        style = MaterialTheme.typography.bodyMedium,
+        color = OmTheme.colors.textSecondary,
+        modifier = Modifier.padding(horizontal = OmSpacing.xs),
+    )
+    val conflicts = value.digestWindowConflicts.orEmpty()
+    if (value.laneEnabled == false || !value.issues.isNullOrEmpty() || conflicts.isNotEmpty()) {
+        GroupedSection {
+            if (value.laneEnabled == false) NoteRow(stringResource(R.string.gateway_settings_sweeps_are_switched_off_on_this_gateway), Tone.WARNING)
+            value.issues.orEmpty().forEach {
+                NoteRow(stringResource(R.string.gateway_settings_could_not_be_loaded_so_it_is_not, it.file, it.message), Tone.DANGER)
+            }
+            if (conflicts.isNotEmpty()) {
+                val names = conflicts.joinToString(", ") { conflict -> value.items.firstOrNull { it.id == conflict.id }?.name ?: conflict.id }
+                NoteRow(stringResource(R.string.gateway_settings_run_while_your_morning_brief_is_being, names), Tone.WARNING)
+            }
         }
     }
     if (value.items.isNotEmpty()) {
-        Section {
-            value.items.forEachIndexed { position, sweep ->
-                if (position > 0) Divider()
+        GroupedSection {
+            value.items.forEach { sweep ->
                 val detail = "${sweep.origin()} · ${sweep.schedule()}"
                 LinkRow(sweep.name, if (sweep.enabled) detail else "${stringResource(R.string.gateway_settings_off)} · $detail") { onOpen(sweep.id) }
             }
@@ -165,23 +175,25 @@ internal fun SweepDetailContent(
     ) {
         if (sweep == null) return@GatewaySettingsPage
         val free = state.busy == null
-        Section {
+        GroupedSection {
             ToggleRow(stringResource(R.string.gateway_settings_enabled), sweep.enabled, free) { actions.enable(id, it) }
             ValueRow(stringResource(R.string.gateway_settings_schedule), sweep.schedule())
             ValueRow(stringResource(R.string.gateway_settings_kind), sweep.origin())
         }
-        Section(
+        GroupedSection(
             stringResource(R.string.gateway_settings_what_it_looks_for),
             if (sweep.editable) null else stringResource(R.string.gateway_settings_this_sweep_ships_with_omnesis_so_its),
         ) {
-            SelectionContainer {
-                Text(sweep.steeringPrompt.orEmpty(), style = MaterialTheme.typography.bodyMedium, color = OmTheme.colors.textPrimary)
+            GroupedContent {
+                SelectionContainer {
+                    Text(sweep.steeringPrompt.orEmpty(), style = MaterialTheme.typography.bodyMedium, color = OmTheme.colors.textPrimary)
+                }
             }
-            if (sweep.editable) ActionButton(stringResource(R.string.gateway_settings_edit), free, onClick = onEdit)
-            else ActionButton(stringResource(R.string.gateway_settings_fork_to_edit), free) { actions.fork(id, onEdit) }
+            if (sweep.editable) ActionRow(stringResource(R.string.gateway_settings_edit), enabled = free, onClick = onEdit)
+            else ActionRow(stringResource(R.string.gateway_settings_fork_to_edit), enabled = free) { actions.fork(id, onEdit) }
         }
         sweep.stats?.let { stats ->
-            Section(stringResource(R.string.gateway_settings_so_far)) {
+            GroupedSection(stringResource(R.string.gateway_settings_so_far)) {
                 ValueRow(stringResource(R.string.gateway_settings_runs), number(stats.runs ?: 0))
                 ValueRow(stringResource(R.string.gateway_settings_noted), number(stats.observationsNoted ?: 0))
                 ValueRow(stringResource(R.string.gateway_settings_opened), number(stats.loopsCreated ?: 0))
@@ -192,9 +204,9 @@ internal fun SweepDetailContent(
             }
         }
         if (sweep.editable) {
-            Section {
+            GroupedSection {
                 val label = if (sweep.hasSystemVersion == true) stringResource(R.string.gateway_settings_revert_to_system) else stringResource(R.string.gateway_settings_delete)
-                ActionButton(label, free, danger = true) { confirming = true }
+                ActionRow(label, enabled = free, danger = true) { confirming = true }
             }
         }
     }
@@ -241,53 +253,59 @@ internal fun SweepEditorContent(
         },
     ) {
         failure?.let { FailureNotice(it) }
-        Section {
-            Field(
-                draft.name,
-                { onChange(draft.copy(name = it, id = if (draft.isNew && !typedId) SweepDraft.suggestedId(it) else draft.id)) },
-                label = stringResource(R.string.gateway_settings_name),
-            )
-            if (draft.isNew) {
-                Field(
+        GroupedSection {
+            GroupedContent {
+                GroupedTextField(
+                    stringResource(R.string.gateway_settings_name),
+                    draft.name,
+                    { onChange(draft.copy(name = it, id = if (draft.isNew && !typedId) SweepDraft.suggestedId(it) else draft.id)) },
+                    prose = true,
+                )
+            }
+            if (draft.isNew) GroupedContent {
+                val wrong = if (problem == SweepDraft.Problem.ID) stringResource(R.string.gateway_settings_id_must_be_lower_case_letters_digits) else null
+                GroupedTextField(
+                    stringResource(R.string.gateway_settings_id),
                     draft.id,
                     {
                         typedId = true
                         onChange(draft.copy(id = it))
                     },
-                    label = stringResource(R.string.gateway_settings_id),
-                    keyboard = KeyboardType.Ascii,
-                    error = problem == SweepDraft.Problem.ID,
+                    keyboardType = KeyboardType.Ascii,
+                    problem = wrong,
                 )
-                if (problem == SweepDraft.Problem.ID) {
-                    Note(stringResource(R.string.gateway_settings_id_must_be_lower_case_letters_digits), Tone.DANGER)
-                }
+                wrong?.let { Note(it, Tone.DANGER) }
             }
             ToggleRow(stringResource(R.string.gateway_settings_enabled), draft.enabled) { onChange(draft.copy(enabled = it)) }
         }
-        Section(
+        GroupedSection(
             footer = stringResource(R.string.gateway_settings_without_a_time_omnesis_picks_one_spread),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(every(draft.days), style = MaterialTheme.typography.bodyMedium, color = OmTheme.colors.textPrimary, modifier = Modifier.weight(1f))
+            GroupedRow(every(draft.days), trailing = {
                 IconButton(onClick = { onChange(draft.copy(days = draft.days - 1)) }, enabled = draft.days > 1) {
                     Icon(Icons.Outlined.Remove, stringResource(R.string.gateway_settings_one_day_less))
                 }
                 IconButton(onClick = { onChange(draft.copy(days = draft.days + 1)) }, enabled = draft.days < 365) {
                     Icon(Icons.Outlined.Add, stringResource(R.string.gateway_settings_one_day_more))
                 }
-            }
+            })
             ToggleRow(stringResource(R.string.gateway_settings_set_the_time), draft.at != null) { onChange(draft.copy(at = if (it) "09:00" else null)) }
             draft.at?.let { at -> TimeRow(at) { onChange(draft.copy(at = it)) } }
         }
-        Section(stringResource(R.string.gateway_settings_what_to_look_for)) {
-            Field(
-                draft.steeringPrompt,
-                { onChange(draft.copy(steeringPrompt = it)) },
-                singleLine = false,
-                minLines = 8,
-                error = problem == SweepDraft.Problem.PROMPT,
-            )
-            if (problem == SweepDraft.Problem.PROMPT) Note(stringResource(R.string.gateway_settings_say_what_this_sweep_should_look_for), Tone.DANGER)
+        GroupedSection(stringResource(R.string.gateway_settings_what_to_look_for)) {
+            GroupedContent {
+                val wrong = if (problem == SweepDraft.Problem.PROMPT) stringResource(R.string.gateway_settings_say_what_this_sweep_should_look_for) else null
+                GroupedTextField(
+                    stringResource(R.string.gateway_settings_what_to_look_for),
+                    draft.steeringPrompt,
+                    { onChange(draft.copy(steeringPrompt = it)) },
+                    showsLabel = false,
+                    prose = true,
+                    lines = 8,
+                    problem = wrong,
+                )
+                wrong?.let { Note(it, Tone.DANGER) }
+            }
         }
     }
 }
@@ -297,7 +315,7 @@ internal fun SweepEditorContent(
 @Composable
 private fun TimeRow(at: String, onChange: (String) -> Unit) {
     var choosing by remember { mutableStateOf(false) }
-    LinkRow({ choosing = true }) { Box(Modifier.weight(1f)) { ValueRow(stringResource(R.string.gateway_settings_at_2), at) } }
+    LinkRow(stringResource(R.string.gateway_settings_at_2), value = at) { choosing = true }
     if (!choosing) return
     val parts = at.split(":").mapNotNull { it.toIntOrNull() }
     val picker = rememberTimePickerState(

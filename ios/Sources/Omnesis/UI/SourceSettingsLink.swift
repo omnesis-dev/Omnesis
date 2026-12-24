@@ -23,25 +23,8 @@ struct SourceSettingsLink: View {
             NavigationLink {
                 SourceSettingsScreen(sourceId: source.id, canResync: SourceSettingsEditing.canResync(source))
             } label: {
-                HStack(spacing: Theme.Spacing.sm) {
-                    Image(systemName: "slider.horizontal.3")
-                        .font(.system(size: 14))
-                        .foregroundStyle(Theme.textPrimary)
-                        .frame(width: 20)
-                    Text(String(localized: "Settings"))
-                        .scaledFont(size: 14)
-                        .foregroundStyle(Theme.textPrimary)
-                    Spacer()
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 11))
-                        .foregroundStyle(Theme.textMuted)
-                }
-                .padding(.horizontal, Theme.Spacing.md)
-                .padding(.vertical, 12)
-                .contentShape(Rectangle())
+                GroupedRow(title: String(localized: "Settings"), symbol: "slider.horizontal.3")
             }
-            .buttonStyle(.plain)
-            Divider().background(Theme.borderLight)
         }
     }
 }

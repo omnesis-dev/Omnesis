@@ -3,29 +3,20 @@
 
 package dev.omnesis.android.ui.people
 
-import androidx.compose.foundation.background
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import dev.omnesis.android.R
-import dev.omnesis.android.designsystem.theme.OmRadius
-import dev.omnesis.android.designsystem.theme.OmSpacing
 import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.transport.dto.MergeCandidate
-import dev.omnesis.android.transport.dto.MergeDecisionInspection
 import dev.omnesis.android.transport.dto.MergeJudgement
 import dev.omnesis.android.transport.dto.MergeRulePerson
+import dev.omnesis.android.ui.common.GroupedContent
 import java.time.Instant
 
 /** What has been said about one candidate pair, by the assistant and by the merge judge. */
@@ -68,52 +59,47 @@ private fun pairName(side: List<MergeRulePerson>): String =
         person.canonicalName.ifBlank { person.aliases?.firstOrNull()?.alias.orEmpty() }
     }?.ifBlank { null } ?: "?"
 
+/** What Omnesis makes of the pair: the assistant's view, or the automatic check's where the assistant has none. */
+@StringRes
+internal fun MergeOpinion.sentence(): Int = when (verdict) {
+    "merge" -> R.string.merge_opinion_same
+    "distinct" -> R.string.merge_opinion_different
+    null -> when (judgement?.let(::judgementOutcome)) {
+        JudgementOutcome.MERGED, JudgementOutcome.WOULD_MERGE, JudgementOutcome.MERGE_HELD -> R.string.merge_opinion_same
+        JudgementOutcome.DISMISSED, JudgementOutcome.WOULD_DISMISS, JudgementOutcome.DISTINCT_HELD -> R.string.merge_opinion_different
+        else -> R.string.merge_opinion_unsure
+    }
+    else -> if (needsOperator) R.string.merge_opinion_yours else R.string.merge_opinion_unsure
+}
+
+/**
+ * How to tell a person from others of the same name, strongest first: addresses and numbers, then other names. An app's
+ * internal identifier says nothing to a reader, so it only stands in where there is nothing else.
+ */
+internal fun mergeIdentifiers(person: MergeRulePerson): List<String> {
+    val rank = mapOf("email" to 0, "phone" to 1, "name" to 3)
+    val aliases = person.aliases.orEmpty()
+        .filter { it.alias.isNotBlank() && it.alias != person.canonicalName }
+        .sortedWith(compareBy({ rank[it.aliasType] ?: 2 }, { it.alias }))
+    val readable = aliases.filter { it.aliasType != "lid" }
+    return (if (readable.isEmpty() && person.canonicalName.isBlank()) aliases else readable).map { it.alias }
+}
+
+/** What Omnesis makes of a suggested pair, in a sentence. [showPair] is off where the rows above already name both. */
 @Composable
-internal fun MergeOpinionRow(
-    opinion: MergeOpinion,
-    showPair: Boolean,
-    loadDecision: suspend (String) -> MergeDecisionInspection,
-) {
+internal fun MergeOpinionRow(opinion: MergeOpinion, showPair: Boolean) {
     val c = OmTheme.colors
-    Column(
-        Modifier.fillMaxWidth().padding(OmSpacing.md),
-        verticalArrangement = Arrangement.spacedBy(OmSpacing.xs),
-    ) {
-        if (showPair) {
-            Text(
-                opinion.names.toList().joinToString(" · "),
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = c.textPrimary,
-            )
-        }
-        opinion.verdict?.let { verdict ->
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    GroupedContent {
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            if (showPair) {
                 Text(
-                    stringResource(
-                        R.string.merge_assistant_verdict,
-                        // A "merge" still listed here was held back for the owner.
-                        if (verdict == "merge") stringResource(R.string.merge_verdict_blocked) else verdict,
-                    ),
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium,
+                    stringResource(R.string.merge_pair, opinion.names.first, opinion.names.second),
+                    style = MaterialTheme.typography.bodySmall,
                     color = c.textSecondary,
-                    modifier = Modifier.weight(1f, fill = false),
                 )
-                if (opinion.needsOperator) {
-                    Text(
-                        stringResource(R.string.merge_your_call),
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = c.warning,
-                        modifier = Modifier
-                            .background(c.warning.copy(alpha = 0.14f), RoundedCornerShape(OmRadius.small))
-                            .padding(horizontal = 6.dp, vertical = 2.dp),
-                    )
-                }
             }
+            Text(stringResource(opinion.sentence()), style = MaterialTheme.typography.bodyMedium, color = c.textPrimary)
+            opinion.reason?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = c.textSecondary) }
         }
-        opinion.reason?.let { Text(it, fontSize = 12.sp, lineHeight = 17.sp, color = c.textPrimary) }
-        opinion.judgement?.let { MergeJudgementCard(it, loadDecision) }
     }
 }

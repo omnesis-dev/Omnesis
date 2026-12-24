@@ -9,70 +9,48 @@ import SwiftUI
 @available(iOS 17.0, *)
 struct AccessHomeView: View {
     @Environment(AppStore.self) private var store
-    @Environment(\.dismiss) private var dismiss
     @State private var overview: AccessOverview?
     @State private var error: Error?
     @State private var creating = false
     @State private var connecting = false
-    @State private var menuOpen = false
     @State private var editingLevelId: String?
     @State private var connectionId: String?
     @State private var integration: AccessLevelSummary.Device?
     @State private var hosts: AccessHostIdentity?
-    @State private var deletion: AccessLevelDeletionPrompt?
-    @State private var deleting = false
     /// Agent logos already in hand, by the app name they are drawn for, for previews and snapshots.
     private var previewLogos: [String: UIImage] = [:]
 
-    /// `previewDeleting` opens the delete dialog of that level: its confirmation, or why it is still in use.
-    init(
-        previewOverview: AccessOverview? = nil,
-        previewDeleting: AccessLevelSummary? = nil,
-        previewMenuOpen: Bool = false,
-        previewLogos: [String: UIImage] = [:]
-    ) {
+    init(previewOverview: AccessOverview? = nil, previewLogos: [String: UIImage] = [:]) {
         self.previewLogos = previewLogos
         _overview = State(initialValue: previewOverview)
-        _menuOpen = State(initialValue: previewMenuOpen)
-        _deletion = State(initialValue: previewOverview.flatMap { overview in
-            previewDeleting.map { AccessLevelDeletionPrompt(level: $0, overview: overview) }
-        })
     }
 
     var body: some View {
-        AccessFrame {
-            AccessTopBar(title: String(localized: "Access")) { AccessBarButton(String(localized: "Back")) { dismiss() } } trailing: {
-                Button { menuOpen.toggle() } label: {
-                    Image(systemName: "ellipsis")
-                        .font(.system(size: 18, weight: .medium))
-                        .foregroundStyle(Theme.accent)
-                        .frame(width: 44, height: 44, alignment: .trailing)
-                        .contentShape(.rect)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Access actions")
-                .disabled(overview == nil)
-            }
-        } content: {
+        Group {
             if let overview {
-                AccessScroll { levels(overview) }.refreshable { await load() }.disabled(deleting)
+                Form { groups(overview) }.groupedPage().refreshable { await load() }
             } else if let error {
                 GatewayErrorView(context: "load access levels", error: error, onRetry: { Task { await load() } })
             } else {
                 LoadingSkeleton(style: .cards, label: String(localized: "Loading access…")).page
             }
-        } footer: {
-            EmptyView()
         }
-        .overlay {
-            if menuOpen {
-                AccessMenu(items: [
-                    .init(title: AccessConnectionCopy.newLevel, symbol: "plus") { creating = true },
-                    .init(title: AccessConnectionCopy.connectAgent, symbol: "link") { connecting = true },
-                ]) { menuOpen = false }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Theme.bgPrimary.ignoresSafeArea())
+        .navigationTitle("Access")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Menu {
+                    Button(AccessConnectionCopy.connectAgent, systemImage: "link") { connecting = true }
+                    Button(AccessConnectionCopy.newLevel, systemImage: "plus") { creating = true }
+                } label: {
+                    Image(systemName: "plus")
+                }
+                .accessibilityLabel("Access actions")
+                .disabled(overview == nil)
             }
         }
-        .overlay { if let deletion { dialog(deletion) } }
         .task { if overview == nil { await load() } }
         .navigationDestination(item: $editingLevelId) { id in
             if let overview, let level = overview.levels.first(where: { $0.id == id }) {
@@ -80,6 +58,7 @@ struct AccessHomeView: View {
                     level: level,
                     overview: overview,
                     offerWatches: store.watchesEnabled,
+                    hostUses: hosts?.levelUses[id] ?? 0,
                     saved: { Task { await load() } }
                 )
             }
@@ -118,157 +97,84 @@ struct AccessHomeView: View {
         }
     }
 
-    @ViewBuilder private func levels(_ overview: AccessOverview) -> some View {
-        let listed = accessLevelsByName(overview)
-        ForEach(Array(listed.enumerated()), id: \.element.id) { index, level in
-            levelGroup(level, overview: overview)
-            if index < listed.count - 1 { AccessDivider() }
+    @ViewBuilder private func groups(_ overview: AccessOverview) -> some View {
+        if overview.levels.isEmpty {
+            Section {
+                PageHeader(
+                    title: String(localized: "No assistant is connected"),
+                    detail: String(localized: "Connect one, then choose what it may read. That choice is an access level, listed here.")
+                )
+            }
+            Section { Button(AccessConnectionCopy.connectAgent) { connecting = true } }.groupedRows()
         }
+        ForEach(accessLevelsByName(overview)) { level($0, overview: overview) }
         let others = accessUnlistedConnections(overview, nowMillis: now)
         if !others.isEmpty {
-            AccessSectionHeading(String(localized: "Other connections"))
-            ForEach(others) { other in
-                connectionButton(id: other.id) {
-                    AccessLevelConnectionRow(
-                        connection: .init(detail: other),
-                        previewLogo: other.clientName.flatMap { previewLogos[$0] }
-                    )
-                }
+            Section(String(localized: "Other connections")) {
+                ForEach(others) { connectionRow(.init(detail: $0)) }
             }
+            .groupedRows()
         }
-        Text(overview.levels.isEmpty
-            ? String(localized: "No access levels yet.")
-            : String(localized: "Touch and hold an access level to delete it."))
-            .accessText(.caption, color: AccessUI.muted)
-            .fontWeight(.regular)
-            .padding(.top, 8)
+        approvalHook
     }
 
-    private func levelGroup(_ level: AccessLevelSummary, overview: AccessOverview) -> some View {
+    /// The one setting here that is about every assistant rather than a level: who decides what they may be told.
+    private var approvalHook: some View {
+        Section {
+            NavigationLink {
+                ApprovalHookView()
+            } label: {
+                GroupedRow(
+                    title: String(localized: "Approval hook"),
+                    caption: String(localized: "Let a service you run decide pending approvals.")
+                )
+            }
+            .accessibilityIdentifier("access.approvalHook")
+        }
+        .groupedRows()
+    }
+
+    /// A level with what it allows, then what uses it.
+    private func level(_ level: AccessLevelSummary, overview: AccessOverview) -> some View {
         let hostUses = hosts?.levelUses[level.id] ?? 0
         let connections = accessLevelConnections(level: level, overview: overview, nowMillis: now)
         let devices = level.devices ?? []
-        return VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .center, spacing: 12) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(level.name).accessText(.heading)
-                    AccessCapabilityPills(holdings: accessCapabilityHoldings(rules: level.rules))
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(AccessUI.muted)
-                    .accessibilityHidden(true)
+        return Section {
+            GroupedOpenRow { editingLevelId = level.id } label: { AccessLevelSummaryLabel(level: level) }
+            ForEach(connections) { connectionRow($0) }
+            ForEach(devices, id: \.id) { integrationRow($0) }
+        } footer: {
+            if connections.isEmpty, devices.isEmpty {
+                Text(hostUses > 0
+                    ? String(localized: "Used only by agent host grants and defaults (\(String(hostUses))).")
+                    : AccessConnectionCopy.connectionCount(0))
             }
-            .contentShape(.rect)
-            .onTapGesture { editingLevelId = level.id }
-            .onLongPressGesture { askDeletion(level, overview: overview) }
-            .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(.isButton)
-            .accessibilityAction(named: "Delete access level") { askDeletion(level, overview: overview) }
-            VStack(alignment: .leading, spacing: 0) {
-                ForEach(connections) { connection in
-                    connectionButton(id: connection.connectionId) {
-                        AccessLevelConnectionRow(connection: connection, previewLogo: connection.clientName.flatMap { previewLogos[$0] })
-                    }
-                }
-                ForEach(devices, id: \.id) { device in integrationRow(device) }
-                if connections.isEmpty, devices.isEmpty {
-                    Text(hostUses > 0
-                        ? String(localized: "Used only by agent host grants and defaults (\(String(hostUses))).")
-                        : AccessConnectionCopy.connectionCount(0))
-                        .accessText(.subtitle, color: AccessUI.muted)
-                }
-            }
-            .padding(.leading, 14)
-            .overlay(alignment: .leading) { Rectangle().fill(AccessUI.divider).frame(width: 2) }
         }
-        .padding(.vertical, 16)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .groupedRows()
     }
 
     private var now: Int64 {
         Int64(Date().timeIntervalSince1970 * 1000)
     }
 
-    private func connectionButton(id: String, @ViewBuilder row: () -> some View) -> some View {
-        Button { connectionId = id } label: {
-            HStack(spacing: 12) {
-                row()
-                chevron
-            }
-            .padding(.vertical, 6)
-            .contentShape(.rect)
+    private func connectionRow(_ connection: AccessLevelConnection) -> some View {
+        GroupedOpenRow { connectionId = connection.connectionId } label: {
+            AccessLevelConnectionRow(connection: connection, previewLogo: connection.clientName.flatMap { previewLogos[$0] })
         }
-        .buttonStyle(.plain)
     }
 
+    /// Choosing an integration's level is the owner's decision, which an older gateway keeps for its portal.
     @ViewBuilder private func integrationRow(_ device: AccessLevelSummary.Device) -> some View {
-        let row = HStack(spacing: 8) {
-            Text(device.name).accessText(.subtitle)
-            AccessIntegrationPill()
-            Spacer(minLength: 0)
+        let name = Label {
+            GroupedRow(title: device.name, caption: String(localized: "Integration"))
+        } icon: {
+            Image(systemName: "powerplug").foregroundStyle(Theme.textSecondary)
         }
-        .padding(.vertical, 6)
-        // Choosing an integration's level is the owner's decision, which an older gateway keeps for its portal.
         if store.takesOwnerActions {
-            Button { integration = device } label: {
-                HStack(spacing: 12) {
-                    row
-                    chevron
-                }
-                .contentShape(.rect)
-            }
-            .buttonStyle(.plain)
+            GroupedOpenRow { integration = device } label: { name }
         } else {
-            row
+            name
         }
-    }
-
-    private var chevron: some View {
-        Image(systemName: "chevron.right")
-            .font(.system(size: 12, weight: .semibold))
-            .foregroundStyle(AccessUI.muted)
-            .accessibilityHidden(true)
-    }
-
-    private func askDeletion(_ level: AccessLevelSummary, overview: AccessOverview) {
-        deletion = AccessLevelDeletionPrompt(level: level, overview: overview, hostUses: hosts?.levelUses[level.id] ?? 0)
-    }
-
-    private func dialog(_ prompt: AccessLevelDeletionPrompt) -> some View {
-        AccessDialog(
-            title: prompt.title,
-            message: prompt.refusal ?? String(localized: "This cannot be undone."),
-            actions: prompt.refusal == nil
-                ? [
-                    .init(title: String(localized: "Cancel")) { deletion = nil },
-                    .init(title: String(localized: "Delete"), destructive: true) {
-                        deletion = nil
-                        Task { await delete(prompt.level) }
-                    },
-                ]
-                : [.init(title: String(localized: "OK")) { deletion = nil }]
-        )
-    }
-
-    private func delete(_ level: AccessLevelSummary) async {
-        guard let client = store.access, !deleting else { return }
-        deleting = true
-        defer { deleting = false }
-        do {
-            try await client.deleteLevel(id: level.id)
-        } catch {
-            guard client.isCurrent(store.access) else { return }
-            if let refusal = accessLevelDeletionFailureMessage(error) {
-                deletion = AccessLevelDeletionPrompt(
-                    level: level,
-                    refusal: refusal,
-                    inUse: accessLevelMutationCode(error) == "level-in-use"
-                )
-            }
-        }
-        await load()
     }
 
     private func load() async {
@@ -285,6 +191,22 @@ struct AccessHomeView: View {
     }
 }
 
+/// An access level by its name and what it allows.
+@available(iOS 17.0, *)
+struct AccessLevelSummaryLabel: View {
+    let level: AccessLevelSummary
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(level.name).font(.body.weight(.semibold)).foregroundStyle(Theme.textPrimary)
+            AccessCapabilityPills(holdings: accessCapabilityHoldings(rules: level.rules))
+        }
+        .padding(.vertical, 2)
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityElement(children: .combine)
+    }
+}
+
 /// One connection under its access level: the logo of the app it signed in from, its name, and a line with a green
 /// dot while it is live, the app's name and when it was last used. The portal's Connected agents rows read the same.
 @available(iOS 17.0, *)
@@ -294,14 +216,9 @@ struct AccessLevelConnectionRow: View {
     var previewLogo: UIImage?
 
     var body: some View {
-        HStack(alignment: .center, spacing: 10) {
-            logo
-                .grayscale(connection.isActive ? 0 : 1)
-                .opacity(connection.isActive ? 1 : 0.6)
+        Label {
             VStack(alignment: .leading, spacing: 2) {
-                Text(connection.name)
-                    .accessText(.subtitle, color: connection.isActive ? Theme.textPrimary : AccessUI.muted)
-                    .lineLimit(2)
+                Text(connection.name).foregroundStyle(connection.isActive ? Theme.textPrimary : Theme.textSecondary)
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     if connection.isActive {
                         // Sits on the first line of the detail, a point above its baseline, when the line wraps.
@@ -311,14 +228,14 @@ struct AccessLevelConnectionRow: View {
                             .alignmentGuide(.firstTextBaseline) { $0.height + 1 }
                             .accessibilityHidden(true)
                     }
-                    Text(connection.detail)
-                        .accessText(.caption, color: AccessUI.muted)
-                        .fontWeight(.regular)
-                        .lineLimit(2)
-                        .fixedSize(horizontal: false, vertical: true)
+                    Text(connection.detail).font(.footnote).foregroundStyle(Theme.textSecondary)
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .fixedSize(horizontal: false, vertical: true)
+        } icon: {
+            logo
+                .grayscale(connection.isActive ? 0 : 1)
+                .opacity(connection.isActive ? 1 : 0.6)
         }
         .accessibilityElement(children: .combine)
     }
@@ -372,33 +289,8 @@ struct AccessLevelDeletionPrompt {
     .environment(AppStore.preview())
 }
 
-#Preview("Connection rows") {
-    let overview = PreviewMocks.accessConnectedAgentsOverview
-    VStack(alignment: .leading, spacing: 16) {
-        ForEach(overview.levels) { level in
-            ForEach(accessLevelConnections(level: level, overview: overview, nowMillis: Int64(Date().timeIntervalSince1970 * 1000))) {
-                AccessLevelConnectionRow(connection: $0, previewLogo: $0.clientName.flatMap { PreviewMocks.accessAgentLogos[$0] })
-            }
-        }
-    }
-    .padding()
-    .background(Theme.bgPrimary)
-    .environment(AppStore.preview())
-}
-
-#Preview("Access menu") {
-    NavigationStack { AccessHomeView(previewOverview: PreviewMocks.accessCanonicalOverview, previewMenuOpen: true) }
-        .environment(AppStore.preview())
-}
-
-#Preview("Delete an access level") {
-    let overview = PreviewMocks.accessCanonicalOverview
-    NavigationStack { AccessHomeView(previewOverview: overview, previewDeleting: overview.levels[1]) }.environment(AppStore.preview())
-}
-
-#Preview("Access level still in use") {
-    let overview = PreviewMocks.accessCanonicalOverview
-    NavigationStack { AccessHomeView(previewOverview: overview, previewDeleting: overview.levels[0]) }.environment(AppStore.preview())
+#Preview("Access, nothing connected") {
+    NavigationStack { AccessHomeView(previewOverview: PreviewMocks.accessEmptyOverview) }.environment(AppStore.preview())
 }
 #endif
 

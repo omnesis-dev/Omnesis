@@ -34,9 +34,7 @@ final class DeviceGroupingTests: XCTestCase {
 
     func testEachKindsStepsNameTheChosenAddress() {
         func copies(_ kind: String) -> [String] {
-            pairingSteps(kind: kind, gatewayURL: "https://gateway.example:7600/", pairingCode: "FICTION-2486").compactMap {
-                if case .copy(let text) = $0 { text } else { nil }
-            }
+            pairingSteps(kind: kind, gatewayURL: "https://gateway.example:7600/", pairingCode: "FICTION-2486").map(\.copy)
         }
         XCTAssertEqual(copies("collector"), [
             "curl -fsSL https://omnesis.dev/install.sh | sh -s -- --collector --gateway-url https://gateway.example:7600",
@@ -50,6 +48,12 @@ final class DeviceGroupingTests: XCTestCase {
                 + "  -H 'Content-Type: application/json' \\\n"
                 + "  -d '{\"pairingCode\":\"FICTION-2486\"}'",
         ])
+    }
+
+    func testTheTimeLeftIsMinutesAndSeconds() {
+        XCTAssertEqual(pairingTimeLeft(until: 539_000, nowMillis: 0), "8:59")
+        XCTAssertEqual(pairingTimeLeft(until: 65000, nowMillis: 0), "1:05")
+        XCTAssertNil(pairingTimeLeft(until: 1000, nowMillis: 1000))
     }
 
     func testTheOwnerChoosesTheAddressForEveryKindTheAppPairs() {

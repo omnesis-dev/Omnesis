@@ -28,7 +28,7 @@ struct SourceWidgetStep: View {
         }
         if let failure { AddSourceNote(tone: .danger, text: failure) }
         Button(AddSourceCopy.openSignIn, action: open)
-            .buttonStyle(AccessPrimaryButtonStyle())
+            .buttonStyle(GroupedConfirmButtonStyle())
             .onAppear {
                 if session == nil, !ProcessInfo.processInfo.isRenderingPreview { open() }
             }

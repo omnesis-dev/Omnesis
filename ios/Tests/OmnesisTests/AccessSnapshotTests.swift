@@ -32,8 +32,10 @@ extension PreviewSnapshotTests {
     /// app Omnesis does not recognise and was never used; Riverside capture's access has expired.
     func testAccessHomeWithConnectedAgents() {
         snapshot(
-            AccessHomeView(previewOverview: PreviewMocks.accessConnectedAgentsOverview, previewLogos: PreviewMocks.accessAgentLogos)
-                .environment(AppStore.preview(sourceIconByType: PreviewMocks.accessGalleryIcons)),
+            NavigationStack {
+                AccessHomeView(previewOverview: PreviewMocks.accessConnectedAgentsOverview, previewLogos: PreviewMocks.accessAgentLogos)
+            }
+            .environment(AppStore.preview(sourceIconByType: PreviewMocks.accessGalleryIcons)),
             name: "access-home-connected-agents",
             size: CGSize(width: 393, height: 852),
             ignoresSafeArea: true,

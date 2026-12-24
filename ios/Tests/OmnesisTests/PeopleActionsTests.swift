@@ -206,6 +206,41 @@ final class PeopleActionsTests: XCTestCase {
         XCTAssertEqual(later.verdict, "unsure")
     }
 
+    func testAnOpinionIsOneSentenceWhoeverHeldIt() throws {
+        func sentence(_ verdict: String?, needsOperator: Bool = false, lane: String? = nil) throws -> String {
+            try XCTUnwrap(MergeOpinion(MergeCandidate(
+                id: "c1",
+                adjudicationVerdict: verdict,
+                adjudicationReason: verdict.map { _ in "Same first name." },
+                needsOperator: needsOperator,
+                judgement: lane.map { MergeJudgement(id: "d1", lane: $0, enforced: true) }
+            ))).sentence
+        }
+        XCTAssertEqual(try sentence("merge"), try sentence(nil, lane: "merge-held"))
+        XCTAssertEqual(try sentence("distinct"), try sentence(nil, lane: "distinct-held"))
+        XCTAssertEqual(try sentence("unsure"), try sentence(nil, lane: "unavailable"))
+        XCTAssertNotEqual(try sentence("unsure"), try sentence("unsure", needsOperator: true))
+    }
+
+    func testAPersonIsToldApartByWhatAReaderKnows() {
+        func person(_ name: String, _ aliases: (String, String)...) -> MergeRulePerson {
+            MergeRulePerson(id: "p", canonicalName: name, aliases: aliases.map { MergeRuleSide(aliasType: $0.0, alias: $0.1) })
+        }
+        XCTAssertEqual(
+            mergeIdentifiers(person(
+                "Maya Reeves",
+                ("name", "Maya Reeves"),
+                ("lid", "184467@lid"),
+                ("name", "Maya"),
+                ("phone", "+1 (555) 010-0143"),
+                ("email", "maya.reeves@example.com")
+            )),
+            ["maya.reeves@example.com", "+1 (555) 010-0143", "Maya"]
+        )
+        XCTAssertEqual(mergeIdentifiers(person("Maya Reeves", ("lid", "184467@lid"))), [])
+        XCTAssertEqual(mergeIdentifiers(person("", ("lid", "184467@lid"))), ["184467@lid"])
+    }
+
     func testEveryLaneHasWordsAndAnUnknownOneHasNone() {
         func outcome(_ lane: String?, enforced: Bool? = true) -> JudgementOutcome? {
             JudgementOutcome(MergeJudgement(id: "d", lane: lane, enforced: enforced))

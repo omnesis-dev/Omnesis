@@ -36,6 +36,12 @@ struct DecisionPayload: Equatable {
         let key: String
         let description: String?
         let share: Double
+
+        /// The possibility without the conditions it was explained with: "Different people" from a whole paragraph.
+        var shortDescription: String {
+            guard let description else { return key }
+            return description.split(maxSplits: 1, whereSeparator: { $0 == "." || $0 == ":" }).first.map(String.init) ?? key
+        }
     }
 
     let state: [Field]
@@ -119,6 +125,11 @@ struct DecisionPayload: Equatable {
 }
 
 extension JSONValue {
+    /// The members of an object; empty for any other value.
+    fileprivate var members: [String: JSONValue] {
+        if case .object(let value) = self { value } else { [:] }
+    }
+
     fileprivate var number: Double? {
         switch self {
         case .double(let value): value

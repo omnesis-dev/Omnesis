@@ -10,31 +10,32 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.Devices
+import androidx.compose.material.icons.outlined.Dns
+import androidx.compose.material.icons.outlined.Key
+import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.Science
+import androidx.compose.material.icons.outlined.ViewInAr
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material.icons.outlined.WifiOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -42,7 +43,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
@@ -54,7 +54,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -63,7 +62,6 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -75,7 +73,6 @@ import dev.omnesis.android.AppVersionInfo
 import dev.omnesis.android.R
 import dev.omnesis.android.share.ShareSettingsSection
 import dev.omnesis.android.designsystem.components.OmSpinner
-import dev.omnesis.android.designsystem.components.OmnesisCard
 import dev.omnesis.android.designsystem.theme.OmSpacing
 import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.designsystem.theme.OmnesisTheme
@@ -84,20 +81,32 @@ import dev.omnesis.android.feature.activitysegments.ui.ActivitySegmentsSettingsS
 import dev.omnesis.android.feature.appusage.ui.AppUsageSettingsSection
 import dev.omnesis.android.feature.health.ui.HealthSettingsSection
 import dev.omnesis.android.feature.photos.ui.PhotosSettingsSection
-import dev.omnesis.android.pairing.PairingTlsMode
+import dev.omnesis.android.session.GatewayNotices
 import dev.omnesis.android.setup.ui.LocalOpenPhoneSetupStep
 import dev.omnesis.android.transport.PermissionHealthEntry
 import dev.omnesis.android.transport.PushHealth
 import dev.omnesis.android.transport.ws.DeviceSocket
 import dev.omnesis.android.transport.ws.DeviceSocket.ConnectionState
 import dev.omnesis.android.transport.ws.GatewayConnectionStatus
+import dev.omnesis.android.ui.common.ActionRow
+import dev.omnesis.android.ui.common.DisclosureRow
+import dev.omnesis.android.ui.common.GroupedContent
+import dev.omnesis.android.ui.common.GroupedRow
+import dev.omnesis.android.ui.common.GroupedSection
+import dev.omnesis.android.ui.common.GroupedSwitch
+import dev.omnesis.android.ui.common.LinkRow
 import dev.omnesis.android.ui.common.NotificationHealthBanner
 import dev.omnesis.android.ui.common.NotificationSetupBanner
 import dev.omnesis.android.ui.common.NotificationSetupIssue
 import dev.omnesis.android.ui.common.PermissionHealthBanner
 import dev.omnesis.android.ui.common.PushHealthBanner
+import dev.omnesis.android.ui.common.TextAfterIcon
+import dev.omnesis.android.ui.common.ValueRow
+import dev.omnesis.android.ui.common.hairlineFrom
 import dev.omnesis.android.ui.common.notificationSetupIssue
 import dev.omnesis.android.ui.phonesetup.PhoneSetupSettingsSection
+import dev.omnesis.android.ui.settings.gateway.gatewayNoticeText
+import kotlinx.coroutines.launch
 
 const val MOBILE_PRIVACY_POLICY_URL = "https://omnesis.dev/mobile-privacy-policy"
 const val NOTIFICATION_SETUP_URL = "https://omnesis.dev/docs/notifications#setup"
@@ -114,7 +123,6 @@ fun SettingsScreen(
     onRepair: () -> Unit = {},
     onOpenLab: () -> Unit = {},
     onOpenModels: () -> Unit = {},
-    onOpenDebug: () -> Unit = {},
     onOpenDevices: () -> Unit = {},
     onOpenPolicies: () -> Unit = {},
     onOpenOmnesisAccount: () -> Unit = {},
@@ -141,6 +149,8 @@ fun SettingsScreen(
     val modelHealth by vm.modelHealth.collectAsStateWithLifecycle()
     val omnesisAccountOffered by vm.omnesisAccountOffered.collectAsStateWithLifecycle()
     val accessLevelEditing by vm.accessLevelEditing.collectAsStateWithLifecycle()
+    val gatewayNotices by vm.gatewayNotices.collectAsStateWithLifecycle()
+    val visiblePermissionHealth = permissionHealthForFocus(permissionHealth, focusedSourceId)
     val notificationIssue = notificationSetupIssue(vm.pushConfigured, pushPlan, notificationHealth, pushRegistrationFailed)
     val context = LocalContext.current
     var languageMode by remember { mutableStateOf(AppLocaleManager.currentMode(context)) }
@@ -177,7 +187,6 @@ fun SettingsScreen(
             labAvailable = labAvailable,
             onOpenLab = onOpenLab,
             onOpenModels = onOpenModels,
-            onOpenDebug = onOpenDebug,
             modelsNeedAttention = modelHealth.needsAttention,
             onOpenDevices = onOpenDevices,
             onOpenPolicies = onOpenPolicies,
@@ -189,68 +198,63 @@ fun SettingsScreen(
             omnesisAccountOffered = omnesisAccountOffered,
             onOpenOmnesisAccount = onOpenOmnesisAccount,
             onOpenGatewaySettings = onOpenGatewaySettings,
-            // Undelivered data from this phone's own sources. The section is drawn
-            // here rather than by the banner so a healthy phone shows no chrome at
-            // all — no heading over an empty card.
-            deliveryBanner = {
-                if (notificationIssue != null) {
-                    SectionLabel(stringResource(R.string.settings_section_notifications))
-                    if (notificationIssue == NotificationSetupIssue.PERMISSION) {
-                        // Android's side of delivery: asks for the permission while Android still would, then opens its settings.
-                        NotificationHealthBanner(
-                            status = notificationHealth,
-                            onTurnOn = if (vm.notificationPromptAvailable()) {
-                                { notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
-                            } else {
-                                null
-                            },
-                        ) { vm.openNotificationSettings(context) }
-                    } else {
-                        NotificationSetupBanner(
-                            issue = notificationIssue,
-                            appId = vm.pushAppId,
-                            onRetry = vm::retryPushSetup,
-                            onHelp = {
-                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(NOTIFICATION_SETUP_URL)))
-                            },
-                        )
+            onOpenNotificationSettings = { vm.openNotificationSettings(context) },
+            gatewayNotices = gatewayNotices,
+            notices = settingsNotices(
+                notification = notificationIssue?.let { issue ->
+                    {
+                        if (issue == NotificationSetupIssue.PERMISSION) {
+                            // Android's side of delivery: asks for the permission while Android still would, then opens its settings.
+                            NotificationHealthBanner(
+                                status = notificationHealth,
+                                onTurnOn = if (vm.notificationPromptAvailable()) {
+                                    { notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
+                                } else {
+                                    null
+                                },
+                            ) { vm.openNotificationSettings(context) }
+                        } else {
+                            NotificationSetupBanner(
+                                issue = issue,
+                                appId = vm.pushAppId,
+                                onRetry = vm::retryPushSetup,
+                                onHelp = { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(NOTIFICATION_SETUP_URL))) },
+                            )
+                        }
                     }
-                    Spacer(Modifier.height(OmSpacing.md))
-                }
-                val visiblePermissionHealth = permissionHealthForFocus(permissionHealth, focusedSourceId)
-                if (visiblePermissionHealth.any { it.actionable.isNotEmpty() }) {
-                    SectionLabel(stringResource(R.string.settings_section_permissions))
-                    PermissionHealthBanner(
-                        entries = visiblePermissionHealth,
-                        labelForSourceId = vm::sourceLabel,
-                        onRepair = { sourceId, capabilityId -> vm.repairPermission(context, sourceId, capabilityId) },
-                    )
-                    Spacer(Modifier.height(OmSpacing.md))
-                } else if (focusedSourceId != null) {
-                    SectionLabel(stringResource(R.string.settings_section_permissions))
-                    OmnesisCard(padding = OmSpacing.lg) {
-                        Text(
-                            stringResource(R.string.settings_permissions_resolved),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                },
+                permissions = visiblePermissionHealth.takeIf { shown -> focusedSourceId != null || shown.any { it.actionable.isNotEmpty() } }?.let { shown ->
+                    {
+                        if (shown.any { it.actionable.isNotEmpty() }) {
+                            PermissionHealthBanner(shown, vm::sourceLabel, initiallyOpen = focusedSourceId != null) { sourceId, capabilityId ->
+                                vm.repairPermission(context, sourceId, capabilityId)
+                            }
+                        } else {
+                            GroupedRow(stringResource(R.string.settings_permissions_resolved), icon = Icons.Outlined.CheckCircle, iconColor = OmTheme.colors.success)
+                        }
                     }
-                    Spacer(Modifier.height(OmSpacing.md))
-                }
-                if (!PushHealth.isHealthy(pushHealth.snapshot)) {
-                    SectionLabel(stringResource(R.string.settings_section_delivery))
-                    OmnesisCard(padding = OmSpacing.lg) {
-                        PushHealthBanner(
-                            snapshot = pushHealth.snapshot,
-                            retryPhase = pushHealth.retryPhase,
-                            labelForSourceId = vm::sourceLabel,
-                            unitLabelForSourceId = vm::sourceUnitLabel,
-                            onRetry = vm::retryDelivery,
-                            onDiscardUndelivered = vm::discardUndelivered,
-                        )
+                },
+                delivery = pushHealth.takeUnless { PushHealth.isHealthy(it.snapshot) }?.let { health ->
+                    {
+                        DisclosureRow(
+                            stringResource(R.string.settings_notice_delivery),
+                            icon = Icons.Outlined.WarningAmber,
+                            iconColor = OmTheme.colors.warning,
+                        ) {
+                            GroupedContent {
+                                PushHealthBanner(
+                                    snapshot = health.snapshot,
+                                    retryPhase = health.retryPhase,
+                                    labelForSourceId = vm::sourceLabel,
+                                    unitLabelForSourceId = vm::sourceUnitLabel,
+                                    onRetry = vm::retryDelivery,
+                                    onDiscardUndelivered = vm::discardUndelivered,
+                                )
+                            }
+                        }
                     }
-                    Spacer(Modifier.height(OmSpacing.md))
-                }
-            },
+                },
+            ),
             phoneSection = {
                 PhoneSetupSettingsSection(
                     summary = phoneSetupSummary,
@@ -276,6 +280,16 @@ fun SettingsScreen(
             photosSection = { PhotosSettingsSection() },
         )
     }
+}
+
+/** What keeps this phone from delivering or notifying, one row each; null when nothing does. */
+private fun settingsNotices(
+    notification: (@Composable () -> Unit)?,
+    permissions: (@Composable () -> Unit)?,
+    delivery: (@Composable () -> Unit)?,
+): (@Composable () -> Unit)? {
+    val rows = listOfNotNull(notification, permissions, delivery)
+    return if (rows.isEmpty()) null else ({ rows.forEach { it() } })
 }
 
 internal fun permissionHealthForFocus(
@@ -307,7 +321,6 @@ fun SettingsContent(
     labAvailable: Boolean = false,
     onOpenLab: () -> Unit = {},
     onOpenModels: () -> Unit = {},
-    onOpenDebug: () -> Unit = {},
     modelsNeedAttention: Boolean = false,
     onOpenDevices: () -> Unit = {},
     onOpenPolicies: () -> Unit = {},
@@ -322,12 +335,12 @@ fun SettingsContent(
     omnesisAccountOffered: Boolean = false,
     onOpenOmnesisAccount: () -> Unit = {},
     onOpenGatewaySettings: () -> Unit = {},
-    /**
-     * Undelivered data from this phone's own sources. A slot rather than a set
-     * of fields, so this screen carries no knowledge of what "undelivered" means.
-     */
-    deliveryBanner: @Composable () -> Unit = {},
-    /** The top of the phone-source area: reopening phone setup, and background syncing. */
+    onOpenNotificationSettings: () -> Unit = {},
+    /** What waits on the gateway's own settings pages. */
+    gatewayNotices: GatewayNotices = GatewayNotices(),
+    /** Rows about what keeps this phone from delivering or notifying; null when there is nothing to say. */
+    notices: (@Composable () -> Unit)? = null,
+    /** Rows after the phone's sources: background syncing, and reopening phone setup. */
     phoneSection: @Composable () -> Unit = {},
     /** A paired Wear OS watch, drawn under Voice because its recordings follow the same gateway dictation. */
     watchSection: @Composable () -> Unit = {},
@@ -364,161 +377,104 @@ fun SettingsContent(
                 .verticalScroll(rememberScrollState())
                 .background(c.bgPrimary)
                 .padding(OmSpacing.lg),
-            verticalArrangement = Arrangement.spacedBy(OmSpacing.sm),
+            verticalArrangement = Arrangement.spacedBy(OmSpacing.xl),
         ) {
-            deliveryBanner()
+            notices?.let { GroupedSection(rows = it) }
 
             if (gateway != null) {
-                Spacer(Modifier.height(OmSpacing.md))
-                SectionLabel(stringResource(R.string.settings_section_gateway))
-                // All gateway rows live on one card with hairline separators, matching the iOS
-                // grouped Form section: identity and connection state, management drill-ins,
-                // then Re-pair / Unpair as compact actions (not standalone page links).
-                OmnesisCard(padding = OmSpacing.lg) {
-                    KeyValue(stringResource(R.string.settings_gateway_name), gateway.name)
-                    UrlEditor(
-                        currentUrl = gateway.url,
-                        editable = gatewayRecoveryCopy(gateway.tlsMode).offersAddressEdit,
+                GroupedSection {
+                    GatewayIdentity(
+                        gateway,
                         editing = editingUrl,
                         onEditingChange = { editingUrl = it },
                         onChange = { showRecovery = true },
                         onSave = onSaveUrl,
                     )
-                    Spacer(Modifier.height(OmSpacing.sm))
-                    ConnectionRowLabel(connection, gateway.usesDirectRouting, onFix = { showRecovery = true })
-                    RowDivider()
-                    if (labAvailable) {
-                        NavigationRow(stringResource(R.string.settings_nav_lab), onOpenLab)
-                        HorizontalDivider(color = c.border)
-                    }
-                    NavigationRow(stringResource(R.string.settings_nav_models), onOpenModels, warning = modelsNeedAttention)
-                    RowDivider()
-                    NavigationRow(stringResource(R.string.settings_nav_devices), onOpenDevices)
-                    RowDivider()
-                    NavigationRow(stringResource(R.string.gateway_settings_gateway_settings), onOpenGatewaySettings)
-                    RowDivider()
-                    // The rules an answer is judged by sit beside the grants that name them.
-                    NavigationRow(stringResource(R.string.settings_nav_policies), onOpenPolicies)
-                    RowDivider()
+                    GroupedContent { ConnectionRowLabel(connection, gateway.usesDirectRouting, onFix = { showRecovery = true }) }
                     if (omnesisAccountOffered) {
-                        NavigationRow(stringResource(R.string.settings_nav_account), onOpenOmnesisAccount)
-                        RowDivider()
+                        LinkRow(stringResource(R.string.settings_nav_account), icon = Icons.Outlined.AccountCircle, onClick = onOpenOmnesisAccount)
                     }
-                    if (onOpenAccessHome != null) {
-                        NavigationRow(stringResource(R.string.settings_nav_access), onOpenAccessHome)
-                        RowDivider()
-                    }
-                    NavigationRow(stringResource(R.string.settings_nav_mcp), onOpenAccessAuthorization)
-                    RowDivider()
-                    NavigationRow(stringResource(R.string.debug_title), onOpenDebug)
-                    RowDivider()
-                    ActionRow(stringResource(R.string.settings_action_repair), c.accent) { showRepairConfirm = true }
-                    RowDivider()
-                    ActionRow(stringResource(R.string.settings_action_unpair), c.danger) { showUnpairConfirm = true }
                 }
 
+                GroupedSection(stringResource(R.string.settings_section_assistants)) {
+                    if (onOpenAccessHome != null) {
+                        LinkRow(stringResource(R.string.settings_nav_access), icon = Icons.Outlined.Key, onClick = onOpenAccessHome)
+                    } else {
+                        LinkRow(stringResource(R.string.settings_nav_access_code), icon = Icons.Outlined.Key, onClick = onOpenAccessAuthorization)
+                    }
+                    // The rules an answer is judged by sit beside the grants that name them.
+                    LinkRow(stringResource(R.string.settings_nav_policies), icon = Icons.Outlined.Description, onClick = onOpenPolicies)
+                }
+
+                GroupedSection(stringResource(R.string.settings_section_gateway)) {
+                    GroupedRow(
+                        stringResource(R.string.settings_nav_models),
+                        if (modelsNeedAttention) stringResource(R.string.settings_models_attention_cd) else null,
+                        Icons.Outlined.ViewInAr,
+                        captionColor = c.warning,
+                        opensPage = true,
+                        onClick = onOpenModels,
+                    )
+                    LinkRow(stringResource(R.string.settings_nav_devices), icon = Icons.Outlined.Devices, onClick = onOpenDevices)
+                    GroupedRow(
+                        stringResource(R.string.gateway_settings_gateway_settings),
+                        gatewayNoticeText(gatewayNotices),
+                        Icons.Outlined.Dns,
+                        captionColor = if (gatewayNotices.storage == GatewayNotices.Storage.NORMAL) c.accent else c.warning,
+                        opensPage = true,
+                        onClick = onOpenGatewaySettings,
+                    )
+                    if (labAvailable) LinkRow(stringResource(R.string.settings_nav_lab), icon = Icons.Outlined.Science, onClick = onOpenLab)
+                }
             }
 
-            SectionLabel(stringResource(R.string.settings_section_sources))
-            OmnesisCard(padding = OmSpacing.lg) {
-                healthSection()
-                distributionSection()
-                appUsageSection()
-                activitySegmentsSection()
-                photosSection()
+            GroupedSection(stringResource(R.string.settings_section_sources)) {
+                listOf(healthSection, distributionSection, appUsageSection, activitySegmentsSection, photosSection).forEach { source ->
+                    Column(Modifier.hairlineFrom(TextAfterIcon).padding(horizontal = OmSpacing.lg)) { source() }
+                }
+                phoneSection()
             }
 
-
-            Spacer(Modifier.height(OmSpacing.md))
-            SectionLabel(stringResource(R.string.settings_section_appearance))
-            OmnesisCard(padding = OmSpacing.lg) {
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                    val modes = AppearanceMode.entries
-                    modes.forEachIndexed { i, m ->
-                        val label = when (m) {
+            GroupedSection(stringResource(R.string.settings_section_appearance), stringResource(R.string.settings_appearance_hint)) {
+                GroupedContent {
+                    Choices(AppearanceMode.entries, mode, onSetAppearance) {
+                        when (it) {
                             AppearanceMode.SYSTEM -> stringResource(R.string.settings_appearance_system)
                             AppearanceMode.LIGHT -> stringResource(R.string.settings_appearance_light)
                             AppearanceMode.DARK -> stringResource(R.string.settings_appearance_dark)
                         }
-                        SegmentedButton(
-                            selected = mode == m,
-                            onClick = { onSetAppearance(m) },
-                            shape = SegmentedButtonDefaults.itemShape(i, modes.size),
-                            // No leading checkmark: iOS's native segmented picker shows only the
-                            // label. The default `icon` slot draws a '✓' on the active segment.
-                            icon = {},
-                            // Match the iOS white-thumb selected look: the active segment fills
-                            // with bgPrimary (white in light, a subtle lift in dark) and inactive
-                            // segments stay transparent over the card — not Material's pale
-                            // secondaryContainer tint.
-                            colors = SegmentedButtonDefaults.colors(
-                                activeContainerColor = c.bgPrimary,
-                                activeContentColor = c.textPrimary,
-                                activeBorderColor = c.border,
-                                inactiveContainerColor = Color.Transparent,
-                                inactiveContentColor = c.textSecondary,
-                                inactiveBorderColor = c.border,
-                            ),
-                        ) { Text(label) }
                     }
                 }
             }
-            Text(
-                stringResource(R.string.settings_appearance_hint),
-                style = MaterialTheme.typography.labelMedium,
-                color = c.textSecondary,
-                modifier = Modifier.padding(top = OmSpacing.sm),
-            )
 
             if (languageMode != null) {
-                Spacer(Modifier.height(OmSpacing.md))
-                SectionLabel(stringResource(R.string.settings_section_language))
-                OmnesisCard(padding = OmSpacing.lg) {
-                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                        val languages = AppLanguageMode.entries
-                        languages.forEachIndexed { i, lang ->
-                            val label = if (lang == AppLanguageMode.AUTO) {
-                                stringResource(R.string.settings_language_auto)
-                            } else {
-                                lang.label
-                            }
-                            SegmentedButton(
-                                selected = languageMode == lang,
-                                onClick = { onSetLanguage(lang) },
-                                shape = SegmentedButtonDefaults.itemShape(i, languages.size),
-                                icon = {},
-                                colors = SegmentedButtonDefaults.colors(
-                                    activeContainerColor = c.bgPrimary,
-                                    activeContentColor = c.textPrimary,
-                                    activeBorderColor = c.border,
-                                    inactiveContainerColor = Color.Transparent,
-                                    inactiveContentColor = c.textSecondary,
-                                    inactiveBorderColor = c.border,
-                                ),
-                            ) { Text(label) }
+                GroupedSection(stringResource(R.string.settings_section_language), stringResource(R.string.settings_language_hint)) {
+                    GroupedContent {
+                        Choices(AppLanguageMode.entries, languageMode, onSetLanguage) {
+                            if (it == AppLanguageMode.AUTO) stringResource(R.string.settings_language_auto) else it.label
                         }
                     }
                 }
-                Text(
-                    stringResource(R.string.settings_language_hint),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = c.textSecondary,
-                    modifier = Modifier.padding(top = OmSpacing.sm),
-                )
             }
 
-            if (voice != null) {
-                Spacer(Modifier.height(OmSpacing.md))
-                VoiceSection(voice, onSetTranscribeOnGateway, onOpenModels)
+            GroupedSection {
+                LinkRow(stringResource(R.string.settings_section_notifications), icon = Icons.Outlined.Notifications, onClick = onOpenNotificationSettings)
             }
 
             shareSection()
-            watchSection()
-            phoneSection()
 
-            Spacer(Modifier.height(OmSpacing.md))
+            voice?.let { VoiceSection(it, onSetTranscribeOnGateway, onOpenModels) }
+
+            watchSection()
+
             AboutSection(appVersion, onOpenPrivacyPolicy)
 
+            if (gateway != null) {
+                GroupedSection(stringResource(R.string.settings_section_connection)) {
+                    ActionRow(stringResource(R.string.settings_action_repair)) { showRepairConfirm = true }
+                    ActionRow(stringResource(R.string.settings_action_unpair), danger = true) { showUnpairConfirm = true }
+                }
+            }
         }
     }
 
@@ -597,43 +553,62 @@ internal fun GatewayRecoveryDialog(
     )
 }
 
+/** One of a few choices, side by side. */
+@Composable
+private fun <T> Choices(options: List<T>, selected: T, onSelect: (T) -> Unit, label: @Composable (T) -> String) {
+    val c = OmTheme.colors
+    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+        options.forEachIndexed { index, option ->
+            SegmentedButton(
+                selected = option == selected,
+                onClick = { onSelect(option) },
+                shape = SegmentedButtonDefaults.itemShape(index, options.size),
+                icon = {},
+                colors = SegmentedButtonDefaults.colors(
+                    activeContainerColor = c.bgPrimary,
+                    activeContentColor = c.textPrimary,
+                    activeBorderColor = c.border,
+                    inactiveContainerColor = Color.Transparent,
+                    inactiveContentColor = c.textSecondary,
+                    inactiveBorderColor = c.border,
+                ),
+            ) { Text(label(option)) }
+        }
+    }
+}
+
 /**
- * The gateway address. An [editable] address opens the inline editor; a system-trusted one offers
- * Change, which [onChange] answers with the recovery dialog, because its credentials go only to
- * the origin its certificate was verified for.
+ * The gateway's name and address. Where the pairing lets the address be edited, Edit opens the inline editor; a
+ * system-trusted one offers Change, which [onChange] answers with the recovery dialog, because its credentials go
+ * only to the origin its certificate was verified for.
  */
 @Composable
-private fun UrlEditor(
-    currentUrl: String,
-    editable: Boolean,
+private fun GatewayIdentity(
+    gateway: SettingsViewModel.GatewayInfo,
     editing: Boolean,
     onEditingChange: (Boolean) -> Unit,
     onChange: () -> Unit,
     onSave: (String) -> String?,
 ) {
     val c = OmTheme.colors
+    val currentUrl = gateway.url
     var draft by remember(currentUrl, editing) { mutableStateOf(currentUrl) }
     var error by remember { mutableStateOf<String?>(null) }
     if (!editing) {
-        Row(Modifier.fillMaxWidth().padding(vertical = OmSpacing.xs), verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.settings_gateway_url), style = MaterialTheme.typography.bodyMedium, color = c.textSecondary)
-            Spacer(Modifier.width(OmSpacing.lg))
-            Text(
-                currentUrl,
-                style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
-                color = c.textPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            if (editable) {
-                TextButton(onClick = { draft = currentUrl; error = null; onEditingChange(true) }) { Text(stringResource(R.string.settings_gateway_url_edit), color = c.accent) }
-            } else {
-                TextButton(onClick = onChange) { Text("Change address", color = c.accent) }
-            }
-        }
+        GroupedRow(
+            gateway.name,
+            currentUrl,
+            trailing = {
+                if (gatewayRecoveryCopy(gateway.tlsMode).offersAddressEdit) {
+                    TextButton(onClick = { error = null; onEditingChange(true) }) { Text(stringResource(R.string.settings_gateway_url_edit), color = c.accent) }
+                } else {
+                    TextButton(onClick = onChange) { Text("Change address", color = c.accent) }
+                }
+            },
+        )
     } else {
-        Column(Modifier.fillMaxWidth().padding(vertical = OmSpacing.xs)) {
+        GroupedContent {
+            Text(gateway.name, style = MaterialTheme.typography.bodyLarge, color = c.textPrimary)
             OutlinedTextField(
                 value = draft,
                 onValueChange = { draft = it },
@@ -675,84 +650,33 @@ internal fun VoiceSection(
     onSetTranscribeOnGateway: (Boolean) -> Unit,
     onOpenModels: () -> Unit,
 ) {
-    val c = OmTheme.colors
-    SectionLabel(stringResource(R.string.settings_section_voice))
-    OmnesisCard(padding = OmSpacing.lg) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .toggleable(
-                    value = voice.transcribeOnGateway,
-                    enabled = voice.canChange && !voice.saving,
-                    role = Role.Switch,
-                    onValueChange = onSetTranscribeOnGateway,
-                ),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                stringResource(R.string.settings_voice_transcribe),
-                modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.bodyMedium,
-                color = c.textPrimary,
-            )
-            if (voice.saving) {
-                OmSpinner(modifier = Modifier.size(16.dp).padding(end = OmSpacing.xs), strokeWidth = 2.dp)
-            }
-            Switch(
-                checked = voice.transcribeOnGateway,
-                onCheckedChange = null,
-                enabled = voice.canChange && !voice.saving,
-                modifier = Modifier.scale(0.78f),
-            )
-        }
+    GroupedSection(stringResource(R.string.settings_section_voice), stringResource(R.string.settings_voice_hint)) {
+        val changeable = voice.canChange && !voice.saving
+        GroupedRow(
+            stringResource(R.string.settings_voice_transcribe),
+            modifier = Modifier.toggleable(voice.transcribeOnGateway, changeable, Role.Switch, onSetTranscribeOnGateway),
+            trailing = {
+                if (voice.saving) OmSpinner(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                GroupedSwitch(voice.transcribeOnGateway, changeable)
+            },
+        )
         voice.blockedReason?.let { reason ->
-            RowDivider()
-            Row(Modifier.padding(vertical = OmSpacing.xs), verticalAlignment = Alignment.Top) {
-                Icon(Icons.Outlined.WarningAmber, contentDescription = null, tint = c.warning, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(OmSpacing.sm))
-                Column {
-                    Text(
-                        reason,
-                        style = MaterialTheme.typography.bodySmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = c.textPrimary,
-                    )
-                    Text(
-                        stringResource(R.string.settings_voice_blocked_fallback),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = c.textSecondary,
-                    )
-                }
-            }
-            RowDivider()
-            NavigationRow(stringResource(R.string.settings_nav_models), onOpenModels)
-        }
-        voice.notice?.let { notice ->
-            RowDivider()
-            Text(
-                notice,
-                style = MaterialTheme.typography.bodySmall,
-                color = c.textSecondary,
-                modifier = Modifier.padding(vertical = OmSpacing.xs),
+            GroupedRow(
+                reason,
+                stringResource(R.string.settings_voice_blocked_fallback),
+                Icons.Outlined.WarningAmber,
+                iconColor = OmTheme.colors.warning,
             )
+            LinkRow(stringResource(R.string.settings_nav_models), icon = Icons.Outlined.ViewInAr, onClick = onOpenModels)
         }
-        voice.error?.let { error ->
-            RowDivider()
-            Text(
-                stringResource(R.string.settings_voice_error, error),
-                style = MaterialTheme.typography.bodySmall,
-                color = c.danger,
-                modifier = Modifier.padding(vertical = OmSpacing.xs),
-            )
-        }
+        voice.notice?.let { VoiceNote(it, OmTheme.colors.textSecondary) }
+        voice.error?.let { VoiceNote(stringResource(R.string.settings_voice_error, it), OmTheme.colors.danger) }
     }
-    Spacer(Modifier.height(OmSpacing.sm))
-    Text(
-        stringResource(R.string.settings_voice_hint),
-        style = MaterialTheme.typography.labelMedium,
-        color = c.textSecondary,
-    )
 }
+
+@Composable
+private fun VoiceNote(text: String, color: Color) =
+    GroupedContent { Text(text, style = MaterialTheme.typography.bodySmall, color = color) }
 
 /**
  * Every version this build can state about itself: the product version it was
@@ -766,15 +690,11 @@ internal fun VoiceSection(
  */
 @Composable
 internal fun AboutSection(appVersion: AppVersionInfo, onOpenPrivacyPolicy: () -> Unit = {}) {
-    SectionLabel(stringResource(R.string.settings_section_about))
-    OmnesisCard(padding = OmSpacing.lg) {
-        KeyValue(stringResource(R.string.settings_about_version), appVersion.version)
-        RowDivider()
-        KeyValue(stringResource(R.string.settings_about_build), appVersion.build)
-        RowDivider()
-        KeyValue(stringResource(R.string.settings_about_wire_protocol), appVersion.wireProtocol.toString())
-        RowDivider()
-        NavigationRow(stringResource(R.string.settings_about_privacy_policy), onOpenPrivacyPolicy)
+    GroupedSection(stringResource(R.string.settings_section_about)) {
+        ValueRow(stringResource(R.string.settings_about_version), appVersion.version)
+        ValueRow(stringResource(R.string.settings_about_build), appVersion.build)
+        ValueRow(stringResource(R.string.settings_about_wire_protocol), appVersion.wireProtocol.toString())
+        LinkRow(stringResource(R.string.settings_about_privacy_policy), onClick = onOpenPrivacyPolicy)
     }
 }
 
@@ -793,75 +713,6 @@ internal fun SectionLabel(text: String) {
     )
 }
 
-@Composable
-private fun KeyValue(key: String, value: String) {
-    val c = OmTheme.colors
-    Row(Modifier.fillMaxWidth().padding(vertical = OmSpacing.xs), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(key, style = MaterialTheme.typography.bodyMedium, color = c.textSecondary)
-        Spacer(Modifier.width(OmSpacing.lg))
-        Text(value, style = MaterialTheme.typography.bodyMedium, color = c.textPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
-    }
-}
-
-/** Hairline separator between grouped card rows, echoing an iOS Form row divider. */
-@Composable
-internal fun RowDivider() {
-    HorizontalDivider(
-        modifier = Modifier.padding(vertical = OmSpacing.xs),
-        thickness = 1.dp,
-        color = OmTheme.colors.borderLight,
-    )
-}
-
-/**
- * A tappable action row (Re-pair / Unpair) sized to the same body rhythm as [KeyValue], so it
- * reads as a list row inside the Gateway card rather than a large standalone link. Mirrors the
- * iOS Form button rows.
- */
-@Composable
-private fun ActionRow(label: String, tint: Color, onClick: () -> Unit) {
-    Text(
-        label,
-        style = MaterialTheme.typography.bodyMedium,
-        color = tint,
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(vertical = OmSpacing.xs),
-    )
-}
-
-/** A Settings drill-in row with a familiar trailing disclosure indicator. */
-@Composable
-private fun NavigationRow(label: String, onClick: () -> Unit, warning: Boolean = false) {
-    val c = OmTheme.colors
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 48.dp)
-            .clickable(onClick = onClick)
-            .padding(vertical = OmSpacing.xs),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            label,
-            style = MaterialTheme.typography.bodyMedium,
-            color = c.accent,
-            modifier = Modifier.weight(1f),
-        )
-        if (warning) {
-            Icon(Icons.Outlined.WarningAmber, contentDescription = stringResource(R.string.settings_models_attention_cd),
-                tint = c.warning, modifier = Modifier.size(20.dp))
-        }
-        Icon(
-            Icons.AutoMirrored.Filled.KeyboardArrowRight,
-            contentDescription = null,
-            tint = c.textMuted,
-            modifier = Modifier.size(20.dp),
-        )
-    }
-}
-
 /**
  * Live device-socket state as an icon + title, ported from the iOS `GatewayConnectionRow`. A
  * temporary state says recovery is automatic; the wording comes from [GatewayConnectionStatus].
@@ -877,7 +728,7 @@ private fun ConnectionRowLabel(connection: ConnectionState, routed: Boolean, onF
         GatewayConnectionStatus.Tone.PROGRESS, GatewayConnectionStatus.Tone.WAITING -> c.textSecondary
     }
     Column(
-        Modifier.fillMaxWidth().padding(vertical = OmSpacing.xs),
+        Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(OmSpacing.xs),
     ) {
         Row(

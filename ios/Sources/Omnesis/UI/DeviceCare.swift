@@ -3,12 +3,12 @@
 
 import Foundation
 
-// What a paired device's card says and offers beyond its name: its build, its
+// What a paired device's page says and offers beyond its name: its build, its
 // health, its trust in the gateway, how it is notified, and what revoking it
 // stops. The gateway judges; these only put its verdicts into words.
 
-/// One thing to know about a device. `title` shows on the closed card,
-/// `detail` once it is open.
+/// One thing to know about a device. `title` shows in the list,
+/// `detail` on its page.
 struct DeviceNotice: Equatable, Identifiable {
     enum Tone: Equatable {
         case muted, active, warning, danger
@@ -17,8 +17,6 @@ struct DeviceNotice: Equatable, Identifiable {
     let title: String
     let tone: Tone
     var detail: [String] = []
-    /// Updating the device resolves it.
-    var updateResolves = false
 
     var id: String {
         title
@@ -101,8 +99,7 @@ extension DeviceRecord {
             return DeviceNotice(
                 title: DeviceCareCopy.pinnedCert,
                 tone: .danger,
-                detail: [DeviceCareCopy.tlsPinned(calendarDate(tlsTrust.renewsAt)), tlsTrust.remedy].spokenLines,
-                updateResolves: tlsTrust.updateFollows == true
+                detail: [DeviceCareCopy.tlsPinned(calendarDate(tlsTrust.renewsAt)), tlsTrust.remedy].spokenLines
             )
         default: return nil
         }

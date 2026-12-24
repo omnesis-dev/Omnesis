@@ -161,12 +161,3 @@ func watchDisplayTitle(_ watch: WatchRecord) -> String {
     }
     return watch.name
 }
-
-/// The line under a watch's title: its name, and how often it has fired.
-func watchNameAndFirings(_ watch: WatchRecord) -> String {
-    let firings = watch.firings == 1
-        ? String(localized: "1 firing")
-        : String(localized: "\(watch.firings) firings")
-    guard watchDisplayTitle(watch) != watch.name else { return firings }
-    return "\(watch.name) · \(firings)"
-}

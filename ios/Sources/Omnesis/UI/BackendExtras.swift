@@ -4,18 +4,60 @@
 #if canImport(SwiftUI) && canImport(UIKit)
 import SwiftUI
 
-/// The frame of the cards on the Backends page.
+/// The frame of the cards on the Backends page: a group of rows, each a `cardRow`.
 @available(iOS 17.0, *)
 private struct BackendCard<Content: View>: View {
     @ViewBuilder let content: Content
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.sm) { content }
-            .padding(Theme.Spacing.md)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Theme.bgSecondary)
-            .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.large))
-            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.large).stroke(Theme.border, lineWidth: 1))
+        VStack(alignment: .leading, spacing: 0) { content }
+            .groupedCard()
+    }
+}
+
+@available(iOS 17.0, *)
+extension View {
+    /// One row of a card, with a hairline above it unless it is the first.
+    fileprivate func cardRow(first: Bool = false) -> some View {
+        padding(.vertical, 11)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .overlay(alignment: .top) {
+                if !first { Rectangle().fill(Theme.border).frame(height: 0.5) }
+            }
+            .padding(.horizontal, Theme.Spacing.lg)
+    }
+}
+
+/// Something to do, as a row of a card.
+@available(iOS 17.0, *)
+private struct CardAction: View {
+    let title: LocalizedStringKey
+    var busy = false
+    var disabled = false
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack {
+                Text(title).foregroundStyle(disabled ? Theme.textMuted : Theme.accent)
+                Spacer(minLength: 0)
+                if busy { ProgressView() }
+            }
+            .cardRow()
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(busy || disabled)
+    }
+}
+
+@available(iOS 17.0, *)
+private struct CardNote: View {
+    let text: String
+    var tint = Theme.textSecondary
+
+    var body: some View {
+        Text(text).font(.footnote).foregroundStyle(tint).fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -24,7 +66,7 @@ private struct BackendProblem: View {
     let error: Error
 
     var body: some View {
-        Text(GatewayErrorView.classify(error).detail(for: "make that change")).font(.footnote).foregroundStyle(Theme.danger)
+        CardNote(text: GatewayErrorView.classify(error).detail(for: "make that change"), tint: Theme.danger)
     }
 }
 
@@ -49,13 +91,14 @@ struct CodexRuntimeCard: View {
         Group {
             if let value = resource.value, value.plan != nil || value.operation != nil {
                 BackendCard {
-                    Text(String(localized: "Codex runtime")).font(.subheadline.weight(.semibold))
-                    if let version = value.plan?.currentVersion {
-                        Text(String(localized: "Installed \(version)")).font(.footnote).foregroundStyle(Theme.textSecondary)
-                    }
+                    GroupedRow(
+                        title: String(localized: "Codex runtime"),
+                        caption: value.plan?.currentVersion.map { String(localized: "Installed \($0)") }
+                    )
+                    .cardRow(first: true)
                     if let operation = value.operation { progress(operation) }
                     if !working { action(value.plan) }
-                    if let failure = resource.failure { BackendProblem(error: failure) }
+                    if let failure = resource.failure { BackendProblem(error: failure).cardRow() }
                 }
             }
         }
@@ -74,23 +117,21 @@ struct CodexRuntimeCard: View {
 
     @ViewBuilder
     private func progress(_ operation: CodexRuntimeUpdate.Operation) -> some View {
-        HStack(spacing: 10) {
-            if !operation.finished { ProgressView() }
-            Text(state(operation))
-                .font(.footnote)
-                .foregroundStyle(["failed", "rolled-back"].contains(operation.state) ? Theme.danger : Theme.textSecondary)
+        let failed = ["failed", "rolled-back"].contains(operation.state)
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: Theme.Spacing.sm) {
+                CardNote(text: state(operation), tint: failed ? Theme.danger : Theme.textSecondary)
+                Spacer(minLength: 0)
+                if !operation.finished { ProgressView() }
+            }
+            if let reason = operation.reason, operation.finished { CardNote(text: reason) }
+            if operation.state == "complete", let models = operation.newModels, !models.isEmpty {
+                CardNote(text: String(localized: "New models available: \(models.joined(separator: ", "))"))
+            }
         }
-        if let reason = operation.reason, operation.finished {
-            Text(reason).font(.footnote).foregroundStyle(Theme.textSecondary)
-        }
-        if operation.state == "complete", let models = operation.newModels, !models.isEmpty {
-            Text(String(localized: "New models available: \(models.joined(separator: ", "))"))
-                .font(.footnote).foregroundStyle(Theme.textSecondary)
-        }
+        .cardRow()
         if operation.cancellable {
-            Button("Cancel") { change { try await $0.cancelCodexRuntimeUpdate() } }
-                .font(.footnote.weight(.semibold))
-                .disabled(resource.busy != nil)
+            CardAction(title: "Cancel", disabled: resource.busy != nil) { change { try await $0.cancelCodexRuntimeUpdate() } }
         }
     }
 
@@ -109,18 +150,15 @@ struct CodexRuntimeCard: View {
     @ViewBuilder
     private func action(_ plan: CodexRuntimeUpdate.Plan?) -> some View {
         if plan?.action == "external" {
-            Text(String(localized: "Runtime managed externally. Update it outside Omnesis, then restart the gateway."))
-                .font(.footnote).foregroundStyle(Theme.textSecondary)
+            CardNote(text: String(localized: "Runtime managed externally. Update it outside Omnesis, then restart the gateway."))
+                .cardRow()
         } else if plan?.action == "update" || plan?.action == "repair" {
-            Button(plan?.action == "repair" ? "Repair runtime" : "Update runtime") {
-                change { try await $0.startCodexRuntimeUpdate() }
-            }
-            .buttonStyle(.bordered)
-            .tint(Theme.accent)
-            .disabled(resource.busy != nil || plan?.canUpdate == false)
-            if plan?.canUpdate == false, let reason = plan?.reason {
-                Text(reason).font(.footnote).foregroundStyle(Theme.textSecondary)
-            }
+            CardAction(
+                title: plan?.action == "repair" ? "Repair runtime" : "Update runtime",
+                busy: resource.busy != nil,
+                disabled: plan?.canUpdate == false
+            ) { change { try await $0.startCodexRuntimeUpdate() } }
+            if plan?.canUpdate == false, let reason = plan?.reason { CardNote(text: reason).cardRow() }
         }
     }
 
@@ -146,10 +184,8 @@ private struct CatalogRefreshButton: View {
     @State private var error: Error?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Button(busy ? "Refreshing…" : title) { run() }.buttonStyle(.bordered).tint(Theme.accent).disabled(busy)
-            if let error { BackendProblem(error: error) }
-        }
+        CardAction(title: busy ? "Refreshing…" : title, busy: busy) { run() }
+        if let error { BackendProblem(error: error).cardRow() }
     }
 
     private func run() {
@@ -174,7 +210,9 @@ struct AnthropicCatalogRow: View {
 
     var body: some View {
         if entry.configured, entry.providerType == "anthropic" {
-            CatalogRefreshButton(title: "Refresh model list", refresh: { try await $0.refreshAnthropicModels() }, onChanged: onChanged)
+            BackendCard {
+                CatalogRefreshButton(title: "Refresh model list", refresh: { try await $0.refreshAnthropicModels() }, onChanged: onChanged)
+            }
         }
     }
 }
@@ -199,30 +237,36 @@ struct ClaudeCodeCard: View {
     var onChanged: () async -> Void = {}
 
     var body: some View {
-        BackendCard {
-            HStack(alignment: .top, spacing: Theme.Spacing.sm) {
-                BackendBrandIcon(key: "claude-code", size: 18).frame(width: 22)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.textPrimary)
-                    if status.state == .ready {
-                        Text(String(localized: "Models: \((status.models?.count ?? 0).formatted())"))
-                            .font(.footnote).foregroundStyle(Theme.textSecondary)
-                    } else if let reason = status.reason ?? status.runtime?.reason {
-                        Text(reason).font(.footnote).foregroundStyle(Theme.textSecondary)
-                    }
+        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+            BackendCard {
+                HStack(spacing: Theme.Spacing.md) {
+                    BackendBrandIcon(key: "claude-code", size: 20).frame(width: 24)
+                    GroupedRow(title: title, caption: caption)
                 }
+                .cardRow(first: true)
+                if let step {
+                    VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+                        Text(step).font(.subheadline).foregroundStyle(Theme.textPrimary).fixedSize(horizontal: false, vertical: true)
+                        if let command { GatewaySettingsCopyRow(text: command) }
+                    }
+                    .cardRow()
+                }
+                CatalogRefreshButton(
+                    title: status.state == .ready ? "Refresh model list" : "Check again",
+                    refresh: { try await $0.refreshClaudeCodeModels() },
+                    onChanged: onChanged
+                )
             }
-            if let step { Text(step).font(.footnote).foregroundStyle(Theme.textPrimary) }
-            if let command { GatewaySettingsCopyRow(text: command) }
-            Text(String(localized:
+            CardNote(text: String(localized:
                 "Omnesis runs your installed Claude Code under its own sign-in. It never sees, stores or relays your Claude credentials."))
-                .font(.footnote).foregroundStyle(Theme.textSecondary)
-            CatalogRefreshButton(
-                title: status.state == .ready ? "Refresh model list" : "Check again",
-                refresh: { try await $0.refreshClaudeCodeModels() },
-                onChanged: onChanged
-            )
+                .padding(.horizontal, Theme.Spacing.lg)
         }
+    }
+
+    private var caption: String? {
+        status.state == .ready
+            ? String(localized: "Models: \((status.models?.count ?? 0).formatted())")
+            : status.reason ?? status.runtime?.reason
     }
 
     private var title: String {
@@ -263,17 +307,29 @@ struct EnclaveProofCard: View {
     @Environment(AppStore.self) private var store: AppStore?
     @State private var resource: GatewaySettingsResource<BackendAttestation>
 
-    init(backendKey: String, resource: GatewaySettingsResource<BackendAttestation>? = nil) {
+    @State private var evidenceOpen: Bool
+
+    init(backendKey: String, resource: GatewaySettingsResource<BackendAttestation>? = nil, evidenceOpen: Bool = false) {
         self.backendKey = backendKey
+        _evidenceOpen = State(initialValue: evidenceOpen)
         _resource = State(initialValue: resource ?? .init())
     }
 
     var body: some View {
         Group {
             if let value = resource.value {
-                BackendCard { proof(value) }
+                VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                    BackendCard { proof(value) }
+                    CardNote(text: String(localized:
+                        """
+                        Requests to this backend are encrypted to an enclave the gateway verified first: its hardware \
+                        attestation is checked and the code it runs is matched to a signed, public release. The provider \
+                        cannot read prompts, documents, images or audio.
+                        """))
+                        .padding(.horizontal, Theme.Spacing.lg)
+                }
             } else if let error = resource.loadError, !missing(error) {
-                BackendCard { BackendProblem(error: error) }
+                BackendCard { BackendProblem(error: error).cardRow(first: true) }
             }
         }
         .task {
@@ -289,50 +345,59 @@ struct EnclaveProofCard: View {
 
     @ViewBuilder
     private func proof(_ value: BackendAttestation) -> some View {
-        Label(title(value), systemImage: value.state == "verified" ? "checkmark.shield.fill" : "exclamationmark.shield")
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(value.state == "verified" ? Theme.success : value.state == "failed" ? Theme.danger : Theme.warning)
-        Text(String(localized:
-            """
-            Requests to this backend are encrypted to an enclave the gateway verified first: its hardware \
-            attestation is checked and the code it runs is matched to a signed, public release. The provider \
-            cannot read prompts, documents, images or audio.
-            """))
-            .font(.footnote).foregroundStyle(Theme.textSecondary)
-        fact("Enclave", value.enclaveHost)
-        fact("Code release", [value.configRepo, value.releaseTag].compactMap(\.self).joined(separator: " "))
-        fact("Release digest", value.releaseDigest)
-        fact("Measured code", value.enclaveFingerprint)
-        fact("Verified", gatewayTime(value.verifiedAt))
-        fact("Verifier", [value.verifier?.name, value.verifier?.version].compactMap(\.self).joined(separator: " "))
-        ForEach((value.steps ?? [:]).sorted { $0.key < $1.key }, id: \.key) { name, step in
-            Label {
-                Text([stepTitle(name), step.error].compactMap(\.self).joined(separator: " — ")).foregroundStyle(Theme.textPrimary)
-            } icon: {
-                Image(systemName: symbol(step)).foregroundStyle(step.status == "failed" ? Theme.danger : Theme.success)
-            }
-            .font(.footnote)
-        }
-        if value.state != "verified", let error = value.error { Text(error).font(.footnote).foregroundStyle(Theme.danger) }
-        if let failure = resource.failure { BackendProblem(error: failure) }
-        HStack {
-            Button(resource.busy == nil ? "Verify again" : "Verifying…") { verify() }.disabled(resource.busy != nil)
-            if value.state != "pending", let evidence = value.evidence {
-                ShareLink("Share evidence", item: evidence)
+        let tint = value.state == "verified" ? Theme.success : value.state == "failed" ? Theme.danger : Theme.warning
+        GroupedRow(
+            title: title(value),
+            symbol: value.state == "verified" ? "checkmark.shield.fill" : "exclamationmark.shield",
+            titleColor: tint,
+            symbolColor: tint
+        )
+        .cardRow(first: true)
+        if value.state != "verified", let error = value.error { CardNote(text: error, tint: Theme.danger).cardRow() }
+        if let failure = resource.failure { BackendProblem(error: failure).cardRow() }
+        VStack(alignment: .leading, spacing: 0) {
+            GroupedDisclosure(isExpanded: $evidenceOpen) { evidence(value) } label: {
+                Text(String(localized: "Evidence and checks"))
             }
         }
-        .buttonStyle(.bordered)
-        .tint(Theme.accent)
-        .font(.footnote.weight(.semibold))
+        .cardRow()
+        CardAction(title: resource.busy == nil ? "Verify again" : "Verifying…", busy: resource.busy != nil) { verify() }
+        if value.state != "pending", let evidence = value.evidence {
+            ShareLink(item: evidence) {
+                Text(String(localized: "Share evidence")).foregroundStyle(Theme.accent).cardRow().contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    /// Each check, and what it was made against.
+    private func evidence(_ value: BackendAttestation) -> some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+            ForEach((value.steps ?? [:]).sorted { $0.key < $1.key }, id: \.key) { name, step in
+                Label {
+                    Text([stepTitle(name), step.error].compactMap(\.self).joined(separator: " — ")).foregroundStyle(Theme.textPrimary)
+                } icon: {
+                    Image(systemName: symbol(step)).foregroundStyle(step.status == "failed" ? Theme.danger : Theme.success)
+                }
+                .font(.footnote)
+            }
+            fact("Enclave", value.enclaveHost)
+            fact("Code release", [value.configRepo, value.releaseTag].compactMap(\.self).joined(separator: " "))
+            fact("Release digest", value.releaseDigest)
+            fact("Measured code", value.enclaveFingerprint)
+            fact("Verified", gatewayTime(value.verifiedAt))
+            fact("Verifier", [value.verifier?.name, value.verifier?.version].compactMap(\.self).joined(separator: " "))
+        }
+        .padding(.top, Theme.Spacing.sm)
     }
 
     @ViewBuilder
     private func fact(_ name: LocalizedStringKey, _ value: String?) -> some View {
         if let value, !value.isEmpty {
-            LabeledContent(name) {
-                Text(value).font(Theme.monospace(size: 12)).lineLimit(1).truncationMode(.middle).textSelection(.enabled)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(name).font(.footnote).foregroundStyle(Theme.textSecondary)
+                Text(value).font(Theme.monospace(size: 12)).foregroundStyle(Theme.textPrimary).textSelection(.enabled)
             }
-            .font(.footnote)
         }
     }
 

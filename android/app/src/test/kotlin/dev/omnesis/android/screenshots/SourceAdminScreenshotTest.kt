@@ -10,20 +10,25 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.captureRoboImage
+import dev.omnesis.android.designsystem.components.NoticeSeverity
+import dev.omnesis.android.designsystem.components.NoticeUi
 import dev.omnesis.android.designsystem.components.SourceIconModel
 import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.designsystem.theme.OmnesisTheme
-import dev.omnesis.android.transport.client.HistoryImportEvent
 import dev.omnesis.android.transport.ResyncOffer
+import dev.omnesis.android.transport.client.HistoryImportEvent
 import dev.omnesis.android.transport.dto.HistoryImportSpec
 import dev.omnesis.android.transport.dto.OmnesisJson
 import dev.omnesis.android.transport.dto.ResyncMode
 import dev.omnesis.android.transport.dto.SourceActionAnswer
 import dev.omnesis.android.transport.dto.SourceSyncMember
 import dev.omnesis.android.transport.dto.SourceSyncOutcome
+import dev.omnesis.android.transport.dto.SourceWatermark
 import dev.omnesis.android.transport.dto.WebCapturePause
 import dev.omnesis.android.transport.dto.WebCapturePolicy
 import dev.omnesis.android.transport.dto.WebCaptureScreenshots
@@ -36,8 +41,11 @@ import dev.omnesis.android.ui.sources.HostChangeSheetBody
 import dev.omnesis.android.ui.sources.MemberState
 import dev.omnesis.android.ui.sources.ResyncMembers
 import dev.omnesis.android.ui.sources.ResyncSheetBody
+import dev.omnesis.android.ui.sources.SourceAboutContent
 import dev.omnesis.android.ui.sources.SourceActionNote
+import dev.omnesis.android.ui.sources.SourceActionResult
 import dev.omnesis.android.ui.sources.SourceAdminUi
+import dev.omnesis.android.ui.sources.SourceDetailAction
 import dev.omnesis.android.ui.sources.SourceDetailContent
 import dev.omnesis.android.ui.sources.SourceDetailUi
 import dev.omnesis.android.ui.sources.SourceHostDeviceUi
@@ -80,10 +88,10 @@ class SourceAdminScreenshotTest {
         memberModes = ResyncMode.entries, historyImport = spec,
     )
 
-    private fun detail(admin: SourceAdminUi, hosts: List<SourceHostDeviceUi>, note: SourceActionNote? = null) = SourceDetailUi(
+    private fun detail(admin: SourceAdminUi, hosts: List<SourceHostDeviceUi>, result: SourceActionResult? = null) = SourceDetailUi(
         sourceId = "notes:local", label = "Notes", accountId = "local", icon = SourceIconModel(fallbackInitial = "N"), type = "notes",
         hostDevices = hosts, syncState = "synced", lastSyncAt = "2026-01-06T08:55:00Z", percentIndexed = 100.0,
-        progressPercent = null, progressMessage = null, admin = admin, note = note,
+        progressPercent = null, progressMessage = null, admin = admin, result = result,
     )
 
     @Test fun a_source_two_devices_share() = both("source_admin_shared") {
@@ -97,7 +105,44 @@ class SourceAdminScreenshotTest {
             SourceHostDeviceUi(studio.id, studio.name, state = MemberState.Synced, lastSyncAt = "2026-01-06T08:55:00Z"),
             SourceHostDeviceUi(travel.id, travel.name, state = MemberState.Offline),
         )
-        SourceDetailContent(Loadable.Content(detail(shared, hosts, note)), onBack = {}, onRetry = {}, onOpenRecent = {})
+        SourceDetailContent(Loadable.Content(detail(shared, hosts, SourceActionResult(SourceDetailAction.Sync, note))), onBack = {}, onRetry = {}, onOpenRecent = {})
+    }
+
+    /** A failure, a sign-in to renew, long names and every row a source can have, on a page tall enough for all of it. */
+    private val busy = detail(
+        shared.copy(capturesPages = true),
+        listOf(
+            SourceHostDeviceUi(
+                studio.id, "Maya's studio workstation upstairs", state = MemberState.NeedsSignIn,
+                notices = listOf(NoticeUi(NoticeSeverity.ERROR, "Sign-in needed", detail = "Example Mail stopped accepting this sign-in on Monday.")),
+            ),
+            SourceHostDeviceUi(travel.id, travel.name, state = MemberState.Synced, lastSyncAt = "2026-01-06T08:55:00Z"),
+        ),
+        SourceActionResult(SourceDetailAction.Pause, error = "Couldn't reach Omnesis. Check the connection and try again."),
+    ).copy(
+        label = "Example Mail and Calendar Archive", accountId = "maya.reeves.archive@example.com", syncState = "needs-auth",
+        percentIndexed = 64.0, settingsAvailable = true,
+    )
+
+    @Composable
+    private fun BusyDetail() =
+        SourceDetailContent(Loadable.Content(busy), onBack = {}, onRetry = {}, onOpenRecent = {}, importRunning = true, onSignInAgain = {})
+
+    @Config(qualifiers = "w411dp-h1500dp-xxhdpi")
+    @Test fun a_busy_source() = both("source_detail_busy") { BusyDetail() }
+
+    @Config(qualifiers = "w411dp-h2400dp-xxhdpi")
+    @Test fun a_busy_source_in_large_text() = both("source_detail_busy_large_text") {
+        val density = LocalDensity.current
+        CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = 2f)) { BusyDetail() }
+    }
+
+    @Test fun about_a_source() = both("source_about") {
+        val coverage = OmnesisJson.decodeFromString<SourceWatermark>(
+            """{"sourceId":"notes:local","guarantee":"snapshot","semanticTimeThrough":"2026-01-06T08:00:00Z",
+            "observedAt":"2026-01-06T08:55:00Z","committedAt":"2026-01-06T08:55:00Z"}""",
+        )
+        SourceAboutContent(Loadable.Content(busy.copy(coverage = Loadable.Content(coverage))), onBack = {})
     }
 
     @Test fun a_source_one_device_hosts() = both("source_admin_one_device") {
@@ -109,16 +154,16 @@ class SourceAdminScreenshotTest {
     }
 
     @Test fun adding_a_device() = sheet("source_host_join") {
-        HostChangeSheetBody(HostChange.Join, "Notes", "notes:local", shared.copy(join = listOf(home, DeviceChoice("d", "attic-pi"))), {}, {})
+        HostChangeSheetBody(HostChange.Join, "Notes", shared.copy(join = listOf(home, DeviceChoice("d", "attic-pi"))), {}, {})
     }
 
     @Test fun removing_a_device_that_takes_its_data() = sheet("source_host_detach") {
-        HostChangeSheetBody(HostChange.Detach, "Notes", "notes:local", shared, {}, {}, initial = travel.id)
+        HostChangeSheetBody(HostChange.Detach, "Notes", shared, {}, {}, initial = travel.id)
     }
 
     @Test fun moving_to_another_device() = sheet("source_host_move") {
         val admin = SourceAdminUi(members = listOf(studio), move = listOf(home))
-        HostChangeSheetBody(HostChange.Move, "Notes", "notes:local", admin, {}, {}, initial = home.id)
+        HostChangeSheetBody(HostChange.Move, "Notes", admin, {}, {}, initial = home.id)
     }
 
     @Test fun resyncing_one_device() = sheet("source_resync_one_device") {

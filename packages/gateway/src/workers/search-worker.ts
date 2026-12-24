@@ -73,7 +73,6 @@ import { LexicalIndexFollower } from "../search/lexical-index-follower.js";
 import { openIndexDb } from "../indexer/db.js";
 import { UsearchReadRegistry } from "../indexer/usearch-read-registry.js";
 import { SharedRowReaders } from "./row-readers.js";
-import { deprioritizeBackgroundWorker } from "./worker-priority.js";
 import type { LexicalIndexData } from "../search/lexical-index-data.js";
 
 import type Database from "better-sqlite3";
@@ -179,18 +178,10 @@ async function handleInit(init: SearchInit): Promise<void> {
     state = { indexDb, usearchRead, lexical, rowReaders, heartbeatInterval, shuttingDown: false };
     if (pendingLexical) attachLexicalIndex(pendingLexical);
 
-    // Yield CPU to real-time work under contention. Search candidate-gen is
-    // user-facing, but it runs at the same OS priority as the main loop and the
-    // embedder unless reniced; renicing DOWN lets the kernel prefer main-thread
-    // work when cores are contended.
-    const nice = deprioritizeBackgroundWorker(init.backgroundWorkerNice, "search", (m) =>
-      log("warn", "search-worker", m),
-    );
     log(
       "info",
       "search-worker",
-      `ready — read-only index.db handle on ${init.indexDbPath} (${usearchRead.size()} vectors)` +
-        (nice !== null ? ` (background nice ${nice})` : ""),
+      `ready — read-only index.db handle on ${init.indexDbPath} (${usearchRead.size()} vectors)`,
     );
     post({ type: "ready" });
   } catch (err) {
@@ -367,7 +358,7 @@ parentPort.on("message", (msg: MainToSearch) => {
             indexDb: live.indexDb,
             usearchRead: live.usearchRead,
             lexicalRanker: live.lexical.ranker,
-            rowReaders: live.rowReaders,
+            rowReaders: msg.background ? undefined : live.rowReaders,
           },
           request,
           checkpoint,

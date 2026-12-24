@@ -5,7 +5,6 @@ package dev.omnesis.android.screenshots
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -34,7 +33,11 @@ import dev.omnesis.android.transport.dto.PersonDetail
 import dev.omnesis.android.transport.dto.PersonSummary
 import dev.omnesis.android.transport.dto.SelfCandidate
 import dev.omnesis.android.ui.common.Loadable
-import dev.omnesis.android.ui.people.DecisionBody
+import dev.omnesis.android.ui.common.GroupedContent
+import dev.omnesis.android.ui.common.GroupedPage
+import dev.omnesis.android.ui.common.RowGroup
+import dev.omnesis.android.ui.people.JudgementRecord
+import dev.omnesis.android.ui.people.DecisionRecord
 import dev.omnesis.android.ui.people.MergeCandidatesContent
 import dev.omnesis.android.ui.people.MergeIdentity
 import dev.omnesis.android.ui.people.MergePickerState
@@ -48,6 +51,7 @@ import dev.omnesis.android.ui.people.PersonMergePickerBody
 import dev.omnesis.android.ui.people.PersonMergeState
 import dev.omnesis.android.ui.people.SelfCandidateBanner
 import dev.omnesis.android.ui.people.SelfCandidateState
+import dev.omnesis.android.ui.people.SuggestionAnswer
 import kotlinx.serialization.json.Json
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -225,6 +229,19 @@ class PeopleActionsScreenshotTest {
     }
 
     @Test
+    fun merged_person() = capture("merged_person") {
+        MergeRulesContent(Loadable.Content(identities), {}, {}, iconFor = iconFor, initiallyOpen = "maya")
+    }
+
+    @Test
+    fun merged_person_undo_refused() = capture("merged_person_undo_refused") {
+        MergeRulesContent(
+            Loadable.Content(identities), {}, {}, iconFor = iconFor, initiallyOpen = "maya",
+            undo = MergeUndoState(error = GatewayException.Forbidden()),
+        )
+    }
+
+    @Test
     fun merge_rules_undo_failed() = capture("merge_rules_undo_failed") {
         MergeRulesContent(
             Loadable.Content(identities), {}, {}, iconFor = iconFor,
@@ -242,7 +259,31 @@ class PeopleActionsScreenshotTest {
     )
 
     @Test
-    fun merge_candidates_with_opinions() = capture("merge_candidates_opinions") {
+    fun merge_candidates_answered() = capture("merge_candidates_answered") {
+        MergeCandidatesContent(
+            state = Loadable.Content(
+                MergeCandidatesResponse(
+                    items = listOf(candidate("david", "David Lin", null, null)),
+                    counts = MergeCandidateCounts(pending = 1),
+                ),
+            ),
+            onBack = {}, onRetry = {}, iconFor = iconFor,
+            initialAnswers = mapOf(
+                "maya" to SuggestionAnswer.Settled(0, "Merged 2 people. You can undo this in Merged people."),
+                "david" to SuggestionAnswer.Refused("The gateway took too long to answer. Try again."),
+            ),
+        )
+    }
+
+    @Test
+    @Config(fontScale = 1.6f)
+    fun merge_candidates_large_text() = capture("merge_candidates_large_text") { Opinions() }
+
+    @Test
+    fun merge_candidates_with_opinions() = capture("merge_candidates_opinions") { Opinions() }
+
+    @Composable
+    private fun Opinions() {
         MergeCandidatesContent(
             state = Loadable.Content(
                 MergeCandidatesResponse(
@@ -257,25 +298,41 @@ class PeopleActionsScreenshotTest {
         )
     }
 
-    @Test
-    fun judge_decision() = capture("judge_decision") {
-        Panel {
-            DecisionBody(
-                MergeDecisionInspection(
-                    input = MergeDecisionInput(
-                        availability = "available",
-                        request = Json.parseToJsonElement(
-                            """{"state":{"left":"Maya Reeves, maya.reeves@example.com","right":"Maya (mobile), +1 (555) 010-0143"},
-                               "questions":{"same_person":{"instructions":"Are these one person?","criteria":["Different people","One person"]}}}""",
-                        ),
-                        response = Json.parseToJsonElement(
-                            """{"model":"example-judge","answers":{"same_person":{"type":"score","score":0.94,"confidence":0.8,
-                               "explanation":"Both were invited to the same rehearsal.","probabilities":{"0":0.06,"1":0.94}}}}""",
-                        ),
-                    ),
+    private val decision = DecisionRecord.Loaded(
+        MergeDecisionInspection(
+            input = MergeDecisionInput(
+                availability = "available",
+                request = Json.parseToJsonElement(
+                    """{"state":"Side A: Maya Reeves, maya.reeves@example.com. Side B: Maya (mobile), +1 (555) 010-0143.","questions":{
+                       "individuals":{"instructions":"Is each side one human being?","criteria":[
+                         "At least one side is not a person: a room, a list or a team mailbox.","Both sides are people."]},
+                       "samePerson":{"instructions":"Do both sides describe the same human being?","criteria":[
+                         "Different people.","Cannot tell from this evidence.","The same person: one individual under two addresses."]}}}""",
                 ),
-            )
-            Box(Modifier.fillMaxWidth()) { DecisionBody(MergeDecisionInspection()) }
+                response = Json.parseToJsonElement(
+                    """{"model":"example-judge","answers":{
+                       "individuals":{"type":"score","score":0.98,"probabilities":{"0":0.02,"1":0.98}},
+                       "samePerson":{"type":"score","score":1.9,"confidence":0.8,"explanation":"Both were invited to the same rehearsal.",
+                         "probabilities":{"0":0.02,"1":0.06,"2":0.92}}}}""",
+                ),
+            ),
+        ),
+    )
+
+    @Composable
+    private fun Decision(record: DecisionRecord, technical: Boolean = false) = GroupedPage {
+        RowGroup {
+            row { GroupedContent { JudgementRecord(judgement, "Maya Reeves and Maya (mobile)", record, startTechnical = technical) } }
         }
     }
+
+    @Test
+    fun judge_decision() = capture("judge_decision") { Decision(decision) }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w411dp-h1300dp-xxhdpi")
+    fun judge_decision_technical() = capture("judge_decision_technical") { Decision(decision, technical = true) }
+
+    @Test
+    fun judge_decision_missing() = capture("judge_decision_missing") { Decision(DecisionRecord.Missing, technical = true) }
 }

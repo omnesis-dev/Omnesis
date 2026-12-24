@@ -148,13 +148,11 @@ LIVE_SUITES=(
   GatewayLiveE2ETests
   GatewayLiveE2EPoliciesTests
   GatewayLiveE2EWatchesTests
-  GatewayLiveE2ERecordingsTests
   GatewayLiveE2EAccessTests
   GatewayLiveE2ESettingsTests
   GatewayLiveE2EFindingTests
   GatewayLiveE2EAddSourceTests
   GatewayLiveE2ESourceAdminTests
-  GatewayLiveE2EDebugTests
 )
 echo "→ Running the live suites against the gateway…"
 # Hand the URL + token to the simulator's test process via a file at a

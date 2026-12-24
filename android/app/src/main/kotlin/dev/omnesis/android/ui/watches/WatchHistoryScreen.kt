@@ -7,22 +7,15 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.UnfoldMore
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -32,22 +25,28 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import dev.omnesis.android.R
 import dev.omnesis.android.designsystem.components.LoadingRows
 import dev.omnesis.android.designsystem.components.LoadingStyle
 import dev.omnesis.android.designsystem.components.LoadingView
-import dev.omnesis.android.designsystem.theme.OmSpacing
 import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.transport.dto.WatchCompileRecord
 import dev.omnesis.android.transport.dto.WatchPage
 import dev.omnesis.android.ui.common.GatewayErrorView
+import dev.omnesis.android.ui.common.GroupedContent
+import dev.omnesis.android.ui.common.GroupedPage
+import dev.omnesis.android.ui.common.GroupedRow
 import dev.omnesis.android.ui.common.Loadable
+import dev.omnesis.android.ui.common.PageHeader
+import dev.omnesis.android.ui.common.RowGroup
+import dev.omnesis.android.ui.common.StatusLine
 import dev.omnesis.android.ui.common.TimeFormat
 import dev.omnesis.android.ui.common.classifyGatewayError
 
 /**
- * What was asked for, what the agent will do when the watch fires, how often that should be, and
- * every decision since the request.
+ * What the agent does when the watch fires, what was asked for, how often that should be, and every
+ * decision since the request.
  */
 @Composable
 internal fun WatchHistoryContent(
@@ -58,67 +57,51 @@ internal fun WatchHistoryContent(
 ) {
     val c = OmTheme.colors
     val resources = LocalContext.current.resources
-    Column(
-        modifier.fillMaxSize().background(c.bgPrimary).verticalScroll(rememberScrollState()).padding(OmSpacing.lg),
-        verticalArrangement = Arrangement.spacedBy(OmSpacing.md),
-    ) {
-        SectionHeading(stringResource(R.string.watch_compile_asked_heading).uppercase())
-        page.request?.let { LabelledText(stringResource(R.string.watch_request), it) }
-        page.disclosure?.interpretation?.takeIf { it.isNotBlank() && it != page.request }?.let {
-            LabelledText(stringResource(R.string.watch_read_as), it)
-        }
-        if (page.compileRunId != null) {
-            TextButton(onClick = onOpenCompile, modifier = Modifier.offset(x = -OmSpacing.md).testTag("watch-open-compile")) {
-                Text(stringResource(R.string.watch_see_transcript))
-            }
-        }
-        page.disclosure?.let { disclosure ->
-            SectionHeading(stringResource(R.string.watch_instructions).uppercase())
-            SelectionContainer {
-                Text(
-                    ui.instructions?.instructions ?: disclosure.instruction?.takeIf { it.isNotBlank() }
-                        ?: stringResource(R.string.watch_no_instructions),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = c.textPrimary,
-                )
-            }
-            ui.instructions?.prefer?.let {
-                Text(it.text, style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
-            }
-        }
-        resources.watchFiringEstimateText(page.delivery?.firingEstimate)?.let {
-            SectionHeading(stringResource(R.string.watch_how_often).uppercase())
-            Text(it, style = MaterialTheme.typography.bodyMedium, color = c.textPrimary)
-        }
-        SectionHeading(stringResource(R.string.watch_decisions).uppercase())
-        val activity = (ui.activity as? Loadable.Content)?.value.orEmpty()
-        resources.watchDecisionEntries(page, activity).forEach { entry ->
-            Column {
-                Text(entry.sentence, style = MaterialTheme.typography.bodyMedium, color = c.textPrimary)
-                entry.at?.let {
-                    Text(TimeFormat.dateTime(it), style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+    val instructions = page.disclosure?.let { disclosure ->
+        ui.instructions?.instructions ?: disclosure.instruction?.takeIf { it.isNotBlank() } ?: stringResource(R.string.watch_no_instructions)
+    }
+    val unreadable = stringResource(R.string.watch_history_unreadable)
+    val transcript = stringResource(R.string.watch_transcript_title)
+    val decisions = resources.watchDecisionEntries(page, (ui.activity as? Loadable.Content)?.value.orEmpty())
+    GroupedPage(modifier) {
+        instructions?.let { text ->
+            RowGroup(header = stringResource(R.string.watch_instructions)) {
+                row {
+                    GroupedContent {
+                        SelectionContainer { Text(text, style = MaterialTheme.typography.bodyLarge, color = c.textPrimary) }
+                        ui.instructions?.prefer?.let { Text(it.text, style = MaterialTheme.typography.bodySmall, color = c.textSecondary) }
+                    }
                 }
             }
         }
-        when (ui.activity) {
-            Loadable.Loading -> LoadingRows(style = LoadingStyle.Detail)
-            is Loadable.Error -> Text(
-                stringResource(R.string.watch_history_unreadable),
-                style = MaterialTheme.typography.bodySmall,
-                color = c.warning,
-            )
-            is Loadable.Content -> Unit
+        RowGroup(header = stringResource(R.string.watch_compile_asked_heading)) {
+            page.request?.let { row { LabelledText(stringResource(R.string.watch_request), it) } }
+            page.disclosure?.interpretation?.takeIf { it.isNotBlank() && it != page.request }?.let {
+                row { LabelledText(stringResource(R.string.watch_read_as), it) }
+            }
+            if (page.compileRunId != null) link(transcript, modifier = Modifier.testTag("watch-open-compile"), onClick = onOpenCompile)
+        }
+        resources.watchFiringEstimateText(page.delivery?.firingEstimate)?.let { estimate ->
+            RowGroup(header = stringResource(R.string.watch_how_often)) {
+                row { GroupedContent { Text(estimate, style = MaterialTheme.typography.bodyLarge, color = c.textPrimary) } }
+            }
+        }
+        RowGroup(header = stringResource(R.string.watch_decisions)) {
+            decisions.forEach { entry -> row { GroupedRow(entry.sentence, entry.at?.let(TimeFormat::dateTime)) } }
+            when (ui.activity) {
+                Loadable.Loading -> row { GroupedContent { LoadingRows(style = LoadingStyle.Detail) } }
+                is Loadable.Error -> outcome(unreadable, failed = true)
+                is Loadable.Content -> Unit
+            }
         }
     }
 }
 
 @Composable
-private fun LabelledText(label: String, value: String) {
-    Column {
-        Text(label, style = MaterialTheme.typography.labelSmall, color = OmTheme.colors.textSecondary)
-        SelectionContainer {
-            Text(value, style = MaterialTheme.typography.bodyMedium, color = OmTheme.colors.textPrimary)
-        }
+private fun LabelledText(label: String, value: String) = GroupedContent {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(label, style = MaterialTheme.typography.bodySmall, color = OmTheme.colors.textSecondary)
+        SelectionContainer { Text(value, style = MaterialTheme.typography.bodyLarge, color = OmTheme.colors.textPrimary) }
     }
 }
 
@@ -144,81 +127,62 @@ internal fun WatchCompileRecordContent(
         )
         is Loadable.Content -> loaded.value
     }
-    LazyColumn(
-        modifier = surface,
-        contentPadding = PaddingValues(OmSpacing.lg),
-        verticalArrangement = Arrangement.spacedBy(OmSpacing.md),
-    ) {
-        item("head") { CompileRecordHead(record) }
+    GroupedPage(modifier) {
+        PageHeader(record.request ?: stringResource(R.string.watch_compile_untitled)) {
+            StatusLine(
+                LocalContext.current.resources.watchCompileOutcome(record),
+                when (record.status) {
+                    "completed" -> c.success
+                    "failed" -> c.warning
+                    else -> c.textSecondary
+                },
+            )
+            record.startedAt?.let { Text(TimeFormat.dateTime(it), style = MaterialTheme.typography.bodySmall, color = c.textSecondary) }
+        }
         if (record.refusals.isNotEmpty()) {
-            item("why") {
-                Column(verticalArrangement = Arrangement.spacedBy(OmSpacing.sm)) {
-                    SectionHeading(stringResource(R.string.watch_compile_why_heading).uppercase())
-                    record.refusals.forEach { Text(it, style = MaterialTheme.typography.bodyMedium, color = c.textPrimary) }
+            RowGroup(header = stringResource(R.string.watch_compile_why_heading)) {
+                record.refusals.forEach { reason ->
+                    row { GroupedContent { Text(reason, style = MaterialTheme.typography.bodyLarge, color = c.textPrimary) } }
                 }
             }
         }
-        item("transcript-head") {
-            Column(verticalArrangement = Arrangement.spacedBy(OmSpacing.sm)) {
-                SectionHeading(stringResource(R.string.watch_transcript).uppercase())
-                if (record.attempts.isEmpty()) {
-                    Text(
-                        stringResource(R.string.watch_transcript_none),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = c.textSecondary,
-                    )
-                } else if (record.attempts.size > 1) {
-                    AttemptMenu(record.attempts, ui.attempt, onOpenAttempt)
-                }
-            }
-        }
-        if (record.attempts.isNotEmpty()) {
-            when (val entries = ui.entries) {
-                Loadable.Loading -> item("transcript-loading") { LoadingRows(style = LoadingStyle.Detail) }
-                is Loadable.Error -> item("transcript-error") {
-                    Text(
-                        classifyGatewayError(entries.throwable),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = c.textSecondary,
-                    )
-                }
-                is Loadable.Content -> items(entries.value, key = { "entry:${it.seq}" }) { CompileEntryRow(it) }
-            }
-        }
+        if (record.attempts.size > 1) RowGroup { row { AttemptRow(record.attempts, ui.attempt, onOpenAttempt) } }
+        CompileTranscriptGroup(record, ui)
     }
 }
 
 @Composable
-private fun CompileRecordHead(record: WatchCompileRecord) {
-    val c = OmTheme.colors
-    Column(verticalArrangement = Arrangement.spacedBy(OmSpacing.xs)) {
-        Text(
-            record.request ?: stringResource(R.string.watch_compile_untitled),
-            style = MaterialTheme.typography.titleMedium,
-            color = c.textPrimary,
-        )
-        Text(
-            LocalContext.current.resources.watchCompileOutcome(record),
-            style = MaterialTheme.typography.bodyMedium,
-            color = if (record.status == "failed") c.warning else c.textSecondary,
-        )
-        listOfNotNull(
-            record.model?.let { stringResource(R.string.watch_compile_model, it) },
-            record.startedAt?.let { TimeFormat.dateTime(it) },
-        ).forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = c.textSecondary) }
+private fun CompileTranscriptGroup(record: WatchCompileRecord, ui: WatchCompileUi) {
+    val none = stringResource(R.string.watch_transcript_none)
+    RowGroup(
+        header = stringResource(R.string.watch_transcript),
+        footer = record.model?.let { stringResource(R.string.watch_compile_model, it) },
+    ) {
+        if (record.attempts.isEmpty()) {
+            row { GroupedContent { Text(none, style = MaterialTheme.typography.bodyMedium, color = OmTheme.colors.textSecondary) } }
+            return@RowGroup
+        }
+        when (val entries = ui.entries) {
+            Loadable.Loading -> row { GroupedContent { LoadingRows(style = LoadingStyle.Detail) } }
+            is Loadable.Error -> outcome(classifyGatewayError(entries.throwable), failed = true)
+            is Loadable.Content -> entries.value.forEach { entry -> row { CompileEntryRow(entry) } }
+        }
     }
 }
 
+/** Which attempt's transcript is shown, chosen from a menu on its own row. */
 @Composable
-private fun AttemptMenu(attempts: List<WatchCompileRecord.Attempt>, selected: String?, onSelect: (String) -> Unit) {
+private fun AttemptRow(attempts: List<WatchCompileRecord.Attempt>, selected: String?, onSelect: (String) -> Unit) {
     var open by remember { mutableStateOf(false) }
     @Composable
     fun label(index: Int): String =
         stringResource(R.string.watch_attempt, (attempts.getOrNull(index)?.attempt ?: (index + 1)).toString())
-    Box(Modifier.fillMaxWidth()) {
-        OutlinedButton(onClick = { open = true }) {
-            Text(label(attempts.indexOfFirst { it.fileName == selected }.coerceAtLeast(0)))
-        }
+    Box {
+        GroupedRow(
+            label(attempts.indexOfFirst { it.fileName == selected }.coerceAtLeast(0)),
+            trailing = { Icon(Icons.Outlined.UnfoldMore, contentDescription = null, tint = OmTheme.colors.textMuted) },
+            onClick = { open = true },
+        )
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             attempts.forEachIndexed { index, attempt ->
                 DropdownMenuItem(text = { Text(label(index)) }, onClick = { open = false; onSelect(attempt.fileName) })

@@ -54,7 +54,7 @@ class SourceRemovalUiTest {
                 )
             }
         }
-        compose.onNodeWithText("Source removed").assertExists()
+        compose.onNodeWithText("This source no longer exists").assertExists()
         compose.onNodeWithText("Sync now").assertDoesNotExist()
         compose.onNodeWithText("Remove whole source").assertDoesNotExist()
     }
@@ -64,10 +64,13 @@ class SourceRemovalUiTest {
         var removed = false
         compose.setContent {
             OmnesisTheme(darkTheme = false) {
-                RemoveSourceDialog("Notes", onConfirm = { removed = true }, onDismiss = {})
+                RemoveSourceSheetBody(onConfirm = { removed = true }, onCancel = {})
             }
         }
-        compose.onNodeWithText("Remove Notes from all devices?").assertExists()
+        compose.onNodeWithText("Remove whole source?").assertExists()
+        compose.onNodeWithText("Your backups and files you exported are not deleted.", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Details").performClick()
+        compose.onNodeWithText("Your backups and files you exported are not deleted.", substring = true).assertExists()
         compose.onNodeWithText("Cancel").performClick()
         assertTrue(!removed)
         compose.onNodeWithText("Remove whole source").performClick()

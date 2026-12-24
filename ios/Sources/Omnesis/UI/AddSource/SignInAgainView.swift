@@ -30,6 +30,7 @@ struct SignInAgainView: View {
                             AddSourceLead(text: AddSourceCopy.affects(sourceNames.joined(separator: ", ")))
                         }
                     }
+                    .padding(.bottom, Theme.Spacing.lg)
                     stage
                 }
                 .padding(Theme.Spacing.lg)
@@ -45,8 +46,17 @@ struct SignInAgainView: View {
             }
         }
         .task { await flow.start() }
+        // A stray swipe would stop the sign-in and lose what was typed; Close still leaves.
+        .interactiveDismissDisabled(isSigningIn)
         .onDisappear { flow.leave() }
         .omnesisColorScheme()
+    }
+
+    private var isSigningIn: Bool {
+        switch flow.stage {
+        case .credentials, .signIn: true
+        default: false
+        }
     }
 
     @ViewBuilder
@@ -89,7 +99,7 @@ struct SignInAgainView: View {
                 text: AddSourceCopy.renewedTail
             )
             SignInAftermath(notices: record.notices, accessEndsAt: record.accessEndsAt)
-            Button(AddSourceCopy.done) { dismiss() }.buttonStyle(AccessPrimaryButtonStyle())
+            Button(AddSourceCopy.done) { dismiss() }.buttonStyle(GroupedConfirmButtonStyle())
         case .failed(let text):
             AddSourceNote(tone: .danger, text: text)
             retryButton
@@ -97,12 +107,13 @@ struct SignInAgainView: View {
     }
 
     private var retryButton: some View {
-        Button(AddSourceCopy.tryAgain) { flow.retrySignIn() }.buttonStyle(AccessPrimaryButtonStyle())
+        Button(AddSourceCopy.tryAgain) { flow.retrySignIn() }.buttonStyle(GroupedConfirmButtonStyle())
     }
 }
 
 /// The sources that wait for the person: a sign-in to renew, or a permission
-/// to give on a computer.
+/// to give on a computer. Each shows its title alone until it is opened, so
+/// the sources stay in view beneath several of them.
 struct SourceAttentionSection: View {
     let attention: SourceAttention
     let store: AppStore
@@ -111,6 +122,15 @@ struct SourceAttentionSection: View {
     @Binding var signingIn: SignInAgainGroup?
     /// Each provider's own name, once the catalogue has been read.
     @State private var providerNames: [String: String] = [:]
+    @State private var open: Set<String>
+
+    /// `initiallyOpen` names the notices, by group, that start opened, for previews and snapshots.
+    init(attention: SourceAttention, store: AppStore, signingIn: Binding<SignInAgainGroup?>, initiallyOpen: Set<String> = []) {
+        self.attention = attention
+        self.store = store
+        _signingIn = signingIn
+        _open = State(initialValue: initiallyOpen)
+    }
 
     var body: some View {
         VStack(spacing: Theme.Spacing.sm) {
@@ -131,11 +151,16 @@ struct SourceAttentionSection: View {
                 )
             }
             ForEach(attention.remediations) { group in
-                RemediationCard(
-                    group: group,
-                    deviceName: group.deviceId.map(store.hostName) ?? AddSourceCopy.itsCollector,
-                    sourceNames: names(group.sourceIds)
-                )
+                AttentionNotice(
+                    tone: .warning,
+                    title: AddSourceCopy.remedyOn(
+                        group.remediation.summary,
+                        group.deviceId.map(store.hostName) ?? AddSourceCopy.itsCollector
+                    ),
+                    isOpen: isOpen(group.id)
+                ) {
+                    RemediationSteps(group: group, sourceNames: names(group.sourceIds))
+                }
             }
         }
         .task(id: attention.lapsed.isEmpty && attention.expiring.isEmpty) {
@@ -146,20 +171,24 @@ struct SourceAttentionSection: View {
     }
 
     private func providerName(_ group: SignInAgainGroup) -> String {
-        providerNames[group.providerType] ?? group.providerType.capitalized
+        providerNames[group.providerType] ?? names(group.sourceIds)
     }
 
     private func card(_ group: SignInAgainGroup, tone: AddSourceNote.Tone, title: String, details: [String]) -> some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            AddSourceNote(
-                tone: tone,
-                title: title,
-                text: "\(group.accountId) · \(store.hostName(group.deviceId))",
-                details: details
-            )
+        AttentionNotice(tone: tone, title: title, isOpen: isOpen(group.id)) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(verbatim: "\(group.accountId) · \(store.hostName(group.deviceId))").font(.subheadline)
+                ForEach(details, id: \.self) { Text($0).font(.footnote) }
+            }
+            .foregroundStyle(Theme.textSecondary)
+            .fixedSize(horizontal: false, vertical: true)
             Button(AddSourceCopy.signInAgain) { signingIn = group }
-                .buttonStyle(AccessSecondaryButtonStyle())
+                .buttonStyle(GroupedSecondaryButtonStyle())
         }
+    }
+
+    private func isOpen(_ id: String) -> Binding<Bool> {
+        Binding(get: { open.contains(id) }, set: { if $0 { open.insert(id) } else { open.remove(id) } })
     }
 
     private func names(_ sourceIds: [String]) -> String {
@@ -167,84 +196,86 @@ struct SourceAttentionSection: View {
     }
 }
 
-/// A fix to carry out on one computer, in the source's own steps.
-private struct RemediationCard: View {
-    let group: RemediationGroup
-    let deviceName: String
-    let sourceNames: String
-    @State private var showsSteps = false
+/// One thing that waits for the person: its title, and what to do about it once opened.
+struct AttentionNotice<Content: View>: View {
+    let tone: AddSourceNote.Tone
+    let title: String
+    @Binding var isOpen: Bool
+    @ViewBuilder let content: () -> Content
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            AddSourceNote(
-                tone: .warning,
-                title: AddSourceCopy.remedyOn(group.remediation.summary, deviceName),
-                details: [AddSourceCopy.affects(sourceNames)]
-            )
-            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                ForEach(Array(steps.enumerated()), id: \.offset) { index, step in
-                    HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.sm) {
-                        Text(verbatim: "\(index + 1).").monospacedDigit()
-                        MarkdownView(text: step, bodySize: 14)
-                    }
-                    .font(.subheadline)
-                    .foregroundStyle(Theme.textSecondary)
+        VStack(alignment: .leading, spacing: 0) {
+            Button {
+                withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) { isOpen.toggle() }
+            } label: {
+                HStack(spacing: Theme.Spacing.sm) {
+                    Image(systemName: tone.symbol).foregroundStyle(tone.color).accessibilityHidden(true)
+                    Text(title)
+                        .fontWeight(.semibold)
+                        .foregroundStyle(Theme.textPrimary)
+                        .lineLimit(isOpen ? nil : 2)
+                        .multilineTextAlignment(.leading)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Image(systemName: "chevron.down")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(Theme.textMuted)
+                        .rotationEffect(.degrees(isOpen ? 180 : 0))
+                        .accessibilityHidden(true)
                 }
-                if let executable = group.remediation.executable {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(AddSourceCopy.executableLabel).font(.footnote.weight(.medium)).foregroundStyle(Theme.textPrimary)
-                        Text(executable)
-                            .font(.footnote.monospaced())
-                            .foregroundStyle(Theme.textPrimary)
-                            .textSelection(.enabled)
-                        Text(AddSourceCopy.executableTitle).font(.footnote).foregroundStyle(Theme.textSecondary)
-                    }
-                    .fixedSize(horizontal: false, vertical: true)
-                }
+                .font(.subheadline)
+                .padding(.horizontal, Theme.Spacing.lg)
+                .padding(.vertical, Theme.Spacing.sm)
+                .frame(minHeight: 44)
+                .contentShape(.rect)
             }
-            .padding(.horizontal, Theme.Spacing.md)
+            .buttonStyle(.plain)
+            .accessibilityValue(isOpen ? String(localized: "Expanded") : String(localized: "Collapsed"))
+            if isOpen {
+                VStack(alignment: .leading, spacing: Theme.Spacing.md) { content() }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding([.horizontal, .bottom], Theme.Spacing.lg)
+                    .transition(.opacity)
+            }
+        }
+        .background(tone.color.opacity(0.1), in: RoundedRectangle(cornerRadius: 22))
+        .clipShape(RoundedRectangle(cornerRadius: 22))
+    }
+}
+
+/// A fix to carry out on one computer, in the source's own steps.
+private struct RemediationSteps: View {
+    let group: RemediationGroup
+    let sourceNames: String
+
+    var body: some View {
+        Text(AddSourceCopy.affects(sourceNames))
+            .font(.footnote)
+            .foregroundStyle(Theme.textSecondary)
+            .fixedSize(horizontal: false, vertical: true)
+        ForEach(Array(steps.enumerated()), id: \.offset) { index, step in
+            HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.sm) {
+                Text(verbatim: "\(index + 1).").monospacedDigit()
+                MarkdownView(text: step, bodySize: 14, bodyColor: Theme.textSecondary)
+            }
+            .font(.subheadline)
+            .foregroundStyle(Theme.textSecondary)
+        }
+        if let executable = group.remediation.executable {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(AddSourceCopy.executableLabel).font(.footnote.weight(.medium)).foregroundStyle(Theme.textPrimary)
+                Text(executable)
+                    .font(.footnote.monospaced())
+                    .foregroundStyle(Theme.textPrimary)
+                    .textSelection(.enabled)
+                Text(AddSourceCopy.executableTitle).font(.footnote).foregroundStyle(Theme.textSecondary)
+            }
+            .fixedSize(horizontal: false, vertical: true)
         }
     }
 
     private var steps: [String] {
         group.remediation.steps + (group.remediation.restartRequired ? [AddSourceCopy.restartCollector] : [])
-    }
-}
-
-/// Signs in again from a source's own page, when the source runs on a sign-in.
-struct SignInAgainRow: View {
-    let source: SourceRecord
-    @Environment(AppStore.self) private var store
-    @State private var signingIn: SignInAgainGroup?
-    @State private var hasSignIn = false
-
-    var body: some View {
-        let group = store.signInBehind(source)
-        // A stack rather than a group: it is there before the row is, which the
-        // task that decides on the row needs.
-        VStack(spacing: 0) {
-            if let group, hasSignIn || store.sourceAttention.needsSignIn(source.id) {
-                Button { signingIn = group } label: { label }.buttonStyle(.plain)
-                Divider().background(Theme.borderLight)
-            }
-        }
-        .signInAgainSheet($signingIn)
-        .task {
-            guard group != nil, let offers = try? await store.admin?.sourceOffers() else { return }
-            hasSignIn = offers.first { $0.id == source.type }?.hasAuthFlow == true
-        }
-    }
-
-    private var label: some View {
-        HStack(spacing: Theme.Spacing.sm) {
-            Image(systemName: "person.badge.key").font(.system(size: 14)).foregroundStyle(Theme.accent).frame(width: 20)
-            Text(AddSourceCopy.signInAgain).scaledFont(size: 14).foregroundStyle(Theme.accent)
-            Spacer()
-            Image(systemName: "chevron.right").font(.system(size: 11)).foregroundStyle(Theme.textMuted)
-        }
-        .padding(.horizontal, Theme.Spacing.md)
-        .padding(.vertical, 12)
-        .contentShape(.rect)
     }
 }
 

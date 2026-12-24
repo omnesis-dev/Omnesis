@@ -46,9 +46,11 @@ final class SourceAdminOptionsTests: XCTestCase {
         XCTAssertEqual(options.hostChanges, [.join, .detach])
         XCTAssertEqual(options.join.map(\.id), ["third"])
         XCTAssertEqual(options.memberModes, SourceResyncMode.allCases)
-        let words = options.explanation(.detach, device: options.members[1], sourceId: "notes:local")
-        XCTAssertTrue(words.hasPrefix("Delete travel-laptop's managed gateway contribution to notes:local."), words)
-        XCTAssertTrue(words.contains("the last member cannot detach"))
+        let words = options.consequence(.detach, device: options.members[1], sourceName: "Notes")
+        XCTAssertEqual(
+            words.text, "Everything travel-laptop sent for Notes is deleted from Omnesis. What the other devices sent stays."
+        )
+        XCTAssertEqual(words.details?.contains("The last device cannot be removed."), true)
     }
 
     func testDevicesThatShareRecordsLeaveThemBehind() throws {
@@ -57,8 +59,10 @@ final class SourceAdminOptionsTests: XCTestCase {
         )
         XCTAssertFalse(options.detachDeletes)
         XCTAssertEqual(options.memberModes, [.inPlace])
-        XCTAssertTrue(options.explanation(.detach, device: options.members[0], sourceId: "notes:local")
-            .hasPrefix("studio-mac stops contributing to notes:local."))
+        XCTAssertEqual(
+            options.consequence(.detach, device: options.members[0], sourceName: "Notes").text,
+            "studio-mac stops reading Notes. What is already in Omnesis stays."
+        )
         // Hosts that take turns share one position, so one cannot be re-read alone.
         let handoff = SourceAdminOptions(source: source("handoff"), descriptor: nil, devices: [], thisDeviceId: nil)
         XCTAssertEqual(handoff.memberModes, [])
@@ -74,10 +78,23 @@ final class SourceAdminOptionsTests: XCTestCase {
         XCTAssertEqual(options.hostChanges, [.move])
         XCTAssertEqual(options.move, [DeviceChoice(id: "travel", name: "travel-laptop")])
         XCTAssertEqual(
-            options.explanation(.move, device: options.move[0], sourceId: "notes:local"),
-            "travel-laptop takes over notes:local; studio-mac stops syncing it. Indexed documents stay, but credentials "
-                + "do not travel — if the source needs a sign-in, sign in on travel-laptop afterwards."
+            options.consequence(.move, device: options.move[0], sourceName: "Notes"),
+            ConsequenceText(text: "travel-laptop reads Notes from now on, and studio-mac stops. What is already in Omnesis "
+                + "stays. If the source needs a sign-in, sign in again on travel-laptop afterwards.")
         )
+    }
+
+    func testADeviceThatIsNotConnectedIsMarkedInThePicker() throws {
+        let devices = try [device("studio", #","online":true"#), device("travel", #","online":false"#)]
+        let shared = SourceAdminOptions(source: source("replicated"), descriptor: nil, devices: devices, thisDeviceId: nil)
+        XCTAssertEqual(shared.members.map(\.offline), [false, true])
+        let single = try SourceAdminOptions(
+            source: source("exclusive", members: ["studio"]),
+            descriptor: descriptor(#","devices":[{"id":"studio"},{"id":"travel"}]"#),
+            devices: devices,
+            thisDeviceId: nil
+        )
+        XCTAssertEqual(single.move.map(\.offline), [true])
     }
 
     func testPushedSourceIsSyncedOnlyByThePhoneThatSendsIt() {
@@ -154,13 +171,17 @@ final class SourceAdminOptionsTests: XCTestCase {
             ])),
             "Sync sent to studio-mac; failed on travel-laptop (offline)"
         )
+        XCTAssertFalse(SourceActionAnswer.sync(.init()).failedSomewhere)
+        XCTAssertTrue(SourceActionAnswer.sync(.init(results: [
+            .init(deviceId: "studio", ok: true, triggered: 1), .init(deviceId: "travel", ok: false, error: "offline"),
+        ])).failedSomewhere)
     }
 
     func testResyncNoteSaysWhereItWentAndWhetherItDeleted() {
         func said(_ outcome: SourceResyncOutcome) -> String {
             sourceActionNote(.resync(outcome), names: names)
         }
-        XCTAssertEqual(said(.init()), "Resync queued; no member is online")
+        XCTAssertEqual(said(.init()), "Resync queued; no device is online")
         XCTAssertEqual(
             said(.init(mode: "in-place", deviceIds: ["studio"], skipped: ["travel"])),
             "Resync sent to studio-mac; travel-laptop was already syncing; nothing was deleted"

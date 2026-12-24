@@ -283,20 +283,6 @@ final class SourceNoticeDecodeTests: XCTestCase {
         XCTAssertEqual(sourceNoticeGroupLabel(severity: .info, count: 3, deviceName: ""), "3 notes")
     }
 
-    func testTheSummaryLabelNamesTheWorstWhenSeveritiesMix() {
-        let mixed = [
-            note,
-            SourceNotice(kind: "error", severity: .error, title: "failed"),
-            note,
-        ]
-        XCTAssertEqual(
-            sourceNoticeSummaryLabel(mixed, deviceNames: ["studio-desk"]),
-            "3 notices, including 1 problem, for studio-desk"
-        )
-        XCTAssertEqual(sourceNoticeSummaryLabel([note, note], deviceNames: []), "2 notes")
-        XCTAssertEqual(sourceNoticeSummaryLabel([], deviceNames: ["studio-desk"]), "")
-    }
-
     func testSinceTextReadsBothTimestampFormsAndIgnoresGarbage() {
         XCTAssertEqual(noticeSinceText("2030-01-02T03:04:05.000Z")?.hasPrefix("Since "), true)
         XCTAssertEqual(noticeSinceText("2030-01-02T03:04:05Z")?.hasPrefix("Since "), true)

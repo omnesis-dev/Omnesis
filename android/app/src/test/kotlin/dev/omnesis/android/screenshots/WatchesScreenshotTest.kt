@@ -246,6 +246,7 @@ class WatchesScreenshotTest {
                     """)),
                 ),
                 onRetry = {},
+                technicalOpen = true,
             )
         }
     }

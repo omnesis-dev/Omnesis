@@ -31,15 +31,15 @@ struct ConfigurationView: View {
                             Text(String(localized: "Set in config (\(draft.overrides(schema, at: []).formatted()))")).tag(true)
                         }
                     }
-                    .listRowBackground(Theme.bgSecondary)
+                    .groupedRows()
                     if search.isEmpty, !setOnly { groups(schema) } else { matches(schema, draft) }
                 }
-                .scrollContentBackground(.hidden)
+                .groupedPage()
                 .searchable(text: $search, prompt: "Name, description, or config path")
             } else if let error = model.loadError {
                 if case .notFound? = error as? GatewayClient.Error {
                     ContentUnavailableView(
-                        "Configuration",
+                        "Advanced configuration",
                         systemImage: "slider.horizontal.3",
                         description: Text(String(localized: """
                         This gateway doesn't have this setting. Update Omnesis on the computer running it.
@@ -54,18 +54,24 @@ struct ConfigurationView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.bgPrimary)
-        .navigationTitle("Configuration")
+        .navigationTitle("Advanced configuration")
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(model.draft?.dirty == true)
         .toolbar {
             if model.draft?.dirty == true {
-                ToolbarItem(placement: .cancellationAction) { Button("Discard") { leaving = true }.disabled(model.saving) }
+                ToolbarItem(placement: .cancellationAction) {
+                    Button { leaving = true } label: { Label("Back", systemImage: "chevron.left") }.disabled(model.saving)
+                }
             }
         }
         .safeAreaInset(edge: .bottom) { ConfigurationSaveBar(model: model) { review() } }
         .task { if model.schema == nil { await model.load(store.admin) } }
         .confirmationDialog("Discard changes?", isPresented: $leaving, titleVisibility: .visible) {
-            Button("Discard changes", role: .destructive) { model.discard() }
+            Button("Discard changes", role: .destructive) {
+                model.discard()
+                dismiss()
+            }
+            Button("Keep editing", role: .cancel) {}
         }
         .sheet(isPresented: $reviewing) { ConfigurationReviewView(model: model).omnesisColorScheme() }
     }
@@ -78,7 +84,7 @@ struct ConfigurationView: View {
         Section {
             ForEach(schema.editableChildren, id: \.key) { ConfigNodeRow(node: $0, path: [$0.key ?? ""], model: model, review: review) }
         }
-        .listRowBackground(Theme.bgSecondary)
+        .groupedRows()
     }
 
     @ViewBuilder
@@ -86,15 +92,17 @@ struct ConfigurationView: View {
         let found = schema.settings(at: [], matching: search).filter { !setOnly || draft.overrides($0.node, at: $0.path) > 0 }
         if found.isEmpty {
             Section { GatewaySettingsNote(text: String(localized: "No settings match this view.")) }
-                .listRowBackground(Theme.bgSecondary)
+                .groupedRows()
         }
-        ForEach(found, id: \.path) { setting in
+        let grouped = Dictionary(grouping: found) { Array($0.path.dropLast()) }
+        let order = found.map { Array($0.path.dropLast()) }.reduce(into: [ConfigDraft.Path]()) { if !$0.contains($1) { $0.append($1) } }
+        ForEach(order, id: \.self) { group in
             Section {
-                ConfigNodeRow(node: setting.node, path: setting.path, model: model, review: review)
+                ForEach(grouped[group] ?? [], id: \.path) { ConfigNodeRow(node: $0.node, path: $0.path, model: model, review: review) }
             } header: {
-                Text(verbatim: setting.path.dropLast().map(ConfigNode.humanize).joined(separator: " › "))
+                Text(verbatim: group.map(ConfigNode.humanize).joined(separator: " › "))
             }
-            .listRowBackground(Theme.bgSecondary)
+            .groupedRows()
         }
     }
 }
@@ -132,7 +140,7 @@ private struct ConfigurationNotices: View {
                     GatewaySettingsNote(text: String(localized: "Saved."), symbol: "checkmark.circle.fill", tint: Theme.success)
                 }
             }
-            .listRowBackground(Theme.bgSecondary)
+            .groupedRows()
         }
     }
 }
@@ -158,7 +166,7 @@ private struct ConfigurationSaveBar: View {
                     .disabled(!draft.canSave || model.saving)
             }
             .padding(Theme.Spacing.md)
-            .background(.bar)
+            .background(Theme.bgPrimary)
         }
     }
 }
@@ -178,14 +186,15 @@ private struct ConfigGroupView: View {
             if let entry = node.value?.first {
                 record(entry)
             } else {
-                ForEach(node.editableChildren, id: \.key) { child in
-                    Section { ConfigNodeRow(node: child, path: path + [child.key ?? ""], model: model, review: review) }
-                        .listRowBackground(Theme.bgSecondary)
+                Section {
+                    ForEach(node.editableChildren, id: \.key) { child in
+                        ConfigNodeRow(node: child, path: path + [child.key ?? ""], model: model, review: review)
+                    }
                 }
+                .groupedRows()
             }
         }
-        .scrollContentBackground(.hidden)
-        .background(Theme.bgPrimary)
+        .groupedPage()
         .navigationTitle(node.key == "*" ? path.last ?? "" : node.title)
         .navigationBarTitleDisplayMode(.inline)
         .safeAreaInset(edge: .bottom) { ConfigurationSaveBar(model: model, review: review) }
@@ -195,7 +204,7 @@ private struct ConfigGroupView: View {
     private func record(_ entry: ConfigNode) -> some View {
         let keys = model.draft?.keys(at: path) ?? []
         if keys.isEmpty {
-            Section { GatewaySettingsNote(text: String(localized: "No entries.")) }.listRowBackground(Theme.bgSecondary)
+            Section { GatewaySettingsNote(text: String(localized: "No entries.")) }.groupedRows()
         }
         ForEach(keys, id: \.self) { key in
             Section {
@@ -204,7 +213,7 @@ private struct ConfigGroupView: View {
             } header: {
                 Text(verbatim: key)
             }
-            .listRowBackground(Theme.bgSecondary)
+            .groupedRows()
         }
         Section {
             HStack {
@@ -218,7 +227,7 @@ private struct ConfigGroupView: View {
                     || keys.contains(newKey.trimmingCharacters(in: .whitespaces)))
             }
         }
-        .listRowBackground(Theme.bgSecondary)
+        .groupedRows()
     }
 }
 
@@ -390,11 +399,10 @@ struct ConfigurationReviewList: View {
                 } header: {
                     Text(verbatim: change.path.map(ConfigNode.humanize).joined(separator: " › "))
                 }
-                .listRowBackground(Theme.bgSecondary)
+                .groupedRows()
             }
         }
-        .scrollContentBackground(.hidden)
-        .background(Theme.bgPrimary)
+        .groupedPage()
     }
 
     private func text(_ value: JSONValue?) -> String {

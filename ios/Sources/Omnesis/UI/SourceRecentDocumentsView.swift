@@ -133,7 +133,7 @@ struct SourceRecentDocumentsView: View {
                                 }
                             }
                             if idx < docs.count - 1 {
-                                Divider().background(Theme.borderLight).padding(.leading, 44)
+                                Divider().background(Theme.borderLight).padding(.leading, 57).padding(.trailing, Theme.Spacing.md)
                             }
                         }
                         ListPagingFooter(
@@ -576,7 +576,7 @@ struct SourceRecentPreviewWrapper: View {
                                 .padding(.horizontal, Theme.Spacing.md)
                                 .padding(.vertical, 10)
                             if idx < docs.count - 1 {
-                                Divider().background(Theme.borderLight).padding(.leading, 44)
+                                Divider().background(Theme.borderLight).padding(.leading, 57).padding(.trailing, Theme.Spacing.md)
                             }
                         }
                     }

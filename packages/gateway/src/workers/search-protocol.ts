@@ -45,8 +45,6 @@ export type SearchInit = {
   /** Config dir — the {@link UsearchReadRegistry} resolves usearch files under it. */
   configDir: string;
   heartbeatIntervalMs: number;
-  /** OS nice for this compute thread (resolved on the main thread). */
-  backgroundWorkerNice: number;
   /**
    * The lexical rankers' delta cap, `search.lexicalIndex.deltaMaxPostings`,
    * resolved on the main thread; a worker never reads config. Omitted, the
@@ -76,6 +74,8 @@ export type SearchCall = {
   id: number;
   /** The fully structured-clone-safe candidate-gen request (never JSON-encoded). */
   request: CandidateGenRequest;
+  /** Nobody waits for the answer: the worker reads every row itself. */
+  background: boolean;
   /**
    * Wall-clock ms (Date.now()) when the pool called postMessage. The worker
    * subtracts its own dequeue time to compute the queue wait — the search

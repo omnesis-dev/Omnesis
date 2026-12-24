@@ -4,6 +4,7 @@
 package dev.omnesis.android.ui.people
 
 import android.content.Context
+import android.content.res.Resources
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -21,6 +22,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -127,8 +129,10 @@ class SelfCandidateViewModel internal constructor(private val gateway: SelfCandi
 
 /** What a failed action on the people graph says: the gateway's own reason first. */
 @Composable
-internal fun peopleActionError(error: Throwable): String = when (error) {
-    is GatewayException.NotFound -> stringResource(R.string.people_gateway_outdated)
+internal fun peopleActionError(error: Throwable): String = LocalContext.current.resources.peopleActionError(error)
+
+internal fun Resources.peopleActionError(error: Throwable): String = when (error) {
+    is GatewayException.NotFound -> getString(R.string.people_gateway_outdated)
     else -> gatewayErrorDetail(error) ?: classifyGatewayError(error)
 }
 
@@ -172,7 +176,7 @@ internal fun SelfCandidateBanner(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             TextButton(onClick = onDismiss, enabled = !state.saving) {
-                Text(stringResource(R.string.people_self_dismiss), fontSize = 13.sp, color = c.textSecondary)
+                Text(stringResource(if (saved == null) R.string.people_self_refuse else R.string.people_self_dismiss), fontSize = 13.sp, color = c.textSecondary)
             }
             if (saved == null) {
                 Button(

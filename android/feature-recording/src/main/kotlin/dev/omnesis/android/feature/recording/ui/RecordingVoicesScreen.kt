@@ -15,16 +15,13 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -148,7 +145,7 @@ fun RecordingVoicesScreen(onBack: () -> Unit, vm: RecordingVoicesViewModel = hil
         ModalBottomSheet(
             onDismissRequest = vm::closePicker,
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            containerColor = OmTheme.colors.bgSecondary,
+            containerColor = OmTheme.colors.bgPrimary,
         ) {
             PersonPickerContent(picker, onQueryChange = vm::onPickerQuery, onPick = vm::choosePerson, onUseName = vm::chooseName)
         }
@@ -209,90 +206,86 @@ fun RecordingVoicesContent(
         LoadingView(base)
         return
     }
-    LazyColumn(
-        modifier = base,
-        verticalArrangement = Arrangement.spacedBy(OmSpacing.md),
-        contentPadding = PaddingValues(OmSpacing.lg),
+    Column(
+        base.verticalScroll(rememberScrollState()).padding(horizontal = OmSpacing.lg, vertical = OmSpacing.md).padding(bottom = OmSpacing.lg),
+        verticalArrangement = Arrangement.spacedBy(OmSpacing.xl),
     ) {
-        state.failure?.let { item { Text(it.resolved(), style = MaterialTheme.typography.bodyMedium, color = c.danger) } }
+        val inset = Modifier.padding(horizontal = OmSpacing.xs)
+        state.failure?.let { Text(it.resolved(), inset, style = MaterialTheme.typography.bodyMedium, color = c.danger) }
         if (state.mine?.ready == false || state.known?.ready == false) {
-            item {
-                Text(
-                    stringResource(R.string.recording_voices_not_ready),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = c.warning,
-                )
-            }
+            Text(stringResource(R.string.recording_voices_not_ready), inset, style = MaterialTheme.typography.bodyMedium, color = c.warning)
         }
-        state.mine?.let { item { MyVoiceCard(it, state, onEnrol, onDelete) } }
-        state.known?.let { item { KnownVoicesCard(it, state.busy, onEnrol, onAdd, onDelete) } }
-        if (!state.offered) item { QuietText(stringResource(R.string.recording_voices_none)) }
+        state.mine?.let { MyVoice(it, state, onEnrol, onDelete) }
+        state.known?.let { KnownVoices(it, state.busy, onEnrol, onAdd, onDelete) }
+        if (!state.offered) QuietText(stringResource(R.string.recording_voices_none), inset)
     }
 }
 
 @Composable
-private fun MyVoiceCard(
+private fun MyVoice(
     status: SelfVoiceStatus,
     state: RecordingVoicesUiState,
     onEnrol: (VoiceEnrolment) -> Unit,
     onDelete: (VoiceDeletion) -> Unit,
 ) {
-    val c = OmTheme.colors
     val resources = LocalContext.current.resources
-    OmnesisCard(modifier = Modifier.fillMaxWidth(), padding = OmSpacing.lg) {
-        CardTitle(R.string.recording_voice_yours)
-        val profile = status.profile
-        Text(
-            when {
-                profile == null -> stringResource(R.string.recording_voice_yours_intro)
-                !profile.current -> stringResource(R.string.recording_voice_yours_stale)
-                else -> stringResource(
-                    R.string.recording_voice_yours_enrolled,
-                    recordingDay(profile.enrolledAt),
-                    resources.recordingLength(profile.speechMs),
-                )
-            },
-            style = MaterialTheme.typography.bodyMedium,
-            color = if (profile?.current == false) c.warning else c.textSecondary,
-        )
-        Row(Modifier.offset(x = -OmSpacing.md)) {
-            LabelButton(
-                Icons.Outlined.Mic,
-                if (profile == null) R.string.recording_voice_enrol_yours else R.string.recording_voice_enrol_again,
-                enabled = status.ready && !state.busy,
-                tag = "recording-voices-enrol-mine",
-            ) { onEnrol(VoiceEnrolment.Mine) }
-            if (profile != null) {
-                TextButton(onClick = { onDelete(VoiceDeletion.Mine) }, enabled = !state.busy) {
-                    Text(stringResource(R.string.recording_voice_delete_mine), color = c.danger)
+    val profile = status.profile
+    val enrol = stringResource(if (profile == null) R.string.recording_voice_enrol_yours else R.string.recording_voice_enrol_again)
+    val delete = stringResource(R.string.recording_voice_delete_mine)
+    RecordingGroup(
+        stringResource(R.string.recording_voice_yours),
+        note = listOfNotNull(
+            stringResource(if (profile == null) R.string.recording_voice_yours_intro else R.string.recording_voice_yours_note),
+            stringResource(R.string.recording_voice_elsewhere).takeIf { state.elsewhere.isNotEmpty() },
+        ).joinToString("\n\n"),
+    ) {
+        profile?.let {
+            row {
+                GroupContent {
+                    Text(
+                        if (it.current) {
+                            stringResource(R.string.recording_voice_yours_enrolled, recordingDay(it.enrolledAt), resources.recordingLength(it.speechMs))
+                        } else {
+                            stringResource(R.string.recording_voice_yours_stale)
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (it.current) OmTheme.colors.textPrimary else OmTheme.colors.warning,
+                    )
                 }
             }
         }
-        if (state.elsewhere.isNotEmpty()) QuietText(stringResource(R.string.recording_voice_elsewhere))
         state.elsewhere.forEach { other ->
-            val name = when {
-                other.deviceId == null -> stringResource(R.string.recording_voice_portal)
-                else -> other.deviceName ?: stringResource(R.string.recording_voice_removed_device)
+            row {
+                val name = when {
+                    other.deviceId == null -> stringResource(R.string.recording_voice_portal)
+                    else -> other.deviceName ?: stringResource(R.string.recording_voice_removed_device)
+                }
+                VoiceRow(
+                    name = name,
+                    detail = when {
+                        other.current -> stringResource(
+                            R.string.recording_voice_enrolled_speech,
+                            recordingDay(other.enrolledAt),
+                            resources.recordingLength(other.speechMs),
+                        )
+                        other.deviceName == null -> stringResource(R.string.recording_voice_other_model)
+                        else -> stringResource(R.string.recording_voice_other_model_device)
+                    },
+                    current = other.current,
+                ) { DeleteIcon(name, enabled = !state.busy) { onDelete(VoiceDeletion.Elsewhere(other)) } }
             }
-            VoiceRow(
-                name = name,
-                detail = when {
-                    other.current -> stringResource(
-                        R.string.recording_voice_enrolled_speech,
-                        recordingDay(other.enrolledAt),
-                        resources.recordingLength(other.speechMs),
-                    )
-                    other.deviceName == null -> stringResource(R.string.recording_voice_other_model)
-                    else -> stringResource(R.string.recording_voice_other_model_device)
-                },
-                current = other.current,
-            ) { DeleteIcon(name, enabled = !state.busy) { onDelete(VoiceDeletion.Elsewhere(other)) } }
+        }
+        action(enrol, Icons.Outlined.Mic, Modifier.testTag("recording-voices-enrol-mine"), status.ready && !state.busy) {
+            onEnrol(VoiceEnrolment.Mine)
+        }
+        if (profile != null) {
+            action(delete, Icons.Outlined.Delete, enabled = !state.busy, danger = true) { onDelete(VoiceDeletion.Mine) }
         }
     }
 }
 
 @Composable
-private fun KnownVoicesCard(
+private fun KnownVoices(
     status: KnownVoicesStatus,
     busy: Boolean,
     onEnrol: (VoiceEnrolment) -> Unit,
@@ -300,33 +293,32 @@ private fun KnownVoicesCard(
     onDelete: (VoiceDeletion) -> Unit,
 ) {
     val resources = LocalContext.current.resources
-    OmnesisCard(modifier = Modifier.fillMaxWidth(), padding = OmSpacing.lg) {
-        CardTitle(R.string.recording_voices_other)
-        QuietText(stringResource(R.string.recording_voices_other_intro))
+    val add = stringResource(R.string.recording_voice_add)
+    RecordingGroup(stringResource(R.string.recording_voices_other), stringResource(R.string.recording_voices_other_intro)) {
         status.voices.forEach { voice ->
-            val name = resources.knownVoiceName(voice)
-            VoiceRow(
-                name = name,
-                detail = if (voice.current) {
-                    stringResource(R.string.recording_voice_enrolled, recordingDay(voice.enrolledAt))
-                } else {
-                    stringResource(R.string.recording_voice_other_model_again)
-                },
-                current = voice.current,
-            ) {
-                IconButton(onClick = { onEnrol(voice.again()) }, enabled = status.ready && !busy) {
-                    Icon(
-                        Icons.Outlined.Mic,
-                        contentDescription = "${stringResource(R.string.recording_voice_enrol_again)}: $name",
-                        tint = OmTheme.colors.accent,
-                    )
+            row {
+                val name = resources.knownVoiceName(voice)
+                VoiceRow(
+                    name = name,
+                    detail = if (voice.current) {
+                        stringResource(R.string.recording_voice_enrolled, recordingDay(voice.enrolledAt))
+                    } else {
+                        stringResource(R.string.recording_voice_other_model_again)
+                    },
+                    current = voice.current,
+                ) {
+                    IconButton(onClick = { onEnrol(voice.again()) }, enabled = status.ready && !busy) {
+                        Icon(
+                            Icons.Outlined.Mic,
+                            contentDescription = "${stringResource(R.string.recording_voice_enrol_again)}: $name",
+                            tint = OmTheme.colors.accent,
+                        )
+                    }
+                    DeleteIcon(name, enabled = !busy) { onDelete(VoiceDeletion.Known(voice)) }
                 }
-                DeleteIcon(name, enabled = !busy) { onDelete(VoiceDeletion.Known(voice)) }
             }
         }
-        Row(Modifier.offset(x = -OmSpacing.md)) {
-            LabelButton(Icons.Outlined.Add, R.string.recording_voice_add, enabled = status.ready && !busy, tag = "recording-voices-add", onAdd)
-        }
+        action(add, Icons.Outlined.Add, Modifier.testTag("recording-voices-add"), status.ready && !busy, onClick = onAdd)
     }
 }
 
@@ -337,18 +329,13 @@ private fun KnownVoice.again() = VoiceEnrolment.Other(
 )
 
 @Composable
-private fun CardTitle(text: Int) = Text(
-    stringResource(text),
-    style = MaterialTheme.typography.titleSmall,
-    color = OmTheme.colors.textPrimary,
-    modifier = Modifier.padding(bottom = OmSpacing.xs),
-)
-
-@Composable
 private fun VoiceRow(name: String, detail: String, current: Boolean, trailing: @Composable () -> Unit) {
-    Row(Modifier.padding(top = OmSpacing.sm), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(name, style = MaterialTheme.typography.bodyMedium, color = OmTheme.colors.textPrimary)
+    Row(
+        Modifier.fillMaxWidth().padding(start = OmSpacing.lg, end = OmSpacing.xs, top = OmSpacing.sm, bottom = OmSpacing.sm),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f).padding(vertical = OmSpacing.xs)) {
+            Text(name, style = MaterialTheme.typography.bodyLarge, color = OmTheme.colors.textPrimary)
             QuietText(detail, warning = !current)
         }
         trailing()
@@ -363,21 +350,6 @@ private fun DeleteIcon(name: String, enabled: Boolean, onClick: () -> Unit) {
             contentDescription = "${stringResource(R.string.recording_delete_confirm)}: $name",
             tint = OmTheme.colors.textMuted,
         )
-    }
-}
-
-@Composable
-private fun LabelButton(
-    icon: ImageVector,
-    label: Int,
-    enabled: Boolean,
-    tag: String,
-    onClick: () -> Unit,
-) {
-    TextButton(onClick = onClick, enabled = enabled, modifier = Modifier.testTag(tag)) {
-        Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
-        Spacer(Modifier.width(OmSpacing.sm))
-        Text(stringResource(label))
     }
 }
 

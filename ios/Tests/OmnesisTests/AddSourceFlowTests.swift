@@ -190,6 +190,7 @@ final class AddSourceFlowTests: XCTestCase {
         flow.submitForm()
         await wait { self.report(flow) != nil }
         XCTAssertTrue(gateway.calls.contains("join mail:me laptop path=~/mail"))
+        XCTAssertEqual(report(flow)?.lines.first?.title, AddSourceCopy.joinedTitle("Laptop", "Example Mail (me)"))
         XCTAssertEqual(report(flow)?.lines.first?.detail, AddSourceCopy.joinHandoff("Laptop"))
     }
 

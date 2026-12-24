@@ -36,20 +36,23 @@ class GoogleConnectionStatusPresentationTest {
         val mayApprove = mutableStateOf(false)
         var opens = 0
         compose.setContent { OmnesisTheme {
-            DevicesContent(devices = Loadable.Content(listOf(row.value)), thisDeviceId = "device", tokens = emptyMap(),
+            DevicesContent(devices = Loadable.Content(listOf(row.value)), thisDeviceId = "device", tokens = mapOf("device" to Loadable.Content(emptyList())),
                 onBack = {}, onRetry = {}, onPairingRequests = if (mayApprove.value) ({ opens++ }) else null)
         } }
         compose.onNodeWithContentDescription("Pairing requests").assertDoesNotExist()
+        compose.onNodeWithText("Test phone").performClick()
+        compose.onNodeWithText("Advanced").performScrollTo().performClick()
         for ((wire, label) in listOf("local" to "Local", "relay" to "Remote", "reconnecting" to "Reconnecting")) {
             compose.runOnIdle { row.value = row.value.copy(connectionPath = wire) }
-            compose.onNodeWithTag("gateway.connectionPath", useUnmergedTree = true).performScrollTo().assertTextEquals(label)
+            compose.onNodeWithText(label).performScrollTo().assertIsDisplayed()
         }
         for (wire in listOf(null, "unrecognized")) {
             compose.runOnIdle { row.value = row.value.copy(connectionPath = wire) }
-            compose.onNodeWithTag("gateway.connectionPath", useUnmergedTree = true).assertDoesNotExist()
+            compose.onNodeWithText("Connection").assertDoesNotExist()
         }
         compose.runOnIdle { row.value = row.value.copy(connectionPath = "local", revokedAt = 1L); mayApprove.value = true }
-        compose.onNodeWithTag("gateway.connectionPath", useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithText("Connection").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Back").performClick()
         compose.onNodeWithContentDescription("Pairing requests").performClick()
         assertEquals(1, opens)
     }

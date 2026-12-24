@@ -12,7 +12,7 @@ extension SettingsView {
             NavigationLink {
                 ShareSettings()
             } label: {
-                Label("Share sheet", systemImage: "square.and.arrow.down")
+                GroupedRow(title: String(localized: "Share sheet"), symbol: "square.and.arrow.down")
             }
         }
     }
@@ -50,6 +50,8 @@ struct ShareSettings: View {
                 Full text can include articles and captions.
                 """))
             }
+            .groupedRows()
+
             if !settings.rules.isEmpty {
                 Section("Site preferences") {
                     ForEach(settings.rules.keys.sorted(), id: \.self) { host in
@@ -61,6 +63,7 @@ struct ShareSettings: View {
                         }
                     }
                 }
+                .groupedRows()
             }
             if unavailable {
                 Label("Couldn’t update this iPhone. Check your pairing and try again.", systemImage: "exclamationmark.triangle")
@@ -85,7 +88,9 @@ struct ShareSettings: View {
                     localized: "Open Omnesis to retry. Recent shares and unsent files expire in 7 days. Saved notes stay on your gateway."
                 ))
             }
+            .groupedRows()
         }
+        .groupedPage(startsWithHeading: true)
         .navigationTitle("Share sheet")
         .navigationBarTitleDisplayMode(.inline)
         .task { refresh() }
@@ -215,11 +220,13 @@ struct ShareDetails: View {
                     } header: {
                         Text(Self.label(item.status))
                     }
+                    .groupedRows()
                 }
             } else {
                 ProgressView("Loading shared items…")
             }
         }
+        .groupedPage(startsWithHeading: true)
         .navigationTitle("Shared items")
         .navigationBarTitleDisplayMode(.inline)
         .quickLookPreview($original)

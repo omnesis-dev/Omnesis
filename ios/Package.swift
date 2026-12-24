@@ -63,7 +63,6 @@ let package = Package(
                 "GatewaySettingsSnapshotTests.swift",
                 "WatchReviewSnapshotTests.swift",
                 "WatchPageSnapshotTests.swift",
-                "RecordingsSnapshotTests.swift",
                 "SourceAdminSnapshotTests.swift",
                 "DeviceCareSnapshotTests.swift",
                 "AddSourceSnapshotTests.swift",
@@ -74,9 +73,6 @@ let package = Package(
                 "PrivacyHeldAnswerSnapshotTests.swift",
                 "PrivacyPolicySnapshotTests.swift",
                 "TaskWidgetSnapshotTests.swift",
-                "DebugSnapshotTests.swift",
-                // Exercises DebugSection, declared beside its SwiftUI list.
-                "DebugSectionTests.swift",
                 "TaskFanControllerTests.swift",
                 // Exercises MarkdownCache and real clipboard controls through UIKit.
                 "MarkdownCacheTests.swift",
@@ -101,10 +97,8 @@ let package = Package(
                 "GatewayLiveE2ECase.swift",
                 "GatewayLiveE2EAccessTests.swift",
                 "GatewayLiveE2EAddSourceTests.swift",
-                "GatewayLiveE2EDebugTests.swift",
                 "GatewayLiveE2EFindingTests.swift",
                 "GatewayLiveE2EPoliciesTests.swift",
-                "GatewayLiveE2ERecordingsTests.swift",
                 "GatewayLiveE2ESettingsTests.swift",
                 "GatewayLiveE2ESourceAdminTests.swift",
                 "GatewayLiveE2EWatchesTests.swift",

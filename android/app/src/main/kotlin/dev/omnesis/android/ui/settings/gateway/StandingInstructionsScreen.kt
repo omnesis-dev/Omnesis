@@ -3,8 +3,6 @@
 
 package dev.omnesis.android.ui.settings.gateway
 
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -17,14 +15,18 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dev.omnesis.android.R
-import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.session.SessionManager
 import dev.omnesis.android.transport.client.GatewaySettingsClient
 import dev.omnesis.android.transport.dto.StandingInstructions
 import dev.omnesis.android.transport.settings.StandingInstructionsEditor
+import dev.omnesis.android.ui.common.ActionRow
+import dev.omnesis.android.ui.common.DisclosureRow
+import dev.omnesis.android.ui.common.GroupedContent
+import dev.omnesis.android.ui.common.GroupedSection
+import dev.omnesis.android.ui.common.GroupedTextField
+import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import javax.inject.Inject
 
 /** The editor outlives this screen, so a draft is there when the owner comes back. */
 @HiltViewModel
@@ -79,35 +81,43 @@ internal fun StandingInstructionsContent(
     GatewaySettingsPage(
         title,
         navigation.onBack,
-        actions = {
-            if (state.editable) {
-                TextButton(onClick = onSave, enabled = state.canSave) {
-                    Text(if (state.working) stringResource(R.string.gateway_settings_saving) else stringResource(R.string.settings_save), color = if (state.canSave) OmTheme.colors.accent else OmTheme.colors.textMuted)
-                }
-            }
-        },
+        actions = { if (state.editable) SaveAction(state.canSave, state.working, onSave) },
     ) {
         state.loadError?.let { StaleNotice(it, onRetry) }
         state.failure?.let { FailureNotice(it) }
-        Section {
-            Note(stringResource(R.string.gateway_settings_your_standing_instructions_to_the_agent))
-            if (state.conflicted) {
-                Note(stringResource(R.string.gateway_settings_omnesis_md_changed_elsewhere_since_you), Tone.WARNING)
+        if (state.conflicted) {
+            GroupedSection {
+                GroupedContent {
+                    Note(stringResource(R.string.gateway_settings_changed_elsewhere), Tone.WARNING)
+                    Note(stringResource(R.string.gateway_settings_changed_elsewhere_caption))
+                }
             }
-            if (state.saved && !state.dirty) Note(stringResource(R.string.gateway_settings_saved_the_next_agent_run_reads_it), Tone.SUCCESS)
         }
         if (state.editable) {
             val limit = latest.maxBytes
-            Section(
+            GroupedSection(
                 stringResource(R.string.gateway_settings_instructions_markdown),
                 if (limit == null) null else stringResource(R.string.gateway_settings_bytes, number(state.bytes), number(limit)),
             ) {
-                Field(state.text, onType, monospace = true, singleLine = false, minLines = 14, error = state.overLimit)
-                if (state.dirty) ActionButton(stringResource(R.string.gateway_settings_discard_changes), !state.working, danger = true) { discarding = true }
-                if (latest.exists) ActionButton(stringResource(R.string.gateway_settings_delete_file), !state.working, danger = true) { deleting = true }
+                GroupedContent {
+                    GroupedTextField(
+                        stringResource(R.string.gateway_settings_instructions_markdown), state.text, onType,
+                        showsLabel = false, monospace = true, lines = 12,
+                        problem = if (state.overLimit && limit != null) stringResource(R.string.gateway_settings_bytes, number(state.bytes), number(limit)) else null,
+                    )
+                    if (state.saved && !state.dirty) Note(stringResource(R.string.gateway_settings_saved_the_next_agent_run_reads_it), Tone.SUCCESS)
+                }
+                if (state.dirty) ActionRow(stringResource(R.string.gateway_settings_discard_changes), enabled = !state.working) { discarding = true }
+            }
+            About()
+            if (latest.exists) {
+                GroupedSection {
+                    ActionRow(stringResource(R.string.gateway_settings_delete_file), enabled = !state.working, danger = true) { deleting = true }
+                }
             }
         } else {
             Closed(latest, state.working, onWrite) { deleting = true }
+            About()
         }
     }
     if (deleting) {
@@ -125,22 +135,30 @@ internal fun StandingInstructionsContent(
     }
 }
 
+/** What the file is for, and who reads it. */
+@Composable
+private fun About() = GroupedSection {
+    DisclosureRow(stringResource(R.string.gateway_settings_about_standing_instructions), stringResource(R.string.gateway_settings_standing_instructions_short)) {
+        NoteRow(stringResource(R.string.gateway_settings_your_standing_instructions_to_the_agent))
+    }
+}
+
 /** No file yet, or one the gateway does not serve. */
 @Composable
-private fun Closed(latest: StandingInstructions, working: Boolean, onWrite: () -> Unit, onDelete: () -> Unit) = Section {
+private fun Closed(latest: StandingInstructions, working: Boolean, onWrite: () -> Unit, onDelete: () -> Unit) = GroupedSection {
     when (latest.problem) {
         null -> {
-            Note(stringResource(R.string.gateway_settings_there_is_no_omnesis_md_yet_and_the))
-            ActionButton(stringResource(R.string.gateway_settings_write_omnesis_md), onClick = onWrite)
+            NoteRow(stringResource(R.string.gateway_settings_there_is_no_omnesis_md_yet_and_the))
+            ActionRow(stringResource(R.string.gateway_settings_write_omnesis_md), onClick = onWrite)
         }
-        "too-large" -> Note(
+        "too-large" -> NoteRow(
             stringResource(R.string.gateway_settings_this_file_is_too_large_so_the_agent),
             Tone.WARNING,
         )
-        else -> Note(
+        else -> NoteRow(
             stringResource(R.string.gateway_settings_this_file_cannot_be_read_check_its),
             Tone.WARNING,
         )
     }
-    if (latest.exists) ActionButton(stringResource(R.string.gateway_settings_delete_file), !working, danger = true, onClick = onDelete)
+    if (latest.exists) ActionRow(stringResource(R.string.gateway_settings_delete_file), enabled = !working, danger = true, onClick = onDelete)
 }
