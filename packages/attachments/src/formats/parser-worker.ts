@@ -33,6 +33,7 @@ export interface AttachmentParseRequest {
   data: Uint8Array;
   mimeType: string;
   maxTextLength?: number;
+  scheduleOnly?: boolean;
 }
 
 export type AttachmentParseReply =
@@ -40,7 +41,7 @@ export type AttachmentParseReply =
 
 async function parse(request: AttachmentParseRequest): Promise<ExtractionResult | null> {
   const { data, mimeType, maxTextLength } = request;
-  const opts = { maxTextLength };
+  const opts = { maxTextLength, scheduleOnly: request.scheduleOnly };
   const base = mimeType.split(";")[0]?.trim().toLowerCase() ?? mimeType;
   switch (base) {
     case "application/vnd.openxmlformats-officedocument.wordprocessingml.document":

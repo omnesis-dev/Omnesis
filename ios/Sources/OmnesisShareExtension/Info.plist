@@ -33,22 +33,15 @@
         <key>NSExtensionAttributes</key>
         <dict>
             <key>NSExtensionActivationRule</key>
-            <dict>
-                <key>NSExtensionActivationDictionaryVersion</key>
-                <integer>2</integer>
-                <key>NSExtensionActivationSupportsText</key>
-                <true/>
-                <key>NSExtensionActivationSupportsWebURLWithMaxCount</key>
-                <integer>16</integer>
-                <key>NSExtensionActivationSupportsFileWithMaxCount</key>
-                <integer>16</integer>
-                <key>NSExtensionActivationSupportsImageWithMaxCount</key>
-                <integer>16</integer>
-                <key>NSExtensionActivationSupportsMovieWithMaxCount</key>
-                <integer>16</integer>
-                <key>NSExtensionActivationSupportsAttachmentsWithMaxCount</key>
-                <integer>16</integer>
-            </dict>
+            <string>SUBQUERY(extensionItems, $item,
+                SUBQUERY($item.attachments, $part,
+                    NOT (ANY $part.registeredTypeIdentifiers UTI-CONFORMS-TO "public.movie") AND
+                    NOT (ANY $part.registeredTypeIdentifiers UTI-CONFORMS-TO "public.video") AND
+                    NOT (ANY $part.registeredTypeIdentifiers UTI-CONFORMS-TO "public.camera-raw-image") AND
+                    (ANY $part.registeredTypeIdentifiers UTI-CONFORMS-TO "public.data" OR
+                     ANY $part.registeredTypeIdentifiers UTI-CONFORMS-TO "public.url")
+                ).@count &gt; 0
+            ).@count &gt; 0</string>
         </dict>
     </dict>
 </dict>

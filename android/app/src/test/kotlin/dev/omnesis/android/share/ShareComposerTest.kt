@@ -10,6 +10,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import dev.omnesis.android.designsystem.theme.OmnesisTheme
 import dev.omnesis.android.transport.dto.LinkDepth
@@ -47,6 +48,22 @@ class ShareComposerTest {
         assertEquals(LinkDepth.OFF, (draft.withoutEnrichment().single().payload as ShareItem.Link).enrich)
     }
 
+    @Test fun quotedExcerptRemainsSeparateFromOwnerNoteAndImageRequiresATap() {
+        var requested = false
+        compose.setContent {
+            OmnesisTheme { ShareComposer(draft, {}, { draft = it }, { saved = it }, { requested = true }) }
+        }
+        compose.onNodeWithText("Add context").performClick()
+        assertFalse(requested)
+        compose.onNodeWithText("Attach a screenshot").performScrollTo().performClick()
+        assertTrue(requested)
+        compose.onNodeWithText("Add an excerpt").performScrollTo().performClick()
+        compose.onNodeWithText("Save").assertIsNotEnabled()
+        compose.onNodeWithText("Quoted text").performScrollTo().performTextInput("The exhibit opens in March")
+        assertEquals(ShareItem.Quote("The exhibit opens in March"), draft.items.last().payload)
+        assertEquals("", draft.note)
+    }
+
     @Test fun optOutDoesNotMutateFutureDefault() {
         launch()
         compose.onNodeWithText("Enrich this link").performClick()
@@ -56,13 +73,20 @@ class ShareComposerTest {
         assertEquals(LinkDepth.FULL, draft.options.initial)
     }
 
-    @Test fun mediaMustHaveAProcessingOrRetentionChoice() {
-        draft = draft.copy(items = listOf(DraftItem(ShareItem.Attachment("demo.mp4", "video/mp4"))))
+    @Test fun imagesDoNotOfferOriginalRetention() {
+        draft = draft.copy(items = listOf(DraftItem(ShareItem.Attachment("demo.png", "image/png"))))
+        launch()
+        compose.onNodeWithText("Keep original on gateway").assertDoesNotExist()
+        compose.onNodeWithText("OCR only.", substring = true).assertExists()
+    }
+
+    @Test fun audioMustHaveAProcessingOrRetentionChoice() {
+        draft = draft.copy(items = listOf(DraftItem(ShareItem.Attachment("demo.mp3", "audio/mpeg"))))
         launch()
         compose.onNodeWithText("Save").assertIsNotEnabled()
-        compose.onNodeWithText("Read text from video frames").performClick()
+        compose.onNodeWithText("Transcribe audio with gateway dictation").performClick()
         compose.onNodeWithText("Save").performClick()
-        assertTrue((draft.items.single().payload as ShareItem.Attachment).videoOcr)
+        assertTrue((draft.items.single().payload as ShareItem.Attachment).transcribe)
         assertNotNull(saved)
     }
 

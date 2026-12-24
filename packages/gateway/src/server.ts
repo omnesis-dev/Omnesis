@@ -198,7 +198,12 @@ import { mountBrowserNotesEditRoutes } from "./http/routes/browser-notes-edit.js
 import { BrowserNotesService } from "./http/services/BrowserNotesService.js";
 import { mountNotesRoutes } from "./http/routes/notes.js";
 import { NotesProvenanceService } from "./sources/omnesis-notes/provenance.js";
-import { bootOmnesisNotes, type OmnesisNotesRuntime } from "./sources/omnesis-notes/index.js";
+import {
+  bootOmnesisNotes,
+  OMNESIS_NOTES_PROVIDER_ID,
+  OMNESIS_NOTES_SOURCE_ID,
+  type OmnesisNotesRuntime,
+} from "./sources/omnesis-notes/index.js";
 import { mountAgentMessagesRoutes } from "./http/routes/agent-messages.js";
 import {
   bootAgentConversations,
@@ -2718,7 +2723,8 @@ export function createServer(
       noteAgentEnabled: opts.isNoteAgentEnabled,
       project: (day) => getOmnesisNotesRuntime().project(day),
       ingest: (docs) => documentService.ingest(docs),
-      remove: (ids) => documentService.deleteByIds("system", "omnesis-notes", ids),
+      remove: (ids) =>
+        documentService.deleteByIds(OMNESIS_NOTES_PROVIDER_ID, OMNESIS_NOTES_SOURCE_ID, ids),
       ocr: opts.ocrService
         ? (data, mime, options) => opts.ocrService!.recognize(data, mime, options)
         : undefined,

@@ -25,7 +25,7 @@ const UTC = "UTC";
 export async function extractTextContent(
   data: Uint8Array,
   mimeType: string,
-  opts?: { maxTextLength?: number },
+  opts?: { maxTextLength?: number; scheduleOnly?: boolean },
   charset?: string,
 ): Promise<ExtractionResult | null> {
   if (data.length === 0) return null;
@@ -42,7 +42,7 @@ export async function extractTextContent(
       case "text/html":
         return extractHtmlText(data, maxLen, charset);
       case "text/calendar":
-        return extractCalendarText(data, maxLen, charset);
+        return extractCalendarText(data, maxLen, charset, opts?.scheduleOnly);
       default:
         return null;
     }
@@ -227,6 +227,7 @@ function extractCalendarText(
   data: Uint8Array,
   maxLen: number,
   charset: string | undefined,
+  scheduleOnly = false,
 ): ExtractionResult | null {
   const text = decodeMailText(data, charset);
   if (!text.trim()) return null;
@@ -254,7 +255,8 @@ function extractCalendarText(
 
   for (const vevent of events) {
     const event = new ICAL.Event(vevent);
-    parts.push(formatEvent(event, vevent));
+    parts.push(formatEvent(event, vevent, scheduleOnly));
+    if (scheduleOnly) continue;
     const uid = vevent.getFirstPropertyValue("uid") as string | null;
     if (typeof uid === "string" && uid.trim().length > 0) {
       uids.add(uid.trim());
@@ -262,7 +264,7 @@ function extractCalendarText(
   }
 
   for (const vtodo of todos) {
-    parts.push(formatTodo(vtodo));
+    parts.push(formatTodo(vtodo, scheduleOnly));
   }
 
   const result = parts.join("\n\n");
@@ -276,7 +278,7 @@ function extractCalendarText(
   return { text: result, truncated: false, extra };
 }
 
-function formatEvent(event: ICAL.Event, vevent: ICAL.Component): string {
+function formatEvent(event: ICAL.Event, vevent: ICAL.Component, scheduleOnly: boolean): string {
   const lines: string[] = [];
   const summary = event.summary || "(no title)";
   lines.push(`## Event: ${summary}`);
@@ -301,6 +303,11 @@ function formatEvent(event: ICAL.Event, vevent: ICAL.Component): string {
     lines.push(`**Location:** ${location}`);
   }
 
+  if (scheduleOnly) {
+    const recurrence = vevent.getFirstPropertyValue("rrule");
+    if (recurrence) lines.push("**Recurrence:** " + String(recurrence));
+    return lines.join("\n");
+  }
   // Attendees
   const attendees = vevent.getAllProperties("attendee");
   if (attendees.length > 0) {
@@ -322,7 +329,7 @@ function formatEvent(event: ICAL.Event, vevent: ICAL.Component): string {
   return lines.join("\n");
 }
 
-function formatTodo(vtodo: ICAL.Component): string {
+function formatTodo(vtodo: ICAL.Component, scheduleOnly: boolean): string {
   const lines: string[] = [];
   const summary = (vtodo.getFirstPropertyValue("summary") as string) || "(no title)";
   lines.push(`## Todo: ${summary}`);
@@ -337,6 +344,7 @@ function formatTodo(vtodo: ICAL.Component): string {
     lines.push(`**Status:** ${status}`);
   }
 
+  if (scheduleOnly) return lines.join("\n");
   const description = vtodo.getFirstPropertyValue("description") as string | null;
   if (description) {
     lines.push("");

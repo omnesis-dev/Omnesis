@@ -67,7 +67,7 @@ final class ShareCaptureTests: XCTestCase {
 
     func testBinaryMultipartIndicesAndRetryIdentity() async throws {
         let url = root.appendingPathComponent("private-local-path")
-        let bytes = Data([0, 255, 33, 13, 10])
+        let bytes = Data("%PDF-".utf8) + Data([0, 255, 33, 13, 10])
         try bytes.write(to: url)
         let file = SharePart(kind: .file, value: "unsafe\"/name.pdf\r\n", source: url, mimeType: "application/pdf")
         let capture = try ShareCapture(annotation: "Test annotation", items: [SharePart(kind: .text, value: "Quote"), file])
@@ -241,6 +241,58 @@ extension ShareCaptureTests {
         XCTAssertThrowsError(try ShareProviderLoader.size(link, budget: bytes.count))
     }
 
+    func testLocalPreviewsAreBoundedAndPrivateFieldsStayOutOfTheSummary() throws {
+        let file = root.appendingPathComponent("Preview")
+        func preview(_ text: String, _ mime: String) throws -> SharePreviewDetails {
+            try Data(text.utf8).write(to: file)
+            return SharePreviewDetails.read(file, mime: mime, size: text.utf8.count)
+        }
+        let headers = try preview("Color,Size\nRed,Large", "text/csv")
+        XCTAssertEqual(headers.summary, "Color,Size")
+        let calendar = try preview("SUMMARY:Open house\r\nDTSTART;VALUE=DATE:20261126\r\nDESCRIPTION:Notes", "text/calendar")
+        XCTAssertEqual(calendar.summary, "Open house\n20261126")
+        let warning = try preview("Color,Size\napi_key=sample", "text/csv")
+        XCTAssertTrue(warning.privateContent)
+        XCTAssertNil(warning.summary)
+        XCTAssertTrue(SharePreviewDetails.sensitive("PRIVATE KEY"))
+        XCTAssertFalse(SharePreviewDetails.sensitive("Open house"))
+        let part = SharePart(kind: .file, value: "File.csv", source: file, mimeType: "text/csv", details: headers)
+        let json = try XCTUnwrap(String(data: JSONEncoder().encode(part), encoding: .utf8))
+        XCTAssertFalse(json.contains("Color"))
+    }
+
+    func testStartMarkersAcceptSecondsAndUnitOffsetsWithoutRewritingTheLink() {
+        XCTAssertEqual(SharePreviewDetails.startTime("https://example.org/?t=83"), 83)
+        XCTAssertEqual(SharePreviewDetails.startTime("https://example.org/?start=1h2m3s"), 3723)
+        XCTAssertEqual(SharePreviewDetails.startTime("https://example.org/#t=50s"), 50)
+        XCTAssertEqual(SharePreviewDetails.marker(83), "1:23")
+        for invalid in ["", "-1", "999999999999999999999", "604801", "1m30", "2x"] {
+            XCTAssertNil(SharePreviewDetails.startTime("https://example.org/?t=" + invalid))
+        }
+    }
+
+    func testRealFileProviderCopiesThePDFAndPreservesSiblingItems() async throws {
+        let supplied = root.appendingPathComponent("Original.pdf")
+        let bytes = Data("%PDF-synthetic".utf8)
+        try bytes.write(to: supplied)
+        let pdf = NSItemProvider()
+        pdf.suggestedName = "Instructions.pdf"
+        pdf.registerFileRepresentation(forTypeIdentifier: UTType.pdf.identifier, fileOptions: [], visibility: .all) { finish in
+            finish(supplied, false, nil)
+            return nil
+        }
+        let input = NSExtensionItem()
+        input.attachments = [NSItemProvider(object: NSString(string: "Quotation")), pdf]
+        let selection = try await ShareProviderLoader(folder: root).read([input])
+        XCTAssertEqual(selection.skipped, 0)
+        XCTAssertEqual(selection.parts.map(\.kind), [.text, .file])
+        let part = try XCTUnwrap(selection.parts.last)
+        XCTAssertEqual(part.value, "Instructions.pdf")
+        XCTAssertEqual(part.mimeType, "application/pdf")
+        try? FileManager.default.removeItem(at: supplied)
+        XCTAssertEqual(try Data(contentsOf: XCTUnwrap(part.source)), bytes)
+    }
+
     func testRealProvidersPreserveLinkAndTextOrderOnce() async throws {
         let input = NSExtensionItem()
         let link = try XCTUnwrap(NSURL(string: "https://example.org/watch?t=83"))
@@ -250,10 +302,11 @@ extension ShareCaptureTests {
             NSItemProvider(object: link),
         ]
         let loader = ShareProviderLoader(folder: root)
+        input.attributedContentText = NSAttributedString(string: "Extra context")
         let selection = try await loader.read([input])
         XCTAssertEqual(selection.skipped, 0)
-        XCTAssertEqual(selection.parts.map(\.kind), [.url, .text])
-        XCTAssertEqual(selection.parts.map(\.value), ["https://example.org/watch?t=83", "A quotation"])
+        XCTAssertEqual(selection.parts.map(\.kind), [.url, .text, .text])
+        XCTAssertEqual(selection.parts.map(\.value), ["https://example.org/watch?t=83", "A quotation", "Extra context"])
     }
 
     func testMultiFileLimitRejectsWithoutPublishingPartialRows() throws {
@@ -280,12 +333,12 @@ extension ShareCaptureTests {
     func testComposerRequiresDecisionsBeforeSharing() {
         let draft = ShareDraft()
         let link = SharePart(kind: .url, value: "https://example.com/demo")
-        let recording = SharePart(kind: .file, value: "recording.mp4", mimeType: "video/mp4")
+        let recording = SharePart(kind: .file, value: "recording.m4a", mimeType: "audio/mp4")
         draft.install(.init(parts: [link, recording]), preferences: .init(policy: .ask))
         XCTAssertFalse(draft.canSave)
         draft.ask.remove(link.id)
         XCTAssertFalse(draft.canSave)
-        draft.parts[1].videoOcr = true
+        draft.parts[1].transcribe = true
         XCTAssertTrue(draft.canSave)
         draft.phase = .saving
         XCTAssertFalse(draft.canSave)
@@ -293,6 +346,12 @@ extension ShareCaptureTests {
         XCTAssertFalse(draft.parts[0].enrich)
         draft.install(.init(parts: [link]), preferences: .init(policy: .always))
         XCTAssertTrue(draft.parts[0].enrich)
+        draft.add(SharePart(kind: .url, value: "https://example.com/?start=60"))
+        XCTAssertEqual(draft.parts.last?.offsetSeconds, 60)
+        draft.add(SharePart(kind: .text, value: ""))
+        XCTAssertFalse(draft.canSave)
+        draft.parts[draft.parts.count - 1].value = "Added quotation"
+        XCTAssertTrue(draft.canSave)
     }
 
     @MainActor

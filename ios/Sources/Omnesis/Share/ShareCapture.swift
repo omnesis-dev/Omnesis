@@ -34,18 +34,14 @@ struct SharePart: Identifiable, Sendable, Equatable, Encodable {
     var enrich = false
     var keepOriginal = false
     var transcribe = false
-    var videoOcr = false
     var offsetSeconds: Int?
     var fields: [ShareContactField] = []
+    var details = SharePreviewDetails()
     var selectedText: String {
         fields.isEmpty ? value : fields.filter(\.selected).map(\.value).joined(separator: "\n")
     }
 
     var depth: SharePreferences.Depth = .full
-
-    var isVideo: Bool {
-        mimeType?.hasPrefix("video/") == true
-    }
 
     var host: String? {
         Self.webLink(value)?.host?.lowercased()
@@ -54,7 +50,7 @@ struct SharePart: Identifiable, Sendable, Equatable, Encodable {
     var sensitive: Bool {
         guard let link = Self.webLink(value) else { return true }
         let data = (link.absoluteString.removingPercentEncoding ?? value).lowercased()
-        return [
+        return SharePreviewDetails.sensitive(data) || [
             "token",
             "password",
             "secret",
@@ -78,12 +74,12 @@ struct SharePart: Identifiable, Sendable, Equatable, Encodable {
         mimeType?.hasPrefix("image/") == true
     }
 
-    var isMedia: Bool {
-        mimeType?.hasPrefix("audio/") == true || mimeType?.hasPrefix("video/") == true
+    var isAudio: Bool {
+        mimeType?.hasPrefix("audio/") == true
     }
 
     private enum CodingKeys: CodingKey {
-        case kind, name, text, url, title, mimeType, enrich, keepOriginal, transcribe, videoOcr, offsetSeconds
+        case kind, name, text, url, title, mimeType, enrich, keepOriginal, transcribe, offsetSeconds
     }
 
     func encode(to encoder: Encoder) throws {
@@ -104,12 +100,12 @@ struct SharePart: Identifiable, Sendable, Equatable, Encodable {
                   selectedText.utf16.count <= 65536 else { throw ShareError.tooLarge }
             try output.encode(selectedText, forKey: .text)
         case .file:
-            guard let mimeType, Self.validMIME(mimeType), source != nil else { throw ShareError.unsupported }
+            guard let mimeType, ShareFilePolicy.accepted.contains(mimeType), mimeType != "text/vcard",
+                  !ShareFilePolicy.blockedName(value), source != nil else { throw ShareError.unsupported }
             try output.encode(Self.filename(value), forKey: .name)
             try output.encode(mimeType, forKey: .mimeType)
-            try output.encode(keepOriginal, forKey: .keepOriginal)
-            if isMedia { try output.encode(transcribe, forKey: .transcribe) }
-            if isVideo { try output.encode(videoOcr, forKey: .videoOcr) }
+            try output.encode(keepOriginal && !isImage, forKey: .keepOriginal)
+            if isAudio { try output.encode(transcribe, forKey: .transcribe) }
         }
     }
 
@@ -149,13 +145,6 @@ struct SharePart: Identifiable, Sendable, Equatable, Encodable {
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .limited(to: 255)
         return ["", ".", ".."].contains(name) ? "Attachment" : name
-    }
-
-    static func validMIME(_ value: String) -> Bool {
-        value.count <= 128 && value.range(
-            of: #"\A[a-z0-9.+_-]+/[a-z0-9.+_-]+\z"#,
-            options: .regularExpression
-        ) != nil
     }
 }
 
@@ -202,6 +191,11 @@ struct ShareCapture: Encodable, Sendable {
     /// every selected file in the extension's memory. Local paths never leave
     /// this device. Only generated indices appear in multipart headers.
     func write(to file: URL, boundary: String) throws {
+        var budget = Self.maxBytes
+        for item in items where item.kind == .file {
+            guard let source = item.source else { throw ShareError.unsupported }
+            budget -= try ShareProviderLoader.size(source, budget: budget)
+        }
         let note = try JSONEncoder().encode(self)
         try Data().write(to: file, options: .withoutOverwriting)
         let output = try FileHandle(forWritingTo: file)
@@ -214,6 +208,7 @@ struct ShareCapture: Encodable, Sendable {
         var remaining = Self.maxBytes
         for (index, item) in items.enumerated() where item.kind == .file {
             guard let source = item.source, let mime = item.mimeType else { throw ShareError.unsupported }
+            try ShareFilePolicy.validate(source, mime: mime, name: item.value)
             try write("\r\n--\(boundary)\r\nContent-Disposition: form-data; name=\"item\(index)\"; filename=\"item\(index)\"\r\n")
             try write("Content-Type: \(mime)\r\n\r\n")
             let input = try FileHandle(forReadingFrom: source)
@@ -241,6 +236,7 @@ struct ShareReceipt: Decodable, Equatable, Sendable {
         var url: String?
         var hasOriginal: Bool?
         var mimeType: String?
+        var offsetSeconds: Int?
     }
 
     let id: String

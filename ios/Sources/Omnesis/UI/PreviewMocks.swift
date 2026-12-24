@@ -18,13 +18,74 @@ enum PreviewMocks {
         draft.destination = "gateway.example.org"
         draft.annotation = files ? "Compare the shelf widths before ordering." : "Try this technique for the winter exhibition."
         let parts: [SharePart] = files ? [
-            SharePart(kind: .file, value: "Studio measurements.pdf", mimeType: "application/pdf"),
-            SharePart(kind: .file, value: "Shelf dimensions.jpg", mimeType: "image/jpeg"),
+            SharePart(kind: .file, value: "Studio measurements.pdf", mimeType: "application/pdf", details: .init(size: 614_400)),
+            sharePhoto,
         ] : [
             SharePart(kind: .url, value: "https://example.com/watch/filming?t=83", title: "Capturing light on film"),
         ]
         draft.install(.init(parts: parts), preferences: .init(policy: ask ? .ask : .always))
         draft.phase = phase
+        return draft
+    }
+
+    @MainActor
+    static var sharePhoto: SharePart {
+        let source = FileManager.default.temporaryDirectory.appendingPathComponent("share-preview.jpg")
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: 560, height: 290))
+        let data = renderer.jpegData(withCompressionQuality: 0.9) { context in
+            UIColor(red: 0.13, green: 0.27, blue: 0.4, alpha: 1).setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 560, height: 290))
+            let label: [NSAttributedString.Key: Any] = [
+                .font: UIFont.monospacedSystemFont(ofSize: 21, weight: .semibold),
+                .foregroundColor: UIColor.white,
+            ]
+            ("STUDIO   /   WALL A" as NSString).draw(at: CGPoint(x: 32, y: 28), withAttributes: label)
+            UIColor.white.setStroke()
+            context.stroke(CGRect(x: 32, y: 80, width: 496, height: 176))
+            for offset in [CGFloat(48), 290] {
+                context.stroke(CGRect(x: offset, y: 100, width: 222, height: 88))
+                ("85 cm" as NSString).draw(at: CGPoint(x: offset + 79, y: 132), withAttributes: label)
+            }
+            ("←     180 cm     →" as NSString).draw(at: CGPoint(x: 166, y: 211), withAttributes: label)
+        }
+        try? data.write(to: source, options: .atomic)
+        return SharePart(
+            kind: .file,
+            value: "Shelf dimensions.jpg",
+            source: source,
+            mimeType: "image/jpeg",
+            details: .init(size: data.count)
+        )
+    }
+
+    @MainActor
+    static var shareRecording: ShareDraft {
+        let draft = shareDraft()
+        draft.annotation = "Keep the closing comments from the workshop."
+        draft.recent = [shares[1]]
+        draft.parts = [
+            SharePart(
+                kind: .file,
+                value: "Workshop memo.m4a",
+                mimeType: "audio/mp4",
+                transcribe: true,
+                details: .init(size: 863_011, duration: 124)
+            ),
+        ]
+        return draft
+    }
+
+    @MainActor
+    static var shareContact: ShareDraft {
+        let draft = shareDraft()
+        draft.annotation = "Workshop coordinator"
+        draft.parts = [
+            SharePart(kind: .text, value: "Contact", fields: [
+                ShareContactField(value: "Example", selected: true),
+                ShareContactField(value: "taylor@example.com"),
+                ShareContactField(value: "+1 (555) 010-0333"),
+            ]),
+        ]
         return draft
     }
 

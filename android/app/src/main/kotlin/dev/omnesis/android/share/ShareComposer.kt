@@ -62,6 +62,7 @@ internal fun ShareComposer(
     onCancel: () -> Unit,
     onEdit: (ShareDraft) -> Unit,
     onSave: (Boolean) -> Unit,
+    onAttach: () -> Unit = {},
 ) {
     val c = OmTheme.colors
     var confirm by remember { mutableStateOf(false) }
@@ -111,7 +112,7 @@ internal fun ShareComposer(
                     if (sensitiveContent(draft.note)) Text(stringResource(R.string.share_secret), color = c.warning)
                     Text(stringResource(R.string.share_shared), style = MaterialTheme.typography.titleMedium)
                     draft.items.forEachIndexed { index, draftItem ->
-                        key(draftItem.file, index) { SharedItemCard(draft, index, onEdit) }
+                        key(draftItem.file, index) { SharedItemCard(draft, index, onEdit, onAttach) }
                     }
                     if (draft.items.any { it.payload is ShareItem.Link }) {
                         Caption(stringResource(R.string.share_disclosure))
@@ -131,7 +132,7 @@ internal fun ShareComposer(
 }
 
 @Composable
-private fun SharedItemCard(draft: ShareDraft, index: Int, onEdit: (ShareDraft) -> Unit) {
+private fun SharedItemCard(draft: ShareDraft, index: Int, onEdit: (ShareDraft) -> Unit, onAttach: () -> Unit) {
     val data = draft.items[index]
     val item = data.payload
     val c = OmTheme.colors
@@ -195,6 +196,13 @@ private fun SharedItemCard(draft: ShareDraft, index: Int, onEdit: (ShareDraft) -
                     }, modifier = Modifier.fillMaxWidth(), isError = invalid, singleLine = true,
                         label = { Text(stringResource(R.string.share_offset)) })
                     if (invalid) Caption(stringResource(R.string.share_offset_error))
+                    if (draft.items.size < MAX_ITEMS) {
+                        TextButton(onClick = {
+                            val quote = DraftItem(ShareItem.Quote(""), details = true)
+                            onEdit(draft.copy(items = draft.items.toMutableList().apply { add(index + 1, quote) }))
+                        }, enabled = !draft.saving) { Text(stringResource(R.string.share_add_quote)) }
+                        TextButton(onClick = onAttach, enabled = !draft.saving) { Text(stringResource(R.string.share_add_screenshot)) }
+                    }
                     val host = item.host()
                     if (host !in draft.options.excluded) {
                         TextButton(onClick = {
@@ -215,7 +223,8 @@ private fun SharedItemCard(draft: ShareDraft, index: Int, onEdit: (ShareDraft) -
                 }
                 if (data.details) OutlinedTextField(value = item.text, onValueChange = {
                     if (it.length <= 65536) change(item.copy(text = it))
-                }, enabled = !draft.saving, modifier = Modifier.fillMaxWidth(), maxLines = 10)
+                }, enabled = !draft.saving, modifier = Modifier.fillMaxWidth(), maxLines = 10,
+                    label = { Text(stringResource(R.string.share_excerpt)) })
             }
             is ShareItem.Attachment -> {
                 if (item.mimeType.startsWith("image/") && data.file != null) {
@@ -233,22 +242,20 @@ private fun SharedItemCard(draft: ShareDraft, index: Int, onEdit: (ShareDraft) -
                         }
                     }
                 }
-                if (item.mimeType.startsWith("image/") && item.keepOriginal) Caption(stringResource(R.string.share_location))
-                ShareCheck(stringResource(if (data.contacts.isEmpty()) R.string.share_keep else R.string.share_keep_contact),
-                    item.keepOriginal, !draft.saving) {
-                    change(item.copy(keepOriginal = it))
-                }
-                if (item.isMedia()) {
-                    ShareCheck(stringResource(R.string.share_transcribe), item.transcribe, !draft.saving) {
-                        change(item.copy(transcribe = it))
+                if (item.mimeType.startsWith("image/")) {
+                    Caption(stringResource(R.string.share_image_only))
+                } else {
+                    ShareCheck(stringResource(if (data.contacts.isEmpty()) R.string.share_keep else R.string.share_keep_contact),
+                        item.keepOriginal, !draft.saving) {
+                        change(item.copy(keepOriginal = it))
                     }
-                    if (item.mimeType.startsWith("video/")) {
-                        ShareCheck(stringResource(R.string.share_video_ocr), item.videoOcr, !draft.saving) {
-                            change(item.copy(videoOcr = it))
+                    if (item.isAudio()) {
+                        ShareCheck(stringResource(R.string.share_transcribe), item.transcribe, !draft.saving) {
+                            change(item.copy(transcribe = it))
                         }
-                    }
-                    Caption(stringResource(R.string.share_audio_hint))
-                } else if (!item.keepOriginal) Caption(stringResource(R.string.share_text_only))
+                        Caption(stringResource(R.string.share_audio_hint))
+                    } else if (!item.keepOriginal) Caption(stringResource(R.string.share_text_only))
+                }
             }
         }
     }

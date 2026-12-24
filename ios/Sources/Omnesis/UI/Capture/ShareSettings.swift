@@ -192,6 +192,9 @@ struct ShareDetails: View {
                             Text(verbatim: words).textSelection(.enabled)
                         }
                         if let target = item.url.flatMap(SharePart.webLink) {
+                            if let time = item.offsetSeconds {
+                                Label(SharePreviewDetails.marker(time), systemImage: "timer")
+                            }
                             Link("Open link", destination: target)
                             Button("Enrich this link") { confirm = index }.disabled(progress || item.status == "pending")
                         }

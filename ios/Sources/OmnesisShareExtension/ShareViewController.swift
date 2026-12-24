@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import PhotosUI
 import SwiftUI
 import UIKit
 
@@ -15,6 +16,7 @@ final class ShareViewController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         draft.close = { [weak self] in self?.finish() }
+        draft.addImage = { [weak self] in self?.chooseImage() }
         draft.save = { [weak self] in self?.save() }
         let host = UIHostingController(rootView: ShareComposer(draft: draft))
         addChild(host)
@@ -52,7 +54,7 @@ final class ShareViewController: UIViewController {
         } catch {
             draft.phase = .unavailable
             draft.problem = error as? ShareError == .tooLarge
-                ? "Share up to 16 items and 32 MB of files at a time."
+                ? "Share up to 16 items and 32 MB of files. Trim long clips first."
                 : "Try sharing a web link, selected text, a screenshot or an exported document."
         }
     }
@@ -114,5 +116,40 @@ final class ShareViewController: UIViewController {
         operation?.cancel()
         try? FileManager.default.removeItem(at: folder)
         extensionContext?.completeRequest(returningItems: nil)
+    }
+}
+
+extension ShareViewController: PHPickerViewControllerDelegate {
+    private func chooseImage() {
+        var configuration = PHPickerConfiguration()
+        configuration.filter = .images
+        configuration.selectionLimit = 1
+        let picker = PHPickerViewController(configuration: configuration)
+        picker.delegate = self
+        present(picker, animated: true)
+    }
+
+    func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
+        picker.dismiss(animated: true)
+        guard draft.phase == .editing, let result = results.first else { return }
+        let input = NSExtensionItem()
+        input.attachments = [result.itemProvider]
+        draft.phase = .loading
+        operation = Task {
+            defer { draft.phase = .editing }
+            do {
+                let selected = try await ShareProviderLoader(folder: folder).read([input])
+                try Task.checkCancellation()
+                guard let part = selected.parts.first, part.isImage else { throw ShareError.unsupported }
+                let total = draft.parts.reduce(part.details.size ?? 0) { $0 + ($1.details.size ?? 0) }
+                guard total <= ShareCapture.maxBytes else { throw ShareError.tooLarge }
+                draft.add(part)
+                draft.problem = nil
+            } catch {
+                draft.problem = error as? ShareError == .tooLarge
+                    ? "Keep the selected files under 32 MB."
+                    : "Couldn’t read this image. Select another one or save without it."
+            }
+        }
     }
 }

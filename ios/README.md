@@ -80,7 +80,13 @@ The production app embeds `OmnesisShareExtension`. Open Omnesis after pairing,
 then choose Omnesis in another app’s system Share sheet. If the action is
 hidden, use More → Edit. Only the content supplied by the sending app is
 available. Review items, add a reason and choose link enrichment and file
-retention before saving. In Settings → Share sheet, check delivery, retry
+retention before saving. Screenshots and standard images are normalized on
+the phone and discarded by the gateway after OCR. Camera RAW files, movie
+files and arbitrary archives are unsupported. A shared web link can still
+point to a recording. Add a photo, source link or quotation with the plus
+button. Audio transcription requires the gateway’s dictation model.
+
+In Settings → Share sheet, check delivery, retry
 queued items or change the default link behavior. Notes → View shared items
 shows the results, retained originals and manual enrichment.
 

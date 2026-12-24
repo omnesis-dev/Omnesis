@@ -24,7 +24,7 @@ function upload(id: string, annotation: string) {
         { kind: "url", url: "https://example.org/demo?t=29", enrich: "off" },
         { kind: "file", name: "studio.pdf", mimeType: "application/pdf" },
         { kind: "text", text: "An excerpt about cyanotype exposure." },
-        { kind: "file", name: "sample.m4a", mimeType: "audio/mp4", transcribe: true },
+        { kind: "file", name: "sample.mp3", mimeType: "audio/mpeg", transcribe: true },
       ],
     }),
   );
@@ -37,8 +37,8 @@ function upload(id: string, annotation: string) {
   );
   form.set(
     "item3",
-    new Blob(["Cotton rag paper for prints."], { type: "audio/mp4" }),
-    "sample.m4a",
+    new Blob(["ID3 Cotton rag paper for prints."], { type: "audio/mpeg" }),
+    "sample.mp3",
   );
   return new Response(form);
 }
@@ -75,7 +75,7 @@ test(
               hasOriginal: false,
             },
             { kind: "text", text: "An excerpt about cyanotype exposure." },
-            { kind: "file", text: "Cotton rag paper for prints." },
+            { kind: "file", text: "ID3 Cotton rag paper for prints." },
           ],
         });
         expect(await search()).toBe(1);

@@ -917,26 +917,34 @@ Expires in 599s. Scopes: admin, read, push:claim, write:apple-health, write:acti
         </p>
         <h3>Files and images</h3>
         <p>
-          The gateway reads text from PDFs, supported office files and text documents. With OCR
-          configured, it reads images and scanned pages too. Speech transcription requires a
-          configured transcriber and the gateway dictation setting. Video text recognition samples
-          up to six frames in the first minute. These operations can use the inference backends
-          configured on your gateway. Without a suitable model a file may yield no searchable text.
+          Share a PDF, Word document, spreadsheet, slide deck, OpenDocument file, RTF, plain text,
+          CSV, Markdown, HTML, JSON, exported email (EML), calendar invitation, contact card or
+          Wallet pass. Availability depends on the sending app. Share a PDF export for unsupported
+          formats. Standard ZIP archives, camera RAW files and video files are unsupported. You can
+          share a public video link instead.
         </p>
         <p>
-          Unless you choose to keep an original, the gateway discards the temporary file after
-          processing, even if extraction fails. The text alone cannot reproduce a diagram,
-          photograph or page layout. Keep the source elsewhere if you may need to share it again.
+          With OCR configured, the gateway reads screenshots, supported images and scanned PDF
+          pages. It discards standalone images after processing, even if OCR fails or finds no
+          words. Keep a copy elsewhere if you need the picture. A retained document such as a PDF
+          still contains its embedded images.
+        </p>
+        <p>
+          You can choose to keep an original document or audio file. Otherwise the gateway discards
+          the temporary file after processing. Audio transcription requires your permission, a
+          configured transcriber and the gateway dictation setting. Check which inference services
+          your gateway uses before sharing sensitive material.
         </p>
         <h3 id="link-enrichment">Link enrichment</h3>
         <p>
-          Review <strong>Enrich this link</strong> for each URL. Choose automatic enrichment, ask
-          each time or leave it off by default in the app settings. With enrichment off the gateway
-          saves the link without visiting it. You can request enrichment later. A lookup discloses
-          the request and your gateway's network address to the sites it contacts. Public previews
-          can include a title, author and description. Full text can add article content, structured
-          details such as recipe ingredients, or available video captions. Public PDFs and images up
-          to 20 MiB can also be read in full mode.
+          Review <strong>Enrich this link</strong> for each URL. The app initially selects
+          enrichment for eligible links and asks before the first lookup. Choose automatic
+          enrichment, ask each time or leave it off by default in the app settings. With enrichment
+          off the gateway saves the link without visiting it. You can request enrichment later. A
+          lookup discloses the request and your gateway's network address to the sites it contacts.
+          Public previews can include a title, author and description. Full text can add article
+          content, structured details such as recipe ingredients, or available video captions.
+          Public PDFs and images up to 20 MiB can also be read in full mode.
         </p>
         <p>
           The gateway accepts public HTTPS destinations for enrichment. It refuses private addresses

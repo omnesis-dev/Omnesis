@@ -10,7 +10,6 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Process
 import android.provider.OpenableColumns
-import android.webkit.MimeTypeMap
 import androidx.core.content.IntentCompat
 import dev.omnesis.android.transport.dto.LinkDepth
 import dev.omnesis.android.transport.dto.ShareItem
@@ -66,7 +65,7 @@ internal fun incoming(intent: Intent): Incoming {
     val streams = linkedSetOf<Uri>()
     var skipped = 0
     fun addText(value: CharSequence?) {
-        val literal = value?.toString()?.trim()?.takeIf { it.isNotEmpty() } ?: return
+        val literal = value?.toString()?.takeIf { it.isNotBlank() } ?: return
         if (literal.length > MAX_QUOTE || text.size >= MAX_ITEMS) skipped++ else text.add(literal)
     }
     fun addUri(uri: Uri) {
@@ -77,6 +76,11 @@ internal fun incoming(intent: Intent): Incoming {
         }
     }
     addText(intent.getCharSequenceExtra(Intent.EXTRA_TEXT))
+    if (text.isEmpty()) {
+        intent.getStringExtra(Intent.EXTRA_HTML_TEXT)?.takeIf { it.length <= MAX_QUOTE }?.let {
+            addText(android.text.Html.fromHtml(it, android.text.Html.FROM_HTML_MODE_COMPACT).toString().trim())
+        }
+    }
     if (intent.action == Intent.ACTION_SEND_MULTIPLE) {
         val uris = IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
         require((uris?.size ?: 0) <= 256)
@@ -117,7 +121,7 @@ internal fun extractText(incoming: Incoming, depth: LinkDepth): Intake {
             url
         }.filter { it.length <= MAX_URL && !Uri.parse(it).host.isNullOrBlank() && Uri.parse(it).userInfo == null }
             .distinct().take(MAX_ITEMS + 1).toList()
-        if (found.singleOrNull() != line) append(ShareItem.Quote(line))
+        if (found.singleOrNull() != line.trim()) append(ShareItem.Quote(line))
         for (url in found) {
             if (urls.add(url)) append(ShareItem.Link(url, if (sensitiveContent(url)) LinkDepth.OFF else depth, subject?.takeIf { it != url && it.length <= 512 }))
         }
@@ -136,19 +140,33 @@ private val supported = setOf(
     "application/pdf", "text/plain", "text/csv", "text/markdown", "text/vcard", "text/calendar",
     "text/rtf", "text/html", "application/json", "message/rfc822", "application/msword",
     "application/rtf", "application/vnd.ms-excel", "application/x-msexcel", "application/vnd.ms-powerpoint",
-    "application/vnd.ms-outlook", "application/vnd.apple.pkpass", "application/vnd.apple.pkpasses",
+    "application/vnd.apple.pkpass", "application/vnd.apple.pkpasses",
     "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     "application/vnd.openxmlformats-officedocument.presentationml.presentation",
     "application/vnd.oasis.opendocument.text", "application/vnd.oasis.opendocument.spreadsheet",
     "application/vnd.oasis.opendocument.presentation",
 )
-private val media = Regex("""(?:image|audio|video)/[a-z0-9.+_-]{1,80}""")
-
 internal fun supportedMime(raw: String?): String? {
     val type = raw?.substringBefore(';')?.trim()?.lowercase() ?: return null
-    if (type == "text/x-vcard") return "text/vcard"
-    return type.takeIf { it in supported || media.matches(it) }
+    if (type == "text/x-vcard" || type == "application/vcard") return "text/vcard"
+    return when (type) {
+        "audio/x-flac" -> "audio/flac"
+        "audio/x-wav", "audio/wave" -> "audio/wav"
+        "audio/mp3" -> "audio/mpeg"
+        "audio/m4a" -> "audio/mp4"
+        "audio/x-aac" -> "audio/aac"
+        "application/ogg" -> "audio/ogg"
+        "application/x-pdf" -> "application/pdf"
+        "application/ics" -> "text/calendar"
+        "application/csv" -> "text/csv"
+        "text/x-markdown" -> "text/markdown"
+        "image/jpg" -> "image/jpeg"
+        "application/javascript", "application/xml", "application/yaml", "application/x-sh",
+        "text/css", "text/javascript", "text/xml", "text/yaml", "text/x-python", "text/x-java-source",
+        "text/x-c", "text/x-c++src", "text/x-kotlin", "text/x-shellscript" -> "text/plain"
+        else -> type.takeIf { it in supported || it in shareImages || it in shareAudio }
+    }
 }
 
 internal suspend fun copyBounded(source: InputStream, destination: File, remaining: Long): Long {
@@ -170,12 +188,12 @@ internal suspend fun copyBounded(source: InputStream, destination: File, remaini
 }
 
 /** Require a specific read grant, even if the phone already has broad permission to the provider. */
-internal suspend fun importShare(context: Context, intent: Intent, folder: File, depth: LinkDepth): Intake {
+internal suspend fun importShare(context: Context, intent: Intent, folder: File, depth: LinkDepth, budget: Long = MAX_BYTES): Intake {
     val incoming = incoming(intent)
     val extracted = extractText(incoming, depth)
     val items = extracted.items.toMutableList()
     var skipped = extracted.skipped
-    var remaining = MAX_BYTES
+    var remaining = budget.coerceIn(0, MAX_BYTES)
     val resolver = context.contentResolver
     for ((index, uri) in incoming.streams.withIndex()) {
         if (items.size >= MAX_ITEMS || remaining == 0L || index >= MAX_ITEMS) { skipped++; continue }
@@ -191,15 +209,15 @@ internal suspend fun importShare(context: Context, intent: Intent, folder: File,
                 }
             }.getOrNull()
             val name = safeName(rawName, "item-${index + 1}")
-            val mime = supportedMime(resolver.getType(uri))
-                ?: supportedMime(MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.').lowercase()))
-                ?: requireNotNull(supportedMime(incoming.mime))
+            val mime = requireNotNull(sharedMime(resolver.getType(uri), name, incoming.mime))
+            val item = ShareItem.Attachment(name, mime)
             val size = requireNotNull(resolver.openInputStream(uri)).use { copyBounded(it, target, remaining) }
+            require(validShareFile(item, target, uploading = false))
             val contacts = if (mime == "text/vcard") {
                 require(size <= 2 * 1024 * 1024)
                 contactFields(target.readText()).also { require(it.isNotEmpty()) }
             } else emptyList()
-            items.add(DraftItem(ShareItem.Attachment(name, mime), target, size, contacts = contacts))
+            items.add(DraftItem(item, target, size, contacts = contacts))
             remaining -= size
         } catch (cancelled: CancellationException) {
             target.delete()

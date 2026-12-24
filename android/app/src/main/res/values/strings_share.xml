@@ -73,7 +73,6 @@
     <string name="share_append">Add to my last share (%1$s)</string>
     <string name="share_exclude">Skip %1$s by default</string>
     <string name="share_unexclude">Remove exception for %1$s</string>
-    <string name="share_video_ocr">Read text from video frames</string>
     <string name="share_offset">Start at (m:ss)</string>
     <string name="share_offset_error">Enter minutes and seconds, up to seven days.</string>
     <string name="share_url_title">Title or author</string>
@@ -81,5 +80,10 @@
     <string name="share_secret">This looks like a password, key or private link. Review it before saving.</string>
     <string name="share_contact_hint">Only checked contact fields go to your gateway.</string>
     <string name="share_keep_contact">Keep a copy of the selected fields</string>
-    <string name="share_location">Original images may include location and camera details.</string>
+    <string name="share_image_only">OCR only. The gateway discards this image after processing, even when no text is found. Configured recognition services may process it.</string>
+    <string name="share_add_quote">Add an excerpt</string>
+    <string name="share_excerpt">Quoted text</string>
+    <string name="share_add_screenshot">Attach a screenshot</string>
+    <string name="share_picker_error">Could not add this image. Choose a smaller, accessible image.</string>
+    <string name="share_rotate">Rotate 90°</string>
 </resources>

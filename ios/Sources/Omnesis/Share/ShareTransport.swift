@@ -139,6 +139,10 @@ struct ShareTransport: Sendable {
 
     func deliver(_ entry: ShareOutbox.Entry, in outbox: ShareOutbox, timeout: TimeInterval = 30) async throws {
         guard entry.pending else { return }
+        guard entry.filePolicy == 1 else {
+            try outbox.update(entry, refusal: 415)
+            throw ShareError.rejected(415)
+        }
         do {
             let data = try await perform(entry, suffix: "", file: outbox.body(for: entry), timeout: timeout)
             let receipt = try ShareReceipt.verified(data, id: entry.noteId)

@@ -3,7 +3,7 @@
 
 import { existsSync } from "node:fs";
 import { chromium } from "playwright-core";
-import { checkPage, readPublic, Refused } from "./public.js";
+import { checkPage, checkText, readPublic, Refused } from "./public.js";
 
 export function checkScript(page: URL, url: URL): void {
   if (url.origin !== page.origin || !/\.m?js$/i.test(url.pathname)) throw new Refused();
@@ -74,6 +74,7 @@ export async function renderPage(url: URL, html: string): Promise<string> {
           limit: (type) =>
             ["application/javascript", "text/javascript"].includes(type) ? 512 * 1024 : 0,
         });
+        checkText(body);
         await route.fulfill({ status: 200, contentType: "text/javascript", body });
       } catch {
         await route.abort().catch(() => {});

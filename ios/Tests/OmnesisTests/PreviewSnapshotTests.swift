@@ -4247,6 +4247,14 @@ final class PreviewSnapshotTests: XCTestCase {
 
     func testShareSheet() {
         snapshot(ShareComposer(draft: PreviewMocks.shareDraft()), name: "share-link")
+        snapshot(ShareComposer(draft: PreviewMocks.shareRecording), name: "share-recording")
+        snapshot(ShareComposer(draft: PreviewMocks.shareContact), name: "share-contact")
+        snapshot(ShareComposer(draft: PreviewMocks.shareDraft(phase: .saving)), name: "share-saving")
+        let photo = PreviewMocks.sharePhoto
+        defer { if let file = photo.source { try? FileManager.default.removeItem(at: file) } }
+        let editor = ShareImageEditor(part: photo) { _ in }
+        renderInWindow(editor, name: "share-edit")
+        renderInWindow(editor, name: "share-edit-light", scheme: .light)
         snapshot(ShareComposer(draft: PreviewMocks.shareDraft(files: true)), name: "share-files")
         snapshot(ShareComposer(draft: PreviewMocks.shareDraft(ask: true)), name: "share-ask")
         snapshot(ShareComposer(draft: PreviewMocks.shareDraft(phase: .unavailable)), name: "share-unavailable")

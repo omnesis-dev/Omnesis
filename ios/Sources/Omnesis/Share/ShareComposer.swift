@@ -19,29 +19,40 @@ final class ShareDraft {
     var remember: [String: SharePreferences.Policy] = [:]
     var ask = Set<UUID>()
     var acknowledged = false
+    private var preferences = SharePreferences()
+    var addImage: () -> Void = {}
     var save: () -> Void = {}
     var close: () -> Void = {}
 
     func install(_ selection: ShareProviderLoader.Selection, preferences: SharePreferences) {
         skipped = selection.skipped
         acknowledged = preferences.acknowledged
-        parts = selection.parts.map { item in
-            var part = item
-            if item.kind == .url {
-                part.depth = preferences.depth
-                part.enrich = preferences.policy(for: part) == .always
-                if preferences.policy(for: part) == .ask { ask.insert(item.id) }
-            }
-            return part
+        self.preferences = preferences
+        parts = []
+        ask = []
+        for item in selection.parts {
+            add(item)
         }
         phase = .editing
+    }
+
+    func add(_ item: SharePart) {
+        guard parts.count < ShareCapture.maxItems else { return }
+        var part = item
+        if item.kind == .url {
+            part.depth = preferences.depth
+            part.offsetSeconds = item.offsetSeconds ?? SharePreviewDetails.startTime(item.value)
+            part.enrich = preferences.policy(for: part) == .always
+            if preferences.policy(for: part) == .ask { ask.insert(item.id) }
+        }
+        parts.append(part)
     }
 
     var canSave: Bool {
         phase == .editing && !parts.isEmpty && annotation.utf16.count <= 8192 &&
             !parts.contains {
                 ask.contains($0.id) ||
-                    ($0.isMedia && !$0.keepOriginal && !$0.transcribe && !$0.videoOcr) ||
+                    ($0.isAudio && !$0.keepOriginal && !$0.transcribe) ||
                     ($0.kind == .text && $0.selectedText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) ||
                     !(0 ... 604_800).contains($0.offsetSeconds ?? 0)
             }
@@ -53,6 +64,8 @@ struct ShareComposer: View {
     @State private var cropping: SharePart?
     @State private var confirmSkip = false
     @State private var explain = false
+    @State private var addLink = false
+    @State private var sourceLink = ""
 
     var body: some View {
         NavigationStack {
@@ -104,6 +117,18 @@ struct ShareComposer: View {
             .confirmationDialog("Save only the items shown?", isPresented: $confirmSkip, titleVisibility: .visible) {
                 Button("Save shown items") { proceed() }
             }
+            .alert("Add source link", isPresented: $addLink) {
+                TextField("https://", text: $sourceLink)
+                    .keyboardType(.URL)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                Button("Add") {
+                    draft.add(SharePart(kind: .url, value: sourceLink))
+                    sourceLink = ""
+                }
+                .disabled(SharePart.webLink(sourceLink) == nil)
+                Button("Cancel", role: .cancel) { sourceLink = "" }
+            }
             .alert("Enrich shared links?", isPresented: $explain) {
                 Button("Save and enrich") {
                     draft.acknowledged = true
@@ -145,11 +170,25 @@ struct ShareComposer: View {
                         }
                     }
                 }
-                TextField("Why save this? (optional)", text: $draft.annotation, axis: .vertical)
-                    .lineLimit(3 ... 10)
+                HStack(alignment: .top) {
+                    TextField("Why save this? (optional)", text: $draft.annotation, axis: .vertical)
+                        .lineLimit(3 ... 10)
+                    Menu {
+                        Button("Add screenshot or photo", systemImage: "photo", action: draft.addImage)
+                        Button("Add source link", systemImage: "link") { addLink = true }
+                        Button("Add quotation", systemImage: "text.quote") {
+                            draft.add(SharePart(kind: .text, value: "", title: "Quotation"))
+                        }
+                    } label: {
+                        Image(systemName: "plus.circle").font(.title3).frame(width: 38, height: 38)
+                    }
+                    .accessibilityLabel("Add context")
+                    .disabled(draft.parts.count >= ShareCapture.maxItems)
+                }
             } header: {
                 Label(draft.destination, systemImage: "lock.fill").textCase(nil)
             } footer: {
+                if SharePreviewDetails.sensitive(draft.annotation) { secretWarning }
                 if draft.annotation.utf16.count > 8192 {
                     Text("Shorten your note to 8,192 characters.").foregroundStyle(.red)
                 }
@@ -183,11 +222,17 @@ struct ShareComposer: View {
                     if part.kind == .url, let host = URL(string: part.value)?.host {
                         Text(verbatim: host).font(.subheadline).foregroundStyle(.secondary)
                     } else if let mime = part.mimeType {
-                        Text(verbatim: mime).font(.caption).foregroundStyle(.secondary)
+                        Text(verbatim: fileInfo(mime, part.details)).font(.caption).foregroundStyle(.secondary)
                     }
                 }
                 Spacer(minLength: 0)
                 menu(for: part)
+            }
+            if part.details.privateContent || (part.kind == .text && SharePreviewDetails.sensitive(part.value)) {
+                secretWarning
+            }
+            if let summary = part.details.summary, !summary.isEmpty {
+                Text(verbatim: summary).font(.subheadline).textSelection(.enabled)
             }
             if part.kind == .url {
                 enrichment(binding)
@@ -196,8 +241,12 @@ struct ShareComposer: View {
                     Toggle(field.value, isOn: $field.selected)
                 }
             } else if part.kind == .text {
-                DisclosureGroup("Edit quotation") {
-                    TextField("Quotation", text: binding.value, axis: .vertical).lineLimit(2 ... 10)
+                if part.title == "Quotation" {
+                    TextField("Paste or type a quotation", text: binding.value, axis: .vertical).lineLimit(2 ... 10)
+                } else {
+                    DisclosureGroup("Edit quotation") {
+                        TextField("Quotation", text: binding.value, axis: .vertical).lineLimit(2 ... 10)
+                    }
                 }
             } else if part.kind == .file {
                 if part.isImage {
@@ -205,17 +254,28 @@ struct ShareComposer: View {
                     Button("Read QR code as text") { Task { await readCode(part) } }
                         .disabled(draft.parts.count >= ShareCapture.maxItems)
                 }
-                if part.isVideo {
-                    Toggle("Read text in keyframes", isOn: binding.videoOcr)
-                }
-                if part.isMedia {
+                if part.isAudio {
                     Toggle("Transcribe speech", isOn: binding.transcribe)
                 }
-                Toggle(part.isImage ? "Keep image on gateway" : "Keep original on gateway", isOn: binding.keepOriginal)
+                if !part.isImage {
+                    Toggle("Keep original on gateway", isOn: binding.keepOriginal)
+                }
             }
         } footer: {
             footer(part)
         }
+    }
+
+    private var secretWarning: some View {
+        Label("Check for private keys, passwords or codes before saving.", systemImage: "lock.shield")
+            .foregroundStyle(.orange)
+    }
+
+    private func fileInfo(_ mime: String, _ details: SharePreviewDetails) -> String {
+        var info = [mime]
+        if let size = details.size { info.append(ByteCountFormatter.string(fromByteCount: Int64(size), countStyle: .file)) }
+        if let seconds = details.duration { info.append(SharePreviewDetails.marker(seconds)) }
+        return info.joined(separator: " · ")
     }
 
     @ViewBuilder
@@ -290,6 +350,9 @@ struct ShareComposer: View {
         } else {
             Toggle("Enrich this link", isOn: item.enrich)
         }
+        if let marker = part.offsetSeconds, (0 ... 604_800).contains(marker) {
+            Label(SharePreviewDetails.marker(marker), systemImage: "timer")
+        }
         DisclosureGroup("Link details") {
             Text(verbatim: part.value).textSelection(.enabled).font(.footnote)
             TextField("Start time in seconds", value: item.offsetSeconds, format: .number.grouping(.never)).keyboardType(.numberPad)
@@ -324,11 +387,11 @@ struct ShareComposer: View {
             } else {
                 Text("Your gateway won’t visit this link.")
             }
-        } else if part.isMedia {
-            Text("Choose what to keep. Transcription requires gateway dictation. Only share recordings you can use.")
+        } else if part.isAudio {
+            Text("Choose what to keep. Transcription requires gateway dictation. Trim longer recordings to fit the 32 MB limit.")
         } else if part.isImage {
             Text("The gateway reads text with OCR if configured. Images are resized and stripped of location data before sending.")
-            if !part.keepOriginal { Text("Only extracted text survives. Add a note if the picture matters.") }
+            Text("The gateway discards the image after processing. Only extracted text survives.")
         } else if part.kind == .file, !part.keepOriginal {
             Text("The gateway discards the original after text extraction, even if the file can’t be read.")
         } else if !part.fields.isEmpty {
@@ -344,7 +407,7 @@ extension SharePart {
         switch kind {
         case .url: "link"
         case .text: "text.quote"
-        case .file: isImage ? "photo" : isMedia ? "waveform" : "doc.text"
+        case .file: isImage ? "photo" : isAudio ? "waveform" : "doc.text"
         }
     }
 }

@@ -3,6 +3,7 @@
 
 import { deserialize } from "node:v8";
 import { article, podcast } from "./article.js";
+import { musicPage } from "./identity.js";
 
 const chunks: Buffer[] = [];
 for await (const chunk of process.stdin) chunks.push(chunk);
@@ -14,7 +15,9 @@ const { href, body, full, feed, embed } = deserialize(Buffer.concat(chunks)) as 
   embed: boolean;
 };
 const html = new TextDecoder().decode(body);
-let result = feed ? podcast(html, full, new URL(href)) : article(html, full);
+let result = feed
+  ? podcast(html, full, new URL(href))
+  : article(html, full, musicPage(new URL(href)));
 if (result.render && !embed) {
   try {
     const { renderPage } = await import("./render.js");

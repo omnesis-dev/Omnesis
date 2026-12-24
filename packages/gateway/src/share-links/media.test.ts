@@ -3,7 +3,7 @@
 
 import { describe, it, expect, vi } from "vitest";
 import { describeSharedLink } from "./identity.js";
-import { extractMedia, mediaTarget, runMediaHelper } from "./media.js";
+import { extractMedia, mediaTarget, runMediaHelper, vtt as readVtt } from "./media.js";
 import type { ProcessLauncher } from "../process-launcher/index.js";
 import type { ReadPublic } from "./public.js";
 
@@ -56,7 +56,7 @@ describe("media identifiers", () => {
   });
   it("does not require a network lookup to identify an item or time", () => {
     expect(describeSharedLink(video)).toBe(
-      "YouTube video: abcdefghijk\nShared time marker: 00:01:23",
+      "YouTube video: abcdefghijk\nShared time marker: 00:01:23\nhttps://www.youtube.com/watch?v=abcdefghijk&t=83s",
     );
     expect(describeSharedLink("https://example.org/episode#t=02:03")).toContain("00:02:03");
     expect(describeSharedLink("https://instagram.com/stories/test/123")).toBe(
@@ -169,4 +169,135 @@ describe("media extraction", () => {
       await extractMedia(target, "unused", read, signal, "en", async () => item);
     expect(read).not.toHaveBeenCalled();
   });
+});
+
+describe("portable link anchors", () => {
+  it.each([
+    ["https://clips.twitch.tv/AClip", "Twitch clip: AClip"],
+    ["https://www.twitch.tv/example/clip/BClip", "Twitch clip: BClip"],
+    ["https://www.threads.com/@example/post/ABC", "Threads post: ABC"],
+    ["https://news.ycombinator.com/item?id=101", "HN item: 101"],
+    ["https://social.example.org/@sample/123", "Post: social.example.org/@sample/123"],
+    ["https://www.linkedin.com/feed/update/urn:li:activity:123", "LinkedIn activity: 123"],
+    [
+      "https://gitlab.com/sample/project/-/merge_requests/17#L2-8",
+      "GitLab: sample/project/-/merge_requests/17\nLines: 2–8",
+    ],
+    [
+      "https://www.google.com/maps/dir/?origin=0%2C0&destination=1%2C1",
+      "Origin: 0, 0\nDestination: 1, 1",
+    ],
+    ["https://maps.apple.com/?ll=200%2C365", ""],
+    ["https://www.youtube.com/clip/example", "YouTube clip: example"],
+  ])("identifies only supplied URL data in %s", (link, expected) => {
+    expect(describeSharedLink(link)).toBe(expected);
+  });
+  it("preserves a shared marker when adding a deliberate jump target, without leaking tracking keys", () => {
+    const described = describeSharedLink(video, 109);
+    expect(described).toContain("00:01:23");
+    expect(described).toContain("https://www.youtube.com/watch?v=abcdefghijk&t=109s");
+    expect(described).not.toContain("list=");
+    expect(describeSharedLink("https://vimeo.com/123#t=2m5s")).toContain(
+      "https://vimeo.com/123#t=125s",
+    );
+    expect(describeSharedLink("https://example.org/watch?v=abcdefghijk", 42)).toBe("");
+  });
+  it("keeps speaker labels, ignores VTT notes and rejects malformed cues", () => {
+    const text =
+      "WEBVTT\n\nNOTE private metadata\n00:01.000 --> 00:02.000\nomit\n\n00:02.000 --> 00:04.000\n<v Presenter>Hello</v>\n\n00:83.000 --> 00:99.000\nBad clock";
+    expect(readVtt(undefined, text)).toBe("00:00:02 Presenter: Hello");
+    expect(readVtt(undefined, text.slice(6))).toBe("");
+  });
+  it("uses only title and attribution metadata for identified music", async () => {
+    const read = vi.fn();
+    const result = await extractMedia(target, "unused", read, signal, "en", async () => ({
+      ...sample,
+      categories: ["Music"],
+    }));
+    expect(result.title).toBe(sample.title);
+    expect(result.text).toContain(sample.channel);
+    expect(result.text).not.toMatch(/Cameras|Lighting/);
+    expect(read).not.toHaveBeenCalled();
+  });
+});
+
+describe("caption endpoints", () => {
+  it.each([
+    "http://www.youtube.com/api/timedtext?v=abcdefghijk",
+    "https://www.youtube.com:8443/api/timedtext?v=abcdefghijk",
+    "https://user" + "@www.youtube.com/api/timedtext?v=abcdefghijk",
+    "https://www.youtube.com/api/timedtext?v=abcdefghijk&v=other",
+    "https://www.youtube.com/watch?v=abcdefghijk",
+    "https://example.org/sample.vtt",
+    "https://captions.cloud.vimeo.com/track.vtt",
+  ])("does not request a mismatched or ambiguous YouTube track %s", async (url) => {
+    const read = vi.fn();
+    const info = { ...sample, subtitles: { en: [{ ext: "vtt", url }] } };
+    expect((await extractMedia(target, "unused", read, signal, "en", async () => info)).title).toBe(
+      sample.title,
+    );
+    expect(read).not.toHaveBeenCalled();
+  });
+  it("only retrieves Vimeo caption text from approved HTTPS hosts", async () => {
+    const match = mediaTarget(new URL("https://vimeo.com/123"))!;
+    const url = "https://captions.cloud.vimeo.com/example/track.vtt?sig=temporary";
+    const info = { ...sample, subtitles: { en: [{ ext: "vtt", url }] } };
+    const read = vi.fn<ReadPublic>(async (uri) => ({
+      url: uri,
+      body: Buffer.from(vtt),
+      type: "text/vtt",
+    }));
+    const result = await extractMedia(match, "unused", read, signal, "en", async () => info);
+    expect(result.text).toContain("https://vimeo.com/123#t=83s Set the aperture");
+    expect(result.text).not.toContain("temporary");
+    const { check, limit } = read.mock.calls[0]![1];
+    for (const uri of [
+      "https://example.org/track.vtt",
+      "https://player.vimeo.com/clip.mov",
+      "https://captions.cloud.vimeo.com/track%2f..%2fclip.vtt",
+    ])
+      expect(() => check!(new URL(uri))).toThrow();
+    for (const type of [
+      "application/octet-stream",
+      "video/mp4",
+      "audio/mpeg",
+      "image/tiff",
+      "text/html",
+    ])
+      expect(limit(type)).toBe(0);
+    expect(limit("text/vtt")).toBe(2 * 1024 * 1024);
+  });
+  it("selects a matching regional VTT and falls back to automatic after a stale response", async () => {
+    const url = captionUrl + "&lang=en-GB";
+    const info = {
+      ...sample,
+      subtitles: { ...published, "en-GB": [{ ext: "vtt", url }] },
+      automatic_captions: published,
+    };
+    const read = vi
+      .fn<ReadPublic>(async (uri) => ({ url: uri, type: "text/vtt", body: Buffer.from(vtt) }))
+      .mockRejectedValueOnce(new Error("gone"));
+    const result = await extractMedia(target, "unused", read, signal, "en-GB", async () => info);
+    expect(result.text).toContain("Automatic captions (en)");
+    expect(read.mock.calls.map(([uri]) => uri.href)).toEqual([url, captionUrl]);
+  });
+});
+
+it.each([
+  { availability: "unlisted" },
+  { availability: "private" },
+  { availability: "premium_only" },
+  { availability: "subscriber_only" },
+  { availability: "needs_auth" },
+  { live_status: "is_live" },
+  { live_status: "is_upcoming" },
+])("does not deliver nonpublic or ongoing media %o", async (flags) => {
+  await expect(
+    runMediaHelper(target, "fixture", "proxy", signal, {
+      run: async (_binary, _args, opts) => {
+        await opts.onStdout!(Buffer.from(JSON.stringify({ ...sample, ...flags })));
+        return { exitCode: 0, signal: null, stdout: Buffer.alloc(0), stderr: "" };
+      },
+    }),
+  ).rejects.toThrow("not eligible");
 });

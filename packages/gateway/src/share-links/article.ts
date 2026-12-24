@@ -53,6 +53,31 @@ const detailFields = [
   "brand",
   "model",
   "sku",
+  "color",
+  "size",
+  "material",
+  "priceSpecification",
+  "areaServed",
+  "eligibleRegion",
+  "floorSize",
+  "numberOfRooms",
+  "numberOfBedrooms",
+  "amenityFeature",
+  "leaseLength",
+  "jobLocationType",
+  "applicantLocationRequirements",
+  "employmentUnit",
+  "educationRequirements",
+  "workHours",
+  "occupationalCategory",
+  "recipeCuisine",
+  "recipeCategory",
+  "nutrition",
+  "calories",
+  "eventStatus",
+  "organizer",
+  "performer",
+  "doorTime",
   "offers",
   "price",
   "priceCurrency",
@@ -80,6 +105,11 @@ const detailFields = [
   "text",
   "itemListElement",
   "dateCreated",
+  "citation",
+  "isPartOf",
+  "volumeNumber",
+  "issueNumber",
+  "pagination",
   "identifier",
   "latitude",
   "longitude",
@@ -119,7 +149,7 @@ function structured(json: string, full: boolean): string[] {
 
 /** Parse in a short-lived, heap-limited subprocess. Never inject this DOM
  * into the portal, execute its scripts or follow its discovered URLs. */
-export function article(html: string, full: boolean): Article {
+export function article(html: string, full: boolean, music = false): Article {
   const document = new DOMParser().parseFromString(html, "text/html");
   if (
     document.querySelector(
@@ -140,11 +170,32 @@ export function article(html: string, full: boolean): Article {
       document.querySelector("h1")?.textContent ||
       "",
   ).slice(0, 512);
+  if (
+    music ||
+    metadata.get("og:type")?.startsWith("music.") ||
+    /\blyrics?\b/i.test(title) ||
+    /"@type"\s*:\s*"Music(?:Recording|Album|Playlist|Composition)"/i.test(html)
+  ) {
+    const credits = ["author", "music:musician", "music:album", "music:release_date"]
+      .map((key) => metadata.get(key))
+      .filter((value) => value && !/^https?:\/\//i.test(value));
+    return { title, text: credits.join("\n") };
+  }
   const parts = new Set<string>();
   for (const key of [
     "og:site_name",
     "author",
     "article:author",
+    "article:section",
+    "citation_title",
+    "citation_author",
+    "citation_doi",
+    "citation_publication_date",
+    "citation_journal_title",
+    "content_warning",
+    "product:price:amount",
+    "product:price:currency",
+    "product:availability",
     "article:published_time",
     "article:modified_time",
     "og:description",

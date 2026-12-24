@@ -92,6 +92,9 @@ internal fun cropShareImage(data: DraftItem, source: Bitmap, x: ClosedFloatingPo
         mimeType = "image/png"), output, output.length())
 }
 
+internal fun rotateShareImage(source: Bitmap): Bitmap =
+    Bitmap.createBitmap(source, 0, 0, source.width, source.height, Matrix().apply { setRotate(90f) }, true)
+
 internal fun readShareCode(source: Bitmap): String {
     val pixels = IntArray(source.width * source.height)
     source.getPixels(pixels, 0, source.width, 0, 0, source.width, source.height)
@@ -127,12 +130,19 @@ internal fun ImageReview(data: DraftItem, canAdd: Boolean, replace: (DraftItem) 
     }
     error?.let { Text(stringResource(it), color = OmTheme.colors.warning) }
     if (editing) {
+        var rotated by remember(file) { mutableStateOf<Bitmap?>(null) }
         val source by produceState<Bitmap?>(null, file) {
             value = withContext(Dispatchers.IO) { runCatching { decodeShareImage(file, 2400) }.getOrNull() }
             if (value == null) { error = R.string.share_image_error; editing = false }
         }
-        source?.let { image ->
-            CropEditor(image, busy, onClose = { editing = false }) { x, y ->
+        (rotated ?: source)?.let { image ->
+            CropEditor(image, busy, onClose = { editing = false }, rotate = {
+                busy = true
+                scope.launch {
+                    rotated = withContext(Dispatchers.Default) { rotateShareImage(image) }
+                    busy = false
+                }
+            }) { x, y ->
                 busy = true
                 scope.launch {
                     val result = withContext(Dispatchers.IO) { runCatching { cropShareImage(data, image, x, y) }.getOrNull() }
@@ -151,10 +161,11 @@ internal fun CropEditor(
     image: Bitmap,
     saving: Boolean,
     onClose: () -> Unit,
+    rotate: () -> Unit,
     crop: (ClosedFloatingPointRange<Float>, ClosedFloatingPointRange<Float>) -> Unit,
 ) {
-    var x by remember { mutableStateOf(0f..1f) }
-    var y by remember { mutableStateOf(0f..1f) }
+    var x by remember(image) { mutableStateOf(0f..1f) }
+    var y by remember(image) { mutableStateOf(0f..1f) }
     AlertDialog(
         onDismissRequest = { if (!saving) onClose() },
         title = { Text(stringResource(R.string.share_crop)) },
@@ -174,6 +185,7 @@ internal fun CropEditor(
                         drawRect(shade, Offset(left, 0f), Size(right - left, top))
                         drawRect(shade, Offset(left, bottom), Size(right - left, size.height - bottom))
                     })
+                TextButton(onClick = rotate, enabled = !saving) { Text(stringResource(R.string.share_rotate)) }
                 Text(stringResource(R.string.share_width))
                 RangeSlider(x, onValueChange = { if (it.endInclusive > it.start) x = it }, enabled = !saving)
                 Text(stringResource(R.string.share_height))

@@ -82,3 +82,24 @@ describe("HTTPS response limits and request pinning", () => {
     expect(request).toHaveBeenCalledOnce();
   });
 });
+
+it.each([
+  "attachment; filename=clip.mp4",
+  'inline; filename="preview.NEF"',
+  "attachment; filename*=UTF-8''example%20photo%2Edng",
+  "attachment; filename=\"sample.tiff\"; filename*=UTF-8''sample.ARW",
+])(
+  "rejects excluded download names before consuming a mislabeled payload %s",
+  async (disposition) => {
+    reply({ "content-type": "text/plain", "content-disposition": disposition }, ["sample"]);
+    await expect(readPublic(page, limits)).rejects.toThrow(Refused);
+  },
+);
+it.each(["/sample.raw", "/clip.MOV", "/download?filename=video.mp4"])(
+  "checks redirected names before the next connection %s",
+  async (location) => {
+    reply({ location }, [], 302);
+    await expect(readPublic(page, limits)).rejects.toThrow(Refused);
+    expect(request).toHaveBeenCalledOnce();
+  },
+);

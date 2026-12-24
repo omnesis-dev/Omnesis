@@ -14,7 +14,6 @@ import { resolveFfmpegPath } from "../transcribe/audio-decode.js";
 import { processLauncher } from "../process-launcher/index.js";
 import { ShareService, type ShareDeps } from "./service.js";
 import { readItems } from "./storage.js";
-import { readFrames } from "./video.js";
 import type { DocumentInput } from "@omnesis/types";
 
 let cacheDir: string;
@@ -49,7 +48,16 @@ function note(items: unknown[], extra: Record<string, unknown> = {}) {
 const photo = { kind: "file", name: "board.png", mimeType: "image/png" };
 const link = { kind: "url", url: "https://example.org/manual", enrich: "full" };
 const text = { kind: "text", text: "A selected passage" };
-const data = () => new Map([[0, new File(["temporary pixels"], "board.png")]]);
+const data = () =>
+  new Map([
+    [
+      0,
+      new File(
+        [new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]), "temporary pixels"],
+        "board.png",
+      ),
+    ],
+  ]);
 beforeEach(async () => {
   id = randomUUID();
   cacheDir = await mkdtemp(join(tmpdir(), "omnesis-test-"));
@@ -82,7 +90,9 @@ test("the encrypted spool resumes after interrupted OCR and no pixels or keys re
   await writeFile(join(dir, randomUUID()), "orphan");
   start({
     ocr: async (bytes) => ({
-      text: new TextDecoder().decode(bytes) === "temporary pixels" ? "Studio layout" : "wrong",
+      text: new TextDecoder().decode(bytes).endsWith("temporary pixels")
+        ? "Studio layout"
+        : "wrong",
     }),
   });
   await service.idle();
@@ -209,33 +219,6 @@ test("direct link files go through OCR and contact photos and notes are excluded
   ]);
   expect(ocr).toHaveBeenCalledOnce();
 });
-test("samples frames from an actual synthetic clip, with no duplicate transcript lines", async () => {
-  start();
-  const ffmpeg = await resolveFfmpegPath();
-  if (!ffmpeg) return;
-  const clip = await processLauncher().run(
-    ffmpeg,
-    [
-      "-v",
-      "error",
-      "-f",
-      "lavfi",
-      "-i",
-      "color=c=blue:s=160x120:r=1:d=12",
-      "-c:v",
-      "mpeg4",
-      "-f",
-      "matroska",
-      "pipe:1",
-    ],
-    { timeoutMs: 15000 },
-  );
-  expect(clip.exitCode).toBe(0);
-  const ocr = vi.fn(async () => ({ text: "Schedule board" }));
-  const r = await readFrames(clip.stdout, ocr, new AbortController().signal);
-  expect(r.text).toBe("[00:00] Schedule board");
-  expect(ocr).toHaveBeenCalledTimes(2);
-});
 test("a rejected projection cannot starve siblings, and the pending projection survives a restart", async () => {
   const ingest = vi.fn().mockRejectedValueOnce(new Error("busy")).mockResolvedValue(undefined);
   start({ ingest });
@@ -260,3 +243,102 @@ test("adding the first annotation replaces the placeholder and preserves the ori
   expect(getNoteEntry(db, id)?.text).toBe("Keep this");
   expect(service.receipt(id).items).toHaveLength(2);
 });
+
+test("shared calendars and passes retain schedule context without meeting access, attendees or barcode text", async () => {
+  start();
+  const calendar = new File(
+    [
+      [
+        "BEGIN:VCALENDAR",
+        "VERSION:2.0",
+        "BEGIN:VEVENT",
+        "UID:hidden",
+        "SUMMARY:Studio tour",
+        "DTSTART:20270101T100000Z",
+        "DTEND:20270101T110000Z",
+        "RRULE:FREQ=WEEKLY;COUNT=3",
+        "LOCATION:Workshop",
+        "ATTENDEE:mailto:guest@example.org",
+        "DESCRIPTION:Entry code 1234",
+        "END:VEVENT",
+        "END:VCALENDAR",
+      ].join("\r\n"),
+    ],
+    "tour.ics",
+  );
+  const pass = new File(
+    [
+      new Uint8Array(
+        await readFile(
+          new URL("../../../attachments/src/formats/fixtures/event-ticket.pkpass", import.meta.url),
+        ),
+      ),
+    ],
+    "event.pkpass",
+  );
+  await service.accept(
+    note([
+      { kind: "file", name: calendar.name, mimeType: "text/calendar" },
+      { kind: "file", name: pass.name, mimeType: "application/vnd.apple.pkpass" },
+    ]),
+    new Map([
+      [0, calendar],
+      [1, pass],
+    ]),
+    null,
+  );
+  await service.idle();
+  const [event, ticket] = service.receipt(id).items;
+  expect(event?.text).toContain("WEEKLY");
+  expect(event?.text).toContain("Workshop");
+  expect(event?.text).not.toMatch(/guest|1234|hidden/);
+  expect(ticket?.text).toContain("Seat");
+  expect(ticket?.text).not.toMatch(/Barcode|A \/ 7 \/ 112/);
+}, 20000);
+
+test.each([photo, { kind: "file", name: "not-an-image.pdf", mimeType: "application/pdf" }])(
+  "even an explicit stale keepOriginal flag cannot retain pixels: $name",
+  async (input) => {
+    const hold = Promise.withResolvers<void>();
+    const ocr = vi.fn(async () => {
+      await hold.promise;
+      return { text: "Visible words" };
+    });
+    start({ ocr });
+    await service.accept(note([{ ...input, keepOriginal: true }]), data(), null);
+    try {
+      expect(readItems(db, id)[0]).toMatchObject({
+        mimeType: "image/png",
+        hasOriginal: false,
+        item: { keepOriginal: false },
+      });
+      expect(() => service.original(id, 0)).toThrow();
+    } finally {
+      hold.resolve();
+    }
+    await service.idle();
+    expect(service.receipt(id).items[0]).toMatchObject({
+      text: "Visible words",
+      hasOriginal: false,
+    });
+    expect(await readdir(join(cacheDir, "incoming"))).toEqual([]);
+    expect(() => service.original(id, 0)).toThrow();
+  },
+);
+test.each([
+  ["movie.mov", "video/quicktime"],
+  ["capture.dng", "image/x-adobe-dng"],
+  ["archive.zip", "application/zip"],
+])(
+  "rejection of %s after a valid sibling leaves no staged data or note",
+  async (name, mimeType) => {
+    start();
+    const files = data();
+    files.set(1, new File(["unsupported"], name));
+    await expect(
+      service.accept(note([photo, { kind: "file", name, mimeType }]), files, null),
+    ).rejects.toMatchObject({ status: 400 });
+    expect(getNoteEntry(db, id)).toBeNull();
+    expect(await readdir(join(cacheDir, "incoming"))).toEqual([]);
+  },
+);

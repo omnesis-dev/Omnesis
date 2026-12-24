@@ -5,6 +5,7 @@ package dev.omnesis.android.share
 
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.view.WindowManager
 import android.widget.Toast
@@ -12,6 +13,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.LaunchedEffect
@@ -44,6 +46,9 @@ import kotlinx.coroutines.withContext
 @AndroidEntryPoint
 class ShareActivity : ComponentActivity() {
     private val vm: ShareViewModel by viewModels()
+    private val screenshot = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri?.let(vm::attachScreenshot)
+    }
     @Inject lateinit var appearance: AppearanceStore
 
     override fun attachBaseContext(newBase: Context) {
@@ -72,13 +77,14 @@ class ShareActivity : ComponentActivity() {
                 }
             }
             OmnesisTheme(darkTheme = dark) {
-                ShareComposer(state, onCancel = { finish() }, onEdit = vm::edit, onSave = vm::save)
+                ShareComposer(state, onCancel = { finish() }, onEdit = vm::edit, onSave = vm::save,
+                    onAttach = { screenshot.launch(shareImages.toTypedArray()) })
             }
         }
     }
 }
 
-internal fun ShareItem.Attachment.isMedia() = mimeType.startsWith("audio/") || mimeType.startsWith("video/")
+internal fun ShareItem.Attachment.isAudio() = mimeType.startsWith("audio/")
 
 internal data class RecentShare(val id: String, val timestamp: String)
 
@@ -101,7 +107,7 @@ internal data class ShareDraft(
             if (it.offset.isNotBlank() && offsetSeconds(it.offset) == null) return@none true
             if (it.payload is ShareItem.Quote && it.payload.text.isBlank()) return@none true
             val file = it.payload as? ShareItem.Attachment
-            file != null && file.isMedia() && !file.keepOriginal && !file.transcribe && !file.videoOcr
+            file != null && file.isAudio() && !file.keepOriginal && !file.transcribe
         }
 
     val needsConfirmation: Boolean get() =
@@ -160,6 +166,26 @@ internal class ShareViewModel @Inject constructor(
 
     fun edit(draft: ShareDraft) {
         if (!state.value.saving && !state.value.saved) mutable.value = draft.copy(error = null)
+    }
+
+    /** The picker grants temporary read access. Import now and discard the URI. */
+    fun attachScreenshot(uri: Uri) {
+        val draft = state.value
+        val dir = folder ?: return
+        if (draft.loading || draft.saving || draft.saved || draft.items.size >= MAX_ITEMS || owner != shares.destination()?.key) return
+        mutable.value = draft.copy(saving = true)
+        lastOperation = viewModelScope.launch {
+            try {
+                require(uri.scheme == "content")
+                val send = Intent(Intent.ACTION_SEND).setType("image/*").putExtra(Intent.EXTRA_STREAM, uri)
+                val image = withContext(Dispatchers.IO) {
+                    importShare(context, send, dir, LinkDepth.OFF, MAX_BYTES - draft.items.sumOf { it.size }).items.single()
+                }
+                require((image.payload as? ShareItem.Attachment)?.mimeType?.startsWith("image/") == true)
+                mutable.value = draft.copy(items = draft.items + image, error = null)
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { mutable.value = draft.copy(error = R.string.share_picker_error) }
+        }
     }
 
     fun save(enrich: Boolean) {

@@ -41,13 +41,18 @@ class SharePrivacyTest {
         file.outputStream().use { assertTrue(source.compress(Bitmap.CompressFormat.JPEG, 95, it)) }
         ExifInterface(file.path).apply { setAttribute(ExifInterface.TAG_MAKE, "Example"); saveAttributes() }
         val item = DraftItem(ShareItem.Attachment("image.jpg", "image/jpeg"), file, file.length())
+        val rotated = rotateShareImage(source)
+        assertEquals(100, rotated.width)
+        assertEquals(220, rotated.height)
         val crop = cropShareImage(item, source, 0f..0.5f, 0f..1f)
         assertEquals(110, decodeShareImage(crop.file!!, 2400).width)
         val washed = preparePrivateCopy(item)
         assertNotEquals(file, washed.file)
         assertNull(ExifInterface(washed.file!!.path).getAttribute(ExifInterface.TAG_MAKE))
         assertEquals("Example", ExifInterface(file.path).getAttribute(ExifInterface.TAG_MAKE))
-        assertEquals(file, preparePrivateCopy(item.copy(payload = (item.payload as ShareItem.Attachment).copy(keepOriginal = true))).file)
+        val stale = preparePrivateCopy(item.copy(payload = (item.payload as ShareItem.Attachment).copy(keepOriginal = true)))
+        assertNotEquals(file, stale.file)
+        assertFalse((stale.payload as ShareItem.Attachment).keepOriginal)
     }
 
     @Test fun qrCodeYieldsLiteralTextOnly() {

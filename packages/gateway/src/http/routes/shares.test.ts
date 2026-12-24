@@ -155,6 +155,7 @@ test("reject malformed or unexpected data before committing", async () => {
     form(id, [file]),
     form(id, [{ ...file, name: "../bad" }]),
     form(id, [{ ...url, url: "javascript:alert(0)" }]),
+    form(id, [{ ...url, url: "https://example.org/\nmore" }]),
     form(id, [{ ...url, url: "https://person:pass@example.org" }]),
     form(id, Array(17).fill(url)),
     form(id, [url], "x".repeat(8193)),
@@ -174,4 +175,24 @@ test("read-only callers cannot upload, refresh, or read original files and recei
   ] as const) {
     expect((await request(route, method, undefined, reader)).status).toBe(403);
   }
+});
+
+test("selection indentation and the original link survive lookup opt-out", async () => {
+  const id = randomUUID();
+  const text = "    if (ready) {\n      run()\n    }";
+  const original = "https://example.org/guide#section";
+  expect(
+    (
+      await request(
+        "",
+        "POST",
+        form(id, [
+          { kind: "text", text },
+          { kind: "url", url: original },
+        ]),
+      )
+    ).status,
+  ).toBe(202);
+  await shares.idle();
+  expect(shares.receipt(id).items.map((item) => item.text)).toEqual([text, original]);
 });

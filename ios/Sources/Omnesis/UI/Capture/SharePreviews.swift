@@ -12,7 +12,9 @@ import SwiftUI
 #Preview("Unpaired") { ShareComposer(draft: PreviewMocks.shareDraft(phase: .unavailable)) }
 #Preview("Queued") { ShareComposer(draft: PreviewMocks.shareDraft(phase: .queued)) }
 #Preview("Saved") { ShareComposer(draft: PreviewMocks.shareDraft(phase: .sent)) }
+#Preview("Contact") { ShareComposer(draft: PreviewMocks.shareContact) }
+#Preview("Recording") { ShareComposer(draft: PreviewMocks.shareRecording) }
 #Preview("Image editor") {
-    ShareImageEditor(part: PreviewMocks.shareDraft(files: true).parts[1]) { _ in }
+    ShareImageEditor(part: PreviewMocks.sharePhoto) { _ in }
 }
 #endif

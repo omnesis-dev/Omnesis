@@ -7,9 +7,10 @@ import {
   assertProcessCleanupConfirmed,
   type ProcessLauncher,
 } from "../process-launcher/index.js";
+import { formatTime, youtubeId } from "./identity.js";
 import { ensureHelper } from "./helper.js";
 import { withMediaProxy } from "./media-proxy.js";
-import { Refused, type ReadPublic } from "./public.js";
+import { checkText, Refused, type ReadPublic } from "./public.js";
 
 interface Target {
   page: URL;
@@ -24,21 +25,13 @@ export function mediaTarget(url: URL): Target | undefined {
   const page = new URL(url);
   page.search = "";
   page.hash = "";
-  if (["youtube.com", "m.youtube.com", "www.youtube.com", "youtu.be"].includes(host)) {
-    const id =
-      host === "youtu.be"
-        ? path.slice(1)
-        : path === "/watch"
-          ? url.searchParams.get("v")
-          : path.match(/^\/(?:shorts|embed)\/([\w-]+)\/?$/)?.[1];
-    if (id && /^[\w-]{11}$/.test(id))
-      return {
-        page: new URL("https://www.youtube.com/watch?v=" + id),
-        extractor: "youtube",
-        hosts: ["www.youtube.com", "m.youtube.com", "youtubei.googleapis.com", "youtube.com"],
-      };
-    return;
-  }
+  const id = youtubeId(url);
+  if (id)
+    return {
+      page: new URL("https://www.youtube.com/watch?v=" + id),
+      extractor: "youtube",
+      hosts: ["www.youtube.com", "m.youtube.com", "youtubei.googleapis.com", "youtube.com"],
+    };
   if (
     ["vimeo.com", "www.vimeo.com", "player.vimeo.com"].includes(host) &&
     /^\/(?:video\/)?\d+\/?$/.test(path)
@@ -91,10 +84,10 @@ export function mediaTarget(url: URL): Target | undefined {
 }
 
 const fields =
-  "title,description,channel,uploader,upload_date,duration,chapters,tags,categories,track,is_live,live_status,subtitles,automatic_captions";
+  "title,description,channel,uploader,upload_date,duration,chapters,tags,categories,track,availability,is_live,live_status,subtitles,automatic_captions";
 // YouTube's signed caption URLs are ephemeral capabilities. They never leave
 // this function family as stored data, even on failure.
-const track = z.object({ ext: z.string(), url: z.string() });
+const track = z.object({ ext: z.string().nullish(), url: z.string().nullish() });
 const tracks = z.record(z.string(), z.array(track)).nullish();
 const infoSchema = z.object({
   title: z.string().min(1),
@@ -109,6 +102,7 @@ const infoSchema = z.object({
   tags: z.array(z.string()).nullish(),
   categories: z.array(z.string()).nullish(),
   track: z.string().nullish(),
+  availability: z.string().nullish(),
   is_live: z.boolean().nullish(),
   live_status: z.string().nullish(),
   subtitles: tracks,
@@ -133,8 +127,9 @@ export async function runMediaHelper(
       "--no-plugin-dirs",
       "--no-remote-components",
       "--no-js-runtimes",
-      "--js-runtimes",
-      "node:" + process.execPath,
+      // YouTube's bundled challenge solver may need JavaScript for player
+      // responses. No other extractor gets a runtime or remote components.
+      ...(target.extractor === "youtube" ? ["--js-runtimes", "node:" + process.execPath] : []),
       "--simulate",
       "--no-check-formats",
       "--ignore-no-formats-error",
@@ -178,22 +173,27 @@ export async function runMediaHelper(
   assertProcessCleanupConfirmed(result);
   if (result.exitCode !== 0 || result.failure) throw new Error("Media metadata unavailable");
   const info = infoSchema.parse(JSON.parse(Buffer.concat(chunks).toString()));
-  if (info.is_live || info.live_status === "is_live" || info.live_status === "is_upcoming")
+  if (
+    (info.availability != null && info.availability !== "public") ||
+    info.is_live ||
+    info.live_status === "is_live" ||
+    info.live_status === "is_upcoming"
+  )
     throw new Refused();
   return info;
 }
 
-function at(target: Target, seconds: number) {
+function at(target: Target | undefined, seconds: number) {
   const time = Math.floor(seconds);
-  const clock = [Math.floor(time / 3600), Math.floor(time / 60) % 60, time % 60]
-    .map((n) => String(n).padStart(2, "0"))
-    .join(":");
+  const clock = formatTime(time);
+  if (!target) return clock;
   if (target.extractor === "youtube") return clock + " " + target.page.href + "&t=" + time + "s";
   if (target.extractor === "vimeo") return clock + " " + target.page.href + "#t=" + time + "s";
   return clock;
 }
 
-function vtt(target: Target, raw: string): string {
+export function vtt(target: Target | undefined, raw: string): string {
+  if (!/^\uFEFF?WEBVTT(?:\s|$)/.test(raw)) return "";
   const lines: string[] = [];
   let previous = "",
     size = 0;
@@ -201,11 +201,17 @@ function vtt(target: Target, raw: string): string {
     const parts = block.split("\n");
     const i = parts.findIndex((line) => line.includes(" --> "));
     const time = parts[i]?.match(/^(?:(\d{1,3}):)?(\d\d):(\d\d)\.\d\d\d --> /);
-    if (!time) continue;
+    if (!time || Number(time[2]) > 59 || Number(time[3]) > 59 || /^NOTE(?:\s|$)/.test(block))
+      continue;
     const seconds = Number(time[1] ?? 0) * 3600 + Number(time[2]) * 60 + Number(time[3]);
     const text = parts
       .slice(i + 1)
-      .map((s) => s.replace(/<[^<>\n]{1,128}>/g, "").trim())
+      .map((s) =>
+        s
+          .replace(/<v(?:\.[\w-]+)* ([^<>\n]{1,80})>/g, "$1: ")
+          .replace(/<[^<>\n]{1,128}>/g, "")
+          .trim(),
+      )
       .filter((s) => s && s !== previous);
     if (!text.length) continue;
     previous = text[text.length - 1]!;
@@ -232,19 +238,28 @@ async function captions(
 ): Promise<string | undefined> {
   // Only known caption endpoints. Do not download a media stream, song or
   // playlist, or substitute speech recognition when captions are missing.
-  if (info.track || info.categories?.some((c) => c.toLowerCase() === "music")) return;
+
   const check = (url: URL) => {
+    if (
+      url.protocol !== "https:" ||
+      url.port ||
+      url.username ||
+      url.password ||
+      url.href.length > 8192
+    )
+      throw new Refused();
     if (
       target.extractor === "youtube" &&
       url.hostname === "www.youtube.com" &&
       url.pathname === "/api/timedtext" &&
+      url.searchParams.getAll("v").length === 1 &&
       url.searchParams.get("v") === target.page.searchParams.get("v")
     )
       return;
     if (
       target.extractor === "vimeo" &&
       ["captions.cloud.vimeo.com", "player.vimeo.com"].includes(url.hostname) &&
-      url.pathname.endsWith(".vtt")
+      /^\/[\w./-]+\.vtt$/i.test(url.pathname)
     )
       return;
     throw new Refused();
@@ -255,25 +270,36 @@ async function captions(
     ["Automatic", info.automatic_captions],
   ] as const) {
     if (!tracks) continue;
-    const keys = Object.keys(tracks).filter((k) => /^[\w-]{1,32}$/.test(k) && k !== "live_chat");
+    const keys = Object.keys(tracks).filter(
+      (k) =>
+        /^[\w-]{1,32}$/.test(k) &&
+        k !== "live_chat" &&
+        tracks[k]?.some((t) => t.ext === "vtt" && t.url),
+    );
     const preferred =
-      keys.find((k) => langs.includes(k.toLowerCase())) ??
+      keys.find((k) => k.toLowerCase() === langs[0]) ??
+      keys.find((k) => k.toLowerCase() === langs[1]) ??
       keys.find((k) => langs.includes(k.split("-")[0]?.toLowerCase())) ??
       keys.find((k) => k.endsWith("-orig")) ??
       keys[0];
     if (!preferred) continue;
-    const candidate = tracks[preferred]?.find((t) => t.ext === "vtt");
-    if (!candidate) continue;
-    const url = new URL(candidate.url);
-    check(url);
-    const { body } = await read(url, {
-      signal,
-      check,
-      limit: (type) =>
-        ["text/vtt", "text/plain", "application/octet-stream"].includes(type) ? 2 * 1024 * 1024 : 0,
-    });
-    const text = vtt(target, body.toString());
-    if (text) return label + " captions (" + preferred + ")\n" + text;
+    const candidate = tracks[preferred]?.find((t) => t.ext === "vtt" && t.url);
+    if (!candidate?.url) continue;
+    try {
+      const url = new URL(candidate.url);
+      check(url);
+      const { body } = await read(url, {
+        signal,
+        check,
+        limit: (type) => (["text/vtt", "text/plain"].includes(type) ? 2 * 1024 * 1024 : 0),
+      });
+      checkText(body);
+      const text = vtt(target, body.toString());
+      if (text) return label + " captions (" + preferred + ")\n" + text;
+    } catch {
+      // A stale published URL need not hide a valid automatic caption.
+      signal.throwIfAborted();
+    }
   }
   return undefined;
 }
@@ -293,17 +319,25 @@ export async function extractMedia(
   signal.throwIfAborted();
   const creator = info.channel ?? info.uploader;
   const lines = [
-    info.title,
     creator && "Creator: " + creator,
     info.upload_date &&
       "Published: " + info.upload_date.replace(/^(\d{4})(\d{2})(\d{2})$/, "$1-$2-$3"),
     info.duration != null && "Duration: " + info.duration + " seconds",
-    info.tags?.slice(0, 24).join(", "),
-    info.description?.slice(0, 12000),
-    ...(info.chapters?.slice(0, 100).map((c) => at(target, c.start_time) + " " + (c.title ?? "")) ??
-      []),
-    await captions(target, info, read, signal, language).catch(() => undefined),
   ];
+  if (
+    !info.track &&
+    !info.categories?.some((c) => /^music$/i.test(c.trim())) &&
+    !/\blyrics?\b/i.test(info.title)
+  ) {
+    lines.push(
+      info.tags?.slice(0, 24).join(", "),
+      info.description?.slice(0, 12000),
+      ...(info.chapters
+        ?.slice(0, 100)
+        .map((c) => at(target, c.start_time) + " " + (c.title ?? "")) ?? []),
+      await captions(target, info, read, signal, language),
+    );
+  }
   signal.throwIfAborted();
   return { title: info.title, text: lines.filter(Boolean).join("\n") };
 }

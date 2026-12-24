@@ -141,3 +141,12 @@ describe("extractPdfText — per-page interleave", () => {
     expect(res?.extra).toEqual({ ocrIncomplete: true });
   });
 });
+
+test("optional page references keep original numbering and skip empty pages", async () => {
+  mockedExtract.mockResolvedValue(
+    pages("First typed page of the guide", "", "Index and acknowledgements"),
+  );
+  expect((await extractPdfText(pdfBytes, { pageReferences: true }))?.text).toBe(
+    "[Page 1]\nFirst typed page of the guide\n\n[Page 3]\nIndex and acknowledgements",
+  );
+});

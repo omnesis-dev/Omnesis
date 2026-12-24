@@ -12,7 +12,7 @@ import type Database from "better-sqlite3";
 import type { ShareItem } from "../http/schemas/notes.js";
 
 type Db = Database.Database;
-export type Outcome = "ready" | "partial" | "no-text" | "failed" | "unavailable" | "blocked";
+type Outcome = "ready" | "partial" | "no-text" | "failed" | "unavailable" | "blocked";
 export interface Result {
   status: Outcome;
   text: string;

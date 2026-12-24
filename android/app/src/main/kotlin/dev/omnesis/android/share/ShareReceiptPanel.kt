@@ -196,7 +196,7 @@ private fun ShareResultCard(item: ShareResult, busy: Boolean, onEnrich: (LinkDep
                     }
                 }
             }
-            if (item.hasOriginal) {
+            if (item.hasOriginal && item.mimeType?.startsWith("image/") != true) {
                 val launcher = rememberLauncherForActivityResult(
                     ActivityResultContracts.CreateDocument(supportedMime(item.mimeType) ?: "application/octet-stream"),
                 ) { uri -> uri?.let(save) }

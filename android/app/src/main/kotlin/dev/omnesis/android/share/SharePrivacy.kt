@@ -53,7 +53,7 @@ internal fun preparePrivateCopy(draft: DraftItem): DraftItem {
             }
             item.copy(name = "contact.vcf")
         }
-        item.mimeType.startsWith("image/") && !item.keepOriginal -> {
+        item.mimeType.startsWith("image/") -> {
             val image = decodeShareImage(file, 3200)
             try {
                 target.outputStream().use {
@@ -61,7 +61,7 @@ internal fun preparePrivateCopy(draft: DraftItem): DraftItem {
                     it.fd.sync()
                 }
             } finally { image.recycle() }
-            item.copy(name = item.name.substringBeforeLast('.').take(245) + ".jpg", mimeType = "image/jpeg")
+            item.copy(keepOriginal = false, name = item.name.substringBeforeLast('.').take(245) + ".jpg", mimeType = "image/jpeg")
         }
         else -> return draft
     }

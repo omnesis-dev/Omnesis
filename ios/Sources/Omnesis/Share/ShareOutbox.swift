@@ -13,6 +13,9 @@ struct ShareOutbox: Sendable {
         let created: Date
         let boundary: String
         let count: Int
+        // The body is immutable. A missing or older policy cannot silently
+        // replay a file that the current share sheet would refuse.
+        var filePolicy: Int? = 1
         var appendTo: String?
         var noteId: String {
             appendTo ?? id

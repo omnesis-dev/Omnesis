@@ -73,6 +73,18 @@ class ShareOutboxTest {
         assertEquals(2, sent.size)
     }
 
+    @Test fun previouslyQueuedUnsupportedBytesAreHeldBeforeUpload() = runTest {
+        val store = outbox()
+        val id = queue(store)
+        val file = temp.root.walk().single { it.isFile && it.name != "manifest" }
+        file.writeBytes(byteArrayOf(0, 0, 0, 24, 102, 116, 121, 112))
+        val recovered = outbox()
+        recovered.recover()
+        assertFalse(recovered.deliver(id))
+        assertEquals(Hold.REJECTED, recovered.waiting.value.single().hold)
+        assertTrue(sent.isEmpty())
+    }
+
     @Test fun anotherPairingCannotAdoptOrAcknowledgeOldItems() = runTest {
         val store = outbox()
         val id = queue(store)

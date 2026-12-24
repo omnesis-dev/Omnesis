@@ -188,9 +188,11 @@ per-site exclusions and queued shares.
 Android copies granted content into private, no-backup storage. Saving queues a
 WorkManager upload tied to the original gateway and device. A successful receipt
 removes the queued bytes. To view extracted text, retry a lookup or download a
-retained original, open the note in Notes. Image text extraction sends a copy
-without camera metadata. Keeping the original sends the selected file unchanged,
-including any embedded metadata. A crop replaces the image before transfer.
+retained original, open the note in Notes. Screenshots and standard images are always
+sent for OCR as still images without camera metadata. The gateway discards the
+pixels after processing. A crop or rotation replaces the image before transfer.
+Camera RAW and general archives are skipped. Other supported documents and
+audio can be retained explicitly, including any embedded metadata.
 Contact cards include only selected fields.
 
 The Android tests cover the receiving manifest, foreground composer, content

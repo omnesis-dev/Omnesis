@@ -14,6 +14,7 @@ import {
   defaultPublicFetchDependencies,
   type ResolvedAddress,
 } from "../access/public-json-fetch.js";
+import { isCameraRaw, isExcludedFileName } from "../shares/file-policy.js";
 import { pinnedLookup } from "../pinned-lookup.js";
 
 /** A policy refusal is different from an unreachable site in the share receipt. */
@@ -31,10 +32,16 @@ const builtInPolicy = {
   removedPages: [],
   removedPagesTruncated: false,
 };
+// Direct messages, meeting rooms and booking management links can confer
+// private access even when the URL contains no recognisable bearer token.
+const privateService =
+  /(?:^|\.)(?:teams\.live\.com|teams\.cloud\.microsoft|meet\.google\.com|zoom\.us|webex\.com|signal\.me|signal\.group|wa\.me|chat\.whatsapp\.com|chat\.google\.com|slack\.com|discord\.gg|genius\.com|azlyrics\.com|musixmatch\.com)$/i;
+const booking =
+  /(?:^|[./?&#=_;-])(?:manage(?:[-_]?(?:my)?[-_]?)?(?:bookings?|reservations?|trip)|check[-_]?in|boarding[-_]?pass|booking[-_]?(?:confirmation|reference|code|number|details)|reservations?|my[-_]?trips?|booking\/manage|lyrics?)(?:$|[./?&#=_;-])/i;
 const action =
   /(?:^|[./?&#=_;-])(?:unsubscribe|unsub|resubscribe|optout|opt-out|activate|authenticate|authorize|approve|confirm|accept|decline|cancel|delete|disconnect|remove|redeem|rsvp|magic|verify|verification|reset|recover|password|invite|invitation|oauth2?|sso|logout|login|signin|connect-account|change-email|checkout|billing|payment|manage-booking|join|webhook|hooks|trigger|signout)(?:$|[./?&#=_;-])/i;
 const credential =
-  /(?:auth|token|session|passwd|password|secret|credential|signature|api.?key|^key$|^sig$|^hmac$|^secret$|^sid$|^code$|^pin$|nonce|otp|saml|^jwt$|x-amz-|x-goog-|^redirect|^return|^target$|^url$|^state$)/i;
+  /(?:auth|token|session|passwd|password|secret|credential|signature|api.?key|^key$|^sig$|^hmac$|^secret$|^sid$|^code$|^pin$|nonce|otp|saml|^jwt$|x-amz-|x-goog-|^redirect|^return|^target$|^url$|^state$|^pnr$|^locator$|^record[-_]?locator$|^(?:booking|reservation|confirmation|ticket|passenger|order)[-_]?(?:id|number|ref|reference|code)$|^last[-_]?name$)/i;
 
 /** Interpret escaped paths before evaluating action and credential indicators. */
 function decoded(input: string): string {
@@ -69,12 +76,53 @@ function checkOrigin(url: URL): void {
     throw new Refused();
 }
 
+// Reject named streams, recordings and RAW files before the first connection.
+// Headers provide a second opportunity for download endpoints without a name.
+function excludedName(name: string): boolean {
+  return (
+    isExcludedFileName(name) ||
+    /\.(?:mp3|mp2|m4a|m4b|aac|flac|wav|ogg|oga|opus|aiff?|wma|amr|m3u8?|mpd|m4s|m2v|ts)$/i.test(
+      name,
+    )
+  );
+}
+
+function excludedDisposition(header: string | undefined): boolean {
+  if (!header) return false;
+  try {
+    return decoded(header)
+      .split(/[;"']/)
+      .some((field) => excludedName(field.trim()));
+  } catch {
+    return true;
+  }
+}
+
+/** A text MIME label alone is insufficient for user-controlled resources. */
+export function checkText(body: Buffer): void {
+  const head = body.subarray(0, 16).toString("latin1");
+  if (
+    body.includes(0) ||
+    isCameraRaw(body) ||
+    ["\x1aE\xdf\xa3", "FLV\x01", "OggS", "fLaC", "ID3\x02", "ID3\x03", "ID3\x04"].some((prefix) =>
+      head.startsWith(prefix),
+    ) ||
+    /^(?:....ftyp|RIFF....(?:AVI |WAVE))/s.test(head)
+  )
+    throw new Refused();
+}
+
 /** Check before DNS, even for redirected, headless and short-link requests. */
 export function checkPage(url: URL): void {
   checkOrigin(url);
   if (url.href.length > 4096) throw new Refused();
   const visible = decoded(url.href);
   if (
+    excludedName(decoded(url.pathname).split(/[;?#]/, 1)[0]!.replace(/\/+$/, "")) ||
+    (/(^|\.)vimeo\.com$/.test(url.hostname) &&
+      (url.searchParams.has("h") || /^\/(?:video\/)?\d+\/[\w-]+\/?$/.test(url.pathname))) ||
+    privateService.test(url.hostname) ||
+    booking.test(visible) ||
     action.test(visible) ||
     /[\p{Cc}\\]/u.test(visible) ||
     redactShapedSecrets(visible) !== visible ||
@@ -89,7 +137,15 @@ export function checkPage(url: URL): void {
     if (credential.test(key)) throw new Refused();
   }
   for (const [key, value] of url.searchParams) {
-    if (credential.test(decoded(key)) || /:\/\//.test(decoded(value))) throw new Refused();
+    const field = decoded(key),
+      content = decoded(value).trim();
+    if (
+      credential.test(field) ||
+      /:\/\//.test(content) ||
+      excludedName(content) ||
+      (/^(?:format|ext|extension|fm|type)$/i.test(field) && excludedName("file." + content))
+    )
+      throw new Refused();
   }
 }
 
@@ -166,6 +222,11 @@ async function get(
           return;
         }
         const type = response.headers["content-type"]?.split(";", 1)[0]?.toLowerCase().trim() ?? "";
+        if (excludedDisposition(response.headers["content-disposition"])) {
+          response.destroy();
+          reject(new Refused());
+          return;
+        }
         const limit = limits.limit(type);
         if (
           status !== 200 ||

@@ -37,7 +37,6 @@ sealed interface ShareItem {
         val mimeType: String,
         val keepOriginal: Boolean = false,
         val transcribe: Boolean = false,
-        val videoOcr: Boolean = false,
     ) : ShareItem
 }
 

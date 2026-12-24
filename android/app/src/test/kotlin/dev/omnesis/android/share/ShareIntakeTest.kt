@@ -7,11 +7,11 @@ import android.content.ClipData
 import android.content.ComponentName
 import android.content.ContextWrapper
 import android.content.pm.PackageManager
-import org.robolectric.Shadows.shadowOf
 import android.content.Intent
 import android.net.Uri
 import dev.omnesis.android.transport.dto.LinkDepth
 import dev.omnesis.android.transport.dto.ShareItem
+import dev.omnesis.android.transport.dto.ShareReceipt
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Rule
@@ -21,6 +21,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -34,6 +35,15 @@ class ShareIntakeTest {
         intent.clipData = ClipData.newPlainText("Video", url)
         val result = extractText(incoming(intent), LinkDepth.METADATA)
         assertEquals(ShareItem.Link(url, LinkDepth.METADATA, "Working with light"), result.items.single().payload)
+    }
+
+    @Test fun formattedSelectionsRenderAsInertTextAndCodeKeepsIndentation() {
+        val send = Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_HTML_TEXT,
+            """<b>Quote</b> <a href="https://example.org/">details</a>""")
+        val result = extractText(incoming(send), LinkDepth.FULL)
+        assertEquals(ShareItem.Quote("Quote details"), result.items.single().payload)
+        send.putExtra(Intent.EXTRA_TEXT, "    return 1")
+        assertEquals(listOf("    return 1"), incoming(send).text)
     }
 
     @Test fun surroundingWordsStayExternalAndAllLinksRespectOptOut() {
@@ -81,10 +91,11 @@ class ShareIntakeTest {
         assertEquals(MAX_ITEMS, items.items.size)
         assertTrue(items.skipped > 0)
     }
+
     @Test fun manifestResolvesSingleAndMultipleSharesWithoutTakingOrdinaryLinks() {
         val app = RuntimeEnvironment.getApplication()
         val receiver = ComponentName(app, ShareActivity::class.java)
-        for (type in listOf("text/plain", "image/png", "application/pdf", "text/vcard", "audio/mpeg", "video/mp4")) {
+        for (type in listOf("text/plain", "image/png", "application/pdf", "text/vcard", "audio/mpeg")) {
             for (action in listOf(Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE)) {
                 val share = Intent(action).setType(type).setPackage(app.packageName)
                 assertEquals(type, receiver, share.resolveActivity(app.packageManager))
@@ -94,22 +105,59 @@ class ShareIntakeTest {
         assertNotEquals(receiver, view.resolveActivity(app.packageManager))
     }
 
+    @Test fun genericMixedBatchSkipsDisguisedBinaryAndRetainsTheGoodSibling() = runTest {
+        val app = RuntimeEnvironment.getApplication()
+        val context = object : ContextWrapper(app) {
+            override fun checkUriPermission(uri: Uri, pid: Int, uid: Int, modeFlags: Int) = PackageManager.PERMISSION_GRANTED
+        }
+        val streams = arrayListOf(Uri.parse("content://example.org/1"), Uri.parse("content://example.org/2"))
+        shadowOf(app.contentResolver).registerInputStream(streams[0], byteArrayOf(0, 0, 0, 24, 102, 116, 121, 112).inputStream())
+        shadowOf(app.contentResolver).registerInputStream(streams[1], "A line of text".byteInputStream())
+        val intent = Intent(Intent.ACTION_SEND_MULTIPLE).setType("text/plain").putParcelableArrayListExtra(Intent.EXTRA_STREAM, streams)
+        val result = importShare(context, intent, temp.root, LinkDepth.FULL)
+        assertEquals(1, result.skipped)
+        assertEquals("A line of text", result.items.single().file!!.readText())
+        assertEquals(1, temp.root.listFiles()!!.size)
+    }
+
     @Test fun actualGrantedStreamsAreStagedOnceAndSurviveGrantExpiry() = runTest {
         val app = RuntimeEnvironment.getApplication()
+        var granted = true
+        var checks = 0
         val context = object : ContextWrapper(app) {
             override fun checkUriPermission(uri: Uri, pid: Int, uid: Int, modeFlags: Int): Int {
                 assertEquals(Intent.FLAG_GRANT_READ_URI_PERMISSION, modeFlags)
-                return PackageManager.PERMISSION_GRANTED
+                checks++
+                return if (granted) PackageManager.PERMISSION_GRANTED else PackageManager.PERMISSION_DENIED
             }
         }
         val uri = Uri.parse("content://example.org/drawing")
         shadowOf(app.contentResolver).registerInputStream(uri, "Plan detail".byteInputStream())
         val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_STREAM, uri)
         send.clipData = ClipData.newRawUri("attachment", uri)
-        val draft = importShare(context, send, temp.root, LinkDepth.OFF)
+        var uploaded: String? = null
+        val target = Destination("first", "Studio", true, { true }) { note, files ->
+            assertEquals(listOf(0), files.keys.toList())
+            uploaded = files.getValue(0).readText()
+            ShareReceipt(note.id, "pending")
+        }
+        fun outbox() = ShareOutbox(temp.root, { target }, {})
+        val store = outbox()
+        val dir = store.newDraft()
+        val draft = importShare(context, send, dir, LinkDepth.OFF)
         assertEquals(0, draft.skipped)
         assertEquals("Plan detail", draft.items.single().file!!.readText())
         assertFalse(draft.items.single().file!!.path.contains("drawing"))
+        // A temporary grant may be gone by the time WorkManager retries after process death.
+        granted = false
+        shadowOf(app.contentResolver).registerInputStream(uri, "Changed at source".byteInputStream())
+        store.save(dir, target.key, draft.items, "")
+        val restarted = outbox()
+        restarted.recover()
+        assertFalse(restarted.deliver(dir.name))
+        assertEquals("Plan detail", uploaded)
+        assertEquals(1, checks)
+        assertTrue(restarted.waiting.value.isEmpty())
     }
 
     @Test fun possibleSecretsDefaultToNoNetworkAndUrlCredentialsStayInert() {

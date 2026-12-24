@@ -164,7 +164,13 @@ export const notesProvenanceQuery = z.object({
 
 const enrichment = z.enum(["metadata", "full"]);
 const shareItem = z.discriminatedUnion("kind", [
-  z.strictObject({ kind: z.literal("text"), text: z.string().trim().min(1).max(65536) }),
+  z.strictObject({
+    kind: z.literal("text"),
+    text: z
+      .string()
+      .max(65536)
+      .refine((s) => !!s.trim()),
+  }),
   z.strictObject({
     kind: z.literal("url"),
     url: z
@@ -173,7 +179,12 @@ const shareItem = z.discriminatedUnion("kind", [
       .refine((value) => {
         try {
           const u = new URL(value);
-          return /^https?:\/\//i.test(value) && !u.username && !u.password;
+          return (
+            /^https?:\/\//i.test(value) &&
+            !u.username &&
+            !u.password &&
+            !Array.from(value).some((c) => c.charCodeAt(0) < 32)
+          );
         } catch {
           return false;
         }
@@ -195,7 +206,6 @@ const shareItem = z.discriminatedUnion("kind", [
       .max(128)
       .toLowerCase()
       .regex(/^[\w.+-]+\/[\w.+-]+$/),
-    videoOcr: z.boolean().optional(),
     keepOriginal: z.boolean().optional(),
     transcribe: z.boolean().optional(),
   }),

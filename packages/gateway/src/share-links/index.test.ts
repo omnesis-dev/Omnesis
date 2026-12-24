@@ -252,3 +252,125 @@ describe("public social embeds", () => {
     expect(parse).not.toHaveBeenCalled();
   });
 });
+
+describe("redirects and content boundaries", () => {
+  it("keeps a short link's resolved clip ID without its query", async () => {
+    const read = vi.fn<ReadPublic>(async (_input, { check }) => {
+      const url = new URL("https://www.tiktok.com/@sample/video/123?tracking=private");
+      check!(url);
+      return { url, type: "text/html", body: Buffer.alloc(0) };
+    });
+    const media = vi.fn().mockResolvedValue({ title: "Workshop", text: "Sample creator" });
+    const result = await enrichShareLink("https://vm.tiktok.com/short", full, { read, media });
+    expect(result.text).toBe("TikTok video: 123\nSample creator");
+    expect(media.mock.calls[0]![0].page.search).toBe("");
+  });
+  it("limits music services to title and artist metadata even in full mode", async () => {
+    const page =
+      '<html><head><title>Sample album</title><meta name="author" content="Example"><meta name="description" content="Ignored"></head><body>Ignored</body></html>';
+    const read = response("text/html", page);
+    const media = vi.fn();
+    expect(
+      await enrichShareLink("https://open.spotify.com/album/abc", full, { read, media }),
+    ).toEqual({ status: "ok", title: "Sample album", text: "Example" });
+    expect(media).not.toHaveBeenCalled();
+    expect(read.mock.calls[0]![1].limit("image/jpeg")).toBe(0);
+    expect(read.mock.calls[0]![1].limit("text/plain")).toBe(0);
+    expect(
+      article(page.replace("<head>", '<head><meta property="og:type" content="music.song">'), true)
+        .text,
+    ).toBe("Example");
+  }, 25_000);
+  it("preserves selected product variants, salary ranges and apartment dimensions", () => {
+    const page =
+      '<html><head><script type="application/ld+json">{"@graph":[{"color":"teal","offers":{"eligibleRegion":"GB"}},{"baseSalary":{"currency":"EUR","value":{"minValue":10,"maxValue":12,"unitText":"HOUR"}}},{"floorSize":{"value":36,"unitText":"m²"}}]}</script></head><body></body></html>';
+    const result = article(page, true);
+    expect(result.text).toContain("color: teal");
+    expect(result.text).toContain("eligibleRegion: GB");
+    expect(result.text).toContain("maxValue: 12");
+    expect(result.text).toContain("unitText: m²");
+    expect(article(page, false).text).toBe("");
+  });
+  it.each([
+    "https://teams.live.com/l/message/example",
+    "https://example.slack.com/team/example",
+    "https://teams.cloud.microsoft/l/meeting/example",
+    "https://meet.google.com/meeting",
+    "https://signal.group/#invite",
+    "https://example.org/manageMyBooking/abc",
+    "https://example.org/travel?record_locator=abc",
+    "https://example.org/check-in",
+    "https://example.org/travel?bookingRef=abc",
+    "https://example.org/lyrics/example",
+  ])("never requests private or sensitive links like %s", async (link) => {
+    const read = vi.fn();
+    expect((await enrichShareLink(link, full, { read })).status).toBe("blocked");
+    expect(read).not.toHaveBeenCalled();
+  });
+});
+
+describe("raw media boundaries", () => {
+  it.each([
+    "clip.mp4",
+    "clip.MOV?download=1",
+    "clip.webm",
+    "clip.3gp",
+    "clip.avi",
+    "stream.m3u8",
+    "stream.mpd",
+    "stream.ts",
+    "track.mp3",
+    "track.FLAC",
+    "capture.CR3",
+    "capture.%2544NG",
+    "capture.ARW/",
+    "capture.NEF;download",
+    "download?filename=archive%2Eraf",
+    "download?format=raw",
+    "download?ext=mp4",
+  ])("does not request %s", async (path) => {
+    const read = vi.fn(),
+      media = vi.fn();
+    expect(
+      (await enrichShareLink("https://example.org/" + path, full, { read, media })).status,
+    ).toBe("blocked");
+    expect(read).not.toHaveBeenCalled();
+    expect(media).not.toHaveBeenCalled();
+  });
+  it.each([
+    ["image/tiff", "49492a001000000043520200000000000000"],
+    ["image/tiff", "49492a0008000000010012c601000400000001040000"],
+    ["text/plain", "000000146674797069736f6d"],
+    ["text/html", "1a45dfa342868101"],
+    ["text/plain", "46554a4946494c4d4343442d524157"],
+    ["image/heic", "000000146674797069736f6d"],
+  ])("refuses disguised binary data labelled %s", async (type, hex) => {
+    const parse = vi.fn();
+    expect(
+      await enrichShareLink(url, full, { read: response(type, Buffer.from(hex, "hex")), parse }),
+    ).toEqual({ status: "blocked", text: "" });
+    expect(parse).not.toHaveBeenCalled();
+  });
+  it.each([
+    ["image/tiff", "49492a0008000000000000000000"],
+    ["image/heic", "000000146674797068656963"],
+    ["image/jpeg", "ffd8ffe000104a4649460001"],
+    ["image/webp", "524946460000000057454250"],
+  ])("still sends %s to image extraction", async (type, hex) => {
+    const bytes = Buffer.from(hex, "hex");
+    expect((await enrichShareLink(url, full, { read: response(type, bytes) })).file).toMatchObject({
+      bytes,
+      mimeType: type,
+    });
+  });
+  it.each(["https://vimeo.com/123/private", "https://player.vimeo.com/video/123?h=private"])(
+    "does not share an unlisted Vimeo hash with the resolver for %s",
+    async (link) => {
+      const read = vi.fn(),
+        media = vi.fn();
+      expect((await enrichShareLink(link, full, { read, media })).status).toBe("blocked");
+      expect(read).not.toHaveBeenCalled();
+      expect(media).not.toHaveBeenCalled();
+    },
+  );
+});

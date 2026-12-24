@@ -140,7 +140,13 @@ struct ShareImageEditor: View {
         guard let jpeg = image.jpegData(compressionQuality: 0.9) else { throw ShareError.unsupported }
         try jpeg.write(to: target, options: .completeFileProtection)
         let name = (part.value as NSString).deletingPathExtension + ".jpg"
-        return SharePart(kind: .file, value: name, source: target, mimeType: "image/jpeg", keepOriginal: part.keepOriginal)
+        return SharePart(
+            kind: .file,
+            value: name,
+            source: target,
+            mimeType: "image/jpeg",
+            details: SharePreviewDetails(size: jpeg.count)
+        )
     }
 }
 #endif

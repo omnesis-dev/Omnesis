@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.captureRoboImage
 import dev.omnesis.android.designsystem.theme.OmnesisTheme
 import dev.omnesis.android.R
+import dev.omnesis.android.share.ContactField
 import dev.omnesis.android.share.DraftItem
 import dev.omnesis.android.share.Hold
 import dev.omnesis.android.share.ShareComposer
@@ -83,6 +84,26 @@ class ShareScreenshotTest {
             )), false, false, {}, {}, { _, _ -> })
         }
     }
+    private fun details(dark: Boolean) = compose("context", dark, ShareDraft("Studio", false, listOf(
+        DraftItem(link.copy(offsetSeconds = 83), details = true, offset = "1:23"),
+    )))
+    private fun audio(dark: Boolean) = compose("audio", dark, ShareDraft("Studio", false, listOf(
+        DraftItem(ShareItem.Attachment("Workshop.m4a", "audio/x-m4a", transcribe = true), size = 6_250_000),
+    ), note = "Remember the equipment list."))
+    private fun contact(dark: Boolean) = compose("contact", dark, ShareDraft("Studio", false, listOf(
+        DraftItem(ShareItem.Attachment("Workshop contact.vcf", "text/vcard"), size = 256, contacts = listOf(
+            ContactField(1, "FN", "Maya Reeves", true),
+            ContactField(1, "EMAIL", "maya@example.org", false),
+            ContactField(1, "ORG", "Studio Northstar", true),
+        )),
+    ), note = "Ask about the next workshop."))
+
+    @Test fun contextLight() = details(false)
+    @Test fun contextDark() = details(true)
+    @Test fun audioLight() = audio(false)
+    @Test fun audioDark() = audio(true)
+    @Test fun contactLight() = contact(false)
+    @Test fun contactDark() = contact(true)
     @Test fun linkLight() = link(false)
     @Test fun linkDark() = link(true)
     @Test fun filesLight() = files(false)

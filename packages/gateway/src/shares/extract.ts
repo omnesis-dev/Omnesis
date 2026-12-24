@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { ATTACHMENT_PART_CHARS, type OcrFn, type AudioTranscribeFn } from "@omnesis/core";
+import { redactSecrets } from "@omnesis/provider-web/redact-secrets";
 import { describeSharedLink } from "../share-links/identity.js";
 import type { Result, StoredItem } from "./storage.js";
 import type { enrichShareLink } from "../share-links/index.js";
@@ -32,14 +33,16 @@ async function extractFile(
   transcribe = false,
 ): Promise<Result> {
   if (["text/vcard", "text/x-vcard"].includes(mimeType)) return card(data);
-  const speech = /^(audio|video)\//.test(mimeType);
+  const speech = mimeType.startsWith("audio/");
   if (speech && (!transcribe || !deps.transcribe)) return { status: "unavailable", text: "" };
   const { createAttachmentExtractor } = await import("@omnesis/attachments");
   const extract = createAttachmentExtractor({
     ocr: deps.ocr,
+    pageReferences: true,
+    scheduleOnly: true,
     transcribe: transcribe ? deps.transcribe : undefined,
   });
-  const result = await extract(data, mimeType.replace(/^video\//, "audio/"), {
+  const result = await extract(data, mimeType, {
     maxTextLength: ATTACHMENT_PART_CHARS,
     reportUnconfigured: true,
   });
@@ -49,7 +52,25 @@ async function extractFile(
     : result.truncated || result.extra?.ocrIncomplete
       ? "partial"
       : "ready";
-  return { status, text: result.text, pages: result.pages, extra: result.extra };
+  // Exported calendar descriptions commonly contain dial-in credentials.
+  // Restrict invitations and Wallet passes to the visible scheduling fields.
+  const calendar = mimeType === "text/calendar";
+  const pass = ["application/vnd.apple.pkpasses", "application/vnd.apple.pkpass"].includes(
+    mimeType,
+  );
+  if (calendar || pass) {
+    const text = result.text
+      .split("\n")
+      .filter(
+        (line) =>
+          !/(?:https?:|www\.|tel:|passcode|password|meeting id|booking (?:code|reference))/i.test(
+            line,
+          ),
+      )
+      .join("\n");
+    return { status: text ? status : "no-text", text: redactSecrets(text) };
+  }
+  return { status, text: redactSecrets(result.text), pages: result.pages, extra: result.extra };
 }
 
 export async function extractItem(
@@ -62,17 +83,6 @@ export async function extractItem(
   if (item.kind === "text") return { status: "ready", text: item.text };
   if (item.kind === "file") {
     const bytes = await load();
-    if (item.videoOcr && row.mimeType.startsWith("video/")) {
-      const { readFrames } = await import("./video.js");
-      const frames = await readFrames(bytes, deps.ocr, signal);
-      if (!item.transcribe) return frames;
-      const speech = await extractFile(deps, bytes, row.mimeType, true);
-      return {
-        status: frames.status === "ready" && speech.status === "ready" ? "ready" : "partial",
-        text: [speech.text, frames.text].filter(Boolean).join("\n\n"),
-        extra: { ...frames.extra, ...speech.extra },
-      };
-    }
     return extractFile(deps, bytes, row.mimeType, item.transcribe);
   }
   const offset = item.offsetSeconds;
@@ -80,7 +90,7 @@ export async function extractItem(
     offset === undefined
       ? ""
       : "Time marker " + Math.floor(offset / 60) + ":" + String(offset % 60).padStart(2, "0");
-  const supplied = [item.title, item.url, marker, describeSharedLink(item.url)]
+  const supplied = [item.title, item.url, marker, describeSharedLink(item.url, offset)]
     .filter(Boolean)
     .join("\n");
   if (item.enrich === "off") return { status: "ready", text: supplied };

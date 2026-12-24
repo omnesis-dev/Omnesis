@@ -92,6 +92,7 @@ internal class ShareOutbox(
                         is ShareItem.Attachment -> {
                             val file = requireNotNull(draft.file)
                             require(file.parentFile == folder && file.isFile && file.length() == draft.size)
+                            require(validShareFile(item, file, uploading = true))
                             total += draft.size
                             require(total <= MAX_BYTES)
                             files[i] = file.name
@@ -201,7 +202,10 @@ internal class ShareOutbox(
             stored to target
         }
         if (!target.current()) return@withContext true
-        val failure = try {
+        val eligible = stored.note.items.withIndex().all { (index, item) ->
+            item !is ShareItem.Attachment || validShareFile(item, File(folder, stored.files.getValue(index)), uploading = true)
+        }
+        val failure = if (!eligible) Hold.REJECTED else try {
             val receipt = target.send(stored.note, stored.files.mapValues { File(folder, it.value) })
             if (receipt.id != (stored.note.appendTo ?: id) || receipt.status !in setOf("pending", "ready", "partial")) return@withContext true
             null

@@ -36,7 +36,7 @@ const PAGE_TEXT_MIN_CHARS = 15;
  */
 export async function extractPdfText(
   data: Uint8Array,
-  opts?: { maxTextLength?: number; ocr?: OcrFn },
+  opts?: { maxTextLength?: number; ocr?: OcrFn; pageReferences?: boolean },
 ): Promise<ExtractionResult | null> {
   const maxLen = opts?.maxTextLength ?? DEFAULT_MAX_TEXT_LENGTH;
 
@@ -62,11 +62,15 @@ export async function extractPdfText(
     return null;
   }
 
+  const ordered = (pages: string[]) =>
+    opts?.pageReferences && pages.length > 1
+      ? pages.map((page, i) => (page.trim() ? "[Page " + (i + 1) + "]\n" + page.trim() : ""))
+      : pages;
   const sparse = perPage.flatMap((t, i) => (t.trim().length < PAGE_TEXT_MIN_CHARS ? [i] : []));
 
   // Every page has a real text layer, or OCR isn't wired → native text only.
   if (sparse.length === 0 || !opts?.ocr) {
-    return assemble(perPage, perPage.length, maxLen, 0);
+    return assemble(ordered(perPage), perPage.length, maxLen, 0);
   }
 
   // OCR only the image-only pages; the gateway returns page-aligned `pageTexts`.
@@ -76,10 +80,10 @@ export async function extractPdfText(
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     log.warn(`Sparse-page PDF OCR failed, keeping native text (non-fatal): ${msg}`);
-    return assemble(perPage, perPage.length, maxLen, 0, true);
+    return assemble(ordered(perPage), perPage.length, maxLen, 0, true);
   }
   if (ocrResult === null) {
-    return assemble(perPage, perPage.length, maxLen, 0, true);
+    return assemble(ordered(perPage), perPage.length, maxLen, 0, true);
   }
   const pageTexts = ocrResult?.pageTexts;
 
@@ -92,7 +96,7 @@ export async function extractPdfText(
   if (!Array.isArray(pageTexts) || pageTexts.length !== perPage.length) {
     const ocrText = (ocrResult?.text ?? (pageTexts ?? []).join("\n\n")).trim();
     if (!ocrText) {
-      return assemble(perPage, perPage.length, maxLen, 0) ?? ocrNoText(perPage.length);
+      return assemble(ordered(perPage), perPage.length, maxLen, 0) ?? ocrNoText(perPage.length);
     }
     log.warn(
       `PDF page-count mismatch (native=${perPage.length}, ocr=${pageTexts?.length ?? 0}) — appending OCR text instead of per-page interleave`,
@@ -115,7 +119,9 @@ export async function extractPdfText(
   log.debug(
     `PDF extracted: ${perPage.length} pages, ${ocrPageCount} OCR'd (of ${sparse.length} image-only)`,
   );
-  return assemble(merged, perPage.length, maxLen, ocrPageCount) ?? ocrNoText(perPage.length);
+  return (
+    assemble(ordered(merged), perPage.length, maxLen, ocrPageCount) ?? ocrNoText(perPage.length)
+  );
 }
 
 function ocrNoText(pages?: number): ExtractionResult {

@@ -36,7 +36,7 @@ export class AttachmentParser {
   parse(
     data: Uint8Array,
     mimeType: string,
-    opts?: { maxTextLength?: number; timeoutMs?: number },
+    opts?: { maxTextLength?: number; timeoutMs?: number; scheduleOnly?: boolean },
   ): Promise<ExtractionResult | null> {
     if (this.closed) return Promise.reject(new Error("Attachment parser is closed"));
     const run = this.queue.then(() => this.read(data, mimeType, opts));
@@ -104,7 +104,7 @@ export class AttachmentParser {
   private read(
     data: Uint8Array,
     mimeType: string,
-    opts?: { maxTextLength?: number; timeoutMs?: number },
+    opts?: { maxTextLength?: number; timeoutMs?: number; scheduleOnly?: boolean },
   ): Promise<ExtractionResult | null> {
     clearTimeout(this.idleTimer);
     const handle = (this.current ??= this.spawn());
@@ -169,6 +169,7 @@ export class AttachmentParser {
             data,
             mimeType,
             maxTextLength: opts?.maxTextLength,
+            scheduleOnly: opts?.scheduleOnly,
           } satisfies AttachmentParseRequest,
           (error) => {
             if (error) {

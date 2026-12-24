@@ -53,6 +53,10 @@ export interface AttachmentExtractorDeps {
    * but it should only call it when an OCR assignment is configured.
    */
   ocrEnabled?: () => boolean;
+  /** Add visible page references only where we know the exact page. */
+  pageReferences?: boolean;
+  /** Minimize private fields in shared invitations and tickets. */
+  scheduleOnly?: boolean;
   /**
    * Speech-to-text backend (forwards to the gateway). When present, audio
    * attachments on document sources (email) are transcribed into a child doc;
@@ -104,7 +108,7 @@ export function createAttachmentExtractor(deps: AttachmentExtractorDeps = {}) {
       case "application/pdf":
         // Native text first; the extractor falls back to OCR per page for
         // scanned / image-only PDFs when an `ocr` fn is available.
-        return extractPdfText(data, { ...opts, ocr });
+        return extractPdfText(data, { ...opts, ocr, pageReferences: deps.pageReferences });
 
       // Office, OpenDocument and structured text formats
       case "application/vnd.openxmlformats-officedocument.wordprocessingml.document":
@@ -126,7 +130,7 @@ export function createAttachmentExtractor(deps: AttachmentExtractorDeps = {}) {
       case "application/vnd.apple.pkpasses":
         // Parsing untrusted markup, archives and document structures belongs
         // off the collector's event loop, with a terminable time/heap budget.
-        return parseAttachment(data, mimeType, opts);
+        return parseAttachment(data, mimeType, { ...opts, scheduleOnly: deps.scheduleOnly });
 
       // Text-based formats
       case "text/plain":

@@ -10,9 +10,18 @@ import {
   hasUnconfirmedProcessCleanup,
   processLauncher,
 } from "../process-launcher/index.js";
+import { isCameraRaw } from "../shares/file-policy.js";
 import { sniffImageKind } from "../ocr/image-prep.js";
-import { extractMedia, mediaTarget } from "./media.js";
-import { checkPage, readPublic, Refused, type ReadPublic, type Resource } from "./public.js";
+import { describeSharedLink, musicPage } from "./identity.js";
+import { extractMedia, mediaTarget, vtt } from "./media.js";
+import {
+  checkPage,
+  checkText,
+  readPublic,
+  Refused,
+  type ReadPublic,
+  type Resource,
+} from "./public.js";
 import type { Article } from "./article.js";
 
 interface Options {
@@ -82,6 +91,7 @@ async function parse(resource: Resource, full: boolean, signal: AbortSignal): Pr
 
 function file(resource: Resource): Enrichment {
   const { body: bytes, type } = resource;
+  if (isCameraRaw(bytes)) throw new Refused();
   const kind = sniffImageKind(bytes);
   const pdf = bytes.subarray(0, 5).equals(Buffer.from("%PDF-"));
   if (
@@ -132,6 +142,7 @@ async function preview(
     },
     limit: (type) => (type === "application/json" ? 64 * 1024 : 0),
   });
+  checkText(body);
   const item = previewSchema.parse(JSON.parse(body.toString()));
   if (["twitter", "Reddit"].includes(target.extractor)) {
     // oEmbed post HTML stays inert, even when a provider includes a script.
@@ -227,9 +238,19 @@ export async function enrichShareLink(
       const result = await enrichMedia(initial);
       if (result) return result;
     }
-    const resource = await deps.read(url, {
+    let music = musicPage(url);
+    // Even the static fallback uses the public item URL without tracking
+    // parameters. A media page must never redirect into the file OCR path.
+    let mediaPage = !!initial;
+    const resource = await deps.read(initial?.page ?? url, {
+      check: (candidate) => {
+        checkPage(candidate);
+        music ||= musicPage(candidate);
+        mediaPage ||= !!mediaTarget(candidate);
+      },
       signal,
       limit: (type) => {
+        if ((music || mediaPage) && !htmlTypes.includes(type)) return 0;
         if (htmlTypes.includes(type) || feedTypes.includes(type) || (type === "text/plain" && full))
           return 2 * 1024 * 1024;
         if (full && fileTypes.includes(type)) return fileLimit;
@@ -237,14 +258,28 @@ export async function enrichShareLink(
       },
     });
     signal.throwIfAborted();
+    if (fileTypes.includes(resource.type)) {
+      if (!full || music || mediaPage) throw new Refused();
+      return file(resource);
+    }
+    checkText(resource.body);
+    if (music || musicPage(resource.url)) {
+      if (!htmlTypes.includes(resource.type)) throw new Refused();
+      return finish(await deps.parse(resource, false, signal));
+    }
+    // Retain the public share identity separately when a short URL was
+    // resolved. Never persist the redirect's query parameters or credentials.
+    const resolved =
+      !initial && resource.url.href.split("#")[0] !== url.href.split("#")[0]
+        ? describeSharedLink(resource.url.href)
+        : "";
     if (!initial) {
       const target = mediaTarget(resource.url);
       if (target) {
         const result = await enrichMedia(target);
-        if (result) return result;
+        if (result) return { ...result, text: [resolved, result.text].filter(Boolean).join("\n") };
       }
     }
-    if (fileTypes.includes(resource.type) && full) return file(resource);
     if (resource.type === "text/plain" && full) return finish({ text: resource.body.toString() });
     if (!htmlTypes.includes(resource.type) && !feedTypes.includes(resource.type))
       throw new Refused();
@@ -261,17 +296,21 @@ export async function enrichShareLink(
           checkPage(candidate);
         };
         check(transcript);
-        const { body } = await deps.read(transcript, {
+        const { body, type } = await deps.read(transcript, {
           signal,
           check,
           limit: (type) => (["text/plain", "text/vtt"].includes(type) ? 1024 * 1024 : 0),
         });
-        result.text += "\nPublished transcript\n" + body.toString();
+        checkText(body);
+        const raw = body.toString();
+        const words =
+          type === "text/vtt" || transcript.pathname.endsWith(".vtt") ? vtt(undefined, raw) : raw;
+        if (words) result.text += "\nPublished transcript\n" + words;
       } catch {
         signal.throwIfAborted();
       }
     }
-    return finish(result);
+    return finish({ ...result, text: [resolved, result.text].filter(Boolean).join("\n") });
   } catch (error) {
     options.signal?.throwIfAborted();
     if (hasUnconfirmedProcessCleanup(error)) throw error;

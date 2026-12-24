@@ -8,8 +8,8 @@ import {
   attachmentDocumentIds,
   buildAttachmentDocuments,
   createLogger,
-  resolveEffectiveMimeType,
 } from "@omnesis/core";
+import { redactSecrets } from "@omnesis/provider-web/redact-secrets";
 import { ProviderId, SourceId, type DocumentInput } from "@omnesis/types";
 import { BadRequestError, HttpError } from "../http/errors.js";
 import {
@@ -20,6 +20,7 @@ import {
 } from "../sources/omnesis-notes/index.js";
 import { getNoteEntry } from "../sources/omnesis-notes/storage.js";
 import { extractItem, type ExtractionDeps } from "./extract.js";
+import { classifyUpload } from "./file-policy.js";
 import { ShareStaging } from "./staging.js";
 import {
   nextItem,
@@ -128,21 +129,25 @@ export class ShareService {
           if (!file) throw new BadRequestError("Missing file");
           const bytes = new Uint8Array(await file.arrayBuffer());
           digest.update(createHash("sha256").update(bytes).digest());
+          const mimeType = classifyUpload(item.name, item.mimeType, bytes);
+          // Older clients may request an original for an image. Never put
+          // those bytes in the database, even if the declared MIME lied.
+          const retain = !!item.keepOriginal && !mimeType.startsWith("image/");
           const row: NewItem = {
             key,
-            item,
+            item: { ...item, mimeType, keepOriginal: retain },
             name: item.name,
-            mimeType: resolveEffectiveMimeType(item.name, item.mimeType),
+            mimeType,
             size: file.size,
           };
           items.push(row);
-          if (item.keepOriginal) row.original = bytes;
+          if (retain) row.original = bytes;
           else row.secret = await this.staging.put(key, bytes);
         } else {
           const name =
             item.kind === "url" ? item.title?.trim() || new URL(item.url).hostname : "Shared text";
           items.push({
-            item,
+            item: item.kind === "text" ? { ...item, text: redactSecrets(item.text) } : item,
             key,
             name,
             mimeType: item.kind === "url" ? "text/uri-list" : "text/plain",

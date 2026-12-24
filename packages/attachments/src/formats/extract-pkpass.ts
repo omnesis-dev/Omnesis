@@ -90,7 +90,7 @@ interface PassJson {
 export async function extractPkpassText(
   data: Uint8Array,
   mimeType: string,
-  opts?: { maxTextLength?: number },
+  opts?: { maxTextLength?: number; scheduleOnly?: boolean },
 ): Promise<ExtractionResult | null> {
   if (data.length === 0) return null;
   const maxLen = opts?.maxTextLength ?? DEFAULT_MAX_TEXT_LENGTH;
@@ -103,7 +103,9 @@ export async function extractPkpassText(
     }
 
     const isBundle = mimeType === "application/vnd.apple.pkpasses";
-    const passes = isBundle ? await parseBundle(zip, maxLen) : await parseSinglePass(zip);
+    const passes = isBundle
+      ? await parseBundle(zip, maxLen, opts?.scheduleOnly)
+      : await parseSinglePass(zip, opts?.scheduleOnly);
     if (passes.length === 0) return null;
 
     // Join against a running budget so a large bundle never materializes a
@@ -138,19 +140,19 @@ function countEntries(zip: JSZip): number {
 }
 
 /** Parse a single `.pkpass`: read `pass.json`, format it, return one block. */
-async function parseSinglePass(zip: JSZip): Promise<string[]> {
+async function parseSinglePass(zip: JSZip, scheduleOnly = false): Promise<string[]> {
   const entry = zip.file("pass.json");
   if (!entry) return [];
   const bytes = await readBounded(entry, MAX_PASS_JSON_BYTES);
   if (!bytes) return [];
 
   const text = new TextDecoder("utf-8", { fatal: false }).decode(bytes);
-  const block = formatPass(text);
+  const block = formatPass(text, scheduleOnly);
   return block ? [block] : [];
 }
 
 /** Parse a `.pkpasses` bundle: format each inner `.pkpass`, skipping bad ones. */
-async function parseBundle(zip: JSZip, maxLen: number): Promise<string[]> {
+async function parseBundle(zip: JSZip, maxLen: number, scheduleOnly = false): Promise<string[]> {
   const inner = zip.filter((path) => path.toLowerCase().endsWith(".pkpass"));
   const blocks: string[] = [];
   let considered = 0;
@@ -167,7 +169,7 @@ async function parseBundle(zip: JSZip, maxLen: number): Promise<string[]> {
       if (!bytes) continue;
       const innerZip = await JSZip.loadAsync(bytes);
       if (countEntries(innerZip) > MAX_ENTRIES) continue;
-      const parsed = await parseSinglePass(innerZip);
+      const parsed = await parseSinglePass(innerZip, scheduleOnly);
       blocks.push(...parsed);
       totalChars += parsed.reduce((n, b) => n + b.length, 0);
       // Already enough text to fill the output budget — stop before
@@ -225,7 +227,7 @@ function readBounded(file: JSZip.JSZipObject, maxBytes: number): Promise<Uint8Ar
 }
 
 /** Format one parsed `pass.json` string into labelled markdown. */
-function formatPass(json: string): string | null {
+function formatPass(json: string, scheduleOnly: boolean): string | null {
   let pass: PassJson;
   try {
     const parsed: unknown = JSON.parse(json);
@@ -282,6 +284,17 @@ function formatPass(json: string): string | null {
     lines.push(...fieldLines);
   }
 
+  if (scheduleOnly)
+    return (
+      lines
+        .filter(
+          (line) =>
+            /^\*\*(?:Date|Relevant date|Organization|Transit|Event|Doors|Seat|Section|Venue|Row|Gate|Flight|Boarding|Location|Departure|Arrival|Expires):\*\*/i.test(
+              line,
+            ) && !/[\r\n]/.test(line),
+        )
+        .join("\n") || null
+    );
   // Barcode alt text is human-readable (e.g. a confirmation code).
   const barcodes = [
     ...(pass.barcode ? [pass.barcode] : []),
