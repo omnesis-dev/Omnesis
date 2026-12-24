@@ -199,6 +199,52 @@ describe("a connection that ends and comes back", () => {
     expect(ui.get("chat-input").props.value).toBe("When is the race?");
   });
 
+  describe("while its computer answers late", () => {
+    const { connection: _, ...rest } = readyState;
+    const late: LifecycleState = { ...rest, phase: "waiting" };
+    const begin = async () => {
+      stopClock();
+      const opened = await openTestApp({ ...readyState, installationId: "home-1" });
+      ({ app, ui } = opened);
+      app.show("settings");
+      await ui.settle();
+      return { library: app.library, lifecycle: opened.lifecycle };
+    };
+
+    it("keeps the library and its pages through a short outage", async () => {
+      const { library: before, lifecycle } = await begin();
+      const page = app.nav.top;
+      lifecycle.state = late;
+      await pass(ui, 15_000);
+      expect(app.library).toBe(before);
+      lifecycle.state = { ...readyState, installationId: "home-1" };
+      await pass(ui, 10_000);
+      expect(app.library).toBe(before);
+      expect(app.nav.top).toBe(page);
+      // Each outage is given its own time.
+      lifecycle.state = late;
+      await pass(ui, 15_000);
+      expect(app.library).toBe(before);
+    });
+
+    it("closes the library once the outage lasts", async () => {
+      const { lifecycle } = await begin();
+      lifecycle.state = late;
+      await pass(ui, 40_000);
+      expect(app.session.library).toBeUndefined();
+    });
+
+    it.each([{ stopped: true }, { retired: true }, { pending: "restore" as const }])(
+      "closes the library at once when it is %o",
+      async (why) => {
+        const { lifecycle } = await begin();
+        lifecycle.state = { ...late, ...why };
+        await pass(ui, 6_000);
+        expect(app.session.library).toBeUndefined();
+      },
+    );
+  });
+
   it("starts afresh when another library opens", async () => {
     await open();
     await ui.act("chat-input", "change", "When is the race?");
