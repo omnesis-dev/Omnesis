@@ -179,8 +179,12 @@ final class GatewayLiveE2EDebugTests: GatewayLiveE2ECase {
     func testTheBrainReportsItsSpending() async throws {
         try await withBrain {
             let budget = try await debug.brainBudget()
-            XCTAssertGreaterThan(budget.usedTokens, 0)
             let spend = try await debug.brainSpend(days: 14)
+            // The budget counts today alone, and midnight may have passed since the run.
+            let today = Date().formatted(Date.ISO8601FormatStyle(timeZone: .current).year().month().day())
+            if spend.contains(where: { $0.day == today }) {
+                XCTAssertGreaterThan(budget.usedTokens, 0)
+            }
             XCTAssertTrue(spend.contains { $0.promptTokens > 0 && $0.mechanismLabel?.isEmpty == false })
             let calibration = try await debug.brainCalibration()
             XCTAssertTrue(calibration.families.allSatisfy { !$0.family.isEmpty && !$0.bins.isEmpty })

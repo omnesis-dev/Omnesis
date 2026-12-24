@@ -28,6 +28,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import java.time.Instant
+import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 
 /**
@@ -196,8 +197,11 @@ class DebugLiveE2ETest {
             val transcript = debug.brainTranscript(detail.transcripts.first().fileName)
             assertTrue(transcript.prompt.isNotBlank() && transcript.finalText.isNotBlank() && transcript.events.isNotEmpty())
             assertEquals("completed", transcript.outcome)
-            assertTrue(debug.brainBudget().usedTokens > 0)
-            assertTrue(debug.brainSpend(14).any { it.promptTokens > 0 && it.mechanismLabel.orEmpty().isNotBlank() })
+            val budget = debug.brainBudget()
+            val spend = debug.brainSpend(14)
+            assertTrue(spend.any { it.promptTokens > 0 && it.mechanismLabel.orEmpty().isNotBlank() })
+            // The budget counts today alone, and midnight may have passed since the run.
+            if (spend.any { it.day == LocalDate.now().toString() }) assertTrue(budget.usedTokens > 0)
             assertTrue(debug.brainCalibration().families.all { it.family.isNotBlank() && it.bins.isNotEmpty() })
             debug.brainNotes()
             // The scripted model observes nothing, so there is no brief either.
