@@ -12,17 +12,22 @@ export const access = {
   "access.attention.access": {
     "other": "에이전트 {number}개가 연결 승인을 기다리고 있습니다."
   },
-  "access.attention.review.access": "접근 검토",
   "access.attention.answers": {
     "other": "답변 {number}개가 검토를 기다리고 있습니다."
   },
-  "access.attention.review.answers": "답변 검토",
   "access.attention.watches": {
     "other": "Watch 결정 {number}건이 승인을 기다리고 있습니다."
   },
-  "access.attention.review.watches": "Watch 검토",
-  "access.waitingBanner.label": "승인을 기다리는 기기",
-  "access.waitingBanner.review": "검토",
+  "access.approvals.kind.devices": "연결을 요청한 기기",
+  "access.approvals.kind.access": "연결을 요청한 앱",
+  "access.approvals.kind.answers": "검토할 답변",
+  "access.approvals.kind.watches": "새 Watch",
+  "access.approvals.kind.changes": "Watch 지침 변경",
+  "access.approvals.kind.tasks": "확인할 Claude 작업",
+  "access.approvals.emptyTitle": "기다리는 항목이 없습니다",
+  "access.approvals.emptyBody": "앱이나 기기에 승인이 필요하면 여기에 표시됩니다.",
+  "access.attention.all": { other: "승인 {number}건이 기다리고 있습니다." },
+  "access.approvals.review": "검토",
   "access.waiting.ariaLabel": "확인을 기다리는 기기",
   "access.waiting.title": "확인 대기 중",
   "access.cloudConsent.usingModel": "{modelName} 사용",

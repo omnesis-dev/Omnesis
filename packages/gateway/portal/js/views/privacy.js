@@ -7,8 +7,6 @@ import { html } from "htm/preact";
 import { useEffect, useState } from "preact/hooks";
 
 import { getPrivacyReviewerHealth } from "../api.js";
-import { AttentionIcon } from "../components/attention-icon.js";
-import { attentionText } from "../lib/attention.js";
 import { PrivacyApprovalRoute } from "./audit/activity.js";
 import { DirectSessionDetailRoute } from "./audit/direct.js";
 import { WatchReviewRoute } from "./audit/watches.js";
@@ -17,7 +15,7 @@ import { PrivacyHealthBanner } from "./audit/shared.js";
 import { AuditTimeline } from "./audit/timeline.js";
 import { t } from "../lib/i18n.js";
 
-function AuditDashboard({ directTab, watchesTab, watchesAvailable, waitingAnswers, auditWatchId = null }) {
+function AuditDashboard({ directTab, watchesTab, watchesAvailable, auditWatchId = null }) {
   const [reviewerHealth, setReviewerHealth] = useState(null);
 
   useEffect(() => {
@@ -37,7 +35,7 @@ function AuditDashboard({ directTab, watchesTab, watchesAvailable, waitingAnswer
   return html`
     <div class="privacy-view">
       <header class="privacy-page-header">
-        <div><h1>${t("access.audit.title")} ${waitingAnswers > 0 ? html`<${AttentionIcon} label=${attentionText("answers", waitingAnswers)} />` : null}</h1></div>
+        <div><h1>${t("access.audit.title")}</h1></div>
         <p class="privacy-page-lede">
           ${t("access.audit.lede")}
         </p>
@@ -59,8 +57,6 @@ export function PrivacyView({
   directSessionId = null,
   // One watch review, shown while the Watches Lab feature is on.
   watchReviewId = null,
-  // Pending answer attention stays visible alongside the shared timeline.
-  waitingAnswers = 0,
   // One watch the timeline is narrowed to (`/portal/audit/watches?watch=<id>`).
   auditWatchId = null,
 }) {
@@ -82,7 +78,6 @@ export function PrivacyView({
     directTab=${directTab}
     watchesTab=${watchesTab}
     watchesAvailable=${watchesAvailable}
-    waitingAnswers=${waitingAnswers}
     auditWatchId=${auditWatchId}
   />`;
 }

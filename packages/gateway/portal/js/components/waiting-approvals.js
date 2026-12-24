@@ -1,31 +1,49 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+// Says on any page that something waits for the owner's decision. Beside a
+// sidebar that is always in view, its "Approvals waiting" row already shows it,
+// so this is only announced to a screen reader; on a narrow screen, where that
+// row is behind the menu button, a strip above the page says it too.
+
 import { html } from "htm/preact";
-import { attentionText, WAITING_ACCESS_PATH } from "../lib/attention.js";
+import { waitingKinds, waitingSummary } from "../lib/attention.js";
 import { t } from "../lib/i18n.js";
 import { navigate } from "../lib/router.js";
-import { WATCHES_PATH, watchPageHref } from "../lib/watch-paths.js";
+import { WaitingStrip } from "./waiting-strip.js";
 
-// Keep an announcement region mounted even when the sidebar is collapsed.
-// A single watch opens its decision card, including a proposed instruction change.
+/** Whether the page on screen already shows what waits of this kind. */
+function isShown({ kind, topic }, route, watchId) {
+  if (route.view === "approvals") return true;
+  switch (topic) {
+    case "devices":
+    case "access":
+      return route.view === "settings" && route.tab === topic;
+    case "answers":
+      return route.view === "privacy" &&
+        !(route.conversationId || route.directSessionId || route.watchReviewId || route.auditWatchId);
+    default:
+      return route.view === "watches" && !route.watchFiringId && !route.watchCompileId &&
+        (!route.watchId || (route.watchId === watchId && (kind !== "tasks" || route.watchTab === "delivery")));
+  }
+}
+
 export function WaitingApprovals({ attention, route }) {
-  const watchId = attention.watches.watchId;
-  const taskOnly = attention.watches.taskOnly && watchId;
-  const onWatches = route.view === "watches";
-  const destinations = [
-    ["access", WAITING_ACCESS_PATH, route.view === "settings" && route.tab === "access"],
-    ["answers", "/portal/audit", route.view === "privacy" && !route.conversationId && !route.directSessionId && !route.watchReviewId && !route.auditWatchId],
-    ["watches", watchId ? watchPageHref(watchId, taskOnly ? "delivery" : "activity") : WATCHES_PATH,
-      onWatches && !route.watchFiringId && !route.watchCompileId && (!route.watchId || route.watchId === watchId)],
-  ];
-  const pending = destinations.filter(([topic, , reviewing]) => !reviewing && attention[topic].count > 0);
-  return html`<div aria-live="polite" class="waiting-approvals">
-    ${pending.map(([topic, href]) => html`<div class="access-pending" key=${topic}>
-      <span>${topic === "watches" && taskOnly ? t("content.watches.approval.pendingTask") : attentionText(topic, attention[topic].count)}</span>
-      <button type="button" class="btn-primary access-pending-review" onClick=${() => navigate(href)}>
-        ${topic === "watches" && taskOnly ? t("content.watches.approval.reviewDelivery") : t(`access.attention.review.${topic}`)}
-      </button>
-    </div>`)}
-  </div>`;
+  const waiting = waitingSummary(waitingKinds(attention));
+  const elsewhere = waitingSummary(
+    waitingKinds(attention).filter((item) => !isShown(item, route, attention.watches.watchId)),
+  );
+  return html`
+    <p class="sr-only" role="status">${waiting?.text ?? ""}</p>
+    ${elsewhere && html`<${WaitingStrip}
+      className="approvals-strip"
+      label=${t("shell.nav.approvals")}
+      items=${[{
+        key: "approvals",
+        text: elsewhere.text,
+        actionLabel: t("access.approvals.review"),
+        onAction: () => navigate(elsewhere.href),
+      }]}
+    />`}
+  `;
 }

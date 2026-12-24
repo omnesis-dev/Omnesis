@@ -220,20 +220,6 @@ describe("Privacy panes, mounted", () => {
     expect(host.querySelectorAll(".privacy-feed-row")).toHaveLength(1);
   });
 
-  test("the Audit heading carries the attention mark while answers wait, and nothing otherwise", async () => {
-    (listPrivacyExchangeFeed as ReturnType<typeof vi.fn>).mockResolvedValue({ exchanges: [], nextCursor: null });
-    await act(async () => {
-      render(h(PrivacyView, { waitingAnswers: 2 }), host);
-    });
-    const tab = host.querySelector("h1");
-    expect(tab?.querySelector(".attention-icon")?.getAttribute("aria-label")).toBe("2 answers are waiting for your review.");
-    expect(host.querySelectorAll(".attention-icon")).toHaveLength(1);
-    await act(async () => {
-      render(h(PrivacyView, { waitingAnswers: 0 }), host);
-    });
-    expect(host.querySelector(".attention-icon")).toBeNull();
-  });
-
   test("pending exchanges past the pin cap stay visible as feed rows", async () => {
     // Six pending exchanges against a cap of five: the sixth must not vanish.
     const pending = [1, 2, 3, 4, 5, 6].map(pendingExchange);

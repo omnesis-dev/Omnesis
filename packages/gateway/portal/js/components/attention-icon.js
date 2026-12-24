@@ -4,7 +4,7 @@
 import { html } from "htm/preact";
 
 /**
- * The one mark for something waiting on the owner's decision, beside a sidebar item or a tab: an
+ * The one mark for something waiting on the owner's decision, beside a tab or a watch: an
  * "i" in a circle, in the accent color, where a model problem shows a warning triangle. `label`
  * says what waits and how many, for a screen reader and on hover (see `lib/attention.js`).
  */

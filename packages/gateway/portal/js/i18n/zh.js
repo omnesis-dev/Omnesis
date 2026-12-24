@@ -49,8 +49,6 @@ export const zh = {
   "watches.status.pausedByAgent": "已被 {agent} 暂停",
   "watches.status.pausedByOwner": "已由你暂停",
   "watches.manage.remove": "移除 Watch",
-  "watches.manage.purge": "永久删除此记录",
-  "watches.manage.revoke": "撤销此 Watch 的访问权限",
   "watches.manage.more": "此 Watch 的更多操作",
   "watches.manage.resuming": "正在恢复…",
   "watches.manage.resume": "恢复",
