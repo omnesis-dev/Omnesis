@@ -13,13 +13,34 @@ journeys=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 package=$(dirname "$journeys")
 root=$(cd "$package/../.." && pwd)
 
+# The application leads its own group, including its interface and library. The launcher
+# has exited, so we cannot use wait. Allow the group to flush logs before copying them.
+stop_application() {
+  local pid signal i
+  [[ -f $OMNESIS_JOURNEYS_STATE/pid ]] || return 0
+  pid=$(<"$OMNESIS_JOURNEYS_STATE/pid")
+  [[ $pid =~ ^[1-9][0-9]+$ && $pid != 1 ]] || return 1
+  for signal in TERM KILL; do
+    kill "-$signal" -- "-$pid" 2>/dev/null || true
+    for ((i = 0; i < 60; i++)); do
+      if ! kill -0 -- "-$pid" 2>/dev/null; then
+        rm -f "$OMNESIS_JOURNEYS_STATE/pid"
+        return 0
+      fi
+      sleep 0.05
+    done
+  done
+  echo "The desktop process group did not stop." >&2
+  return 1
+}
+
 case ${1:-} in
 start)
+  stop_application
   export OMNESIS_DESKTOP_AUTOMATION="$OMNESIS_JOURNEYS_STATE/automation.sock"
-  # Every journey starts on a computer of its own.
-  home="$OMNESIS_JOURNEYS_STATE/home"
-  rm -rf "$home" "$OMNESIS_DESKTOP_AUTOMATION"
-  mkdir -p "$home"
+  # Never delete or reuse a home while a previous journey may still be writing to it.
+  home=$(mktemp -d "$OMNESIS_JOURNEYS_STATE/home.XXXXXXXX")
+  rm -f "$OMNESIS_DESKTOP_AUTOMATION"
   network=()
   export HOME=$home XDG_CONFIG_HOME=$home/.config XDG_DATA_HOME=$home/.local/share
   export XDG_STATE_HOME=$home/.local/state XDG_CACHE_HOME=$home/.cache
@@ -49,8 +70,7 @@ start)
   exit
   ;;
 stop)
-  # The application leads its own process group, which its interface and library belong to.
-  kill -TERM -- "-$(<"$OMNESIS_JOURNEYS_STATE/pid")" 2>/dev/null || true
+  stop_application
   cp "$OMNESIS_JOURNEYS_STATE/application.log" "$2/"
   exit
   ;;
@@ -60,7 +80,7 @@ output=${1:?Name a folder for the pictures.}
 shift
 export OMNESIS_JOURNEYS_STATE
 OMNESIS_JOURNEYS_STATE=$(mktemp -d)
-trap 'rm -rf "$OMNESIS_JOURNEYS_STATE"' EXIT
+trap 'stop_application; rm -rf "$OMNESIS_JOURNEYS_STATE"' EXIT
 node -e '
   const [script, state, library] = process.argv.slice(1);
   const start = (kind) => [script, "start", kind];
