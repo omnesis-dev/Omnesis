@@ -60,6 +60,17 @@ protocol AddSourceGateway: Sendable {
     func resumeSource(sourceId: String) async throws
 }
 
+extension AddSourceGateway {
+    /// What can be set up and what is there already; without its sources or
+    /// devices when the gateway would not name them.
+    func catalogue() async throws -> SourceCatalogue {
+        async let sources = try? listedSources()
+        async let devices = try? hostDevices()
+        let offers = try await sourceOffers()
+        return await SourceCatalogue(offers: offers, sources: sources ?? [], devices: devices ?? [])
+    }
+}
+
 extension AdminClient: AddSourceGateway {
     func sourceOffers() async throws -> [SourceOffer] {
         try await list("/admin/source-descriptors")

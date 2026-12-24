@@ -4,6 +4,7 @@
 package dev.omnesis.android.ui.sources.add
 
 import android.content.res.Resources
+import androidx.annotation.PluralsRes
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalContext
@@ -18,6 +19,9 @@ sealed interface Words {
 
     /** Each argument is text, or [Words] of its own. */
     data class Own(@param:StringRes val id: Int, val args: List<Any>) : Words
+
+    /** The app's words for a number of things, the number being their one argument. */
+    data class Counted(@param:PluralsRes val id: Int, val count: Int) : Words
 }
 
 fun words(@StringRes id: Int, vararg args: Any): Words = Words.Own(id, args.toList())
@@ -25,6 +29,7 @@ fun words(@StringRes id: Int, vararg args: Any): Words = Words.Own(id, args.toLi
 fun Words.text(resources: Resources): String = when (this) {
     is Words.Said -> text
     is Words.Own -> resources.getString(id, *args.map { if (it is Words) it.text(resources) else it.toString() }.toTypedArray())
+    is Words.Counted -> resources.getQuantityString(id, count, count)
 }
 
 @Composable

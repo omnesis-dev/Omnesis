@@ -45,6 +45,7 @@ vi.mock("../lib/router.js", () => router);
 const format = vi.hoisted(() => ({
   refreshSourceMeta: vi.fn(async () => {}),
   sourceIcon: () => "",
+  sourceLabel: (id: string) => id,
 }));
 vi.mock("../lib/format.js", () => format);
 
@@ -88,6 +89,16 @@ const journalSource = {
   joinCandidates: [],
   multiDeviceMode: "exclusive",
 };
+const mailSource = (name: string) => ({
+  id: `mail-synth:${name}@example.com`,
+  type: "mail-synth",
+  accountId: `${name}@example.com`,
+  deviceId: "studio",
+  enabled: true,
+  members: ["studio"],
+  joinCandidates: [],
+  multiDeviceMode: "exclusive",
+});
 const devices = [{ id: "studio", name: "Studio-Mini", kind: "collector", online: true, revokedAt: null }];
 
 /** A stand-in EventSource: the auth flow opens one per running sign-in. */
@@ -158,8 +169,8 @@ afterEach(async () => {
 });
 
 describe("the routed page binds the flow to history", () => {
-  async function page(sourceType: string | null) {
-    await act(async () => render(h(AddSourcePage, { sourceType }), host));
+  async function page(sourceType: string | null, address: Record<string, unknown> = {}) {
+    await act(async () => render(h(AddSourcePage, { sourceType, ...address }), host));
     await settle();
   }
 
@@ -175,6 +186,17 @@ describe("the routed page binds the flow to history", () => {
     await click("Choose another source");
     expect(history.back).toHaveBeenCalledTimes(1);
     expect(router.replaceRoute).not.toHaveBeenCalled();
+  });
+
+  test("a flow opened for one source returns to that source's page", async () => {
+    api.getAdminSources.mockResolvedValue({ items: [{ ...journalSource, enabled: false }] });
+    await page("journal-synth", { sourceId: "journal-synth:local" });
+    expect(host.textContent).toContain("paused");
+    await click("← journal-synth:local");
+    expect(router.replaceRoute).toHaveBeenCalledWith("/portal/sources/journal-synth%3Alocal/recent");
+    await click("Resume");
+    expect(api.resumeSource).toHaveBeenCalledWith("journal-synth:local");
+    expect(host.textContent).not.toContain("Add another source");
   });
 
   test("a type opened from its address goes back by replacing it with the catalogue", async () => {
@@ -223,7 +245,8 @@ describe("the routed page binds the flow to history", () => {
 
 describe("each address gets its own flow", () => {
   const nav = {
-    onSelectType: vi.fn(),
+    onOpen: vi.fn(),
+    onReplace: vi.fn(),
     onBackToCatalogue: vi.fn(),
     onLeave: vi.fn(),
     onFinish: vi.fn(),
@@ -231,14 +254,15 @@ describe("each address gets its own flow", () => {
   };
 
   /** Render the flow for an address, keyed by it as the routed page keys it. */
-  async function flow(sourceType: string | null) {
+  async function flow(sourceType: string | null, address: Record<string, unknown> = {}) {
+    const key = JSON.stringify([sourceType, address]);
     await act(async () =>
-      render(h(AddSourceFlow, { key: sourceType ?? "", sourceType, ...nav }), host),
+      render(h(AddSourceFlow, { key, sourceType, ...address, ...nav }), host),
     );
     await settle();
   }
 
-  test("the catalogue spans every type, a configured single-account one inert", async () => {
+  test("the catalogue spans every type, and an added one opens its source's page", async () => {
     await flow(null);
     expect(host.querySelector("h1")?.textContent).toBe("Add a source");
     const tiles = [...host.querySelectorAll(".add-source-tile")];
@@ -247,8 +271,89 @@ describe("each address gets its own flow", () => {
       "Synthetic mail",
       "Synthetic notes",
     ]);
-    await act(async () => button("Synthetic journal").click());
-    expect(nav.onSelectType).not.toHaveBeenCalled();
+    expect(tiles.map((t) => t.querySelector(".add-source-tile-state")?.textContent)).toEqual([
+      "Added",
+      "Add",
+      "Add",
+    ]);
+    expect(tiles.map((t) => t.querySelector(".add-source-tile-arrow") !== null)).toEqual([
+      true,
+      false,
+      false,
+    ]);
+    await click("Synthetic journal");
+    expect(nav.onOpen).toHaveBeenCalledWith("/portal/sources/journal-synth%3Alocal/recent");
+    await click("Synthetic mail");
+    expect(nav.onOpen).toHaveBeenLastCalledWith(`${ADD_SOURCE_PATH}/mail-synth`);
+  });
+
+  test("a type with several accounts lists them, then offers another", async () => {
+    api.getAdminSources.mockResolvedValue({ items: [mailSource("maya"), { ...mailSource("jamie"), enabled: false }] });
+    await flow(null);
+    expect(button("Synthetic mail").textContent).toContain("2 accounts added");
+    await click("Synthetic mail");
+    expect(nav.onOpen).toHaveBeenCalledWith(`${ADD_SOURCE_PATH}/mail-synth/accounts`);
+
+    await flow("mail-synth", { accounts: true });
+    const rows = [...host.querySelectorAll(".add-source-accounts button")];
+    expect(
+      rows.map((r) => [...r.querySelectorAll("span")].map((s) => s.textContent?.trim()).filter(Boolean)),
+    ).toEqual([
+      ["mail-synth:maya@example.com", "Studio-Mini"],
+      ["mail-synth:jamie@example.com", "Paused"],
+      ["Add another account"],
+    ]);
+    await click("mail-synth:jamie");
+    expect(nav.onOpen).toHaveBeenLastCalledWith("/portal/sources/mail-synth%3Ajamie%40example.com/recent");
+    await click("Add another account");
+    expect(nav.onOpen).toHaveBeenLastCalledWith(`${ADD_SOURCE_PATH}/mail-synth`);
+  });
+
+  test("the accounts address of a type with one account opens that account", async () => {
+    await flow("journal-synth", { accounts: true });
+    expect(nav.onReplace).toHaveBeenCalledWith("/portal/sources/journal-synth%3Alocal/recent");
+  });
+
+  test("another account of an added type signs in like the first one", async () => {
+    api.getAdminSources.mockResolvedValue({ items: [mailSource("maya")] });
+    await flow("mail-synth");
+    expect(api.startAuthFlow).toHaveBeenCalled();
+  });
+
+  test("a guide-based type opens its source's page, and its address still opens the guide", async () => {
+    const guide = {
+      ...journal,
+      pushBased: true,
+      devices: [],
+      setupGuide: "synthetic",
+      setupGuideContent: { version: 1, title: "Pair a companion", paragraphs: ["Install it."], links: [] },
+    };
+    api.getSourceDescriptorsUnion.mockResolvedValue({ items: [guide] });
+    await flow(null);
+    await click("Synthetic journal");
+    expect(nav.onOpen).toHaveBeenCalledWith("/portal/sources/journal-synth%3Alocal/recent");
+    await flow("journal-synth");
+    expect(nav.onReplace).not.toHaveBeenCalled();
+    expect(host.textContent).toContain("Install it.");
+  });
+
+  test("the address of one source opens what that source allows", async () => {
+    api.getSourceDescriptorsUnion.mockResolvedValue({ items: [mail] });
+    api.getAdminSources.mockResolvedValue({ items: [mailSource("jamie"), mailSource("maya")] });
+    api.listDevices.mockResolvedValue({
+      items: [...devices, { id: "laptop", name: "Maya-Laptop", kind: "collector", online: true }],
+    });
+    await flow("mail-synth", { sourceId: "mail-synth:maya@example.com" });
+    expect(host.textContent).toContain("mail-synth:maya@example.com");
+    expect(host.textContent).toContain("Maya-Laptop");
+    await click("Move to Maya-Laptop");
+    await click("Move");
+    expect(api.startAuthFlow).not.toHaveBeenCalled();
+  });
+
+  test("the address of a source that is gone opens its type's setup", async () => {
+    await flow("mail-synth", { sourceId: "mail-synth:gone@example.com" });
+    expect(nav.onReplace).toHaveBeenCalledWith(`${ADD_SOURCE_PATH}/mail-synth`);
   });
 
   test("the catalogue sorts descriptors by name regardless of discovery order", async () => {
@@ -279,9 +384,9 @@ describe("each address gets its own flow", () => {
     expect(host.querySelectorAll(".add-source-tile")).toHaveLength(3);
   });
 
-  test("an address for a configured single-account type explains rather than starting a flow", async () => {
+  test("an address for a type with nothing left to set up opens its source's page", async () => {
     await flow("journal-synth");
-    expect(host.textContent).toContain("Synthetic journal is already set up on Studio-Mini");
+    expect(nav.onReplace).toHaveBeenCalledWith("/portal/sources/journal-synth%3Alocal/recent");
     expect(api.getSourcesSnapshot).not.toHaveBeenCalled();
   });
 
@@ -356,7 +461,7 @@ describe("each address gets its own flow", () => {
     await settle();
     expect(host.querySelector("h1")?.textContent).toBe("Add a source");
     expect(host.querySelectorAll(".add-source-tile")).toHaveLength(3);
-    expect(host.textContent).not.toContain("added.");
+    expect(host.textContent).not.toContain("Synthetic notes added.");
   });
 
   test("the catalogue reloads what is configured when the operator returns to it", async () => {

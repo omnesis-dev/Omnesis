@@ -108,6 +108,39 @@ describe("choosing what to add", () => {
     expect(ui.get("add-source-mail").props.detail).toBe("2 accounts added");
   });
 
+  it("opens the page of the one source of a kind there is", async () => {
+    library.sources = [source("mail", { enabled: false })];
+    await open();
+    expect(ui.get("add-source-mail").props.detail).toBe("Paused");
+    await ui.act("add-source-mail");
+    expect(ui.page.name).toBe("source-settings");
+    expect(ui.find("source-settings-resume")).toBeDefined();
+  });
+
+  it("lists the accounts of a kind that has several, and adds another from there", async () => {
+    library.sources = ["maya@example.com", "team@example.org"].map((accountId) =>
+      source("mail", { accountId }),
+    );
+    await open();
+    await ui.act("add-source-mail");
+    expect(ui.page.name).toBe("added-sources");
+    expect(ui.get("added-source-mail:maya@example.com").props.title).toBe("maya@example.com");
+    await ui.act("added-source-mail:team@example.org");
+    expect(ui.page.props.subtitle).toBe("team@example.org");
+    app.nav.back();
+    await ui.settle();
+    await ui.act("added-sources-another");
+    expect(ui.page.props.title).toBe("Connect Mail");
+  });
+
+  it("takes a kind of which only history is left for one that is not there", async () => {
+    library.sources = [source("mail", { archived: true })];
+    await open();
+    expect(ui.get("add-source-mail").props.detail).toBeUndefined();
+    await ui.act("add-source-mail");
+    expect(ui.page.props.title).toBe("Connect Mail");
+  });
+
   it("finds a kind by its provider and says when there is none", async () => {
     await open();
     await ui.act("add-source-search", "change", "example");

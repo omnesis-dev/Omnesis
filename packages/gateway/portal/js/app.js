@@ -895,7 +895,11 @@ function App() {
           : route.view === "people"
           ? html`<${PeopleView} personId=${route.personId} tab=${route.tab} initialQuery=${route.query} experimental=${experimental} />`
           : route.view === "sources" && route.addSource
-          ? html`<${AddSourcePage} sourceType=${route.sourceType} />`
+          ? html`<${AddSourcePage}
+              sourceType=${route.sourceType}
+              sourceId=${route.sourceId}
+              accounts=${route.accounts}
+            />`
           : route.view === "sources"
           ? html`<${SourcesView} demo=${demo} />`
           : route.view === "source-recent"

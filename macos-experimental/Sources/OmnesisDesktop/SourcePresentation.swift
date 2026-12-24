@@ -7,6 +7,8 @@ import os
 /// How many items each source holds and when it last brought something in, read from `GET /status`
 /// and resolved the way the web portal's Sources page resolves them.
 struct DesktopSourceCounts: Equatable {
+    /// Every document in the library, whatever each source counts in.
+    var documents: Int?
     var items: [String: Int] = [:]
     var latestActivity: [String: Date] = [:]
     /// How much of each source search can already find, 0–100. Absent while the library has nothing
@@ -30,6 +32,7 @@ extension DesktopAPI {
     func sourceCounts(sources: [DesktopSource], descriptors: [DesktopDescriptor]) async throws -> DesktopSourceCounts {
         struct Status: Decodable {
             struct Documents: Decodable {
+                let total: Int?
                 let bySource: [String: Int]?
                 let unitCountBySource: [String: Int?]?
             }
@@ -51,7 +54,7 @@ extension DesktopAPI {
         let status: Status = try await request("GET", "status")
         // Indexing is a detail of the table; a library that can't say leaves the column empty.
         let index: IndexStats? = try? await request("GET", "index/stats")
-        var counts = DesktopSourceCounts()
+        var counts = DesktopSourceCounts(documents: status.documents?.total)
         for source in sources {
             let analytics = status.analyticsCountByType?[source.id] ?? status.analyticsCountByType?[source.type]
             counts.items[source.id] = DesktopSourceCounts.resolve(

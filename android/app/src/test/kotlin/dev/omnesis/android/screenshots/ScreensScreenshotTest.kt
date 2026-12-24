@@ -516,8 +516,8 @@ class ScreensScreenshotTest {
 
     private fun sampleSources() = SourcesContent(
         overview = SourcesOverview(
-            sourceCount = 3, totalDocs = 1280, totalChunks = 5840, diskSize = "42.1 MB",
-            embeddingModel = "nomic-embed-text-v1.5", indexLabel = "Up to date",
+            sourceCount = 3, totalDocs = 1280, diskSize = "42.1 MB",
+            indexLabel = "Up to date",
         ),
         sources = listOf(
             SourceRowUi(

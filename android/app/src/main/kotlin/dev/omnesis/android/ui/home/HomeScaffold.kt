@@ -109,6 +109,7 @@ import dev.omnesis.android.ui.sources.SourceRecentScreen
 import dev.omnesis.android.ui.sources.SourceSettingsScreen
 import dev.omnesis.android.ui.sources.WebCaptureScreen
 import dev.omnesis.android.ui.sources.SourcesScreen
+import dev.omnesis.android.ui.sources.add.ADD_SOURCE_TYPE
 import dev.omnesis.android.ui.sources.add.AddSourceScreen
 import kotlinx.coroutines.delay
 import java.time.Duration
@@ -869,13 +870,19 @@ fun HomeScaffold(
                     onChangeSeen = { entry.savedStateHandle[SOURCES_CHANGED] = false },
                 )
             }
-            composable("sources/add") {
+            composable(
+                route = "sources/add?$ADD_SOURCE_TYPE={$ADD_SOURCE_TYPE}",
+                arguments = listOf(navArgument(ADD_SOURCE_TYPE) { type = NavType.StringType; nullable = true; defaultValue = null }),
+            ) {
                 AddSourceScreen(
                     onBack = { nav.popBackStack() },
                     onOpenSettings = openSettings,
                     onOpenSource = { nav.navigate("source/${Uri.encode(it)}") },
                     onOpenPhoneSources = { nav.navigate(PHONE_SETUP_ROUTE) { launchSingleTop = true } },
-                    onChange = { nav.previousBackStackEntry?.savedStateHandle?.set(SOURCES_CHANGED, true) },
+                    onChange = {
+                        val list = runCatching { nav.getBackStackEntry("sources") }.getOrNull()
+                        setOfNotNull(nav.previousBackStackEntry, list).forEach { it.savedStateHandle[SOURCES_CHANGED] = true }
+                    },
                 )
             }
             composable("people") {
@@ -1338,7 +1345,8 @@ fun HomeScaffold(
             composable(
                 route = "source/{id}",
                 arguments = listOf(navArgument("id") { type = NavType.StringType }),
-            ) {
+            ) { entry ->
+                val hasChanged by entry.savedStateHandle.getStateFlow(SOURCES_CHANGED, false).collectAsStateWithLifecycle()
                 SourceDetailScreen(
                     onBack = { nav.popBackStack() },
                     onOpenRecent = { nav.navigate("source/${Uri.encode(it)}/recent") },
@@ -1346,6 +1354,9 @@ fun HomeScaffold(
                     onOpenSourceSettings = { nav.navigate("source/${Uri.encode(it)}/settings") },
                     onOpenPageCapture = { nav.navigate("source/${Uri.encode(it)}/capture") },
                     onOpenAbout = { nav.navigate("source/${Uri.encode(it)}/about") },
+                    onSetUp = { nav.navigate("sources/add?$ADD_SOURCE_TYPE=${Uri.encode(it)}") { launchSingleTop = true } },
+                    hasChanged = hasChanged,
+                    onChangeSeen = { entry.savedStateHandle[SOURCES_CHANGED] = false },
                 )
             }
             composable(

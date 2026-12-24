@@ -57,15 +57,69 @@ enum DesktopAddSourceCatalog {
     }
 }
 
+/// What connecting a type that is there already once more adds.
+enum DesktopNextSetup {
+    case account, device
+
+    var title: String {
+        switch self {
+        case .account: "Add another account"
+        case .device: "Set up on another device"
+        }
+    }
+
+    /// `joinable` are the computers that can start collecting the source there is, which its page offers by name.
+    init?(_ descriptor: DesktopDescriptor, sources: [DesktopSource], joinable: [String] = []) {
+        if descriptor.hasCompanionGuide {
+            self = .device
+        } else if descriptor.pushBased == true {
+            return nil
+        } else if descriptor.singleInstance != true {
+            self = .account
+        } else {
+            let added = descriptor.added(among: sources)
+            let taken = Set(joinable + added.flatMap { [$0.deviceId] + ($0.members ?? []) })
+            guard descriptor.devices?.contains(where: { !taken.contains($0.id) }) == true else { return nil }
+            self = .device
+        }
+    }
+}
+
+extension DesktopDescriptor {
+    /// The sources of this type there are, without those kept only as history.
+    func added(among sources: [DesktopSource]) -> [DesktopSource] {
+        sources.filter { $0.type == id && $0.archived != true }
+    }
+
+    /// Whether a computer has something to ask before it can collect a source others collect.
+    var asksToJoin: Bool {
+        hasAuthFlow || credentials != nil || permissionRequirements?.isEmpty == false
+            || memberScopedParamNames?.isEmpty == false || params?.contains { $0.scope == "member" } == true
+    }
+}
+
 /// A searchable grid of every source type with its icon; each tile includes its setup status.
 struct DesktopAddSourcePage: View {
+    /// What a tile opens, by how many sources of its type there are.
+    private struct Choice: Identifiable {
+        let descriptor: DesktopDescriptor
+        let added: [DesktopSource]
+        var id: String {
+            descriptor.id
+        }
+    }
+
     @Environment(DesktopStore.self) private var store
     @State private var query = ""
-    @State private var chosen: DesktopDescriptor?
+    @State private var chosen: Choice?
     @FocusState private var searchFocused: Bool
+    private let health: DesktopSourceHealthMonitor?
+    private let live: DesktopSourcesLive?
 
-    init(query: String = "") {
+    init(query: String = "", health: DesktopSourceHealthMonitor? = nil, live: DesktopSourcesLive? = nil) {
         _query = State(initialValue: query)
+        self.health = health
+        self.live = live
     }
 
     private var visible: [DesktopDescriptor] {
@@ -97,9 +151,13 @@ struct DesktopAddSourcePage: View {
             }
         }
         .onAppear { searchFocused = true }
-        .desktopPage(item: $chosen) { descriptor in
-            if let api = store.api {
-                SourceSetupView(flow: store.sourceDraft(descriptor, api: api)).environment(store).id(ObjectIdentifier(api))
+        .desktopPage(item: $chosen) { choice in
+            if choice.added.count > 1 {
+                DesktopAddedSourcesPage(descriptor: choice.descriptor, health: health, live: live).environment(store)
+            } else if let source = choice.added.first {
+                DesktopSourceDetailDestination(source: source, health: health, live: live).environment(store)
+            } else if let api = store.api {
+                SourceSetupView(flow: store.sourceDraft(choice.descriptor, api: api)).environment(store).id(ObjectIdentifier(api))
             }
         }
     }
@@ -123,23 +181,73 @@ struct DesktopAddSourcePage: View {
     }
 
     private func tile(_ descriptor: DesktopDescriptor) -> some View {
-        let added = store.sources.filter { $0.type == descriptor.id && $0.archived != true }.count
-        return DesktopSourceTile(descriptor: descriptor, added: added) { chosen = descriptor }
+        let added = descriptor.added(among: store.sources)
+        return DesktopSourceTile(descriptor: descriptor, added: added) { chosen = Choice(descriptor: descriptor, added: added) }
+    }
+}
+
+/// The sources of one type that has several, each opening its page, and what another setup would add.
+struct DesktopAddedSourcesPage: View {
+    @Environment(DesktopStore.self) private var store
+    let descriptor: DesktopDescriptor
+    var health: DesktopSourceHealthMonitor?
+    var live: DesktopSourcesLive?
+    @State private var opened: DesktopSource?
+    @State private var settingUp = false
+
+    var body: some View {
+        DesktopPage(
+            title: descriptor.name,
+            icon: AnyView(DesktopIdentityIcon(art: descriptor.art, size: 40)),
+            width: DesktopDesignTokens.Layout.formWidth
+        ) {
+            DesktopSection(title: "Accounts") {
+                DesktopRowList(items: descriptor.added(among: store.sources)) { source in row(source) }
+            }
+            if let next = DesktopNextSetup(descriptor, sources: store.sources) {
+                Button(next.title, systemImage: "plus") { settingUp = true }.accessibilityIdentifier("added-sources-another")
+            }
+        }
+        .desktopPage(item: $opened) { source in
+            DesktopSourceDetailDestination(source: source, health: health, live: live).environment(store)
+        }
+        .desktopPage(isPresented: $settingUp) {
+            if let api = store.api {
+                SourceSetupView(flow: store.sourceDraft(descriptor, api: api)).environment(store).id(ObjectIdentifier(api))
+            }
+        }
+    }
+
+    private func row(_ source: DesktopSource) -> some View {
+        let identity = store.sourceIdentity(source.id, sourceType: source.type)
+        let members = DesktopSourceActionPolicy(source: source, devices: store.devices).members
+        let status = DesktopSourceStatus.make(source: source, health: health?.statuses[source.id], devices: store.devices)
+        let computer = DesktopSourceText.computer(
+            members.first, devices: store.devices, localId: store.api?.connection.collectorDeviceId
+        )
+        return DesktopListRow(
+            // An account may have a name of its own, such as the bank behind a connection.
+            title: identity.name == store.sourceIdentity(type: descriptor.id).name
+                ? store.sourceAccount(source) ?? identity.name : identity.name,
+            detail: members.count > 1 ? "\(members.count) computers" : computer,
+            art: identity.art,
+            status: status.map { ($0.kind, $0.label) },
+            action: { opened = source }
+        )
+        .accessibilityIdentifier("added-source-\(source.id)")
     }
 }
 
 private struct DesktopSourceTile: View {
     let descriptor: DesktopDescriptor
-    let added: Int
+    let added: [DesktopSource]
     let choose: () -> Void
     @State private var hovered = false
 
     private var status: String {
-        switch added {
-        case 0: "Add"
-        case 1: "Added"
-        default: "\(added.formatted()) accounts added"
-        }
+        if added.isEmpty { return "Add" }
+        if !added.contains(where: \.enabled) { return "Paused" }
+        return added.count == 1 ? "Added" : "\(added.count.formatted()) accounts added"
     }
 
     var body: some View {
@@ -161,7 +269,7 @@ private struct DesktopSourceTile: View {
         .onHover { hovered = $0 }
         .help(descriptor.name + " — " + descriptor.description)
         .accessibilityIdentifier("add-source-\(descriptor.id)")
-        .accessibilityLabel(added > 0 ? "\(descriptor.name), added" : descriptor.name)
+        .accessibilityLabel(added.isEmpty ? descriptor.name : "\(descriptor.name), added")
         .accessibilityValue(status)
     }
 }

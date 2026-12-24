@@ -3,9 +3,9 @@
 
 import Foundation
 
-/// What picking a source in the catalogue leads to, from the sources the
-/// gateway lists and the devices paired with it.
-enum SourceTileState: Equatable {
+/// What setting up a source comes to, from the sources the gateway lists and
+/// the devices paired with it.
+enum SourceSetupState: Equatable {
     /// Nothing of the type exists yet.
     case add
     /// Some exist and another can be set up, on `hosts` when only some
@@ -21,42 +21,26 @@ enum SourceTileState: Equatable {
     case exclusive(ListedSource, hostName: String)
     /// Each of its computers keeps settings of its own.
     case configure(ListedSource, hostName: String, members: [HostDevice])
-    /// Set up, with nothing left to do here.
+    /// Set up, with nothing left to do.
     case configured(ListedSource, hostName: String)
-
-    /// The line under the source's name; nil when adding it is all there is.
-    var label: String? {
-        switch self {
-        case .add: nil
-        case .accounts(let count, _, .some): AddSourceCopy.tileSingle(String(count))
-        case .accounts(let count, let paused, nil):
-            if paused > 0 {
-                AddSourceCopy.tileAccountsPaused(String(count), String(paused))
-            } else {
-                AddSourceCopy.tileAccounts(String(count))
-            }
-        case .paused(_, let host): AddSourceCopy.tilePaused(host)
-        case .join(_, let host, _, _): AddSourceCopy.tileJoin(host)
-        case .enable: AddSourceCopy.tileEnable
-        case .exclusive(_, let host), .configure(_, let host, _), .configured(_, let host):
-            AddSourceCopy.tileConfigured(host)
-        }
-    }
-
-    var isConfigured: Bool {
-        if case .configured = self { return true }
-        return false
-    }
 }
 
 /// The catalogue: what can be added, and what is already there.
 struct SourceCatalogue: Equatable {
+    /// One type in the catalogue, with the `sources` of it there are.
     struct Tile: Equatable, Identifiable {
         let offer: SourceOffer
-        let state: SourceTileState
+        let sources: [ListedSource]
 
         var id: String {
             offer.id
+        }
+
+        /// The line under the type's name; nil when there is none of it yet.
+        var label: String? {
+            if sources.isEmpty { return nil }
+            if !sources.contains(where: \.enabled) { return AddSourceCopy.paused }
+            return sources.count == 1 ? AddSourceCopy.added : AddSourceCopy.accountsAdded(sources.count)
         }
     }
 
@@ -64,19 +48,46 @@ struct SourceCatalogue: Equatable {
     var sources: [ListedSource] = []
     var devices: [HostDevice] = []
 
-    /// The sources that match `filter`, by name. One fed from outside a
-    /// computer is listed only when it brings its own setup guide.
+    /// The types that match `filter`, by name.
     func tiles(matching filter: String = "") -> [Tile] {
         let query = filter.trimmingCharacters(in: .whitespacesAndNewlines)
         return offers
-            .filter { $0.hasSetupGuide || !($0.pushBased || $0.execution == "external") }
+            .filter(\.isInCatalogue)
             .filter { offer in
                 query.isEmpty || [offer.name, offer.id, offer.summary, offer.provider.name].contains {
                     $0.localizedCaseInsensitiveContains(query)
                 }
             }
             .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-            .map { Tile(offer: $0, state: $0.hasSetupGuide ? .add : state(of: $0)) }
+            .map { Tile(offer: $0, sources: added($0)) }
+    }
+
+    /// The sources of this type there are, those kept only as history left out.
+    func added(_ offer: SourceOffer) -> [ListedSource] {
+        sources.filter { $0.type == offer.id && !$0.archived }
+    }
+
+    /// What setting `offer` up once more adds, or nil when that is not possible.
+    func nextSetup(of offer: SourceOffer) -> NextSetup? {
+        guard offer.isInCatalogue else { return nil }
+        if offer.hasSetupGuide { return .device }
+        guard case .accounts = state(of: offer) else { return nil }
+        return offer.singleInstance ? .device : .account
+    }
+
+    /// What the page of a source of `type` leaves to its setup, given what the
+    /// page does itself.
+    func pageSetup(type: String, canMove: Bool, hasSettings: Bool) -> SourcePageSetup {
+        guard let offer = offers.first(where: { $0.id == type }) else { return SourcePageSetup() }
+        if let next = nextSetup(of: offer) { return SourcePageSetup(next: next, coversJoin: next == .device) }
+        switch state(of: offer) {
+        case .enable: return SourcePageSetup(next: .device, coversJoin: true)
+        // Another device brings values of its own, which only the setup asks for.
+        case .join where !offer.memberParams.isEmpty: return SourcePageSetup(next: .device, coversJoin: true)
+        case .exclusive where !canMove: return SourcePageSetup(next: .device)
+        case .configure: return SourcePageSetup(coversSettings: !hasSettings)
+        default: return SourcePageSetup()
+        }
     }
 
     func deviceName(_ id: String) -> String {
@@ -88,8 +99,8 @@ struct SourceCatalogue: Equatable {
         sources.first { $0.type == offer.id && $0.accountId == account }
     }
 
-    func state(of offer: SourceOffer) -> SourceTileState {
-        let rows = sources.filter { $0.type == offer.id }
+    func state(of offer: SourceOffer) -> SourceSetupState {
+        let rows = added(offer)
         guard let first = rows.first else { return .add }
         let paused = rows.filter { !$0.enabled }
         guard offer.singleInstance else { return .accounts(count: rows.count, paused: paused.count, hosts: nil) }
@@ -115,7 +126,7 @@ struct SourceCatalogue: Equatable {
     }
 
     /// The state of a source no other computer can join.
-    private func settledState(of offer: SourceOffer, source: ListedSource, isExclusive: Bool) -> SourceTileState {
+    private func settledState(of offer: SourceOffer, source: ListedSource, isExclusive: Bool) -> SourceSetupState {
         let hostName = deviceName(source.deviceId)
         if isExclusive, offer.multiDeviceMode != "exclusive" {
             return .enable(source, hostName: hostName, mode: offer.multiDeviceMode)
@@ -156,6 +167,37 @@ struct SourceCatalogue: Equatable {
     private func isAvailableCollector(_ device: HostDevice) -> Bool {
         device.kind == "collector" && device.online != false && !device.isRevoked
     }
+}
+
+extension SourceOffer {
+    /// One fed from outside a computer can be set up here only when it brings
+    /// its own guide.
+    fileprivate var isInCatalogue: Bool {
+        hasSetupGuide || !(pushBased || execution == "external")
+    }
+}
+
+/// What another setup of a type that is there already adds.
+enum NextSetup: Equatable {
+    case account, device
+
+    var label: String {
+        switch self {
+        case .account: AddSourceCopy.anotherAccount
+        case .device: AddSourceCopy.anotherDevice
+        }
+    }
+}
+
+/// What a source's page opens its type's setup for.
+struct SourcePageSetup: Equatable {
+    var next: NextSetup?
+    /// Whether `next` also adds a device to the source, so that the page needs
+    /// no action of its own for it.
+    var coversJoin = false
+    /// Whether the settings each device keeps are changed there, for want of a
+    /// settings page.
+    var coversSettings = false
 }
 
 /// What an account the gateway already lists means for the computer an add targets.

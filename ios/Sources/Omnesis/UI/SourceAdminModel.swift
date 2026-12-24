@@ -12,13 +12,13 @@ import Observation
 final class SourceAdminModel {
     private(set) var devices: [DeviceRecord]
     private(set) var descriptor: SerializedDescriptor?
-    /// Whether the source's type runs on a sign-in that can be renewed.
-    private(set) var hasSignIn: Bool
+    /// What can be set up; nil until it is read.
+    private(set) var catalogue: SourceCatalogue?
 
-    init(devices: [DeviceRecord] = [], descriptor: SerializedDescriptor? = nil, hasSignIn: Bool = false) {
+    init(devices: [DeviceRecord] = [], descriptor: SerializedDescriptor? = nil, catalogue: SourceCatalogue? = nil) {
         self.devices = devices
         self.descriptor = descriptor
-        self.hasSignIn = hasSignIn
+        self.catalogue = catalogue
     }
 
     /// A half that cannot be read keeps what was known; the screen then offers
@@ -26,10 +26,15 @@ final class SourceAdminModel {
     func load(sourceType: String, client: AdminClient) async {
         async let devices = try? client.listDevices()
         async let descriptors = try? client.listDescriptors()
-        async let offers = try? client.sourceOffers()
+        async let catalogue = try? client.catalogue()
         if let devices = await devices { self.devices = devices }
         if let descriptors = await descriptors { descriptor = descriptors.first { $0.typeId == sourceType } }
-        if let offers = await offers { hasSignIn = offers.first { $0.id == sourceType }?.hasAuthFlow == true }
+        if let catalogue = await catalogue { self.catalogue = catalogue }
+    }
+
+    /// Whether the type runs on a sign-in that can be renewed.
+    func hasSignIn(_ sourceType: String) -> Bool {
+        catalogue?.offers.first { $0.id == sourceType }?.hasAuthFlow == true
     }
 
     var deviceNames: [String: String] {

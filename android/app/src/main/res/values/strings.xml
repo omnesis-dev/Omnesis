@@ -1745,19 +1745,33 @@
     <string name="device_care_pair_certificate_fix">Fix:</string>
     <string name="device_care_pair_certificate_link">Set up a certificate the extension can use</string>
     <string name="device_care_pair_certificate_aside">The code above is still valid, for a browser that already trusts this certificate.</string>
+    <string name="sources_up_to_date">Up to date</string>
+    <string name="sources_indexing">Indexing %1$s%%</string>
+    <string name="sources_indexer_off">Indexer off</string>
+    <plurals name="sources_stat_sources">
+        <item quantity="one">source</item>
+        <item quantity="other">sources</item>
+    </plurals>
+    <plurals name="sources_stat_documents">
+        <item quantity="one">document</item>
+        <item quantity="other">documents</item>
+    </plurals>
+    <string name="sources_stat_on_disk">on disk</string>
     <string name="add_source_title">Add a source</string>
     <string name="add_source_filter">Search sources</string>
     <string name="add_source_no_match">No sources match \"%1$s\".</string>
     <string name="add_source_experimental">Experimental</string>
     <string name="add_source_no_collector_title">No computer connected</string>
     <string name="add_source_no_collector_body">Most sources are read by a computer running Omnesis. Connect one, and what it can read shows up here.</string>
-    <string name="add_source_tile_accounts">%1$s added</string>
-    <string name="add_source_tile_accounts_paused">%1$s added · %2$s paused</string>
-    <string name="add_source_tile_single">%1$s added · on another device</string>
-    <string name="add_source_tile_paused">Paused on %1$s</string>
-    <string name="add_source_tile_join">On %1$s · add another device</string>
-    <string name="add_source_tile_enable">Can be shared with another computer</string>
-    <string name="add_source_tile_configured">Already on %1$s</string>
+    <string name="add_source_tile_added">Added</string>
+    <plurals name="add_source_tile_accounts">
+        <item quantity="one">%1$s account added</item>
+        <item quantity="other">%1$s accounts added</item>
+    </plurals>
+    <string name="add_source_tile_paused">Paused</string>
+    <string name="add_source_accounts">Accounts</string>
+    <string name="add_source_another_account">Add another account</string>
+    <string name="add_source_another_device">Set up on another device</string>
     <string name="add_source_already_set_up">%1$s is already set up on %2$s. It allows one account.</string>
     <string name="add_source_exclusive_banner">%1$s is already read by %2$s. Only one computer can read it at a time.</string>
     <string name="add_source_pick_computer">Which computer should read %1$s?</string>

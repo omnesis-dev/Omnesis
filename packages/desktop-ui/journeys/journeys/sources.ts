@@ -24,7 +24,7 @@ export const sourcesJourneys: readonly Journey[] = [
   },
   {
     id: "source-add",
-    title: "Look for a source to add and open its setup",
+    title: "Open a source from the catalogue, then the setup of one not added yet",
     areas: ["sources"],
     starts: "library",
     async run(stage) {
@@ -34,6 +34,11 @@ export const sourcesJourneys: readonly Journey[] = [
       await stage.gone("add-source-gmail");
       await stage.picture("found");
       await stage.click(await stage.first("add-source-notion"));
+      await stage.read(/^Recently collected$/u);
+      await stage.picture("added");
+      await stage.click("sidebar-place-sources");
+      await stage.click("add-source");
+      await stage.click("add-source-web");
       await stage.gone("add-source-page");
       await stage.picture("setup");
     },

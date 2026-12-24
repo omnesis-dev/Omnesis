@@ -63,7 +63,7 @@ describe("the list of sources", () => {
       },
     ];
     library.on("GET", "/status", {
-      documents: { bySource: { "notes:local": 1200, "mail:maya@example.com": 1 } },
+      documents: { total: 1305, bySource: { "notes:local": 1200, "mail:maya@example.com": 1 } },
     });
     await open();
     expect(rows().map(({ id }) => id)).toEqual([
@@ -77,7 +77,46 @@ describe("the list of sources", () => {
     expect(mail[1]!.detail).toBe("Reading messages · 100 of 400");
     expect(mail[2]).toMatchObject({ text: "1", tooltip: "1 email" });
     expect(row("mail:team@example.com").cells[6]!.text).toBe("Studio");
-    expect(ui.get("sources-summary").props.text).toBe("3 sources · 1,201 items");
+    expect(ui.get("sources-summary").props.text).toBe("3 sources · 1,305 documents");
+    expect(ui.get("sources-status").props).toMatchObject({
+      text: "Collecting 25%",
+      tone: "accent",
+    });
+  });
+
+  it("opens with one state for all of them", async () => {
+    library.sources = [source("notes"), source("mail")];
+    const status = async (...states: (string | undefined)[]) => {
+      library.health = ["notes", "mail"].flatMap((type, index) =>
+        states[index] ? [{ sourceId: `${type}:local`, state: states[index] }] : [],
+      );
+      await pass(ui, 5_000);
+      const { text, tone } = ui.get("sources-status").props;
+      return [text, tone];
+    };
+    await open();
+    expect(await status("synced")).toEqual(["Waiting for updates", "secondary"]);
+    expect(await status("synced", "synced")).toEqual(["All up to date", "success"]);
+    expect(await status("synced", "needs-auth")).toEqual(["1 source needs you", "warning"]);
+    expect(await status("error", "needs-auth")).toEqual(["2 sources need you", "warning"]);
+    expect(await status("synced", "unavailable")).toEqual([
+      "Some sources aren’t collecting",
+      "secondary",
+    ]);
+    expect(await status("unavailable", "unavailable")).toEqual(["Computer offline", "secondary"]);
+  });
+
+  it("says the state is the last known one while the library is out of reach", async () => {
+    let down = false;
+    library.sources = [source("notes")];
+    library.on("GET", "/admin/sources", () => {
+      if (down) throw refusal(503);
+      return { items: library.sources };
+    });
+    await open();
+    down = true;
+    await pass(ui, 30_000);
+    expect(ui.get("sources-status").props.text).toBe("Last known status");
   });
 
   it("suggests what to connect first when there is nothing yet", async () => {
@@ -332,6 +371,23 @@ describe("a source that needs its owner", () => {
 });
 
 describe("the commands of a source", () => {
+  it("sets its kind up once more where that adds something", async () => {
+    library.kinds = [
+      kind("mail", "Mail"),
+      kind("notes", "Notes", { singleInstance: true }),
+      kind("steps", "Steps", { pushBased: true }),
+    ];
+    library.sources = [source("mail"), source("notes"), source("steps")];
+    await open();
+    expect(menu("notes:local")).not.toContain("set-up");
+    expect(menu("steps:local")).not.toContain("set-up");
+    expect(row("mail:local").menu).toContainEqual(
+      expect.objectContaining({ id: "set-up", title: "Add another account" }),
+    );
+    await choose("mail:local", "set-up");
+    expect(ui.page.props.title).toBe("Connect Mail");
+  });
+
   it("collects now, pauses and resumes, saying so beside the source", async () => {
     library.sources = [source("notes")];
     library.on("POST", "/admin/sources/notes:local/sync", {});
