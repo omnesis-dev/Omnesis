@@ -329,23 +329,17 @@ struct MergeSearchField: View {
     var body: some View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass")
-                .font(.footnote)
                 .foregroundStyle(Theme.textMuted)
+                .accessibilityHidden(true)
             TextField(placeholder, text: $text)
-                .scaledFont(size: 14)
                 .foregroundStyle(Theme.textPrimary)
                 .textFieldStyle(.plain)
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.never)
         }
-        .padding(.horizontal, 10)
+        .padding(.horizontal, Theme.Spacing.md)
         .frame(minHeight: Theme.tapTarget)
-        .background(Theme.bgTertiary)
-        .overlay(
-            RoundedRectangle(cornerRadius: Theme.Radius.medium)
-                .stroke(Theme.border, lineWidth: 1)
-        )
-        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.medium))
+        .background(Theme.bgSecondary, in: .capsule)
     }
 }
 
