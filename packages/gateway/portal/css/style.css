@@ -13449,7 +13449,7 @@ div.source-activity-popover-link:hover {
 }
 
 .mr-chevron {
-  /* Matches the Candidates tab's cluster collapse arrow (.mc-collapse-btn). */
+  /* Matches the Possible duplicates tab's cluster collapse arrow (.mc-collapse-btn). */
   color: var(--text-muted);
   font-size: 12px;
   width: 18px;
@@ -13587,7 +13587,7 @@ div.source-activity-popover-link:hover {
   text-decoration: underline;
 }
 
-/* ───── Merge candidates — duplicate-cluster triage queue ─────────── */
+/* ───── Possible duplicates ───────────────────────────────────────── */
 
 .mc-explainer {
   font-size: 12.5px;
@@ -13632,8 +13632,9 @@ div.source-activity-popover-link:hover {
 }
 .mc-cluster-header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 8px 10px;
   padding: 12px 14px;
   border-bottom: 1px solid var(--border-light);
 }
@@ -13648,6 +13649,9 @@ div.source-activity-popover-link:hover {
   font-size: 15px;
   font-weight: 600;
   color: var(--text-primary);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 .mc-cluster-count {
@@ -13681,7 +13685,7 @@ div.source-activity-popover-link:hover {
   flex: 0 0 auto;
 }
 
-/* Candidate Merge / Dismiss buttons (green / red outline). */
+/* Merge / Dismiss buttons (green / red outline). */
 .candidate-accept-btn,
 .candidate-reject-btn {
   font-size: 12.5px;
@@ -13724,41 +13728,29 @@ div.source-activity-popover-link:hover {
   flex-direction: column;
   padding: 4px 14px 10px;
 }
-/* The background agent's recorded take on a still-pending cluster — normally
-   an "unsure" verdict with the model's reason, shown so the operator's manual
-   review starts from what the assistant already weighed. */
-.mc-adjudication {
-  display: flex;
-  gap: 8px;
-  align-items: baseline;
-  padding: 6px 14px 10px;
-  border-top: 1px dashed var(--border-light);
-  font-size: 11px;
+/* What Omnesis makes of a pair in the group: a sentence, why, and the check
+   behind it folded under "Technical details". */
+.mc-opinion {
+  padding: 10px 14px;
+  border-top: 1px solid var(--border-light);
+  font-size: 13px;
+  line-height: 1.5;
 }
-.mc-adjudication-verdict {
-  color: var(--text-secondary);
-  font-weight: 600;
-  white-space: nowrap;
-}
-/* The assistant has said all it can about the current evidence and will not
-   re-judge this pair; the decision is the operator's. */
-.mc-adjudication-await {
-  color: var(--warning, var(--text-secondary));
-  border: 1px solid currentColor;
-  border-radius: 3px;
-  padding: 0 5px;
-  font-weight: 600;
-  white-space: nowrap;
-}
-.mc-adjudication-reason {
+.mc-opinion-pair {
+  font-size: 12px;
   color: var(--text-muted);
-  font-style: italic;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
 }
+.mc-opinion-sentence { color: var(--text-primary); }
+.mc-opinion-reason { color: var(--text-secondary); }
+.merge-technical { margin-top: 4px; }
+.merge-technical > summary {
+  width: fit-content;
+  color: var(--text-secondary);
+  font-size: 12px;
+  cursor: pointer;
+}
+.merge-technical > summary:hover { color: var(--text-primary); }
+.merge-technical > .decision-card { margin-top: 8px; }
 .mc-member {
   display: flex;
   gap: 12px;
@@ -13812,7 +13804,6 @@ div.source-activity-popover-link:hover {
   white-space: nowrap;
 }
 .mc-member-title:hover { text-decoration: underline; }
-.mc-member.unchecked .mc-member-title { color: var(--text-muted); }
 
 .mc-attr-line {
   display: flex;

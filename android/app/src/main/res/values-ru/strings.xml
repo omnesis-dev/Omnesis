@@ -2145,7 +2145,7 @@
     <string name="merge_candidate_dismissed">Отклонено. Omnesis больше не предложит это.</string>
     <string name="merge_candidate_gone">Этого предложения больше нет. Потяните вниз, чтобы обновить.</string>
     <string name="merge_candidate_merged">Объединено людей: %1$d. Отменить это можно в разделе «Объединённые люди».</string>
-    <string name="merge_candidates_hint">Снимите отметку с тех, кто не является тем же человеком, и объедините остальных.</string>
+    <string name="merge_candidates_hint">Отметьте тех, кто является одним и тем же человеком, снимите отметку с остальных и объедините отмеченных.</string>
     <string name="merge_candidates_none">Возможных дубликатов нет</string>
     <string name="merge_candidates_none_body">Когда два человека похожи на одного и того же, Omnesis спросит вас здесь.</string>
     <string name="merge_candidates_title">Возможные дубликаты</string>
@@ -2154,7 +2154,6 @@
     <string name="merge_count_one">1 объединение</string>
     <string name="merge_count_many">Объединения: %1$d</string>
     <string name="merge_count_so_far">пока загружено: %1$s</string>
-    <string name="merge_details">Подробности</string>
     <string name="merge_dismiss_title">Это разные люди?</string>
     <string name="merge_dismiss_body">Omnesis больше не предложит их объединить.</string>
     <string name="merge_dismiss_confirm">Отклонить предложение</string>
@@ -2162,15 +2161,14 @@
     <string name="merge_dismissed_none_body">Здесь показаны отклонённые вами предложения.</string>
     <string name="merge_do">Объединить</string>
     <string name="merge_do_people">Объединить людей: %1$d</string>
-    <string name="merge_how_decided">Как это было решено</string>
     <string name="merge_identifiers_more">и ещё %1$d</string>
     <string name="merge_into_this">Объединены с этим человеком</string>
     <string name="merge_nobody_matches">Никого не найдено.</string>
     <string name="merge_not_same">Это разные люди…</string>
-    <string name="merge_opinion_same">Omnesis считает, что это один и тот же человек, но просит вас проверить.</string>
+    <string name="merge_opinion_same">Omnesis считает, что это один и тот же человек.</string>
     <string name="merge_opinion_different">Omnesis считает, что это разные люди.</string>
     <string name="merge_opinion_yours">Omnesis не уверен и оставляет решение за вами.</string>
-    <string name="merge_opinion_unsure">Omnesis пока не уверен.</string>
+    <string name="merge_opinion_unchecked">Omnesis не смог это проверить.</string>
     <string name="merge_pair">%1$s и %2$s</string>
     <string name="merge_rule_title">Объединённый человек</string>
     <string name="merge_rules_title">Объединённые люди</string>

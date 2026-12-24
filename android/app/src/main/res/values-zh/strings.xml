@@ -2094,7 +2094,7 @@
     <string name="merge_candidate_dismissed">已忽略。Omnesis 不会再次建议。</string>
     <string name="merge_candidate_gone">此建议已不存在。请下拉刷新。</string>
     <string name="merge_candidate_merged">已合并 %1$d 人。你可以在“已合并的人”中撤销。</string>
-    <string name="merge_candidates_hint">取消勾选不是同一个人的条目，然后合并其余的。</string>
+    <string name="merge_candidates_hint">勾选是同一个人的条目，取消勾选不是的，然后合并。</string>
     <string name="merge_candidates_none">没有可能重复的人</string>
     <string name="merge_candidates_none_body">当两个人看起来是同一个人时，Omnesis 会在这里询问你。</string>
     <string name="merge_candidates_title">可能重复的人</string>
@@ -2103,7 +2103,6 @@
     <string name="merge_count_one">1 次合并</string>
     <string name="merge_count_many">%1$d 次合并</string>
     <string name="merge_count_so_far">目前已加载%1$s</string>
-    <string name="merge_details">详情</string>
     <string name="merge_dismiss_title">不是同一个人？</string>
     <string name="merge_dismiss_body">Omnesis 不会再建议合并他们。</string>
     <string name="merge_dismiss_confirm">忽略建议</string>
@@ -2111,15 +2110,14 @@
     <string name="merge_dismissed_none_body">你忽略的建议会列在这里。</string>
     <string name="merge_do">合并</string>
     <string name="merge_do_people">合并 %1$d 人</string>
-    <string name="merge_how_decided">判断依据</string>
     <string name="merge_identifiers_more">还有 %1$d 个</string>
     <string name="merge_into_this">已合并到此人</string>
     <string name="merge_nobody_matches">没有匹配的人。</string>
     <string name="merge_not_same">不是同一个人…</string>
-    <string name="merge_opinion_same">Omnesis 认为是同一个人，但希望你确认。</string>
+    <string name="merge_opinion_same">Omnesis 认为是同一个人。</string>
     <string name="merge_opinion_different">Omnesis 认为他们是不同的人。</string>
     <string name="merge_opinion_yours">Omnesis 不确定，交由你决定。</string>
-    <string name="merge_opinion_unsure">Omnesis 尚不确定。</string>
+    <string name="merge_opinion_unchecked">Omnesis 未能检查此项。</string>
     <string name="merge_pair">%1$s和%2$s</string>
     <string name="merge_rule_title">已合并的人</string>
     <string name="merge_rules_title">已合并的人</string>

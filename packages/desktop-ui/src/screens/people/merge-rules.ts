@@ -7,7 +7,7 @@ import { Screen } from "../../app/navigator.js";
 import { plainFailure } from "../../app/plain-failure.js";
 import { isAbort, pathPart } from "../../library/api.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
-import { judgeNote, judgement } from "./judgement.js";
+import { technicalDetails, judgement } from "./judgement.js";
 import { PagedSearch, parameters } from "./paged-search.js";
 import { listEnd, listFailure, lower, nextOf, pageInfo, sourceIcons } from "./person-row.js";
 import type { App } from "../../app/app.js";
@@ -50,6 +50,7 @@ export class MergeRules extends Screen {
   readonly #app: App;
   readonly #merged: PagedSearch<MergedPerson>;
   readonly #open = new Set<string>();
+  readonly #technical = new Set<string>();
   readonly #selected = new Set<string>();
   #undoing = false;
   #failure: string | undefined;
@@ -239,16 +240,29 @@ export class MergeRules extends Screen {
       },
       expanded &&
         sources.map((source) => {
-          const why = source.judgement ? judgeNote(formats, source.judgement) : source.reason;
-          return ui.row({
-            key: source.ruleId,
-            title: source.alias,
-            subtitle: [source.name !== source.alias && source.name, why]
-              .filter(Boolean)
-              .join(" · "),
-            maxLines: 3,
-            trailing: sourceIcons(this.#app, source.sourceIds),
-          });
+          const { ruleId, judgement: check } = source;
+          const why = check ? "Omnesis merged them. You can undo it." : source.reason;
+          return [
+            ui.row({
+              key: source.ruleId,
+              title: source.alias,
+              subtitle: [source.name !== source.alias && source.name, why]
+                .filter(Boolean)
+                .join(" · "),
+              maxLines: 3,
+              trailing: sourceIcons(this.#app, source.sourceIds),
+            }),
+            check &&
+              technicalDetails(formats, check, {
+                name: `merge-rule-technical-${ruleId}`,
+                expanded: this.#technical.has(ruleId),
+                onToggle: (open) => {
+                  if (open) this.#technical.add(ruleId);
+                  else this.#technical.delete(ruleId);
+                  this.changed();
+                },
+              }),
+          ];
         }),
     );
   }

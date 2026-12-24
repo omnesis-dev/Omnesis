@@ -2094,7 +2094,7 @@
     <string name="merge_candidate_dismissed">닫았습니다. Omnesis가 다시 제안하지 않습니다.</string>
     <string name="merge_candidate_gone">이 제안은 더 이상 없습니다. 아래로 당겨 새로 고치세요.</string>
     <string name="merge_candidate_merged">%1$d명을 병합했습니다. 병합된 사람에서 취소할 수 있습니다.</string>
-    <string name="merge_candidates_hint">같은 사람이 아닌 항목의 선택을 해제한 뒤 나머지를 병합하세요.</string>
+    <string name="merge_candidates_hint">같은 사람은 선택하고 아닌 사람은 선택을 해제한 뒤 병합하세요.</string>
     <string name="merge_candidates_none">중복 가능성 없음</string>
     <string name="merge_candidates_none_body">두 사람이 같은 사람처럼 보이면 Omnesis가 여기에서 묻습니다.</string>
     <string name="merge_candidates_title">중복 가능성</string>
@@ -2103,7 +2103,6 @@
     <string name="merge_count_one">병합 1개</string>
     <string name="merge_count_many">병합 %1$d개</string>
     <string name="merge_count_so_far">현재 %1$s 불러옴</string>
-    <string name="merge_details">세부 정보</string>
     <string name="merge_dismiss_title">같은 사람이 아닌가요?</string>
     <string name="merge_dismiss_body">Omnesis가 이들의 병합을 다시 제안하지 않습니다.</string>
     <string name="merge_dismiss_confirm">제안 닫기</string>
@@ -2111,15 +2110,14 @@
     <string name="merge_dismissed_none_body">닫은 제안이 여기에 표시됩니다.</string>
     <string name="merge_do">병합</string>
     <string name="merge_do_people">%1$d명 병합</string>
-    <string name="merge_how_decided">결정 과정</string>
     <string name="merge_identifiers_more">외 %1$d개</string>
     <string name="merge_into_this">이 사람에 병합됨</string>
     <string name="merge_nobody_matches">일치하는 사람이 없습니다.</string>
     <string name="merge_not_same">같은 사람이 아님…</string>
-    <string name="merge_opinion_same">Omnesis는 같은 사람이라고 보지만 확인이 필요합니다.</string>
+    <string name="merge_opinion_same">Omnesis는 같은 사람이라고 봅니다.</string>
     <string name="merge_opinion_different">Omnesis는 서로 다른 사람이라고 봅니다.</string>
     <string name="merge_opinion_yours">Omnesis가 확신하지 못해 결정을 맡깁니다.</string>
-    <string name="merge_opinion_unsure">Omnesis가 아직 확신하지 못합니다.</string>
+    <string name="merge_opinion_unchecked">Omnesis가 확인하지 못했습니다.</string>
     <string name="merge_pair">%1$s 및 %2$s</string>
     <string name="merge_rule_title">병합된 사람</string>
     <string name="merge_rules_title">병합된 사람</string>

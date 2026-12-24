@@ -45,6 +45,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -148,6 +149,8 @@ fun MergeCandidatesContent(
     initialAnswers: Map<String, SuggestionAnswer> = emptyMap(),
 ) {
     val c = OmTheme.colors
+    // What the owner ticked or unticked, by suggestion and person. The rest follow what Omnesis thinks.
+    var choices by rememberSaveable { mutableStateOf<Map<String, Map<String, Boolean>>>(emptyMap()) }
     Scaffold(
         containerColor = c.bgPrimary,
         topBar = {
@@ -191,6 +194,8 @@ fun MergeCandidatesContent(
                             onOpenPerson = onOpenPerson,
                             loadDecision = loadDecision,
                             initialAnswers = initialAnswers,
+                            choices = choices,
+                            onChoose = { id, chosen -> choices = if (chosen.isEmpty()) choices - id else choices + (id to chosen) },
                         )
                     }
                 }
@@ -234,13 +239,13 @@ private fun MergeCandidatesList(
     onOpenPerson: (id: String, name: String?) -> Unit,
     loadDecision: suspend (String) -> MergeDecisionInspection,
     initialAnswers: Map<String, SuggestionAnswer>,
+    choices: Map<String, Map<String, Boolean>>,
+    onChoose: (String, Map<String, Boolean>) -> Unit,
 ) {
     val c = OmTheme.colors
     val resources = LocalContext.current.resources
     val scope = rememberCoroutineScope()
     val isPending = status == MergeCandidateStatus.PENDING
-    // Everyone starts ticked, so only the people the owner unticked are kept.
-    val unticked = remember { mutableStateMapOf<String, Set<String>>() }
     val busy = remember { mutableStateListOf<String>() }
     val answers = remember { mutableStateMapOf<String, SuggestionAnswer>().apply { putAll(initialAnswers) } }
     val folded = remember { mutableStateListOf<String>() }
@@ -267,6 +272,7 @@ private fun MergeCandidatesList(
         scope.launch {
             answers[cluster.id] = try {
                 send()
+                onChoose(cluster.id, emptyMap())
                 SuggestionAnswer.Settled(position, saying)
             } catch (cancel: CancellationException) {
                 throw cancel
@@ -317,8 +323,8 @@ private fun MergeCandidatesList(
                 is SuggestionEntry.Settled -> RowGroup { outcome(entry.text, failed = false) }
                 is SuggestionEntry.Open -> {
                     val cluster = entry.cluster
-                    val off = unticked[cluster.id].orEmpty()
-                    val ids = cluster.members.map { it.id }.filterNot { it in off }
+                    val chosen = choices[cluster.id].orEmpty()
+                    val ids = cluster.members.map { it.id }.filter { chosen[it] ?: cluster.startsTicked }
                     Suggestion(
                         cluster = cluster,
                         ticked = if (isPending) ids.toSet() else null,
@@ -326,8 +332,8 @@ private fun MergeCandidatesList(
                         open = cluster.id !in folded,
                         refused = (answers[cluster.id] as? SuggestionAnswer.Refused)?.why,
                         onFold = { if (!folded.remove(cluster.id)) folded.add(cluster.id) },
-                        onTick = { id -> unticked[cluster.id] = if (id in off) off - id else off + id },
-                        onTickAll = { all -> unticked[cluster.id] = if (all) emptySet() else cluster.members.map { it.id }.toSet() },
+                        onTick = { id -> onChoose(cluster.id, chosen + (id to (id !in ids))) },
+                        onTickAll = { all -> onChoose(cluster.id, cluster.members.associate { it.id to all }) },
                         onMerge = {
                             answer(cluster, resources.getString(R.string.merge_candidate_merged, ids.size)) { onMerge(ids) }
                         },
@@ -379,7 +385,7 @@ private fun Suggestion(
     onOpenPerson: (id: String, name: String?) -> Unit,
     loadDecision: suspend (String) -> MergeDecisionInspection,
 ) {
-    val details = stringResource(R.string.merge_details)
+    val details = stringResource(R.string.watch_technical)
     val merge = if ((ticked?.size ?: 0) < 2) stringResource(R.string.merge_do) else stringResource(R.string.merge_do_people, ticked!!.size)
     val notSame = stringResource(R.string.merge_not_same)
     val shown = remember(cluster.id) { mutableStateListOf<String>() }
@@ -399,7 +405,7 @@ private fun Suggestion(
                 details(details, judgement.id in shown, icon = null) {
                     if (!shown.remove(judgement.id)) shown.add(judgement.id)
                 }
-                if (judgement.id in shown) row { GroupedContent { MergeJudgementDetails(judgement, stringResource(R.string.merge_pair, opinion.names.first, opinion.names.second), loadDecision = loadDecision) } }
+                if (judgement.id in shown) row { GroupedContent { MergeJudgementDetails(judgement, loadDecision) } }
             }
         }
         refused?.let { outcome(it, failed = true) }
@@ -471,7 +477,7 @@ private fun MemberRow(member: MergeRulePerson, ticked: Boolean?, enabled: Boolea
     ) {
         ticked?.let { MergeTick(it) }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(name, style = MaterialTheme.typography.bodyLarge, color = if (ticked == false) c.textSecondary else c.textPrimary)
+            Text(name, style = MaterialTheme.typography.bodyLarge, color = c.textPrimary)
             identifiers.take(SHOWN_IDENTIFIERS).forEach {
                 Text(it, style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
             }
@@ -532,9 +538,12 @@ data class MergeCandidateCluster(
     val id: String,
     val members: List<MergeRulePerson>,
     val candidateIds: List<String>,
-    /** What the assistant and the merge judge made of the pairs, for those either has looked at. */
+    /** What the assistant and the automatic check made of the pairs, for those either has looked at. */
     val opinions: List<MergeOpinion> = emptyList(),
 ) {
+    /** Whether everybody starts ticked, or nobody does because some opinion is not that they are the same person. */
+    val startsTicked: Boolean get() = opinions.all { it.stance == MergeStance.SAME }
+
     /** A name-like member's name for the card title; falls back to any member. */
     val title: String
         get() {

@@ -2926,6 +2926,22 @@
     {
       "value": "Maya Reeves",
       "paths": [
+        "android/core-transport/src/test/resources/wire-fixtures/merge-suggestions.json",
+        "ios/Tests/OmnesisTests/wire-fixtures/merge-suggestions.json",
+        "packages/core/src/wire-fixtures.ts",
+        "packages/gateway/portal/js/views/merge-candidates.test.ts",
+        "wire-fixtures/merge-suggestions.json"
+      ],
+      "reason": "Invented person in the possible-duplicates fixtures; never corpus data."
+    },
+    {
+      "value": "Jamie Lopez",
+      "paths": ["packages/gateway/portal/js/views/merge-candidates.test.ts"],
+      "reason": "Invented person in the possible-duplicates fixtures; never corpus data."
+    },
+    {
+      "value": "Maya Reeves",
+      "paths": [
         "packages/collector/src/e2e/watch-items-chats.e2e.test.ts",
         "packages/collector/src/e2e/watch-items-compat.e2e.test.ts",
         "packages/collector/src/e2e/watch-items-continuation.e2e.test.ts",

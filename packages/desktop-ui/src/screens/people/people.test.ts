@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openTestApp, type TestApplication } from "../../testing/harness.js";
 import { StubLibrary, readyState, refusal, type StubRequest } from "../../testing/library-stub.js";
 import { openPerson } from "../links.js";
-import { judgeNote } from "./judgement.js";
-import { clustersOf } from "./merge-candidates.js";
+import { stanceOf, startsTicked } from "./judgement.js";
+import { clustersOf, type Cluster } from "./merge-candidates.js";
 import { undoPaths } from "./merge-rules.js";
 import type { App } from "../../app/app.js";
 
@@ -21,6 +22,18 @@ const maya = {
 const jamie = { ...maya, id: "p2", canonicalName: "Jamie Lopez", documentCount: 1200 };
 const david = { ...maya, id: "p3", canonicalName: "David Lin", isSelf: true };
 const stats = { totalPeople: 3, selfDetected: true, pendingMergeCandidates: 0 };
+/** The cases every client agrees on. */
+const suggestionCases = JSON.parse(
+  readFileSync(
+    new URL("../../../../../wire-fixtures/merge-suggestions.json", import.meta.url),
+    "utf8",
+  ),
+) as {
+  name: string;
+  startsTicked: boolean;
+  stances: (string | null)[];
+  items: Cluster["suggestions"];
+}[];
 const page = (items: unknown[], next?: string) => ({
   items,
   pageInfo: { hasMore: next !== undefined, ...(next ? { nextCursor: next } : {}) },
@@ -558,10 +571,10 @@ describe("possible duplicates", () => {
     clusterId: "k1",
     resolvedSideA: [side("p1", "Maya Reeves", "maya@example.com")],
     resolvedSideB: [side("p2", "maya@example.org", "maya@example.org")],
-    adjudicationVerdict: "merge",
-    adjudicationReason: "Same signature.",
-    needsOperator: true,
+    status: "pending",
+    judgement: { lane: "merge", verdict: "pass", score: 3.1, threshold: 3 },
   };
+  const bare = { ...candidate, judgement: null };
   const second = { ...candidate, id: "c2", resolvedSideB: [side("p3", "M. R.", "+15550100123")] };
   const answer = (items: unknown[]) => ({
     ...page(items),
@@ -592,7 +605,10 @@ describe("possible duplicates", () => {
     const { ui } = await review();
     expect(ui.page.props.subtitle).toBe("2 to review · 4 marked not the same");
     expect(ui.get("merge-candidate-k1").props.title).toBe("Maya Reeves");
-    expect(ui.text()).toContain("Assistant: same person, but held back for you. Same signature.");
+    expect(ui.get("merge-candidate-opinion-c1").props).toMatchObject({
+      title: "Omnesis thinks this is the same person.",
+      subtitle: "Maya Reeves and maya@example.org",
+    });
     await ui.act("merge-candidate-include-k1-p3", "change", false);
     expect(ui.get("merge-candidate-merge-k1").props.title).toBe("Merge 2");
     await ui.act("merge-candidate-merge-k1");
@@ -606,7 +622,10 @@ describe("possible duplicates", () => {
   it("needs two people to merge", async () => {
     const { ui } = await review();
     await ui.act("merge-candidate-all-k1");
-    expect(ui.get("merge-candidate-merge-k1").props.disabled).toBe(true);
+    expect(ui.get("merge-candidate-merge-k1").props).toMatchObject({
+      title: "Merge",
+      disabled: true,
+    });
     await ui.act("merge-candidate-all-k1");
     expect(ui.get("merge-candidate-merge-k1").props.title).toMatch(/^Same/);
   });
@@ -641,11 +660,71 @@ describe("possible duplicates", () => {
     expect(ui.find("merge-candidate-merge-k1")).toBeUndefined();
   });
 
-  it("says what the judge decided", () => {
-    const formats = { number: (value: number) => value.toFixed(2) } as App["formats"];
-    const judged = { lane: "merge", verdict: "yes", score: 0.92, threshold: 0.8, enforced: true };
-    expect(judgeNote(formats, judged)).toBe("Judge: same person (0.92, needs 0.80)");
-    expect(judgeNote(formats, { verdict: "unavailable" })).toBe("Judge: not judged yet");
+  it.each(suggestionCases)("starts as every client does: $name", async (sample) => {
+    expect(sample.items.map((item) => stanceOf(item) ?? null)).toEqual(sample.stances);
+    expect(startsTicked(sample.items)).toBe(sample.startsTicked);
+    library.on("GET", "/people/merge-candidates", answer([...sample.items]));
+    const harness = await open();
+    await harness.ui.act("people-review-duplicates");
+    const people = sample.items.length + 1;
+    expect(harness.ui.get("merge-candidate-group").props.description).toBe(
+      `${sample.startsTicked ? people : 0} of ${people} ticked`,
+    );
+  });
+
+  it("says when it could not check, and folds what the check answered", async () => {
+    const judgement = {
+      lane: "unavailable",
+      verdict: "unavailable",
+      score: 2.5,
+      threshold: 3,
+      modelId: "example-judge",
+    };
+    library.on("GET", "/people/merge-candidates", answer([{ ...bare, judgement }]));
+    const { ui } = await review();
+    expect(ui.get("merge-candidate-opinion-c1").props.title).toBe(
+      "Omnesis couldn’t check this one.",
+    );
+    const shown = ui.text().replace(/"id":"[^"]*"/g, "");
+    expect(shown).not.toMatch(/judge|shadow|verdict|candidate|cluster|2\.50/i);
+    await ui.act("merge-candidate-technical-c1", "toggle", true);
+    expect(ui.text()).toContain("2.50");
+    expect(ui.text()).toContain("example-judge");
+  });
+
+  it("leaves a merge that was refused to the owner, and says why it was wanted", async () => {
+    const refused = {
+      ...candidate,
+      adjudicationVerdict: "merge",
+      adjudicationReason: "Same signature.",
+    };
+    library.on("GET", "/people/merge-candidates", answer([refused]));
+    const { ui } = await review();
+    const { title, subtitle } = ui.get("merge-candidate-opinion-c1").props;
+    expect(title).toBe("Omnesis isn’t sure and leaves this to you.");
+    expect(subtitle).toContain("Same signature.");
+    expect(ui.get("merge-candidate-include-k1-p1").props.value).toBe(false);
+  });
+
+  it("says nothing about a pair nobody looked at", async () => {
+    library.on("GET", "/people/merge-candidates", answer([bare]));
+    const { ui } = await review();
+    expect(ui.find("merge-candidate-opinion-c1")).toBeUndefined();
+    expect(ui.find("merge-candidate-technical-c1")).toBeUndefined();
+  });
+
+  it("keeps a choice when the list is loaded again with another opinion", async () => {
+    const { ui } = await review();
+    await ui.act("merge-candidate-include-k1-p3", "change", false);
+    await ui.act("merge-candidate-include-k1-p1", "change", false);
+    await ui.act("merge-candidate-include-k1-p1", "change", true);
+    const unsure = { ...second, adjudicationVerdict: "unsure" };
+    library.on("GET", "/people/merge-candidates", answer([candidate, unsure]));
+    await ui.act("merge-candidates-status", "select", "denied");
+    await ui.act("merge-candidates-status", "select", "pending");
+    expect(ui.get("merge-candidate-include-k1-p1").props.value).toBe(true);
+    expect(ui.get("merge-candidate-include-k1-p2").props.value).toBe(false);
+    expect(ui.get("merge-candidate-include-k1-p3").props.value).toBe(false);
   });
 });
 
@@ -689,6 +768,18 @@ describe("merge decisions", () => {
     expect(ui.text()).not.toContain("Same number");
     await ui.act("merge-rule-expand-g1", "toggle", true);
     expect(ui.text()).toContain("Same number");
+  });
+
+  it("says Omnesis made a merge, and folds the scores it went by", async () => {
+    const judgement = { lane: "merge", verdict: "pass", score: 3.8, threshold: 3, enforced: true };
+    const byOmnesis = { ...source, reason: "example-judge scored it 3.8", judgement };
+    library.on("GET", "/people/merge-rule-groups", page([merged("g1", [byOmnesis])]));
+    const { ui } = await decisions();
+    await ui.act("merge-rule-expand-g1", "toggle", true);
+    expect(ui.text()).toContain("Omnesis merged them. You can undo it.");
+    expect(ui.text()).not.toContain("3.8");
+    await ui.act("merge-rule-technical-r1", "toggle", true);
+    expect(ui.text()).toContain("3.80");
   });
 
   it("undoes one merge after a confirmation", async () => {

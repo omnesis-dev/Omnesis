@@ -3,7 +3,6 @@
 
 package dev.omnesis.android.ui.people
 
-import dev.omnesis.android.R
 import dev.omnesis.android.designsystem.components.SourceIconModel
 import dev.omnesis.android.transport.GatewayException
 import dev.omnesis.android.transport.dto.MergeCandidate
@@ -13,8 +12,10 @@ import dev.omnesis.android.transport.dto.MergeDecisionRetained
 import dev.omnesis.android.transport.dto.MergeJudgement
 import dev.omnesis.android.transport.dto.MergeRulePerson
 import dev.omnesis.android.transport.dto.MergeRuleSide
+import java.io.File
 import java.time.Instant
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
@@ -75,14 +76,13 @@ class MergeReviewLogicTest {
         verdict: String? = null,
         reason: String? = null,
         at: String? = null,
-        needsOperator: Boolean? = null,
         judgement: MergeJudgement? = null,
     ) = MergeCandidate(
         id = "c1",
         resolvedSideA = listOf(MergeRulePerson("p1", "Maya Reeves")),
         resolvedSideB = listOf(MergeRulePerson("p2", "", aliases = listOf(MergeRuleSide("email", "m.reeves@example.org")))),
         adjudicationVerdict = verdict, adjudicationReason = reason, adjudicatedAt = at,
-        needsOperator = needsOperator, judgement = judgement,
+        judgement = judgement,
     )
 
     @Test
@@ -90,18 +90,18 @@ class MergeReviewLogicTest {
 
     @Test
     fun the_assistants_note_names_both_people() {
-        val opinion = mergeOpinion(candidate("unsure", "Same name, different companies", needsOperator = true))!!
+        val opinion = mergeOpinion(candidate("unsure", "Same name, different companies"))!!
         assertEquals("Maya Reeves" to "m.reeves@example.org", opinion.names)
-        assertEquals("unsure", opinion.verdict)
-        assertTrue(opinion.needsOperator)
+        assertEquals(MergeStance.UNSURE, opinion.stance)
+        assertEquals("Same name, different companies", opinion.reason)
     }
 
     @Test
-    fun an_acting_judges_own_stamp_is_not_shown_twice() {
+    fun an_acting_judges_own_reason_is_not_shown_as_the_assistants() {
         val judgedAt = Instant.parse("2026-03-04T10:00:00Z")
         val judgement = MergeJudgement("d1", lane = "merge", enforced = true, createdAt = judgedAt.toEpochMilli())
         val stamped = mergeOpinion(candidate("same", "Judge", at = judgedAt.toString(), judgement = judgement))!!
-        assertNull(stamped.verdict)
+        assertNull(stamped.reason)
         assertEquals(judgement, stamped.judgement)
         val later = mergeOpinion(candidate("same", "Shared phone", at = judgedAt.plusSeconds(60).toString(), judgement = judgement))!!
         assertEquals("Shared phone", later.reason)
@@ -109,14 +109,18 @@ class MergeReviewLogicTest {
         assertEquals("Shared phone", shadow.reason)
     }
 
+    @Serializable
+    private data class SharedCase(val name: String, val startsTicked: Boolean, val stances: List<String?>, val items: List<MergeCandidate>)
+
     @Test
-    fun an_opinion_reads_as_one_sentence() {
-        assertEquals(R.string.merge_opinion_same, mergeOpinion(candidate("merge", "Shared phone"))!!.sentence())
-        assertEquals(R.string.merge_opinion_different, mergeOpinion(candidate("distinct", "Two companies"))!!.sentence())
-        assertEquals(R.string.merge_opinion_yours, mergeOpinion(candidate("unsure", "Same name", needsOperator = true))!!.sentence())
-        assertEquals(R.string.merge_opinion_unsure, mergeOpinion(candidate("unsure", "Same name"))!!.sentence())
-        val judged = MergeJudgement("d1", lane = "distinct", enforced = false)
-        assertEquals("the automatic check stands in for a missing note", R.string.merge_opinion_different, mergeOpinion(candidate(judgement = judged))!!.sentence())
+    fun every_shared_case_reads_and_starts_as_on_every_client() {
+        val file = File("../core-transport/src/test/resources/wire-fixtures/merge-suggestions.json")
+        val cases = Json { ignoreUnknownKeys = true }.decodeFromString<List<SharedCase>>(file.readText())
+        assertTrue(cases.isNotEmpty())
+        cases.forEach { case ->
+            assertEquals(case.name, case.stances, case.items.map { mergeStance(it)?.name?.lowercase() })
+            assertEquals(case.name, case.startsTicked, MergeCandidateCluster.build(case.items).single().startsTicked)
+        }
     }
 
     @Test

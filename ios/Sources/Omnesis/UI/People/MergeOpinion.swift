@@ -3,52 +3,29 @@
 
 import Foundation
 
-/// What has been said about one candidate pair, by the assistant and by the merge judge.
+/// What has been said about one candidate pair, by the assistant and by the automatic check.
 struct MergeOpinion: Identifiable {
     let id: String
     let firstName: String
     let secondName: String
-    /// The assistant's verdict; nil when it has not looked, or the judge's own decision is all there is.
-    let verdict: String?
+    let stance: MergeStance
+    /// Why the assistant thinks so.
     let reason: String?
-    /// The assistant has said all it can on the current evidence and left the pair to the owner.
-    let needsOperator: Bool
     let judgement: MergeJudgement?
 
     /// Nil when nothing has looked at the pair.
     init?(_ candidate: MergeCandidate) {
-        let verdict = candidate.adjudicationVerdict?.nilIfBlank
-        let reason = candidate.adjudicationReason?.nilIfBlank
-        let hasNote = verdict != nil && reason != nil && !Self.stampedByJudge(candidate)
-        guard hasNote || candidate.judgement != nil else { return nil }
+        guard let stance = candidate.stance else { return nil }
         id = candidate.id
         firstName = Self.name(candidate.resolvedSideA)
         secondName = Self.name(candidate.resolvedSideB)
-        self.verdict = hasNote ? verdict : nil
-        self.reason = hasNote ? reason : nil
-        needsOperator = hasNote && candidate.needsOperator
+        self.stance = stance
+        reason = Self.stampedByJudge(candidate) ? nil : candidate.adjudicationReason?.nilIfBlank
         judgement = candidate.judgement
     }
 
-    /// What Omnesis makes of the pair: the assistant's view, or the automatic check's where the assistant has none.
-    var sentence: String {
-        switch verdict {
-        case "merge": String(localized: "Omnesis thinks this is the same person, but wants you to check.")
-        case "distinct": String(localized: "Omnesis thinks these are different people.")
-        case .some where needsOperator: String(localized: "Omnesis isn’t sure and leaves this to you.")
-        case .some: String(localized: "Omnesis isn’t sure yet.")
-        case nil:
-            switch judgement.flatMap(JudgementOutcome.init) {
-            case .merged, .wouldMerge, .mergeHeld:
-                String(localized: "Omnesis thinks this is the same person, but wants you to check.")
-            case .dismissed, .wouldDismiss, .distinctHeld: String(localized: "Omnesis thinks these are different people.")
-            case .unsure, .wouldBeUnsure, .unavailable, nil: String(localized: "Omnesis isn’t sure yet.")
-            }
-        }
-    }
-
-    /// An acting judge writes its decision into the assistant's fields too; its
-    /// own card already says it.
+    /// An acting judge writes its decision into the assistant's fields too, with a
+    /// reason made of its scores.
     private static func stampedByJudge(_ candidate: MergeCandidate) -> Bool {
         guard let judgement = candidate.judgement, judgement.enforced == true,
               let judgedAt = judgement.createdAt,

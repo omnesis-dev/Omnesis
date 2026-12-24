@@ -5,20 +5,15 @@ package dev.omnesis.android.ui.people
 
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.KeyboardArrowDown
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -26,15 +21,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -200,16 +191,11 @@ private fun JsonElement.proseOrNull(): String? = when (this) {
 // MARK: - UI
 
 /**
- * What the automatic check made of a pair: its answer in a sentence, the two [people], why, and how likely it found
- * each possibility. Its scores, its model and the exact question are for whoever looks into the check itself.
+ * Everything behind an automatic check's opinion of a pair: what came of it, how likely it found each possibility, its
+ * scores, its model and the exact question. It opens under "Technical details".
  */
 @Composable
-internal fun MergeJudgementDetails(
-    judgement: MergeJudgement,
-    people: String,
-    startTechnical: Boolean = false,
-    loadDecision: suspend (String) -> MergeDecisionInspection,
-) {
+internal fun MergeJudgementDetails(judgement: MergeJudgement, loadDecision: suspend (String) -> MergeDecisionInspection) {
     var record by remember(judgement.id) { mutableStateOf<DecisionRecord>(DecisionRecord.Loading) }
     LaunchedEffect(judgement.id) {
         record = try {
@@ -222,7 +208,7 @@ internal fun MergeJudgementDetails(
             DecisionRecord.Failed
         }
     }
-    JudgementRecord(judgement, people, record, startTechnical)
+    JudgementRecord(judgement, record)
 }
 
 internal sealed interface DecisionRecord {
@@ -234,19 +220,14 @@ internal sealed interface DecisionRecord {
 }
 
 @Composable
-internal fun JudgementRecord(judgement: MergeJudgement, people: String, record: DecisionRecord, startTechnical: Boolean = false) {
+internal fun JudgementRecord(judgement: MergeJudgement, record: DecisionRecord) {
     val c = OmTheme.colors
     val outcome = judgementOutcome(judgement)
     val payload = remember(record) { (record as? DecisionRecord.Loaded)?.let { decisionPayload(it.inspection) } }
-    var showsTechnical by rememberSaveable(judgement.id) { mutableStateOf(startTechnical) }
     Column(verticalArrangement = Arrangement.spacedBy(OmSpacing.md)) {
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-                outcome?.let { stringResource(it.sentence) } ?: judgement.verdict ?: judgement.lane.orEmpty(),
-                style = MaterialTheme.typography.bodyMedium,
-                color = c.textPrimary,
-            )
-            Text(people, style = MaterialTheme.typography.bodyMedium, color = c.textSecondary)
+        // The page above already says that a merge was made.
+        outcome?.takeIf { it != JudgementOutcome.MERGED }?.let {
+            Text(stringResource(it.sentence), style = MaterialTheme.typography.bodyMedium, color = c.textPrimary)
         }
         when (record) {
             DecisionRecord.Loading -> Row(
@@ -260,27 +241,7 @@ internal fun JudgementRecord(judgement: MergeJudgement, people: String, record: 
                 Text(stringResource(R.string.judge_payload_error), style = MaterialTheme.typography.bodyMedium, color = c.danger)
             else -> payload?.answers?.forEach { Likelihoods(it) }
         }
-        Column {
-            Row(
-                Modifier.fillMaxWidth().clickable(role = Role.Button) { showsTechnical = !showsTechnical }
-                    .heightIn(min = 48.dp).testTag("merge-judgement-technical"),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    stringResource(R.string.watch_technical),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = c.textPrimary,
-                    modifier = Modifier.weight(1f),
-                )
-                Icon(
-                    Icons.Outlined.KeyboardArrowDown,
-                    contentDescription = null,
-                    tint = c.textMuted,
-                    modifier = Modifier.size(20.dp).rotate(if (showsTechnical) 180f else 0f),
-                )
-            }
-            if (showsTechnical) TechnicalRecord(judgement, outcome, record, payload)
-        }
+        TechnicalRecord(judgement, outcome, record, payload)
     }
 }
 

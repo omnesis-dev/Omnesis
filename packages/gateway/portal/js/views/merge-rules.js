@@ -4,8 +4,8 @@
 import { html } from "htm/preact";
 import { Loading } from "../components/loading.js";
 import { useState, useEffect } from "preact/hooks";
-import { listMergeRuleGroups, deleteMergeRule, deleteMergeRuleGroup, getMergeJudgeDecision } from "../api.js";
-import { DecisionCard } from "../components/decision-card.js";
+import { listMergeRuleGroups, deleteMergeRule, deleteMergeRuleGroup } from "../api.js";
+import { MergeTechnicalDetails } from "../components/merge-technical-details.js";
 import { timeAgo } from "../lib/format.js";
 import { renderAvatar, renderSourceStripFromIds } from "../lib/person-card.js";
 import { t } from "../lib/i18n.js";
@@ -195,7 +195,10 @@ export function MergeRulesView() {
                   </div>
                   ${s.name && html`<div class="mr-card-source-name">${s.name}</div>`}
                   ${s.reason && !s.judgement && html`<div class="mr-card-source-reason" title=${s.reason}>${s.reason}</div>`}
-                  ${s.judgement && html`<${DecisionCard} decision=${s.judgement} layout="compact" loadPayload=${getMergeJudgeDecision} />`}
+                  ${s.judgement && html`
+                    <div class="mr-card-source-reason">${t("content.mergeRules.mergedByOmnesis")}</div>
+                    <${MergeTechnicalDetails} judgement=${s.judgement} />
+                  `}
                 </div>
                 ${renderSourceStripFromIds(s.sourceIds)}
               </div>

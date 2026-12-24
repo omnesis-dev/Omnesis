@@ -45647,64 +45647,6 @@
         }
       }
     },
-    "How this was decided": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Wie das entschieden wurde"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cómo se decidió"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Comment cela a été décidé"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Come è stato deciso"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "判断の経緯"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "결정 과정"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Como isso foi decidido"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Как это было решено"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "判断依据"
-          }
-        }
-      }
-    },
     "How to build the service": {
       "localizations": {
         "de": {
@@ -68441,6 +68383,64 @@
         }
       }
     },
+    "Omnesis couldn’t check this one.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis konnte das nicht prüfen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis no ha podido comprobarlo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis n’a pas pu vérifier."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis non è riuscito a controllare."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesisは確認できませんでした。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis가 확인하지 못했습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Omnesis não conseguiu verificar."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis не смог это проверить."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis 未能检查此项。"
+          }
+        }
+      }
+    },
     "Omnesis dismissed this and won’t suggest it again.": {
       "localizations": {
         "de": {
@@ -68727,64 +68727,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Omnesis 不确定，交由你决定。"
-          }
-        }
-      }
-    },
-    "Omnesis isn’t sure yet.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Omnesis ist noch nicht sicher."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Omnesis aún no está seguro."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Omnesis n’est pas encore sûr."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Omnesis non è ancora sicuro."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Omnesisはまだ判断できていません。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Omnesis가 아직 확신하지 못합니다."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "O Omnesis ainda não tem certeza."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Omnesis пока не уверен."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Omnesis 尚不确定。"
           }
         }
       }
@@ -69601,60 +69543,60 @@
         }
       }
     },
-    "Omnesis thinks this is the same person, but wants you to check.": {
+    "Omnesis thinks this is the same person.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Omnesis hält das für dieselbe Person, möchte aber, dass Sie es prüfen."
+            "value": "Omnesis hält das für dieselbe Person."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Omnesis cree que es la misma persona, pero quiere que lo compruebes."
+            "value": "Omnesis cree que es la misma persona."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Omnesis pense que c’est la même personne, mais vous demande de vérifier."
+            "value": "Omnesis pense que c’est la même personne."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Omnesis pensa che sia la stessa persona, ma vuole che tu controlli."
+            "value": "Omnesis pensa che sia la stessa persona."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "Omnesisは同じ人物だと考えていますが、確認をお願いしています。"
+            "value": "Omnesisは同じ人物だと考えています。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "Omnesis는 같은 사람이라고 보지만 확인이 필요합니다."
+            "value": "Omnesis는 같은 사람이라고 봅니다."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "O Omnesis acha que é a mesma pessoa, mas quer que você confira."
+            "value": "O Omnesis acha que é a mesma pessoa."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Omnesis считает, что это один и тот же человек, но просит вас проверить."
+            "value": "Omnesis считает, что это один и тот же человек."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "Omnesis 认为是同一个人，但希望你确认。"
+            "value": "Omnesis 认为是同一个人。"
           }
         }
       }
@@ -113623,6 +113565,64 @@
         }
       }
     },
+    "Tick the people who are the same person and untick anyone who isn’t, then merge them.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Setzen Sie das Häkchen bei allen, die dieselbe Person sind, entfernen Sie es bei den anderen und führen Sie sie dann zusammen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Marca a quienes sean la misma persona, desmarca a quien no lo sea y luego combínalos."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cochez celles qui sont la même personne, décochez les autres, puis fusionnez-les."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seleziona chi è la stessa persona, deseleziona chi non lo è, poi unisci."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "同じ人物にチェックを付け、そうでない人のチェックを外してから、統合してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "같은 사람은 선택하고 아닌 사람은 선택을 해제한 뒤 병합하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Marque quem for a mesma pessoa, desmarque quem não for e depois mescle-as."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Отметьте тех, кто является одним и тем же человеком, снимите отметку с остальных и объедините отмеченных."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "勾选是同一个人的条目，取消勾选不是的，然后合并。"
+          }
+        }
+      }
+    },
     "Timed out": {
       "localizations": {
         "de": {
@@ -116867,64 +116867,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "全部取消勾选"
-          }
-        }
-      }
-    },
-    "Untick anyone who isn’t the same person, then merge the rest.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Entfernen Sie das Häkchen bei allen, die nicht dieselbe Person sind, und führen Sie den Rest zusammen."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Desmarca a quien no sea la misma persona y combina el resto."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Décochez celles qui ne sont pas la même personne, puis fusionnez le reste."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Deseleziona chi non è la stessa persona, poi unisci il resto."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "同じ人物でない人のチェックを外してから、残りを統合してください。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "같은 사람이 아닌 항목의 선택을 해제한 뒤 나머지를 병합하세요."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Desmarque quem não for a mesma pessoa e mescle o restante."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Снимите отметку с тех, кто не является тем же человеком, и объедините остальных."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "取消勾选不是同一个人的条目，然后合并其余的。"
           }
         }
       }
