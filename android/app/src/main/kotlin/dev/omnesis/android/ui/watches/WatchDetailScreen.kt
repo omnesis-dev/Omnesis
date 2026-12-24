@@ -24,7 +24,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -38,10 +37,8 @@ import dev.omnesis.android.ui.common.GatewayErrorView
 import dev.omnesis.android.ui.common.GroupedContent
 import dev.omnesis.android.ui.common.GroupedPage
 import dev.omnesis.android.ui.common.RowGroup
-import dev.omnesis.android.ui.common.classifyGatewayError
 import dev.omnesis.android.ui.privacy.PrivacyWatchTaskCard
 import dev.omnesis.android.ui.privacy.WatchTaskAnswer
-import dev.omnesis.android.ui.privacy.canRevokePrivacySubscription
 
 /** The pages a watch's own page opens. They share its reads, so they are not routes of their own. */
 private enum class WatchSubpage { DELIVERY, HISTORY, COMPILE, FIRING }
@@ -95,13 +92,9 @@ fun WatchDetailScreen(
         },
         onBack = goBack,
         actions = {
-            if (shown == null && page != null) {
-                WatchPageMenu(
-                    canPurge = canPurgePrivacySubscription(page.disclosure?.status),
-                    enabled = manage.busy == null,
-                    onRemove = manageVm::remove,
-                    onPurge = { page.disclosure?.subscriptionId?.let(manageVm::purge) },
-                )
+            // A watch whose page could not be read can still be removed.
+            if (shown == null && (page != null || state.watch != null)) {
+                WatchPageMenu(enabled = manage.busy == null, onRemove = manageVm::remove)
             }
         },
     ) { modifier ->
@@ -127,7 +120,6 @@ fun WatchDetailScreen(
                             editHook = { manageVm.editHook(true) },
                             testHook = manageVm::testHook,
                             rotateHook = manageVm::rotateHook,
-                            removeHook = manageVm::removeHook,
                             forgetSecret = manageVm::forgetSecret,
                         ),
                         modifier = modifier,
@@ -178,7 +170,6 @@ fun WatchDetailScreen(
                         vm.reload()
                         instructionsVm.load()
                     },
-                    onRevoke = vm::revoke,
                     onAnswerTask = vm::answerTask,
                     onChoose = vm::chooseConnection,
                     onOpenApproval = onOpenApproval,
@@ -235,7 +226,6 @@ private fun WatchDetailScaffold(
 fun WatchDetailContent(
     state: WatchDetailUiState,
     onRetry: () -> Unit,
-    onRevoke: () -> Unit = {},
     onAnswerTask: (WatchTaskAnswer) -> Unit = {},
     onChoose: (String?) -> Unit = {},
     onOpenApproval: (String) -> Unit = {},
@@ -309,9 +299,6 @@ fun WatchDetailContent(
         )
         WatchManageSection(state.page, state.disclosure, manageActions, onAudit)
         if (state.watch != null || state.page != null) WatchTechnicalDetails(state.watch, state.page, technicalOpen)
-        state.disclosure?.takeIf { canRevokePrivacySubscription(it.status) }?.let {
-            WatchRevokeGroup(state.revoking, state.actionError, onRevoke)
-        }
     }
 }
 
@@ -335,26 +322,5 @@ private fun WatchAwaitsApprovalCard(approvalId: String?, onOpenApproval: (String
                 }
             }
         }
-    }
-}
-
-/** The way out of what this watch may tell an app, alone at the end of the page. */
-@Composable
-private fun WatchRevokeGroup(revoking: Boolean, error: Throwable?, onRevoke: () -> Unit) {
-    var confirming by remember { mutableStateOf(false) }
-    val revoke = stringResource(R.string.watch_revoke)
-    val failure = error?.let { stringResource(R.string.watch_revoke_failed, classifyGatewayError(it)) }
-    RowGroup {
-        action(revoke, danger = true, running = revoking, modifier = Modifier.testTag("watch-revoke")) { confirming = true }
-        failure?.let { outcome(it, failed = true) }
-    }
-    if (confirming) {
-        WatchConfirmDialog(
-            title = stringResource(R.string.watch_revoke_title),
-            message = stringResource(R.string.watch_revoke_message),
-            confirm = stringResource(R.string.watch_revoke_confirm),
-            onConfirm = { confirming = false; onRevoke() },
-            onDismiss = { confirming = false },
-        )
     }
 }

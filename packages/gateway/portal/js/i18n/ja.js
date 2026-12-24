@@ -49,8 +49,6 @@ export const ja = {
   "watches.status.pausedByAgent": "{agent}が一時停止",
   "watches.status.pausedByOwner": "あなたが一時停止",
   "watches.manage.remove": "Watchを削除",
-  "watches.manage.purge": "この記録を完全に削除",
-  "watches.manage.revoke": "このWatchのアクセスを取り消す",
   "watches.manage.more": "このWatchのその他の操作",
   "watches.manage.resuming": "再開中…",
   "watches.manage.resume": "再開",

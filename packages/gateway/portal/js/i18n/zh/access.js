@@ -12,17 +12,22 @@ export const access = {
   "access.attention.access": {
     "other": "有 {number} 个代理等待你批准连接。"
   },
-  "access.attention.review.access": "审核访问权限",
   "access.attention.answers": {
     "other": "有 {number} 个回答等待你审核。"
   },
-  "access.attention.review.answers": "审核回答",
   "access.attention.watches": {
     "other": "有 {number} 项 Watch 决定等待你批准。"
   },
-  "access.attention.review.watches": "审核 Watch",
-  "access.waitingBanner.label": "等待批准的设备",
-  "access.waitingBanner.review": "审核",
+  "access.approvals.kind.devices": "请求加入的设备",
+  "access.approvals.kind.access": "请求连接的应用",
+  "access.approvals.kind.answers": "待审核的回答",
+  "access.approvals.kind.watches": "新的 Watch",
+  "access.approvals.kind.changes": "Watch 指令的更改",
+  "access.approvals.kind.tasks": "待确认的 Claude 任务",
+  "access.approvals.emptyTitle": "没有等待你处理的内容",
+  "access.approvals.emptyBody": "当应用或设备需要你批准时，会显示在这里。",
+  "access.attention.all": { other: "有 {number} 项等待你批准。" },
+  "access.approvals.review": "审核",
   "access.waiting.ariaLabel": "等待你确认的设备",
   "access.waiting.title": "等待你确认",
   "access.cloudConsent.usingModel": "使用 {modelName}",

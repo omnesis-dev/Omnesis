@@ -128,13 +128,6 @@ class WatchesClient(private val http: GatewayHttp) {
         )
 
     /**
-     * `DELETE /admin/privacy/subscriptions/:id` — delete an ended watch's record for good. 409
-     * while it is neither revoked nor expired.
-     */
-    suspend fun purgeRecord(subscriptionId: String) =
-        http.deleteSegments(listOf("admin", "privacy", "subscriptions", subscriptionId))
-
-    /**
      * `GET /admin/watch/agents/activity` — what connected agents did with watches and what Omnesis
      * delivered to them, newest first, one cursor page at a time. A gateway with Watches off, or
      * one that predates the activity ledger, answers 404; the caller reads that as no activity

@@ -91,7 +91,6 @@
     <string name="watch_failed_pause">Watch를 일시중지하지 못했습니다.</string>
     <string name="watch_failed_resume">Watch를 재개하지 못했습니다.</string>
     <string name="watch_failed_remove">Watch를 제거하지 못했습니다.</string>
-    <string name="watch_failed_purge">기록을 삭제하지 못했습니다.</string>
     <string name="watch_failed_test">테스트를 보내지 못했습니다.</string>
     <string name="watch_failed_hook_load">Watch의 훅을 불러오지 못했습니다.</string>
     <string name="watch_failed_hook_save">훅을 저장하지 못했습니다.</string>
@@ -119,11 +118,7 @@
     <string name="watch_more_actions">이 Watch의 추가 작업</string>
     <string name="watch_remove">Watch 제거</string>
     <string name="watch_remove_title">이 Watch를 제거하시겠습니까?</string>
-    <string name="watch_remove_message">감시를 멈추고 기록된 모든 발생도 함께 삭제됩니다. 되돌릴 수 없습니다.</string>
-    <string name="watch_purge">이 기록 영구 삭제</string>
-    <string name="watch_purge_title">이 기록을 영구적으로 삭제하시겠습니까?</string>
-    <string name="watch_purge_message">Watch는 유지됩니다. 승인한 내용과 보낸 내용의 기록만 삭제됩니다. 되돌릴 수 없습니다.</string>
-    <string name="watch_delete">삭제</string>
+    <string name="watch_remove_message">감시를 멈추고, 이 Watch를 사용하던 앱은 찾은 내용에 대해 더 이상 물어볼 수 없습니다. 기록된 일치 항목은 삭제되지만 이미 공유된 내용은 기록에 남습니다. 되돌릴 수 없습니다.</string>
     <string name="watch_cancel">취소</string>
     <string name="watches_drift_one">Watch 1개를 계속하려면 확인이 필요합니다</string>
     <string name="watches_drift_many">Watch %1$d개를 계속하려면 확인이 필요합니다</string>
@@ -216,11 +211,6 @@
     <string name="watch_notifies_you">내게 알림</string>
     <string name="watch_recorded_only_detail">이 Watch는 아무에게도 알리지 않습니다.</string>
     <string name="watch_records_only">기록만</string>
-    <string name="watch_revoke">이 Watch의 접근 권한 해지</string>
-    <string name="watch_revoke_confirm">해지</string>
-    <string name="watch_revoke_failed">해지하지 못했습니다: %1$s</string>
-    <string name="watch_revoke_message">Watch는 남지만 더 이상 앱을 깨우지 않습니다. 이미 보낸 내용은 유지됩니다.</string>
-    <string name="watch_revoke_title">이 Watch의 접근 권한을 해지하시겠습니까?</string>
     <string name="watch_secret_close_message">다시 표시할 수 없습니다. 이것이 없으면 수신자가 발생을 확인할 수 없습니다.</string>
     <string name="watch_secret_close_title">시크릿을 복사하지 않고 닫으시겠습니까?</string>
     <string name="watch_secret_copy">시크릿 복사</string>

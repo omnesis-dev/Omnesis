@@ -49,8 +49,6 @@ export const ru = {
   "watches.status.pausedByAgent": "Приостановил: {agent}",
   "watches.status.pausedByOwner": "Приостановлен вами",
   "watches.manage.remove": "Удалить Watch",
-  "watches.manage.purge": "Удалить запись навсегда",
-  "watches.manage.revoke": "Отозвать доступ этого Watch",
   "watches.manage.more": "Другие действия с этим Watch",
   "watches.manage.resuming": "Возобновление…",
   "watches.manage.resume": "Возобновить",

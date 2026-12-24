@@ -14,19 +14,24 @@ export const access = {
     "one": "Ein Agent wartet auf Ihre Genehmigung für die Verbindung.",
     "other": "{number} Agents warten auf Ihre Genehmigung für die Verbindung."
   },
-  "access.attention.review.access": "Zugriff prüfen",
   "access.attention.answers": {
     "one": "Eine Antwort wartet auf Ihre Prüfung.",
     "other": "{number} Antworten warten auf Ihre Prüfung."
   },
-  "access.attention.review.answers": "Antworten prüfen",
   "access.attention.watches": {
     "one": "Ein Watch wartet auf Ihre Genehmigung.",
     "other": "{number} Watch-Entscheidungen warten auf Ihre Genehmigung."
   },
-  "access.attention.review.watches": "Watches prüfen",
-  "access.waitingBanner.label": "Geräte warten auf Genehmigung",
-  "access.waitingBanner.review": "Prüfen",
+  "access.approvals.kind.devices": "Geräte, die beitreten möchten",
+  "access.approvals.kind.access": "Apps, die sich verbinden möchten",
+  "access.approvals.kind.answers": "Antworten zum Prüfen",
+  "access.approvals.kind.watches": "Neue Watches",
+  "access.approvals.kind.changes": "Änderungen an Watch-Anweisungen",
+  "access.approvals.kind.tasks": "Claude-Aufgaben zum Bestätigen",
+  "access.approvals.emptyTitle": "Nichts wartet auf Sie",
+  "access.approvals.emptyBody": "Wenn eine App oder ein Gerät Ihre Genehmigung braucht, erscheint es hier.",
+  "access.attention.all": { one: "Eine Genehmigung wartet auf Sie.", other: "{number} Genehmigungen warten auf Sie." },
+  "access.approvals.review": "Prüfen",
   "access.waiting.ariaLabel": "Geräte warten auf Ihr OK",
   "access.waiting.title": "Wartet auf Ihr OK",
   "access.cloudConsent.usingModel": "Mit {modelName}",

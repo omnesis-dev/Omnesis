@@ -163,13 +163,13 @@ final class WatchInstructionChangeController {
                 state = latest
                 decided = decision
                 // The drawer's Privacy count holds this change until re-read.
-                await store.refreshPrivacyPendingCount()
+                await store.refreshPendingDecisions()
             case .superseded(let latest):
                 if let latest { state = latest }
                 message = state?.change == nil
                     ? watchInstructionsAlreadyDecided
                     : watchInstructionsSuperseded
-                await store.refreshPrivacyPendingCount()
+                await store.refreshPendingDecisions()
             case .failed(let latest):
                 if let latest { state = latest }
                 if let error, watchInstructionsDecidedOnlyInPortal(error) {

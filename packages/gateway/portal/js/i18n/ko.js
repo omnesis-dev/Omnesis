@@ -49,8 +49,6 @@ export const ko = {
   "watches.status.pausedByAgent": "{agent}에서 일시중지",
   "watches.status.pausedByOwner": "내가 일시중지",
   "watches.manage.remove": "Watch 제거",
-  "watches.manage.purge": "이 기록 영구 삭제",
-  "watches.manage.revoke": "이 Watch의 접근 해지",
   "watches.manage.more": "이 Watch의 추가 작업",
   "watches.manage.resuming": "재개 중…",
   "watches.manage.resume": "재개",

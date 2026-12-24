@@ -104,7 +104,7 @@ struct PrivacyApprovalSheet: View {
     /// decisions are left. The badge is where that number lives, and the
     /// Privacy feed underneath re-reads itself when the badge moves.
     private func changed() {
-        Task { await store.refreshPrivacyPendingCount() }
+        Task { await store.refreshPendingDecisions() }
     }
 }
 

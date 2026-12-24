@@ -1474,3 +1474,97 @@ describe("a watch a connected app owns", () => {
     ]);
   });
 });
+
+describe("removing a watch ends what it was allowed", () => {
+  // Removing the watch is the owner's only way to end its access, so whatever
+  // state its record is in, nothing of it may be left able to reach an agent.
+  let h: Harness;
+  beforeEach(() => {
+    h = setup();
+  });
+  afterEach(() => h.cleanup());
+
+  const openAccess = () => ({
+    grants: h.db
+      .prepare("SELECT COUNT(*) AS n FROM subscription_grants WHERE revoked_at IS NULL")
+      .get(),
+    approvals: h.db
+      .prepare("SELECT COUNT(*) AS n FROM subscription_approvals WHERE status = 'pending'")
+      .get(),
+    deliveries: h.db
+      .prepare(
+        `SELECT COUNT(*) AS n FROM subscription_deliveries
+          WHERE status IN ('pending', 'claimed', 'retry')`,
+      )
+      .get(),
+  });
+  const NOTHING = { grants: { n: 0 }, approvals: { n: 0 }, deliveries: { n: 0 } };
+
+  async function remove(): Promise<void> {
+    h.watches.delete(WATCH_ID);
+    await h.anchors.set(WATCH_ID);
+  }
+
+  /** An installed watch whose firing is queued for its agent. */
+  async function withOpenDelivery(): Promise<{ subscriptionId: string; revision: number }> {
+    await install(h);
+    const anchor = h.anchors.anchorFor(WATCH_ID)!;
+    await h.anchors.fire({
+      subscriptionId: anchor.subscriptionId,
+      revision: anchor.revision,
+      eventKey: `${WATCH_ID}#1#0`,
+      evidenceDocumentIds: [],
+      firedAt: h.now,
+    });
+    expect(openAccess().deliveries).toEqual({ n: 1 });
+    return anchor;
+  }
+
+  it.each(["active", "paused", "expired"])(
+    "revokes the %s record, its grant and its open delivery",
+    async (status) => {
+      const { subscriptionId } = await withOpenDelivery();
+      h.db.prepare("UPDATE subscriptions SET status = ?").run(status);
+
+      await remove();
+
+      expect(h.service.getTrusted(subscriptionId).status).toBe("revoked");
+      expect(openAccess()).toEqual(NOTHING);
+    },
+  );
+
+  it("does the same for a watch that finished", async () => {
+    const { subscriptionId } = await withOpenDelivery();
+    h.watches.set(WATCH_ID, { ...h.watches.get(WATCH_ID)!, status: "retired" });
+
+    await remove();
+
+    expect(h.service.getTrusted(subscriptionId).status).toBe("revoked");
+    expect(openAccess()).toEqual(NOTHING);
+  });
+
+  it("withdraws the request of a watch waiting for approval", async () => {
+    const minted = await install(h, { authoredBy: "integration" });
+    expect(h.service.getTrusted(minted!).status).toBe("pending_approval");
+    expect(openAccess().approvals).toEqual({ n: 1 });
+
+    await remove();
+
+    expect(h.service.getTrusted(minted!).status).toBe("revoked");
+    expect(openAccess()).toEqual(NOTHING);
+  });
+
+  it("leaves a refused watch with nothing to end", async () => {
+    await install(h, { authoredBy: "integration" });
+    await h.service.resolveApproval(
+      { kind: "device", deviceId: h.deviceId, tokenId: null },
+      h.service.listApprovals()[0]!.id,
+      "deny",
+    );
+
+    await remove();
+
+    expect(openAccess()).toEqual(NOTHING);
+    expect(readAnchors(h.db).get(WATCH_ID)).toBeUndefined();
+  });
+});

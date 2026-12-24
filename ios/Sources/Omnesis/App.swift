@@ -3332,20 +3332,18 @@ extension AppStore {
 
 @available(iOS 17.0, *)
 extension AppStore {
-    /// Count of privacy decisions waiting on the owner — held answers, plus
-    /// requests for a standing watch wherever that surface exists. Drives the
-    /// badge on the drawer's Privacy entry. Refreshed when the drawer opens;
-    /// in-app only, never an OS app-icon badge or a push.
-    public var privacyPendingCount: Int {
-        adminCoord.privacyPendingCount
+    /// Decisions waiting on the owner in the privacy and watch ledgers, by
+    /// kind. The menu's Approvals waiting row counts them; in-app only, never
+    /// an OS app-icon badge or a push.
+    var pendingDecisions: PendingDecisions {
+        adminCoord.pendingDecisions
     }
 
-    /// Refresh the Privacy badge count. The coordinator is the only writer of
-    /// that number: the drawer asks on open, the Privacy feed asks after it
-    /// loads, a review asks after it is decided, and the foreground lookup
-    /// asks before offering a decision. Best-effort; failures zero the badge.
-    public func refreshPrivacyPendingCount() async {
-        await adminCoord.refreshPrivacyPendingCount()
+    /// Refresh the pending decisions. The coordinator is the only writer of
+    /// them: the drawer asks on open, the Audit feed asks after it loads, and
+    /// a review asks after it is decided. Best-effort; failures empty them.
+    func refreshPendingDecisions() async {
+        await adminCoord.refreshPendingDecisions()
     }
 
     /// Authorization requests waiting on the owner, newest first — what the
@@ -3471,7 +3469,7 @@ extension AppStore {
         sourcePermissionHealthDeferred: Set<String> = [],
         pairingRecovery: PairingRecovery? = nil,
         tasksTodayCount: Int = 0,
-        privacyPendingCount: Int = 0,
+        pendingDecisions: PendingDecisions = PendingDecisions(),
         pendingAccessRequests: [AccessPendingRequest] = [],
         agentPreview: AgentPreviewSeed? = nil,
         pendingLocalSourceDepartures: Set<String> = [],
@@ -3504,7 +3502,7 @@ extension AppStore {
             sourceBgColorByType: sourceBgColorByType,
             sourceAccentColorByType: sourceAccentColorByType,
             tasksTodayCount: tasksTodayCount,
-            privacyPendingCount: privacyPendingCount,
+            pendingDecisions: pendingDecisions,
             pendingAccessRequests: pendingAccessRequests,
             pendingSourceRemovals: pendingSourceRemovals
         )

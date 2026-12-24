@@ -133,7 +133,6 @@ describe("the list of devices", () => {
     for (const pages of [1, 2, 3]) {
       expect(drawn("security-hold-banner")).toBe(pages);
       expect(drawn("approval-device-r1")).toBe(pages);
-      expect(ui.find("approval-strip")).toBeUndefined();
       if (pages === 1) await ui.act("devices-connect");
       if (pages === 2) await ui.act("connect-device-ios");
     }

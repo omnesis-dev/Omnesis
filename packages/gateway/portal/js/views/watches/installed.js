@@ -30,7 +30,6 @@ import { RowActionMenu } from "../../components/row-action-menu.js";
 import { WatchSettingsView } from "./settings.js";
 import { WatchInstructionChangeCard, useWatchInstructions } from "./watch-instructions.js";
 import { SubscriptionApprovalRoute } from "./approval.js";
-import { purgePrivacySubscription, revokePrivacySubscriptionRequest } from "./revoke.js";
 import { ConfirmModal } from "../../components/confirm-modal.js";
 import { DocChip } from "../../components/doc-chip.js";
 import { documentsWithoutItems, readWatchFiringItems } from "../../lib/watch-items.js";
@@ -60,8 +59,6 @@ import {
 // the page, so they load when the Technical tab first opens.
 const WatchTechnicalView = lazy(() => import("../watch-debug.js").then((m) => m.WatchTechnicalView));
 import {
-  canPurgePrivacySubscription,
-  canRevokePrivacySubscription,
   firingDeliveryStatusLabel,
   installedWatchDelivery,
   installedWatchDocument,
@@ -430,19 +427,6 @@ export function watchAppName(disclosure) {
     ?? watchAgentName(disclosure);
 }
 
-/** The watch's management actions that are not its pause: revoke, delete the record, remove. */
-function watchManageItems({ disclosure, onRevoke, onPurge, onRemove }) {
-  const items = [];
-  if (onRevoke && disclosure && canRevokePrivacySubscription(disclosure.status)) {
-    items.push({ label: t("watches.manage.revoke"), onSelect: onRevoke });
-  }
-  if (onPurge && disclosure && canPurgePrivacySubscription(disclosure.status)) {
-    items.push({ label: t("watches.manage.purge"), onSelect: onPurge, danger: true });
-  }
-  if (onRemove) items.push({ label: t("watches.manage.remove"), onSelect: onRemove, danger: true });
-  return items;
-}
-
 export function InstalledWatchDetail({
   watch,
   firings,
@@ -462,8 +446,6 @@ export function InstalledWatchDetail({
   egress = [],
   egressLoading = false,
   egressError = null,
-  onRevoke = null,
-  onPurge = null,
   // The owner pausing or resuming the watch; the route passes it only where
   // the gateway offers it (see supportsWatchOwnerPause).
   onTogglePause = null,
@@ -505,7 +487,6 @@ export function InstalledWatchDetail({
   const deliveryStates = new Map((watch.delivery?.firings ?? []).map((firing) => [firing.firingId, firing]));
   const status = displayedWatchStatus(watch);
   const canPause = Boolean(onTogglePause) && watchPausable(watch) && disclosure?.status !== "pending_approval";
-  const manageItems = watchManageItems({ disclosure, onRevoke, onPurge, onRemove });
   const auditHref = disclosure ? watchAuditHref(watch.id) : null;
   return html`<div class="privacy-conversation-detail privacy-subscription-detail">
     <header class="privacy-detail-header watch-detail-header">
@@ -534,8 +515,11 @@ export function InstalledWatchDetail({
                 : pausing ? t("watches.manage.pausing") : t("watches.manage.pause")}
             </button>`
           : null}
-        ${manageItems.length > 0
-          ? html`<${RowActionMenu} items=${manageItems} label=${t("watches.manage.more")} />`
+        ${onRemove
+          ? html`<${RowActionMenu}
+              items=${[{ label: t("watches.manage.remove"), onSelect: onRemove, danger: true }]}
+              label=${t("watches.manage.more")}
+            />`
           : null}
       </div>
     </header>
@@ -659,8 +643,6 @@ function WatchActivityRoute({ watch, tab, seq }) {
   const [egress, setEgress] = useState([]);
   const [egressLoading, setEgressLoading] = useState(false);
   const [egressError, setEgressError] = useState(null);
-  const [confirmRevoke, setConfirmRevoke] = useState(false);
-  const [confirmPurge, setConfirmPurge] = useState(false);
   const [routeTesting, setRouteTesting] = useState(false);
   const [routeTest, setRouteTest] = useState(null);
   const [routeTestError, setRouteTestError] = useState(null);
@@ -810,34 +792,6 @@ function WatchActivityRoute({ watch, tab, seq }) {
     }
   }
 
-  async function revoke() {
-    if (!subscriptionId) return;
-    setConfirmRevoke(false);
-    setError(null);
-    try {
-      await revokePrivacySubscriptionRequest(subscriptionId);
-      // The record this page reads is now terminal, and the page renders it
-      // from the watch it was handed. Re-reading from the list is the honest
-      // refresh: patching a status this screen did not compute would state a
-      // fact nothing verified.
-      navigate("/portal/watches");
-    } catch (err) {
-      setError(errorMessage(err));
-    }
-  }
-
-  async function purge() {
-    if (!subscriptionId) return;
-    setConfirmPurge(false);
-    setError(null);
-    try {
-      await purgePrivacySubscription(subscriptionId);
-      navigate("/portal/watches");
-    } catch (err) {
-      setError(errorMessage(err));
-    }
-  }
-
   async function restamp() {
     if (restamping) return;
     setRestamping(true);
@@ -905,8 +859,6 @@ function WatchActivityRoute({ watch, tab, seq }) {
       egress=${egress}
       egressLoading=${egressLoading}
       egressError=${egressError}
-      onRevoke=${subscriptionId ? () => setConfirmRevoke(true) : null}
-      onPurge=${subscriptionId ? () => setConfirmPurge(true) : null}
       onTestRoute=${testRoute}
       routeTesting=${routeTesting}
       routeTest=${routeTest}
@@ -915,23 +867,6 @@ function WatchActivityRoute({ watch, tab, seq }) {
       onTogglePause=${ownerPause ? togglePause : null}
       pausing=${pausing}
       instructions=${instructions}
-    />
-    <${ConfirmModal}
-      open=${confirmRevoke}
-      title=${t("content.watches.installed.revokeTitle")}
-      body=${t("content.watches.installed.revokeBody")}
-      confirmLabel=${t("content.watches.installed.revokeConfirm")}
-      onConfirm=${revoke}
-      onCancel=${() => setConfirmRevoke(false)}
-    />
-    <${ConfirmModal}
-      open=${confirmPurge}
-      title=${t("content.watches.installed.purgeTitle")}
-      body=${t("content.watches.installed.purgeBody")}
-      confirmLabel=${t("content.watches.installed.purgeConfirm")}
-      destructive=${true}
-      onConfirm=${purge}
-      onCancel=${() => setConfirmPurge(false)}
     />
     <${ConfirmModal}
       open=${confirmRemove}

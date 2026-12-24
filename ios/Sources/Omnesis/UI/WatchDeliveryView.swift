@@ -21,13 +21,17 @@ struct WatchDeliveryView: View {
         watchAppName(agent: page.externalAgent, disclosure: page.disclosure) ?? String(localized: "the app")
     }
 
+    private var takesHook: Bool {
+        store.statusSnapshot?.capabilities.supportsOwnerActions == true
+    }
+
     var body: some View {
         WatchDeliveryContent(
             page: page,
             app: app,
             hookState: controller.hookState,
             hookFailure: controller.hookFailure,
-            canEditHook: store.statusSnapshot?.capabilities.supportsOwnerActions == true,
+            canEditHook: takesHook,
             busy: controller.busy,
             lastAction: controller.lastAction,
             notice: controller.notice,
@@ -38,7 +42,6 @@ struct WatchDeliveryView: View {
                 editHook: { editing = true },
                 testHook: { run { await controller.testHook(client: $0) } },
                 rotateHook: { run { await controller.rotateHook(client: $0, stepUp: StepUpSystemBrowser.confirm) } },
-                removeHook: { run { _ = await controller.removeHook(client: $0) } },
                 forgetSecret: { controller.forgetSecret() }
             )
         )
@@ -51,6 +54,7 @@ struct WatchDeliveryView: View {
                 app: app,
                 hook: controller.hookState?.hook,
                 askConnections: controller.hookState?.askConnections ?? [],
+                takesNewHook: takesHook,
                 busy: controller.busy != nil,
                 failure: controller.lastAction == .saveHook ? controller.failure : nil,
                 onSave: save,
@@ -92,7 +96,6 @@ struct WatchDeliveryActions {
     var editHook: () -> Void = {}
     var testHook: () -> Void = {}
     var rotateHook: () -> Void = {}
-    var removeHook: () -> Void = {}
     var forgetSecret: () -> Void = {}
 }
 
@@ -104,7 +107,7 @@ struct WatchDeliveryContent: View {
     let hookState: WatchHookState?
     var hookFailure: String?
     /// Whether the gateway takes a hook from the app (`ownerActions`). One
-    /// that does not still removes a hook, which asks for nothing.
+    /// that does not still sends firings back to the app that asked, which asks for nothing.
     var canEditHook = false
     var busy: WatchPageAction?
     /// The action `notice` or `failure` is about.
@@ -114,7 +117,6 @@ struct WatchDeliveryContent: View {
     var secret: String?
     var actions = WatchDeliveryActions()
 
-    @State private var confirmRemove = false
     @State private var confirmRotate = false
 
     /// The watch's own hook, once it takes the firings. One its owner has not
@@ -158,27 +160,8 @@ struct WatchDeliveryContent: View {
                 }
                 .groupedRows()
             }
-            if hookState?.hook != nil {
-                Section {
-                    GroupedActionRow(
-                        title: String(localized: "Remove hook"),
-                        destructive: true,
-                        running: busy == .removeHook
-                    ) { confirmRemove = true }
-                        .disabled(busy != nil)
-                        .accessibilityIdentifier("watch-hook-remove")
-                    outcome(.removeHook)
-                }
-                .groupedRows()
-            }
         }
         .groupedPage(startsWithHeading: true)
-        .alert("Remove this watch's hook?", isPresented: $confirmRemove) {
-            Button("Remove hook", role: .destructive, action: actions.removeHook)
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text(watchHookRemovalText(hookState?.hook))
-        }
         .alert(String(localized: "Replace the signing secret?"), isPresented: $confirmRotate) {
             Button(String(localized: "Replace secret"), action: actions.rotateHook)
             Button("Cancel", role: .cancel) {}
@@ -233,7 +216,7 @@ struct WatchDeliveryContent: View {
         }
         if let hookFailure {
             GroupedOutcome(text: hookFailure, failed: true)
-        } else if let hookState, canEditHook, hookState.hook?.awaitingOwner != true {
+        } else if let hookState, canEditHook || hookState.hook != nil, hookState.hook?.awaitingOwner != true {
             GroupedActionRow(
                 title: hookState.hook?.suspended == true
                     ? String(localized: "Resume or change…")
@@ -244,6 +227,7 @@ struct WatchDeliveryContent: View {
             )
             .disabled(busy != nil)
             .accessibilityIdentifier("watch-hook-change")
+            outcome(.removeHook)
         }
     }
 

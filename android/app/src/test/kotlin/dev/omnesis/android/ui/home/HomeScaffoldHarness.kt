@@ -385,7 +385,7 @@ class HomeScaffoldHarness(
             throw AssertionError(
                 "condition not met within ${WAIT_TIMEOUT_MILLIS}ms; route=$currentRoute " +
                     "approvalId=$currentApprovalId visited=$visited " +
-                    "pending=${viewModel.privacyPendingCount.value} " +
+                    "pending=${viewModel.pendingDecisions.value.total} " +
                     "offer=${viewModel.pendingApprovalToPresent.value} requests=${gateway.requestPaths}",
                 timeout,
             )

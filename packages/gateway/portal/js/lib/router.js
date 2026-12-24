@@ -142,6 +142,8 @@ export function parseRoute() {
     return { view: "recordings", recordingId };
   }
 
+  if (path === "/portal/approvals" || path === "/portal/approvals/") return { view: "approvals" };
+
   if (path === "/portal/capture" || path === "/portal/capture/") {
     // `?day=YYYY-MM-DD` seeds the note history at that day — a
     // Manage-notes link from an old daily document lands on relevant
