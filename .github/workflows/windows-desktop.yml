@@ -67,6 +67,18 @@ jobs:
       - name: Clear the desktop
         # The runner's own console would cover the application.
         run: (New-Object -ComObject Shell.Application).MinimizeAll()
+      - name: Keep Windows's own settings off the desktop
+        # A runner may start with a paging file Windows made up. Its settings then come up over the
+        # application at any time, first with a message about it.
+        run: |
+          $script = Join-Path $env:RUNNER_TEMP 'end-settings.ps1'
+          Set-Content $script @'
+          while ($true) {
+            Get-Process SystemProperties* | Stop-Process -Force
+            Start-Sleep -Milliseconds 500
+          }
+          '@
+          Start-Process pwsh -WindowStyle Hidden -ArgumentList '-NoProfile', '-File', $script
       - name: Play the journeys
         shell: bash
         run: |

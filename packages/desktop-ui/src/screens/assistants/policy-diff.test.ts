@@ -27,6 +27,20 @@ describe("the comparison of two policy texts", () => {
     expect([marked(removed!), marked(added!)]).toEqual([["3"], ["7"]]);
   });
 
+  it("numbers each line by its place in the texts that hold it", () => {
+    const shown = rows(textChanges("a\nb\nc\nd\ne\nf\nold", "a\nb\nc\nd\ne\nf\nnew\nmore"));
+    expect(shown.map(({ kind, before, after }) => [kind, before, after])).toEqual([
+      ["same", 1, 1],
+      ["same", 2, 2],
+      ["gap", undefined, undefined],
+      ["same", 5, 5],
+      ["same", 6, 6],
+      ["removed", 7, undefined],
+      ["added", undefined, 7],
+      ["added", undefined, 8],
+    ]);
+  });
+
   it("never cuts an accent or an emoji in two", () => {
     const [removed, added] = rows(textChanges("cafe 👩\u200d💻", "cafe\u0301 👩\u200d🔬"));
     expect(marked(removed!)).toEqual(["e", "👩\u200d💻"]);

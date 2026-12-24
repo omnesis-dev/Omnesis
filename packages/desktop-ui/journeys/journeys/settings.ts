@@ -72,4 +72,86 @@ export const settingsJourneys: readonly Journey[] = [
       await stage.see("settings-remove");
     },
   },
+  {
+    id: "instructions",
+    title: "Tell Omnesis how to write answers, then clear it",
+    areas: ["settings"],
+    starts: "library",
+    async run(stage) {
+      await stage.click("sidebar-place-settings");
+      await stage.click("settings-tabs", { part: "ai" });
+      await stage.click("ai-instructions");
+      for (const text of ["Keep answers short.", ""]) {
+        await stage.fill("instructions-editor", text);
+        await stage.click("instructions-save");
+        await stage.see("instructions-saved");
+        await stage.picture(text ? "written" : "cleared");
+      }
+    },
+  },
+  {
+    id: "ai-service",
+    title: "Look for an AI service to connect and leave without giving it a key",
+    areas: ["settings"],
+    starts: "library",
+    async run(stage) {
+      await stage.click("sidebar-place-settings");
+      await stage.click("settings-tabs", { part: "ai" });
+      await stage.click("ai-provider-more");
+      await stage.fill("ai-services-search", "mistral");
+      await stage.gone("ai-provider-preset-openai");
+      await stage.click("ai-provider-preset-mistral");
+      await stage.gone("ai-services-search");
+      await stage.picture("key");
+      await stage.back();
+      await stage.see("ai-services-search");
+    },
+  },
+  {
+    id: "storage-limit",
+    title: "Limit the size of the library, then lift the limit",
+    areas: ["settings"],
+    starts: "library",
+    async run(stage) {
+      await stage.click("sidebar-place-settings");
+      await stage.click("settings-tabs", { part: "storage" });
+      await stage.click("storage-limit");
+      await stage.fill("storage-limit-size", "75");
+      await stage.picture("limit");
+      await stage.click("storage-save-limit");
+      await stage.click("storage-limit");
+      await stage.gone("storage-limit-size");
+    },
+  },
+  {
+    id: "restore-considered",
+    title: "Look at how a backup is restored and leave without doing it",
+    areas: ["lifecycle"],
+    starts: "library",
+    async run(stage) {
+      await stage.click("sidebar-place-settings");
+      await stage.click("settings-tabs", { part: "backups" });
+      // The list of backups pushes the rest of the page down as it arrives.
+      await stage.see("backup-status");
+      await stage.click("backup-restore");
+      await stage.gone("backup-create");
+      await stage.picture("restore");
+      await stage.back();
+      await stage.see("backup-create");
+    },
+  },
+  {
+    id: "connection",
+    title: "See how other devices reach the library, and follow it to Setup",
+    areas: ["connection"],
+    starts: "library",
+    async run(stage) {
+      await stage.click("sidebar-place-settings");
+      await stage.click("settings-connection");
+      await stage.see("connection-steps");
+      await stage.picture("connection");
+      await stage.click("connection-open-setup");
+      await stage.selected("navItem", "sidebar-place-setup");
+    },
+  },
 ];

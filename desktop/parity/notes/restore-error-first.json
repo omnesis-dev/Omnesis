@@ -1,0 +1,6 @@
+{
+  "area": "lifecycle",
+  "changed": "shared",
+  "status": "settled",
+  "reason": "A failed check shows its message above Try Again, as the Mac app does."
+}

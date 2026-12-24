@@ -48,4 +48,24 @@ export const setupJourneys: readonly Journey[] = [
       await stage.picture("account");
     },
   },
+  {
+    id: "checklist",
+    title: "Follow each optional step of Setup and come back",
+    areas: ["checklist"],
+    starts: "library",
+    async run(stage) {
+      for (const [step, opened] of Object.entries({
+        "setup-models": "settings-tabs",
+        "setup-iphone": "connect-device",
+        "setup-browser-extension": undefined,
+      })) {
+        await stage.click("sidebar-place-setup");
+        await stage.see("setup-sources");
+        await stage.click(step);
+        if (opened) await stage.see(opened);
+        await stage.gone("setup-sources");
+        await stage.picture(step);
+      }
+    },
+  },
 ];

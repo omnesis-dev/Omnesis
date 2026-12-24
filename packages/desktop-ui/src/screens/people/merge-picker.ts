@@ -33,7 +33,7 @@ export class MergePicker extends Screen {
     if (this.#merging) return;
     const agreed = await this.#app.nav.confirm({
       name: "merge-confirm",
-      title: `Merge ${other.canonicalName} into ${this.person.name}?`,
+      title: `Merge ${this.person.name} and ${other.canonicalName}?`,
       message: "They become one person with every name, address and document of both.",
       action: "Merge",
     });

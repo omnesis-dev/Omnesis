@@ -218,6 +218,19 @@ describe("the journey stage", () => {
     expect(application.events.at(-1)?.node).toBe(far.id);
   });
 
+  it("moves a control clear of the end of the window", async () => {
+    // Its centre is on the last line of the window, where the taskbar starts.
+    application.add("edge", SCREEN.height - BAR - 21);
+    await stage.click("edge");
+    expect(application.scrolled).toBeGreaterThan(0);
+  });
+
+  it("does not scroll for a control that is well inside the window", async () => {
+    application.add("inside", 400);
+    await stage.click("inside");
+    expect(application.scrolled).toBe(0);
+  });
+
   it("opens a sidebar that a narrow window hides", async () => {
     const sidebar = application.add("sidebar", 0, {
       kind: "sidebar",
@@ -293,6 +306,14 @@ describe("the journeys", () => {
     expect(new Set(journeys.map(({ id }) => id)).size).toBe(journeys.length);
     for (const journey of journeys)
       for (const area of journey.areas) expect(Object.keys(map.areas)).toContain(area);
+  });
+
+  it("prove every area of the parity map", async () => {
+    const map = JSON.parse(
+      await readFile(new URL("../../../desktop/parity/areas.json", import.meta.url), "utf8"),
+    ) as { areas: Record<string, unknown> };
+    const proven = new Set(journeys.flatMap(({ areas }) => areas));
+    expect(Object.keys(map.areas).filter((area) => !proven.has(area))).toEqual([]);
   });
 });
 

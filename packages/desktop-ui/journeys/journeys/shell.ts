@@ -23,4 +23,21 @@ export const shellJourneys: readonly Journey[] = [
       }
     },
   },
+  {
+    id: "shell-keyboard",
+    title: "Reach a new conversation, search and Settings from the keyboard alone",
+    areas: ["shell"],
+    starts: "library",
+    async run(stage) {
+      await stage.click("sidebar-place-people");
+      await stage.selected("navItem", "sidebar-place-people");
+      await stage.press("ctrl+n");
+      await stage.see("chat-empty-title");
+      await stage.press("ctrl+comma");
+      await stage.see("settings-tabs");
+      await stage.press("ctrl+f");
+      await stage.see("library-search-submit");
+      await stage.picture("search");
+    },
+  },
 ];

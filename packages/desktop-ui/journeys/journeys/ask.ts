@@ -31,4 +31,30 @@ export const askJourneys: readonly Journey[] = [
       await stage.first("chat-citations-");
     },
   },
+  {
+    id: "conversation-delete",
+    title: "Pin a conversation, change your mind about deleting it, then delete it",
+    areas: ["ask"],
+    starts: "library",
+    async run(stage) {
+      const question = `what happened on day ${Date.now() % 100_000}`;
+      await stage.click("sidebar-place-ask");
+      await stage.fill("chat-input", question);
+      await stage.press("Return");
+      const conversation = await stage.titled("sidebar-conversation-", question);
+      await stage.click(conversation, { part: "menu" });
+      await stage.click(conversation, { part: "pin" });
+      await stage.picture("pinned");
+      const remove = async (answer: string): Promise<void> => {
+        await stage.click(conversation, { part: "menu" });
+        await stage.click(conversation, { part: "delete" });
+        await stage.click("sidebar-conversation-delete-confirm", { part: answer });
+        await stage.gone("sidebar-conversation-delete-confirm");
+      };
+      await remove("cancel");
+      await stage.see(conversation);
+      await remove("confirm");
+      await stage.gone(conversation);
+    },
+  },
 ];

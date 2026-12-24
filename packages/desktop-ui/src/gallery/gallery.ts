@@ -786,11 +786,12 @@ export class Gallery {
       ui.diff({
         label: "Policy changes",
         lines: [
-          { kind: "same", spans: [{ text: "Share calendar events." }] },
-          { kind: "removed", spans: [{ text: "Share all mail." }] },
+          { kind: "same", spans: [{ text: "Share calendar events." }], before: 1, after: 1 },
+          { kind: "removed", spans: [{ text: "Share all mail." }], before: 2 },
           {
             kind: "added",
             spans: [{ text: "Share mail " }, { text: "from work", highlight: true }],
+            after: 2,
           },
           { kind: "gap", spans: [{ text: "12 lines" }] },
         ],

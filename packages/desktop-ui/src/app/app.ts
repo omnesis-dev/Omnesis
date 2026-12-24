@@ -5,6 +5,7 @@ import { ui, type Children, type UiNode } from "../runtime/element.js";
 import { interactionContent, interactionTitle } from "../screens/interaction.js";
 import { ChecklistReadiness } from "../screens/checklist/index.js";
 import { ApprovalNotices } from "../screens/assistants/index.js";
+import { explainClosing } from "../screens/closing-notice.js";
 import { closedSettingsScreen } from "../screens/settings/index.js";
 import { askQuestion, draftQuestion, showConversation } from "../screens/links.js";
 import { setupScreen } from "../screens/setup/setup.js";
@@ -120,6 +121,7 @@ export class App {
       runtime.invalidate();
     });
     this.#notices = new ApprovalNotices(this);
+    explainClosing(this);
     const showTray = (shows: boolean): void => {
       this.#showsTray = shows;
       if (shows && !this.#tray) {
@@ -163,6 +165,11 @@ export class App {
   get library(): Library {
     if (!this.#library) throw new Error("No library is open.");
     return this.#library;
+  }
+
+  /** Whether the desktop shows the tray icon. */
+  get showsTray(): boolean {
+    return this.#showsTray;
   }
 
   /** A question from outside the window is sent as soon as a library opens. */

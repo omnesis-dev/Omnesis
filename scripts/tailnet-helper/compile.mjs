@@ -11,8 +11,8 @@ import { setTimeout as delay } from "node:timers/promises";
 // (including a checksum mismatch) makes the whole attempt ineligible for retry.
 function transientDownload(line) {
   return (
-    /(?:Get|reading) "?https?:\/\/[^"\s]+\/@v\/[^"\s]+\.(?:zip|mod|info)"?: /u.test(line) &&
-    /(?:i\/o timeout|operation timed out|TLS handshake timeout|connection reset by peer|unexpected EOF|: EOF|: (?:429|500|502|503|504) [\w ]+)$/u.test(
+    /(?:Get|read|reading) "?https?:\/\/[^"\s]+\/@v\/[^"\s]+\.(?:zip|mod|info)"?: /u.test(line) &&
+    /(?:i\/o timeout|operation timed out|TLS handshake timeout|connection reset by peer|no route to host|network is unreachable|unexpected EOF|: EOF|: (?:429|500|502|503|504) [\w ]+)$/u.test(
       line,
     )
   );

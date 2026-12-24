@@ -49,9 +49,9 @@ export class RestoreScreen extends Screen {
       { name: "restore", title: this.#title(), width: "reading" },
       ui.stack(
         { gap: "loose" },
-        this.#content(),
         flow.failure !== undefined &&
           ui.statusCard({ name: "restore-error", kind: "failed", title: flow.failure }),
+        this.#content(),
         flow.busy &&
           ui.progress({
             name: "restore-progress",

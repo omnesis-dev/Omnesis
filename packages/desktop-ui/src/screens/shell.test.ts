@@ -149,6 +149,34 @@ describe("the tray", () => {
   });
 });
 
+describe("closing the window", () => {
+  const shown = async (value: boolean): Promise<void> => {
+    ui.runtime.receive({ type: "app", name: "visibility", value });
+    await ui.settle();
+  };
+  const told = () => ui.calls.filter(({ method }) => method === "notify");
+
+  it("says once that Omnesis goes on, and opens it again from there", async () => {
+    await open({ hasTray: true });
+    await shown(false);
+    expect(told()).toMatchObject([
+      { params: { notification: { title: "Omnesis is still running" } } },
+    ]);
+    ui.runtime.receive({ type: "app", name: "notification", value: "omnesis.closed" });
+    await ui.settle();
+    expect(ui.calls.at(-1)?.method).toBe("presentWindow");
+    await shown(true);
+    await shown(false);
+    expect(told()).toHaveLength(1);
+  });
+
+  it("names the tray icon only where the desktop shows one", async () => {
+    await open();
+    await shown(false);
+    expect(JSON.stringify(told())).not.toContain("tray");
+  });
+});
+
 describe("a connection that ends and comes back", () => {
   const away = async (installationId = "home-1"): Promise<void> => {
     const { connection: _, ...rest } = readyState;
