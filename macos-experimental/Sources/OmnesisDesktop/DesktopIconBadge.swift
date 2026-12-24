@@ -21,7 +21,7 @@ struct DesktopIconBadge: View {
             } else if art.image != nil, !art.isAppIcon {
                 DesktopIdentityIcon(art: art, size: size * Self.glyphScale)
                     .frame(width: size, height: size)
-                    .background(background, in: RoundedRectangle(cornerRadius: size * 0.24))
+                    .background(art.badgeSurface, in: RoundedRectangle(cornerRadius: size * 0.24))
             } else {
                 // A symbol, or an app icon not drawn yet: the identity icon's own badge at full size.
                 DesktopIdentityIcon(art: DesktopIdentityArt(color: art.color, background: art.background, symbol: art.symbol), size: size)
@@ -30,9 +30,29 @@ struct DesktopIconBadge: View {
         .frame(width: size, height: size)
         .accessibilityHidden(true)
     }
+}
 
-    private var background: Color {
-        art.background.flatMap(Color.init(desktopHex:)) ?? DesktopTheme.accent.opacity(0.12)
+extension DesktopIdentityArt {
+    private static let lightestDark: UInt32 = 0x60
+
+    /// The colour behind the art. Most sources declare one dark enough to be a hole in a light
+    /// window, so there the art stands on a pale tint of the source's own colour instead.
+    var badgeSurface: Color {
+        guard let background, let declared = Color(desktopHex: background) else {
+            return DesktopTheme.accent.opacity(0.12)
+        }
+        guard Self.isDark(background) else { return declared }
+        let accent = NSColor(color.flatMap(Color.init(desktopHex:)) ?? .gray)
+        let tint = NSColor.white.blended(withFraction: 0.12, of: accent) ?? .white
+        let dark = NSColor(declared)
+        return Color(nsColor: NSColor(name: nil) { appearance in
+            appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : tint
+        })
+    }
+
+    static func isDark(_ hex: String) -> Bool {
+        guard let number = UInt32(hex.trimmingCharacters(in: CharacterSet(charactersIn: "# ")), radix: 16) else { return false }
+        return max((number >> 16) & 255, (number >> 8) & 255, number & 255) < lightestDark
     }
 }
 

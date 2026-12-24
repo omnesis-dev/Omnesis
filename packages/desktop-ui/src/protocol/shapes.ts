@@ -141,6 +141,7 @@ export const icon = shape("Icon", {
   darkAsset: optional(string, "Replaces asset on a dark surface."),
   color: optional(string, "Foreground, as #RRGGBB."),
   background: optional(string, "Badge surface behind the image, as #RRGGBB."),
+  darkBackground: optional(string, "Replaces background on a dark surface."),
   template: optional(boolean, "Draw the image in the surrounding text colour."),
   badge: optional(boolean, "Place the icon on a rounded square."),
 });

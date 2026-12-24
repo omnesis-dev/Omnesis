@@ -62,7 +62,7 @@ export const sourcesJourneys: readonly Journey[] = [
     async run(stage) {
       await stage.click("sidebar-place-sources");
       await stage.click("sources-table", {
-        part: await stage.part("sources-table", "Apple Contacts"),
+        part: await stage.part("sources-table", "Apple Calendar"),
       });
       await stage.click("source-settings-pause");
       await stage.see("source-settings-paused");
@@ -79,7 +79,7 @@ export const sourcesJourneys: readonly Journey[] = [
     async run(stage) {
       await stage.click("sidebar-place-sources");
       await stage.click("sources-table", {
-        part: await stage.part("sources-table", "Apple Contacts"),
+        part: await stage.part("sources-table", "Apple Calendar"),
       });
       const { props } = await stage.see("source-setting-syncInterval");
       const before = String(props?.["value"] ?? "");

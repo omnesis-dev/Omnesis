@@ -92,7 +92,7 @@ internal sealed class IconImage : IDisposable
         // A logo without a square takes the same room as one with, so the titles beside them line up.
         int side = badge || icon.Asset is not null ? imageSize : -1;
         frame.SetSizeRequest(side, side);
-        if (icon.Background is { } background) Paint(frame, "background-color", background);
+        if ((appearance.Dark ? icon.DarkBackground ?? icon.Background : icon.Background) is { } background) Paint(frame, "background-color", background);
 
         int drawn = badge ? imageSize * 5 / 8 : imageSize;
         if ((appearance.Dark ? icon.DarkAsset ?? icon.Asset : icon.Asset) is { } id && assets.Find(id) is { } asset
@@ -175,6 +175,8 @@ internal sealed class StatusMark
     public void AllowTwoLines()
     {
         label.SetWrap(true);
+        // A label that wraps otherwise asks for less room than its words need, and wraps beside empty space.
+        label.SetNaturalWrapMode(Gtk.NaturalWrapMode.None);
         label.SetLines(2);
         label.SetXalign(0);
     }

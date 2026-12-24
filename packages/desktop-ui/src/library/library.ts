@@ -10,6 +10,7 @@ import { SourceDescriptors } from "./descriptors.js";
 import { HealthMonitor } from "./health.js";
 import { Conversations, type Unsent } from "./conversations.js";
 import { OwnerApi } from "./owner.js";
+import type { LibraryConnection } from "../app/lifecycle.js";
 
 export const sourceRow = z.looseObject({
   id: z.string(),
@@ -100,6 +101,14 @@ export class Library extends Model {
     this.conversations.start();
     this.health.start();
     this.approvals.start();
+  }
+
+  /** The same library under another credential or name for this computer: every page stays open. */
+  renew(connection: LibraryConnection): void {
+    this.api.renew(connection);
+    void this.#descriptors?.refresh();
+    for (const part of [this, this.health, this.approvals, this.conversations]) void part.refresh();
+    this.changed();
   }
 
   /** The kinds of source that can be added, read when a page first needs them. */

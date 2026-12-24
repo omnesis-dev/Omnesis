@@ -351,7 +351,8 @@ descriptor at `packages/providers/hermes/src/icons.ts`, is rendered from the
 
 `packages/gateway/portal/img/agents/antigravity.svg` is the Antigravity icon
 (`icons/antigravity-color.svg`) from [LobeHub Icons](https://github.com/lobehub/lobe-icons)
-(npm package `@lobehub/icons-static-svg` 1.95.1), with its sizing attributes removed:
+(npm package `@lobehub/icons-static-svg` 1.95.1), with its sizing attributes removed,
+and `antigravity.png` beside it is a raster of the same drawing:
 
 > Copyright (c) 2023 LobeHub
 >

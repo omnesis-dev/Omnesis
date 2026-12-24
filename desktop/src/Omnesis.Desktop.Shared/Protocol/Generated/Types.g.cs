@@ -298,6 +298,8 @@ public sealed record Icon
     public string? Color { get; init; }
     /// <summary>Badge surface behind the image, as #RRGGBB.</summary>
     public string? Background { get; init; }
+    /// <summary>Replaces background on a dark surface.</summary>
+    public string? DarkBackground { get; init; }
     /// <summary>Draw the image in the surrounding text colour.</summary>
     public bool? Template { get; init; }
     /// <summary>Place the icon on a rounded square.</summary>

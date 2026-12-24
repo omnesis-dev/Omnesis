@@ -33,6 +33,8 @@ export const shellJourneys: readonly Journey[] = [
       await stage.selected("navItem", "sidebar-place-people");
       await stage.press("ctrl+n");
       await stage.see("chat-empty-title");
+      // With the cursor in the question, where a text box has shortcuts of its own.
+      await stage.type("When");
       await stage.press("ctrl+comma");
       await stage.see("settings-tabs");
       await stage.press("ctrl+f");

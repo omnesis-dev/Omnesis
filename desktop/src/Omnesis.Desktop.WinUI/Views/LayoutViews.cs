@@ -436,7 +436,7 @@ internal sealed class TileView : WinView<TileProps>
     private readonly BadgeLabel badge = new();
     private readonly BusyMark busy = new();
     private readonly MoreMenu more;
-    private readonly PanelSlot children = new(new StackingPanel { Gap = 8, Margin = new Thickness(0, 8, 0, 0) }) { Placing = child => child.Element.HorizontalAlignment = HorizontalAlignment.Center };
+    private readonly PanelSlot children = new(new StackingPanel { Gap = 8, Margin = new Thickness(0, 8, 0, 0) });
 
     public TileView(TileEvents events, Kit kit)
     {
@@ -471,7 +471,7 @@ internal sealed class TileView : WinView<TileProps>
     {
         bool centred = props.Square == true;
         HorizontalAlignment across = centred ? HorizontalAlignment.Center : HorizontalAlignment.Left;
-        foreach (FrameworkElement part in new FrameworkElement[] { icon.Element, title, detail, marks }) part.HorizontalAlignment = across;
+        foreach (FrameworkElement part in new FrameworkElement[] { icon.Element, title, detail, marks, children.Panel }) part.HorizontalAlignment = across;
         title.TextAlignment = detail.TextAlignment = centred ? TextAlignment.Center : TextAlignment.Left;
         content.VerticalAlignment = VerticalAlignment.Top;
         content.MinHeight = centred ? 128 : 0;

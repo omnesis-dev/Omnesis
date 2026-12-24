@@ -1,6 +1,0 @@
-{
-  "area": "shell",
-  "changed": "shared",
-  "status": "settled",
-  "reason": "Closing the window tells the owner once that Omnesis goes on. The Mac app says so in its menu bar menu."
-}

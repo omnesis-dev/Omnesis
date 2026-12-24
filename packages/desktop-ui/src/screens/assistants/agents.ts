@@ -32,7 +32,8 @@ const logos: { readonly [K in Exclude<AgentKind, "other">]: string } = {
   chatgpt: OPENAI,
   grok: "/model-logos/xai.svg",
   muse: "/model-logos/meta.svg",
-  antigravity: "/portal/img/agents/antigravity.svg",
+  // The drawing beside it uses masks and filters, which Windows does not draw.
+  antigravity: "/portal/img/agents/antigravity.png",
   openclaw: "/portal/img/agents/openclaw.svg",
   hermes: "/portal/img/agents/hermes.png",
 };

@@ -30,6 +30,9 @@ describe("the connection to a library", () => {
     try {
       expect(await api.json("GET", "/status", z.object({ ok: z.boolean() }))).toEqual({ ok: true });
       expect(seen).toEqual(["/status", `Bearer ${token}`]);
+      api.renew({ ...api.connection, token: "another" });
+      await api.json("GET", "/status", z.object({ ok: z.boolean() }));
+      expect(seen.at(-1)).toBe("Bearer another");
     } finally {
       api.close();
       proxy.close();
