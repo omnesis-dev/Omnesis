@@ -3,23 +3,19 @@
 
 package dev.omnesis.android.ui.home
 
+import dev.omnesis.android.feature.recording.ui.RecordingRestoreNotice
+import dev.omnesis.android.feature.recording.ui.recordingRestoreNotice
 import dev.omnesis.android.session.ReconnectedNotice
 import dev.omnesis.android.notifications.NotificationApprovalKind
 import android.net.Uri
 import dev.omnesis.android.BuildConfig
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.lifecycle.Lifecycle
@@ -37,11 +33,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
@@ -62,7 +54,6 @@ import dev.omnesis.android.ui.common.NotificationSetupIssue
 import dev.omnesis.android.ui.common.showsNotificationIssueGlobally
 import dev.omnesis.android.ui.common.NotificationWarningDismissal
 import dev.omnesis.android.ui.common.notificationSetupIssue
-import dev.omnesis.android.designsystem.theme.OmSpacing
 import dev.omnesis.android.ui.capture.CaptureScreen
 import dev.omnesis.android.ui.capture.CaptureSurface
 import dev.omnesis.android.ui.devannotate.DevAnnotationDialog
@@ -92,7 +83,6 @@ import dev.omnesis.android.ui.privacy.PrivacyExchangeDetailScreen
 import dev.omnesis.android.ui.privacy.ApprovalHookScreen
 import dev.omnesis.android.ui.privacy.PoliciesListScreen
 import dev.omnesis.android.ui.privacy.PrivacyPolicyScreen
-import dev.omnesis.android.feature.recording.ui.RecordingRestoreBanner
 import dev.omnesis.android.feature.recording.ui.RecordingRestoreReviewScreen
 import dev.omnesis.android.feature.recording.ui.RecordingScreen
 import dev.omnesis.android.feature.recording.ui.RecordingSpeakersScreen
@@ -740,8 +730,81 @@ fun HomeScaffold(
             )
         },
     ) {
+      // Everything there is to say over whichever screen is in front, the most urgent first. A request says nothing
+      // on the page that decides it, and phone setup is left alone.
+      val restoreNotice = if (BuildConfig.CONVERSATION_RECORDING_ENABLED) recordingRestoreNotice() else null
+      val notices = if (currentRoute == PHONE_SETUP_ROUTE_PATTERN) emptyList() else buildList {
+          accessPending.banner?.takeIf { currentRoute != ACCESS_AUTHORIZATION_ROUTE_PATTERN }?.let { offer ->
+              add(HomeNotice("access") {
+                  AccessPendingRequestBanner(
+                      offer = offer,
+                      onReview = {
+                          closeDrawer()
+                          nav.navigate(
+                              accessAuthorizationRoute(
+                                  code = null,
+                                  nonce = System.nanoTime(),
+                                  pairing = vm.accessAuthorizationPairing(),
+                                  requestId = offer.newest.id,
+                              ),
+                          ) { launchSingleTop = true }
+                      },
+                      onDismiss = vm::dismissAccessPending,
+                  )
+              })
+          }
+          // One banner however many devices wait.
+          pairingPending.banner?.takeIf { !showDeviceApprovals }?.let { offer ->
+              add(HomeNotice("pairing") {
+                  PairingRequestBanner(offer = offer, onReview = ::openPairingRequests, onDismiss = vm::dismissPairingPending)
+              })
+          }
+          if (restoreNotice != null && currentRoute != RECORDING_RESTORE_ROUTE) {
+              add(HomeNotice("recordings") {
+                  RecordingRestoreNotice(
+                      onReview = {
+                          closeDrawer()
+                          nav.navigate(RECORDING_RESTORE_ROUTE) { launchSingleTop = true }
+                      },
+                      onDismiss = restoreNotice,
+                  )
+              })
+          }
+          // Settings lists each of these itself.
+          val permissionIssues = permissionHealth.sumOf { it.actionable.size }
+          if (permissionIssues > 0 && currentRoute != SETTINGS_ROUTE) {
+              add(HomeNotice("permissions") {
+                  GlobalHealthWarningBanner(
+                      notificationNeedsAttention = false,
+                      permissionIssueCount = permissionIssues,
+                      onOpenSettings = openSettings,
+                  )
+              })
+          }
+          if (notificationNeedsAttention && currentRoute != SETTINGS_ROUTE) {
+              add(HomeNotice("notifications") {
+                  GlobalHealthWarningBanner(
+                      notificationNeedsAttention = true,
+                      permissionIssueCount = 0,
+                      onOpenSettings = openSettings,
+                      onDismissNotification = dismissNotificationWarning,
+                  )
+              })
+          }
+          reconnectedNotice?.let { notice ->
+              add(HomeNotice("reconnected") { ReconnectedBanner(notice, onDismiss = onDismissReconnectedNotice) })
+          }
+      }
       Box(Modifier.fillMaxSize()) {
-        NavHost(navController = nav, startDestination = "agent") {
+        Column(Modifier.fillMaxSize()) {
+        HomeNotices(notices)
+        NavHost(
+            navController = nav,
+            startDestination = "agent",
+            // The notices already sit below the status bar, so the screen under them must not clear it again.
+            modifier = Modifier.weight(1f)
+                .then(if (notices.isEmpty()) Modifier else Modifier.consumeWindowInsets(WindowInsets.statusBars)),
+        ) {
             composable("agent") {
                 AgentScreen(
                     onOpenMenu = { openDrawer() },
@@ -1298,6 +1361,7 @@ fun HomeScaffold(
             composable("notes") {
                 NotesHistoryScreen(
                     onBack = { nav.popBackStack() },
+                    onOpenMenu = { openDrawer() },
                     onCapture = { openCapture(CaptureSurface.APP) },
                     onOpenTask = { taskId -> vm.focusTask(taskId); nav.navigate("tasks") { launchSingleTop = true } },
                     onOpenConversation = { id ->
@@ -1381,62 +1445,6 @@ fun HomeScaffold(
                 )
             }
         }
-
-        // The app-wide banners sit below each screen's app bar. The access banner names the
-        // newest request waiting on the owner everywhere but inside the wizard that decides
-        // it; the health warning stays bounded here because its detailed list is in Settings.
-        if (currentRoute != PHONE_SETUP_ROUTE_PATTERN) Column(
-            modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(
-                start = OmSpacing.md,
-                top = 56.dp,
-                end = OmSpacing.md,
-            ),
-            verticalArrangement = Arrangement.spacedBy(OmSpacing.sm),
-        ) {
-            reconnectedNotice?.let { notice -> ReconnectedBanner(notice, onDismiss = onDismissReconnectedNotice) }
-            val waitingOffer = accessPending.banner
-            if (waitingOffer != null && currentRoute != ACCESS_AUTHORIZATION_ROUTE_PATTERN) {
-                AccessPendingRequestBanner(
-                    offer = waitingOffer,
-                    onReview = {
-                        closeDrawer()
-                        nav.navigate(
-                            accessAuthorizationRoute(
-                                code = null,
-                                nonce = System.nanoTime(),
-                                pairing = vm.accessAuthorizationPairing(),
-                                requestId = waitingOffer.newest.id,
-                            ),
-                        ) { launchSingleTop = true }
-                    },
-                    onDismiss = vm::dismissAccessPending,
-                )
-            }
-            // One banner however many devices wait; it sits with the access banner, not over it.
-            val pairingOffer = pairingPending.banner
-            if (pairingOffer != null && !showDeviceApprovals) {
-                PairingRequestBanner(
-                    offer = pairingOffer,
-                    onReview = ::openPairingRequests,
-                    onDismiss = vm::dismissPairingPending,
-                )
-            }
-            if (BuildConfig.CONVERSATION_RECORDING_ENABLED && currentRoute != RECORDING_RESTORE_ROUTE) {
-                RecordingRestoreBanner(
-                    onReview = {
-                        closeDrawer()
-                        nav.navigate(RECORDING_RESTORE_ROUTE) { launchSingleTop = true }
-                    },
-                )
-            }
-            if (currentRoute != SETTINGS_ROUTE) {
-                GlobalHealthWarningBanner(
-                    notificationNeedsAttention = notificationNeedsAttention,
-                    permissionIssueCount = permissionHealth.sumOf { it.actionable.size },
-                    onOpenSettings = openSettings,
-                    onDismissNotification = dismissNotificationWarning,
-                )
-            }
         }
 
         if (showDeviceApprovals) {

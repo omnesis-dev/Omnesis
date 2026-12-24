@@ -555,18 +555,6 @@ final class PreviewSnapshotTests: XCTestCase {
             size: row
         )
         snapshot(
-            VStack(spacing: 0) {
-                AccessPendingRequestBanner(
-                    offer: AccessPendingRequestBannerOffer(newest: PreviewMocks.accessPendingRequests[0], count: 1),
-                    onReview: {},
-                    onDismiss: {}
-                )
-                PairingRequestBanner(offer: PairingRequestBannerOffer(count: 1), onReview: {}, onDismiss: {})
-            },
-            name: "198c-pairing-and-access-request-banners",
-            size: CGSize(width: 393, height: 220)
-        )
-        snapshot(
             PairingRequestBanner(offer: PairingRequestBannerOffer(count: 12), onReview: {}, onDismiss: {})
                 .environment(\.dynamicTypeSize, .accessibility2),
             name: "198d-pairing-request-banner-large-narrow",
@@ -3247,18 +3235,8 @@ final class PreviewSnapshotTests: XCTestCase {
         let store = AppStore.preview()
         func row(candidates: Int, rules: Int) -> some View {
             HStack(spacing: 12) {
-                MergeShortcutPill(
-                    count: candidates,
-                    noun: "merge candidate",
-                    systemImage: "person.2.badge.gearshape",
-                    action: {}
-                )
-                MergeShortcutPill(
-                    count: rules,
-                    noun: "merge rule",
-                    systemImage: "arrow.triangle.merge",
-                    action: {}
-                )
+                MergeShortcutPill.duplicates(candidates) {}
+                MergeShortcutPill.merges(rules) {}
             }
         }
         let view = VStack(spacing: 12) {
@@ -3396,36 +3374,34 @@ final class PreviewSnapshotTests: XCTestCase {
         snapshot(view.environment(store), name: "28-merged-from-sheet")
     }
 
-    func testMergeRulesList() {
-        // Read-only merge-rules viewer: partial-page stats are labelled as
-        // loaded results above a user single-pair rule, a system rule, and a
-        // three-rule cluster-merge card.
+    func testMergedPeopleList() {
+        // One page of several, so the count says it covers what has loaded.
         let store = AppStore.preview()
         let view = NavigationStack {
-            MergeRulesList(
+            MergedPeopleList(
                 identities: MergeIdentity.build(from: PreviewMocks.mergeRules, filter: .all, query: ""),
                 query: .constant(""),
                 filter: .constant(.all),
                 paging: CursorPagingState(nextCursor: "preview-next")
             )
             .background(Theme.bgPrimary.ignoresSafeArea())
-            .navigationTitle("Merge rules")
+            .navigationTitle("Merged people")
             .navigationBarTitleDisplayMode(.inline)
         }
         snapshot(view.environment(store), name: "29-merge-rules-list")
     }
 
     func testMergeRulesEmpty() {
-        // Empty-state copy + icon when the people graph has no merges.
+        // Nobody is merged.
         let store = AppStore.preview()
         let view = NavigationStack {
-            MergeRulesList(
+            MergedPeopleList(
                 identities: [],
                 query: .constant(""),
                 filter: .constant(.all)
             )
             .background(Theme.bgPrimary.ignoresSafeArea())
-            .navigationTitle("Merge rules")
+            .navigationTitle("Merged people")
             .navigationBarTitleDisplayMode(.inline)
         }
         snapshot(view.environment(store), name: "29b-merge-rules-empty")
@@ -3434,23 +3410,21 @@ final class PreviewSnapshotTests: XCTestCase {
     func testMergeRulesEmptyTruncated() {
         let store = AppStore.preview()
         let view = NavigationStack {
-            MergeRulesList(
+            MergedPeopleList(
                 identities: [],
                 query: .constant(""),
                 filter: .constant(.all),
                 paging: CursorPagingState(isTruncated: true)
             )
             .background(Theme.bgPrimary.ignoresSafeArea())
-            .navigationTitle("Merge rules")
+            .navigationTitle("Merged people")
             .navigationBarTitleDisplayMode(.inline)
         }
         snapshot(view.environment(store), name: "29c-merge-rules-empty-truncated")
     }
 
     func testMergeCandidatesList() {
-        // Merge-candidate review queue: stats bar, hint, a two-member
-        // cluster and a three-member cluster with checkable members + the
-        // Merge / Dismiss actions.
+        // A suggestion of two people and one of three.
         let store = AppStore.preview()
         let view = NavigationStack {
             MergeCandidatesList(
@@ -3460,14 +3434,14 @@ final class PreviewSnapshotTests: XCTestCase {
                 paging: CursorPagingState(nextCursor: "preview-next")
             )
             .background(Theme.bgPrimary.ignoresSafeArea())
-            .navigationTitle("Merge candidates")
+            .navigationTitle("Possible duplicates")
             .navigationBarTitleDisplayMode(.inline)
         }
         snapshot(view.environment(store), name: "30-merge-candidates-list")
     }
 
     func testMergeCandidatesEmpty() {
-        // Empty-state copy + icon when there are no pending candidates.
+        // Nothing to review.
         let store = AppStore.preview()
         let empty = MergeCandidatesPage(
             items: [],
@@ -3480,7 +3454,7 @@ final class PreviewSnapshotTests: XCTestCase {
                 query: .constant("")
             )
             .background(Theme.bgPrimary.ignoresSafeArea())
-            .navigationTitle("Merge candidates")
+            .navigationTitle("Possible duplicates")
             .navigationBarTitleDisplayMode(.inline)
         }
         snapshot(view.environment(store), name: "30b-merge-candidates-empty")
@@ -12916,31 +12890,25 @@ extension PreviewSnapshotTests {
         var approved = PreviewMocks.watchInstructionChange
         approved.state = WatchInstructionsState(current: approved.state.change?.proposed, change: nil)
         approved.decided = .approve
-        let view = ScrollView {
-            VStack(spacing: Theme.Spacing.lg) {
-                WatchInstructionChangeCard(presentation: passkey)
-                WatchInstructionChangeCard(presentation: portalOnly)
-                WatchInstructionChangeCard(presentation: approved)
-            }
-            .padding(Theme.Spacing.lg)
+        let view = Form {
+            Section { WatchInstructionChangeCard(presentation: passkey) }.groupedRows()
+            Section { WatchInstructionChangeCard(presentation: portalOnly) }.groupedRows()
+            Section { WatchInstructionChangeCard(presentation: approved) }.groupedRows()
         }
-        .background(Theme.bgPrimary)
+        .groupedPage()
         snapshot(view, name: "345-watch-instruction-change-states", size: CGSize(width: 393, height: 1700))
     }
 
     /// A decision on its way, one that did not go through, a change the agent
     /// replaced while the owner read it, and one decided elsewhere.
     func testWatchInstructionChangeCardOutcomes() {
-        let view = ScrollView {
-            VStack(spacing: Theme.Spacing.lg) {
-                WatchInstructionChangeCard(presentation: PreviewMocks.watchInstructionChangeDeciding)
-                WatchInstructionChangeCard(presentation: PreviewMocks.watchInstructionChangeFailed)
-                WatchInstructionChangeCard(presentation: PreviewMocks.watchInstructionChangeSuperseded)
-                WatchInstructionChangeCard(presentation: PreviewMocks.watchInstructionChangeAlreadyDecided)
-            }
-            .padding(Theme.Spacing.lg)
+        let view = Form {
+            Section { WatchInstructionChangeCard(presentation: PreviewMocks.watchInstructionChangeDeciding) }.groupedRows()
+            Section { WatchInstructionChangeCard(presentation: PreviewMocks.watchInstructionChangeFailed) }.groupedRows()
+            Section { WatchInstructionChangeCard(presentation: PreviewMocks.watchInstructionChangeSuperseded) }.groupedRows()
+            Section { WatchInstructionChangeCard(presentation: PreviewMocks.watchInstructionChangeAlreadyDecided) }.groupedRows()
         }
-        .background(Theme.bgPrimary)
+        .groupedPage()
         snapshot(view, name: "347-watch-instruction-change-outcomes", size: CGSize(width: 393, height: 1550))
     }
 
