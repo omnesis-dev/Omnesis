@@ -17,6 +17,9 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const { WIRE_FIXTURES, renderWireFixture } = await import(
   join(root, "packages/core/src/wire-fixtures.ts")
 );
+const { renderPolicySectionsFixture } = await import(
+  join(root, "packages/gateway/src/testing/policy-sections-fixture.ts")
+);
 
 // Every place the corpus has to exist. The native hosts receive one module
 // directory each — the dispatcher rsyncs `android/` and `ios/`, not the
@@ -34,7 +37,8 @@ for (const dir of DESTINATIONS) {
   for (const fixture of WIRE_FIXTURES) {
     writeFileSync(join(dir, `${fixture.name}.json`), renderWireFixture(fixture));
   }
+  writeFileSync(join(dir, "privacy-policy-sections.json"), renderPolicySectionsFixture());
 }
 process.stdout.write(
-  `wrote ${WIRE_FIXTURES.length} wire fixtures to ${DESTINATIONS.length} destinations\n`,
+  `wrote ${WIRE_FIXTURES.length + 1} wire fixtures to ${DESTINATIONS.length} destinations\n`,
 );

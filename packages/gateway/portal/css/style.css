@@ -9110,6 +9110,83 @@ p.privacy-diff-note {
 }
 .privacy-policy-code-editor .text-editor { flex: 1; min-width: 0; display: flex; }
 
+/* A policy a part at a time: the rules table, then the sections in words. */
+.policy-sections { display: grid; gap: 24px; }
+.policy-sections h3 { margin: 0 0 8px; color: var(--text-primary); font-size: 14px; font-weight: 600; }
+.policy-sections .privacy-banner { align-items: center; margin-bottom: 0; }
+.privacy-banner p { margin: 0; }
+.privacy-banner p + p { margin-top: 6px; }
+.policy-section-note { margin: 0 0 10px; color: var(--text-secondary); font-size: 12.5px; line-height: 1.5; max-width: 75ch; }
+.policy-rules-table { table-layout: fixed; }
+.portal-table.policy-rules-table th:first-child { width: 37%; }
+.portal-table.policy-rules-table td { vertical-align: middle; overflow-wrap: anywhere; }
+.policy-rule-row { cursor: pointer; }
+.policy-rule-open {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-primary);
+  font: inherit;
+  font-weight: 500;
+  text-align: start;
+  cursor: pointer;
+}
+.policy-rule-row:hover .policy-rule-open { color: var(--accent); }
+.policy-decision { color: var(--text-secondary); }
+.policy-section-list {
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  list-style: none;
+}
+.policy-section-list li + li { border-top: 1px solid var(--border); }
+.policy-section-list button {
+  display: grid;
+  gap: 3px;
+  width: 100%;
+  padding: 11px 14px;
+  border: 0;
+  background: none;
+  color: var(--text-primary);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.policy-section-list button:hover { background: var(--bg-tertiary); }
+.policy-section-list button:focus-visible { outline-offset: -2px; }
+.policy-section-list strong { font-size: 13px; font-weight: 500; }
+.policy-section-list span {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.5;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.policy-rule-dialog, .policy-section-dialog { display: grid; gap: 18px; }
+.policy-rule-dialog .policy-section-note, .policy-section-dialog .policy-section-note { margin: 0; }
+.policy-rule-choices { display: grid; gap: 10px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.policy-rule-choices legend { padding: 0; color: var(--text-primary); font-size: 13px; font-weight: 600; }
+.policy-rule-choices > p { margin: 3px 0 0; color: var(--text-secondary); font-size: 12px; }
+.policy-rule-choices label { display: flex; align-items: flex-start; gap: 9px; cursor: pointer; }
+.policy-rule-choices input { margin: 2px 0 0; }
+.policy-rule-choices label strong { display: block; color: var(--text-primary); font-size: 12.5px; font-weight: 500; }
+.policy-rule-choices label small { color: var(--text-secondary); font-size: 12px; }
+.policy-credential-question p { margin: 0; }
+.policy-credential-question p + p { margin-top: 8px; }
+/* On a phone each kind of information is a block that names its own columns. */
+@media (max-width: 640px) {
+  .policy-rules-table thead { display: none; }
+  .policy-rules-table, .policy-rules-table tbody { display: block; }
+  .policy-rule-row { display: grid; gap: 3px; padding: 10px 0; border-bottom: 1px solid var(--border); }
+  .policy-rules-table .policy-rule-row:last-child { border-bottom: 0; }
+  .portal-table.policy-rules-table .policy-rule-row td { display: flex; gap: 8px; padding: 0 4px; border: 0; }
+  .policy-rule-row td[data-column]::before { content: attr(data-column); flex: 0 0 45%; color: var(--text-muted); }
+}
+
 /* Version history sits under the editor as a plain section — no rule above
    it, the editor's own frame is the divider — and spans the editor's width so
    the two share one left and right edge. */
@@ -11373,6 +11450,8 @@ div.source-activity-popover-link:hover {
   z-index: 200;
   backdrop-filter: blur(2px);
 }
+/* A question asked from inside a dialog stands in front of it. */
+.modal-backdrop ~ .confirm-modal-backdrop { z-index: 1000; }
 .confirm-modal {
   background: var(--bg-secondary);
   border: 1px solid var(--border);
