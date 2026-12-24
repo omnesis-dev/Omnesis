@@ -219,6 +219,6 @@ final class PrivacyPendingBadgeTests: PrivacyClientTestCase {
         XCTAssertEqual(
             queryItems(session.requests[0]),
             ["status": "pending", "limit": "2", "cursor": "cursor 1"]
-        ).total
+        )
     }
 }
