@@ -64,6 +64,7 @@ describe("provider-native reasoning request fields", () => {
     ["groq", { reasoningEffort: "default" }, { reasoning_effort: "default" }],
     ["mistral", { reasoningEffort: "none" }, { reasoning_effort: "none" }],
     ["cerebras", { reasoningEffort: "low" }, { reasoning_effort: "low" }],
+    ["tinfoil", { reasoningEffort: "max" }, { reasoning_effort: "max" }],
     [
       "deepseek",
       { reasoningEnabled: true, reasoningEffort: "low" },
