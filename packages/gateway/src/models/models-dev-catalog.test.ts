@@ -58,6 +58,15 @@ const BUNDLED = {
       },
     },
   },
+  tinfoil: {
+    name: "Tinfoil",
+    models: {
+      "tinfoil-example": {
+        reasoning: true,
+        reasoning_options: [{ type: "effort", values: ["low", "high", "max"] }],
+      },
+    },
+  },
   togetherai: { name: "Together AI", models: {} },
   openai: { name: "OpenAI", models: {} },
   openrouter: {
@@ -113,6 +122,37 @@ const inference = {
 } as unknown as InferenceOverview;
 
 describe("Models.dev gateway catalog", () => {
+  it("offers Tinfoil's effort levels, and accepts only those", () => {
+    const service = new ModelsDevCatalog({
+      configDir: dir(),
+      bundled: BUNDLED,
+      bundledFetchedAt: Date.now(),
+    });
+    const effort = {
+      key: "reasoningEffort",
+      type: "enum",
+      label: "Reasoning effort",
+      values: ["low", "high", "max"],
+    };
+    expect(service.controlsForBackend("tinfoil", "tinfoil-example").controls).toEqual([effort]);
+    expect(
+      service.controlsForBackend(
+        "private-models",
+        "tinfoil-example",
+        "https://inference.tinfoil.sh",
+      ).controls,
+    ).toEqual([effort]);
+
+    const overview = {
+      backends: { tinfoil: { type: "http", status: "ok", models: ["tinfoil-example"] } },
+      assignments: {},
+    } as unknown as InferenceOverview;
+    const save = (reasoningEffort: string) =>
+      service.validateValues("tinfoil/tinfoil-example", { reasoningEffort }, overview);
+    expect(() => save("max")).not.toThrow();
+    expect(() => save("medium")).toThrow("advertised effort values");
+  });
+
   it("uses Codex's live provider catalog for native reasoning efforts", () => {
     const service = new ModelsDevCatalog({
       configDir: dir(),
