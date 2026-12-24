@@ -36,7 +36,7 @@ internal sealed class IconImage
         frame.Loaded += (_, _) =>
         {
             // Only now are the theme and the scale of the window known.
-            if (icon?.Asset is not null) Draw();
+            if (icon?.Asset is not null || icon?.DarkBackground is not null) Draw();
         };
     }
 
@@ -73,7 +73,7 @@ internal sealed class IconImage
         frame.Height = badge || tile ? imageSize : double.NaN;
         frame.CornerRadius = new CornerRadius(badge ? Math.Max(4, imageSize / 5.0) : 0);
         frame.ClearValue(Border.BackgroundProperty);
-        if (icon.Background is { } background) frame.Background = new SolidColorBrush(Pictures.ColorFrom(background));
+        if ((dark ? icon.DarkBackground ?? icon.Background : icon.Background) is { } background) frame.Background = new SolidColorBrush(Pictures.ColorFrom(background));
         else if (badge) frame.Wear(null, ("Background", tinted ? "OmnesisTileBrush" : "SystemFillColorAttentionBackgroundBrush"));
         else frame.ClearValue(FrameworkElement.StyleProperty);
 
