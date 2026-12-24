@@ -52,7 +52,9 @@ A target file says how to reach one application:
 - `start` commands leave the application running and return. `fresh` is a computer that never ran
   Omnesis; `library` has an open library with invented records; `gallery` runs
   `packages/desktop-ui/scripts/gallery.ts` as the interface's process. A start that is missing skips its
-  journeys. Never use a library someone relies on.
+  journeys. Never use a library someone relies on. Journeys in which an
+  assistant asks for access also reach it themselves, so the runner needs its `OMNESIS_GATEWAY_URL` and
+  `NODE_EXTRA_CA_CERTS`.
 - `stop` ends the application. It gets the journey's folder as its last argument, for logs.
 
 ## The gallery

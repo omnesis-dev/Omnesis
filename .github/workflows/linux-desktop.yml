@@ -48,7 +48,7 @@ jobs:
         run: |
           sudo apt-get -o Acquire::Retries=3 update -qq
           sudo apt-get install -y --no-install-recommends \
-            adwaita-icon-theme at-spi2-core dbus dbus-x11 fonts-cantarell fonts-noto-color-emoji \
+            adwaita-icon-theme at-spi2-core dbus dbus-x11 dunst fonts-cantarell fonts-noto-color-emoji \
             gnome-keyring gsettings-desktop-schemas imagemagick iproute2 libadwaita-1-0 libegl1 \
             libgl1-mesa-dri libglib2.0-bin libgtk-4-1 librsvg2-common libsecret-1-0 libsecret-tools \
             openbox xauth xdotool xvfb
