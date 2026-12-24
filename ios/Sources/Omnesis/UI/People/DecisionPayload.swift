@@ -119,6 +119,11 @@ struct DecisionPayload: Equatable {
 }
 
 extension JSONValue {
+    /// The members of an object; empty for any other value.
+    fileprivate var members: [String: JSONValue] {
+        if case .object(let value) = self { value } else { [:] }
+    }
+
     fileprivate var number: Double? {
         switch self {
         case .double(let value): value
