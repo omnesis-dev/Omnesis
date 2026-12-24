@@ -404,10 +404,10 @@ struct ShareComposer: View {
                 localized: "Choose what to keep. Transcription requires gateway dictation. Trim longer recordings to fit the 32 MB limit."
             ))
         } else if part.isImage {
-            Text(String(
-                localized: "The gateway reads text with OCR if configured. Images are resized and stripped of location data before sending."
-            ))
-            Text(String(localized: "The gateway discards the image after processing. Only extracted text survives."))
+            Text(String(localized: """
+                Your gateway discards the image after processing and keeps text if OCR is configured. \
+                Your iPhone resizes the image and removes location data before sending.
+                """))
         } else if part.kind == .file, !part.keepOriginal {
             Text(String(localized: "The gateway discards the original after text extraction, even if the file can’t be read."))
         } else if !part.fields.isEmpty {
