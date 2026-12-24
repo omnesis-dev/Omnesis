@@ -9,6 +9,8 @@ import { deviceInSentence, sourceName, thisCollector } from "./identity.js";
 import type { App } from "../../app/app.js";
 
 const POLL_MS = 3_000;
+/** A collector that has just started cannot be asked about a source until it loaded it. */
+const LOADING_MS = 15_000;
 
 const observation = z.looseObject({
   status: z.string(),
@@ -47,12 +49,17 @@ export class AccessCheck extends Model {
   #state: AccessState = "checking";
   /** The owner chose to go on although the access could not be checked first. */
   #tried = false;
+  /** Until when a source this computer already collects may still be loading. */
+  #loadingUntil = 0;
 
   constructor(app: App, target: AccessTarget, onAllowed: () => void) {
     super();
     this.#app = app;
     this.target = target;
     this.#onAllowed = onAllowed;
+    if (this.#local && target.sourceId !== undefined) {
+      this.#loadingUntil = Date.now() + LOADING_MS;
+    }
   }
 
   get state(): AccessState {
@@ -118,6 +125,8 @@ export class AccessCheck extends Model {
       if (this.#state === "denied") state = "denied";
     }
     if (this.disposed) return;
+    if (state !== "unavailable") this.#loadingUntil = 0;
+    else if (Date.now() < this.#loadingUntil) state = "checking";
     this.#state = state;
     this.changed();
     if (announces && state === "allowed") this.#onAllowed();

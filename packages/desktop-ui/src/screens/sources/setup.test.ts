@@ -682,6 +682,26 @@ describe("an account that is already in the library", () => {
     expect((asked as { sourceId?: string }).sourceId).toBe(known.names);
   });
 
+  it("gives a source that may still be loading time before saying it cannot be checked", async () => {
+    let status = "unavailable";
+    library.kinds = [kind("notes", "Notes", { permissionRequirements: [{}] })];
+    library.sources = [source("notes", { deviceId: HERE })];
+    library.on("POST", "/admin/sources/permissions", ({ body }) => ({
+      status: (body as { sourceId?: string }).sourceId === undefined ? "readable" : status,
+      requirements: [{ kind: "full-disk", summary: "Read the notes database", blocking: true }],
+    }));
+    await open("notes");
+    await ui.act("source-setup-continue");
+    expect(ui.find("collection-access-checking")).toBeDefined();
+    await pass(ui, 9_000);
+    expect(ui.find("collection-access-checking")).toBeDefined();
+    await pass(ui, 9_000);
+    expect(ui.find("collection-access-unavailable")).toBeDefined();
+    status = "denied";
+    await pass(ui, 4_000);
+    expect(ui.find("collection-access-denied")).toBeDefined();
+  });
+
   it("moves here only after the owner agrees, against the version they saw", async () => {
     library.on("GET", "/admin/sources/notes:local", () => ({
       source: library.sources[0],
