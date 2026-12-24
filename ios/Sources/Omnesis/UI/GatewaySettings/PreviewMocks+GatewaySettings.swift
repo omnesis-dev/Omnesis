@@ -74,12 +74,12 @@ extension PreviewMocks {
              {"month":"2025-11","payloadBytes":3221225472},{"month":"2025-12","payloadBytes":2147483648},
              {"month":"2026-01","payloadBytes":1073741824},{"month":"2026-02","payloadBytes":4294967296},
              {"month":"2026-03","payloadBytes":2684354560},{"month":"2026-04","payloadBytes":1073741824}]},
-           {"sourceId":"whatsapp:local","payloadBytes":5368709120,"months":[{"month":"2026-04","payloadBytes":5368709120}]},
+           {"sourceId":"whatsapp-messages:local","payloadBytes":5368709120,"months":[{"month":"2026-04","payloadBytes":5368709120}]},
            {"sourceId":"apple-notes:local","payloadBytes":536870912,"months":[{"month":"2026-03","payloadBytes":536870912}]}]},
          "pressure":{"state":"\#(pressure)","reasons":\#(reasons),"usageBytes":48318382080,
            "volumes":[{"totalBytes":536870912000,"availableBytes":\#(pressure == "blocked" ? 21_474_836_480 : 268_435_456_000)}]},
          "policy":{"maxBytes":60000000000,"maxDiskUsedPercent":95},
-         "retention":[{"sourceId":"whatsapp:local","maxAgeDays":365}],
+         "retention":[{"sourceId":"whatsapp-messages:local","maxAgeDays":365}],
          "trimJobs":\#(trims),"cleanupJobs":\#(cleanups)}
         """#)
     }

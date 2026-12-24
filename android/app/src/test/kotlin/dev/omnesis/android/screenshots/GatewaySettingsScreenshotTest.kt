@@ -29,6 +29,7 @@ import dev.omnesis.android.transport.dto.CodexRuntimeUpdate
 import dev.omnesis.android.transport.dto.ConfigNode
 import dev.omnesis.android.transport.dto.HostUpdateSnapshot
 import dev.omnesis.android.transport.dto.OmnesisJson
+import dev.omnesis.android.transport.dto.SerializedDescriptor
 import dev.omnesis.android.transport.dto.StandingInstructions
 import dev.omnesis.android.transport.dto.StorageSnapshot
 import dev.omnesis.android.transport.dto.SweepList
@@ -66,6 +67,7 @@ import dev.omnesis.android.ui.settings.gateway.SweepDetailContent
 import dev.omnesis.android.ui.settings.gateway.SweepEditorContent
 import dev.omnesis.android.ui.settings.gateway.SweepsContent
 import dev.omnesis.android.ui.settings.gateway.TailscaleDeviceContent
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -86,7 +88,12 @@ class GatewaySettingsScreenshotTest {
     }
 
     private val navigation = GatewaySettingsNavigation(onBack = {}, onOpenSettings = {})
-    private val catalog = SourceCatalog()
+
+    /** The names the gateway sends with its source types. */
+    private val catalog = SourceCatalog().also { catalog ->
+        val names = listOf("gmail" to "Gmail", "whatsapp-messages" to "WhatsApp")
+        runBlocking { catalog.load({ names.map { (id, name) -> SerializedDescriptor(typeId = id, name = name) } }, { emptyMap() }) }
+    }
     private val route = PhoneRoute("https://$TAILNET")
 
     private fun large(name: String, content: @Composable () -> Unit) = capture(name) {
@@ -147,12 +154,12 @@ class GatewaySettingsScreenshotTest {
              {"month":"2025-11","payloadBytes":3221225472},{"month":"2025-12","payloadBytes":2147483648},
              {"month":"2026-01","payloadBytes":1073741824},{"month":"2026-02","payloadBytes":4294967296},
              {"month":"2026-03","payloadBytes":2684354560},{"month":"2026-04","payloadBytes":1073741824}]},
-           {"sourceId":"whatsapp:local","payloadBytes":5368709120,"months":[{"month":"2026-04","payloadBytes":5368709120}]}]},
+           {"sourceId":"whatsapp-messages:local","payloadBytes":5368709120,"months":[{"month":"2026-04","payloadBytes":5368709120}]}]},
          "pressure":{"state":"${if (blocked) "blocked" else "normal"}","reasons":[${if (blocked) """"quota","disk-used"""" else ""}],
            "usageBytes":48318382080,
            "volumes":[{"totalBytes":536870912000,"availableBytes":${if (blocked) 21474836480 else 268435456000}}]},
          "policy":{"maxBytes":60000000000,"maxDiskUsedPercent":95},
-         "retention":[{"sourceId":"whatsapp:local","maxAgeDays":365}],
+         "retention":[{"sourceId":"whatsapp-messages:local","maxAgeDays":365}],
          "trimJobs":[${if (working) """{"id":"t1","sourceId":"$MAIL","state":"running","deleted":1240}""" else ""}],
          "cleanupJobs":[${
             if (working) {

@@ -320,7 +320,16 @@ struct EnclaveProofCard: View {
     var body: some View {
         Group {
             if let value = resource.value {
-                BackendCard { proof(value) }
+                VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                    BackendCard { proof(value) }
+                    CardNote(text: String(localized:
+                        """
+                        Requests to this backend are encrypted to an enclave the gateway verified first: its hardware \
+                        attestation is checked and the code it runs is matched to a signed, public release. The provider \
+                        cannot read prompts, documents, images or audio.
+                        """))
+                        .padding(.horizontal, Theme.Spacing.lg)
+                }
             } else if let error = resource.loadError, !missing(error) {
                 BackendCard { BackendProblem(error: error).cardRow(first: true) }
             }
@@ -341,12 +350,6 @@ struct EnclaveProofCard: View {
         let tint = value.state == "verified" ? Theme.success : value.state == "failed" ? Theme.danger : Theme.warning
         GroupedRow(
             title: title(value),
-            caption: String(localized:
-                """
-                Requests to this backend are encrypted to an enclave the gateway verified first: its hardware \
-                attestation is checked and the code it runs is matched to a signed, public release. The provider \
-                cannot read prompts, documents, images or audio.
-                """),
             symbol: value.state == "verified" ? "checkmark.shield.fill" : "exclamationmark.shield",
             titleColor: tint,
             symbolColor: tint

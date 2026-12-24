@@ -251,10 +251,9 @@ internal fun EnclaveProofContent(
         "failed" -> stringResource(R.string.gateway_settings_enclave_not_verified_nothing_is_sent) to c.danger
         else -> stringResource(R.string.gateway_settings_enclave_not_verified_yet) to c.warning
     }
-    GroupedSection {
+    GroupedSection(footer = stringResource(R.string.gateway_settings_requests_to_this_backend_are_encrypted)) {
         GroupedRow(
             title,
-            stringResource(R.string.gateway_settings_requests_to_this_backend_are_encrypted),
             icon = if (value.state == "verified") Icons.Outlined.VerifiedUser else Icons.Outlined.GppMaybe,
             iconColor = tone,
             titleColor = tone,
