@@ -3,7 +3,7 @@
 
 import { CONTEXTUAL_VERIFIER } from "./claim-context.js";
 import { KnowledgeReferenceReader, selectedReferenceAuthority } from "./reference-reader.js";
-import { getKnowledgeNode } from "./storage-read.js";
+import { getKnowledgeNodeContent } from "./storage-read.js";
 import type Database from "better-sqlite3";
 
 /** A qualified statement; the optional symbol is host-only and never serialized. */
@@ -23,7 +23,7 @@ export function readQualifiedKnowledgeSupport(
   options: { capturedRefs?: readonly string[]; captureAuthority?: boolean } = {},
 ): { verifiedSupport: QualifiedKnowledgeSupport[]; truncated: boolean } {
   return db.transaction(() => {
-    const node = getKnowledgeNode(db, nodeId);
+    const node = getKnowledgeNodeContent(db, nodeId);
     const verifiedSupport: QualifiedKnowledgeSupport[] = [];
     if (
       !node ||

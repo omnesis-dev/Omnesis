@@ -1346,3 +1346,95 @@ it.each(["resolution", "verification"] as const)(
     }
   },
 );
+
+/** A page of `claims` verified claims, each citing its own source. */
+async function citedPage(claims: number): Promise<KnowledgeService> {
+  const inputVersions: Record<string, string> = {};
+  const markup = Array.from({ length: claims }, (_, index) => {
+    db.prepare("INSERT INTO documents VALUES(?,?,'v1')").run(`record-${index}`, `Stall ${index}.`);
+    inputVersions[`source:record-${index}`] = "v1";
+    return `<claim id="c${index}" refs="source:record-${index}">Stall ${index}.</claim>`;
+  });
+  const brain = service(verifier);
+  await brain.save({ ...proposal("market"), markdown: markup.join("\n"), inputVersions });
+  db.prepare("UPDATE knowledge_claims SET verification='verified',verifier=?").run(
+    CONTEXTUAL_VERIFIER,
+  );
+  return brain;
+}
+
+it("reads one claim, or a page's claims, in as many queries whatever the page holds", async () => {
+  const queries = (read: () => unknown): number => {
+    const prepare = vi.spyOn(db, "prepare");
+    read();
+    const { length } = prepare.mock.calls;
+    prepare.mockRestore();
+    return length;
+  };
+  const measure = (brain: KnowledgeService) => ({
+    claim: queries(() => brain.reference("wiki:market#claim:c1")),
+    claims: queries(() => getKnowledgeClaims(db, "market")),
+  });
+  const small = measure(await citedPage(3));
+  db.exec("DELETE FROM documents WHERE id LIKE 'record-%'; DELETE FROM knowledge_nodes");
+  const large = await citedPage(60);
+  expect(large.reference("wiki:market#claim:c1")).toMatchObject({ verified: true, stale: false });
+  expect(measure(large)).toEqual(small);
+});
+
+it("reports the revision a full reference read reports, or refuses the same references", async () => {
+  await citedPage(3);
+  db.exec("UPDATE documents SET content_hash='v2' WHERE id='record-1'");
+  db.exec("DELETE FROM documents WHERE id='record-2'");
+  const loopService = service();
+  const read = (value: () => unknown) => {
+    try {
+      return value();
+    } catch (error) {
+      return (error as Error).message;
+    }
+  };
+  for (const ref of [
+    "source:record-0",
+    "source:record-1",
+    "source:record-2",
+    "source:record-0#evidence:absent",
+    "wiki:market",
+    "wiki:market#claim:c0",
+    "wiki:market#claim:c1",
+    "wiki:market#claim:absent",
+    "wiki:absent",
+    "loop:market",
+    "not a reference",
+  ])
+    expect(read(() => loopService.referenceRevision(ref))).toEqual(
+      read(() => loopService.reference(ref).revision),
+    );
+  const tasksOff = new KnowledgeService({ ...loopService.deps, tasksEnabled: () => false });
+  expect(() => tasksOff.referenceRevision("loop:market")).toThrow(
+    "Knowledge reference unavailable",
+  );
+});
+
+it("lets the event loop run between the claims of a page saved without a model call", async () => {
+  const brain = await citedPage(12);
+  const node = getKnowledgeNode(db, "market")!;
+  let turns = 0;
+  let saving = true;
+  const count = () => {
+    turns++;
+    if (saving) setImmediate(count);
+  };
+  setImmediate(count);
+  await brain.save({
+    ...proposal("market"),
+    title: node.title,
+    markdown: node.markdown,
+    expectedRevision: node.revision,
+    inputVersions: Object.fromEntries(
+      getKnowledgeDependencies(db, "market").map((dep) => [dep.ref, dep.inputVersion]),
+    ),
+  });
+  saving = false;
+  expect(turns).toBeGreaterThanOrEqual(11);
+});

@@ -50,6 +50,7 @@ import type { AnalyticsDb } from "../analytics-db.js";
 import type { SearchPipeline } from "../search/pipeline.js";
 import type { SyncStatusRegistry } from "../sync-status.js";
 import type { PersonLookupGate } from "../domain/person-lookup.js";
+import type { KnowledgeContextReads } from "./knowledge/context-reads.js";
 import type { KnowledgeSelectionReads } from "./knowledge/selection-reads.js";
 import type { CollisionSweepReads } from "./rhythm/collision-sweep-reads.js";
 import type { TemporalStoreReads } from "../enrichment/temporal/temporal-store-window.js";
@@ -231,6 +232,11 @@ export interface BriefsRunQueueBootDeps {
      */
     knowledgeSelectionReads?: KnowledgeSelectionReads;
     /**
+     * Read worker for the orientation page a run opens with, which the Brain
+     * enqueues at background priority. Absent, it is read on the main handle.
+     */
+    knowledgeContextReads?: KnowledgeContextReads;
+    /**
      * Read worker for the collision sweep's candidate selection. Absent, it
      * runs synchronously on the main handle.
      */
@@ -254,7 +260,7 @@ export interface BriefsRunQueueBootDeps {
   /** Seam overrides for tests; production uses `cognition` instead. */
   promptBuilder?: CognitionPromptBuilder;
   buildTools?: (run: ClaimedCognitionRun) => ToolHandle[];
-  systemPrompt?: (run?: ClaimedCognitionRun) => string;
+  systemPrompt?: (run?: ClaimedCognitionRun) => string | Promise<string>;
 }
 
 /**
@@ -382,7 +388,7 @@ export async function bootBriefs(deps: {
       ) => ToolHandle[];
       preflight?: (run: ClaimedCognitionRun) => Promise<"complete" | "continue" | "defer">;
       promptBuilder?: CognitionPromptBuilder;
-      systemPrompt?: (run?: ClaimedCognitionRun) => string;
+      systemPrompt?: (run?: ClaimedCognitionRun) => string | Promise<string>;
       buildOwnTools?: (runId: string) => ToolHandle[];
       validateRun?: (run: ClaimedCognitionRun) => string | null | Promise<string | null>;
     } = {};
@@ -534,6 +540,9 @@ export async function bootBriefs(deps: {
         ...(rq.cognition.indexDb ? { indexDb: rq.cognition.indexDb } : {}),
         ...(rq.cognition.personLookupGate
           ? { personLookupGate: rq.cognition.personLookupGate }
+          : {}),
+        ...(rq.cognition.knowledgeContextReads
+          ? { knowledgeContextReads: rq.cognition.knowledgeContextReads }
           : {}),
         ...(rq.cognition.temporalStoreReads
           ? { temporalStoreReads: rq.cognition.temporalStoreReads }

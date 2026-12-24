@@ -25,7 +25,7 @@ import {
   type KnowledgeRevision,
   type SaveKnowledgeNodeInput,
 } from "./types.js";
-import { readKnowledgeNodeRow } from "./storage-read.js";
+import { readKnowledgeNodeRow, type KnowledgeNodeRow } from "./storage-read.js";
 
 import { isKnowledgeEvidenceReadable } from "./storage-source-fence.js";
 import { assertAcyclicKnowledgeClaims } from "./storage-cycles.js";
@@ -87,15 +87,41 @@ function targetNode(db: Db, ref: ClaimReference): ReturnType<typeof readKnowledg
   return readKnowledgeNodeRow(db, matches[0]!.id);
 }
 
-export function resolveKnowledgeReference(
-  db: Db,
-  ref: ClaimReference,
-): {
+interface KnowledgeReferenceTarget {
   targetId: string;
   targetKind: "source" | "node";
   revision: KnowledgeRevision;
-  stale: boolean;
-} {
+}
+
+/** The version a reference reads now; throws exactly when it cannot be read. */
+export function readKnowledgeReferenceRevision(db: Db, ref: ClaimReference): KnowledgeRevision {
+  return locateKnowledgeReference(db, ref).target.revision;
+}
+
+export function resolveKnowledgeReference(
+  db: Db,
+  ref: ClaimReference,
+): KnowledgeReferenceTarget & { stale: boolean } {
+  const { target, node } = locateKnowledgeReference(db, ref);
+  return {
+    ...target,
+    stale:
+      !!node &&
+      ((!ref.selector && node.validity === "stale") ||
+        knowledgeNodeFence(
+          db,
+          node.id,
+          ref.selector?.kind === "claim" || ref.selector?.kind === "field"
+            ? { kind: ref.selector.kind, id: ref.selector.id }
+            : undefined,
+        ).stale),
+  };
+}
+
+function locateKnowledgeReference(
+  db: Db,
+  ref: ClaimReference,
+): { target: KnowledgeReferenceTarget; node?: KnowledgeNodeRow } {
   if (ref.kind === "source") {
     const deleted = db
       .prepare<[string], { deleted: number }>(
@@ -116,10 +142,11 @@ export function resolveKnowledgeReference(
     )
       throw unavailableKnowledgeReference(ref);
     return {
-      targetId: ref.id,
-      targetKind: "source",
-      revision: readKnowledgeSourceRevision(db, ref.id)!,
-      stale: false,
+      target: {
+        targetId: ref.id,
+        targetKind: "source",
+        revision: readKnowledgeSourceRevision(db, ref.id)!,
+      },
     };
   }
   const node = targetNode(db, ref);
@@ -140,25 +167,19 @@ export function resolveKnowledgeReference(
     throw unavailableKnowledgeReference(ref);
   }
   return {
-    targetId: node.id,
-    targetKind: "node",
-    revision:
-      ref.selector?.kind === "claim"
-        ? db
-            .prepare<[string, string], { meaning_revision: number }>(
-              "SELECT meaning_revision FROM knowledge_claims WHERE node_id=? AND id=?",
-            )
-            .get(node.id, ref.selector.id)!.meaning_revision
-        : node.meaning_revision,
-    stale:
-      (ref.selector ? false : node.validity === "stale") ||
-      knowledgeNodeFence(
-        db,
-        node.id,
-        ref.selector?.kind === "claim" || ref.selector?.kind === "field"
-          ? { kind: ref.selector.kind, id: ref.selector.id }
-          : undefined,
-      ).stale,
+    node,
+    target: {
+      targetId: node.id,
+      targetKind: "node",
+      revision:
+        ref.selector?.kind === "claim"
+          ? db
+              .prepare<[string, string], { meaning_revision: number }>(
+                "SELECT meaning_revision FROM knowledge_claims WHERE node_id=? AND id=?",
+              )
+              .get(node.id, ref.selector.id)!.meaning_revision
+          : node.meaning_revision,
+    },
   };
 }
 
@@ -241,8 +262,7 @@ function referenceHasCurrentSupport(
     try {
       const reference = parseClaimReference(support.ref);
       return (
-        resolveKnowledgeReference(db, reference).revision ===
-          JSON.parse(support.input_version_json) &&
+        readKnowledgeReferenceRevision(db, reference) === JSON.parse(support.input_version_json) &&
         referenceHasCurrentSupport(db, reference, next, budget)
       );
     } catch {
@@ -374,7 +394,7 @@ export function validateKnowledgeDependencies(
   versions.run(
     () => validateClaims(),
     () => claims.flatMap((claim) => claim.refs.map((ref) => ref.raw)),
-    (ref) => resolveKnowledgeReference(db, parseClaimReference(ref)).revision,
+    (ref) => readKnowledgeReferenceRevision(db, parseClaimReference(ref)),
   );
   assertAcyclicKnowledgeClaims(db, input.id, claims, dependencies);
   return dependencies;
