@@ -866,6 +866,24 @@ belongs inside a writer transaction, stays where it is.
 `http/services/status-cache-reads.ts` and `brain/knowledge/selection-reads.ts`
 are examples.
 
+### A search somebody waits for never waits for background work
+
+Searches come in two priorities (`priority.ts`). `SearchLanes`
+(`search/search-lanes.ts`) starts one somebody waits for at once and runs
+background ones, such as the Brain's, one at a time and only while nobody
+waits for another; one held back for five seconds starts anyway. The search
+worker pool then takes waited-for calls first and has a background call give up
+its worker when no other is free, and only waited-for searches use the row
+readers. Search workers, row readers and the read workers reserved for
+interactive reads keep the gateway's own OS priority; the other compute
+workers are niced.
+
+A search with no priority counts as waited for, so forgetting to say costs
+background work rather than the owner. Code that searches for its own purposes
+says so: `createGatewaySearchPort` takes the priority as an argument, because an
+agent's tool calls arrive through its process's message stream, outside any
+request's context.
+
 ### A DuckDB store is opened once per process, and once per machine
 
 DuckDB guards its database file with a POSIX record lock, and POSIX record

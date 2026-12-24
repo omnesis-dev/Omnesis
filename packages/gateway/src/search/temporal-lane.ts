@@ -113,6 +113,8 @@ const WINDOW_RESTRICTION_MAX_DOCUMENTS = 5_000;
 const CHUNKS_PER_DOCUMENT = 4;
 /** How far a list's ranked head may widen when filters reject most of it. */
 const MAX_HEAD_CHUNKS = 6_400;
+/** A type or source filter keeping at most this many chunks is checked against the window first. */
+const FILTER_CHECK_MAX_CHUNKS = 20_000;
 /** RRF constant joining the lane's BM25 and vector lists. */
 const LANE_RRF_K = 60;
 
@@ -238,6 +240,10 @@ export function temporalLaneCandidates(
       ? allowedDocumentIds
       : undefined;
   const window = windowRowids(lane, narrow);
+  if (filtersMissWindow(db, window, filters)) {
+    report.timeOrdered = true;
+    return finish([]);
+  }
   const documents = (rank: (k: number) => RankedChunk[]) =>
     rankedDocuments(db, rank, filters, allowed, limit, options.readers);
 
@@ -305,6 +311,34 @@ function windowRowids(
     params.push(JSON.stringify(events));
   }
   return { sql: parts.join(" UNION "), params };
+}
+
+/**
+ * True when no chunk in the window has a type or source the search accepts, so
+ * every list below would rank the window only for the filters to reject all of
+ * it. Read from indexes alone; false, for the lists to find out, when the
+ * filters keep too many chunks to check cheaply.
+ */
+function filtersMissWindow(db: Db, window: WindowRowids, filters: SearchFilters): boolean {
+  for (const [column, values] of [
+    ["document_type", filters.documentTypes],
+    ["source_id", filters.sourceIds],
+  ] as const) {
+    if (!values?.length) continue;
+    const kept = db
+      .prepare<[string, number], number>(
+        `SELECT rowid FROM chunks WHERE ${column} IN (SELECT value FROM json_each(?)) LIMIT ?`,
+      )
+      .pluck()
+      .all(JSON.stringify(values), FILTER_CHECK_MAX_CHUNKS + 1);
+    if (kept.length > FILTER_CHECK_MAX_CHUNKS) continue;
+    return !db
+      .prepare<(string | number)[]>(
+        `SELECT 1 FROM json_each(?) WHERE value IN (${window.sql}) LIMIT 1`,
+      )
+      .get(JSON.stringify(kept), ...window.params);
+  }
+  return false;
 }
 
 /** The window's chunk count, read up to `cap`. */

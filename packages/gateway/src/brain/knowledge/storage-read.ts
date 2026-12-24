@@ -66,18 +66,19 @@ export function listKnowledgeNodes(
   const limit = Math.max(1, Math.min(500, options.limit ?? 100));
   const result: KnowledgeNode[] = [];
   let after = options.afterId ?? "";
+  // Named outright when given, so SQLite reads that kind through its index
+  // instead of every node in the graph.
+  const kind = options.kind ? "kind=? AND " : "";
+  const statement = db.prepare<unknown[], KnowledgeNodeRow>(
+    `SELECT * FROM knowledge_nodes WHERE ${kind}(?=0 OR kind!='loop') AND id>? ORDER BY id LIMIT ?`,
+  );
   while (result.length < limit) {
-    const rows = db
-      .prepare<[string | null, string | null, number, string, number], KnowledgeNodeRow>(
-        "SELECT * FROM knowledge_nodes WHERE (? IS NULL OR kind=?) AND (?=0 OR kind!='loop') AND id>? ORDER BY id LIMIT ?",
-      )
-      .all(
-        options.kind ?? null,
-        options.kind ?? null,
-        Number(options.excludeLoops === true),
-        after,
-        limit - result.length,
-      );
+    const rows = statement.all(
+      ...(options.kind ? [options.kind] : []),
+      Number(options.excludeLoops === true),
+      after,
+      limit - result.length,
+    );
     if (!rows.length) break;
     for (const row of rows) {
       after = row.id;
