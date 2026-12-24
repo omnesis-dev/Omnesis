@@ -126,14 +126,14 @@ class AddSourceFlow(
     fun start() {
         stage = when (val state = if (offer.hasSetupGuide) null else catalogue.state(offer)) {
             null -> Stage.Guide(offer.setupGuide)
-            SourceTileState.Add -> return pick(offer.hosts)
-            is SourceTileState.Accounts -> return pick(state.hosts ?: offer.hosts)
-            is SourceTileState.Paused -> Stage.Paused(state.source, state.hostName)
-            is SourceTileState.Join -> Stage.Join(state.source, state.hostName, state.candidates, state.members)
-            is SourceTileState.Enable -> Stage.Enable(state.source, state.mode)
-            is SourceTileState.Exclusive -> Stage.Exclusive(state.source, state.hostName, state.candidates)
-            is SourceTileState.Configure -> Stage.Configure(state.source, state.members)
-            is SourceTileState.Configured -> Stage.Notice(words(R.string.add_source_already_set_up, offer.name, state.hostName))
+            SourceSetupState.Add -> return pick(offer.hosts)
+            is SourceSetupState.Accounts -> return pick(state.hosts ?: offer.hosts)
+            is SourceSetupState.Paused -> Stage.Paused(state.source, state.hostName)
+            is SourceSetupState.Join -> Stage.Join(state.source, state.hostName, state.candidates, state.members)
+            is SourceSetupState.Enable -> Stage.Enable(state.source, state.mode)
+            is SourceSetupState.Exclusive -> Stage.Exclusive(state.source, state.hostName, state.candidates)
+            is SourceSetupState.Configure -> Stage.Configure(state.source, state.members)
+            is SourceSetupState.Configured -> Stage.Notice(words(R.string.add_source_already_set_up, offer.name, state.hostName))
         }
     }
 
@@ -231,8 +231,8 @@ class AddSourceFlow(
         joinAfterEnabling?.let { return@perform joinEnabled(source, it, mode) }
         catalogue = catalogue.copy(sources = gateway.listedSources())
         when (val state = catalogue.state(offer)) {
-            is SourceTileState.Join -> Stage.Join(state.source, state.hostName, state.candidates, state.members)
-            is SourceTileState.Configure -> Stage.Configure(state.source, state.members)
+            is SourceSetupState.Join -> Stage.Join(state.source, state.hostName, state.candidates, state.members)
+            is SourceSetupState.Configure -> Stage.Configure(state.source, state.members)
             else -> Stage.Notice(words(R.string.add_source_now_shared, named(source.id)))
         }
     }

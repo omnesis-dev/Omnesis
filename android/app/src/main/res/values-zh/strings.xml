@@ -1693,19 +1693,30 @@
     <string name="device_care_pair_certificate_fix">解决方法：</string>
     <string name="device_care_pair_certificate_link">设置扩展可使用的证书</string>
     <string name="device_care_pair_certificate_aside">上面的配对码仍然有效，可用于已信任此证书的浏览器。</string>
+    <string name="sources_up_to_date">已是最新</string>
+    <string name="sources_indexing">索引中 %1$s%%</string>
+    <string name="sources_indexer_off">索引器已关闭</string>
+    <plurals name="sources_stat_sources">
+        <item quantity="other">数据源</item>
+    </plurals>
+    <plurals name="sources_stat_documents">
+        <item quantity="other">文档</item>
+    </plurals>
+    <string name="sources_stat_on_disk">磁盘占用</string>
     <string name="add_source_title">添加数据源</string>
     <string name="add_source_filter">搜索数据源</string>
     <string name="add_source_no_match">没有匹配“%1$s”的数据源。</string>
     <string name="add_source_experimental">实验性</string>
     <string name="add_source_no_collector_title">没有已连接的电脑</string>
     <string name="add_source_no_collector_body">大多数数据源由运行 Omnesis 的电脑读取。连接一台后，它能读取的内容会显示在这里。</string>
-    <string name="add_source_tile_accounts">已添加 %1$s 个</string>
-    <string name="add_source_tile_accounts_paused">已添加 %1$s 个 · 已暂停 %2$s 个</string>
-    <string name="add_source_tile_single">已添加 %1$s 个 · 在另一台设备上</string>
-    <string name="add_source_tile_paused">已在 %1$s 上暂停</string>
-    <string name="add_source_tile_join">在 %1$s 上 · 添加其他设备</string>
-    <string name="add_source_tile_enable">可与另一台电脑共享</string>
-    <string name="add_source_tile_configured">已在 %1$s 上</string>
+    <string name="add_source_tile_added">已添加</string>
+    <plurals name="add_source_tile_accounts">
+        <item quantity="other">已添加 %1$s 个账号</item>
+    </plurals>
+    <string name="add_source_tile_paused">已暂停</string>
+    <string name="add_source_accounts">账号</string>
+    <string name="add_source_another_account">添加其他账号</string>
+    <string name="add_source_another_device">在另一台设备上设置</string>
     <string name="add_source_already_set_up">%1$s 已在 %2$s 上设置。它只允许一个账号。</string>
     <string name="add_source_exclusive_banner">%1$s 已由 %2$s 读取。同一时间只能有一台电脑读取它。</string>
     <string name="add_source_pick_computer">让哪台电脑读取 %1$s？</string>

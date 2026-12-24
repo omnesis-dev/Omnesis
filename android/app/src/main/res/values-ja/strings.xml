@@ -1693,19 +1693,30 @@
     <string name="device_care_pair_certificate_fix">対処:</string>
     <string name="device_care_pair_certificate_link">拡張機能で使える証明書を設定する</string>
     <string name="device_care_pair_certificate_aside">この証明書をすでに信頼しているブラウザなら、上のコードはまだ有効です。</string>
+    <string name="sources_up_to_date">最新</string>
+    <string name="sources_indexing">インデックス中 %1$s%%</string>
+    <string name="sources_indexer_off">インデクサーOFF</string>
+    <plurals name="sources_stat_sources">
+        <item quantity="other">ソース</item>
+    </plurals>
+    <plurals name="sources_stat_documents">
+        <item quantity="other">ドキュメント</item>
+    </plurals>
+    <string name="sources_stat_on_disk">ディスク使用量</string>
     <string name="add_source_title">ソースを追加</string>
     <string name="add_source_filter">ソースを検索</string>
     <string name="add_source_no_match">「%1$s」に一致するソースはありません。</string>
     <string name="add_source_experimental">実験的</string>
     <string name="add_source_no_collector_title">接続中のコンピュータがありません</string>
     <string name="add_source_no_collector_body">ほとんどのソースは、Omnesisが動いているコンピュータが読み取ります。接続すると、読み取れるものがここに表示されます。</string>
-    <string name="add_source_tile_accounts">%1$s件追加済み</string>
-    <string name="add_source_tile_accounts_paused">%1$s件追加済み・%2$s件一時停止中</string>
-    <string name="add_source_tile_single">%1$s件追加済み・別のデバイス</string>
-    <string name="add_source_tile_paused">%1$sで一時停止中</string>
-    <string name="add_source_tile_join">%1$s・デバイスを追加</string>
-    <string name="add_source_tile_enable">別のコンピュータと共有できます</string>
-    <string name="add_source_tile_configured">%1$sに追加済み</string>
+    <string name="add_source_tile_added">追加済み</string>
+    <plurals name="add_source_tile_accounts">
+        <item quantity="other">%1$s件のアカウントを追加済み</item>
+    </plurals>
+    <string name="add_source_tile_paused">一時停止中</string>
+    <string name="add_source_accounts">アカウント</string>
+    <string name="add_source_another_account">別のアカウントを追加</string>
+    <string name="add_source_another_device">別のデバイスで設定</string>
     <string name="add_source_already_set_up">%1$sはすでに%2$sで設定されています。使えるアカウントは1つだけです。</string>
     <string name="add_source_exclusive_banner">%1$sはすでに%2$sが読み取っています。一度に読み取れるコンピュータは1台だけです。</string>
     <string name="add_source_pick_computer">%1$sを読み取るコンピュータを選んでください</string>

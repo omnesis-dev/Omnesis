@@ -277,8 +277,8 @@ class PushHealthParityScreenshotTest {
             state = Loadable.Content(
                 SourcesContent(
                     overview = SourcesOverview(
-                        sourceCount = 2, totalDocs = 4_210, totalChunks = 12_800, diskSize = "180 MB",
-                        embeddingModel = "nomic-embed-text-v1.5.Q8_0.gguf", indexLabel = "Up to date",
+                        sourceCount = 2, totalDocs = 4_210, diskSize = "180 MB",
+                        indexLabel = "Up to date",
                         enabled = true, totalIndexed = 4_210, diskBytes = 180_000_000L,
                     ),
                     sources = listOf(

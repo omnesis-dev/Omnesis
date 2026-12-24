@@ -1693,19 +1693,30 @@
     <string name="device_care_pair_certificate_fix">해결:</string>
     <string name="device_care_pair_certificate_link">확장 프로그램에서 사용할 수 있는 인증서 설정</string>
     <string name="device_care_pair_certificate_aside">위의 코드는 이 인증서를 이미 신뢰하는 브라우저에서는 여전히 유효합니다.</string>
+    <string name="sources_up_to_date">최신 상태</string>
+    <string name="sources_indexing">색인 중 %1$s%%</string>
+    <string name="sources_indexer_off">색인기 꺼짐</string>
+    <plurals name="sources_stat_sources">
+        <item quantity="other">소스</item>
+    </plurals>
+    <plurals name="sources_stat_documents">
+        <item quantity="other">문서</item>
+    </plurals>
+    <string name="sources_stat_on_disk">디스크 사용량</string>
     <string name="add_source_title">소스 추가</string>
     <string name="add_source_filter">소스 검색</string>
     <string name="add_source_no_match">\"%1$s\"와 일치하는 소스가 없습니다.</string>
     <string name="add_source_experimental">실험</string>
     <string name="add_source_no_collector_title">연결된 컴퓨터 없음</string>
     <string name="add_source_no_collector_body">대부분의 소스는 Omnesis가 실행 중인 컴퓨터에서 읽습니다. 컴퓨터를 연결하면 읽을 수 있는 항목이 여기에 표시됩니다.</string>
-    <string name="add_source_tile_accounts">%1$s개 추가됨</string>
-    <string name="add_source_tile_accounts_paused">%1$s개 추가됨 · %2$s개 일시 중지됨</string>
-    <string name="add_source_tile_single">%1$s개 추가됨 · 다른 기기</string>
-    <string name="add_source_tile_paused">%1$s에서 일시 중지됨</string>
-    <string name="add_source_tile_join">%1$s · 다른 기기 추가</string>
-    <string name="add_source_tile_enable">다른 컴퓨터와 공유할 수 있음</string>
-    <string name="add_source_tile_configured">이미 %1$s에 있음</string>
+    <string name="add_source_tile_added">추가됨</string>
+    <plurals name="add_source_tile_accounts">
+        <item quantity="other">계정 %1$s개 추가됨</item>
+    </plurals>
+    <string name="add_source_tile_paused">일시중지됨</string>
+    <string name="add_source_accounts">계정</string>
+    <string name="add_source_another_account">다른 계정 추가</string>
+    <string name="add_source_another_device">다른 기기에서 설정</string>
     <string name="add_source_already_set_up">%1$s은(는) 이미 %2$s에 설정되어 있습니다. 계정은 하나만 사용할 수 있습니다.</string>
     <string name="add_source_exclusive_banner">%1$s은(는) 이미 %2$s에서 읽고 있습니다. 한 번에 한 대의 컴퓨터만 읽을 수 있습니다.</string>
     <string name="add_source_pick_computer">%1$s을(를) 읽을 컴퓨터를 선택하세요</string>

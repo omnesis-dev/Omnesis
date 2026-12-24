@@ -32,8 +32,12 @@ import dev.omnesis.android.ui.common.Loadable
 import dev.omnesis.android.ui.common.gatewayActionError
 import dev.omnesis.android.ui.sources.add.AttentionNames
 import dev.omnesis.android.ui.sources.add.SignInAgainGroup
+import dev.omnesis.android.ui.sources.add.SetupCatalogue
 import dev.omnesis.android.ui.sources.add.SourceAttention
+import dev.omnesis.android.ui.sources.add.SourcePageSetup
+import dev.omnesis.android.ui.sources.add.catalogue
 import dev.omnesis.android.ui.sources.add.listed
+import dev.omnesis.android.ui.sources.add.sourceSetup
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.asStateFlow
@@ -91,6 +95,8 @@ data class SourceDetailUi(
     val settingsAvailable: Boolean = false,
     /** What the source offers about the devices that host it. */
     val admin: SourceAdminUi = SourceAdminUi(),
+    /** What the setup of its type does for it. */
+    val setup: SourcePageSetup = SourcePageSetup(),
     /** How far the source's data is known to reach, read for the page about it. */
     val coverage: Loadable<SourceWatermark?>? = null,
     /** The sign-in the source runs on, when it runs on one. */
@@ -142,6 +148,8 @@ class SourceDetailViewModel @Inject constructor(
         val devices: List<DeviceRecord>,
         /** Read across every source, as one sign-in can feed several. */
         val signIn: SignInAgainGroup? = null,
+        /** What can be set up; null when the gateway would not say, and the page offers nothing of it. */
+        val catalogue: SetupCatalogue? = null,
     ) {
         val deviceNames: Map<String, String> = devices.associate { it.id to it.name }
     }
@@ -192,6 +200,7 @@ class SourceDetailViewModel @Inject constructor(
                     val sync = async { runCatching { s.admin.syncStatus() }.getOrDefault(emptyList()) }
                     val index = async { runCatching { s.gateway.indexStats() }.getOrNull() }
                     val devices = async { runCatching { s.admin.devices() }.getOrDefault(emptyList()) }
+                    val catalogue = async { runCatching { session.sourceSetup().catalogue() }.getOrNull() }
                     catalogReady.await()
 
                     val (registered, inner) = sources.await()
@@ -206,6 +215,7 @@ class SourceDetailViewModel @Inject constructor(
                         index = index.await(),
                         devices = devices.await(),
                         signIn = SourceAttention.signInBehind(sourceId, registered.listed(), statuses),
+                        catalogue = catalogue.await(),
                     )
                 }
             }.fold(
@@ -241,6 +251,17 @@ class SourceDetailViewModel @Inject constructor(
         val current = (_state.value as? Loadable.Content)?.value
         val hostIds = snap.record.hostDeviceIds()
         val attributed = attributeNotices(st, hostIds)
+        val settingsAvailable = sourceSettingsOffered(
+            session.sourceSettingsAvailable.value,
+            snap.isInternal,
+            snap.record.archived,
+            snap.record.hasSettings,
+        )
+        val admin = if (snap.isInternal) {
+            SourceAdminUi()
+        } else {
+            sourceAdminUi(snap.record, catalog.descriptor(sourceId), snap.devices, session.session?.pairing?.deviceId)
+        }
         return SourceDetailUi(
             sourceId = sourceId,
             label = catalog.label(sourceId),
@@ -276,17 +297,11 @@ class SourceDetailViewModel @Inject constructor(
             notices = attributed.unattributed.toNoticeUi(),
             resync = resyncOfferFor(snap),
             resyncBrainNote = resyncBrainNote(session.experimentalEnabled.value, session.lab.value),
-            settingsAvailable = sourceSettingsOffered(
-                session.sourceSettingsAvailable.value,
-                snap.isInternal,
-                snap.record.archived,
-                snap.record.hasSettings,
-            ),
-            admin = if (snap.isInternal) {
-                SourceAdminUi()
-            } else {
-                sourceAdminUi(snap.record, catalog.descriptor(sourceId), snap.devices, session.session?.pairing?.deviceId)
-            },
+            settingsAvailable = settingsAvailable,
+            admin = admin,
+            setup = snap.catalogue.takeUnless { snap.isInternal }
+                ?.pageSetup(snap.record.type, canMove = HostChange.Move in admin.hostChanges, hasSettings = settingsAvailable)
+                ?: SourcePageSetup(),
             coverage = current?.coverage,
             signIn = snap.signIn,
             signInNames = AttentionNames(snap.signIn?.sourceIds.orEmpty().associateWith(catalog::label), snap.deviceNames),
@@ -309,7 +324,7 @@ class SourceDetailViewModel @Inject constructor(
             var sawConnect = false
             socket.state.collect { st ->
                 if (st is ConnectionState.Connected) {
-                    if (sawConnect) silentReload() else sawConnect = true
+                    if (sawConnect) refresh() else sawConnect = true
                 }
             }
         }
@@ -321,7 +336,7 @@ class SourceDetailViewModel @Inject constructor(
             return
         }
         if (event.type == "source.updated" || event.type == "source.added") {
-            silentReload()
+            refresh()
             return
         }
         if (event.type != "sync.status") return
@@ -358,8 +373,8 @@ class SourceDetailViewModel @Inject constructor(
         }
     }
 
-    /** Refresh without clearing the screen (keeps cached content visible across a reconnect). */
-    private fun silentReload() {
+    /** Reads the source again without clearing the screen. */
+    fun refresh() {
         val generation = loads.begin(clear = false)
         val ticket = refetcher.beginFullLoad()
         viewModelScope.launch {
@@ -370,6 +385,7 @@ class SourceDetailViewModel @Inject constructor(
                     val sync = async { runCatching { s.admin.syncStatus() }.getOrDefault(emptyList()) }
                     val index = async { runCatching { s.gateway.indexStats() }.getOrNull() }
                     val devices = async { runCatching { s.admin.devices() }.getOrDefault(emptyList()) }
+                    val catalogue = async { runCatching { session.sourceSetup().catalogue() }.getOrNull() }
                     val (registered, inner) = sources.await()
                     val (record, isInternal) = resolveRecord(registered, inner) ?: return@coroutineScope null
                     val statuses = sync.await().associateBy { it.sourceId }
@@ -380,6 +396,7 @@ class SourceDetailViewModel @Inject constructor(
                         index = index.await(),
                         devices = devices.await(),
                         signIn = SourceAttention.signInBehind(sourceId, registered.listed(), statuses),
+                        catalogue = catalogue.await(),
                     )
                 }
             }.onSuccess { snap ->
@@ -461,7 +478,7 @@ class SourceDetailViewModel @Inject constructor(
 
     private fun runAction(
         action: SourceDetailAction,
-        onSuccess: () -> Unit = ::silentReload,
+        onSuccess: () -> Unit = ::refresh,
         body: suspend () -> SourceActionNote.Kind?,
     ) {
         // The page offers a gateway-internal source no action, so reaching here is a mistake in the page.

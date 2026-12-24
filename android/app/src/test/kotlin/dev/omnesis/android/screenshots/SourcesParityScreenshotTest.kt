@@ -125,8 +125,8 @@ class SourcesParityScreenshotTest {
     // --- Sample data (invented) ---
 
     private fun overview() = SourcesOverview(
-        sourceCount = 5, totalDocs = 165_100, totalChunks = 426_100, diskSize = "4 GB",
-        embeddingModel = "nomic-embed-text-v1.5.Q8_0.gguf", indexLabel = "Indexing",
+        sourceCount = 5, totalDocs = 165_100, diskSize = "4 GB",
+        indexLabel = "Indexing",
         enabled = true, totalIndexed = 163_500, diskBytes = 4_000_000_000L,
     )
 

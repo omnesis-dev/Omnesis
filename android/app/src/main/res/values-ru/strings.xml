@@ -1735,19 +1735,39 @@
     <string name="device_care_pair_certificate_fix">Исправление:</string>
     <string name="device_care_pair_certificate_link">Настроить сертификат, который подойдёт расширению</string>
     <string name="device_care_pair_certificate_aside">Код выше всё ещё действует для браузера, который уже доверяет этому сертификату.</string>
+    <string name="sources_up_to_date">Актуально</string>
+    <string name="sources_indexing">Индексация: %1$s %%</string>
+    <string name="sources_indexer_off">Индексатор выключен</string>
+    <plurals name="sources_stat_sources">
+        <item quantity="one">источник</item>
+        <item quantity="few">источника</item>
+        <item quantity="many">источников</item>
+        <item quantity="other">источника</item>
+    </plurals>
+    <plurals name="sources_stat_documents">
+        <item quantity="one">документ</item>
+        <item quantity="few">документа</item>
+        <item quantity="many">документов</item>
+        <item quantity="other">документа</item>
+    </plurals>
+    <string name="sources_stat_on_disk">на диске</string>
     <string name="add_source_title">Добавить источник</string>
     <string name="add_source_filter">Поиск источников</string>
     <string name="add_source_no_match">Нет источников по запросу «%1$s».</string>
     <string name="add_source_experimental">Экспериментальный</string>
     <string name="add_source_no_collector_title">Нет подключённых компьютеров</string>
     <string name="add_source_no_collector_body">Большинство источников читает компьютер, на котором работает Omnesis. Подключите его, и здесь появится всё, что он может читать.</string>
-    <string name="add_source_tile_accounts">Добавлено: %1$s</string>
-    <string name="add_source_tile_accounts_paused">Добавлено: %1$s · на паузе: %2$s</string>
-    <string name="add_source_tile_single">Добавлено: %1$s · на другом устройстве</string>
-    <string name="add_source_tile_paused">На паузе на %1$s</string>
-    <string name="add_source_tile_join">На %1$s · добавить ещё устройство</string>
-    <string name="add_source_tile_enable">Можно читать и с другого компьютера</string>
-    <string name="add_source_tile_configured">Уже на %1$s</string>
+    <string name="add_source_tile_added">Добавлен</string>
+    <plurals name="add_source_tile_accounts">
+        <item quantity="one">Добавлен %1$s аккаунт</item>
+        <item quantity="few">Добавлено %1$s аккаунта</item>
+        <item quantity="many">Добавлено %1$s аккаунтов</item>
+        <item quantity="other">Добавлено %1$s аккаунта</item>
+    </plurals>
+    <string name="add_source_tile_paused">Приостановлен</string>
+    <string name="add_source_accounts">Аккаунты</string>
+    <string name="add_source_another_account">Добавить ещё один аккаунт</string>
+    <string name="add_source_another_device">Настроить на другом устройстве</string>
     <string name="add_source_already_set_up">%1$s уже настроен на %2$s. Можно использовать только один аккаунт.</string>
     <string name="add_source_exclusive_banner">%1$s уже читает %2$s. Одновременно это может делать только один компьютер.</string>
     <string name="add_source_pick_computer">Какой компьютер должен читать %1$s?</string>

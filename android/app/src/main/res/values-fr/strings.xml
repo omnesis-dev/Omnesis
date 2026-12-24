@@ -1707,19 +1707,33 @@
     <string name="device_care_pair_certificate_fix">Correction :</string>
     <string name="device_care_pair_certificate_link">Configurer un certificat utilisable par l’extension</string>
     <string name="device_care_pair_certificate_aside">Le code ci-dessus reste valable pour un navigateur qui fait déjà confiance à ce certificat.</string>
+    <string name="sources_up_to_date">À jour</string>
+    <string name="sources_indexing">Indexation : %1$s %%</string>
+    <string name="sources_indexer_off">Indexeur arrêté</string>
+    <plurals name="sources_stat_sources">
+        <item quantity="one">source</item>
+        <item quantity="other">sources</item>
+    </plurals>
+    <plurals name="sources_stat_documents">
+        <item quantity="one">document</item>
+        <item quantity="other">documents</item>
+    </plurals>
+    <string name="sources_stat_on_disk">sur le disque</string>
     <string name="add_source_title">Ajouter une source</string>
     <string name="add_source_filter">Rechercher des sources</string>
     <string name="add_source_no_match">Aucune source ne correspond à « %1$s ».</string>
     <string name="add_source_experimental">Expérimental</string>
     <string name="add_source_no_collector_title">Aucun ordinateur connecté</string>
     <string name="add_source_no_collector_body">La plupart des sources sont lues par un ordinateur sur lequel Omnesis fonctionne. Connectez-en un et ce qu’il peut lire apparaîtra ici.</string>
-    <string name="add_source_tile_accounts">%1$s ajoutés</string>
-    <string name="add_source_tile_accounts_paused">%1$s ajoutés · %2$s en pause</string>
-    <string name="add_source_tile_single">%1$s ajoutés · sur un autre appareil</string>
-    <string name="add_source_tile_paused">En pause sur %1$s</string>
-    <string name="add_source_tile_join">Sur %1$s · ajouter un autre appareil</string>
-    <string name="add_source_tile_enable">Peut être partagée avec un autre ordinateur</string>
-    <string name="add_source_tile_configured">Déjà sur %1$s</string>
+    <string name="add_source_tile_added">Ajoutée</string>
+    <plurals name="add_source_tile_accounts">
+        <item quantity="one">%1$s compte ajouté</item>
+        <item quantity="other">%1$s comptes ajoutés</item>
+    </plurals>
+    <string name="add_source_tile_paused">En pause</string>
+    <string name="add_source_accounts">Comptes</string>
+    <string name="add_source_another_account">Ajouter un autre compte</string>
+    <string name="add_source_another_device">Configurer sur un autre appareil</string>
     <string name="add_source_already_set_up">%1$s est déjà configurée sur %2$s. Un seul compte est possible.</string>
     <string name="add_source_exclusive_banner">%1$s est déjà lue par %2$s. Un seul ordinateur peut la lire à la fois.</string>
     <string name="add_source_pick_computer">Quel ordinateur doit lire %1$s ?</string>
