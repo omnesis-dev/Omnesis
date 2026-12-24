@@ -542,6 +542,45 @@ final class DesktopSourcesPageTests: XCTestCase {
         }
     }
 
+    func testSharedFullDiskAccessKeepsSeparateChecksAndOneAction() async throws {
+        let descriptors = SourceRenderFixtures.descriptorsJSON().replacingOccurrences(
+            of: #""unitName":"notes""#,
+            with: #""unitName":"notes","permissionRequirements":\#(SourceRenderFixtures.fullDiskAccess)"#
+        )
+        let library = try SourceRenderFixtures.library(permission: "unavailable", routes: [
+            "/admin/sources/descriptors": #"{"deviceId":"local","items":\#(descriptors)}"#,
+        ])
+        defer { library.close() }
+        let store = await store(library.api)
+        await store.refreshPrerequisiteMetadata()
+        let targets = store.requiredAccessTargets.filter { ["messages", "notes"].contains($0.descriptorId) }
+        XCTAssertEqual(targets.count, 2)
+        store.collectionAccess.configure(targets: targets, api: library.api, context: store.permissionContext)
+        for flow in store.collectionAccess.flows.values {
+            await flow.check(api: library.api)
+            XCTAssertEqual(flow.shownState, .checking)
+        }
+        for denied in [false, true] {
+            if denied {
+                for flow in store.collectionAccess.flows.values {
+                    flow.observeDenial(scopeDigest: String(repeating: "a", count: 64), checkedAt: "2030-01-01T12:00:00Z")
+                }
+            }
+            try await DesktopSnapshotRenderer.render(
+                NavigationStack { DesktopAccessCoach() }.environment(store),
+                name: denied ? "access-group-denied" : "access-group-starting",
+                size: CGSize(width: 960, height: 480)
+            ) { hosting in
+                let buttons = try DesktopAccessibilityDriver.elements(in: hosting).filter {
+                    $0.accessibilityRole() == .button && $0.accessibilityIdentifier() == "collection-access-settings"
+                }
+                XCTAssertEqual(buttons.count, denied ? 1 : 0)
+                XCTAssertTrue(try DesktopAccessibilityDriver.contains(denied ? "Full Disk Access" : "Checking access", in: hosting))
+            }
+            XCTAssertFalse(store.collectionAccess.ready)
+        }
+    }
+
     func testAccessPageOffersOneActionAndWatchesForTheGrant() async throws {
         let library = try SourceRenderFixtures.library(permission: "denied")
         defer { library.close() }
