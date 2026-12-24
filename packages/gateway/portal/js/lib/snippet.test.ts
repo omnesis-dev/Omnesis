@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { describe, expect, test } from "vitest";
+// @ts-expect-error — portal is plain JS, no .d.ts ships alongside.
 import { repeatsTitle } from "./snippet.js";
 
 describe("repeatsTitle", () => {
