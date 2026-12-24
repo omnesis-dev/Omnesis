@@ -17,8 +17,8 @@ struct ResyncMembers {
 }
 
 /// The Resync sheet of a source: what to resync where one device can be read
-/// again on its own, and how — in place or from scratch — with what each does
-/// in plain words. In place is selected on opening, so confirming without
+/// again on its own, and how — in place or from scratch — with what the picked
+/// way does in plain words. In place is selected on opening, so confirming without
 /// choosing anything deletes nothing; the confirm button turns red only while
 /// from scratch is selected. Android draws the same sheet and the portal the
 /// same dialog, in the same words.
@@ -72,67 +72,71 @@ struct SourceResyncSheet: View {
     }
 
     var body: some View {
-        SourceSheet(title: SourceResyncCopy.title(sourceName: sourceName)) {
+        GroupedQuestionSheet(
+            title: SourceResyncCopy.title(sourceName: sourceName),
+            cancelTitle: SourceAdminCopy.cancel,
+            confirm: GroupedQuestionConfirm(title: SourceResyncCopy.confirm(mode), destructive: mode == .fromScratch) {
+                onConfirm(mode, device?.id)
+                dismiss()
+            },
+            detents: members.offered ? [.large] : [.medium, .large]
+        ) {
             if members.offered {
-                groupTitle(SourceAdminCopy.resyncWhat)
-                scopes
-                groupTitle(SourceAdminCopy.resyncHow)
-            }
-            options
-            if let footnote {
-                Text(footnote)
-                    .font(.footnote)
-                    .foregroundStyle(Theme.textMuted)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            SourceSheetActions(
-                confirm: SourceResyncCopy.confirm(mode),
-                destructive: mode == .fromScratch,
-                onCancel: { dismiss() },
-                onConfirm: {
-                    onConfirm(mode, device?.id)
-                    dismiss()
+                Section {
+                    GroupedChoiceRow(
+                        title: SourceAdminCopy.wholeSource, caption: SourceAdminCopy.everyDevice, selected: device == nil
+                    ) { deviceId = nil }
+                    ForEach(members.devices) { candidate in
+                        GroupedChoiceRow(
+                            title: candidate.name,
+                            caption: candidate.offline ? SourceAdminCopy.deviceOffline : nil,
+                            selected: candidate.id == device?.id
+                        ) { deviceId = candidate.id }
+                    }
+                } header: {
+                    Text(SourceAdminCopy.resyncWhat)
                 }
-            )
+                .textCase(nil)
+                .groupedRows()
+            }
+            Section {
+                ForEach(offeredModes, id: \.self) { candidate in
+                    let option = option(candidate)
+                    GroupedChoiceRow(title: option.title, caption: candidate.summary, selected: candidate == mode) {
+                        picked = candidate
+                    }
+                }
+            } header: {
+                Text(SourceAdminCopy.resyncHow)
+            } footer: {
+                VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                    Text(option(mode).body)
+                    if let note = option(mode).note { Text(note).foregroundStyle(Theme.warning) }
+                    if mode == .inPlace, let footnote { Text(footnote) }
+                }
+            }
+            .textCase(nil)
+            .groupedRows()
         }
     }
 
-    private func groupTitle(_ text: String) -> some View {
-        Text(text)
-            .scaledFont(size: 13, weight: .semibold)
-            .foregroundStyle(Theme.textSecondary)
-    }
-
-    private var scopes: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            SourceChoiceRow(
-                title: "\(SourceAdminCopy.wholeSource) · \(SourceAdminCopy.everyDevice)",
-                selected: device == nil
-            ) { deviceId = nil }
-            ForEach(members.devices) { candidate in
-                Divider().background(Theme.borderLight)
-                SourceChoiceRow(title: candidate.name, selected: candidate.id == device?.id) { deviceId = candidate.id }
-            }
-        }
-    }
-
-    private var options: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            ForEach(Array(offeredModes.enumerated()), id: \.element) { index, candidate in
-                if index > 0 {
-                    Divider().background(Theme.borderLight)
-                }
-                let option = SourceResyncCopy.option(candidate, sourceName: sourceName, brainNote: brainNote, device: device?.name)
-                SourceChoiceRow(title: option.title, detail: option.body, note: option.note, selected: candidate == mode) {
-                    picked = candidate
-                }
-            }
-        }
+    private func option(_ mode: SourceResyncMode) -> SourceResyncOption {
+        SourceResyncCopy.option(mode, sourceName: sourceName, brainNote: brainNote, device: device?.name)
     }
 
     private var footnote: String? {
         if device != nil, offeredModes == [.inPlace] { return SourceAdminCopy.memberFootnote }
         return SourceResyncCopy.footnote(modes: offeredModes)
+    }
+}
+
+extension SourceResyncMode {
+    /// What the mode does, in a few words under its name.
+    var summary: String {
+        switch self {
+        case .inPlace: SourceAdminCopy.resyncInPlaceSummary
+        case .fromScratch: SourceAdminCopy.resyncFromScratchSummary
+        }
     }
 }
 

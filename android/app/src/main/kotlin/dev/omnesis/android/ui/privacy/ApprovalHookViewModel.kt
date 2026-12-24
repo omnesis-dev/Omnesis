@@ -118,13 +118,13 @@ class ApprovalHookViewModel @Inject constructor(private val gateway: ApprovalHoo
         }
     }
 
-    fun rotate() = grant(R.string.approval_hook_rotated) { gateway.rotate() }
+    fun rotate() = grant(R.string.hook_password_replaced) { gateway.rotate() }
 
     fun disable() = perform {
         gateway.disable()
         _state.update {
             it.showing(ApprovalHookSettings(enabled = false))
-                .copy(credential = null, notice = PolicyNotice(R.string.approval_hook_turned_off, failed = false))
+                .copy(credential = null, notice = PolicyNotice(R.string.hook_turned_off, failed = false))
         }
     }
 

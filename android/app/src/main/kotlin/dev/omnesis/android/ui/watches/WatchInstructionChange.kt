@@ -4,19 +4,14 @@
 package dev.omnesis.android.ui.watches
 
 import androidx.annotation.StringRes
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.Button
@@ -34,7 +29,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
@@ -42,7 +36,6 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dev.omnesis.android.R
 import dev.omnesis.android.designsystem.components.OmSpinner
-import dev.omnesis.android.designsystem.theme.OmRadius
 import dev.omnesis.android.designsystem.theme.OmSpacing
 import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.session.SessionManager
@@ -54,6 +47,8 @@ import dev.omnesis.android.transport.dto.WatchInstructionsChange
 import dev.omnesis.android.transport.dto.WatchInstructionsDecision
 import dev.omnesis.android.transport.dto.WatchInstructionsState
 import dev.omnesis.android.transport.http.GatewayStepUpException
+import dev.omnesis.android.ui.common.GroupedContent
+import dev.omnesis.android.ui.common.RowGroup
 import dev.omnesis.android.ui.common.TimeFormat
 import dev.omnesis.android.ui.common.stepUpRefusal
 import dev.omnesis.android.ui.privacy.PrivacySubscriptionResolutionBus
@@ -333,93 +328,87 @@ fun WatchInstructionChangeCard(
         return
     }
     val c = OmTheme.colors
-    val shape = RoundedCornerShape(OmRadius.medium)
-    Column(
-        modifier
-            .fillMaxWidth()
-            .background(c.bgSecondary, shape)
-            .border(1.dp, c.warning.copy(alpha = 0.45f), shape)
-            .padding(OmSpacing.md)
-            .testTag("watch-instruction-change"),
-        verticalArrangement = Arrangement.spacedBy(OmSpacing.md),
-    ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(OmSpacing.md)) {
-            Box(
-                Modifier
-                    .size(26.dp)
-                    .background(c.warning.copy(alpha = 0.13f), RoundedCornerShape(OmRadius.small)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(Icons.Outlined.EditNote, contentDescription = null, tint = c.warning, modifier = Modifier.size(16.dp))
-            }
-            Column(verticalArrangement = Arrangement.spacedBy(OmSpacing.xs)) {
+    val asker = watchInstructionsAgentLabel(agentName)
+    RowGroup(modifier.testTag("watch-instruction-change")) {
+        row {
+            GroupedContent {
                 Text(
-                    stringResource(R.string.watch_instruction_change_title, watchInstructionsAgentLabel(agentName)),
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    stringResource(R.string.watch_instruction_change_title, asker),
+                    style = MaterialTheme.typography.titleMedium,
                     color = c.textPrimary,
                     modifier = Modifier.semantics { heading() },
                 )
-                Text(
-                    watchInstructionsLede(change),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = c.textSecondary,
-                )
+                Text(watchInstructionsLede(change), style = MaterialTheme.typography.bodyMedium, color = c.textSecondary)
             }
         }
-        VersionBlock(
-            stringResource(R.string.watch_instruction_change_now),
-            ui.state.current,
-            empty = stringResource(R.string.watch_instruction_change_none),
-            proposed = false,
-        )
-        VersionBlock(
-            stringResource(R.string.watch_instruction_change_proposed),
-            change.proposed,
-            empty = stringResource(R.string.watch_instruction_change_removal),
-            proposed = true,
-        )
-        ui.message?.let { StatusLine(Icons.Outlined.WarningAmber, it.text(), c.warning) }
-        if (!ui.decidable) {
-            StatusLine(Icons.Outlined.Info, stringResource(R.string.watch_instruction_change_portal_only), c.textSecondary)
-            ui.portalUrl?.let { url ->
-                val uriHandler = LocalUriHandler.current
-                OutlinedButton(
-                    onClick = { runCatching { uriHandler.openUri(url) } },
-                    modifier = Modifier.fillMaxWidth().testTag("watch-instruction-change-portal"),
-                ) {
-                    Text(stringResource(R.string.watch_instruction_change_open_portal))
-                }
-            }
-            return@Column
-        }
-        if (ui.stepUpRequired) {
-            Text(
-                stringResource(R.string.watch_instruction_change_passkey_hint),
-                style = MaterialTheme.typography.bodySmall,
-                color = c.textSecondary,
+        row {
+            VersionBlock(
+                stringResource(R.string.watch_instruction_change_now),
+                ui.state.current,
+                empty = stringResource(R.string.watch_instruction_change_none),
+                proposed = false,
             )
         }
-        Button(
-            onClick = { onDecide(WatchInstructionsDecision.APPROVE) },
-            enabled = ui.deciding == null,
-            modifier = Modifier.fillMaxWidth().testTag("watch-instruction-change-approve"),
-        ) {
-            if (ui.deciding == WatchInstructionsDecision.APPROVE) {
-                OmSpinner(Modifier.size(16.dp), strokeWidth = 2.dp)
-            } else {
-                Text(stringResource(watchInstructionsApproveLabel(ui.stepUpRequired)))
+        row {
+            VersionBlock(
+                stringResource(R.string.watch_instruction_change_proposed),
+                change.proposed,
+                empty = stringResource(R.string.watch_instruction_change_removal),
+                proposed = true,
+            )
+        }
+        row {
+            GroupedContent {
+                ui.message?.let { NoticeLine(Icons.Outlined.WarningAmber, it.text(), c.warning) }
+                if (ui.decidable) Answers(ui, onDecide) else PortalOnly(ui.portalUrl)
             }
         }
+    }
+}
+
+@Composable
+private fun PortalOnly(portalUrl: String?) {
+    NoticeLine(Icons.Outlined.Info, stringResource(R.string.watch_instruction_change_portal_only), OmTheme.colors.textSecondary)
+    val uriHandler = LocalUriHandler.current
+    portalUrl?.let { url ->
         OutlinedButton(
-            onClick = { onDecide(WatchInstructionsDecision.KEEP) },
-            enabled = ui.deciding == null,
-            modifier = Modifier.fillMaxWidth().testTag("watch-instruction-change-keep"),
+            onClick = { runCatching { uriHandler.openUri(url) } },
+            modifier = Modifier.fillMaxWidth().testTag("watch-instruction-change-portal"),
         ) {
-            if (ui.deciding == WatchInstructionsDecision.KEEP) {
-                OmSpinner(Modifier.size(16.dp), strokeWidth = 2.dp)
-            } else {
-                Text(stringResource(R.string.watch_instruction_change_keep))
-            }
+            Text(stringResource(R.string.watch_instruction_change_open_portal))
+        }
+    }
+}
+
+@Composable
+private fun Answers(ui: WatchInstructionChangeUi, onDecide: (WatchInstructionsDecision) -> Unit) {
+    if (ui.stepUpRequired) {
+        Text(
+            stringResource(R.string.watch_instruction_change_passkey_hint),
+            style = MaterialTheme.typography.bodySmall,
+            color = OmTheme.colors.textSecondary,
+        )
+    }
+    Button(
+        onClick = { onDecide(WatchInstructionsDecision.APPROVE) },
+        enabled = ui.deciding == null,
+        modifier = Modifier.fillMaxWidth().testTag("watch-instruction-change-approve"),
+    ) {
+        if (ui.deciding == WatchInstructionsDecision.APPROVE) {
+            OmSpinner(Modifier.size(16.dp), strokeWidth = 2.dp)
+        } else {
+            Text(stringResource(watchInstructionsApproveLabel(ui.stepUpRequired)))
+        }
+    }
+    OutlinedButton(
+        onClick = { onDecide(WatchInstructionsDecision.KEEP) },
+        enabled = ui.deciding == null,
+        modifier = Modifier.fillMaxWidth().testTag("watch-instruction-change-keep"),
+    ) {
+        if (ui.deciding == WatchInstructionsDecision.KEEP) {
+            OmSpinner(Modifier.size(16.dp), strokeWidth = 2.dp)
+        } else {
+            Text(stringResource(R.string.watch_instruction_change_keep))
         }
     }
 }
@@ -435,29 +424,15 @@ private fun watchInstructionsLede(change: WatchInstructionsChange): String {
 @Composable
 private fun VersionBlock(title: String, version: PrivacyWatchInstructions?, empty: String, proposed: Boolean) {
     val c = OmTheme.colors
-    val shape = RoundedCornerShape(OmRadius.small)
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(
-            title.uppercase(),
-            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-            color = if (proposed) c.accent else c.textSecondary,
-        )
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .background(c.bgPrimary, shape)
-                .border(1.dp, if (proposed) c.accent.copy(alpha = 0.6f) else c.border, shape)
-                .padding(OmSpacing.md),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
+    GroupedContent {
+        Column(verticalArrangement = Arrangement.spacedBy(OmSpacing.xs)) {
+            Text(title, style = MaterialTheme.typography.titleSmall, color = if (proposed) c.accent else c.textSecondary)
             Text(
                 version?.instructions ?: empty,
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.bodyLarge,
                 color = if (version?.instructions == null) c.textSecondary else c.textPrimary,
             )
-            version?.prefer?.let {
-                Text(it.text, style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
-            }
+            version?.prefer?.let { Text(it.text, style = MaterialTheme.typography.bodySmall, color = c.textSecondary) }
         }
     }
 }
@@ -467,7 +442,7 @@ private fun VersionBlock(title: String, version: PrivacyWatchInstructions?, empt
 private fun SettledLine(ui: WatchInstructionChangeUi, modifier: Modifier) {
     val c = OmTheme.colors
     when {
-        ui.decided != null -> StatusLine(
+        ui.decided != null -> NoticeLine(
             Icons.Outlined.CheckCircle,
             stringResource(
                 if (ui.decided == WatchInstructionsDecision.APPROVE) {
@@ -479,12 +454,12 @@ private fun SettledLine(ui: WatchInstructionChangeUi, modifier: Modifier) {
             c.success,
             modifier,
         )
-        ui.message != null -> StatusLine(Icons.Outlined.Info, ui.message.text(), c.textSecondary, modifier)
+        ui.message != null -> NoticeLine(Icons.Outlined.Info, ui.message.text(), c.textSecondary, modifier)
     }
 }
 
 @Composable
-private fun StatusLine(icon: ImageVector, text: String, tint: Color, modifier: Modifier = Modifier) {
+private fun NoticeLine(icon: ImageVector, text: String, tint: Color, modifier: Modifier = Modifier) {
     Row(
         modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(OmSpacing.sm),

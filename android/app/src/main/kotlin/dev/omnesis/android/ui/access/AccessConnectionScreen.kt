@@ -4,24 +4,49 @@ package dev.omnesis.android.ui.access
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import dev.omnesis.android.R
+import dev.omnesis.android.designsystem.theme.OmSpacing
+import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.transport.dto.*
+import dev.omnesis.android.ui.common.ActionRow
+import dev.omnesis.android.ui.common.GroupedContent
+import dev.omnesis.android.ui.common.GroupedRow
+import dev.omnesis.android.ui.common.GroupedSection
+import dev.omnesis.android.ui.common.GroupedSwitch
+import dev.omnesis.android.ui.common.GroupedTextField
+import dev.omnesis.android.ui.common.PageHeader
+import dev.omnesis.android.ui.common.PickRow
+import dev.omnesis.android.ui.common.StatusLine
 import dev.omnesis.android.ui.common.TimeFormat
+import dev.omnesis.android.ui.common.ValueRow
+import dev.omnesis.android.ui.settings.gateway.BarAction
+import dev.omnesis.android.ui.settings.gateway.CopyRow
+import dev.omnesis.android.ui.settings.gateway.GatewaySettingsPage
+import dev.omnesis.android.ui.settings.gateway.NoteRow
+import dev.omnesis.android.ui.settings.gateway.SaveAction
+import dev.omnesis.android.ui.settings.gateway.Tone
+import dev.omnesis.android.ui.settings.gateway.WaitingRow
 
 /**
- * One connected agent: when it signed in and was last used, its access level, and what the owner can do with it.
- * Renaming, moving it and its agent host are pages of their own over this one. [removing] opens the page with
- * its removal already asked for.
+ * One connected agent: whether it is live, its access level, when it signed in and was last used, and what the owner
+ * can do with it. Renaming, moving it and its agent host are pages of their own over this one. [removing] opens the
+ * page with its removal already asked for.
  */
 @Composable
 internal fun AccessConnectionScreen(
@@ -31,6 +56,7 @@ internal fun AccessConnectionScreen(
     val detail = state.detail(now)
     val back = when (state.page) {
         AccessConnectionState.Page.DETAIL -> null
+        AccessConnectionState.Page.CHANGE, AccessConnectionState.Page.HOOK -> AccessConnectionState.Page.HOST
         AccessConnectionState.Page.BIND -> if (state.binding != null) AccessConnectionState.Page.HOST else AccessConnectionState.Page.DETAIL
         else -> AccessConnectionState.Page.DETAIL
     }
@@ -38,8 +64,8 @@ internal fun AccessConnectionScreen(
     val leave = { if (!state.busy) back?.let(actions::show) ?: onClose() }
     BackHandler(onBack = leave)
     if (detail == null) {
-        AccessPage(stringResource(R.string.access_auth_review_row_connection), stringResource(R.string.access_action_back), onClose) {
-            AccessNotice((state.problem ?: accessWords(R.string.access_conn_gone)).text(), error = true)
+        GatewaySettingsPage(stringResource(R.string.access_auth_review_row_connection), onClose) {
+            AccessProblemGroup(state.problem ?: accessWords(R.string.access_conn_gone))
         }
         return
     }
@@ -48,57 +74,36 @@ internal fun AccessConnectionScreen(
         AccessConnectionState.Page.RENAME -> RenameConnectionPage(state, detail, actions, leave)
         AccessConnectionState.Page.MOVE -> MoveConnectionPage(state, detail, actions, leave)
         AccessConnectionState.Page.HOST -> AccessHostPage(state, detail, actions, leave, now)
+        AccessConnectionState.Page.CHANGE -> state.change?.let { AccessHostChangePage(state, it, actions, leave) }
+        AccessConnectionState.Page.HOOK -> AccessConnectionHookPage(state, actions, leave, now)
         AccessConnectionState.Page.BIND -> AccessHostBindingPage(state, detail, actions, leave)
     }
+}
+
+/** Why the last change was not made, or what the page cannot show. Nothing when there is no [problem]. */
+@Composable
+internal fun AccessProblemGroup(problem: AccessWords?) {
+    problem?.let { GroupedSection { NoteRow(it.text(), Tone.DANGER) } }
 }
 
 @Composable
 private fun ConnectionPage(
     state: AccessConnectionState, detail: AccessConnectionDetail, actions: AccessConnectionActions, back: () -> Unit, now: Long, startRemoving: Boolean,
 ) {
-    val colors = AccessUi.colors
     var removing by remember { mutableStateOf(startRemoving) }
-    AccessPage(stringResource(R.string.access_auth_review_row_connection), stringResource(R.string.access_action_back), back, enabled = !state.busy) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            AccessAgentLogo(detail.clientName, 36.dp)
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(detail.name, style = AccessType.Question, color = colors.primary)
-                detail.clientName?.let { Text(stringResource(R.string.access_conn_signed_in_from, it), style = AccessType.Subtitle, color = colors.secondary) }
-            }
-            detail.state.label?.let {
-                AccessPill(stringResource(it), if (detail.state == AccessConnectionDetail.State.PENDING) AccessPillTone.NEUTRAL else AccessPillTone.DANGER)
+    GatewaySettingsPage(stringResource(R.string.access_auth_review_row_connection), back) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OmSpacing.md)) {
+            AccessAgentLogo(detail.clientName, 40.dp)
+            PageHeader(detail.name, detail = detail.clientName?.let { stringResource(R.string.access_conn_signed_in_from, it) }) {
+                detail.state.label?.let {
+                    StatusLine(stringResource(it), if (detail.state == AccessConnectionDetail.State.PENDING) OmTheme.colors.textSecondary else OmTheme.colors.danger)
+                }
             }
         }
-        AccessGap(20.dp)
-        if (state.busy) { AccessProgressLine(stringResource(R.string.access_state_saving)); AccessGap(12.dp) }
-        state.problem?.let { AccessNotice(it.text(), error = true); AccessGap(12.dp) }
+        if (state.busy) GroupedSection { WaitingRow(stringResource(R.string.access_state_saving)) }
+        AccessProblemGroup(state.problem)
+        ConnectionLevel(state, detail) { actions.show(AccessConnectionState.Page.MOVE) }
         ConnectionFacts(detail, now)
-        if (detail.signIns.size > 1) {
-            AccessGap(AccessUi.SectionGap)
-            AccessSectionHeading(stringResource(R.string.access_conn_sign_ins))
-            detail.signIns.forEachIndexed { index, signIn ->
-                AccessRow(last = index == detail.signIns.lastIndex) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(signIn.clientName?.trim()?.ifEmpty { null } ?: signIn.label, style = AccessType.RowTitle, color = colors.primary)
-                        AccessDetailText(listOfNotNull(signIn.createdAt?.let(TimeFormat::dateTime), lastUsedLabel(signIn.lastUsedAt, now)).joinToString(" · "))
-                    }
-                }
-            }
-        }
-        AccessGap(AccessUi.SectionGap)
-        AccessSectionHeading(stringResource(R.string.access_connect_level_heading))
-        AccessRow(last = true) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(detail.level?.name ?: stringResource(R.string.access_conn_own_permissions), style = AccessType.RowTitle, color = colors.primary)
-                AccessCapabilityPills(AccessCapabilityHoldings.of(detail.grant.rules))
-            }
-            if (detail.live && state.ownerActions) {
-                AccessTextAction(stringResource(R.string.access_action_change), enabled = !state.busy, alignment = Alignment.CenterEnd, description = stringResource(R.string.access_conn_move_title)) {
-                    actions.show(AccessConnectionState.Page.MOVE)
-                }
-            }
-        }
-        AccessGap(AccessUi.SectionGap)
         ConnectionActions(state, detail, actions) { removing = true }
     }
     if (removing) RemoveConnectionDialog(detail, detail.levelLeftUnused(state.hosts?.levelUses.orEmpty()), dismiss = { removing = false }) {
@@ -108,84 +113,107 @@ private fun ConnectionPage(
 }
 
 @Composable
+private fun ConnectionLevel(state: AccessConnectionState, detail: AccessConnectionDetail, change: () -> Unit) {
+    val move = stringResource(R.string.access_conn_move_title)
+    GroupedSection(stringResource(R.string.access_connect_level_heading)) {
+        GroupedRow(
+            detail.level?.name ?: stringResource(R.string.access_conn_own_permissions),
+            extra = { AccessCapabilityPills(AccessCapabilityHoldings.of(detail.grant.rules), Modifier.padding(top = 4.dp)) },
+            trailing = if (!detail.live || !state.ownerActions) null else ({
+                TextButton(change, Modifier.semantics { contentDescription = move }, enabled = !state.busy) {
+                    Text(stringResource(R.string.access_action_change), color = OmTheme.colors.accent)
+                }
+            }),
+        )
+    }
+}
+
+@Composable
+private fun ConnectionFacts(detail: AccessConnectionDetail, now: Long) = GroupedSection(stringResource(R.string.access_auth_review_row_connection)) {
+    ValueRow(stringResource(R.string.access_conn_last_used), detail.lastUsedAt?.let { TimeFormat.relative(it, now) } ?: stringResource(R.string.access_conn_never_used))
+    val newest = detail.signIns.firstOrNull()
+    when {
+        detail.signIns.size > 1 -> detail.signIns.forEach { signIn ->
+            val facts = listOfNotNull(signIn.createdAt?.let { stringResource(R.string.access_conn_signed_in, TimeFormat.dateTime(it)) }, lastUsedLabel(signIn.lastUsedAt, now))
+            GroupedRow(signIn.clientName?.trim()?.ifEmpty { null } ?: signIn.label, facts.joinToString("\n"))
+        }
+        else -> ValueRow(stringResource(R.string.access_conn_signed_in_label), when {
+            newest != null -> newest.createdAt?.let(TimeFormat::dateTime) ?: "–"
+            detail.state == AccessConnectionDetail.State.SIGNED_OUT -> stringResource(R.string.access_conn_no_active_sign_in)
+            else -> stringResource(R.string.access_conn_no_sign_in_yet)
+        })
+    }
+    detail.grant.expiresAt?.let { ValueRow(stringResource(R.string.access_conn_expires), TimeFormat.dateTime(it)) }
+    CopyRow(detail.id, stringResource(R.string.access_conn_id))
+}
+
+@Composable
 private fun ConnectionActions(state: AccessConnectionState, detail: AccessConnectionDetail, actions: AccessConnectionActions, remove: () -> Unit) {
     val enabled = !state.busy
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        AccessSecondaryButton(stringResource(R.string.access_conn_rename), enabled) { actions.show(AccessConnectionState.Page.RENAME) }
-        if (!state.ownerActions) {
-            AccessDetailText(stringResource(R.string.access_conn_older_gateway))
-            return@Column
-        }
+    GroupedSection(footer = if (state.ownerActions) null else stringResource(R.string.access_conn_older_gateway)) {
+        ActionRow(stringResource(R.string.access_conn_rename_ask), enabled = enabled) { actions.show(AccessConnectionState.Page.RENAME) }
         // Only a gateway that answered about agent hosts can bind one.
-        if (state.binding != null) {
-            AccessSecondaryButton(stringResource(R.string.access_host_open), enabled) { actions.show(AccessConnectionState.Page.HOST) }
-        } else if (state.hosts != null && detail.live) {
-            AccessSecondaryButton(stringResource(R.string.access_host_offer), enabled) { actions.show(AccessConnectionState.Page.BIND) }
-        }
-        AccessDestructiveButton(stringResource(R.string.access_conn_remove), enabled, onClick = remove)
-    }
-}
-
-@Composable
-private fun ConnectionFacts(detail: AccessConnectionDetail, now: Long) {
-    val clipboard = LocalClipboardManager.current
-    val newest = detail.signIns.firstOrNull()
-    Fact(stringResource(R.string.access_conn_signed_in), when {
-        newest != null -> newest.createdAt?.let(TimeFormat::dateTime) ?: "–"
-        detail.state == AccessConnectionDetail.State.SIGNED_OUT -> stringResource(R.string.access_conn_no_active_sign_in)
-        else -> stringResource(R.string.access_conn_no_sign_in_yet)
-    })
-    Fact(stringResource(R.string.access_conn_last_used), detail.lastUsedAt?.let { TimeFormat.relative(it, now) } ?: stringResource(R.string.access_conn_never_used))
-    detail.grant.expiresAt?.let { Fact(stringResource(R.string.access_conn_expires), TimeFormat.dateTime(it)) }
-    AccessRow(last = true) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            AccessDetailText(stringResource(R.string.access_conn_id))
-            AccessMiddleText(detail.id, AccessType.RowSecondary.copy(fontFamily = FontFamily.Monospace), AccessUi.colors.primary)
-        }
-        AccessTextAction(stringResource(R.string.access_copy_copy), alignment = Alignment.CenterEnd, description = stringResource(R.string.access_conn_copy_id)) {
-            clipboard.setText(AnnotatedString(detail.id))
+        if (state.ownerActions && state.binding != null) {
+            GroupedRow(stringResource(R.string.access_host_open), enabled = enabled, opensPage = true) { actions.show(AccessConnectionState.Page.HOST) }
+        } else if (state.ownerActions && state.hosts != null && detail.live) {
+            ActionRow(stringResource(R.string.access_host_offer), enabled = enabled) { actions.show(AccessConnectionState.Page.BIND) }
         }
     }
-}
-
-@Composable
-private fun Fact(label: String, value: String) = AccessRow {
-    AccessDetailText(label)
-    Text(value, style = AccessType.RowSecondary, color = AccessUi.colors.primary, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
+    if (state.ownerActions) GroupedSection {
+        ActionRow(stringResource(R.string.access_conn_remove_ask), enabled = enabled, danger = true, onClick = remove)
+    }
 }
 
 /** Asks before a connection ends, and whether the [level] nothing else uses goes with it. */
 @Composable
 private fun RemoveConnectionDialog(detail: AccessConnectionDetail, level: AccessLevelSummary?, dismiss: () -> Unit, remove: (AccessLevelSummary?) -> Unit) {
-    var alsoDelete by remember { mutableStateOf(true) }
-    AccessDialog(
-        title = stringResource(R.string.access_conn_remove_title, detail.name), confirm = stringResource(R.string.access_conn_remove),
-        dismiss = stringResource(R.string.access_action_cancel), destructive = true,
-        onConfirm = { remove(level.takeIf { alsoDelete }) }, onDismiss = dismiss,
-    ) {
-        AccessDetailText(stringResource(R.string.access_conn_remove_body))
-        if (level != null) {
-            AccessGap(12.dp)
-            Row(
-                Modifier.fillMaxWidth().heightIn(min = 44.dp).toggleRow(alsoDelete) { alsoDelete = it },
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                AccessCheckMark(alsoDelete)
-                Text(stringResource(R.string.access_conn_remove_level, level.name), style = AccessType.Subtitle, color = AccessUi.colors.primary)
+    var alsoDelete by remember { mutableStateOf(false) }
+    val c = OmTheme.colors
+    AlertDialog(
+        onDismissRequest = dismiss,
+        containerColor = c.bgSecondary,
+        title = { Text(stringResource(R.string.access_conn_remove_title, detail.name), color = c.textPrimary) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(OmSpacing.lg)) {
+                Text(stringResource(R.string.access_conn_remove_body), color = c.textSecondary)
+                if (level != null) Row(
+                    Modifier.fillMaxWidth().toggleable(alsoDelete, role = Role.Switch) { alsoDelete = it },
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OmSpacing.md),
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(stringResource(R.string.access_conn_remove_level, level.name), style = MaterialTheme.typography.bodyLarge, color = c.textPrimary)
+                        Text(stringResource(R.string.access_conn_delete_level_help), style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+                    }
+                    GroupedSwitch(alsoDelete)
+                }
             }
-        }
-    }
+        },
+        confirmButton = { TextButton({ remove(level.takeIf { alsoDelete }) }) { Text(stringResource(R.string.access_conn_remove), color = c.danger) } },
+        dismissButton = { TextButton(dismiss) { Text(stringResource(R.string.access_action_cancel), color = c.textSecondary) } },
+    )
+}
+
+/** A field of a group, with what is wrong with its value under it. */
+@Composable
+internal fun AccessFieldRow(
+    value: String, onChange: (String) -> Unit, label: String, placeholder: String? = null, keyboard: KeyboardType = KeyboardType.Text,
+    enabled: Boolean = true, problem: String? = null,
+) = GroupedContent {
+    GroupedTextField(label, value, onChange, placeholder = placeholder, enabled = enabled, problem = problem, keyboardType = keyboard)
+    problem?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = OmTheme.colors.danger, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
 }
 
 @Composable
 private fun RenameConnectionPage(state: AccessConnectionState, detail: AccessConnectionDetail, actions: AccessConnectionActions, back: () -> Unit) {
     var name by remember { mutableStateOf(detail.name) }
     val trimmed = name.trim()
-    AccessPage(stringResource(R.string.access_conn_rename), stringResource(R.string.access_action_cancel), back, enabled = !state.busy, footer = {
-        AccessPrimaryButton(stringResource(if (state.busy) R.string.access_state_saving else R.string.access_action_save), enabled = !state.busy && trimmed.isNotEmpty() && trimmed != detail.name) { actions.rename(trimmed) }
+    GatewaySettingsPage(stringResource(R.string.access_conn_rename), back, actions = {
+        SaveAction(trimmed.isNotEmpty() && trimmed != detail.name, state.busy) { actions.rename(trimmed) }
     }) {
-        val empty = stringResource(R.string.access_conn_name_empty)
-        AccessTextField(name, { name = utf16Prefix(it, MAX_ACCESS_NAME_LENGTH) }, stringResource(R.string.access_connect_name_heading), enabled = !state.busy, error = if (trimmed.isEmpty()) empty else state.problem?.text())
+        val problem = if (trimmed.isEmpty()) stringResource(R.string.access_conn_name_empty) else state.problem?.text()
+        GroupedSection {
+            AccessFieldRow(name, { name = utf16Prefix(it, MAX_ACCESS_NAME_LENGTH) }, stringResource(R.string.access_connect_name_heading), enabled = !state.busy, problem = problem)
+        }
     }
 }
 
@@ -201,25 +229,23 @@ private fun MoveConnectionPage(state: AccessConnectionState, detail: AccessConne
     val nameProblem = if (picked == NEW_LEVEL) newLevelNameProblem(newName, state.overview) else null
     val target = level?.let { AccessLevelTarget.Existing(it.id, it.revision) }
         ?: AccessLevelTarget.New(newName.trim()).takeIf { picked == NEW_LEVEL && nameProblem == null }
-    AccessTaskScaffold(
-        title = detail.name, question = stringResource(R.string.access_conn_move_title), subtitle = stringResource(R.string.access_connect_level_explanation),
-        primary = stringResource(if (state.busy) R.string.access_conn_moving else R.string.access_conn_move), enabled = !state.busy && target != null,
-        onPrimary = { target?.let(actions::move) }, leading = stringResource(R.string.access_action_cancel), onLeading = back, busy = state.busy,
-    ) {
-        AccessOptions {
-            levels.forEach { AccessLevelChoice(it, picked == it.id, enabled = !state.busy) { picked = it.id } }
-            AccessChoice(stringResource(R.string.access_level_new), null, picked == NEW_LEVEL, enabled = !state.busy) { picked = NEW_LEVEL }
+    val outcome = when {
+        level != null -> stringResource(R.string.access_conn_move_outcome, detail.name, level.name)
+        picked == NEW_LEVEL -> stringResource(R.string.access_conn_move_new_outcome, detail.name)
+        else -> null
+    }
+    GatewaySettingsPage(stringResource(R.string.access_connect_level_heading), back, actions = {
+        BarAction(stringResource(if (state.busy) R.string.access_conn_moving else R.string.access_conn_move), !state.busy && target != null) { target?.let(actions::move) }
+    }) {
+        PageHeader(detail.name, detail = stringResource(R.string.access_connect_level_explanation))
+        AccessProblemGroup(state.problem)
+        GroupedSection(stringResource(R.string.access_conn_move_title), outcome) {
+            levels.forEach { AccessLevelPickRow(it, picked == it.id, enabled = !state.busy) { picked = it.id } }
+            PickRow(stringResource(R.string.access_level_new), picked == NEW_LEVEL, enabled = !state.busy) { picked = NEW_LEVEL }
+            if (picked == NEW_LEVEL) AccessFieldRow(
+                newName, { newName = utf16Prefix(it, MAX_ACCESS_NAME_LENGTH) }, stringResource(R.string.access_flow_level_name_label),
+                enabled = !state.busy, problem = nameProblem?.let { stringResource(it) },
+            )
         }
-        if (picked == NEW_LEVEL) {
-            AccessGap(12.dp)
-            AccessNameField(newName, stringResource(R.string.access_flow_level_name_label), nameProblem?.let { stringResource(it) }) { newName = utf16Prefix(it, MAX_ACCESS_NAME_LENGTH) }
-        }
-        val outcome = when {
-            level != null -> stringResource(R.string.access_conn_move_outcome, detail.name, level.name)
-            picked == NEW_LEVEL -> stringResource(R.string.access_conn_move_new_outcome, detail.name)
-            else -> null
-        }
-        outcome?.let { AccessGap(16.dp); AccessDetailText(it) }
-        state.problem?.let { AccessGap(12.dp); AccessProblem(it.text()) }
     }
 }

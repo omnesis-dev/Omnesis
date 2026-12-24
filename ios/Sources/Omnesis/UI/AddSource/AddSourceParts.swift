@@ -4,6 +4,11 @@
 #if canImport(SwiftUI) && canImport(UIKit)
 import SwiftUI
 
+/// The corner of the boxes in a step, matching the groups of a grouped page.
+enum AddSourceShape {
+    static let corner: CGFloat = 26
+}
+
 /// A short message in a tinted box, with an optional title above it.
 struct AddSourceNote: View {
     enum Tone {
@@ -54,8 +59,8 @@ struct AddSourceNote: View {
             .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(Theme.Spacing.md)
-        .background(tone.color.opacity(0.1), in: RoundedRectangle(cornerRadius: Theme.Radius.large))
+        .padding(Theme.Spacing.lg)
+        .background(tone.color.opacity(0.1), in: RoundedRectangle(cornerRadius: AddSourceShape.corner))
         .accessibilityElement(children: .combine)
     }
 }
@@ -90,35 +95,95 @@ struct AddSourceLead: View {
     }
 }
 
-/// One option to go on with.
+/// Rows on the raised surface, with hairlines between them that start and end where the text does.
+struct AddSourceGroup<Data: RandomAccessCollection, ID: Hashable, Row: View>: View {
+    var title: String?
+    let rows: Data
+    let id: KeyPath<Data.Element, ID>
+    @ViewBuilder let row: (Data.Element) -> Row
+
+    init(_ rows: Data, id: KeyPath<Data.Element, ID>, title: String? = nil, @ViewBuilder row: @escaping (Data.Element) -> Row) {
+        self.rows = rows
+        self.id = id
+        self.title = title
+        self.row = row
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+            if let title {
+                Text(title)
+                    .font(.footnote)
+                    .foregroundStyle(Theme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, Theme.Spacing.lg)
+                    .accessibilityAddTraits(.isHeader)
+            }
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(Array(rows.enumerated()), id: \.offset) { index, element in
+                    if index > 0 { Divider().overlay(Theme.border).padding(.horizontal, Theme.Spacing.lg) }
+                    row(element)
+                        .padding(.horizontal, Theme.Spacing.lg)
+                        .padding(.vertical, 10)
+                        .frame(maxWidth: .infinity, minHeight: Theme.tapTarget, alignment: .leading)
+                        .id(element[keyPath: id])
+                }
+            }
+            .background(Theme.bgSecondary, in: RoundedRectangle(cornerRadius: AddSourceShape.corner))
+        }
+    }
+}
+
+extension AddSourceGroup where Data.Element: Identifiable, ID == Data.Element.ID {
+    init(_ rows: Data, title: String? = nil, @ViewBuilder row: @escaping (Data.Element) -> Row) {
+        self.init(rows, id: \.id, title: title, row: row)
+    }
+}
+
+/// One option to go on with, in a group.
 struct AddSourceOptionRow: View {
     let title: String
-    var systemImage = "desktopcomputer"
+    var systemImage: String? = "desktopcomputer"
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: Theme.Spacing.md) {
-                Image(systemName: systemImage)
-                    .foregroundStyle(Theme.accent)
-                    .frame(width: 24)
-                    .accessibilityHidden(true)
-                Text(title)
-                    .font(.body)
-                    .foregroundStyle(Theme.textPrimary)
-                    .multilineTextAlignment(.leading)
-                Spacer(minLength: Theme.Spacing.sm)
-                Image(systemName: "chevron.right")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(Theme.textMuted)
-                    .accessibilityHidden(true)
+                GroupedRow(title: title, symbol: systemImage)
+                Spacer(minLength: 0)
+                GroupedChevron()
             }
-            .padding(Theme.Spacing.md)
-            .frame(maxWidth: .infinity, minHeight: 52)
-            .background(Theme.bgSecondary, in: RoundedRectangle(cornerRadius: Theme.Radius.large))
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
+    }
+}
+
+/// A line that folds the rarer part of a step under it.
+struct AddSourceFold<Content: View>: View {
+    let title: String
+    @Binding var isOpen: Bool
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+            Button { withAnimation(.snappy(duration: 0.2)) { isOpen.toggle() } } label: {
+                HStack {
+                    Text(title).foregroundStyle(Theme.accent).multilineTextAlignment(.leading)
+                    Spacer(minLength: Theme.Spacing.sm)
+                    Image(systemName: "chevron.down")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(Theme.textMuted)
+                        .rotationEffect(.degrees(isOpen ? 180 : 0))
+                        .accessibilityHidden(true)
+                }
+                .frame(minHeight: Theme.tapTarget)
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(isOpen ? String(localized: "Expanded") : String(localized: "Collapsed"))
+            if isOpen { content() }
+        }
     }
 }
 
@@ -130,47 +195,42 @@ struct SourceFormFieldRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(field.required ? "\(field.label) *" : field.label)
-                .font(.subheadline.weight(.medium))
-                .foregroundStyle(Theme.textPrimary)
             if field.options.isEmpty {
                 AddSourceTextInput(
-                    label: field.label, placeholder: field.placeholder ?? "", isSecret: field.type == "secret", text: $value
+                    label: field.required ? "\(field.label) *" : field.label,
+                    placeholder: field.placeholder ?? "",
+                    isSecret: field.type == "secret",
+                    text: $value
                 )
             } else {
                 optionMenu
             }
             if let problem { AddSourceProblem(text: problem) }
             if let hint = field.hint {
-                MarkdownView(text: hint, bodySize: 13)
+                MarkdownView(text: hint, bodySize: 13, bodyColor: Theme.textSecondary)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var optionMenu: some View {
-        Menu {
+        LabeledContent {
             Picker(field.label, selection: $value) {
+                if !field.options.contains(where: { $0.value == value }) {
+                    Text(field.placeholder ?? AddSourceCopy.chooseOne).tag(value)
+                }
                 ForEach(field.options, id: \.self) { Text($0.label).tag($0.value) }
             }
+            .pickerStyle(.menu)
+            .labelsHidden()
+            .tint(Theme.textSecondary)
         } label: {
-            HStack {
-                let chosen = field.options.first { $0.value == value }
-                Text(chosen?.label ?? field.placeholder ?? AddSourceCopy.chooseOne)
-                    .foregroundStyle(chosen == nil ? Theme.textMuted : Theme.textPrimary)
-                Spacer()
-                Image(systemName: "chevron.up.chevron.down").font(.footnote).foregroundStyle(Theme.textMuted)
-            }
-            .font(.body)
-            .padding(Theme.Spacing.md)
-            .background(Theme.bgSecondary, in: RoundedRectangle(cornerRadius: Theme.Radius.medium))
-            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.medium).stroke(Theme.border, lineWidth: 1))
+            Text(field.required ? "\(field.label) *" : field.label).foregroundStyle(Theme.textPrimary)
         }
-        .accessibilityLabel(field.label)
     }
 }
 
-/// A text box for something typed exactly: a code, a path, a key.
+/// Something typed exactly, such as a code, a path or a key, under its name.
 struct AddSourceTextInput: View {
     let label: String
     let placeholder: String
@@ -178,21 +238,26 @@ struct AddSourceTextInput: View {
     @Binding var text: String
 
     var body: some View {
-        Group {
-            if isSecret {
-                SecureField(placeholder, text: $text)
-            } else {
-                TextField(placeholder, text: $text)
+        VStack(alignment: .leading, spacing: 2) {
+            Text(label)
+                .font(.footnote)
+                .foregroundStyle(Theme.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityHidden(true)
+            Group {
+                if isSecret {
+                    SecureField(placeholder, text: $text)
+                } else {
+                    TextField(placeholder, text: $text)
+                }
             }
+            .font(.body)
+            .foregroundStyle(Theme.textPrimary)
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+            .frame(minHeight: 28)
+            .accessibilityLabel(label)
         }
-        .font(.body)
-        .foregroundStyle(Theme.textPrimary)
-        .textInputAutocapitalization(.never)
-        .autocorrectionDisabled()
-        .padding(Theme.Spacing.md)
-        .background(Theme.bgSecondary, in: RoundedRectangle(cornerRadius: Theme.Radius.medium))
-        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.medium).stroke(Theme.border, lineWidth: 1))
-        .accessibilityLabel(label)
     }
 }
 

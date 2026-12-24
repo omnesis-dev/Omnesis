@@ -26,7 +26,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** What a device's card says about its build, its trust, its health and what revoking it stops. */
+/** What a device's page says about its build, its trust, its health and what revoking it stops. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class DeviceCareTest {
@@ -83,7 +83,7 @@ class DeviceCareTest {
         assertEquals(
             listOf(
                 "travel-laptop: It never reported its version.",
-                "Update sent to studio-mac. The version on each device’s card changes once it has restarted.",
+                "Update sent to studio-mac. The version of each device changes once it has restarted.",
             ),
             answer.lines.map { it.text(res) },
         )
@@ -94,7 +94,6 @@ class DeviceCareTest {
             tlsTrust = DeviceTlsTrust("pinned-renews", renewsAt = "2026-06-11T23:30:00Z", remedy = "Update it.", updateFollows = true),
         )
         val notice = deviceNotices(pinned).single()
-        assertTrue(notice.updateResolves)
         assertEquals("Pinned certificate", notice.title.text(res))
         assertTrue(notice.detail.first().text(res).contains("Jun 11, 2026"))
         assertEquals("Update it.", notice.detail.last().text(res))
@@ -115,8 +114,8 @@ class DeviceCareTest {
     @Test fun `a health check without a report never reads as healthy`() {
         fun line(state: DeviceDoctorState, online: Boolean? = null, detail: String? = null) =
             healthLine(DeviceDoctorEntry("studio", online = online, state = state, detail = detail))?.text(res)
-        assertEquals("Pending — it will run when the collector reconnects.", line(DeviceDoctorState.Pending))
-        assertEquals("Pending — waiting for the collector to begin.", line(DeviceDoctorState.Pending, online = true))
+        assertEquals("It will run when the device reconnects.", line(DeviceDoctorState.Pending))
+        assertEquals("Waiting for the device to begin.", line(DeviceDoctorState.Pending, online = true))
         assertEquals("The completed report is unavailable.", line(DeviceDoctorState.Complete))
         assertEquals("Too old to run it.", line(DeviceDoctorState.NotApplicable, detail = "Too old to run it."))
         assertEquals("Health checks failed.", line(DeviceDoctorState.Failed))
@@ -149,8 +148,7 @@ class DeviceCareTest {
     }
 
     @Test fun `a device another program depends on cannot be revoked, only forgotten`() {
-        fun menu(device: DeviceRecord) = DeviceActions.menu(device, isThis = false, canUpdate = true, keptPaired = true)
-        assertEquals(DeviceMenuItem(DeviceAction.Update), menu(studio).first())
+        fun menu(device: DeviceRecord) = DeviceActions.menu(device, isThis = false, keptPaired = true)
         assertEquals(DeviceMenuItem(DeviceAction.Revoke, enabled = false), menu(studio).last())
         assertEquals(DeviceMenuItem(DeviceAction.Forget), menu(studio.copy(revokedAt = 1)).last())
         assertEquals("Managed by Northstar — change it there.", managedReason(ManagedInstallation(by = "Northstar")).text(res))

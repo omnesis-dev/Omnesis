@@ -525,15 +525,15 @@ class ScreensScreenshotTest {
         sources = listOf(
             SourceRowUi(
                 "gmail:maya@example.com", "Gmail", "maya@example.com", SourceIconModel(fallbackInitial = "G"),
-                "842 emails", "synced", 100.0, "studio-northstar", "Re: Q4 budget review", null, null,
+                "synced", percentIndexed = 100.0,
             ),
             SourceRowUi(
-                "files:local", "Files", "local", SourceIconModel(fallbackInitial = "F"),
-                "318 files", "syncing", 64.0, "studio-northstar", null, 64.0, "Indexing page 7…",
+                "files:local", "Files", null, SourceIconModel(fallbackInitial = "F"),
+                "syncing", percentIndexed = 64.0, progressPercent = 64.0, progressMessage = "Reading files",
             ),
             SourceRowUi(
-                "notes:local", "Notes", "local", SourceIconModel(fallbackInitial = "N"),
-                "120 notes", "synced", 100.0, "studio-northstar", "Marathon training plan", null, null,
+                "notes:local", "Notes", null, SourceIconModel(fallbackInitial = "N"),
+                "synced", percentIndexed = 100.0,
             ),
         ),
     )

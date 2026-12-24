@@ -37,7 +37,7 @@ sealed interface SourceTileState {
     data class Enable(val source: ListedSource, val mode: String) : SourceTileState
 
     /** Only one computer collects it at a time, and another could take it over. */
-    data class Exclusive(val source: ListedSource, val hostName: String) : SourceTileState
+    data class Exclusive(val source: ListedSource, val hostName: String, val candidates: List<HostDevice>) : SourceTileState
 
     /** Each of its computers keeps settings of its own. */
     data class Configure(val source: ListedSource, val hostName: String, val members: List<HostDevice>) : SourceTileState
@@ -56,7 +56,7 @@ sealed interface SourceTileState {
             }
             is Paused -> words(R.string.add_source_tile_paused, hostName)
             is Join -> words(R.string.add_source_tile_join, hostName)
-            is Enable -> words(R.string.add_source_tile_enable, mode)
+            is Enable -> words(R.string.add_source_tile_enable)
             is Exclusive -> words(R.string.add_source_tile_configured, hostName)
             is Configure -> words(R.string.add_source_tile_configured, hostName)
             is Configured -> words(R.string.add_source_tile_configured, hostName)
@@ -117,9 +117,10 @@ data class SetupCatalogue(
     private fun settledState(offer: SourceOffer, source: ListedSource, isExclusive: Boolean): SourceTileState {
         val hostName = deviceName(source.deviceId)
         val members = membersOf(source)
+        val movable = if (isExclusive) moveCandidates(source, offer) else emptyList()
         return when {
             isExclusive && offer.multiDeviceMode != "exclusive" -> SourceTileState.Enable(source, offer.multiDeviceMode)
-            isExclusive && canMove(source, offer) -> SourceTileState.Exclusive(source, hostName)
+            movable.isNotEmpty() -> SourceTileState.Exclusive(source, hostName, movable)
             offer.memberParams.isNotEmpty() && members.isNotEmpty() -> SourceTileState.Configure(source, hostName, members)
             else -> SourceTileState.Configured(source, hostName)
         }
@@ -142,8 +143,9 @@ data class SetupCatalogue(
 
     private fun membersOf(source: ListedSource) = devices.filter { source.isHostedBy(it.id) && it.isAvailableCollector }
 
-    private fun canMove(source: ListedSource, offer: SourceOffer) =
-        !offer.pushBased && devices.any { it.isAvailableCollector && it.id != source.deviceId && it.canHost(source.type) }
+    /** The computers that could take [source] over from the one that reads it. */
+    private fun moveCandidates(source: ListedSource, offer: SourceOffer): List<HostDevice> =
+        if (offer.pushBased) emptyList() else devices.filter { it.isAvailableCollector && it.id != source.deviceId && it.canHost(source.type) }
 
     private val HostDevice.isAvailableCollector get() = kind == "collector" && online != false && !isRevoked
 

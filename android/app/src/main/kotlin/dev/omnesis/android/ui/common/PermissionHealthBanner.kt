@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.WarningAmber
@@ -18,40 +17,43 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import dev.omnesis.android.R
 import dev.omnesis.android.designsystem.components.OmnesisCard
 import dev.omnesis.android.designsystem.theme.OmSpacing
 import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.transport.PermissionHealthEntry
 import dev.omnesis.android.transport.PermissionRepairAction
 
-/** Source-agnostic remediation list; labels and actions come from source-owned reporters. */
+/**
+ * One row for every permission that a source needs and does not have, and under it, once opened, what each one costs.
+ * Labels and repairs come from the sources' own reporters. For a [GroupedSection].
+ */
 @Composable
-fun PermissionHealthBanner(
+internal fun PermissionHealthBanner(
     entries: List<PermissionHealthEntry>,
     labelForSourceId: (String) -> String,
+    initiallyOpen: Boolean = false,
     onRepair: (String, String) -> Unit,
 ) {
     val actionable = entries.flatMap { entry -> entry.actionable.map { entry.sourceId to it } }
     if (actionable.isEmpty()) return
-    OmnesisCard(padding = OmSpacing.lg) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OmSpacing.sm)) {
-            Icon(Icons.Outlined.WarningAmber, null, tint = OmTheme.colors.warning)
-            Text("Permissions need attention", fontWeight = FontWeight.SemiBold, color = OmTheme.colors.textPrimary)
-        }
+    val c = OmTheme.colors
+    DisclosureRow(
+        stringResource(R.string.settings_notice_permissions, actionable.size.toString()),
+        icon = Icons.Outlined.WarningAmber,
+        iconColor = c.warning,
+        initiallyOpen = initiallyOpen,
+    ) {
         actionable.forEach { (sourceId, capability) ->
-            val repairModifier = if (capability.repairAction == PermissionRepairAction.NONE) {
-                Modifier
-            } else {
-                Modifier.clickable { onRepair(sourceId, capability.id) }
-            }
-            Column(
-                repairModifier.fillMaxWidth().padding(top = OmSpacing.md),
-            ) {
-                Text("${labelForSourceId(sourceId)} · ${capability.label}", style = MaterialTheme.typography.bodyMedium, color = OmTheme.colors.accent)
-                capability.impact?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = OmTheme.colors.textSecondary) }
-                capability.remediation?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = OmTheme.colors.textSecondary) }
-            }
+            val repairable = capability.repairAction != PermissionRepairAction.NONE
+            GroupedRow(
+                "${labelForSourceId(sourceId)} · ${capability.label}",
+                listOfNotNull(capability.impact, capability.remediation).joinToString(" ").ifEmpty { null },
+                titleColor = if (repairable) c.accent else c.textPrimary,
+                onClick = if (repairable) ({ onRepair(sourceId, capability.id) }) else null,
+            )
         }
     }
 }
@@ -96,9 +98,9 @@ fun GlobalHealthWarningBanner(
     }
 }
 
-/** App-wide warning for the permission that delivers every proactive repair alert. */
+/** One row when Android does not let Omnesis notify; a tap asks for it, or opens Android's settings. For a [GroupedSection]. */
 @Composable
-fun NotificationHealthBanner(
+internal fun NotificationHealthBanner(
     status: String,
     /** Asks Android for the permission; offered only while it has never been answered. */
     onTurnOn: (() -> Unit)? = null,
@@ -106,37 +108,11 @@ fun NotificationHealthBanner(
 ) {
     if (status == "healthy") return
     val turnOn = onTurnOn.takeIf { status == "not-determined" }
-    OmnesisCard(
-        modifier = Modifier.fillMaxWidth().clickable(onClick = turnOn ?: onRepair),
-        padding = OmSpacing.lg,
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OmSpacing.sm)) {
-            Icon(Icons.Outlined.WarningAmber, null, tint = OmTheme.colors.warning)
-            Text(
-                if (status == "not-determined") "Notifications aren't set up" else "Notifications are disabled",
-                fontWeight = FontWeight.SemiBold,
-                color = OmTheme.colors.textPrimary,
-            )
-        }
-        Text(
-            if (turnOn != null) {
-                "Omnesis can tell you when a slow answer is ready, when something needs your approval, " +
-                    "and when a source stops syncing."
-            } else {
-                "Open Android notification settings so Omnesis can alert you when data needs attention."
-            },
-            style = MaterialTheme.typography.bodySmall,
-            color = OmTheme.colors.textSecondary,
-            modifier = Modifier.padding(top = OmSpacing.sm),
-        )
-        if (turnOn != null) {
-            Text(
-                "Turn on notifications",
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = OmTheme.colors.accent,
-                modifier = Modifier.padding(top = OmSpacing.md),
-            )
-        }
-    }
+    GroupedRow(
+        if (turnOn != null) "Turn on notifications" else if (status == "not-determined") "Notifications aren't set up" else "Notifications are disabled",
+        icon = Icons.Outlined.WarningAmber,
+        iconColor = OmTheme.colors.warning,
+        opensPage = turnOn == null,
+        onClick = turnOn ?: onRepair,
+    )
 }

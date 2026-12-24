@@ -27,11 +27,12 @@ extension AppStore {
 @available(iOS 17.0, *)
 struct PrivacyPolicyUpdateNote: View {
     var body: some View {
-        Text(String(localized: "Update Omnesis on your gateway to change policies from this app."))
-            .scaledFont(size: 14)
-            .foregroundStyle(Theme.textSecondary)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
+        Section {
+            GatewaySettingsNote(
+                text: String(localized: "Update Omnesis on your gateway to change policies from this app."), symbol: "info.circle"
+            )
+        }
+        .groupedRows()
     }
 }
 
@@ -82,9 +83,8 @@ struct PrivacyPolicyScreen: View {
             onContinueDraft: { editorShown = true },
             onRetry: load
         )
-        .navigationTitle(privacyPolicyDisplayName(model.name))
+        .navigationTitle(String(localized: "Policy"))
         .navigationBarTitleDisplayMode(.inline)
-        .background(Theme.bgPrimary.ignoresSafeArea())
         .toolbar { toolbar }
         .task(id: model.familyId) {
             guard previewEditing == nil else { return }

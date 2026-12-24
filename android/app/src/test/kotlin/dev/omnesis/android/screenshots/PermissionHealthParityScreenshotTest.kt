@@ -31,6 +31,7 @@ import dev.omnesis.android.ui.common.NotificationHealthBanner
 import dev.omnesis.android.ui.common.NotificationSetupBanner
 import dev.omnesis.android.ui.common.NotificationSetupIssue
 import dev.omnesis.android.ui.common.GlobalHealthWarningBanner
+import dev.omnesis.android.ui.common.GroupedSection
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -66,7 +67,7 @@ class PermissionHealthParityScreenshotTest {
             CompositionLocalProvider(LocalInspectionMode provides true) {
                 OmnesisTheme(darkTheme = dark) {
                     Column(Modifier.fillMaxWidth().background(OmTheme.colors.bgPrimary).padding(OmSpacing.lg)) {
-                        PermissionHealthBanner(entries, { "Fictional source" }, { _, _ -> })
+                        GroupedSection { PermissionHealthBanner(entries, { "Fictional source" }, initiallyOpen = true) { _, _ -> } }
                     }
                 }
             }
@@ -81,7 +82,7 @@ class PermissionHealthParityScreenshotTest {
             CompositionLocalProvider(LocalInspectionMode provides true) {
                 OmnesisTheme(darkTheme = dark) {
                     Column(Modifier.fillMaxWidth().background(OmTheme.colors.bgPrimary).padding(OmSpacing.lg)) {
-                        NotificationHealthBanner("permission-denied") {}
+                        GroupedSection { NotificationHealthBanner("permission-denied") {} }
                     }
                 }
             }
@@ -96,7 +97,7 @@ class PermissionHealthParityScreenshotTest {
             CompositionLocalProvider(LocalInspectionMode provides true) {
                 OmnesisTheme(darkTheme = dark) {
                     Column(Modifier.fillMaxWidth().background(OmTheme.colors.bgPrimary).padding(OmSpacing.lg)) {
-                        NotificationSetupBanner(issue, "dev.example.omnesis", {}, {})
+                        GroupedSection { NotificationSetupBanner(issue, "dev.example.omnesis", {}, {}, initiallyOpen = true) }
                     }
                 }
             }

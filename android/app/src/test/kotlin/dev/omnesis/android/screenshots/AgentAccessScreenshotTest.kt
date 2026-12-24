@@ -3,6 +3,7 @@
 
 package dev.omnesis.android.screenshots
 
+import dev.omnesis.android.ui.access.AccessHostChange
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -111,15 +112,23 @@ class AgentAccessScreenshotTest {
     @Test fun connectionRenamingDark() = connection("connection_renaming", true, state(AccessConnectionState.Page.RENAME))
     @Test fun connectionRenamingLight() = connection("connection_renaming", false, state(AccessConnectionState.Page.RENAME))
 
-    private fun host() = state(AccessConnectionState.Page.HOST).copy(
+    private fun host() = state(AccessConnectionState.Page.HOST)
+    private fun hook() = state(AccessConnectionState.Page.HOOK).copy(
         notice = accessWords(dev.omnesis.android.R.string.access_hook_rotated),
         hook = AccessHookState(available = true, hook = fixtures.hook, secret = "whsec_ZXhhbXBsZS1vbmx5"),
     )
-    private fun choosing() = state(AccessConnectionState.Page.HOST).copy(fallback = fixtures.hosts().bindings[0].agents[0])
+    private fun changing() = fixtures.hosts().bindings[0].let { host ->
+        state(AccessConnectionState.Page.CHANGE).copy(change = AccessHostChange.Agent(host.people.first { it.person == host.agents[0].person }, host.agents[0]))
+    }
+    private fun choosing() = changing().copy(fallback = fixtures.hosts().bindings[0].agents[0])
     private fun binding() = state(AccessConnectionState.Page.BIND, hosts = fixtures.hosts()).copy(check = AccessHostCheck(ok = true, keys = 2))
 
     @Test @Config(qualifiers = TALLEST) fun hostDark() = connection("host", true, host())
     @Test @Config(qualifiers = TALLEST) fun hostLight() = connection("host", false, host())
+    @Test @Config(qualifiers = TALL) fun hookDark() = connection("hook", true, hook())
+    @Test @Config(qualifiers = TALL) fun hookLight() = connection("hook", false, hook())
+    @Test fun hostChangeDark() = connection("host_change", true, changing())
+    @Test fun hostChangeLight() = connection("host_change", false, changing())
     @Test fun hostRemovalChoiceDark() = connection("host_removal_choice", true, choosing())
     @Test fun hostRemovalChoiceLight() = connection("host_removal_choice", false, choosing())
     @Test @Config(qualifiers = TALL) fun hostBindingDark() = connection("host_binding", true, binding())

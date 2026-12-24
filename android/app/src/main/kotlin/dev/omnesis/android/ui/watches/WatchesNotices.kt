@@ -4,90 +4,91 @@
 package dev.omnesis.android.ui.watches
 
 import android.content.Context
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Text
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.WarningAmber
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dev.omnesis.android.R
-import dev.omnesis.android.designsystem.theme.OmRadius
-import dev.omnesis.android.designsystem.theme.OmSpacing
 import dev.omnesis.android.designsystem.theme.OmTheme
+import dev.omnesis.android.ui.common.GroupedRow
+import dev.omnesis.android.ui.common.RowGroup
 import javax.inject.Inject
+import javax.inject.Singleton
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.filter
 
-/** Says some watches stopped because what they read changed, and resumes them. */
+/** Says some watches need the owner's OK after an update, and resumes them. */
 @Composable
 internal fun WatchesDriftNotice(count: Int, restamp: WatchesRestampUi, onRestampAll: () -> Unit) {
-    val c = OmTheme.colors
     val resources = LocalContext.current.resources
-    NoticeCard(if (count > 0) c.warning else c.textSecondary) {
+    val failed = stringResource(R.string.watches_failed_restamp)
+    val title = if (count == 1) stringResource(R.string.watches_drift_one) else stringResource(R.string.watches_drift_many, count)
+    val caption = stringResource(R.string.watches_drift_caption)
+    val resume = stringResource(if (count == 1) R.string.watch_resume else R.string.watches_resume_all)
+    val warning = OmTheme.colors.warning
+    RowGroup {
         if (count > 0) {
-            Text(
-                if (count == 1) stringResource(R.string.watches_drift_one) else stringResource(R.string.watches_drift_many, count),
-                style = MaterialTheme.typography.bodyMedium,
-                color = c.textPrimary,
-            )
-            OutlinedButton(onClick = onRestampAll, enabled = !restamp.running, modifier = Modifier.testTag("watches-restamp-all")) {
-                Text(stringResource(if (restamp.running) R.string.watches_restamping else R.string.watches_restamp_all))
-            }
-        }
-        restamp.report?.let {
-            Text(resources.watchRestampSummary(it), style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
-        }
-        restamp.error?.let {
-            Text(
-                resources.watchFailureText(it, stringResource(R.string.watches_failed_restamp)),
-                style = MaterialTheme.typography.bodySmall,
-                color = c.danger,
+            row(hasIcon = true) { GroupedRow(title, caption, Icons.Outlined.WarningAmber, iconColor = warning) }
+            action(
+                resume,
+                icon = Icons.Outlined.PlayArrow,
+                running = restamp.running,
+                modifier = Modifier.testTag("watches-restamp-all"),
+                onClick = onRestampAll,
             )
         }
+        restamp.report?.let { outcome(resources.watchRestampSummary(it), failed = false) }
+        restamp.error?.let { outcome(resources.watchFailureText(it, failed), failed = true) }
     }
 }
 
-/** No model can compile a new watch; opens where one is assigned. */
+/** No model can turn a request into a watch; opens where one is chosen. The owner can put it away for now. */
 @Composable
-internal fun WatchCompilerMissingNotice(onOpenModels: () -> Unit) {
+internal fun WatchCompilerMissingNotice(onOpenModels: () -> Unit, onClose: () -> Unit) {
     val c = OmTheme.colors
-    NoticeCard(c.warning) {
-        Text(stringResource(R.string.watches_compiler_missing), style = MaterialTheme.typography.bodyMedium, color = c.textPrimary)
-        OutlinedButton(onClick = onOpenModels) { Text(stringResource(R.string.watches_assign_model)) }
+    val title = stringResource(R.string.watches_compiler_missing)
+    val caption = stringResource(R.string.watches_compiler_missing_detail)
+    val choose = stringResource(R.string.watches_choose_model)
+    RowGroup {
+        row(hasIcon = true) {
+            GroupedRow(
+                title,
+                caption,
+                Icons.Outlined.WarningAmber,
+                iconColor = c.warning,
+                trailing = {
+                    IconButton(onClick = onClose, modifier = Modifier.testTag("watches-compiler-notice-close")) {
+                        Icon(Icons.Outlined.Close, contentDescription = stringResource(R.string.access_action_close), tint = c.textSecondary)
+                    }
+                },
+            )
+        }
+        link(choose, onClick = onOpenModels)
     }
 }
 
-@Composable
-private fun NoticeCard(tint: Color, content: @Composable ColumnScope.() -> Unit) {
-    Column(
-        Modifier.fillMaxWidth().padding(vertical = OmSpacing.sm)
-            .background(tint.copy(alpha = 0.12f), RoundedCornerShape(OmRadius.medium))
-            .padding(OmSpacing.md),
-        verticalArrangement = Arrangement.spacedBy(OmSpacing.sm),
-        content = content,
-    )
-}
-
-/** The ended watch requests the owner put away on this phone, newest last. */
+/** The ended watch requests the owner put away on this phone. */
+@Singleton
 class DismissedWatchRequests @Inject constructor(@ApplicationContext context: Context) {
     private val preferences = context.getSharedPreferences("omnesis_watches", Context.MODE_PRIVATE)
-
-    fun ids(): Set<String> = stored().toSet()
+    private val _ids = MutableStateFlow(stored().toSet())
+    val ids: StateFlow<Set<String>> = _ids.asStateFlow()
 
     /** Bounded: the gateway itself stops listing a request after a while. */
-    fun add(id: String): Set<String> {
+    fun add(id: String) {
         val next = (stored() - id + id).takeLast(KEPT)
         preferences.edit().putString(KEY, next.joinToString("\n")).apply()
-        return next.toSet()
+        _ids.value = next.toSet()
     }
 
     private fun stored(): List<String> = preferences.getString(KEY, null).orEmpty().split("\n").filter { it.isNotEmpty() }

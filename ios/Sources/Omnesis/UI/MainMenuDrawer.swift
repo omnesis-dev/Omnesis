@@ -294,17 +294,6 @@ struct MainMenuDrawer: View {
                     select(.watches)
                 }
             }
-
-            if store.recordingsEnabled {
-                row(
-                    id: "recordings",
-                    icon: "waveform",
-                    label: "Recordings",
-                    isActive: selection == .recordings
-                ) {
-                    select(.recordings)
-                }
-            }
         }
     }
 

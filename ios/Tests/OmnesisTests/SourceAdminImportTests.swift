@@ -93,6 +93,25 @@ final class SourceAdminImportTests: XCTestCase {
         XCTAssertEqual(model.phase, .failed("The folder does not exist"))
     }
 
+    /// Leaving a source's page and coming back finds the import that was started there.
+    func testAnImportOutlivesThePageThatStartedIt() async {
+        let imports = HistoryImports()
+        let step = HistoryImportProgress(phase: "Reading", processed: 1, total: 2)
+        imports.model(for: "notes:local").start([:], gateway: .init(
+            start: { _ in "flow" },
+            follow: { _, onEvent in
+                onEvent(.progress(step))
+                try await Task.sleep(for: .seconds(60))
+            },
+            cancel: { _ in }
+        ))
+        await settle(imports.model(for: "notes:local")) { $0 == .running(step, cancelling: false) }
+        XCTAssertEqual(imports.model(for: "notes:local").phase, .running(step, cancelling: false))
+        XCTAssertEqual(imports.model(for: "notes:other").phase, .form)
+        imports.forgetAll()
+        XCTAssertEqual(imports.model(for: "notes:local").phase, .form)
+    }
+
     func testRefusedCancelLeavesItRunning() async {
         let model = HistoryImportModel()
         let step = HistoryImportProgress(phase: "Reading", processed: 1, total: 2)

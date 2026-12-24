@@ -32,12 +32,12 @@ struct HostTailscaleView: View {
             if let host = value.host {
                 if host.available { serving(host, value) } else { absent(host) }
             } else {
-                Section { GatewaySettingsNote(text: String(localized: "Couldn't check.")) }.listRowBackground(Theme.bgSecondary)
+                Section { GatewaySettingsNote(text: String(localized: "Couldn't check.")) }.groupedRows()
             }
             Section {
                 Button(resource.busy == "check" ? "Checking…" : "Check again") { check() }.disabled(resource.busy != nil)
             }
-            .listRowBackground(Theme.bgSecondary)
+            .groupedRows()
         }
         .confirmationDialog(
             confirming == .stop ? "Stop serving this gateway?" : "Take it off the Internet?",
@@ -60,7 +60,7 @@ struct HostTailscaleView: View {
                 Link("Install Tailscale", destination: link)
             }
         }
-        .listRowBackground(Theme.bgSecondary)
+        .groupedRows()
     }
 
     private func serving(_ host: HostTailscale, _ value: Connectivity) -> some View {
@@ -109,7 +109,7 @@ struct HostTailscaleView: View {
             network.
             """))
         }
-        .listRowBackground(Theme.bgSecondary)
+        .groupedRows()
     }
 
     private func scope(_ host: HostTailscale) -> String {
@@ -309,14 +309,11 @@ struct TailscaleDeviceView: View {
             its own device; nothing is installed on the gateway's computer.
             """))
         }
-        .listRowBackground(Theme.bgSecondary)
+        .groupedRows()
     }
 
     private func waiting(_ text: String) -> some View {
-        HStack(spacing: 12) {
-            ProgressView()
-            Text(text).font(.footnote)
-        }
+        GatewaySettingsWaitingRow(text: text)
     }
 
     @ViewBuilder
@@ -336,7 +333,7 @@ struct TailscaleDeviceView: View {
                 }
                 certificate(device.certificate)
             }
-            .listRowBackground(Theme.bgSecondary)
+            .groupedRows()
         }
     }
 
@@ -404,7 +401,7 @@ struct TailscaleDeviceView: View {
             } footer: {
                 Text(String(localized: "Choose where your MCP server answers on the MCP server page."))
             }
-            .listRowBackground(Theme.bgSecondary)
+            .groupedRows()
         }
     }
 
@@ -416,8 +413,9 @@ struct TailscaleDeviceView: View {
                     .buttonStyle(.borderless)
                     .disabled(resource.busy != nil || typedName == device.deviceName || !TailscaleDevice.validName(name))
             }
+            .joinedBelow(typedName.count > 63)
             if typedName.count > 63 {
-                GatewaySettingsNote(text: String(localized: "Use 63 characters or fewer."), tint: Theme.danger)
+                GatewaySettingsNote(text: String(localized: "Use 63 characters or fewer."), tint: Theme.danger).joinedAbove()
             }
             switch device.node?.naming {
             case "pending": waiting(String(localized: "Renaming to \(device.deviceName ?? "")…"))
@@ -447,7 +445,7 @@ struct TailscaleDeviceView: View {
             changes the address.
             """))
         }
-        .listRowBackground(Theme.bgSecondary)
+        .groupedRows()
     }
 
     private func leaving(_ device: TailscaleDevice) -> some View {
@@ -458,7 +456,7 @@ struct TailscaleDeviceView: View {
             Button("Turn off", role: .destructive) { confirming = .turnOff }
         }
         .disabled(resource.busy != nil)
-        .listRowBackground(Theme.bgSecondary)
+        .groupedRows()
     }
 
     private func send(_ change: TailscaleDeviceChange) {

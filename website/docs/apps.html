@@ -574,11 +574,12 @@ Expires in 599s. Scopes: admin, read, push:claim, write:apple-health, write:acti
           to come back. There is no tab bar.
         </p>
         <p>
-          On a person's page you can merge them with someone else, remove the rule that merged them,
-          and filter their documents by source and by how they appear in them. The merge suggestions
-          and merge rules open from the People screen; undoing a merge splits its identities back
-          apart. While Omnesis does not know which address is yours, the People screen proposes the
-          one you connected and asks you to confirm it.
+          On a person's page you can merge them with someone else, undo a merge, and filter their
+          documents by source and by how they appear in them.
+          <strong>Possible duplicates</strong> and <strong>Merged people</strong> open from the
+          People screen; undoing a merge makes them separate people again. While Omnesis does not
+          know which address is yours, the People screen proposes the one you connected and asks you
+          to confirm it.
         </p>
         <p>
           On a wide screen (an iPad, or a foldable iPhone opened out) the app shows the menu as a
@@ -601,10 +602,10 @@ Expires in 599s. Scopes: admin, read, push:claim, write:apple-health, write:acti
           <a href="agent">The agent</a>.
         </p>
         <p>
-          <strong>Settings → Gateway</strong> holds Configure Models, Configure Devices, Policies,
-          and Authorize an MCP connection. The first three open as child pages; Authorize opens the
-          code-gated access flow (a sheet on iPhone) described under
+          <strong>Settings → Assistants</strong> holds Access and Policies, described under
           <a href="#privacy-controls">Privacy controls</a>.
+          <strong>Settings → Gateway</strong> holds Models, Devices, Gateway settings and Omnesis
+          Lab. A line in a warning colour under a row says what on that page needs you.
         </p>
         <p>
           <strong>Settings → Gateway settings</strong>, on both phones, holds what the portal's
@@ -623,14 +624,6 @@ Expires in 599s. Scopes: admin, read, push:claim, write:apple-health, write:acti
           source that a collector reads, with the sign-in and settings the portal offers, and a
           source whose sign-in lapsed shows <strong>Sign in again</strong> there. See
           <a href="sources#adding-a-source">Adding a source</a>.
-        </p>
-        <p>
-          <strong>Settings → Debug</strong> shows what the gateway is doing: its
-          <a href="operating#doctor">health checks</a>, the
-          <a href="operating#calendar">calendar</a> of dates it found, read-only
-          <a href="search">SQL</a> with saved queries and results you can share as CSV or JSON, the
-          stored tables, background jobs and performance, and the documents and people connected to
-          an item. A view that refreshes itself does so only while you are looking at it.
         </p>
         <p>
           If you return within an hour, the app reopens the conversation you were using. After an
@@ -1367,7 +1360,7 @@ Expires in 599s. Scopes: admin, read, push:claim, write:apple-health, write:acti
           When an AI agent asks to connect, the phone gets a notification with no details in it. Tap
           it, or scan the QR code on the agent's approval page with the phone's camera, to open the
           request in the app, choose its access level, and approve or deny it; the same screen is
-          under <strong>Settings → Gateway → Authorize an MCP connection</strong>.
+          under <strong>Settings → Access → + → Connect an agent → Enter code</strong>.
         </p>
         <p>
           <strong>Settings → Access</strong> manages the agents once they are connected. It holds
@@ -1383,17 +1376,17 @@ Expires in 599s. Scopes: admin, read, push:claim, write:apple-health, write:acti
           <strong>Settings → Policies</strong> lists every privacy policy and marks the default. Tap
           <strong>+</strong> to create one from a built-in template. Open a policy to read or edit
           it, and use its menu to see its version history, rename, duplicate or delete it. Before a
-          change is saved, the app shows every line it adds or removes and the access it reaches. An
-          older version can be compared with the current one and restored. Changing policies needs a
-          gateway that accepts changes from a paired phone; with an older one the app says to update
-          Omnesis and policies stay readable. An exchange reviewed under a named policy says so on
-          its detail screen.
+          change is saved, the app names the rules it adds, removes or changes and the access it
+          reaches; <strong>Line by line</strong> opens every changed line. An older version can be
+          compared with the current one and restored. Changing policies needs a gateway that accepts
+          changes from a paired phone; with an older one the app says to update Omnesis and policies
+          stay readable. An exchange reviewed under a named policy says so on its detail screen.
         </p>
         <p>
-          <strong>Settings → Policies → Approval hook</strong> sets up the
+          <strong>Settings → Access → Approval hook</strong> sets up the
           <a href="connect#approval-hook">external privacy approval service</a>, replaces its
-          credential, or turns it off. The credential is shown once, so copy it to your service
-          before closing that screen.
+          password, or turns it off. The password is shown once, so copy it to your service before
+          closing that screen.
         </p>
         <p>
           A document can be deleted from its page or from a source's recent list, and the prompt

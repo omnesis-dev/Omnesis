@@ -54,9 +54,7 @@ struct AppAttentionBanner: View {
                         .foregroundStyle(Theme.textSecondary)
                 }
                 Spacer()
-                Image(systemName: "chevron.right")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(Theme.textMuted)
+                GroupedChevron()
             }
             .padding(.horizontal, Theme.Spacing.lg)
             .padding(.vertical, 10)
@@ -87,9 +85,7 @@ struct AppAttentionBanner: View {
                             .foregroundStyle(Theme.textSecondary)
                     }
                     Spacer()
-                    Image(systemName: "chevron.right")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(Theme.textMuted)
+                    GroupedChevron()
                 }
                 .padding(.leading, Theme.Spacing.lg)
                 .padding(.vertical, 10)

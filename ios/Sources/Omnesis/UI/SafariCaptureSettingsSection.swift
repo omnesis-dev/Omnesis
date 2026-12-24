@@ -65,16 +65,14 @@ struct SafariCaptureSettingsSection: View {
                     .frame(width: 28)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Safari")
-                        .font(.body.weight(.semibold))
+                        .font(.body)
                         .foregroundStyle(Theme.textPrimary)
                     Text(title)
                         .font(.caption)
                         .foregroundStyle(tint)
                 }
                 Spacer(minLength: 0)
-                Image(systemName: "chevron.right")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(Theme.textMuted)
+                GroupedChevron()
                     .frame(width: 44, height: 44, alignment: .trailing)
             }
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)

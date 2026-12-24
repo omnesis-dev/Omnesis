@@ -23,6 +23,10 @@ data class StatusSnapshot(
      * field, and null before its first measurement finishes.
      */
     val diskUsage: DiskUsage? = null,
+    /** How close the gateway is to its storage limit. Absent until the first measurement and on older gateways. */
+    val storagePressure: StoragePressure? = null,
+    /** The gateway's last check for a newer version of itself. */
+    val release: ReleaseCheck? = null,
     val latestActivityBySource: Map<String, LatestActivity>? = null,
     /**
      * Whether the gateway runs in experimental mode (`OMNESIS_EXPERIMENTAL=1`
@@ -312,3 +316,14 @@ data class WatchCaptureStatusDto(
      */
     val completionNotifications: Boolean = false,
 )
+
+/** `storagePressure` on `/status`. */
+@Serializable
+data class StoragePressure(
+    /** `normal`, `warning`, `blocked` or `unknown`. */
+    val state: String = "unknown",
+)
+
+/** `release` on `/status`. */
+@Serializable
+data class ReleaseCheck(val latestVersion: String? = null, val updateAvailable: Boolean = false)

@@ -3,6 +3,8 @@
 
 package dev.omnesis.android.ui.watches
 
+import android.content.res.Resources
+import dev.omnesis.android.R
 import dev.omnesis.android.transport.dto.PrivacySubscriptionFiring
 import dev.omnesis.android.transport.dto.WatchDisclosureDto
 import dev.omnesis.android.transport.dto.WatchFiringDto
@@ -16,56 +18,43 @@ import java.time.Instant
  */
 
 /**
- * A watch's state, named for what it is doing rather than for the token the runtime stores.
- *
- * Forward-compatible: a gateway newer than this build may name a state this one has never heard
- * of, and showing it verbatim is more use than showing "Unknown".
- */
-internal fun watchStatusLabel(status: String): String = when (status) {
-    "active" -> "running"
-    "paused" -> "held"
-    "retired" -> "finished"
-    else -> status
-}
-
-/**
  * Who wanted this watch.
  *
  * Only an integration-authored watch names anybody: a watch the operator asked for themselves
  * needs no attribution beyond saying so.
  */
-internal fun watchAskedBy(watch: WatchRecordDto): String {
+internal fun Resources.watchAskedBy(watch: WatchRecordDto): String {
     val disclosure = watch.disclosure
-    if (disclosure == null || disclosure.authoredBy != "integration") return "You asked for this"
-    return "${disclosure.integrationName ?: "An integration"} asked for this"
+    if (disclosure == null || disclosure.authoredBy != "integration") return getString(R.string.watch_asked_by_you)
+    return disclosure.integrationName?.let { getString(R.string.watch_request_asked_by, it) } ?: getString(R.string.watch_asked_by_app)
 }
 
 /** Where a firing goes, as a phrase short enough to sit on a row. */
-internal fun watchDeliveryLabel(watch: WatchRecordDto): String = when (val delivery = watch.delivery) {
-    "omnesis-notify" -> "Notifies you"
-    "agent-wake" -> watch.disclosure?.integrationName?.let { "Wakes $it" } ?: "Wakes an agent"
-    null -> "Records only"
+internal fun Resources.watchDeliveryLabel(watch: WatchRecordDto): String = when (val delivery = watch.delivery) {
+    "omnesis-notify" -> getString(R.string.watch_notifies_you)
+    "agent-wake" -> watch.disclosure?.integrationName?.let { getString(R.string.watch_wakes, it) } ?: getString(R.string.watch_wakes_agent)
+    null -> getString(R.string.watch_records_only)
     else -> delivery
 }
 
 /**
- * The same fact as a sentence, for the detail screen.
+ * The same fact as a sentence, for the watch's own page.
  *
  * A watch that delivers nowhere is the case worth spelling out: it is still doing its work, and
  * a reader who is not told will assume it is broken.
  */
-internal fun watchDeliverySentence(watch: WatchRecordDto): String = when (watch.delivery) {
-    "omnesis-notify" -> "Notifies your devices."
-    null -> "Delivers nowhere. Every firing is recorded here and nobody is told."
+internal fun Resources.watchDeliverySentence(watch: WatchRecordDto): String = when (watch.delivery) {
+    "omnesis-notify" -> getString(R.string.watch_notifies_devices)
+    null -> getString(R.string.watch_tells_nobody)
     else -> "${watchDeliveryLabel(watch)}."
 }
 
 /** What the integration is woken with, quoted from the record it was granted under. */
-internal fun watchDisclosureWakeSentence(disclosure: WatchDisclosureDto): String {
-    val agent = disclosure.integrationName ?: "an integration"
+internal fun Resources.watchDisclosureWakeSentence(disclosure: WatchDisclosureDto): String {
+    val agent = disclosure.integrationName ?: getString(R.string.watch_an_agent)
     val instruction = disclosure.instruction?.trim()
-    if (instruction.isNullOrEmpty()) return "Wakes $agent: No instruction was recorded."
-    return "Wakes $agent: $instruction"
+    if (instruction.isNullOrEmpty()) return getString(R.string.watch_wakes_sentence, agent)
+    return getString(R.string.watch_wakes_with, agent, instruction)
 }
 
 /**

@@ -13,10 +13,22 @@ const xcstringsPath = resolve(
   "Resources",
   "Localizable.xcstrings",
 );
-const PLACEHOLDER_RE = /%(?:\d+\$)?[-+# 0,(]*(?:\d+)?(?:\.\d+)?(?:ll)?[@dDuUxXoOfeEgGcCsSp]/g;
+const PLACEHOLDER_RE = /%(?:(\d+)\$)?([-+# 0,(]*(?:\d+)?(?:\.\d+)?(?:ll)?[@dDuUxXoOfeEgGcCsSp])/g;
 
+/**
+ * The format each argument is printed with, as sorted "position:format" pairs.
+ * An unnumbered placeholder takes the next argument, so "%@ of %@" and
+ * "%2$@ / %1$@" read the same arguments: a translation numbers them when its
+ * word order differs. "%%" prints a percent sign and takes none. Foundation
+ * doesn't define mixing the two forms.
+ */
 function placeholders(text) {
-  return [...text.matchAll(PLACEHOLDER_RE)].map((m) => m[0]).sort();
+  const found = [...text.replaceAll("%%", "").matchAll(PLACEHOLDER_RE)];
+  const numbered = found.filter((m) => m[1] !== undefined).length;
+  if (numbered !== 0 && numbered !== found.length) {
+    throw new Error(`numbered and unnumbered placeholders mixed in "${text}"`);
+  }
+  return found.map((m, index) => `${m[1] ?? index + 1}:${m[2]}`).sort();
 }
 
 describe("iOS Localizable.xcstrings", () => {
@@ -41,5 +53,13 @@ describe("iOS Localizable.xcstrings", () => {
         );
       }
     }
+  });
+
+  it("matches placeholders by the argument they print", () => {
+    expect(placeholders("%2$@ / %1$@")).toEqual(placeholders("%@ of %@"));
+    expect(placeholders("%1$@ / %1$@")).not.toEqual(placeholders("%@ of %@"));
+    expect(placeholders("%lld: %@")).not.toEqual(placeholders("%@: %lld"));
+    expect(placeholders("%lld%% des")).toEqual(placeholders("%lld%% ready"));
+    expect(() => placeholders("%1$@ / %@")).toThrow("mixed");
   });
 });

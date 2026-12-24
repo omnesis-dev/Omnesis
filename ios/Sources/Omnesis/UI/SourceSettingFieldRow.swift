@@ -23,144 +23,16 @@ struct SourceSettingFieldRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            if field.kind == "boolean", !Editing.isThreeWay(field), Editing.isEditable(field) {
-                Toggle(isOn: toggleBinding) { label }
-                    .tint(Theme.accent)
-                    .disabled(disabled)
-            } else {
-                label
-                if Editing.isEditable(field) {
-                    input
-                } else {
-                    Text(SourceSettingsCopy.readOnlyValue(current))
-                        .scaledFont(size: 14)
-                        .foregroundStyle(Theme.textPrimary)
-                        .textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-            }
-            if let size = Editing.byteSizeHint(field, input: shown) {
-                Text(size)
-                    .scaledFont(size: 12)
-                    .foregroundStyle(Theme.textSecondary)
-            }
+            control
+            if let size = Editing.byteSizeHint(field, input: shown) { caption(size) }
             if let problem {
                 Label(problem, systemImage: "exclamationmark.circle.fill")
-                    .scaledFont(size: 12)
+                    .font(.footnote)
                     .foregroundStyle(Theme.danger)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            if let help = field.help, !help.isEmpty {
-                Text(help)
-                    .scaledFont(size: 12)
-                    .foregroundStyle(Theme.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            meta
-        }
-        .padding(.vertical, Theme.Spacing.sm)
-        .accessibilityElement(children: .contain)
-    }
-
-    private var label: some View {
-        Text(field.label)
-            .scaledFont(size: 13, weight: .semibold)
-            .foregroundStyle(Theme.textPrimary)
-    }
-
-    @ViewBuilder
-    private var input: some View {
-        if Editing.isThreeWay(field) {
-            Picker(field.label, selection: choiceBinding) {
-                Text(SourceSettingsCopy.unsetChoice(inherited: Editing.inheritedChoice(current, scope: scope)))
-                    .tag(Bool?.none)
-                Text(SourceSettingsCopy.on).tag(Bool?.some(true))
-                Text(SourceSettingsCopy.off).tag(Bool?.some(false))
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .disabled(disabled)
-        } else {
-            switch field.kind {
-            case "select": selectInput
-            case "list": listInput
-            default: textInput
-            }
-        }
-    }
-
-    private var selectInput: some View {
-        Picker(field.label, selection: textBinding) {
-            if !field.required { Text(SourceSettingsCopy.none).tag("") }
-            ForEach(field.options, id: \.value) { option in
-                Text(option.label).tag(option.value)
-            }
-        }
-        .pickerStyle(.menu)
-        .labelsHidden()
-        .tint(Theme.accent)
-        .disabled(disabled)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 4)
-        .background(Theme.bgSecondary)
-        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.medium).stroke(Theme.border, lineWidth: 1))
-        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.medium))
-    }
-
-    private var listInput: some View {
-        ZStack(alignment: .topLeading) {
-            TextEditor(text: textBinding)
-                .scaledFont(size: 14, design: .monospaced)
-                .foregroundStyle(Theme.textPrimary)
-                .scrollContentBackground(.hidden)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .frame(minHeight: 72)
-                .disabled(disabled)
-                .accessibilityLabel(field.label)
-            if case .text("") = shown {
-                Text(placeholder)
-                    .scaledFont(size: 14)
-                    .foregroundStyle(Theme.textMuted)
-                    .padding(.horizontal, 5)
-                    .padding(.vertical, 8)
-                    .allowsHitTesting(false)
-            }
-        }
-        .padding(4)
-        .background(Theme.bgSecondary)
-        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.medium).stroke(Theme.border, lineWidth: 1))
-        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.medium))
-    }
-
-    private var textInput: some View {
-        Group {
-            if field.kind == "secret" {
-                SecureField(placeholder, text: textBinding)
-            } else {
-                TextField(placeholder, text: textBinding)
-                    .keyboardType(field.kind == "number" ? .numbersAndPunctuation : .default)
-            }
-        }
-        .scaledFont(size: 14)
-        .foregroundStyle(Theme.textPrimary)
-        .textInputAutocapitalization(.never)
-        .autocorrectionDisabled()
-        .disabled(disabled)
-        .accessibilityLabel(field.label)
-        .padding(Theme.Spacing.sm)
-        .background(Theme.bgSecondary)
-        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.medium).stroke(Theme.border, lineWidth: 1))
-        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.medium))
-    }
-
-    /// Where the value comes from, what changing it does, and Undo or Use inherited value.
-    private var meta: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(verbatim: "\(SourceSettingsCopy.status(draft: draft, current: current)) · \(SourceSettingsCopy.change(field))")
-                .scaledFont(size: 11)
-                .foregroundStyle(draft == nil ? Theme.textMuted : Theme.accent)
-                .fixedSize(horizontal: false, vertical: true)
+            if let help = field.help, !help.isEmpty { caption(help) }
+            if let meta { caption(meta, color: draft == nil ? Theme.textSecondary : Theme.accent) }
             if Editing.isEditable(field) {
                 if draft != nil {
                     metaButton(SourceSettingsCopy.undo) { onDraft(nil) }
@@ -169,13 +41,96 @@ struct SourceSettingFieldRow: View {
                 }
             }
         }
+        .accessibilityElement(children: .contain)
+        .hairlineFromEdge()
+    }
+
+    private func caption(_ text: String, color: Color = Theme.textSecondary) -> some View {
+        Text(text).font(.footnote).foregroundStyle(color).fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// The setting's name over a value typed in full, in the quieter of the two.
+    private var fieldName: some View {
+        Text(field.label).font(.footnote).foregroundStyle(Theme.textSecondary).fixedSize(horizontal: false, vertical: true)
+    }
+
+    @ViewBuilder
+    private var control: some View {
+        if !Editing.isEditable(field) {
+            fieldName
+            Text(SourceSettingsCopy.readOnlyValue(current)).foregroundStyle(Theme.textPrimary).textSelection(.enabled)
+        } else if Editing.isThreeWay(field) {
+            menu {
+                Picker(field.label, selection: choiceBinding) {
+                    Text(SourceSettingsCopy.unsetChoice(inherited: Editing.inheritedChoice(current, scope: scope)))
+                        .tag(Bool?.none)
+                    Text(SourceSettingsCopy.on).tag(Bool?.some(true))
+                    Text(SourceSettingsCopy.off).tag(Bool?.some(false))
+                }
+            }
+        } else {
+            switch field.kind {
+            case "boolean":
+                Toggle(field.label, isOn: toggleBinding).tint(Theme.accent).disabled(disabled)
+            case "select":
+                menu {
+                    Picker(field.label, selection: textBinding) {
+                        if !field.required { Text(SourceSettingsCopy.none).tag("") }
+                        ForEach(field.options, id: \.value) { Text($0.label).tag($0.value) }
+                    }
+                }
+            default: textInput
+            }
+        }
+    }
+
+    /// The setting's name with its choices behind the value, in a form or outside one.
+    private func menu(@ViewBuilder _ picker: () -> some View) -> some View {
+        LabeledContent {
+            picker().pickerStyle(.menu).labelsHidden().tint(Theme.textSecondary)
+        } label: {
+            Text(field.label).foregroundStyle(Theme.textPrimary)
+        }
+        .disabled(disabled)
+    }
+
+    @ViewBuilder
+    private var textInput: some View {
+        fieldName
+        Group {
+            switch field.kind {
+            case "secret": SecureField(placeholder, text: textBinding)
+            // One item a line, so Return starts the next one.
+            case "list": TextField(placeholder, text: textBinding, axis: .vertical).lineLimit(2 ... 8)
+            case "number": TextField(placeholder, text: textBinding).keyboardType(.numbersAndPunctuation)
+            default: TextField(placeholder, text: textBinding)
+            }
+        }
+        .foregroundStyle(Theme.textPrimary)
+        .textInputAutocapitalization(.never)
+        .autocorrectionDisabled()
+        .disabled(disabled)
+        .accessibilityLabel(field.label)
+    }
+
+    /// Said only where it tells the owner something: a value that comes from elsewhere, one that cannot be changed
+    /// here, and what an unsaved edit will do.
+    private var meta: String? {
+        if draft != nil {
+            return "\(SourceSettingsCopy.status(draft: draft, current: current)) · \(SourceSettingsCopy.change(field))"
+        }
+        if !Editing.isEditable(field) { return SourceSettingsCopy.change(field) }
+        let inherited = ["type", "all-sources", "retention"].contains(current?.origin ?? "default")
+        return inherited ? SourceSettingsCopy.status(draft: nil, current: current) : nil
     }
 
     private func metaButton(_ title: String, action: @escaping () -> Void) -> some View {
         Button(title, action: action)
-            .scaledFont(size: 12, weight: .medium)
+            .font(.subheadline)
             .foregroundStyle(Theme.accent)
-            .buttonStyle(.plain)
+            // Reaches the size of a tap target without making the row taller, so its space above and below stays the same.
+            .contentShape(Rectangle().inset(by: -12))
+            .buttonStyle(.borderless)
             .disabled(disabled)
     }
 

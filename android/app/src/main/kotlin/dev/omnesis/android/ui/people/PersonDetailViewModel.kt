@@ -14,10 +14,11 @@ import dev.omnesis.android.transport.dto.Annotation
 import dev.omnesis.android.transport.dto.AnnotationsResponse
 import dev.omnesis.android.transport.dto.PersonDetail
 import dev.omnesis.android.transport.dto.PersonDocumentEntry
-import dev.omnesis.android.ui.common.Loadable
 import dev.omnesis.android.ui.common.AnnotationDependentsUi
 import dev.omnesis.android.ui.common.CursorPagingState
+import dev.omnesis.android.ui.common.Loadable
 import dev.omnesis.android.ui.common.appendUnique
+import javax.inject.Inject
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -26,7 +27,6 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
-import javax.inject.Inject
 
 @HiltViewModel
 class PersonDetailViewModel @Inject constructor(

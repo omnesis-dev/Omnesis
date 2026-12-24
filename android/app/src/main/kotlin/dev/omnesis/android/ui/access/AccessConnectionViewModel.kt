@@ -11,12 +11,12 @@ import dev.omnesis.android.session.SessionManager
 import dev.omnesis.android.session.StepUpBrowser
 import dev.omnesis.android.transport.GatewayException
 import dev.omnesis.android.transport.dto.*
+import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import javax.inject.Inject
 
 /** What the watch hook section shows, apart from the gateway it comes from. */
 internal data class AccessHookState(
@@ -44,9 +44,11 @@ internal data class AccessConnectionState(
     val check: AccessHostCheck? = null,
     /** The agent whose removal would hand it its person's default, while the owner chooses. */
     val fallback: AccessHostBinding.Agent? = null,
+    /** What the page that changes an agent host is open for. */
+    val change: AccessHostChange? = null,
     val hook: AccessHookState = AccessHookState(),
 ) {
-    enum class Page { DETAIL, RENAME, MOVE, HOST, BIND }
+    enum class Page { DETAIL, RENAME, MOVE, HOST, CHANGE, HOOK, BIND }
 
     val binding: AccessHostBinding? get() = hosts?.bindings?.firstOrNull { it.connectionId == id }
     val levels: List<AccessLevelSummary> get() = levelsByName(overview)
@@ -56,12 +58,14 @@ internal data class AccessConnectionState(
 
     /** Another page starts without what was said on the last one, and a secret never outlives the page that showed it. */
     fun showing(page: Page): AccessConnectionState =
-        copy(page = page, notice = null, problem = null, check = null, fallback = null, hook = hook.copy(secret = null))
+        copy(page = page, notice = null, problem = null, check = null, fallback = null, change = null, hook = hook.copy(secret = null))
 }
 
 /** What a connection's pages ask for. A `done` runs once the change went through. */
 internal interface AccessConnectionActions {
     fun show(page: AccessConnectionState.Page) {}
+    /** Opens the page that makes [change]. */
+    fun open(change: AccessHostChange) {}
     fun rename(name: String) {}
     fun move(target: AccessLevelTarget) {}
     fun remove(alsoDelete: AccessLevelSummary?) {}
@@ -69,8 +73,8 @@ internal interface AccessConnectionActions {
     fun clearCheck() {}
     fun bindHost(issuer: String, audience: String) {}
     fun unbindHost() {}
-    fun setAgent(person: String, agent: String, levelId: String?, done: () -> Unit = {}) {}
-    fun setDefault(person: String, levelId: String?, done: () -> Unit = {}) {}
+    fun setAgent(person: String, agent: String, levelId: String?) {}
+    fun setDefault(person: String, levelId: String?) {}
     fun removeAgent(agent: AccessHostBinding.Agent, acceptingDefault: Boolean = false) {}
     fun dismissFallback() {}
     fun setHook(url: String, done: () -> Unit = {}) {}
@@ -103,7 +107,11 @@ internal class AccessConnectionViewModel(private val gateway: () -> AccessOwnerS
     override fun show(page: AccessConnectionState.Page) {
         val open = mutable.value ?: return
         change(open.id) { it.showing(page) }
-        if (page == AccessConnectionState.Page.HOST) viewModelScope.launch { gateway()?.let { loadHook(it, open.id) } }
+        if (page == AccessConnectionState.Page.HOST || page == AccessConnectionState.Page.HOOK) viewModelScope.launch { gateway()?.let { loadHook(it, open.id) } }
+    }
+
+    override fun open(change: AccessHostChange) {
+        mutable.value?.let { open -> change(open.id) { it.showing(AccessConnectionState.Page.CHANGE).copy(change = change) } }
     }
 
     override fun clearCheck() { mutable.value?.let { open -> change(open.id) { it.copy(check = null) } } }
@@ -167,27 +175,25 @@ internal class AccessConnectionViewModel(private val gateway: () -> AccessOwnerS
         null
     }
 
-    override fun setAgent(person: String, agent: String, levelId: String?, done: () -> Unit) = run(R.string.access_host_agent_failed, HOST_AGENT_REFUSALS) { owner, open ->
+    override fun setAgent(person: String, agent: String, levelId: String?) = run(R.string.access_host_agent_failed, HOST_AGENT_REFUSALS, AccessConnectionState.Page.HOST) { owner, open ->
         owner.admin.connections.setHostAgent(open.id, person, agent, levelId, owner.confirm)
-        done()
-        if (levelId == null) accessWords(R.string.access_host_agent_denied, agent, person)
-        else accessWords(R.string.access_host_agent_set, agent, open.levelName(levelId), person)
+        if (levelId == null) accessWords(R.string.access_host_agent_denied, hostAgentShortName(agent), person)
+        else accessWords(R.string.access_host_agent_set, hostAgentShortName(agent), open.levelName(levelId), person)
     }
 
-    override fun setDefault(person: String, levelId: String?, done: () -> Unit) = run(R.string.access_host_default_failed, HOST_AGENT_REFUSALS) { owner, open ->
+    override fun setDefault(person: String, levelId: String?) = run(R.string.access_host_default_failed, HOST_AGENT_REFUSALS, AccessConnectionState.Page.HOST) { owner, open ->
         if (levelId == null) owner.admin.connections.clearHostDefault(open.id, person)
         else owner.admin.connections.setHostDefault(open.id, person, levelId, owner.confirm)
-        done()
         if (levelId == null) accessWords(R.string.access_host_default_cleared, person)
         else accessWords(R.string.access_host_default_set, person, open.levelName(levelId))
     }
 
     override fun removeAgent(agent: AccessHostBinding.Agent, acceptingDefault: Boolean) {
         dismissFallback()
-        run(R.string.access_host_remove_failed, HOST_AGENT_REFUSALS) { owner, open ->
+        run(R.string.access_host_remove_failed, HOST_AGENT_REFUSALS, AccessConnectionState.Page.HOST) { owner, open ->
             try {
                 owner.admin.connections.removeHostAgent(agent.id, acceptingDefault, owner.confirm)
-                accessWords(if (acceptingDefault) R.string.access_host_agent_removed_default else R.string.access_host_agent_removed, agent.agent, agent.person)
+                accessWords(if (acceptingDefault) R.string.access_host_agent_removed_default else R.string.access_host_agent_removed, hostAgentShortName(agent.agent), agent.person)
             } catch (error: GatewayException.ServerError) {
                 // The gateway keeps an agent whose removal would hand it the default until the owner says which is meant.
                 if (accessManagementErrorCode(error) != "default-would-apply" && error.body != "default-would-apply") throw error
@@ -242,7 +248,8 @@ internal class AccessConnectionViewModel(private val gateway: () -> AccessOwnerS
             catch (error: Exception) { problem = accessActionFailure(error, fallback, known) }
             reload(owner, open.id)
             change(open.id) {
-                val shown = if (done && then != null) it.showing(then) else it
+                // A removal the owner has yet to explain stays on its page.
+                val shown = if (done && then != null && it.fallback == null) it.showing(then) else it
                 shown.copy(busy = false, notice = notice, problem = problem ?: shown.problem)
             }
         }

@@ -23,7 +23,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * Pixel-parity screenshots for the merge-candidate review queue, the Android
+ * Pixel-parity screenshots for the possible duplicates, the Android
  * analogue of the iOS `30-merge-candidates-list`
  * / `30b-merge-candidates-empty` snapshots. Robolectric + Roborazzi. All
  * sample data is invented (privacy rule), never sourced from the corpus.
@@ -38,7 +38,7 @@ class MergeCandidatesScreenshotTest {
     private val iconFor: (String) -> SourceIconModel = { id -> SourceIconModel(fallbackInitial = id.take(1).uppercase()) }
 
     // A three-member cluster (one member carrying enough attributes to overflow
-    // into "+N more") and a two-member pair — mirrors the iOS fixtures.
+    // into "and N more") and a two-member pair — mirrors the iOS fixtures.
     private fun candidates() = listOf(
         MergeCandidate(
             id = "cand-1",

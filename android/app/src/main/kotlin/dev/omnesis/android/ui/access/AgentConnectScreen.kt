@@ -1,33 +1,46 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
+
 package dev.omnesis.android.ui.access
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Key
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import dev.omnesis.android.R
 import dev.omnesis.android.designsystem.components.LoadingRows
 import dev.omnesis.android.designsystem.components.LoadingStyle
-import dev.omnesis.android.ui.common.TimeFormat
+import dev.omnesis.android.designsystem.theme.OmSpacing
+import dev.omnesis.android.designsystem.theme.OmTheme
+import dev.omnesis.android.ui.common.ActionRow
+import dev.omnesis.android.ui.common.DisclosureRow
+import dev.omnesis.android.ui.common.GroupedContent
+import dev.omnesis.android.ui.common.GroupedRow
+import dev.omnesis.android.ui.common.GroupedSection
+import dev.omnesis.android.ui.common.LinkRow
+import dev.omnesis.android.ui.common.PageHeader
+import dev.omnesis.android.ui.common.PickRow
+import dev.omnesis.android.ui.devices.PairingCountdown
+import dev.omnesis.android.ui.settings.gateway.GatewaySettingsPage
+import dev.omnesis.android.ui.settings.gateway.NoteRow
+import dev.omnesis.android.ui.settings.gateway.Tone
 
 /** An agent signs in while its owner is still at the other computer, so the guide keeps looking while it is open. */
 private const val AGENT_ARRIVAL_INTERVAL_MILLIS = 4_000L
@@ -35,137 +48,138 @@ private const val AGENT_ARRIVAL_INTERVAL_MILLIS = 4_000L
 /**
  * The connect guide: where the agent runs, the address it gets there, and how each common agent is set up with
  * it. Everything here is copied or shared to the computer the agent runs on. A sign-in that starts meanwhile
- * shows at the top, ready to review. [onReview] opens a request, or the entry of a code when it has none.
+ * shows at the top, ready to review. [onReview] opens a request, or the entry of a code when it has none;
+ * [onConnectivity] opens the page where the gateway gets an address agents can use.
  */
 @Composable
-internal fun AgentConnectScreen(state: AgentConnectState, actions: AgentConnectActions, onClose: () -> Unit, onReview: (String?) -> Unit) {
+internal fun AgentConnectScreen(
+    state: AgentConnectState,
+    actions: AgentConnectActions,
+    onClose: () -> Unit,
+    onReview: (String?) -> Unit,
+    onConnectivity: () -> Unit = {},
+) {
     val context = LocalContext.current
     AccessAutoRefresh(active = true, AGENT_ARRIVAL_INTERVAL_MILLIS, actions::refresh)
     BackHandler { if (state.agentId != null) actions.openAgent(null) else onClose() }
     LaunchedEffect(state.certificate) {
         state.certificate?.let { context.shareFile(it.name, it.pem); actions.certificateShared() }
     }
-    if (state.agentId != null) AgentSetupPage(state, actions, onReview) else AgentGuidePage(state, actions, onClose, onReview)
+    if (state.agentId != null) AgentSetupPage(state, actions, onReview, onConnectivity) else AgentGuidePage(state, actions, onClose, onReview, onConnectivity)
 }
 
 @Composable
-private fun AgentGuidePage(state: AgentConnectState, actions: AgentConnectActions, onClose: () -> Unit, onReview: (String?) -> Unit) {
-    AccessPage(stringResource(R.string.access_home_connect_agent), stringResource(R.string.access_action_close), onClose) {
+private fun AgentGuidePage(
+    state: AgentConnectState,
+    actions: AgentConnectActions,
+    onClose: () -> Unit,
+    onReview: (String?) -> Unit,
+    onConnectivity: () -> Unit,
+) = GatewaySettingsPage(stringResource(R.string.access_home_connect_agent), onClose) {
+    if (state.overview == null) {
         val error = state.loadError
-        if (state.overview == null) {
-            if (error == null) LoadingRows(style = LoadingStyle.Cards, label = stringResource(R.string.access_state_loading))
-            else {
-                AccessNotice(accessManagementError(error as? Exception ?: Exception(error), reading = true), error = true)
-                AccessTextAction(stringResource(R.string.access_action_try_again), onClick = actions::refresh)
-            }
-            return@AccessPage
+        if (error == null) LoadingRows(style = LoadingStyle.Cards, label = stringResource(R.string.access_state_loading))
+        else GroupedSection {
+            NoteRow(accessManagementError(error as? Exception ?: Exception(error), reading = true), Tone.DANGER)
+            ActionRow(stringResource(R.string.access_action_try_again), onClick = actions::refresh)
         }
-        AgentArrivalCard(state.arrival, onReview)
-        Section(R.string.access_guide_where, first = true)
-        AccessOptions {
-            AgentLocation.entries.forEach { location ->
-                AccessChoice(stringResource(location.title), stringResource(location.detail), state.location == location) { actions.choose(location) }
-            }
-        }
-        Section(R.string.access_guide_address)
-        AgentAddressSection(state, actions)
-        if (state.setups.isNotEmpty()) {
-            Section(R.string.access_guide_agents)
-            state.setups.forEachIndexed { index, setup -> AgentRow(setup, last = index == state.setups.lastIndex) { actions.openAgent(setup.id) } }
-        }
-        Section(R.string.access_guide_code)
-        AccessSecondaryButton(stringResource(R.string.access_guide_enter_code)) { onReview(null) }
+        return@GatewaySettingsPage
     }
-}
-
-@Composable
-private fun Section(title: Int, first: Boolean = false) {
-    if (!first) AccessGap(AccessUi.SectionGap)
-    AccessSectionHeading(stringResource(title))
-    AccessGap(AccessUi.HeadingGap)
-}
-
-@Composable
-private fun AgentRow(setup: AgentSetup, last: Boolean, open: () -> Unit) {
-    val colors = AccessUi.colors
-    AccessRow(Modifier.clickable(role = Role.Button, onClick = open), last = last, dividerInset = 36.dp) {
-        AccessAgentLogo(setup.name, 24.dp)
-        Column(Modifier.weight(1f)) {
-            Text(setup.name, style = AccessType.RowTitle, color = colors.primary)
-            if (setup.block != null) Text(stringResource(R.string.access_guide_cannot_use_short), style = AccessType.RowSecondary, color = colors.danger)
+    AgentArrivalGroup(state.arrival, onReview)
+    GroupedSection(stringResource(R.string.access_guide_where)) {
+        AgentLocation.entries.forEach { location ->
+            PickRow(stringResource(location.title), state.location == location, true, stringResource(location.detail)) { actions.choose(location) }
         }
-        AccessChevron()
+    }
+    AgentAddressGroup(state, actions, onConnectivity)
+    if (state.setups.isNotEmpty()) GroupedSection(stringResource(R.string.access_guide_setup)) {
+        state.setups.forEach { setup ->
+            GroupedRow(
+                setup.name,
+                if (setup.block != null) stringResource(R.string.access_guide_cannot_use_short) else null,
+                captionColor = OmTheme.colors.warning,
+                leading = { AccessAgentLogo(setup.name, 24.dp) },
+                opensPage = true,
+            ) { actions.openAgent(setup.id) }
+        }
+    }
+    GroupedSection(footer = stringResource(R.string.access_guide_code)) {
+        ActionRow(stringResource(R.string.access_guide_enter_code)) { onReview(null) }
     }
 }
 
 /** What happened since the guide opened: an agent asking to connect, or one that now is. */
 @Composable
-private fun AgentArrivalCard(arrival: AgentArrival, onReview: (String?) -> Unit) {
+private fun AgentArrivalGroup(arrival: AgentArrival, onReview: (String?) -> Unit) {
     val request = arrival.request
-    if (request != null) ArrivalCard(Icons.Outlined.Key, stringResource(R.string.access_guide_arrival_request, request.clientName)) {
-        AccessPrimaryButton(stringResource(R.string.access_guide_review_request), enabled = true) { onReview(request.id) }
-    } else arrival.connection?.let { ArrivalCard(Icons.Outlined.CheckCircle, stringResource(R.string.access_guide_arrival_connected, it)) }
-}
-
-@Composable
-private fun ArrivalCard(icon: ImageVector, text: String, action: (@Composable () -> Unit)? = null) {
-    val colors = AccessUi.colors
-    Column(
-        Modifier.fillMaxWidth().background(colors.surface, RoundedCornerShape(14.dp)).padding(16.dp).semantics { liveRegion = LiveRegionMode.Polite },
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Icon(icon, contentDescription = null, tint = colors.success, modifier = Modifier.size(22.dp))
-            Text(text, style = AccessType.CardTitle, color = colors.primary)
-        }
-        action?.invoke()
+    val connection = arrival.connection
+    val (icon, text) = when {
+        request != null -> Icons.Outlined.Key to stringResource(R.string.access_guide_arrival_request, request.clientName)
+        connection != null -> Icons.Outlined.CheckCircle to stringResource(R.string.access_guide_arrival_connected, connection)
+        else -> return
     }
-    AccessGap(24.dp)
+    GroupedSection {
+        GroupedRow(
+            text,
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            leading = { Icon(icon, contentDescription = null, tint = OmTheme.colors.success, modifier = Modifier.size(22.dp)) },
+        )
+        if (request != null) ActionRow(stringResource(R.string.access_guide_review_request)) { onReview(request.id) }
+    }
 }
 
 /** The address the agent gets at the chosen location, or why there is none yet. */
 @Composable
-private fun AgentAddressSection(state: AgentConnectState, actions: AgentConnectActions) {
+private fun AgentAddressGroup(state: AgentConnectState, actions: AgentConnectActions, onConnectivity: () -> Unit) {
     val guide = state.guide
-    val none = when {
-        guide == null -> R.string.access_guide_no_oauth
+    val home = state.location == AgentLocation.HOME
+    val missing = when {
+        guide == null -> R.string.access_guide_no_address
         guide.predatesLocations && state.addresses.isEmpty() -> R.string.access_guide_old_gateway
-        state.location == AgentLocation.HOME && !guide.homeOffered -> R.string.access_guide_home_not_offered
-        state.location == AgentLocation.HOME && !guide.homeAllowed -> null
+        home && !guide.homeOffered -> R.string.access_guide_home_not_offered
+        home && !guide.homeAllowed -> null
         state.addresses.isNotEmpty() -> null
-        state.location == AgentLocation.HOME -> R.string.access_guide_home_none
-        state.location == AgentLocation.AWAY -> R.string.access_guide_away_none
+        home -> R.string.access_guide_home_none
+        state.location == AgentLocation.AWAY -> R.string.access_guide_no_away
         else -> R.string.access_guide_machine_none
     }
-    if (none != null || guide == null) {
-        AccessNotice(stringResource(none ?: R.string.access_guide_no_oauth))
-        return
-    }
-    if (state.location == AgentLocation.HOME && !guide.homeAllowed) {
-        AllowHomeNetwork(state, actions)
-        return
-    }
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (state.addresses.size > 1) AccessOptions {
-            state.addresses.forEach { address ->
-                AccessChoice(stringResource(address.label), address.resource, address == state.address) { actions.pick(address) }
+    val footer = if (missing == null && guide != null && state.location == AgentLocation.MACHINE) {
+        (guide.machineProblem ?: accessWords(R.string.access_guide_machine_only)).text()
+    } else null
+    GroupedSection(stringResource(R.string.access_guide_address), footer) {
+        when {
+            missing != null -> {
+                NoteRow(stringResource(missing), Tone.WARNING)
+                if (missing == R.string.access_guide_no_address || missing == R.string.access_guide_no_away) ConnectivityRow(onConnectivity)
+            }
+            home && guide?.homeAllowed == false -> AllowHomeNetwork(state, actions)
+            else -> {
+                if (state.addresses.size > 1) state.addresses.forEach { address ->
+                    PickRow(stringResource(address.label), address == state.address, true, address.resource) { actions.pick(address) }
+                }
+                state.address?.let { AgentCopyRow(it.resource) }
             }
         }
-        state.address?.let { AccessCopyBox(it.resource) }
-        if (state.location == AgentLocation.MACHINE) AccessDetailText((guide.machineProblem ?: accessWords(R.string.access_guide_machine_only)).text())
     }
 }
 
 @Composable
+private fun ConnectivityRow(open: () -> Unit) = LinkRow(stringResource(R.string.gateway_settings_connectivity), onClick = open)
+
+@Composable
 private fun AllowHomeNetwork(state: AgentConnectState, actions: AgentConnectActions) {
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(stringResource(R.string.access_guide_home_closed), style = AccessType.CardTitle, color = AccessUi.colors.primary)
+    val c = OmTheme.colors
+    GroupedContent {
+        Text(stringResource(R.string.access_guide_home_closed), style = MaterialTheme.typography.bodyLarge, color = c.textPrimary)
         listOf(R.string.access_guide_home_reach, R.string.access_guide_home_trust, R.string.access_guide_home_hosted).forEach {
-            AccessDetailText("• " + stringResource(it))
+            Text(stringResource(it), style = MaterialTheme.typography.bodyMedium, color = c.textSecondary)
         }
-        AccessSecondaryButton(stringResource(if (state.allowingHome) R.string.access_guide_home_allowing else R.string.access_guide_home_allow), enabled = !state.allowingHome) { actions.allowHomeNetwork() }
-        state.homeProblem?.let { AccessProblem(it.text()) }
     }
+    ActionRow(
+        stringResource(if (state.allowingHome) R.string.access_guide_home_allowing else R.string.access_guide_home_allow),
+        enabled = !state.allowingHome, busy = state.allowingHome,
+    ) { actions.allowHomeNetwork() }
+    state.homeProblem?.let { NoteRow(it.text(), Tone.DANGER, joined = true) }
 }
 
 /**
@@ -173,138 +187,142 @@ private fun AllowHomeNetwork(state: AgentConnectState, actions: AgentConnectActi
  * cannot use the address.
  */
 @Composable
-private fun AgentSetupPage(state: AgentConnectState, actions: AgentConnectActions, onReview: (String?) -> Unit) {
+private fun AgentSetupPage(state: AgentConnectState, actions: AgentConnectActions, onReview: (String?) -> Unit, onConnectivity: () -> Unit) {
     val setup = state.setup
-    AccessPage(setup?.name.orEmpty(), stringResource(R.string.access_action_back), { actions.openAgent(null) }) {
+    GatewaySettingsPage(stringResource(R.string.access_guide_setup), { actions.openAgent(null) }) {
         if (setup == null) {
-            AccessNotice(stringResource(R.string.access_guide_address_gone))
-            return@AccessPage
+            GroupedSection { NoteRow(stringResource(R.string.access_guide_address_gone), Tone.WARNING) }
+            return@GatewaySettingsPage
         }
-        AgentArrivalCard(state.arrival, onReview)
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        AgentArrivalGroup(state.arrival, onReview)
+        Row(horizontalArrangement = Arrangement.spacedBy(OmSpacing.md)) {
             AccessAgentLogo(setup.name, 32.dp)
-            Text(setup.name, style = AccessType.Question, color = AccessUi.colors.primary)
+            PageHeader(setup.name, Modifier.weight(1f), detail = setup.reach?.text())
         }
-        AccessGap(24.dp)
         val block = setup.block
-        Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
-            if (block != null) AccessNotice(block.lines(setup.name).map { it.text() }.joinToString("\n\n"), error = true)
-            else {
-                setup.reach?.let { AccessDetailText(it.text()) }
-                setup.trust?.let { TrustStep(it, setup.name, state, actions) }
-                if (setup.pairs) AgentPairingSection(setup.name, state, actions)
-                if (setup.commands.isEmpty()) state.address?.let { AccessCopyBox(it.resource, stringResource(R.string.access_guide_address)) }
-                Commands(setup)
-                setup.note?.let { AccessDetailText(it.text()) }
-                setup.headless?.let { headless ->
-                    Step(stringResource(R.string.access_guide_headless)) {
-                        AccessDetailText(headless.note.text())
-                        headless.command?.let { AccessCopyBox(it, stringResource(R.string.access_guide_headless_command)) }
+        if (block != null) BlockedGroup(block, setup.name, onConnectivity)
+        else {
+            setup.trust?.let { TrustGroup(it, setup.name, state, actions) }
+            if (setup.pairs) AgentPairingGroups(setup.name, state, actions)
+            CommandsGroup(setup, state.address?.resource)
+            setup.headless?.let { headless ->
+                GroupedSection {
+                    DisclosureRow(stringResource(R.string.access_guide_headless)) {
+                        NoteRow(headless.note.text())
+                        headless.command?.let { AgentCopyRow(it, stringResource(R.string.access_guide_headless_command)) }
                     }
                 }
             }
-            DocsLink(stringResource(R.string.access_guide_docs, setup.name), setup.docsAnchor)
         }
+        GroupedSection { DocsRow(stringResource(R.string.access_guide_docs, setup.name), setup.docsAnchor) }
     }
 }
 
 @Composable
-private fun Step(title: String, content: @Composable ColumnScope.() -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(title, style = AccessType.CardTitle, color = AccessUi.colors.primary)
-        content()
+private fun BlockedGroup(block: AgentBlock, name: String, onConnectivity: () -> Unit) {
+    val lines = block.lines(name)
+    GroupedSection {
+        NoteRow(lines.first().text(), Tone.WARNING)
+        NoteRow(lines.drop(1).map { it.text() }.joinToString("\n\n"), joined = true)
+        if (lines.last() == accessWords(R.string.access_guide_publish)) ConnectivityRow(onConnectivity)
     }
 }
 
 @Composable
-private fun DocsLink(label: String, anchor: String) {
+private fun DocsRow(label: String, anchor: String) {
     val uris = LocalUriHandler.current
-    AccessTextAction(label, wrapping = true) { runCatching { uris.openUri(connectDocs(anchor)) } }
+    ActionRow(label, icon = Icons.AutoMirrored.Outlined.OpenInNew) { runCatching { uris.openUri(connectDocs(anchor)) } }
 }
 
+/** What to run or paste, in order; or one of several ways, picked first. */
 @Composable
-private fun Commands(setup: AgentSetup) {
-    if (!setup.alternatives || setup.commands.size < 2) {
-        setup.commands.forEach { AccessCopyBox(it.value, it.title.text()) }
-        return
-    }
+private fun CommandsGroup(setup: AgentSetup, address: String?) {
     var picked by remember(setup.id) { mutableIntStateOf(0) }
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        AccessOptions { setup.commands.forEachIndexed { index, command -> AccessChoice(command.title.text(), null, picked == index) { picked = index } } }
-        AccessCopyBox(setup.commands[picked.coerceAtMost(setup.commands.lastIndex)].value)
+    GroupedSection(stringResource(R.string.access_setup_connect, setup.name), setup.note?.text()) {
+        when {
+            setup.commands.isEmpty() -> address?.let { AgentCopyRow(it, stringResource(R.string.access_guide_address)) }
+            setup.alternatives && setup.commands.size > 1 -> {
+                setup.commands.forEachIndexed { index, command -> PickRow(command.title.text(), picked == index, true) { picked = index } }
+                AgentCopyRow(setup.commands[picked.coerceAtMost(setup.commands.lastIndex)].value)
+            }
+            else -> setup.commands.forEach { AgentCopyRow(it.value, it.title.text()) }
+        }
     }
 }
 
 @Composable
-private fun TrustStep(trust: AgentTrustStep, name: String, state: AgentConnectState, actions: AgentConnectActions) {
-    Step(stringResource(R.string.access_guide_trust_first)) {
+private fun TrustGroup(trust: AgentTrustStep, name: String, state: AgentConnectState, actions: AgentConnectActions) {
+    val where = stringResource(R.string.access_guide_trust_variable, trust.variable, name)
+    val footer = if (trust.authority) where + "\n\n" + stringResource(R.string.access_guide_trust_authority) else where
+    GroupedSection(stringResource(R.string.access_guide_trust_first), footer) {
         trust.savedAs?.let { file ->
-            AccessDetailText(stringResource(R.string.access_guide_trust_save, file, name))
-            AccessSecondaryButton(stringResource(R.string.access_guide_trust_share)) { actions.shareCertificate(file) }
-            state.certificateProblem?.let { AccessProblem(it.text()) }
-            if (trust.authority) AccessDetailText(stringResource(R.string.access_guide_trust_authority))
+            ActionRow(stringResource(R.string.access_guide_trust_share), icon = Icons.Outlined.Share) { actions.shareCertificate(file) }
+            state.certificateProblem?.let { NoteRow(it.text(), Tone.DANGER, joined = true) }
+            NoteRow(stringResource(R.string.access_guide_trust_save, file, name))
         }
-        AccessCopyBox(trust.command)
-        AccessDetailText(stringResource(R.string.access_guide_trust_variable, trust.variable, name))
-        DocsLink(stringResource(R.string.access_guide_trust_docs), "trust-certificate")
+        AgentCopyRow(trust.command)
+        DocsRow(stringResource(R.string.access_guide_trust_docs), "trust-certificate")
     }
 }
 
 /** Pairs a managed integration's machine: the address it connects to, what the code is for, and the code. */
 @Composable
-private fun AgentPairingSection(name: String, state: AgentConnectState, actions: AgentConnectActions) {
+private fun AgentPairingGroups(name: String, state: AgentConnectState, actions: AgentConnectActions) {
     val pairing = state.pairing
     val enabled = !pairing.busy
-    if (state.harnessAddresses.size > 1) Step(stringResource(R.string.access_guide_harness_address)) {
-        AccessOptions {
-            state.harnessAddresses.forEach { address ->
-                AccessChoice(
-                    address.gatewayUrl,
-                    stringResource(if (address.direct) R.string.access_guide_harness_direct else R.string.access_guide_harness_proxy),
-                    address == state.harness, enabled,
-                ) { actions.changePairing { it.copy(gatewayUrl = address.gatewayUrl) } }
-            }
+    if (state.harnessAddresses.size > 1) GroupedSection(stringResource(R.string.access_guide_harness_address)) {
+        state.harnessAddresses.forEach { address ->
+            PickRow(
+                address.gatewayUrl, address == state.harness, enabled,
+                stringResource(if (address.direct) R.string.access_guide_harness_direct else R.string.access_guide_harness_proxy),
+            ) { actions.changePairing { it.copy(gatewayUrl = address.gatewayUrl) } }
         }
     }
-    if (pairing.devices.isNotEmpty()) Step(stringResource(R.string.access_guide_reconnect_question, name)) {
-        AccessOptions {
-            pairing.devices.forEach { device ->
-                val target = AgentPairingState.Target.Device(device.id)
-                val status = when {
-                    device.revoked -> R.string.access_guide_device_revoked
-                    device.online == true -> R.string.access_guide_device_online
-                    else -> R.string.access_guide_device_offline
-                }
-                AccessChoice(
-                    stringResource(R.string.access_guide_reconnect, device.name),
-                    stringResource(status) + "\n" + stringResource(R.string.access_guide_reconnect_detail),
-                    pairing.target == target, enabled,
-                ) { actions.changePairing { it.choose(target) } }
+    if (pairing.devices.isNotEmpty()) GroupedSection(stringResource(R.string.access_guide_reconnect_question, name)) {
+        pairing.devices.forEach { device ->
+            val target = AgentPairingState.Target.Device(device.id)
+            val status = when {
+                device.revoked -> R.string.access_guide_device_revoked
+                device.online == true -> R.string.access_guide_device_online
+                else -> R.string.access_guide_device_offline
             }
-            AccessChoice(
-                stringResource(R.string.access_guide_another), stringResource(R.string.access_guide_another_detail),
-                pairing.target == AgentPairingState.Target.Another, enabled,
-            ) { actions.changePairing { it.choose(AgentPairingState.Target.Another) } }
+            PickRow(
+                stringResource(R.string.access_guide_reconnect, device.name), pairing.target == target, enabled,
+                stringResource(status) + "\n" + stringResource(R.string.access_guide_reconnect_detail),
+            ) { actions.changePairing { it.choose(target) } }
         }
+        PickRow(
+            stringResource(R.string.access_guide_another), pairing.target == AgentPairingState.Target.Another, enabled,
+            stringResource(R.string.access_guide_another_detail),
+        ) { actions.changePairing { it.choose(AgentPairingState.Target.Another) } }
     }
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        val pending = pairing.pending
-        val device = pairing.device
-        if (pending != null) {
-            Text(stringResource(R.string.access_guide_code_ready, pending.pairingCode, TimeFormat.clock(pending.expiresAt)), style = AccessType.RowSecondary, color = AccessUi.colors.primary)
-        } else {
-            val label = when {
+    PairingCodeGroup(pairing, actions::createPairingCode)
+}
+
+@Composable
+private fun PairingCodeGroup(pairing: AgentPairingState, create: () -> Unit) {
+    val pending = pairing.pending
+    val device = pairing.device
+    val footer = when {
+        pending != null -> R.string.access_setup_code_below
+        !pairing.loaded -> R.string.access_guide_code_checking
+        pairing.chosen -> R.string.access_guide_code_hint
+        else -> R.string.access_guide_code_choose_first
+    }
+    GroupedSection(stringResource(R.string.pair_code), stringResource(footer)) {
+        if (pending != null) GroupedContent {
+            SelectionContainer {
+                Text(pending.pairingCode, style = MaterialTheme.typography.titleLarge.copy(fontFamily = FontFamily.Monospace), color = OmTheme.colors.textPrimary)
+            }
+            PairingCountdown(pending)
+        } else ActionRow(
+            when {
                 pairing.busy -> stringResource(R.string.access_guide_code_creating)
                 device != null -> stringResource(R.string.access_guide_code_create_for, device.name)
                 else -> stringResource(R.string.access_guide_code_create)
-            }
-            AccessSecondaryButton(label, enabled = enabled && pairing.chosen) { actions.createPairingCode() }
-            AccessDetailText(stringResource(when {
-                !pairing.loaded -> R.string.access_guide_code_checking
-                pairing.chosen -> R.string.access_guide_code_hint
-                else -> R.string.access_guide_code_choose_first
-            }))
-        }
-        pairing.problem?.let { AccessProblem(it.text()) }
+            },
+            enabled = !pairing.busy && pairing.chosen, busy = pairing.busy, onClick = create,
+        )
+        pairing.problem?.let { NoteRow(it.text(), Tone.DANGER, joined = true) }
     }
 }

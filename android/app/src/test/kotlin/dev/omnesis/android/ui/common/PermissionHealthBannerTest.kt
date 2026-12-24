@@ -51,6 +51,9 @@ class PermissionHealthBannerTest {
             }
         }
 
+        // One line until it is opened.
+        compose.onNodeWithText("Fictional source · Background updates").assertDoesNotExist()
+        compose.onNodeWithText("Fix source permissions (1)").performClick()
         compose.onNodeWithText("Fictional source · Background updates").performClick()
         assertEquals("fictional-source:local" to "background", repaired)
     }

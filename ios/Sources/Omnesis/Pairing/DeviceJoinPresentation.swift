@@ -8,8 +8,8 @@ public enum DeviceJoinPresentation {
     /// A device that joined by signing in reads the same whatever the sign-in was.
     public static func joinLabel(_ enrollment: DeviceEnrollmentInfo) -> String? {
         switch enrollment.method {
-        case "approved": "Approved"
-        case "automatic": "Joined with Omnesis account"
+        case "approved": String(localized: "Approved")
+        case "automatic": String(localized: "Joined with Omnesis account")
         default: nil
         }
     }

@@ -24,7 +24,7 @@ struct PersonInteractionCard: View {
                     detail: split(person.inboundScore, person.outboundScore)
                 )
                 statBlock(
-                    label: "Edges",
+                    label: "Exchanges",
                     value: edgesText
                 )
             }

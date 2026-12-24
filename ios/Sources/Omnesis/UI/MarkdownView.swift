@@ -23,6 +23,8 @@ struct MarkdownView: View {
     var bodySize: CGFloat = 14
     /// A face of the caller's own in place of the system body font.
     var bodyFont: Font?
+    /// The colour of paragraphs and lists.
+    var bodyColor: Color = Theme.textPrimary
     /// The face headings are set in. Headings size themselves off their level
     /// rather than off `bodyFont`, so a caller setting the body in a
     /// non-default face passes the face here too and the block reads as one.
@@ -35,6 +37,9 @@ struct MarkdownView: View {
     var allowsTextSelection = true
     /// Prints the address of every link and image after its text, for text nobody has vouched for.
     var showsDestinations = false
+    /// Shares the width between the columns of a small table instead of letting it scroll sideways, for a text
+    /// whose every column matters. Larger text sizes still scroll, so that no word is cut in two.
+    var fitsTables = false
 
     @State private var cache = MarkdownCache()
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -67,7 +72,7 @@ struct MarkdownView: View {
         case .paragraph(let raw):
             inlineText(raw)
                 .font(resolvedBodyFont)
-                .foregroundStyle(Theme.textPrimary)
+                .foregroundStyle(bodyColor)
                 .modifier(MarkdownTextSelection(enabled: allowsTextSelection))
                 .fixedSize(horizontal: false, vertical: true)
         case .bulletList(let items):
@@ -75,7 +80,7 @@ struct MarkdownView: View {
                 ForEach(Array(items.enumerated()), id: \.offset) { _, item in
                     inlineText(item)
                         .font(resolvedBodyFont)
-                        .foregroundStyle(Theme.textPrimary)
+                        .foregroundStyle(bodyColor)
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.leading, 18)
@@ -89,7 +94,7 @@ struct MarkdownView: View {
                 ForEach(Array(items.enumerated()), id: \.offset) { idx, item in
                     inlineText(item)
                         .font(resolvedBodyFont)
-                        .foregroundStyle(Theme.textPrimary)
+                        .foregroundStyle(bodyColor)
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.leading, 26)
@@ -127,11 +132,13 @@ struct MarkdownView: View {
                 codeBlock(raw, closed: closed)
             }
         case .table(let headers, let rows):
+            let fits = fitsTables && dynamicTypeSize <= .xLarge
             MarkdownTable(
                 headers: headers,
                 rows: rows,
-                bodyFont: resolvedBodyFont,
+                bodyFont: fits ? .footnote : resolvedBodyFont,
                 cache: cache,
+                fits: fits,
                 showsDestinations: showsDestinations,
                 copyValues: copyValues,
                 copyFont: scaledCopyFont

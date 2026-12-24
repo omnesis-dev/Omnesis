@@ -26,10 +26,10 @@ struct PairingAccountEntryView: View {
                 VStack(spacing: 0) {
                     row("Scan the gateway's QR code", symbol: "qrcode.viewfinder", action: onScan)
                         .accessibilityIdentifier("pairing.entry.scan")
-                    Divider().padding(.leading, 58)
+                    Divider().overlay(Theme.border).padding(.leading, 58).padding(.trailing, 14)
                     row("Enter code manually", symbol: "keyboard", action: onManual)
                         .accessibilityIdentifier("pairing.entry.manual")
-                    Divider().padding(.leading, 58)
+                    Divider().overlay(Theme.border).padding(.leading, 58).padding(.trailing, 14)
                     row(Self.signInTitle, symbol: "person.crop.circle", action: onSignIn)
                         .accessibilityIdentifier("pairing.entry.cloudAccount")
                 }

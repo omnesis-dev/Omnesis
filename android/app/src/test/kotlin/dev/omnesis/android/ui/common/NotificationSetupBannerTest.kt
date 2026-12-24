@@ -78,12 +78,15 @@ class NotificationSetupBannerTest {
         var help = 0
         compose.setContent {
             OmnesisTheme {
-                NotificationSetupBanner(
-                    NotificationSetupIssue.DIRECT_CREDENTIAL,
-                    "dev.example.omnesis",
-                    { retries += 1 },
-                    { help += 1 },
-                )
+                GroupedSection {
+                    NotificationSetupBanner(
+                        NotificationSetupIssue.DIRECT_CREDENTIAL,
+                        "dev.example.omnesis",
+                        { retries += 1 },
+                        { help += 1 },
+                        initiallyOpen = true,
+                    )
+                }
             }
         }
         compose.onNodeWithText(
@@ -98,7 +101,7 @@ class NotificationSetupBannerTest {
     @Test fun missing_client_config_requires_a_rebuild_instead_of_an_in_app_retry() {
         compose.setContent {
             OmnesisTheme {
-                NotificationSetupBanner(NotificationSetupIssue.CLIENT_CONFIG, "dev.example.omnesis", {}, {})
+                NotificationSetupBanner(NotificationSetupIssue.CLIENT_CONFIG, "dev.example.omnesis", {}, {}, initiallyOpen = true)
             }
         }
         compose.onNodeWithText("Configure Firebase for dev.example.omnesis and rebuild the app. The phone cannot add build settings after installation.")
@@ -109,7 +112,7 @@ class NotificationSetupBannerTest {
     @Test fun a_test_build_on_a_desktop_app_library_points_to_the_store_app_without_cli_or_actions() {
         compose.setContent {
             OmnesisTheme {
-                NotificationSetupBanner(NotificationSetupIssue.TEST_BUILD, "dev.example.omnesis", {}, {})
+                NotificationSetupBanner(NotificationSetupIssue.TEST_BUILD, "dev.example.omnesis", {}, {}, initiallyOpen = true)
             }
         }
         compose.onNodeWithText("This build can't receive background notifications").assertExists()

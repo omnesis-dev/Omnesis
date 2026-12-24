@@ -24,9 +24,10 @@ import Foundation
 /// that one the integration's request would misattribute their own.
 func watchAskedBy(_ watch: WatchRecord) -> String {
     guard let disclosure = watch.disclosure, disclosure.authoredBy == "integration" else {
-        return "You asked for this"
+        return String(localized: "You asked for this")
     }
-    return "\(disclosure.integrationName ?? "An integration") asked for this"
+    guard let name = disclosure.integrationName else { return String(localized: "An app asked for this") }
+    return String(localized: "\(name) asked for this")
 }
 
 /// Where a watch's firings go, short enough for a row.
@@ -38,12 +39,12 @@ func watchAskedBy(_ watch: WatchRecord) -> String {
 func watchDeliveryLabel(_ watch: WatchRecord) -> String {
     switch watch.delivery {
     case "omnesis-notify":
-        return "Notifies you"
+        return String(localized: "Notifies you")
     case "agent-wake":
-        guard let agent = watch.disclosure?.integrationName else { return "Wakes an agent" }
-        return "Wakes \(agent)"
+        guard let agent = watch.disclosure?.integrationName else { return String(localized: "Wakes an agent") }
+        return String(localized: "Wakes \(agent)")
     case .none:
-        return "Records only"
+        return String(localized: "Records only")
     case .some(let kind):
         return kind
     }
@@ -58,9 +59,9 @@ func watchDeliveryLabel(_ watch: WatchRecord) -> String {
 func watchDeliverySentence(_ watch: WatchRecord) -> String {
     switch watch.delivery {
     case "omnesis-notify":
-        "Notifies your devices."
+        String(localized: "Notifies your devices.")
     case .none:
-        "Delivers nowhere. Every firing is recorded here and nobody is told."
+        String(localized: "Tells nobody. Every firing is kept here.")
     default:
         "\(watchDeliveryLabel(watch))."
     }
@@ -68,12 +69,12 @@ func watchDeliverySentence(_ watch: WatchRecord) -> String {
 
 /// What the woken agent is asked to do, and who it is.
 func watchDisclosureWakeSentence(_ disclosure: WatchDisclosure) -> String {
-    let agent = disclosure.integrationName ?? "an integration"
+    let agent = disclosure.integrationName ?? String(localized: "an agent")
     let instruction = disclosure.instruction?.trimmingCharacters(in: .whitespacesAndNewlines)
     guard let instruction, !instruction.isEmpty else {
-        return "Wakes \(agent): No instruction was recorded."
+        return String(localized: "Wakes \(agent).")
     }
-    return "Wakes \(agent): \(instruction)"
+    return String(localized: "Wakes \(agent): \(instruction)")
 }
 
 /// Where the operator's decision on this watch stands.

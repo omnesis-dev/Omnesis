@@ -23,7 +23,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
@@ -34,7 +36,6 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.omnesis.android.designsystem.theme.OmTheme
@@ -76,6 +77,11 @@ fun MarkdownText(
      * neither a label nor a direction override can disguise a destination.
      */
     spellOutLinks: Boolean = false,
+    /**
+     * Shares the width between the columns of a small table instead of letting it scroll sideways, for a text whose
+     * every column matters. Larger text sizes still scroll, so that no word is cut in two.
+     */
+    fitTables: Boolean = false,
 ) {
     val blocks = remember(markdown, inlineStart, spellOutLinks) {
         parseMarkdownBlocks(if (spellOutLinks) markdown.replace(BIDI_CONTROLS, "") else markdown, inlineStart)
@@ -143,7 +149,7 @@ fun MarkdownText(
                     )
                 }
 
-                is MdBlock.Table -> MarkdownTable(block, style, color, ::inline, copyableCode)
+                is MdBlock.Table -> MarkdownTable(block, style, color, ::inline, copyableCode, fitTables)
 
                 MdBlock.Rule -> HorizontalDivider(Modifier.padding(vertical = 2.dp))
             }
@@ -157,25 +163,27 @@ fun MarkdownText(
  * SQL-card approach). The header row is emphasised; rows are separated by hairlines.
  */
 @Composable
-private fun MarkdownTable(table: MdBlock.Table, baseStyle: TextStyle, color: Color, inline: (String) -> AnnotatedString, copyableCode: Boolean) {
+private fun MarkdownTable(table: MdBlock.Table, textStyle: TextStyle, color: Color, inline: (String) -> AnnotatedString, copyableCode: Boolean, fit: Boolean) {
     val cols = maxOf(table.headers.size, table.rows.maxOfOrNull { it.size } ?: 0).coerceAtLeast(1)
+    val fits = fit && cols <= MAX_FITTED_COLUMNS && LocalDensity.current.fontScale <= MAX_FITTED_FONT_SCALE
+    val baseStyle = if (fits) MaterialTheme.typography.bodySmall else textStyle
     val border = MaterialTheme.colorScheme.outlineVariant
     Column(
         Modifier
             .clip(RoundedCornerShape(8.dp))
             .border(1.dp, border, RoundedCornerShape(8.dp))
-            .horizontalScroll(rememberScrollState()),
+            .then(if (fits) Modifier.fillMaxWidth() else Modifier.horizontalScroll(rememberScrollState())),
     ) {
-        if (table.headers.isNotEmpty()) TableRowView(table.headers, cols, baseStyle.copy(fontWeight = FontWeight.SemiBold), color, inline, MaterialTheme.colorScheme.surfaceVariant, copyableCode, table.literalCells)
+        if (table.headers.isNotEmpty()) TableRowView(table.headers, cols, baseStyle.copy(fontWeight = FontWeight.SemiBold), color, inline, MaterialTheme.colorScheme.surfaceVariant, copyableCode, table.literalCells, fits)
         table.rows.forEachIndexed { index, row ->
             if (index > 0 || table.headers.isNotEmpty()) HorizontalDivider(color = border)
-            TableRowView(row, cols, baseStyle, color, inline, Color.Transparent, copyableCode, table.literalCells)
+            TableRowView(row, cols, baseStyle, color, inline, Color.Transparent, copyableCode, table.literalCells, fits)
         }
     }
 }
 
 @Composable
-private fun TableRowView(cells: List<String>, cols: Int, style: TextStyle, color: Color, inline: (String) -> AnnotatedString, bg: Color, copyableCode: Boolean, literalCells: Boolean) {
+private fun TableRowView(cells: List<String>, cols: Int, style: TextStyle, color: Color, inline: (String) -> AnnotatedString, bg: Color, copyableCode: Boolean, literalCells: Boolean, fits: Boolean) {
     Row(Modifier.background(bg)) {
         for (c in 0 until cols) {
             MarkdownInlineText(
@@ -183,7 +191,7 @@ private fun TableRowView(cells: List<String>, cols: Int, style: TextStyle, color
                 copyableCode = copyableCode,
                 style = style,
                 color = color,
-                modifier = Modifier.width(TableCellWidth).padding(horizontal = 8.dp, vertical = 6.dp),
+                modifier = (if (fits) Modifier.weight(if (c == 0) FITTED_FIRST_COLUMN else 1f) else Modifier.width(TableCellWidth)).padding(horizontal = if (fits) 6.dp else 8.dp, vertical = 6.dp),
             )
         }
     }
@@ -193,6 +201,11 @@ internal fun markdownTableCell(text: String, literal: Boolean, inline: (String) 
     if (literal) AnnotatedString(text) else inline(text)
 
 private val TableCellWidth: Dp = 124.dp
+private const val MAX_FITTED_COLUMNS = 4
+
+/** The first column names the row, so it takes more of the width than the others. */
+private const val FITTED_FIRST_COLUMN = 1.4f
+private const val MAX_FITTED_FONT_SCALE = 1.15f
 
 @Composable
 private fun headingStyle(level: Int): TextStyle = when (level) {

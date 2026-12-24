@@ -10,42 +10,120 @@ struct GatewaySettingsHomeView: View {
     @Environment(AppStore.self) private var store
 
     var body: some View {
+        let notices = store.gatewayNotices
         Form {
             Section {
-                row(.instructions, "Standing instructions", "text.document")
-                row(.connectivity, "Connectivity", "network")
-                row(.storage, "Storage", "internaldrive")
-                row(.searchIndex, "Search index", "magnifyingglass")
-                if store.brainEnabled { row(.sweeps, "Sweeps", "calendar.badge.clock") }
+                row(.instructions, String(localized: "Standing instructions"), "text.document")
+                row(.connectivity, String(localized: "Connectivity"), "network")
+                row(
+                    .storage,
+                    String(localized: "Storage"),
+                    "internaldrive",
+                    notice: notices.storageText,
+                    color: notices.storage == .blocked ? Theme.danger : Theme.warning
+                )
+                row(.searchIndex, String(localized: "Search index"), "magnifyingglass")
+                if store.brainEnabled { row(.sweeps, String(localized: "Sweeps"), "calendar.badge.clock") }
             }
+            .groupedRows()
             Section {
-                row(.update, "Gateway update", "arrow.down.circle")
-                row(.configuration, "Configuration", "slider.horizontal.3")
-                row(.statistics, "Installation statistics", "chart.bar")
+                row(
+                    .update,
+                    String(localized: "Gateway update"),
+                    "arrow.down.circle",
+                    notice: notices.updateText,
+                    color: Theme.accent
+                )
+                row(.statistics, String(localized: "Installation statistics"), "chart.bar")
+                row(
+                    .configuration,
+                    String(localized: "Advanced configuration"),
+                    "slider.horizontal.3",
+                    notice: String(localized: "Every setting that has no page of its own")
+                )
             }
+            .groupedRows()
         }
-        .listRowBackground(Theme.bgSecondary)
-        .scrollContentBackground(.hidden)
-        .background(Theme.bgPrimary)
+        .groupedPage()
         .navigationTitle("Gateway settings")
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(true)
         .toolbar { ToolbarItem(placement: .topBarLeading) { SettingsBackButton() } }
+        .task { await store.refreshGatewayStats() }
     }
 
-    private func row(_ page: GatewaySettingsPage, _ title: LocalizedStringKey, _ symbol: String) -> some View {
-        NavigationLink(value: SettingsDestination.gateway(page)) { Label(title, systemImage: symbol) }
-            .listRowBackground(Theme.bgSecondary)
-            .accessibilityIdentifier("gateway-settings-\(page.rawValue)")
+    private func row(
+        _ page: GatewaySettingsPage,
+        _ title: String,
+        _ symbol: String,
+        notice: String? = nil,
+        color: Color = Theme.textSecondary
+    )
+        -> some View {
+        NavigationLink(value: SettingsDestination.gateway(page)) {
+            GroupedRow(title: title, caption: notice, symbol: symbol, captionColor: color)
+        }
+        .accessibilityIdentifier("gateway-settings-\(page.rawValue)")
+    }
+}
+
+/// What waits on the gateway's own settings pages, so the rows that lead there can say so.
+struct GatewayNotices: Equatable {
+    enum Storage { case normal, warning, blocked }
+
+    var storage = Storage.normal
+    /// The version the gateway can be updated to.
+    var update: String?
+
+    /// In one line; storage first, because it stops the sync.
+    var text: String? {
+        storageText.map { String(localized: "Storage") + ": " + $0 } ?? updateText
+    }
+
+    var updateText: String? {
+        update.map { String(localized: "\($0) available") }
+    }
+
+    var storageText: String? {
+        switch storage {
+        case .normal: nil
+        case .warning: String(localized: "Almost full")
+        case .blocked: String(localized: "Full, sync is paused")
+        }
+    }
+}
+
+extension GatewayNotices {
+    init(_ status: StatusSnapshot?) {
+        storage = switch status?.storagePressure?.state {
+        case "blocked": .blocked
+        case "warning": .warning
+        default: .normal
+        }
+        update = status?.release.flatMap { $0.updateAvailable == true ? $0.latestVersion : nil }
+    }
+}
+
+@available(iOS 17.0, *)
+extension AppStore {
+    var gatewayNotices: GatewayNotices {
+        GatewayNotices(statusSnapshot)
     }
 }
 
 /// The row in Settings that opens the list.
 @available(iOS 17.0, *)
 struct GatewaySettingsLink: View {
+    var notices = GatewayNotices()
+
     var body: some View {
         NavigationLink(value: SettingsDestination.gateway(.hub)) {
-            Label("Gateway settings", systemImage: "server.rack")
+            GroupedRow(
+                title: String(localized: "Gateway settings"),
+                caption: notices.text,
+                symbol: "server.rack",
+                captionColor: notices.storage == .normal ? Theme.accent : Theme.warning
+            )
         }
     }
 }

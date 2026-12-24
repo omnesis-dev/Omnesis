@@ -266,7 +266,7 @@ struct SearchView: View {
                             }
                         }
                         if idx < results.count - 1 {
-                            Divider().background(Theme.borderLight).padding(.leading, 44)
+                            Divider().background(Theme.borderLight).padding(.leading, 44).padding(.trailing, Theme.Spacing.md)
                         }
                     }
                 }
@@ -721,7 +721,7 @@ struct SearchPipelineFooter: View {
                             .padding(.horizontal, Theme.Spacing.md)
                             .padding(.vertical, 10)
                         if idx < PreviewMocks.searchResults.count - 1 {
-                            Divider().background(Theme.borderLight).padding(.leading, 44)
+                            Divider().background(Theme.borderLight).padding(.leading, 44).padding(.trailing, Theme.Spacing.md)
                         }
                     }
                 }
@@ -764,7 +764,7 @@ struct SearchPipelineFooter: View {
                     SearchResultRow(item: item, store: AppStore.preview())
                         .padding(.horizontal, Theme.Spacing.md)
                         .padding(.vertical, 10)
-                    Divider().background(Theme.borderLight).padding(.leading, 44)
+                    Divider().background(Theme.borderLight).padding(.leading, 44).padding(.trailing, Theme.Spacing.md)
                 }
             }
             .padding(.horizontal, Theme.Spacing.lg)

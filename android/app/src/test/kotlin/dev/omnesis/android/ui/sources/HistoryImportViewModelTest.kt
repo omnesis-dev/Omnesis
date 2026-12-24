@@ -55,12 +55,14 @@ class HistoryImportViewModelTest {
         }
     }
 
+    private fun Gateway.imports(device: () -> String? = { "dev-phone" }) = HistoryImports(this, device)
+
     private fun handle(vararg extra: Pair<String, Any?>) = SavedStateHandle(mapOf("id" to "notes:local", *extra))
 
     @Test
     fun an_import_runs_to_its_counts() = runTest(dispatcher) {
         val gateway = Gateway()
-        val vm = HistoryImportViewModel(gateway, handle())
+        val vm = HistoryImportViewModel(gateway.imports(), handle())
         vm.start(mapOf("path" to "/backups/maya"))
         runCurrent()
         val step = HistoryImportEvent.Progress("Reading", 5, 20, null)
@@ -77,27 +79,53 @@ class HistoryImportViewModelTest {
     @Test
     fun an_import_that_does_not_start_says_what_the_gateway_said() = runTest(dispatcher) {
         val gateway = Gateway().apply { startFailure = GatewayException.ServerError(409, "The folder does not exist", "CONFLICT") }
-        val vm = HistoryImportViewModel(gateway, handle())
+        val vm = HistoryImportViewModel(gateway.imports(), handle())
         vm.start(emptyMap())
         runCurrent()
         assertEquals(HistoryImportPhase.Failed(HistoryImportPhase.Reason.Said("The folder does not exist")), vm.phase.value)
     }
 
     @Test
-    fun a_screen_that_comes_back_follows_the_import_it_started() = runTest(dispatcher) {
+    fun an_app_that_was_closed_follows_the_import_it_started() = runTest(dispatcher) {
         val gateway = Gateway()
         val saved = handle()
-        HistoryImportViewModel(gateway, saved).start(emptyMap())
+        HistoryImportViewModel(gateway.imports(), saved).start(emptyMap())
         runCurrent()
-        val back = HistoryImportViewModel(gateway, saved)
+        val back = HistoryImportViewModel(gateway.imports(), saved)
         runCurrent()
         assertTrue(back.phase.value is HistoryImportPhase.Running)
         assertEquals(listOf("flow-1", "flow-1"), gateway.followed)
     }
 
     @Test
+    fun leaving_the_source_and_coming_back_finds_its_import_where_it_stands() = runTest(dispatcher) {
+        val gateway = Gateway()
+        val imports = gateway.imports()
+        HistoryImportViewModel(imports, handle()).start(emptyMap())
+        runCurrent()
+        val step = HistoryImportEvent.Progress("Reading", 5, 20, null)
+        gateway.events.send(step)
+        runCurrent()
+        val back = HistoryImportViewModel(imports, handle())
+        assertEquals(HistoryImportPhase.Running(step), back.phase.value)
+        runCurrent()
+        assertEquals(listOf("flow-1"), gateway.followed)
+        assertEquals(HistoryImportPhase.Form, HistoryImportViewModel(imports, SavedStateHandle(mapOf("id" to "mail:local"))).phase.value)
+    }
+
+    @Test
+    fun pairing_with_another_gateway_forgets_the_imports_of_the_one_before() = runTest(dispatcher) {
+        var device = "dev-phone"
+        val imports = Gateway().imports { device }
+        HistoryImportViewModel(imports, handle()).start(emptyMap())
+        runCurrent()
+        device = "dev-phone-2"
+        assertEquals(HistoryImportPhase.Form, HistoryImportViewModel(imports, handle()).phase.value)
+    }
+
+    @Test
     fun an_import_the_gateway_forgot_is_not_called_a_failure() = runTest(dispatcher) {
-        val vm = HistoryImportViewModel(Gateway().apply { unknown = true }, handle())
+        val vm = HistoryImportViewModel(Gateway().apply { unknown = true }.imports(), handle())
         vm.start(emptyMap())
         runCurrent()
         assertEquals(HistoryImportPhase.Failed(HistoryImportPhase.Reason.Unknown), vm.phase.value)
@@ -106,7 +134,7 @@ class HistoryImportViewModelTest {
     @Test
     fun cancelling_ends_the_import_and_a_refused_cancel_leaves_it_running() = runTest(dispatcher) {
         val gateway = Gateway().apply { cancelFailure = GatewayException.ServerError(503, "offline", "OFFLINE") }
-        val vm = HistoryImportViewModel(gateway, handle())
+        val vm = HistoryImportViewModel(gateway.imports(), handle())
         vm.start(emptyMap())
         runCurrent()
         vm.cancel()

@@ -7,11 +7,9 @@ import SwiftUI
 
 /// Single-person detail view — header (avatar + name + self badge),
 /// aliases panel, interaction stats panel, latest documents list.
-/// Tap a doc row to push `DocumentDetailView`. Surfaces merge state
-/// in two forms: a "merged into [canonical]" banner on loser rows, and
-/// a concise "N people merged into this" affordance on canonicals that
-/// expands a sheet with the full list when tapped. "Merge with…" joins this
-/// person with another, and the rules behind a merge can be removed here.
+/// Tap a doc row to push `DocumentDetailView`. A person merged into another says
+/// so and links there; a person others were merged into lists them on a sheet.
+/// "Merge with…" joins this person with another, and a merge can be undone here.
 @available(iOS 17.0, *)
 struct PersonDetailView: View {
     @Environment(AppStore.self) private var store
@@ -130,17 +128,17 @@ struct PersonDetailView: View {
             if let person { PersonMergePickerSheet(person: person, model: merge, gateway: mergeGateway) }
         }
         .alert(
-            String(localized: "Permanently delete this merge rule?"),
+            String(localized: "Undo merge?"),
             isPresented: Binding(get: { ruleToDelete != nil }, set: { if !$0 { ruleToDelete = nil } }),
             presenting: ruleToDelete
         ) { rule in
-            Button(String(localized: "Remove"), role: .destructive) {
+            Button(String(localized: "Undo"), role: .destructive) {
                 guard let person, let mergeGateway else { return }
                 Task { await merge.deleteRule(rule.id, person: person, gateway: mergeGateway) }
             }
             Button(String(localized: "Cancel"), role: .cancel) {}
         } message: { _ in
-            Text(String(localized: "People merged via it will be unmerged within a few seconds."))
+            Text(String(localized: "They will show as separate people again within a few seconds."))
         }
         .sheet(isPresented: $showMergeSheet) {
             if let merged = person?.mergedFrom, !merged.isEmpty {
@@ -190,12 +188,12 @@ struct PersonDetailView: View {
             PersonAvatar(name: person.canonicalName, isSelf: person.isSelf, size: 56)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
-                    Text(person.canonicalName.isEmpty ? "(no name)" : person.canonicalName)
+                    Text(person.canonicalName.isEmpty ? String(localized: "No name") : person.canonicalName)
                         .font(.title3.bold())
                         .foregroundStyle(Theme.textPrimary)
                         .lineLimit(2)
                     if person.isSelf {
-                        Text("(self)")
+                        Text(String(localized: "You"))
                             .scaledFont(size: 12, weight: .medium)
                             .foregroundStyle(Theme.success)
                     }
@@ -559,7 +557,7 @@ struct PersonDetailPreviewWrapper: View {
                     HStack(spacing: Theme.Spacing.lg) {
                         stat("0.412", "Recent")
                         stat("0.412", "Lifetime")
-                        stat("200 in / 212 out", "Edges")
+                        stat("200 in / 212 out", "Exchanges")
                     }
                 }
                 AnnotationsSection(
