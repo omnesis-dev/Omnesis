@@ -107,7 +107,7 @@ struct MergedFromSheet: View {
                 }
                 .groupedRows()
             }
-            .groupedPage()
+            .groupedPage(startsWithHeading: true)
             .navigationTitle(String(localized: "Merged people"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -138,6 +138,7 @@ struct MergedFromRow: View {
             }
         }
         .frame(minHeight: Theme.tapTarget)
+        .alignmentGuide(.listRowSeparatorLeading) { _ in 32 + Theme.Spacing.md }
     }
 }
 

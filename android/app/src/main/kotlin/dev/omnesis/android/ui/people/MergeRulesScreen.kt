@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.toggleable
@@ -290,7 +289,7 @@ private fun MergedPeopleList(
                 ) { all -> selectedIds = if (all) identities.map { it.id }.toSet() else emptySet() }
                 RowGroup {
                     identities.forEach { identity ->
-                        row {
+                        row(hasIcon = true) {
                             MergedPersonRow(
                                 identity,
                                 ticked = identity.id in selectedIds,
@@ -359,16 +358,17 @@ private fun MergedPersonRow(identity: MergeIdentity, ticked: Boolean, enabled: B
     val select = stringResource(R.string.merge_select_identity, identity.name)
     Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), verticalAlignment = Alignment.CenterVertically) {
         Box(
-            Modifier.fillMaxHeight().widthIn(min = 56.dp)
+            Modifier.fillMaxHeight()
                 .toggleable(ticked, enabled, Role.Checkbox, onTick)
-                .semantics { contentDescription = select },
+                .semantics { contentDescription = select }
+                .padding(start = OmSpacing.lg, end = OmSpacing.md),
             contentAlignment = Alignment.Center,
         ) { MergeTick(ticked) }
         Row(
             Modifier.weight(1f)
                 .clickable(role = Role.Button, onClick = onOpen)
                 .heightIn(min = 64.dp)
-                .padding(end = OmSpacing.lg, top = OmSpacing.sm, bottom = OmSpacing.sm),
+                .padding(end = OmSpacing.lg, top = OmSpacing.md, bottom = OmSpacing.md),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(OmSpacing.md),
         ) {

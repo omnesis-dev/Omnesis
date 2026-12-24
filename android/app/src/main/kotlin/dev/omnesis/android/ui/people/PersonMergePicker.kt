@@ -258,7 +258,7 @@ private fun PickerSearch(
         error != null -> GroupedOutcome(peopleActionError(error), failed = true)
         state.searching && state.results.isEmpty() -> PickerBusy(stringResource(R.string.person_merge_searching))
         state.results.isNotEmpty() -> RowGroup {
-            state.results.forEach { found -> row { PickerPerson(found, iconFor) { onSelect(found) } } }
+            state.results.forEach { found -> row(leading = PersonRowAvatar) { PickerPerson(found, iconFor) { onSelect(found) } } }
         }
         state.query.isNotBlank() && !state.searching -> Text(
             stringResource(R.string.merge_nobody_matches),
@@ -272,11 +272,11 @@ private fun PickerSearch(
 private fun PickerPerson(person: PersonSummary, iconFor: (String) -> SourceIconModel, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).heightIn(min = 56.dp)
-            .padding(horizontal = OmSpacing.lg, vertical = OmSpacing.sm),
+            .padding(horizontal = OmSpacing.lg, vertical = OmSpacing.md),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(OmSpacing.md),
     ) {
-        PeopleAvatar(name = person.displayName, isSelf = person.isSelf, size = 32.dp)
+        PeopleAvatar(name = person.displayName, isSelf = person.isSelf, size = PersonRowAvatar)
         Text(person.displayName, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = OmTheme.colors.textPrimary)
         PersonSourceStrip(sourceIds = person.sourceIds.orEmpty(), iconFor = iconFor, max = 4)
     }

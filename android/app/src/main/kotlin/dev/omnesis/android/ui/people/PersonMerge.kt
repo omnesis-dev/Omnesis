@@ -60,10 +60,15 @@ fun MergedFromSheetBody(
     val target = canonicalName.ifBlank { stringResource(R.string.person_merged_this) }
     Column(Modifier.fillMaxWidth().background(OmTheme.colors.bgPrimary).padding(start = OmSpacing.lg, end = OmSpacing.lg, bottom = OmSpacing.xl)) {
         RowGroup(header = countedHeading(stringResource(R.string.person_merged_into, target), merged.size)) {
-            merged.forEach { person -> row { MergedFromRow(person, iconFor) { onOpenPerson(person.id, person.canonicalName) } } }
+            merged.forEach { person ->
+                row(leading = PersonRowAvatar) { MergedFromRow(person, iconFor) { onOpenPerson(person.id, person.canonicalName) } }
+            }
         }
     }
 }
+
+/** The avatar at the start of a row about a person. */
+internal val PersonRowAvatar = 32.dp
 
 @Composable
 private fun MergedFromRow(person: MergedFromPerson, iconFor: (String) -> SourceIconModel, onOpen: () -> Unit) {
@@ -75,7 +80,7 @@ private fun MergedFromRow(person: MergedFromPerson, iconFor: (String) -> SourceI
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(OmSpacing.md),
     ) {
-        PeopleAvatar(name = name, isSelf = false, size = 32.dp)
+        PeopleAvatar(name = name, isSelf = false, size = PersonRowAvatar)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(name, style = MaterialTheme.typography.bodyLarge, color = c.textPrimary)
             personRelativeTime(person.appliedAt.takeIf { it.isNotBlank() })?.let {

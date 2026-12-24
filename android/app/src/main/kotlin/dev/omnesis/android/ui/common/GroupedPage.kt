@@ -44,6 +44,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.omnesis.android.designsystem.components.OmSpinner
 import dev.omnesis.android.designsystem.components.OmnesisCard
@@ -84,13 +85,16 @@ internal fun StatusLine(text: String, color: Color) {
 
 /** The rows of a [RowGroup]. Each call adds one row, and the group puts the hairlines between them. */
 internal class RowGroupScope {
-    internal class Entry(val startsAtIcon: Boolean, val content: @Composable () -> Unit)
+    internal class Entry(val leading: Dp, val content: @Composable () -> Unit)
 
     internal val rows = mutableListOf<Entry>()
 
-    /** Any content on the group's own insets. [hasIcon] says that its text starts after an icon. */
-    fun row(hasIcon: Boolean = false, content: @Composable () -> Unit) {
-        rows += Entry(hasIcon, content)
+    /**
+     * Any content on the group's own insets. [hasIcon] says that its text starts after an icon, and [leading] is the
+     * width of whatever else its text starts after.
+     */
+    fun row(hasIcon: Boolean = false, leading: Dp = if (hasIcon) IconSize else 0.dp, content: @Composable () -> Unit) {
+        rows += Entry(leading, content)
     }
 
     /** A row that opens another page. */
@@ -207,8 +211,9 @@ internal fun RowGroup(modifier: Modifier = Modifier, header: String? = null, foo
         OmnesisCard(Modifier.fillMaxWidth(), padding = 0.dp) {
             entries.forEachIndexed { index, entry ->
                 if (index > 0) {
+                    val beforeText = if (entry.leading > 0.dp) entry.leading + OmSpacing.md else 0.dp
                     HorizontalDivider(
-                        Modifier.padding(start = if (entry.startsAtIcon) TextAfterIcon else OmSpacing.lg, end = OmSpacing.lg),
+                        Modifier.padding(start = OmSpacing.lg + beforeText, end = OmSpacing.lg),
                         thickness = 1.dp,
                         color = c.borderLight,
                     )
@@ -291,4 +296,3 @@ internal fun GroupedContent(modifier: Modifier = Modifier, content: @Composable 
 )
 
 private val IconSize = 22.dp
-private val TextAfterIcon = OmSpacing.lg + IconSize + OmSpacing.md

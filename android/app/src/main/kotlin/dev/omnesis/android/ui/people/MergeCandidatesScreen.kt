@@ -386,7 +386,7 @@ private fun Suggestion(
         row { SuggestionHeading(cluster, ticked, busy, open, onFold, onTickAll) }
         if (!open) return@RowGroup
         cluster.members.forEach { member ->
-            row {
+            row(hasIcon = ticked != null) {
                 MemberRow(member, ticked?.contains(member.id), enabled = !busy, onTick = { onTick(member.id) }) {
                     onOpenPerson(member.id, member.canonicalName)
                 }
@@ -464,7 +464,7 @@ private fun MemberRow(member: MergeRulePerson, ticked: Boolean?, enabled: Boolea
                 else Modifier.toggleable(ticked, enabled, Role.Checkbox) { onTick() },
             )
             .heightIn(min = 56.dp)
-            .padding(start = OmSpacing.lg, end = OmSpacing.xs, top = OmSpacing.sm, bottom = OmSpacing.sm),
+            .padding(start = OmSpacing.lg, end = OmSpacing.xs, top = OmSpacing.md, bottom = OmSpacing.md),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(OmSpacing.md),
     ) {
@@ -503,7 +503,7 @@ internal fun MergeTick(ticked: Boolean) {
         if (ticked) Icons.Filled.CheckCircle else Icons.Outlined.RadioButtonUnchecked,
         contentDescription = null,
         tint = if (ticked) c.accent else c.textMuted,
-        modifier = Modifier.size(24.dp),
+        modifier = Modifier.size(22.dp),
     )
 }
 
