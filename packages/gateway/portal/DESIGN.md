@@ -22,7 +22,7 @@ Use the shared spacing, type and control-height tokens. Titles name the task; su
 
 Every route uses the same mobile navigation shell. Keep the primary task above the fold, contain wide data locally and preserve accessible navigation/focus at intermediate widths as well as phone and desktop.
 
-Settings retains its horizontal top tabs, opens Config by default, and keeps every detail URL available. The structured configuration form stays expanded with complete field search. Models retains its capability card grid and full explanatory text; roles remain visible together without an advanced disclosure. Theme and shared control improvements preserve these established layouts. Sources prioritizes health and operations, with collection suggestions below the list and dismissible in this browser.
+Settings retains its horizontal top tabs, opens Config by default, and keeps every detail URL available. The structured configuration form stays expanded with complete field search. Models opens with cloud inference at the left and Configure backends at the right of one row, as the other tabs place their actions, and retains its capability card grid and full explanatory text; roles remain visible together without an advanced disclosure. Theme and shared control improvements preserve these established layouts. Sources prioritizes health and operations, with collection suggestions below the list and dismissible in this browser.
 
 ## Shared behavior
 
