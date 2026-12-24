@@ -2,18 +2,12 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { Screen } from "../../app/navigator.js";
-import {
-  HoldWatch,
-  securityHoldBanner,
-  waitingGroup,
-  type ShowsRequests,
-} from "../assistants/index.js";
+import { HoldWatch, securityHoldBanner, waitingGroup } from "../assistants/index.js";
 import type { App } from "../../app/app.js";
 import type { Children } from "../../runtime/element.js";
 
 /** A page about devices. A device that asks to join is answered on it, wherever the owner is. */
-export abstract class DeviceScreen extends Screen implements ShowsRequests {
-  readonly showsRequests = "devices";
+export abstract class DeviceScreen extends Screen {
   readonly #hold: HoldWatch;
 
   constructor(protected readonly app: App) {

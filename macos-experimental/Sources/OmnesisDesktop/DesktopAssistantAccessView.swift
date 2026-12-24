@@ -72,8 +72,8 @@ struct DesktopAssistantAccessView: View {
             isPresented: $confirmingDisconnect
         ) {
             if let level = model.levelLeftUnused {
-                Button("Disconnect and Delete “\(level.name)”", role: .destructive) { disconnect(deletingLevel: true) }
                 Button("Disconnect, Keep the Access Level") { disconnect(deletingLevel: false) }
+                Button("Disconnect and Delete “\(level.name)”", role: .destructive) { disconnect(deletingLevel: true) }
             } else {
                 Button("Disconnect", role: .destructive) { disconnect(deletingLevel: false) }
             }

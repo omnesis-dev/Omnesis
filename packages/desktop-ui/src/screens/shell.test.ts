@@ -301,11 +301,51 @@ describe("what waits for the owner", () => {
     });
   });
 
-  it("is counted in the sidebar and named above the page", async () => {
+  it("has one sidebar row with the number, which opens the only request itself", async () => {
     await open();
-    expect(ui.get("sidebar-place-assistants").props.count).toBe(1);
-    expect(ui.get("sidebar-place-devices").props.count).toBeUndefined();
-    expect(ui.get("approval-strip").props.title).toContain("asking to connect");
+    expect(ui.get("sidebar-approvals").props).toMatchObject({
+      title: "Approvals waiting",
+      count: 1,
+      selected: false,
+    });
+    expect(ui.get("sidebar-place-assistants").props.count).toBeUndefined();
+    await ui.act("sidebar-approvals");
+    expect(ui.page.name).toBe("connection-request");
+    await ui.act("sidebar-approvals");
+    expect(app.nav.stack).toHaveLength(2);
+  });
+
+  it("opens the page that lists them when several wait, and is gone once none does", async () => {
+    library.on("GET", "/admin/cloud-pairing/requests", {
+      items: [
+        {
+          requestId: "d1",
+          kind: "ios",
+          name: "Maya’s phone",
+          status: "pending",
+          verificationCode: "0417 92",
+          expiresAt: Date.now() + 600_000,
+        },
+      ],
+    });
+    await open();
+    expect(ui.get("sidebar-approvals").props.count).toBe(2);
+    await ui.act("sidebar-approvals");
+    expect(ui.page.name).toBe("approvals");
+    expect(ui.get("sidebar-approvals").props.selected).toBe(true);
+    expect(ui.get("sidebar-place-ask").props.selected).toBe(false);
+    // From a request opened there, the row leads back to the list.
+    await ui.act("approval-device-d1");
+    await ui.act("sidebar-approvals");
+    expect(ui.page.name).toBe("approvals");
+    expect(app.nav.stack).toHaveLength(2);
+    library.on("GET", "/portal/api/access/pending", { pendingRequests: [] });
+    library.on("GET", "/admin/cloud-pairing/requests", { items: [] });
+    await app.library.approvals.refresh();
+    await ui.settle();
+    expect(ui.find("sidebar-approvals")).toBeUndefined();
+    expect(ui.get("sidebar-place-ask").props.selected).toBe(true);
+    expect(ui.find("approvals-none")).toBeDefined();
   });
 });
 
