@@ -84,12 +84,22 @@ struct SearchIndexView: View {
             Button("Keep searching meanwhile") { rebuild(immediate: false) }
             Button("Stop using the current index now", role: .destructive) { rebuild(immediate: true) }
         } message: {
-            Text(String(localized: "Every document is read again, which can take hours.") + "\n\n"
-                + String(localized: "Keep searching meanwhile") + ": "
-                + String(localized: "Search uses the current index until the new one is ready. Recommended.") + "\n\n"
-                + String(localized: "Stop using the current index now") + ": "
-                + String(localized: "Until the rebuild finishes, only keyword search works."))
+            Text(rebuildExplanation)
         }
+    }
+
+    /// What the rebuild costs, then what each of the dialog's two choices does.
+    private var rebuildExplanation: String {
+        let keep = String(localized: "Keep searching meanwhile")
+        let keepEffect = String(localized: "Search uses the current index until the new one is ready. Recommended.")
+        let stop = String(localized: "Stop using the current index now")
+        let stopEffect = String(localized: "Until the rebuild finishes, only keyword search works.")
+        let paragraphs: [String] = [
+            String(localized: "Every document is read again, which can take hours."),
+            "\(keep): \(keepEffect)",
+            "\(stop): \(stopEffect)",
+        ]
+        return paragraphs.joined(separator: "\n\n")
     }
 
     @ViewBuilder
