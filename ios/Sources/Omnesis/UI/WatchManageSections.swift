@@ -36,98 +36,171 @@ struct WatchPageControls {
     }
 }
 
-/// Pause or resume, what stopped it, and the way to the watch's other pages.
+/// What the watch is for, how it is doing, and the switch that pauses it.
 @available(iOS 17.0, *)
-struct WatchManageSections: View {
-    let page: WatchPage
+struct WatchPageHeader: View {
+    /// The listing's row, when this screen was reached with one.
+    var watch: WatchRecord?
+    /// The watch's own page once read. It says what the watch is doing now,
+    /// where the row says what it was doing when the list was read.
+    var page: WatchPage?
+    /// Whether the watch tells an app. When it does, where its firings go is
+    /// said once, beside what it was approved to send.
+    let disclosed: Bool
     let controls: WatchPageControls
 
-    private var drifted: Bool {
-        isDriftedWatch(status: page.status, stoppedCause: page.stoppedCause, note: page.note)
-    }
-
-    private var app: String? {
-        watchAppName(agent: page.externalAgent, disclosure: page.disclosure)
-    }
-
     var body: some View {
-        if drifted {
-            Section {
-                WatchDriftCard(drift: page.drift, busy: controls.busy == .restamp, onRestamp: controls.onRestamp)
-                    .disabled(controls.busy != nil)
-            }
-            .listRowBackground(Theme.bgPrimary)
-        }
-        Section {
-            if controls.canPause, watchOwnerPausable(page) {
-                let paused = page.status == "paused"
-                Button {
-                    controls.onSetPaused(!paused)
-                } label: {
-                    HStack {
-                        Label(pauseLabel(paused: paused), systemImage: paused ? "play.fill" : "pause.fill")
-                        Spacer()
-                        if controls.busy == .pause || controls.busy == .resume { ProgressView().controlSize(.small) }
+        let words = watchPageTitle(watch: watch, page: page)
+        PageHeader(title: words.title, detail: words.request) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: Theme.Spacing.md) {
+                        StatusLine(text: status.text, color: status.color)
+                        Spacer(minLength: 0)
+                        pause
                     }
-                    .frame(minHeight: 44)
+                    VStack(alignment: .leading, spacing: 0) {
+                        StatusLine(text: status.text, color: status.color)
+                        pause
+                    }
                 }
-                .disabled(controls.busy != nil)
-                .accessibilityIdentifier("watch-pause-resume")
-            }
-            if controls.saysHere { WatchActionOutcome(notice: controls.notice, failure: controls.failure) }
-            if let delivery = page.delivery {
-                let route = watchRouteSummary(delivery.route, app: app)
-                link(String(localized: "Delivery"), systemImage: "paperplane", detail: route.label, tone: route.tone) {
-                    controls.onOpen(.delivery)
+                if controls.saysHere, let failure = controls.failure {
+                    GroupedOutcome(text: failure, failed: true)
+                } else if controls.saysHere, let notice = controls.notice {
+                    GroupedOutcome(text: notice.label, failed: notice.tone == .bad)
                 }
-                .accessibilityIdentifier("watch-open-delivery")
+                ForEach(facts, id: \.self) { fact in
+                    Text(fact).font(.footnote).foregroundStyle(Theme.textSecondary)
+                }
             }
-            link(String(localized: "Instructions & approvals"), systemImage: "list.bullet.clipboard") {
-                controls.onOpen(.history)
-            }
-            .accessibilityIdentifier("watch-open-history")
         }
-        .listRowBackground(Theme.bgSecondary)
+    }
+
+    private var awaitsApproval: Bool {
+        if let page { return page.disclosure?.status == "pending_approval" }
+        return watch.map(watchAwaitsApproval) ?? false
+    }
+
+    private var status: (text: String, color: Color) {
+        if awaitsApproval { return (String(localized: "Needs approval"), Theme.warning) }
+        let status = page?.status ?? watch?.status ?? ""
+        let text = page.flatMap(watchPausedByLabel) ?? watchStatusWord(status)
+        switch status {
+        case "active": return (text, Theme.success)
+        case "paused": return (text, Theme.warning)
+        default: return (text, Theme.textSecondary)
+        }
+    }
+
+    /// Why it stopped or what is wrong, where its firings go, and who asked.
+    private var facts: [String] {
+        let current = page?.status ?? watch?.status ?? ""
+        let stop = page.map { watchStop(status: $0.status, stoppedCause: $0.stoppedCause, note: $0.note) }
+            ?? watch.flatMap { watchStop(status: $0.status, stoppedCause: $0.stoppedCause, note: $0.note) }
+        // An update that needs the owner's OK has a group of its own.
+        let why = stop == .drifted && page != nil ? nil : watchStopSentence(stop)
+        let wrong = current == "active" ? watchVerdictWords(watch?.verdict) : nil
+        let reach = disclosed ? nil : watch.map(watchDeliverySentence)
+        let added = page?.addedAt.map { String(localized: "Added \($0.formatted(date: .abbreviated, time: .omitted))") }
+        let origin = [watch.map(watchAskedBy), added].compactMap(\.self).joined(separator: " · ")
+        return [why, wrong, reach, origin.isEmpty ? nil : origin].compactMap(\.self)
+    }
+
+    @ViewBuilder
+    private var pause: some View {
+        if controls.canPause, let page, watchOwnerPausable(page) {
+            let paused = page.status == "paused"
+            Button { controls.onSetPaused(!paused) } label: {
+                HStack(spacing: 6) {
+                    if controls.busy == .pause || controls.busy == .resume {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Image(systemName: paused ? "play.fill" : "pause.fill").accessibilityHidden(true)
+                    }
+                    Text(pauseLabel(paused: paused))
+                }
+                .font(.body.weight(.medium))
+                .foregroundStyle(Theme.accent)
+                .frame(minHeight: Theme.tapTarget)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .disabled(controls.busy != nil)
+            .accessibilityIdentifier("watch-pause-resume")
+        }
     }
 
     private func pauseLabel(paused: Bool) -> String {
         switch controls.busy {
         case .pause: String(localized: "Pausing…")
         case .resume: String(localized: "Resuming…")
-        default: title(paused: paused)
+        default: String(localized: paused ? "Resume" : "Pause")
         }
     }
+}
 
-    private func title(paused: Bool) -> String {
-        paused ? String(localized: "Resume") : String(localized: "Pause")
+/// The way to the watch's other pages, and what it tells the app it wakes.
+@available(iOS 17.0, *)
+struct WatchManageSection: View {
+    let page: WatchPage?
+    let disclosure: WatchDisclosure?
+    let controls: WatchPageControls
+    var onAudit: (() -> Void)?
+
+    private var app: String? {
+        watchAppName(agent: page?.externalAgent, disclosure: disclosure ?? page?.disclosure)
     }
 
-    private func link(
-        _ title: String,
-        systemImage: String,
-        detail: String? = nil,
-        tone: WatchCopyTone = .neutral,
-        action: @escaping () -> Void
-    )
-        -> some View {
-        Button(action: action) {
-            HStack(spacing: Theme.Spacing.sm) {
-                Label(title, systemImage: systemImage)
-                    .foregroundStyle(Theme.textPrimary)
-                Spacer(minLength: Theme.Spacing.sm)
-                if let detail {
-                    Text(detail)
-                        .font(.caption)
-                        .foregroundStyle(tone.tint)
-                        .multilineTextAlignment(.trailing)
+    var body: some View {
+        if page != nil || onAudit != nil || disclosure != nil {
+            Section {
+                if let delivery = page?.delivery {
+                    GroupedLink(
+                        title: String(localized: "Delivery"),
+                        symbol: "paperplane",
+                        caption: watchRouteSummary(delivery.route, app: app).label
+                    ) { controls.onOpen(.delivery) }
+                        .accessibilityIdentifier("watch-open-delivery")
                 }
-                Image(systemName: "chevron.right")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(Theme.textMuted)
-                    .accessibilityHidden(true)
+                if page != nil {
+                    GroupedLink(
+                        title: String(localized: "Instructions & approvals"),
+                        symbol: "list.bullet.clipboard",
+                        caption: instruction
+                    ) { controls.onOpen(.history) }
+                        .accessibilityIdentifier("watch-open-history")
+                }
+                if let onAudit {
+                    GroupedLink(
+                        title: String(localized: "Watch activity"),
+                        symbol: "clock.arrow.circlepath",
+                        caption: String(localized: "What it sent and what was asked about it"),
+                        action: onAudit
+                    )
+                    .accessibilityIdentifier("watch-open-audit")
+                }
+            } footer: {
+                if let disclosure {
+                    Text(footer(disclosure)).font(.footnote).foregroundStyle(Theme.textSecondary)
+                }
             }
-            .frame(minHeight: 44)
+            .groupedRows()
         }
+    }
+
+    private var instruction: String? {
+        let text = (disclosure ?? page?.disclosure)?.instruction?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return text.isEmpty ? nil : text
+    }
+
+    /// With its own page to open, what the app is asked to do is said there;
+    /// without one it is said here.
+    private func footer(_ disclosure: WatchDisclosure) -> String {
+        let learns = String(localized: """
+        It is told only that the watch fired. What it matched is shared only as your privacy policy allows.
+        """)
+        guard page == nil else { return String(localized: "Wakes \(app ?? String(localized: "an agent")).") + " " + learns }
+        return watchDisclosureWakeSentence(disclosure) + " " + learns
     }
 }
 
@@ -143,68 +216,43 @@ extension WatchCopyTone {
     }
 }
 
-/// What an action did or a test came back with, or why it did not go through.
-@available(iOS 17.0, *)
-struct WatchActionOutcome: View {
-    let notice: WatchDeliveryLine?
-    let failure: String?
-
-    var body: some View {
-        if let failure {
-            Label(failure, systemImage: "exclamationmark.triangle")
-                .font(.caption)
-                .foregroundStyle(Theme.danger)
-        } else if let notice {
-            Text(notice.label)
-                .font(.caption)
-                .foregroundStyle(notice.tone.tint)
-        }
-    }
-}
-
-/// Why Omnesis stopped the watch when what it reads changed, and the button
-/// that accepts the change.
+/// An update changed what the watch reads, so it waits for the owner's OK.
 @available(iOS 17.0, *)
 struct WatchDriftCard: View {
     /// Nil on a gateway that does not say what changed.
     let drift: WatchDrift?
-    let busy: Bool
-    let onRestamp: () -> Void
+    let controls: WatchPageControls
+
+    @State private var showingChanges = false
+
+    private var changes: [String] {
+        (drift?.changedEntries.map(\.text) ?? []) + (drift?.diagnostics.map(\.message) ?? [])
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            Label(
-                String(localized: "Paused because what this watch reads has changed."),
-                systemImage: "exclamationmark.triangle"
-            )
-            .font(.subheadline)
-            .foregroundStyle(Theme.warning)
-            if let drift, !drift.changedEntries.isEmpty {
-                Text(String(localized: "Changed on this watch's surface:"))
-                    .font(.caption)
-                    .foregroundStyle(Theme.textSecondary)
-                ForEach(Array(drift.changedEntries.enumerated()), id: \.offset) { _, entry in
-                    Text(verbatim: "• \(entry.text)")
-                        .font(.caption)
-                        .foregroundStyle(Theme.textPrimary)
-                }
-            }
-            ForEach(Array((drift?.diagnostics ?? []).enumerated()), id: \.offset) { _, diagnostic in
-                Text(diagnostic.message)
-                    .font(.caption)
-                    .foregroundStyle(Theme.danger)
-            }
-            Button(action: onRestamp) {
+        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+            Text(String(localized: "Omnesis was updated and this watch needs your OK to continue."))
+                .foregroundStyle(Theme.textPrimary)
+                .fixedSize(horizontal: false, vertical: true)
+            Button(action: controls.onRestamp) {
                 HStack {
-                    if busy { ProgressView().controlSize(.small) }
-                    Text(drift?.needsReview == true ? "Accept & resume" : "Re-stamp")
+                    if controls.busy == .restamp { ProgressView().controlSize(.small) }
+                    Text(String(localized: "Resume"))
                 }
-                .frame(maxWidth: .infinity)
+                .frame(maxWidth: .infinity, minHeight: 32)
             }
             .buttonStyle(.borderedProminent)
+            .disabled(controls.busy != nil)
             .accessibilityIdentifier("watch-restamp")
         }
-        .padding(.vertical, 6)
+        .padding(.vertical, Theme.Spacing.xs)
+        if !changes.isEmpty {
+            GroupedDetails(title: String(localized: "What changed"), isOpen: $showingChanges) {
+                ForEach(changes, id: \.self) { change in
+                    Text(verbatim: change).font(.footnote).foregroundStyle(Theme.textSecondary)
+                }
+            }
+        }
     }
 }
 
@@ -237,8 +285,7 @@ struct WatchPageMenu: View {
         } message: {
             Text(String(localized:
                 """
-                It stops watching, and everything the runtime holds for it — its place in the journal, what it has already looked \
-                at, and every firing it recorded — goes with it. This cannot be undone.
+                It stops watching, and every firing it recorded goes with it. This cannot be undone.
                 """
             ))
         }
@@ -248,8 +295,7 @@ struct WatchPageMenu: View {
         } message: {
             Text(String(localized:
                 """
-                The watch stays. What goes is the record of what was approved and every disclosure it accounts for. Only a record \
-                that has already ended can be deleted, and this cannot be undone.
+                The watch stays. What goes is the record of what you approved and what it sent. This cannot be undone.
                 """
             ))
         }
@@ -260,15 +306,29 @@ struct WatchPageMenu: View {
 
 #if DEBUG
 @available(iOS 17.0, *)
-#Preview("Watch manage — running") {
-    List { WatchManageSections(page: PreviewMocks.watchPage(), controls: WatchPageControls(canPause: true)) }
-        .listStyle(.plain)
+private struct WatchManageHarness: View {
+    let page: WatchPage
+
+    var body: some View {
+        let controls = WatchPageControls(canPause: true)
+        Form {
+            Section { WatchPageHeader(page: page, disclosed: page.disclosure != nil, controls: controls) }
+            if page.drift != nil { Section { WatchDriftCard(drift: page.drift, controls: controls) }.groupedRows() }
+            WatchManageSection(page: page, disclosure: page.disclosure, controls: controls, onAudit: {})
+        }
+        .groupedPage()
+        .omnesisColorScheme()
+    }
 }
 
 @available(iOS 17.0, *)
-#Preview("Watch manage — stopped by a change") {
-    List { WatchManageSections(page: PreviewMocks.watchPageDrifted, controls: WatchPageControls(canPause: true)) }
-        .listStyle(.plain)
+#Preview("Watch manage — running") {
+    WatchManageHarness(page: PreviewMocks.watchPage())
+}
+
+@available(iOS 17.0, *)
+#Preview("Watch manage — stopped by an update") {
+    WatchManageHarness(page: PreviewMocks.watchPageDrifted)
 }
 #endif
 #endif

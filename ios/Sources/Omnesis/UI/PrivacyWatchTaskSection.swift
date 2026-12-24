@@ -26,56 +26,66 @@ struct PrivacyWatchTaskSection: View {
     var choices: [WatchAskConnection] = []
     var askGrantId: Binding<String?> = .constant(nil)
     var locked = false
+    /// Inside a group of a grouped page, which brings the heading and surface.
+    var inGroup = false
     var onAction: (PrivacyWatchTaskAction) -> Void = { _ in }
     @State private var confirmingRemoval = false
 
     var body: some View {
-        let copy = PrivacyWatchTaskCopy(task, requestPending: requestPending, answerable: actions != nil)
-        FlatSection("Delivers to a Claude scheduled task") {
-            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                Text(task.triggerId)
-                    .font(.system(size: 13, design: .monospaced))
-                    .foregroundStyle(Theme.textPrimary)
-                    .textSelection(.enabled)
-                    .accessibilityIdentifier("privacy-watch-task-trigger")
-                Text(copy.explanation)
-                    .scaledFont(size: 13)
-                    .foregroundStyle(Theme.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                if !choices.isEmpty, task.awaitingOwner, requestPending || actions != nil {
-                    Picker("Ask connection", selection: askGrantId) {
-                        Text(task.askConnectionName ?? String(localized: "Watch connection")).tag(String?.none)
-                        ForEach(choices, id: \.grantId) { choice in
-                            Text(choice.name).tag(String?.some(choice.grantId))
-                        }
+        if inGroup {
+            content
+        } else {
+            FlatSection("Delivers to a Claude scheduled task") {
+                content
+                    .padding(Theme.Spacing.md)
+                    .background(Theme.bgSecondary)
+                    .overlay {
+                        RoundedRectangle(cornerRadius: Theme.Radius.medium)
+                            .stroke(Theme.border, lineWidth: 1)
                     }
-                    .pickerStyle(.menu)
-                    .frame(minHeight: 44)
-                    .disabled(locked || actions?.busy != nil)
-                    .accessibilityIdentifier("watch-task-ask-connection")
-                } else {
-                    Text(copy.asker)
-                        .scaledFont(size: 13)
-                        .foregroundStyle(Theme.textPrimary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Text(copy.state)
-                    .scaledFont(size: 12)
-                    .foregroundStyle(task.awaitingOwner ? Theme.warning : Theme.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                if let actions {
-                    answers(actions)
-                }
+                    .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.medium))
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(Theme.Spacing.md)
-            .background(Theme.bgSecondary)
-            .overlay {
-                RoundedRectangle(cornerRadius: Theme.Radius.medium)
-                    .stroke(Theme.border, lineWidth: 1)
-            }
-            .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.medium))
         }
+    }
+
+    private var content: some View {
+        let copy = PrivacyWatchTaskCopy(task, requestPending: requestPending, answerable: actions != nil)
+        return VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+            Text(task.triggerId)
+                .font(.system(size: 13, design: .monospaced))
+                .foregroundStyle(Theme.textPrimary)
+                .textSelection(.enabled)
+                .accessibilityIdentifier("privacy-watch-task-trigger")
+            Text(copy.explanation)
+                .scaledFont(size: 13)
+                .foregroundStyle(Theme.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            if !choices.isEmpty, task.awaitingOwner, requestPending || actions != nil {
+                Picker("Ask connection", selection: askGrantId) {
+                    Text(task.askConnectionName ?? String(localized: "Watch connection")).tag(String?.none)
+                    ForEach(choices, id: \.grantId) { choice in
+                        Text(choice.name).tag(String?.some(choice.grantId))
+                    }
+                }
+                .pickerStyle(.menu)
+                .frame(minHeight: 44)
+                .disabled(locked || actions?.busy != nil)
+                .accessibilityIdentifier("watch-task-ask-connection")
+            } else {
+                Text(copy.asker)
+                    .scaledFont(size: 13)
+                    .foregroundStyle(Theme.textPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Text(copy.state)
+                .scaledFont(size: 12)
+                .foregroundStyle(task.awaitingOwner ? Theme.warning : Theme.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            if let actions {
+                answers(actions)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func answers(_ actions: PrivacyWatchTaskActionsState) -> some View {

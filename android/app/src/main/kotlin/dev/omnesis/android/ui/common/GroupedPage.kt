@@ -3,6 +3,7 @@
 
 package dev.omnesis.android.ui.common
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -10,14 +11,21 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -28,6 +36,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
@@ -36,6 +45,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import dev.omnesis.android.designsystem.components.OmSpinner
 import dev.omnesis.android.designsystem.components.OmnesisCard
 import dev.omnesis.android.designsystem.theme.OmSpacing
 import dev.omnesis.android.designsystem.theme.OmTheme
@@ -84,16 +94,69 @@ internal class RowGroupScope {
     }
 
     /** A row that opens another page. */
-    fun link(title: String, caption: String? = null, icon: ImageVector? = null, value: String? = null, onClick: () -> Unit) =
-        row(icon != null) { GroupedRow(title, caption, icon, value, onClick = onClick, opensPage = true) }
+    fun link(
+        title: String,
+        caption: String? = null,
+        icon: ImageVector? = null,
+        value: String? = null,
+        modifier: Modifier = Modifier,
+        onClick: () -> Unit,
+    ) = row(icon != null) { GroupedRow(title, caption, icon, value, modifier, onClick = onClick, opensPage = true) }
 
-    /** A row that acts at once, in the accent colour, or in red when it takes something away. */
-    fun action(title: String, caption: String? = null, icon: ImageVector? = null, danger: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) =
-        row(icon != null) {
-            val c = OmTheme.colors
-            val tint = if (!enabled) c.textMuted else if (danger) c.danger else c.accent
-            GroupedRow(title, caption, icon, titleColor = tint, iconColor = tint, enabled = enabled, onClick = onClick)
-        }
+    /**
+     * A row that acts at once, in the accent colour, or in red when it takes something away. [running] shows its
+     * progress in place.
+     */
+    fun action(
+        title: String,
+        caption: String? = null,
+        icon: ImageVector? = null,
+        danger: Boolean = false,
+        enabled: Boolean = true,
+        running: Boolean = false,
+        modifier: Modifier = Modifier,
+        onClick: () -> Unit,
+    ) = row(icon != null) {
+        val c = OmTheme.colors
+        val tint = if (!enabled && !running) c.textMuted else if (danger) c.danger else c.accent
+        GroupedRow(
+            title, caption, icon,
+            modifier = modifier,
+            titleColor = tint,
+            iconColor = tint,
+            enabled = enabled && !running,
+            trailing = if (running) ({ OmSpinner(Modifier.size(18.dp), strokeWidth = 2.dp) }) else null,
+            onClick = onClick,
+        )
+    }
+
+    /** How something the owner just asked for went, under the row that did it. */
+    fun outcome(text: String, failed: Boolean) = row { GroupedContent { GroupedOutcome(text, failed) } }
+
+    /** A row that opens in place: what only somebody looking into the thing needs. */
+    fun details(
+        title: String,
+        open: Boolean,
+        modifier: Modifier = Modifier,
+        icon: ImageVector? = Icons.Outlined.Info,
+        onToggle: () -> Unit,
+    ) = row(icon != null) {
+        val turn = if (open) 180f else 0f
+        GroupedRow(
+            title,
+            icon = icon,
+            modifier = modifier,
+            trailing = {
+                Icon(
+                    Icons.Outlined.KeyboardArrowDown,
+                    contentDescription = null,
+                    tint = OmTheme.colors.textMuted,
+                    modifier = Modifier.size(20.dp).rotate(turn),
+                )
+            },
+            onClick = onToggle,
+        )
+    }
 
     /** A fact: what it is, and its value at the end of the row. */
     fun value(title: String, value: String, caption: String? = null) = row { GroupedRow(title, caption, value = value) }
@@ -109,6 +172,23 @@ internal class RowGroupScope {
         )
     }
 }
+
+/** The body of a grouped page: one background, one scroll, and even space between the groups. */
+@Composable
+internal fun GroupedPage(modifier: Modifier = Modifier, scroll: ScrollState = rememberScrollState(), content: @Composable ColumnScope.() -> Unit) =
+    Column(
+        modifier
+            .fillMaxSize()
+            .background(OmTheme.colors.bgPrimary)
+            .verticalScroll(scroll)
+            .padding(horizontal = OmSpacing.lg, vertical = OmSpacing.md)
+            .padding(bottom = OmSpacing.lg),
+        verticalArrangement = Arrangement.spacedBy(OmSpacing.xl),
+        content = content,
+    )
+
+/** A group's heading with how many rows it holds. */
+internal fun countedHeading(title: String, count: Int): String = "$title · $count"
 
 @Composable
 internal fun RowGroup(modifier: Modifier = Modifier, header: String? = null, footer: String? = null, rows: RowGroupScope.() -> Unit) {
@@ -184,6 +264,21 @@ internal fun GroupedRow(
         if (opensPage) {
             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = c.textMuted, modifier = Modifier.size(20.dp))
         }
+    }
+}
+
+/** How something the owner just asked for went. */
+@Composable
+internal fun GroupedOutcome(text: String, failed: Boolean, modifier: Modifier = Modifier) {
+    val tint = if (failed) OmTheme.colors.danger else OmTheme.colors.success
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(OmSpacing.sm)) {
+        Icon(
+            if (failed) Icons.Outlined.ErrorOutline else Icons.Outlined.CheckCircle,
+            contentDescription = null,
+            tint = tint,
+            modifier = Modifier.padding(top = 1.dp).size(18.dp),
+        )
+        Text(text, style = MaterialTheme.typography.bodyMedium, color = tint)
     }
 }
 

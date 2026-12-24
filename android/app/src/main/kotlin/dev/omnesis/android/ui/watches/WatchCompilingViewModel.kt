@@ -12,13 +12,13 @@ import dev.omnesis.android.transport.dto.WatchAgentRequestDto
 import dev.omnesis.android.transport.dto.WatchCompileDocumentDto
 import dev.omnesis.android.transport.dto.WatchCompileDoneDto
 import dev.omnesis.android.transport.dto.WatchCompileEntryDto
+import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import javax.inject.Inject
 
 /** How the page follows the compiler's transcript. */
 enum class CompileTranscriptMode {
@@ -84,11 +84,17 @@ class WatchCompilingViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     private val session: SessionManager,
     private val watchSignals: WatchSignalBus,
+    private val dismissedRequests: DismissedWatchRequests,
 ) : ViewModel() {
     /** The id the watch will keep, or — from an older gateway — the request's own id. */
     private val watchId: String = checkNotNull(savedStateHandle["watchId"])
     private val _state = MutableStateFlow(WatchCompilingUiState())
     val state = _state.asStateFlow()
+
+    /** Put away a request that ended without a watch, so the Watches list stops showing it. */
+    fun dismissRequest() {
+        _state.value.request?.let { dismissedRequests.add(it.id) }
+    }
 
     /**
      * Follow the compile while the page is in front. Cancelled when it is not, and started again

@@ -9,7 +9,7 @@ import SwiftUI
 ///
 /// Nothing here writes a watch: an agent asks for one, or the owner installs an
 /// exact DSL document at a terminal. What a watch does once it exists — pause,
-/// resume, re-stamp, remove, where its firings go — is on its own page.
+/// resume, remove, where its firings go — is on its own page.
 ///
 /// It exists because a notification needs somewhere to land. A watch that
 /// interrupts someone and then offers nowhere to look is a dead end, and the
@@ -101,15 +101,25 @@ struct WatchesView: View {
                 }
             }
         case .compiling(let request):
-            WatchCompilingView(request: request) { await settle(request) }
+            WatchCompilingView(request: request, onDismissRequest: { dismiss(request) }, onSettled: { await settle(request) })
         case .document(let route):
             DocumentDetailView(documentId: route.documentId, presetTitle: route.title, focusItemId: route.itemId)
         }
     }
 
     private func dismiss(_ request: WatchAgentRequest) {
+        dismissRequest(id: request.id)
+    }
+
+    /// Puts an ended request away from its own page, and returns to the list.
+    private func dismiss(_ request: WatchCompilingRoute) {
+        dismissRequest(id: request.requestId)
+        if path.last == .compiling(request) { path.removeLast() }
+    }
+
+    private func dismissRequest(id: String) {
         // Bounded: the gateway itself stops listing a request after a while.
-        dismissedRequests = (dismissedRequests.split(separator: "\n").map(String.init) + [request.id])
+        dismissedRequests = (dismissedRequests.split(separator: "\n").map(String.init) + [id])
             .suffix(100).joined(separator: "\n")
     }
 
@@ -121,7 +131,7 @@ struct WatchesView: View {
             restamp = try await WatchesRestampState(outcome: watchRestampSummary(client.restampAllWatches()))
         } catch {
             restamp = WatchesRestampState(
-                failure: watchActionFailure(error, fallback: String(localized: "The watches could not be re-stamped."))
+                failure: watchActionFailure(error, fallback: String(localized: "The watches could not be resumed."))
             )
         }
         await load()
@@ -313,95 +323,80 @@ struct WatchesListContent: View {
     /// Fixed for snapshots; the live list counts compiles up on its own.
     var now: Date?
 
-    var body: some View {
-        VStack(spacing: 0) {
-            if compilerMissing { WatchCompilerMissingNotice() }
-            list
-        }
-        .background(Theme.bgPrimary.ignoresSafeArea())
+    @State private var compilerNoticeClosed = false
+
+    private var saysCompilerMissing: Bool {
+        compilerMissing && !compilerNoticeClosed
     }
 
-    private var list: some View {
+    var body: some View {
         Group {
             if let loadError, sections.isEmpty {
                 GatewayErrorView(context: "load watches", error: loadError, onRetry: onRetry)
             } else if loading, sections.isEmpty {
                 LoadingSkeleton(style: .list).page
-            } else if sections.isEmpty {
+            } else if sections.isEmpty, !saysCompilerMissing {
                 WatchesEmptyState()
             } else {
-                List {
-                    if sections.driftedCount > 0 || restamp.hasOutcome {
-                        Section {
-                            WatchesDriftNotice(count: sections.driftedCount, state: restamp, onRestampAll: onRestampAll)
-                        }
-                        .listRowBackground(Theme.bgPrimary)
-                    }
-                    if !sections.needsApproval.isEmpty {
-                        Section {
-                            ForEach(sections.needsApproval) { item in
-                                row { needsApprovalRow(item) } action: { onSelect(selection(for: item)) }
-                            }
-                        } header: {
-                            WatchesGroupHeader(
-                                title: String(localized: "Needs approval"),
-                                count: sections.needsApproval.count
-                            )
-                        }
-                    }
-                    if !sections.compiling.isEmpty {
-                        Section {
-                            ForEach(sections.compiling) { request in
-                                row { WatchCompilingRow(request: request, now: now) } action: {
-                                    onSelect(.compiling(request))
-                                }
-                            }
-                        } header: {
-                            WatchesGroupHeader(title: String(localized: "Compiling"), count: sections.compiling.count)
-                        }
-                    }
-                    // The watches themselves carry no heading: each row states
-                    // its own status, and order says the rest.
-                    Section {
-                        ForEach(sections.watches) { watch in
-                            row { WatchRow(watch: watch) } action: { onSelect(.watch(watch.id)) }
-                        }
-                    }
-                    if !sections.notCompiled.isEmpty {
-                        Section {
-                            ForEach(sections.notCompiled) { request in
-                                row { WatchNotCompiledRow(request: request) } action: {
-                                    onSelect(.compiling(request))
-                                }
-                                .swipeActions(edge: .trailing) {
-                                    Button("Dismiss") { onDismissRequest(request) }
-                                }
-                                .contextMenu {
-                                    Button("Dismiss request", systemImage: "xmark") { onDismissRequest(request) }
-                                }
-                            }
-                        } header: {
-                            WatchesGroupHeader(
-                                title: String(localized: "Not compiled"),
-                                count: sections.notCompiled.count
-                            )
-                        }
-                    }
-                    if !sections.past.isEmpty {
-                        Section {
-                            ForEach(sections.past) { watch in
-                                row { WatchRow(watch: watch) } action: { onSelect(.watch(watch.id)) }
-                            }
-                        } header: {
-                            WatchesGroupHeader(title: String(localized: "Past"), count: sections.past.count)
-                        }
-                    }
-                }
-                .listStyle(.plain)
-                .scrollContentBackground(.hidden)
+                Form { groups }.groupedPage()
             }
         }
-        .frame(maxHeight: .infinity)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Theme.bgPrimary.ignoresSafeArea())
+    }
+
+    @ViewBuilder
+    private var groups: some View {
+        if saysCompilerMissing {
+            Section { WatchCompilerMissingNotice { compilerNoticeClosed = true } }.groupedRows()
+        }
+        if sections.driftedCount > 0 || restamp.hasOutcome {
+            Section {
+                WatchesDriftNotice(count: sections.driftedCount, state: restamp, onRestampAll: onRestampAll)
+            }
+            .groupedRows()
+        }
+        group(String(localized: "Needs approval"), sections.needsApproval) { item in
+            row { needsApprovalRow(item) } action: { onSelect(selection(for: item)) }
+        }
+        group(String(localized: "Compiling"), sections.compiling) { request in
+            row { WatchCompilingRow(request: request, now: now) } action: { onSelect(.compiling(request)) }
+        }
+        if sections.isEmpty {
+            Section { WatchesEmptyState() }.listRowBackground(Color.clear)
+        }
+        group(String(localized: "Your watches"), sections.watches) { watch in
+            row { WatchRow(watch: watch) } action: { onSelect(.watch(watch.id)) }
+        }
+        group(String(localized: "Not compiled"), sections.notCompiled) { request in
+            row { WatchNotCompiledRow(request: request) } action: { onSelect(.compiling(request)) }
+                .swipeActions(edge: .trailing) {
+                    Button("Dismiss") { onDismissRequest(request) }
+                }
+                .contextMenu {
+                    Button("Dismiss request", systemImage: "xmark") { onDismissRequest(request) }
+                }
+        }
+        group(String(localized: "Past"), sections.past) { watch in
+            row { WatchRow(watch: watch) } action: { onSelect(.watch(watch.id)) }
+        }
+    }
+
+    @ViewBuilder
+    private func group<Item: Identifiable>(
+        _ title: String,
+        _ items: [Item],
+        @ViewBuilder row: @escaping (Item) -> some View
+    )
+        -> some View {
+        if !items.isEmpty {
+            Section {
+                ForEach(items, content: row)
+            } header: {
+                GroupHeading(title, count: items.count)
+            }
+            .groupedRows()
+        }
     }
 
     @ViewBuilder
@@ -409,10 +404,12 @@ struct WatchesListContent: View {
         switch item {
         case .request(let approval, let watch):
             WatchApprovalRequestRow(approval: approval, watch: watch, now: now)
-        case .pendingWatch(let watch), .taskConfirmation(let watch):
-            WatchRow(watch: watch, chip: .needsApproval)
+        case .pendingWatch(let watch):
+            WatchRow(watch: watch, state: String(localized: "New watch"))
+        case .taskConfirmation(let watch):
+            WatchRow(watch: watch, state: String(localized: "Claude task to confirm"))
         case .instructionChange(let watch):
-            WatchRow(watch: watch, chip: .changeNeedsApproval)
+            WatchRow(watch: watch, state: String(localized: "Change requested"))
         }
     }
 
@@ -425,69 +422,6 @@ struct WatchesListContent: View {
 
     private func row(@ViewBuilder _ label: () -> some View, action: @escaping () -> Void) -> some View {
         Button(action: action, label: label)
-            .listRowBackground(Theme.bgPrimary)
-            // The rule between two rows carries the same side insets as the
-            // row content, matching the Privacy activity feed. The list insets
-            // the row, so the row itself carries no horizontal padding.
-            .listRowInsets(
-                EdgeInsets(
-                    top: 0,
-                    leading: Theme.Spacing.lg,
-                    bottom: 0,
-                    trailing: Theme.Spacing.lg
-                )
-            )
-            .listRowSeparatorTint(Theme.borderLight)
-    }
-}
-
-/// The one indicator on a row that carries a colour.
-///
-/// The indicators beside it are facts about the watch and are deliberately
-/// quiet. This is not a fact but a request — the watch has been looking at
-/// things for a week and admitting none of them, or it is waking an agent
-/// through a record that is gone — and it carries the numbers that say so, so
-/// the row states the case rather than merely labelling it.
-@available(iOS 17.0, *)
-struct WatchVerdictMark: View {
-    let label: String
-    let because: String
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(label)
-                .font(.caption2)
-                .padding(.horizontal, 7)
-                .padding(.vertical, 2)
-                .background(Theme.warning.opacity(0.14), in: Capsule())
-                .foregroundStyle(Theme.warning)
-            Text(because)
-                .font(.caption2)
-                .foregroundStyle(Theme.textSecondary)
-                .lineLimit(2)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
-
-/// One fact about a watch, small enough that two of them fit on a row.
-///
-/// Deliberately unstyled by state: neither who asked nor where a firing goes is
-/// good or bad news, and colouring them would compete with the status chip,
-/// which is the one thing on the row that does report a state.
-@available(iOS 17.0, *)
-struct WatchIndicator: View {
-    let text: String
-
-    var body: some View {
-        Text(text)
-            .font(.caption2)
-            .lineLimit(1)
-            .truncationMode(.tail)
-            .padding(.horizontal, 7)
-            .padding(.vertical, 2)
-            .background(Theme.textSecondary.opacity(0.12), in: Capsule())
-            .foregroundStyle(Theme.textSecondary)
     }
 }
 
@@ -498,7 +432,7 @@ private struct WatchesEmptyState: View {
         // so an empty state that only said "none" would leave the reader with nowhere to go.
         // Asking is also the route a reader holding a phone can actually take — installing a
         // DSL file from a terminal is the other way in, and not one available from here.
-        Text("No watches yet. Ask Omnesis to keep an eye on something.")
+        Text(String(localized: "No watches yet. Ask Omnesis to keep an eye on something."))
             .font(.subheadline)
             .multilineTextAlignment(.center)
             .foregroundStyle(Theme.textSecondary)

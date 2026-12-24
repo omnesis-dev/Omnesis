@@ -67,98 +67,81 @@ struct WatchHistoryContent: View {
     let activityError: Error?
     var onOpenCompile: (() -> Void)?
 
-    private var instructionText: String {
-        instructions?.instructions ?? page.disclosure?.instruction ?? String(localized: "No instructions were saved.")
+    /// What the agent is asked to do; nil on a watch no app keeps.
+    private var instructionText: String? {
+        guard page.disclosure != nil else { return nil }
+        return instructions?.instructions ?? page.disclosure?.instruction ?? String(localized: "No instructions were saved.")
     }
 
     var body: some View {
-        List {
-            Section {
-                if let request = page.request { field("Request", request) }
-                if let reading = page.disclosure?.interpretation, reading != page.request {
-                    field("Omnesis read it as", reading)
-                }
-                if let onOpenCompile {
-                    Button(action: onOpenCompile) {
-                        Label("See compilation transcript", systemImage: "text.alignleft").frame(minHeight: 44)
-                    }
-                    .accessibilityIdentifier("watch-open-compile")
-                }
-            } header: {
-                WatchSectionTitle("What was asked")
-            }
-            .listRowBackground(Theme.bgPrimary)
-            if page.disclosure != nil {
+        Form {
+            if let instructionText {
                 Section {
-                    VStack(alignment: .leading, spacing: 6) {
+                    VStack(alignment: .leading, spacing: 4) {
                         Text(instructionText)
-                            .font(.subheadline)
                             .foregroundStyle(Theme.textPrimary)
                             .textSelection(.enabled)
                         if let prefer = instructions?.prefer {
-                            Text(prefer.text)
-                                .font(.caption)
-                                .foregroundStyle(Theme.textSecondary)
+                            Text(prefer.text).font(.footnote).foregroundStyle(Theme.textSecondary)
                         }
                     }
-                    .padding(.vertical, 4)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.vertical, 2)
                 } header: {
-                    WatchSectionTitle("Instructions")
+                    GroupHeading(String(localized: "Instructions"))
                 }
-                .listRowBackground(Theme.bgPrimary)
+                .groupedRows()
+            }
+            if page.request != nil || onOpenCompile != nil {
+                Section {
+                    if let request = page.request { fact(String(localized: "Your request"), request) }
+                    if let reading = page.disclosure?.interpretation, reading != page.request {
+                        fact(String(localized: "Omnesis read it as"), reading)
+                    }
+                    if let onOpenCompile {
+                        GroupedLink(title: String(localized: "Compilation transcript"), action: onOpenCompile)
+                            .accessibilityIdentifier("watch-open-compile")
+                    }
+                } header: {
+                    GroupHeading(String(localized: "What was asked"))
+                }
+                .groupedRows()
             }
             if let estimate = watchFiringEstimateText(page.delivery?.firingEstimate) {
                 Section {
-                    Text(estimate)
-                        .font(.subheadline)
-                        .foregroundStyle(Theme.textPrimary)
+                    Text(estimate).foregroundStyle(Theme.textPrimary)
                 } header: {
-                    WatchSectionTitle("How often")
+                    GroupHeading(String(localized: "How often"))
                 }
-                .listRowBackground(Theme.bgPrimary)
+                .groupedRows()
             }
             Section {
                 ForEach(watchDecisionEntries(page: page, activity: activity ?? [])) { entry in
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(entry.sentence)
-                            .font(.subheadline)
-                            .foregroundStyle(Theme.textPrimary)
-                        if let at = entry.at {
-                            Text(at.formatted(date: .abbreviated, time: .shortened))
-                                .font(.caption)
-                                .foregroundStyle(Theme.textSecondary)
-                        }
-                    }
-                    .padding(.vertical, 2)
+                    GroupedRow(
+                        title: entry.sentence,
+                        caption: entry.at?.formatted(date: .abbreviated, time: .shortened)
+                    )
                 }
                 if activityError != nil {
-                    Text(String(localized: "Its history could not be read."))
-                        .font(.caption)
-                        .foregroundStyle(Theme.warning)
+                    GroupedOutcome(text: String(localized: "Its history could not be read."), failed: true)
                 } else if activity == nil {
                     LoadingSkeleton(style: .compact, count: 1)
                 }
             } header: {
-                WatchSectionTitle("Changes and decisions")
+                GroupHeading(String(localized: "Changes and decisions"))
             }
-            .listRowBackground(Theme.bgPrimary)
+            .groupedRows()
         }
-        .listStyle(.plain)
-        .scrollContentBackground(.hidden)
-        .background(Theme.bgPrimary.ignoresSafeArea())
+        .groupedPage()
     }
 
-    private func field(_ label: LocalizedStringKey, _ value: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(label)
-                .font(.caption)
-                .foregroundStyle(Theme.textSecondary)
-            Text(value)
-                .font(.subheadline)
-                .foregroundStyle(Theme.textPrimary)
-                .textSelection(.enabled)
+    private func fact(_ label: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(label).font(.footnote).foregroundStyle(Theme.textSecondary)
+            Text(value).foregroundStyle(Theme.textPrimary).textSelection(.enabled)
         }
-        .padding(.vertical, 4)
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.vertical, 2)
     }
 }
 
@@ -237,21 +220,29 @@ struct WatchCompileRecordContent: View {
     var body: some View {
         Group {
             if let record {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
-                        header(record)
-                        if !record.refusals.isEmpty {
-                            FlatSection(String(localized: "Why it could not be compiled")) {
-                                ForEach(record.refusals, id: \.self) { reason in
-                                    Text(reason).font(.subheadline).foregroundStyle(Theme.textPrimary)
-                                }
-                            }
+                Form {
+                    Section { header(record) }
+                    if !record.refusals.isEmpty {
+                        Section {
+                            ForEach(record.refusals, id: \.self) { Text($0).foregroundStyle(Theme.textPrimary) }
+                        } header: {
+                            GroupHeading(String(localized: "Why it could not be compiled"))
                         }
-                        FlatSection(String(localized: "Transcript")) { transcript(record) }
+                        .groupedRows()
                     }
-                    .padding(Theme.Spacing.lg)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    if record.attempts.count > 1 { Section { attemptPicker(record) }.groupedRows() }
+                    Section {
+                        transcript(record)
+                    } header: {
+                        GroupHeading(String(localized: "Transcript"))
+                    } footer: {
+                        if let model = record.model {
+                            Text(String(localized: "Compiled by \(model)")).font(.footnote).foregroundStyle(Theme.textSecondary)
+                        }
+                    }
+                    .groupedRows()
                 }
+                .groupedPage()
             } else if let loadError {
                 GatewayErrorView(context: "load this compile", error: loadError, onRetry: onRetry)
             } else {
@@ -263,50 +254,47 @@ struct WatchCompileRecordContent: View {
     }
 
     private func header(_ record: WatchCompileRecord) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(record.request ?? String(localized: "Watch request"))
-                .font(.headline)
-                .foregroundStyle(Theme.textPrimary)
-            Text(record.outcomeLabel)
-                .font(.subheadline)
-                .foregroundStyle(record.status == "failed" ? Theme.warning : Theme.textSecondary)
-            if let model = record.model {
-                Text(String(localized: "Compiled by \(model)")).font(.caption).foregroundStyle(Theme.textSecondary)
-            }
-            if let startedAt = record.startedAt {
-                Text(startedAt.formatted(date: .abbreviated, time: .shortened))
-                    .font(.caption)
-                    .foregroundStyle(Theme.textSecondary)
+        PageHeader(title: record.request ?? String(localized: "Watch request")) {
+            VStack(alignment: .leading, spacing: 4) {
+                StatusLine(
+                    text: record.outcomeLabel,
+                    color: record.status == "failed" ? Theme.warning
+                        : record.status == "completed" ? Theme.success : Theme.textSecondary
+                )
+                if let startedAt = record.startedAt {
+                    Text(startedAt.formatted(date: .abbreviated, time: .shortened))
+                        .font(.footnote)
+                        .foregroundStyle(Theme.textSecondary)
+                }
             }
         }
+    }
+
+    private func attemptPicker(_ record: WatchCompileRecord) -> some View {
+        Picker(selection: $attempt) {
+            ForEach(Array(record.attempts.enumerated()), id: \.element.fileName) { index, item in
+                Text(verbatim: "\((item.attempt ?? index + 1).formatted())").tag(String?.some(item.fileName))
+            }
+        } label: {
+            Text(String(localized: "Attempt")).foregroundStyle(Theme.textPrimary)
+        }
+        .pickerStyle(.menu)
+        .accessibilityIdentifier("watch-compile-attempt")
     }
 
     @ViewBuilder
     private func transcript(_ record: WatchCompileRecord) -> some View {
         if record.attempts.isEmpty {
-            Text(String(localized: "No transcript was kept for this compile."))
-                .font(.subheadline)
-                .foregroundStyle(Theme.textSecondary)
+            Text(String(localized: "No transcript was kept for this compile.")).foregroundStyle(Theme.textSecondary)
+        } else if let transcriptError {
+            GroupedOutcome(
+                text: GatewayErrorView.classify(transcriptError).detail(for: "load the transcript"),
+                failed: true
+            )
+        } else if let entries {
+            ForEach(entries) { WatchCompileEntryRow(entry: $0) }
         } else {
-            if record.attempts.count > 1 {
-                Picker("Attempt", selection: $attempt) {
-                    ForEach(Array(record.attempts.enumerated()), id: \.element.fileName) { index, item in
-                        Text(String(localized: "Attempt \((item.attempt ?? index + 1).formatted())")).tag(String?.some(item.fileName))
-                    }
-                }
-                .pickerStyle(.menu)
-            }
-            if let transcriptError {
-                Text(GatewayErrorView.classify(transcriptError).detail(for: "load the transcript"))
-                    .font(.caption)
-                    .foregroundStyle(Theme.textSecondary)
-            } else if let entries {
-                LazyVStack(alignment: .leading, spacing: Theme.Spacing.md) {
-                    ForEach(entries) { WatchCompileEntryRow(entry: $0) }
-                }
-            } else {
-                LoadingSkeleton(style: .compact, count: 3)
-            }
+            LoadingSkeleton(style: .compact, count: 3)
         }
     }
 }

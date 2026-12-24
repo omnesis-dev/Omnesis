@@ -45,7 +45,7 @@ struct PageHeader<Status: View>: View {
         }
         .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .listRowInsets(EdgeInsets(top: 0, leading: Theme.Spacing.xs, bottom: 0, trailing: Theme.Spacing.xs))
+        .listRowInsets(EdgeInsets(top: 0, leading: Theme.Spacing.lg, bottom: Theme.Spacing.xs, trailing: Theme.Spacing.lg))
         .listRowBackground(Color.clear)
         .listRowSeparator(.hidden)
     }
@@ -70,6 +70,126 @@ struct StatusLine: View {
             Text(text).font(.subheadline.weight(.medium)).foregroundStyle(color)
         }
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// The heading over a group of rows, in sentence case, with how many rows it holds when that helps.
+@available(iOS 17.0, *)
+struct GroupHeading: View {
+    let title: String
+    var count: Int?
+
+    init(_ title: String, count: Int? = nil) {
+        self.title = title
+        self.count = count
+    }
+
+    var body: some View {
+        Text(verbatim: count.map { "\(title) · \($0.formatted())" } ?? title)
+            .font(.subheadline)
+            .foregroundStyle(Theme.textSecondary)
+            .textCase(nil)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// A row that runs something at once and shows its progress in place. It opens nothing, so it has no chevron.
+@available(iOS 17.0, *)
+struct GroupedAction: View {
+    let title: String
+    var symbol: String?
+    var caption: String?
+    var running = false
+    var destructive = false
+    let action: () -> Void
+
+    private var tint: Color {
+        destructive ? Theme.danger : Theme.accent
+    }
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: Theme.Spacing.md) {
+                GroupedRow(title: title, caption: caption, symbol: symbol, titleColor: tint, symbolColor: tint)
+                Spacer(minLength: 0)
+                if running { ProgressView().controlSize(.small) }
+            }
+            .frame(minHeight: 32)
+            .contentShape(Rectangle())
+        }
+    }
+}
+
+/// A row that opens a page, for a page whose own controller decides what opens.
+@available(iOS 17.0, *)
+struct GroupedLink: View {
+    let title: String
+    var symbol: String?
+    var caption: String?
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: Theme.Spacing.md) {
+                GroupedRow(title: title, caption: caption, symbol: symbol)
+                Spacer(minLength: 0)
+                GroupedChevron()
+            }
+            .frame(minHeight: 32)
+            .contentShape(Rectangle())
+        }
+    }
+}
+
+/// A row that opens in place, and the rows it opens: what only somebody looking into the thing needs.
+@available(iOS 17.0, *)
+struct GroupedDetails<Content: View>: View {
+    let title: String
+    var symbol: String?
+    var identifier = ""
+    @Binding var isOpen: Bool
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        Button {
+            withAnimation { isOpen.toggle() }
+        } label: {
+            HStack(spacing: Theme.Spacing.md) {
+                GroupedRow(title: title, symbol: symbol)
+                Spacer(minLength: 0)
+                GroupedChevron().rotationEffect(.degrees(isOpen ? 90 : 0))
+            }
+            .frame(minHeight: 32)
+            .contentShape(Rectangle())
+        }
+        .accessibilityValue(String(localized: isOpen ? "Expanded" : "Collapsed"))
+        .accessibilityIdentifier(identifier)
+        if isOpen { content() }
+    }
+}
+
+/// The mark of a row that opens a page.
+@available(iOS 17.0, *)
+struct GroupedChevron: View {
+    var body: some View {
+        Image(systemName: "chevron.right")
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(Theme.textMuted)
+            .accessibilityHidden(true)
+    }
+}
+
+/// How something the owner just asked for went, on the group it belongs to.
+@available(iOS 17.0, *)
+struct GroupedOutcome: View {
+    let text: String
+    var failed = false
+
+    var body: some View {
+        Label(text, systemImage: failed ? "exclamationmark.triangle" : "checkmark.circle")
+            .font(.subheadline)
+            .foregroundStyle(failed ? Theme.danger : Theme.success)
+            .fixedSize(horizontal: false, vertical: true)
     }
 }
 

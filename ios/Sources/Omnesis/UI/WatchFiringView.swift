@@ -107,64 +107,83 @@ struct WatchFiringContent: View {
     }
 
     var body: some View {
-        List {
+        Form {
+            Section { header }
+            matched
             Section {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(page?.request ?? page?.name ?? String(localized: "Watch"))
-                        .font(.body)
-                        .foregroundStyle(Theme.textPrimary)
-                    if let at = row.at {
-                        Text(String(localized: "Fired \(subscriptionDate(at))"))
-                            .font(.caption)
-                            .foregroundStyle(Theme.textSecondary)
-                    }
-                    if row.caught?.forced == true {
-                        WatchIndicator(text: String(localized: "Test firing"))
-                    }
-                }
-                .padding(.vertical, 4)
+                Text(page?.request ?? page?.name ?? String(localized: "Watch")).foregroundStyle(Theme.textPrimary)
+            } header: {
+                GroupHeading(String(localized: "Watch"))
             }
-            .listRowBackground(Theme.bgPrimary)
-            whatHappened
-            whereItWent
-            if detail != nil { whatTheAgentDid }
+            .groupedRows()
+            delivery
             technical
         }
-        .listStyle(.plain)
-        .scrollContentBackground(.hidden)
-        .background(Theme.bgPrimary.ignoresSafeArea())
+        .groupedPage()
     }
 
-    private var whatHappened: some View {
-        Section {
-            if row.caught?.forced == true, evidence.items.isEmpty, evidence.documents.isEmpty {
-                note(String(localized: "Fired by hand, to test the watch."))
-            } else if let sentence = watchFiringSentence(documents: documents, items: items) {
-                Text(sentence)
-                    .font(.subheadline)
-                    .foregroundStyle(Theme.textPrimary)
+    /// The matched words lead, as they are what the reader came for; without
+    /// any, the moment it fired does.
+    private var header: some View {
+        let subject = watchFiringSubject(documents: documents, items: items)
+        let fired = row.at.map { String(localized: "Fired \(subscriptionDate($0))") }
+        return PageHeader(title: subject ?? fired ?? String(localized: "Firing")) {
+            VStack(alignment: .leading, spacing: 4) {
+                if row.caught?.forced == true {
+                    Text(String(localized: "Fired by hand, to test the watch."))
+                }
+                if subject != nil, let fired { Text(fired) }
+                // A firing carries the time of the thing it is about — the
+                // date on the document, the moment a meeting starts — which
+                // can be months from when Omnesis noticed it.
+                if let caught = row.caught, let noticed = caught.noticedAt, !sameMinute(caught.firedAt, noticed) {
+                    Text(String(localized: "About something dated \(display(caught.firedAt))"))
+                }
+            }
+            .font(.subheadline)
+            .foregroundStyle(Theme.textSecondary)
+        }
+    }
+
+    @ViewBuilder
+    private var matched: some View {
+        let count = evidence.items.count + evidence.documents.count
+        if count > 0 {
+            Section {
                 ForEach(evidence.items, id: \.evidenceKey) { item in
-                    Button { onOpenDocument(route(item)) } label: { WatchFiringItemRow(item: item, documents: documents) }
+                    Button { onOpenDocument(route(item)) } label: {
+                        WatchFiringItemRow(item: item, documents: documents, showsExcerpt: count > 1)
+                    }
                 }
                 ForEach(evidence.documents) { document in
                     Button {
                         onOpenDocument(DocumentRoute(documentId: document.id, title: document.title))
                     } label: {
-                        WatchFiringDocumentRow(document: document).frame(minHeight: 36)
+                        HStack(spacing: Theme.Spacing.md) {
+                            WatchFiringDocumentName(document: document)
+                            Spacer(minLength: 0)
+                            GroupedChevron()
+                        }
+                        .frame(minHeight: 32)
+                        .contentShape(Rectangle())
                     }
                 }
-            } else if !loading {
-                note(String(
-                    localized: "Nothing in the corpus is behind this one — it came true on a clock, a row, or a deadline passing."
-                ))
+            } header: {
+                GroupHeading(String(localized: "What it matched"), count: count > 1 ? count : nil)
             }
-        } header: {
-            WatchSectionTitle("What happened")
+            .groupedRows()
+        } else if !loading, row.caught?.forced != true {
+            Section {
+                Text(String(localized: "Nothing was matched: a time or a deadline was reached."))
+                    .foregroundStyle(Theme.textSecondary)
+            } header: {
+                GroupHeading(String(localized: "What it matched"))
+            }
+            .groupedRows()
         }
-        .listRowBackground(Theme.bgPrimary)
     }
 
-    private var whereItWent: some View {
+    private var delivery: some View {
         Section {
             if loading {
                 LoadingSkeleton(style: .compact, count: 1)
@@ -175,90 +194,82 @@ struct WatchFiringContent: View {
                     lastConnectedAt: detail?.connection?.lastConnectedAt ?? page?.delivery?.lastConnectedAt,
                     app: app
                 )
-                Text(outcome.label)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(outcome.tone.tint)
-                if let text = outcome.detail { note(text) }
+                GroupedRow(
+                    title: outcome.label,
+                    caption: outcome.detail,
+                    titleColor: outcome.tone == .bad ? Theme.danger : Theme.textPrimary
+                )
             } else if let delivery = row.caught?.delivery {
-                WatchFiringDeliveryLine(delivery: delivery)
+                let reach = watchFiringReach(delivery)
+                GroupedRow(title: reach.label, titleColor: reach.tone == .bad ? Theme.danger : Theme.textPrimary)
             } else if page?.disclosure == nil, row.caught != nil {
-                note(String(localized: "Recorded only"))
+                GroupedRow(title: String(localized: "Kept here only"), caption: String(localized: "This watch tells nobody."))
             } else {
-                note(String(localized: "Omnesis recorded the firing but not where it went."))
+                Text(String(localized: "Omnesis recorded the firing but not where it went.")).foregroundStyle(Theme.textSecondary)
             }
-            if let error = detail?.outbox?.lastError {
-                Text(error).font(.caption).foregroundStyle(Theme.danger)
-            }
+            if detail != nil { asked }
             if let loadError {
-                Button(action: onRetry) {
-                    Label(
-                        GatewayErrorView.classify(loadError).detail(for: "load the rest of this firing"),
-                        systemImage: "arrow.clockwise"
-                    )
-                    .font(.caption)
-                }
+                GroupedOutcome(text: GatewayErrorView.classify(loadError).detail(for: "load the rest of this firing"), failed: true)
+                GroupedAction(title: String(localized: "Try again"), symbol: "arrow.clockwise", action: onRetry)
             }
         } header: {
-            WatchSectionTitle("Where it went")
+            GroupHeading(String(localized: "Delivery and activity"))
         }
-        .listRowBackground(Theme.bgPrimary)
+        .groupedRows()
     }
 
+    /// What the agent asked Omnesis about the firing. Each question opens the
+    /// conversation it was asked in, when there is one.
     @ViewBuilder
-    private var whatTheAgentDid: some View {
+    private var asked: some View {
         let agent = app ?? String(localized: "the agent")
-        Section {
-            let tasks = detail?.answerTasks ?? []
-            if tasks.isEmpty {
-                note(String(
-                    localized: """
-                    \(agent) has not asked Omnesis about this firing. Whatever else it did runs in its own session, which Omnesis \
-                    does not see.
-                    """
-                ))
-            }
-            ForEach(tasks) { task in
-                Button {
-                    if let conversationId = task.conversationId { onOpenExchange(conversationId, task.taskId) }
-                } label: {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(question(task, agent: agent))
-                            .font(.subheadline)
-                            .foregroundStyle(Theme.textPrimary)
-                            .multilineTextAlignment(.leading)
-                        if let at = task.createdAt {
-                            Text(subscriptionDate(at)).font(.caption).foregroundStyle(Theme.textSecondary)
-                        }
-                    }
-                }
-                .disabled(task.conversationId == nil)
-            }
-        } header: {
-            Text(String(localized: "What \(agent) did with it"))
-                .textCase(.uppercase)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(Theme.textSecondary)
+        let tasks = detail?.answerTasks ?? []
+        if tasks.isEmpty {
+            Text(String(localized: """
+            \(agent) has not asked Omnesis about this firing. Whatever else it did runs in its own session, which Omnesis \
+            does not see.
+            """))
+            .font(.subheadline)
+            .foregroundStyle(Theme.textSecondary)
         }
-        .listRowBackground(Theme.bgPrimary)
+        ForEach(tasks) { task in
+            let text = question(task, agent: agent)
+            let when = task.createdAt.map(subscriptionDate)
+            if let conversationId = task.conversationId {
+                GroupedLink(title: text, caption: when) { onOpenExchange(conversationId, task.taskId) }
+            } else {
+                GroupedRow(title: text, caption: when)
+            }
+        }
     }
 
     private var technical: some View {
         Section {
-            DisclosureGroup("Technical", isExpanded: $showingTechnical) {
+            GroupedDetails(title: String(localized: "Technical details"), symbol: "info.circle", isOpen: $showingTechnical) {
                 if let id = detail?.id ?? row.sent?.id { fact("Firing", id) }
                 if let id = detail?.subscriptionId ?? row.sent?.subscriptionId { fact("Record", id) }
                 if let seq = row.caught?.seq ?? detail?.seq { fact("Journal event", String(seq)) }
                 if let route = detail?.connection?.route { fact("Connection route", route) }
                 if let state = receipt?.state { fact("Delivery state", state) }
+                if let error = detail?.outbox?.lastError ?? row.caught?.delivery?.error { fact("Last error", error) }
                 if let outbox = detail?.outbox {
                     fact("Wake outbox", outbox.attempts.map { "\(outbox.status) · \($0)" } ?? outbox.status)
                     if let run = outbox.localRunId { fact("Agent run", run) }
                 }
             }
-            .font(.subheadline)
-            .foregroundStyle(Theme.textPrimary)
         }
-        .listRowBackground(Theme.bgPrimary)
+        .groupedRows()
+    }
+
+    private func display(_ iso: String) -> String {
+        guard let date = ISO8601DateFormatter.omnesisParser.date(from: iso) else { return iso }
+        return date.formatted(date: .abbreviated, time: .shortened)
+    }
+
+    private func sameMinute(_ first: String, _ second: String) -> Bool {
+        let parser = ISO8601DateFormatter.omnesisParser
+        guard let left = parser.date(from: first), let right = parser.date(from: second) else { return first == second }
+        return abs(left.timeIntervalSince(right)) < 60
     }
 
     // MARK: - What is known of its delivery
@@ -296,10 +307,6 @@ struct WatchFiringContent: View {
         return String(localized: "\(agent) asked Omnesis about it")
     }
 
-    private func note(_ text: String) -> some View {
-        Text(text).font(.subheadline).foregroundStyle(Theme.textSecondary)
-    }
-
     private func fact(_ label: LocalizedStringKey, _ value: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(label).font(.caption).foregroundStyle(Theme.textSecondary)
@@ -311,54 +318,58 @@ struct WatchFiringContent: View {
     }
 }
 
-/// One item behind a firing: who wrote it, when, and its words, else the
-/// document it sits in.
+/// One item behind a firing: the document it sits in, who wrote it and when.
+/// Its words are said once, so a lone item leaves them to the page's heading.
 @available(iOS 17.0, *)
 private struct WatchFiringItemRow: View {
     let item: WatchFiringItem
     let documents: [WatchFiringDocument]
+    let showsExcerpt: Bool
+
+    private var document: WatchFiringDocument? {
+        documents.first { $0.id == item.docId }
+    }
+
+    private var origin: String? {
+        let when = item.at?.formatted(date: .abbreviated, time: .shortened)
+        let parts = [item.author.map { String(localized: "From \($0)") }, when].compactMap(\.self)
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                if let author = item.author { Text(String(localized: "From \(author)")) }
-                Spacer(minLength: 8)
-                if let at = item.at { Text(at.formatted(date: .abbreviated, time: .shortened)) }
+        HStack(spacing: Theme.Spacing.md) {
+            VStack(alignment: .leading, spacing: 3) {
+                if showsExcerpt, let excerpt = item.excerpt, !excerpt.isEmpty {
+                    Text(verbatim: excerpt).foregroundStyle(Theme.textPrimary).lineLimit(3)
+                    if let document { WatchFiringDocumentRow(document: document) }
+                } else if let document {
+                    WatchFiringDocumentName(document: document)
+                } else {
+                    Text(item.title ?? String(localized: "Matched item")).foregroundStyle(Theme.textPrimary)
+                }
+                if let origin { Text(origin).font(.footnote).foregroundStyle(Theme.textSecondary) }
             }
-            .font(.caption)
-            .foregroundStyle(Theme.textSecondary)
-            if let excerpt = item.excerpt, !excerpt.isEmpty {
-                Text(excerpt)
-                    .font(.subheadline)
-                    .foregroundStyle(Theme.textPrimary)
-                    .lineLimit(4)
-                    .multilineTextAlignment(.leading)
-            }
-            if let document = documents.first(where: { $0.id == item.docId }) {
-                WatchFiringDocumentRow(document: document)
-            }
+            .multilineTextAlignment(.leading)
+            Spacer(minLength: 0)
+            GroupedChevron()
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, 2)
+        .contentShape(Rectangle())
     }
 }
 
-/// What the runtime's own ledger says of a delivery that is not a connected
-/// app's: a push to the owner, or a wake.
+/// A document as the subject of its own row.
 @available(iOS 17.0, *)
-struct WatchFiringDeliveryLine: View {
-    let delivery: WatchFiringDelivery
+private struct WatchFiringDocumentName: View {
+    let document: WatchFiringDocument
+    @Environment(AppStore.self) private var store: AppStore?
 
     var body: some View {
-        if delivery.delivered > 0 {
-            Text(delivery.kind == "agent-wake" ? "Woke an agent" : "Notified you")
-                .font(.caption)
-                .foregroundStyle(Theme.textSecondary)
-        } else {
-            // It fired and nobody was told. Without this line that looks the
-            // same as a watch that never fired.
-            Text(delivery.error.map { String(localized: "Not delivered: \($0)") } ?? String(localized: "Not delivered"))
-                .font(.caption)
-                .foregroundStyle(Theme.danger)
+        HStack(spacing: Theme.Spacing.sm) {
+            if let store { SourceIconView(sourceId: document.sourceId, store: store, size: 18) }
+            Text(document.title.isEmpty ? String(localized: "Untitled") : document.title)
+                .foregroundStyle(Theme.textPrimary)
+                .lineLimit(2)
         }
     }
 }

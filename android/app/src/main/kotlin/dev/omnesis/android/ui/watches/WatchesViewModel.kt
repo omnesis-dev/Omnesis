@@ -9,29 +9,29 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dev.omnesis.android.session.SessionManager
 import dev.omnesis.android.session.StepUpBrowser
-import dev.omnesis.android.transport.dto.PrivacyWatchTaskDestination
-import dev.omnesis.android.ui.privacy.WatchTaskActionsUi
-import dev.omnesis.android.ui.privacy.WatchTaskAnswer
-import dev.omnesis.android.ui.privacy.WatchTaskChoice
-import dev.omnesis.android.ui.privacy.choiceFor
-import dev.omnesis.android.ui.privacy.watchTaskFailure
 import dev.omnesis.android.transport.dto.PrivacySubscriptionApprovalSummary
 import dev.omnesis.android.transport.dto.PrivacySubscriptionFiring
+import dev.omnesis.android.transport.dto.PrivacyWatchTaskDestination
 import dev.omnesis.android.transport.dto.WatchAgentRequestDto
 import dev.omnesis.android.transport.dto.WatchDisclosureDto
 import dev.omnesis.android.transport.dto.WatchFiringDto
 import dev.omnesis.android.transport.dto.WatchPage
-import dev.omnesis.android.ui.privacy.PrivacySubscriptionResolutionBus
-import dev.omnesis.android.ui.privacy.PrivacySubscriptionRevokeOutcome
-import dev.omnesis.android.ui.privacy.revokeSubscriptionAndReconcile
 import dev.omnesis.android.transport.dto.WatchRecordDto
 import dev.omnesis.android.transport.dto.WatchRestampReport
+import dev.omnesis.android.ui.privacy.PrivacySubscriptionResolutionBus
+import dev.omnesis.android.ui.privacy.PrivacySubscriptionRevokeOutcome
+import dev.omnesis.android.ui.privacy.WatchTaskActionsUi
+import dev.omnesis.android.ui.privacy.WatchTaskAnswer
+import dev.omnesis.android.ui.privacy.WatchTaskChoice
+import dev.omnesis.android.ui.privacy.choiceFor
+import dev.omnesis.android.ui.privacy.revokeSubscriptionAndReconcile
+import dev.omnesis.android.ui.privacy.watchTaskFailure
+import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import javax.inject.Inject
 
 data class WatchesUiState(
     val loading: Boolean = true,
@@ -51,7 +51,7 @@ data class WatchesUiState(
         get() = watchListSections(watches, pendingApprovals, requests, dismissedRequests)
 }
 
-/** How re-stamping every stopped watch is going, or how it went. */
+/** How resuming every stopped watch is going, or how it went. */
 data class WatchesRestampUi(
     val running: Boolean = false,
     val report: WatchRestampReport? = null,
@@ -63,9 +63,9 @@ class WatchesViewModel @Inject constructor(
     private val session: SessionManager,
     watchSignals: WatchSignalBus,
     subscriptionResolutions: PrivacySubscriptionResolutionBus,
-    private val dismissedRequests: DismissedWatchRequests,
+    dismissedRequests: DismissedWatchRequests,
 ) : ViewModel() {
-    private val _state = MutableStateFlow(WatchesUiState(dismissedRequests = dismissedRequests.ids()))
+    private val _state = MutableStateFlow(WatchesUiState(dismissedRequests = dismissedRequests.ids.value))
     val state = _state.asStateFlow()
     private var generation = 0L
 
@@ -77,11 +77,9 @@ class WatchesViewModel @Inject constructor(
         viewModelScope.launch {
             session.watchCompilerMissing.collect { missing -> _state.value = _state.value.copy(compilerMissing = missing) }
         }
-    }
-
-    /** Put away a request that ended without a watch. */
-    fun dismissRequest(id: String) {
-        _state.value = _state.value.copy(dismissedRequests = dismissedRequests.add(id))
+        viewModelScope.launch {
+            dismissedRequests.ids.collect { ids -> _state.value = _state.value.copy(dismissedRequests = ids) }
+        }
     }
 
     /** Accept what changed under every watch Omnesis stopped, and resume them. */

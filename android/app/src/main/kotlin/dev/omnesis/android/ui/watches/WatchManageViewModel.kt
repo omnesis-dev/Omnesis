@@ -21,6 +21,7 @@ import dev.omnesis.android.transport.http.GatewayStepUpException
 import dev.omnesis.android.ui.common.stepUpRefusal
 import dev.omnesis.android.ui.privacy.PrivacySubscriptionResolutionBus
 import dev.omnesis.android.ui.privacy.watchApprovalErrorMessage
+import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -29,7 +30,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import javax.inject.Inject
 
 /** What the owner can do on a watch's page. */
 enum class WatchAction {
@@ -219,7 +219,7 @@ internal fun Resources.watchActionResultLine(result: WatchActionResult?): WatchD
 private fun watchFailureFallback(action: WatchAction): Int = when (action) {
     WatchAction.PAUSE -> R.string.watch_failed_pause
     WatchAction.RESUME -> R.string.watch_failed_resume
-    WatchAction.RESTAMP -> R.string.watch_failed_restamp
+    WatchAction.RESTAMP -> R.string.watch_failed_resume
     WatchAction.REMOVE -> R.string.watch_failed_remove
     WatchAction.PURGE -> R.string.watch_failed_purge
     WatchAction.TEST_ROUTE, WatchAction.TEST_HOOK -> R.string.watch_failed_test

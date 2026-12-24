@@ -83,13 +83,14 @@ class WatchDeliveryCopyTest {
         )
     }
 
-    @Test fun `only a watch held on purpose is resumed by hand`() {
+    @Test fun `only a watch paused on purpose is resumed by hand`() {
         listOf(
             """{"id":"w","status":"paused","stoppedCause":"drifted"}""",
             """{"id":"w","status":"paused","note":"no longer validates: x"}""",
             """{"id":"w","status":"active","disclosure":{"authoredBy":"integration","subscriptionId":"s","status":"pending_approval"}}""",
             """{"id":"w","status":"retired"}""",
         ).forEach { assertFalse(it, watchOwnerPausable(page(it))) }
+        assertTrue(watchOwnerPausable(page("""{"id":"w","status":"paused","stoppedCause":"held"}""")))
         val held = page("""{"id":"w","status":"paused","pausedBy":"owner"}""")
         assertTrue(watchOwnerPausable(held))
         assertEquals("Paused by you", resources.watchPausedByLabel(held))
@@ -114,11 +115,9 @@ class WatchDeliveryCopyTest {
         assertEquals("You added this watch", resources.watchDecisionEntries(WatchPage(id = "w"), emptyList()).single().sentence)
     }
 
-    @Test fun `a firing names what it matched and opens each thing once`() {
+    @Test fun `a firing opens each thing it matched once`() {
         val documents = listOf(WatchFiringDocumentDto("d", "Studio"), WatchFiringDocumentDto("e", "Invoice"))
         val items = listOf(WatchFiringItem("m", "d"), WatchFiringItem("m", "d"))
-        assertEquals("It matched one item in “Studio”.", resources.watchFiringSentence(documents, items.take(1)))
-        assertNull(resources.watchFiringSentence(emptyList(), emptyList()))
         val caught = WatchFiringDto(seq = 4, firedAt = "2030-01-02T10:00:00.000Z", documents = documents, items = items)
         val facts = WatchFiringFacts(WatchFiringRow(caught, null), null, null)
         assertEquals(1, facts.shownItems.size)
@@ -182,7 +181,7 @@ class WatchDeliveryCopyTest {
         assertEquals(setOf("done", "revoked"), sections.past.map { it.id }.toSet())
         assertEquals(1, sections.driftedCount)
         assertEquals(
-            "Re-stamped 2, resumed 1. 1 refused and left paused.",
+            "Resumed: 1. Still paused: 1.",
             resources.watchRestampSummary(WatchRestampReport(2, 1, 1)),
         )
     }
@@ -191,7 +190,7 @@ class WatchDeliveryCopyTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val store = DismissedWatchRequests(context)
         repeat(101) { store.add("r$it") }
-        val kept = DismissedWatchRequests(context).ids()
+        val kept = DismissedWatchRequests(context).ids.value
         assertEquals(100, kept.size)
         assertFalse("r0" in kept)
         assertTrue("r100" in kept)

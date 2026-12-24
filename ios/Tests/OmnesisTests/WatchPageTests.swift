@@ -75,8 +75,63 @@ final class WatchPageTests: XCTestCase {
         for json in [drifted, older, waiting, #"{"id":"w","name":"n","status":"retired"}"#] {
             XCTAssertFalse(try watchOwnerPausable(page(json)), json)
         }
+        // Paused by the owner or the agent, as a gateway that names the cause
+        // and one that does not both say it.
+        for json in [#"{"id":"w","name":"n","status":"paused"}"#, #"{"id":"w","name":"n","status":"paused","stoppedCause":"held"}"#] {
+            XCTAssertTrue(try watchOwnerPausable(page(json)), json)
+        }
+        XCTAssertFalse(try watchOwnerPausable(page(#"{"id":"w","name":"n","status":"paused","stoppedCause":"failed"}"#)))
         XCTAssertTrue(isDriftedWatch(status: "paused", stoppedCause: nil, note: "the ontology it reads has changed: x"))
         XCTAssertFalse(isDriftedWatch(status: "active", stoppedCause: "drifted", note: nil))
+    }
+
+    func testStoppedWatchesSayWhyInPlainWords() {
+        func sentence(_ status: String, _ cause: String?, _ note: String?) -> String? {
+            watchStopSentence(watchStop(status: status, stoppedCause: cause, note: note))
+        }
+        XCTAssertNil(sentence("active", nil, "held by an operator"))
+        XCTAssertNil(sentence("paused", "held", "held by an operator"))
+        XCTAssertNil(sentence("paused", "held", "paused by the agent that keeps it"))
+        XCTAssertEqual(
+            sentence("paused", "drifted", "no longer validates: x"),
+            "Omnesis was updated and this watch needs your OK to continue."
+        )
+        for (cause, note) in [("failed", "node 'spend' failed (query) — see `watch trace`"), (nil, "node 'x' failed (query)")] {
+            XCTAssertEqual(sentence("paused", cause, note), "It stopped because Omnesis could not check it.")
+        }
+        XCTAssertEqual(sentence("retired", "retired", "its horizon passed"), "Its end date passed.")
+        // A reason this build has not heard of is still said.
+        XCTAssertEqual(sentence("paused", nil, "a new reason"), "a new reason")
+    }
+
+    func testAttentionIsForWhatNeedsIt() {
+        func watch(_ status: String, note: String? = nil, verdict: WatchVerdict? = nil) -> WatchRecord {
+            WatchRecord(id: "w", name: "n", status: status, firings: 0, note: note, request: nil, verdict: verdict)
+        }
+        XCTAssertNil(watchAttention(watch("paused", note: "held by an operator")))
+        XCTAssertNil(watchAttention(watch("retired", note: "fired once and was done")))
+        XCTAssertNil(watchAttention(watch("active", verdict: WatchVerdict(name: "healthy", because: "x", actionable: false))))
+        XCTAssertEqual(
+            watchAttention(watch(
+                "active",
+                verdict: WatchVerdict(name: "never-matched", because: "x", label: "Never matched", actionable: true)
+            )),
+            "Has never matched anything"
+        )
+        XCTAssertEqual(
+            watchAttention(watch("active", verdict: WatchVerdict(name: "from-the-future", because: "x", label: "Odd", actionable: true))),
+            "Odd"
+        )
+    }
+
+    func testFiringSubjectCountsWhatItLeavesOut() {
+        let documents = [
+            WatchFiringDocument(id: "a", title: "Your quote for the roof", sourceId: "example:local"),
+            WatchFiringDocument(id: "b", title: "Schedule of works.pdf", sourceId: "example:local"),
+        ]
+        XCTAssertEqual(watchFiringSubject(documents: documents, items: []), "Your quote for the roof and 1 more")
+        XCTAssertNil(watchFiringSubject(documents: [], items: []))
+        XCTAssertEqual(watchFiringReach(WatchFiringDelivery(kind: "omnesis-notify", delivered: 0, attempted: 2)).tone, .bad)
     }
 
     // MARK: Actions
@@ -96,7 +151,7 @@ final class WatchPageTests: XCTestCase {
         _ = try await api.setWatchPaused(false, watchId: id)
         try await api.restampWatch(watchId: id)
         let report = try await api.restampAllWatches()
-        XCTAssertEqual(watchRestampSummary(report), "Re-stamped 2, resumed 1. 1 refused and left paused.")
+        XCTAssertEqual(watchRestampSummary(report), "Resumed: 1. Still paused: 2.")
         let test = try await api.testWatchRoute(watchId: id)
         XCTAssertEqual(watchRouteTestLine(test).label, "a.example.com did not accept it: timeout")
         try await api.removeWatch(watchId: id)
@@ -213,8 +268,8 @@ final class WatchPageTests: XCTestCase {
         XCTAssertEqual(firing.items.map(\.id), ["m"])
         XCTAssertEqual(firing.receipt?.deliveredAt, 1_900_000_000_000)
         XCTAssertEqual(
-            watchFiringSentence(documents: firing.documents, items: firing.items),
-            "It matched one item in “Studio”."
+            watchFiringSubject(documents: firing.documents, items: firing.items),
+            "Hello"
         )
         XCTAssertTrue(watchFiringEvidence(documents: firing.documents, items: firing.items).documents.isEmpty)
     }

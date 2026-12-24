@@ -3,26 +3,21 @@
 
 package dev.omnesis.android.ui.watches
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.UnfoldMore
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
@@ -32,7 +27,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -48,6 +42,10 @@ import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.transport.dto.WatchAskConnection
 import dev.omnesis.android.transport.dto.WatchHook
 import dev.omnesis.android.transport.dto.WatchHookDestination
+import dev.omnesis.android.ui.common.GroupedContent
+import dev.omnesis.android.ui.common.GroupedPage
+import dev.omnesis.android.ui.common.GroupedRow
+import dev.omnesis.android.ui.common.RowGroup
 
 /** Where the form sends firings: the app that asked, or a hook of the watch's own. */
 enum class WatchDestinationChoice {
@@ -93,7 +91,6 @@ internal fun WatchHookEditor(
     modifier: Modifier = Modifier,
     initialChoice: WatchDestinationChoice = WatchDestinationChoice.of(hook),
 ) {
-    val c = OmTheme.colors
     val resources = LocalContext.current.resources
     var choice by rememberSaveable { mutableStateOf(initialChoice) }
     var url by rememberSaveable { mutableStateOf(hook?.url.orEmpty()) }
@@ -105,65 +102,49 @@ internal fun WatchHookEditor(
     var confirmingRemoval by rememberSaveable { mutableStateOf(false) }
     val busy = ui.busy != null
     val destination = watchHookDestination(choice, url, token, askGrantId)
-    Column(
-        modifier.fillMaxSize().background(c.bgPrimary).imePadding().verticalScroll(rememberScrollState())
-            .padding(OmSpacing.lg),
-        verticalArrangement = Arrangement.spacedBy(OmSpacing.md),
-    ) {
-        SectionHeading(stringResource(R.string.watch_send_firings_to).uppercase())
-        WatchDestinationChoice.entries.forEach { option ->
-            Row(
-                Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                    .selectable(choice == option, enabled = !busy, role = Role.RadioButton) { choice = option }
-                    .testTag("watch-destination-${option.name.lowercase()}"),
-                horizontalArrangement = Arrangement.spacedBy(OmSpacing.sm),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                RadioButton(selected = choice == option, onClick = null, enabled = !busy)
-                Text(
-                    when (option) {
-                        WatchDestinationChoice.APP -> stringResource(R.string.watch_destination_app, app)
-                        WatchDestinationChoice.CLAUDE_TASK -> stringResource(R.string.watch_destination_claude)
-                        WatchDestinationChoice.SIGNED -> stringResource(R.string.watch_destination_signed)
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = c.textPrimary,
-                )
+    val failure = ui.result?.takeIf { it is WatchActionResult.Failed && it.action == WatchAction.SAVE_HOOK }
+        ?.let { resources.watchActionResultLine(it)?.label }
+    GroupedPage(modifier.imePadding()) {
+        RowGroup(
+            header = stringResource(R.string.watch_send_firings_to),
+            footer = if (choice == WatchDestinationChoice.APP) stringResource(R.string.watch_destination_app_note, app) else null,
+        ) {
+            WatchDestinationChoice.entries.forEach { option ->
+                row { DestinationRow(option, app, selected = choice == option, enabled = !busy) { choice = option } }
             }
         }
         when (choice) {
-            WatchDestinationChoice.APP -> Note(stringResource(R.string.watch_destination_app_note, app))
-            WatchDestinationChoice.SIGNED -> {
-                AddressField(url, { url = it }, stringResource(R.string.watch_address), "https://hooks.example.com/omnesis", !busy)
-                Note(stringResource(R.string.watch_address_warning, app))
-                Note(stringResource(R.string.watch_signed_note))
+            WatchDestinationChoice.APP -> Unit
+            WatchDestinationChoice.SIGNED -> RowGroup(
+                header = stringResource(R.string.watch_address),
+                footer = stringResource(R.string.watch_address_warning, app) + "\n\n" + stringResource(R.string.watch_signed_note),
+            ) {
+                row { AddressField(url, { url = it }, R.string.watch_address, "https://hooks.example.com/omnesis", !busy) }
+                failure?.let { outcome(it, failed = true) }
             }
             WatchDestinationChoice.CLAUDE_TASK -> {
-                AddressField(
-                    url, { url = it }, stringResource(R.string.watch_trigger_address),
-                    "https://api.anthropic.com/v1/claude_code/routines/trig_…/fire", !busy,
-                )
-                OutlinedTextField(
-                    value = token,
-                    onValueChange = { token = it },
-                    label = { Text(stringResource(R.string.watch_api_token)) },
-                    singleLine = true,
-                    enabled = !busy,
-                    visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Password),
-                    modifier = Modifier.fillMaxWidth().testTag("watch-hook-token"),
-                )
-                AskConnectionField(askConnections, askGrantId, !busy) { askGrantId = it }
-                Note(stringResource(R.string.watch_address_warning, app))
-                Note(stringResource(R.string.watch_claude_note))
+                RowGroup(
+                    header = stringResource(R.string.watch_trigger_and_token),
+                    footer = stringResource(R.string.watch_address_warning, app),
+                ) {
+                    row {
+                        AddressField(
+                            url, { url = it }, R.string.watch_trigger_address,
+                            "https://api.anthropic.com/v1/claude_code/routines/trig_…/fire", !busy,
+                        )
+                    }
+                    row { TokenField(token, { token = it }, !busy) }
+                    failure?.let { outcome(it, failed = true) }
+                }
+                RowGroup(header = stringResource(R.string.watch_ask_connection), footer = stringResource(R.string.watch_claude_note)) {
+                    row { AskConnectionRow(askConnections, askGrantId, !busy) { askGrantId = it } }
+                }
             }
         }
-        ui.result?.takeIf { it.action == WatchAction.SAVE_HOOK || it.action == WatchAction.REMOVE_HOOK }
-            ?.let { WatchResultLine(resources.watchActionResultLine(it)) }
         Button(
             onClick = { if (choice == WatchDestinationChoice.APP) confirmingRemoval = true else destination?.let(onSave) },
             enabled = !busy && (if (choice == WatchDestinationChoice.APP) hook != null else destination != null),
-            modifier = Modifier.fillMaxWidth().testTag("watch-hook-save"),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("watch-hook-save"),
         ) {
             if (busy) OmSpinner(Modifier.padding(end = OmSpacing.sm).size(16.dp), strokeWidth = 2.dp)
             Text(stringResource(R.string.watch_save))
@@ -181,16 +162,26 @@ internal fun WatchHookEditor(
 }
 
 @Composable
-private fun Note(text: String) {
-    Text(text, style = MaterialTheme.typography.bodySmall, color = OmTheme.colors.textSecondary)
+private fun DestinationRow(option: WatchDestinationChoice, app: String, selected: Boolean, enabled: Boolean, onSelect: () -> Unit) {
+    GroupedRow(
+        when (option) {
+            WatchDestinationChoice.APP -> app
+            WatchDestinationChoice.CLAUDE_TASK -> stringResource(R.string.watch_destination_claude)
+            WatchDestinationChoice.SIGNED -> stringResource(R.string.watch_destination_signed)
+        },
+        caption = if (option == WatchDestinationChoice.APP) stringResource(R.string.watch_destination_app) else null,
+        modifier = Modifier.selectable(selected, enabled = enabled, role = Role.RadioButton, onClick = onSelect)
+            .testTag("watch-destination-${option.name.lowercase()}"),
+        trailing = { RadioButton(selected = selected, onClick = null, enabled = enabled) },
+    )
 }
 
 @Composable
-private fun AddressField(value: String, onChange: (String) -> Unit, label: String, example: String, enabled: Boolean) {
+private fun AddressField(value: String, onChange: (String) -> Unit, @StringRes label: Int, example: String, enabled: Boolean) = GroupedContent {
     OutlinedTextField(
         value = value,
         onValueChange = onChange,
-        label = { Text(label) },
+        label = { Text(stringResource(label)) },
         placeholder = { Text(example) },
         enabled = enabled,
         keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Uri),
@@ -199,32 +190,36 @@ private fun AddressField(value: String, onChange: (String) -> Unit, label: Strin
 }
 
 @Composable
-private fun AskConnectionField(
-    connections: List<WatchAskConnection>,
-    selected: String?,
-    enabled: Boolean,
-    onSelect: (String?) -> Unit,
-) {
+private fun TokenField(value: String, onChange: (String) -> Unit, enabled: Boolean) = GroupedContent {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onChange,
+        label = { Text(stringResource(R.string.watch_api_token)) },
+        singleLine = true,
+        enabled = enabled,
+        visualTransformation = PasswordVisualTransformation(),
+        keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Password),
+        modifier = Modifier.fillMaxWidth().testTag("watch-hook-token"),
+    )
+}
+
+/** The connection the task asks Omnesis through, chosen from a menu on its own row. */
+@Composable
+private fun AskConnectionRow(connections: List<WatchAskConnection>, selected: String?, enabled: Boolean, onSelect: (String?) -> Unit) {
     var open by remember { mutableStateOf(false) }
     val own = stringResource(R.string.watch_task_default)
-    Column(verticalArrangement = Arrangement.spacedBy(OmSpacing.xs)) {
-        Text(
-            stringResource(R.string.watch_ask_connection),
-            style = MaterialTheme.typography.labelMedium,
-            color = OmTheme.colors.textSecondary,
+    Box {
+        GroupedRow(
+            connections.firstOrNull { it.grantId == selected }?.name ?: own,
+            enabled = enabled,
+            modifier = Modifier.testTag("watch-ask-connection"),
+            trailing = { Icon(Icons.Outlined.UnfoldMore, contentDescription = null, tint = OmTheme.colors.textMuted) },
+            onClick = { open = true },
         )
-        Box {
-            OutlinedButton(onClick = { open = true }, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
-                Text(connections.firstOrNull { it.grantId == selected }?.name ?: own)
-            }
-            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-                DropdownMenuItem(text = { Text(own) }, onClick = { open = false; onSelect(null) })
-                connections.forEach { connection ->
-                    DropdownMenuItem(
-                        text = { Text(connection.name) },
-                        onClick = { open = false; onSelect(connection.grantId) },
-                    )
-                }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            DropdownMenuItem(text = { Text(own) }, onClick = { open = false; onSelect(null) })
+            connections.forEach { connection ->
+                DropdownMenuItem(text = { Text(connection.name) }, onClick = { open = false; onSelect(connection.grantId) })
             }
         }
     }

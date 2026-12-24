@@ -100,10 +100,10 @@ final class WatchPageController {
     }
 
     func restamp(client: WatchesClient) async -> Bool {
-        await run(.restamp, fallback: String(localized: "The watch could not be re-stamped.")) {
+        await run(.restamp, fallback: String(localized: "The watch could not be resumed.")) {
             try await client.restampWatch(watchId: watchId)
             return WatchDeliveryLine(
-                label: String(localized: "Re-stamped and resumed against the current ontology."),
+                label: String(localized: "Resumed. It continues as before."),
                 tone: .good
             )
         }
