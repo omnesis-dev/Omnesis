@@ -17,7 +17,9 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.text.AnnotatedString
 import dev.omnesis.android.designsystem.theme.OmnesisTheme
 import dev.omnesis.android.pairing.CLOUD_ACCOUNT_UNLINK_TEXT
@@ -35,7 +37,9 @@ import dev.omnesis.android.transport.dto.CloudRelayEnrollment
 import dev.omnesis.android.transport.dto.CloudRelayPublicMcp
 import dev.omnesis.android.transport.dto.CloudRelayStatus
 import dev.omnesis.android.transport.dto.CloudRelayTunnel
+import dev.omnesis.android.transport.dto.CloudRelayUnfinished
 import dev.omnesis.android.transport.dto.DeviceEnrollmentSettings
+import dev.omnesis.android.transport.settings.PhoneRoute
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -82,13 +86,14 @@ class CloudAccountContentTest {
         status: CloudRelayStatus?,
         busy: String? = null,
         connectIntent: String? = null,
+        route: PhoneRoute = PhoneRoute(null),
         actions: CloudAccountActions = CloudAccountActions(),
     ) {
         val state = CloudAccountSettingsController.State(status = status, loading = false, busy = busy, connectIntent = connectIntent)
         compose.setContent {
             CompositionLocalProvider(LocalInspectionMode provides true, LocalClipboardManager provides clipboard) {
                 OmnesisTheme {
-                    CloudAccountContent(state, onBack = {}, actions = actions, zone = TimeZone.getTimeZone("UTC"), now = { 1_794_387_600_000 })
+                    CloudAccountContent(state, onBack = {}, actions = actions, route = route, zone = TimeZone.getTimeZone("UTC"), now = { 1_794_387_600_000 })
                 }
             }
         }
@@ -108,7 +113,7 @@ class CloudAccountContentTest {
 
     @Test fun `not connected offers both ways in and each sends its intent`() {
         val intents = mutableListOf<String>()
-        show(fresh, actions = CloudAccountActions(connect = { intents += it }))
+        show(fresh, actions = CloudAccountActions(connect = { intent, _ -> intents += intent }))
         compose.onNodeWithText("Enroll this gateway in your Omnesis Account").assertExists()
         compose.onNodeWithText(
             "An Omnesis account lets you reach your gateway from your phone and laptop outside your home network and pair new devices by signing in. " +
@@ -128,7 +133,7 @@ class CloudAccountContentTest {
 
     @Test fun `closed sign-up offers only an existing account and says why`() {
         val intents = mutableListOf<String>()
-        show(fresh.copy(signup = JsonObject(mapOf("closed" to JsonPrimitive(true)))), actions = CloudAccountActions(connect = { intents += it }))
+        show(fresh.copy(signup = JsonObject(mapOf("closed" to JsonPrimitive(true)))), actions = CloudAccountActions(connect = { intent, _ -> intents += intent }))
         compose.onNodeWithText("Do you already have an Omnesis account?").assertExists()
         compose.onNodeWithTag("cloudAccount.signupNote").assertTextEquals(closedNote)
         compose.onNodeWithTag("cloudAccount.create").assertDoesNotExist()
@@ -137,16 +142,57 @@ class CloudAccountContentTest {
         assertEquals(listOf("existing"), intents)
     }
 
-    @Test fun `invite-only sign-up says creating needs an invite in the portal and keeps signing in`() {
-        val intents = mutableListOf<String>()
-        show(fresh.copy(signup = JsonObject(mapOf("inviteOnly" to JsonPrimitive(true)))), actions = CloudAccountActions(connect = { intents += it }))
-        compose.onNodeWithText("Enroll this gateway in your Omnesis Account").assertExists()
-        compose.onNodeWithTag("cloudAccount.signupNote").assertTextEquals(
-            "Omnesis accounts are invite-only for now: creating one needs an invite link. To create one with your invite, open the portal on your gateway.",
+    @Test fun `invite-only sign-up creates an account once a whole invite is pasted`() {
+        val connects = mutableListOf<Pair<String, String?>>()
+        val token = "payload.signature." + "a".repeat(86)
+        show(
+            fresh.copy(signup = JsonObject(mapOf("inviteOnly" to JsonPrimitive(true)))),
+            actions = CloudAccountActions(connect = { intent, invite -> connects += intent to invite }),
         )
-        compose.onNodeWithTag("cloudAccount.create").assertDoesNotExist()
+        compose.onNodeWithTag("cloudAccount.signupNote").assertTextEquals(
+            "Omnesis accounts are private and invite-only for now: creating one needs an invite link.",
+        )
+        compose.onNodeWithTag("cloudAccount.create").assertIsNotEnabled()
+        compose.onNodeWithTag("cloudAccount.invite").performTextReplacement("https://relay.example.com/invite")
+        compose.onNodeWithText("That isn't a whole invite link", substring = true).assertExists()
+        compose.onNodeWithTag("cloudAccount.create").assertIsNotEnabled()
+        compose.onNodeWithTag("cloudAccount.invite").performTextReplacement("https://relay.example.com/invite#$token")
+        compose.onNodeWithText("That isn't a whole invite link", substring = true).assertDoesNotExist()
+        compose.onNodeWithTag("cloudAccount.create").performClick()
         compose.onNodeWithText("I already have one").performClick()
-        assertEquals(listOf("existing"), intents)
+        assertEquals(listOf("create" to token, "existing" to null), connects)
+    }
+
+    @Test fun `a refused invite says why until it is edited`() {
+        show(fresh.copy(connect = CloudRelayConnect("failed", error = "invite-expired")))
+        compose.onNodeWithText("That invite has expired", substring = true).assertExists()
+        compose.onNodeWithTag("cloudAccount.problems").assertDoesNotExist()
+        compose.onNodeWithTag("cloudAccount.invite").performTextReplacement("x")
+        compose.onNodeWithText("That invite has expired", substring = true).assertDoesNotExist()
+    }
+
+    @Test fun `an unfinished connection can be tried again or discarded`() {
+        val asked = mutableListOf<String>()
+        show(
+            fresh.copy(unfinished = CloudRelayUnfinished(), can = CloudRelayAbilities(startOver = true)),
+            actions = CloudAccountActions(run = { asked += it }, connect = { intent, _ -> asked += intent }),
+        )
+        compose.onNodeWithText("Connecting didn't finish").assertExists()
+        compose.onNodeWithTag("cloudAccount.problems").assertDoesNotExist()
+        compose.onNodeWithTag("cloudAccount.startOver").performClick()
+        compose.onNodeWithText("Try again").performClick()
+        compose.onNodeWithText("I already have one").performClick()
+        assertEquals(listOf("start-over", "existing"), asked)
+    }
+
+    @Test fun `turning off the relay this phone uses warns first`() {
+        val asked = mutableListOf<String>()
+        show(connected, route = PhoneRoute("https://g-7f3a91.relay.example.com"), actions = CloudAccountActions(run = { asked += it }))
+        compose.onNodeWithTag("cloudAccount.turnOff").performClick()
+        assertEquals(emptyList<String>(), asked)
+        compose.onNodeWithText("This phone reaches the gateway at that address", substring = true).assertExists()
+        compose.onAllNodesWithText("Turn off").onLast().performClick()
+        assertEquals(listOf("disable"), asked)
     }
 
     @Test fun `a connect the relay refused because sign-up is closed shows the closed choice, not a failure`() {
@@ -192,7 +238,7 @@ class CloudAccountContentTest {
     @Test fun `trying again after a failure signs in to an existing account`() {
         val intents = mutableListOf<String>()
         val failed = fresh.copy(connect = CloudRelayConnect("failed", error = "expired"))
-        show(failed, connectIntent = "create", actions = CloudAccountActions(connect = { intents += it }))
+        show(failed, connectIntent = "create", actions = CloudAccountActions(connect = { intent, _ -> intents += intent }))
         compose.onNodeWithText("Couldn't connect").assertExists()
         compose.onNodeWithText("Try again").performClick()
         assertEquals(listOf("existing"), intents)

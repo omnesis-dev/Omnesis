@@ -220,7 +220,7 @@ export class SignIn extends Model {
       }
     }
     const url = this.#url;
-    if (url !== undefined && this.#opened !== url) this.#open(url);
+    if (url !== undefined && this.#opened !== url && !this.#endsElsewhere(url)) this.#open(url);
     this.changed();
   }
 
@@ -232,6 +232,14 @@ export class SignIn extends Model {
           ? undefined
           : this.#flow?.authUrl;
     return url && isBrowsable(url) ? url : undefined;
+  }
+
+  /** The provider returns to an address that exists only on the computer that collects. */
+  #endsElsewhere(url: string): boolean {
+    return (
+      (this.#flow?.pendingChallenge?.challenge.via === "loopback" || returnsToLoopback(url)) &&
+      this.#request.deviceId !== thisCollector(this.#app)
+    );
   }
 
   #open(url: string): void {
@@ -361,14 +369,10 @@ export class SignIn extends Model {
         message: "Go back and start again.",
       });
     }
-    const { deviceId, descriptor } = this.#request;
-    // The provider returns to an address that exists only on the computer that collects.
-    const elsewhere =
-      (this.#flow?.pendingChallenge?.challenge.via === "loopback" || returnsToLoopback(url)) &&
-      deviceId !== thisCollector(this.#app);
     const accepts =
-      this.#flow?.pendingChallenge?.expectsAnswer === true || descriptor.acceptsAuthCode === true;
-    const pastes = accepts && (elsewhere || Date.now() - this.#openedAt > STUCK_MS);
+      this.#flow?.pendingChallenge?.expectsAnswer === true ||
+      this.#request.descriptor.acceptsAuthCode === true;
+    if (this.#endsElsewhere(url)) return this.#handOver(url, instructions, accepts);
     return [
       ui.progress({
         name: "source-auth-waiting",
@@ -381,26 +385,77 @@ export class SignIn extends Model {
         style: "link",
         onActivate: () => this.#open(url),
       }),
-      pastes &&
-        ui.group(
-          {
-            title: elsewhere ? "Then paste the address" : "Did your browser show an error page?",
-            description: elsewhere
-              ? `After you sign in, the browser shows a page that can’t load, because it belongs to ${deviceName(this.#app, deviceId)}. Copy that page’s address and paste it here.`
-              : "Copy that page’s address and paste it here.",
-          },
-          ui.textRow({
-            name: "source-auth-answer",
-            label: "Address of the page",
-            value: this.#answers.get("url") ?? "",
-            input: "url",
-            disabled: this.#sending,
-            onChange: (value) => this.#answer("url", value),
-            onSubmit: () => void this.#send(),
-          }),
-        ),
-      pastes && this.#sendButton(!this.#answers.get("url")?.trim()),
+      accepts &&
+        Date.now() - this.#openedAt > STUCK_MS && [
+          ui.group(
+            {
+              title: "Did your browser show an error page?",
+              description: "Copy that page’s address and paste it here.",
+            },
+            this.#addressRow(),
+          ),
+          this.#sendAddress(),
+        ],
     ];
+  }
+
+  /**
+   * A sign-in whose last page only loads on the computer that collects: the link goes there, and this
+   * step moves on by itself once it is done. The owner can still go on here and carry the address of
+   * that last page over.
+   */
+  #handOver(url: string, instructions: string | null | undefined, accepts: boolean): Children {
+    const app = this.#app;
+    const computer = deviceName(app, this.#request.deviceId);
+    return [
+      ui.statusCard({
+        name: "source-auth-elsewhere",
+        kind: "attention",
+        title: `Finish this sign-in on ${computer}`,
+        message: `The last page of this sign-in only loads on ${computer}. Open this link in any browser there.`,
+        actions: ui.button({
+          name: "source-auth-copy-link",
+          title: "Copy link",
+          style: "suggested",
+          onActivate: () =>
+            app.run(
+              app.call("copyText", { text: url }).then(() => app.call("toast", { text: "Copied" })),
+            ),
+        }),
+      }),
+      instructions && prose(app, instructions),
+      this.#waiting(`Waiting for the sign-in to finish on ${computer}…`),
+      ui.group(
+        {
+          title: "Continue here anyway",
+          description: `The last page won’t load in this computer’s browser. When you reach it, copy its address${accepts ? ", then paste it here or open it" : " and open it"} in a browser on ${computer}.`,
+        },
+        ui.button({
+          name: "source-auth-open",
+          title: "Open the sign-in page on this computer",
+          style: "link",
+          onActivate: () => this.#open(url),
+        }),
+        accepts && this.#addressRow(),
+      ),
+      accepts && this.#sendAddress(),
+    ];
+  }
+
+  #addressRow(): UiNode {
+    return ui.textRow({
+      name: "source-auth-answer",
+      label: "Address of the page",
+      value: this.#answers.get("url") ?? "",
+      input: "url",
+      disabled: this.#sending,
+      onChange: (value) => this.#answer("url", value),
+      onSubmit: () => void this.#send(),
+    });
+  }
+
+  #sendAddress(): UiNode {
+    return this.#sendButton(!this.#answers.get("url")?.trim());
   }
 
   #qr(data: string, asked: Challenge | undefined): Children {

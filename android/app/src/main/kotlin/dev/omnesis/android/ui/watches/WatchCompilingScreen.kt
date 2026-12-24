@@ -207,7 +207,7 @@ private fun CompilingHead(state: WatchCompilingUiState) {
 }
 
 @Composable
-private fun CompileEntryRow(entry: WatchCompileEntryDto) {
+internal fun CompileEntryRow(entry: WatchCompileEntryDto) {
     val c = OmTheme.colors
     val tint = if (entry.kind == "error") c.warning else c.textSecondary
     Column(

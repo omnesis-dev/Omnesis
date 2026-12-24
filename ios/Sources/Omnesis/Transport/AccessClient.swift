@@ -12,7 +12,7 @@ public final class AccessClient: Sendable {
     public let token: String
     private let session: URLSessionLike
     private let decoder = JSONDecoder()
-    private let encoder = JSONEncoder()
+    let encoder = JSONEncoder()
 
     public init(baseURL: URL, token: String, session: URLSessionLike = OmnesisURLSession.client) {
         self.baseURL = baseURL
@@ -249,7 +249,8 @@ public final class AccessClient: Sendable {
         }
     }
 
-    private func dispatch(method: String, path: String, body: Data?) async throws -> Data {
+    /// `stepUp` runs the owner's passkey confirmation when the gateway asks for it (`GatewayStepUp`).
+    func dispatch(method: String, path: String, body: Data?, stepUp: GatewayStepUp.Confirm? = nil) async throws -> Data {
         guard let requestURL = URL(string: path, relativeTo: baseURL)?.absoluteURL else {
             throw GatewayClient.Error.invalidURL
         }
@@ -263,14 +264,19 @@ public final class AccessClient: Sendable {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.httpBody = body
         }
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = if let stepUp {
+            try await GatewayStepUp(request: { [session] in try await session.data(for: $0) }, confirm: stepUp)
+                .send(request)
+        } else {
+            try await session.data(for: request)
+        }
         guard let http = response as? HTTPURLResponse else {
             throw GatewayClient.Error.invalidResponse
         }
         switch http.statusCode {
         case 200 ... 299: return data
         case 401: throw GatewayClient.Error.unauthorized
-        case 403: throw GatewayClient.Error.forbidden
+        case 403: throw StepUpRefusal.forbidden(data)
         case 404: throw GatewayClient.Error.notFound
         case 409: throw GatewayClient.Error.serverError(
                 status: http.statusCode,
@@ -284,7 +290,7 @@ public final class AccessClient: Sendable {
         }
     }
 
-    private func decodeOrThrow<T: Decodable>(_ type: T.Type, from data: Data) throws -> T {
+    func decodeOrThrow<T: Decodable>(_ type: T.Type, from data: Data) throws -> T {
         do {
             return try decoder.decode(type, from: data)
         } catch {
@@ -292,7 +298,7 @@ public final class AccessClient: Sendable {
         }
     }
 
-    private func percentEncode(_ value: String) -> String {
+    func percentEncode(_ value: String) -> String {
         value
             .addingPercentEncoding(
                 withAllowedCharacters: CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")

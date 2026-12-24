@@ -1,0 +1,145 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import Foundation
+
+/// The values asked for before a source is added: its own form, and the
+/// settings that can be chosen now because they apply from the first sync.
+struct AddSourceForm: Equatable {
+    var fields: [SourceFormField]
+    /// Settings beyond the form, the source's own first.
+    var settings: [SourceSettingField]
+    /// Names in `settings` that Omnesis owns; the rest are the source's.
+    private(set) var omnesisSettings: Set<String> = []
+    private(set) var hostChecked: Set<String> = []
+
+    var values: [String: String] = [:]
+    var drafts: [String: SettingDraft] = [:]
+    var problems: [String: String] = [:]
+
+    var isEmpty: Bool {
+        fields.isEmpty && settings.isEmpty
+    }
+
+    /// The form for adding `offer` on `device`.
+    init(adding offer: SourceOffer, on device: HostDevice?) {
+        fields = offer.params
+        settings = []
+        guard device?.appliesSettings == true, let declared = offer.settings else { return }
+        let onForm = Set(offer.params.map(\.name))
+        let own = declared.filter { !onForm.contains($0.name) }
+        let ownNames = Set(own.map(\.name))
+        let shared = offer.frameworkSettings.filter { !ownNames.contains($0.name) }
+        settings = own + shared
+        omnesisSettings = Set(shared.map(\.name))
+        hostChecked = offer.hostCheckedSettings.intersection(ownNames)
+    }
+
+    /// The form for what one computer keeps for itself.
+    init(memberOf offer: SourceOffer) {
+        fields = offer.memberParams
+        settings = []
+    }
+
+    /// The source's own values, the form's and the chosen settings' alike.
+    var params: [String: String] {
+        var params = values.filter { !$0.value.isEmpty }
+        for (name, value) in chosen where !omnesisSettings.contains(name) {
+            params[name] = Self.text(value)
+        }
+        return params
+    }
+
+    /// Omnesis's own settings, as the add sends them.
+    var chosenSettings: [String: JSONValue] {
+        chosen.filter { omnesisSettings.contains($0.key) }
+    }
+
+    private var chosen: [String: JSONValue] {
+        var chosen: [String: JSONValue] = [:]
+        for field in settings {
+            guard case .edit(let input)? = drafts[field.name] else { continue }
+            let value = SourceSettingsEditing.wireValue(field, input: input)
+            if value == .null || value == .string("") || value == .array([]) { continue }
+            chosen[field.name] = value
+        }
+        return chosen
+    }
+
+    private static func text(_ value: JSONValue) -> String {
+        if case .array(let items) = value {
+            return items.map { SourceSettingsEditing.text($0) }.joined(separator: "\n")
+        }
+        return SourceSettingsEditing.text(value)
+    }
+
+    /// What is wrong with the values as they stand, by field name, before the
+    /// computer is asked about any of them.
+    func localProblems() -> [String: String] {
+        var problems: [String: String] = [:]
+        for field in fields where field.required && (values[field.name] ?? "").trimmed.isEmpty {
+            problems[field.name] = AddSourceCopy.paramRequired(field.label)
+        }
+        for field in settings {
+            guard case .edit(let input)? = drafts[field.name], input != .text("") else { continue }
+            if let problem = SourceSettingsEditing.problem(field, input: input) { problems[field.name] = problem }
+        }
+        return problems
+    }
+
+    struct Check: Equatable {
+        let name: String
+        let value: String
+    }
+
+    /// The values only the computer itself can check.
+    var checks: [Check] {
+        var checks: [Check] = []
+        for field in fields {
+            let value = values[field.name] ?? ""
+            if !value.isEmpty || field.validateWhenEmpty { checks.append(Check(name: field.name, value: value)) }
+        }
+        let params = params
+        for name in hostChecked.sorted() {
+            if let value = params[name] { checks.append(Check(name: name, value: value)) }
+        }
+        return checks
+    }
+}
+
+extension SourceFormField {
+    /// The source's own help, or what a path may look like.
+    var hint: String? {
+        if let help, !help.isEmpty { return help }
+        return type == "path" ? AddSourceCopy.pathHint : nil
+    }
+}
+
+extension SourceCredentialsSpec {
+    /// What is wrong with the pasted credentials, by field name.
+    func problems(in values: [String: String]) -> [String: String] {
+        var problems: [String: String] = [:]
+        for field in fields {
+            let value = (values[field.name] ?? "").trimmed
+            if value.isEmpty {
+                problems[field.name] = AddSourceCopy.paramRequired(field.label)
+            } else if !value.matches(pattern: field.pattern) {
+                problems[field.name] = field.patternHint ?? AddSourceCopy.credsInvalid(field.label)
+            }
+        }
+        return problems
+    }
+}
+
+extension String {
+    var trimmed: String {
+        trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Whether the text matches a source's pattern. One this phone cannot
+    /// read is left for the source to judge.
+    func matches(pattern: String?) -> Bool {
+        guard let pattern, let expression = try? NSRegularExpression(pattern: pattern) else { return true }
+        return expression.firstMatch(in: self, range: NSRange(startIndex..., in: self)) != nil
+    }
+}

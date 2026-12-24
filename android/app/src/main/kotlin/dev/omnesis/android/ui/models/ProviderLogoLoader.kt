@@ -18,6 +18,7 @@ internal object ProviderLogoLoader {
 
     fun providers(overview: ModelsOverview): Set<String> = buildSet {
         addAll(presetLogoSources(overview).values)
+        if (overview.inference.claudeCode != null) add("claude-code")
         overview.assignmentDisplays.values.mapTo(this) { it.providerId }
         overview.modelControls.forEach { (_, info) ->
             if (info.providerId.isNotBlank()) {

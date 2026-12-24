@@ -32,6 +32,7 @@ import dev.omnesis.android.transport.dto.DeviceRecord
 import dev.omnesis.android.transport.dto.AwayFromHomeHint
 import dev.omnesis.android.transport.dto.PairingAddressOption
 import dev.omnesis.android.transport.dto.PairingAddressPlan
+import dev.omnesis.android.transport.dto.BrowserCertificateVerdict
 import dev.omnesis.android.transport.dto.PendingPairing
 import dev.omnesis.android.transport.dto.AgentIntegrationCapability
 import dev.omnesis.android.transport.dto.TokenRecord
@@ -555,6 +556,47 @@ class DevicesScreenshotTest {
             expanded = true,
         )
     }
+
+    private val untrustedCertificate = BrowserCertificateVerdict(
+        status = "untrusted",
+        title = "The Chrome extension cannot connect to this gateway",
+        message = "The gateway serves a self-signed certificate, and the extension cannot click through a certificate warning the way a browser tab can.",
+        remedy = "Run `omnesis tls provision` on the gateway host, then pair again.",
+        docsUrl = "https://omnesis.dev/docs/setup#browser-extension",
+    )
+
+    /** A device that scans nothing gets the steps for the chosen address. */
+    @Composable
+    private fun stepsPairResult(kind: String, certificate: BrowserCertificateVerdict? = null) {
+        ThemedSurface {
+            PairDeviceContent(
+                pending = PendingPairing(pairingCode = "FICTION-2486", expiresAt = NOW + 540_000L, browserCertificate = certificate),
+                kind = kind,
+                qrPayload = null,
+                qrError = null,
+                submitting = false,
+                error = null,
+                onPair = {},
+                addressPlan = PairingAddressPlan(null, listOf(tailscaleName, lanAddress), recommendedUrl = tailscaleName.gatewayUrl),
+                selectedUrl = tailscaleName.gatewayUrl,
+            )
+        }
+    }
+
+    @Test
+    fun pair_collector_result_light() = capture("pair_collector_result_light", dark = false) { stepsPairResult("collector") }
+
+    @Test
+    fun pair_cli_result_dark() = capture("pair_cli_result_dark", dark = true) { stepsPairResult("cli") }
+
+    @Test
+    fun pair_portal_result_light() = capture("pair_portal_result_light", dark = false) { stepsPairResult("portal") }
+
+    @Test
+    fun pair_browser_result_light() = capture("pair_browser_result_light", dark = false) { stepsPairResult("browser", untrustedCertificate) }
+
+    @Test
+    fun pair_browser_result_dark() = capture("pair_browser_result_dark", dark = true) { stepsPairResult("browser", untrustedCertificate) }
 
     /** A single card on the app background, padded — isolates the expanded-card layout. */
     @Composable

@@ -569,6 +569,8 @@ class HomeViewModel @Inject constructor(
 
     fun ackConversationActionError() = coordinator.ackConversationActionError()
 
+    fun searchConversations(query: String) = coordinator.searchConversations(query)
+
     fun refreshConversations() = coordinator.refreshConversationsPublic()
 
     fun loadMoreConversations() = coordinator.loadMoreConversationsPublic()

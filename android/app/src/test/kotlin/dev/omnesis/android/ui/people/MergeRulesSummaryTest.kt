@@ -73,9 +73,11 @@ class MergeRulesSummaryTest {
 
     private fun source(id: String): MergeIdentity.Source = MergeIdentity.Source(
         ruleId = id,
+        groupId = null,
         alias = "$id@example.com",
         aliasType = "email",
         name = null,
+        personId = null,
         sourceIds = emptyList(),
         reason = null,
     )

@@ -12,7 +12,9 @@ import dev.omnesis.android.transport.dto.PrivacyPolicyDocument
 import dev.omnesis.android.transport.dto.PrivacyPolicyFamilySummary
 import dev.omnesis.android.ui.privacy.PoliciesListContent
 import dev.omnesis.android.ui.privacy.PoliciesListUiState
+import dev.omnesis.android.ui.privacy.PrivacyPolicyActions
 import dev.omnesis.android.ui.privacy.PrivacyPolicyContent
+import dev.omnesis.android.ui.privacy.PrivacyPolicyEditability
 import dev.omnesis.android.ui.privacy.PrivacyPolicyUiState
 import dev.omnesis.android.ui.privacy.policyFamilyRows
 import org.junit.Test
@@ -69,12 +71,24 @@ class PoliciesListScreenshotTest {
         state = PoliciesListUiState(
             loading = false,
             policies = policyFamilyRows(families, defaultFamilyId),
+            editability = PrivacyPolicyEditability.ALLOWED,
         ),
         onBack = {},
     )
 
     @Composable
     private fun loading() = PoliciesListContent(state = PoliciesListUiState(loading = true), onBack = {})
+
+    /** A gateway that takes policy changes only from its own portal: everything reads, nothing is offered. */
+    @Composable
+    private fun needsUpdate() = PoliciesListContent(
+        state = PoliciesListUiState(
+            loading = false,
+            policies = policyFamilyRows(families, defaultFamilyId),
+            editability = PrivacyPolicyEditability.NEEDS_UPDATE,
+        ),
+        onBack = {},
+    )
 
     /** Cached rows with a refresh that failed: the rows stay and the failure is one banner. */
     @Composable
@@ -98,8 +112,9 @@ class PoliciesListScreenshotTest {
                 revision = "example-revision",
                 updatedAt = 1_782_000_000_000,
             ),
+            editability = PrivacyPolicyEditability.ALLOWED,
         ),
-        onBack = {},
+        actions = PrivacyPolicyActions(),
     )
 
     @Composable
@@ -116,6 +131,12 @@ class PoliciesListScreenshotTest {
 
     @Test
     fun policies_list_dark() = capture("policies_list_dark", true) { populated() }
+
+    @Test
+    fun policies_list_needs_update_light() = capture("policies_list_needs_update_light", false) { needsUpdate() }
+
+    @Test
+    fun policies_list_needs_update_dark() = capture("policies_list_needs_update_dark", true) { needsUpdate() }
 
     @Test
     fun policies_list_empty_light() = capture("policies_list_empty_light", false) { empty() }

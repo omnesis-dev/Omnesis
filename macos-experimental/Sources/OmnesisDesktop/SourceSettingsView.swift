@@ -136,7 +136,7 @@ struct DesktopSourceSettingsView: View {
         }
         .confirmationDialog("Read \(name) again?", isPresented: $resyncing, presenting: source) { source in
             DesktopSourceResyncButtons(source: source, name: name) { mode in
-                confirmed.run("resync") { try await library { try await $0.perform { try await $0.admin.resyncSource(sourceId: source.id, mode: mode) } } }
+                confirmed.run("resync") { try await library { try await $0.perform { _ = try await $0.admin.resyncSource(sourceId: source.id, mode: mode) } } }
             }
         } message: { source in
             Text(DesktopSourceResyncButtons.message(source: source, name: name))

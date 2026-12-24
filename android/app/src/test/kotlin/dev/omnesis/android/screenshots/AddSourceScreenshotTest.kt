@@ -1,0 +1,278 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+package dev.omnesis.android.screenshots
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.unit.dp
+import com.github.takahirom.roborazzi.captureRoboImage
+import dev.omnesis.android.designsystem.theme.OmTheme
+import dev.omnesis.android.designsystem.theme.OmnesisTheme
+import dev.omnesis.android.transport.dto.OmnesisJson
+import dev.omnesis.android.transport.dto.SourceRemediation
+import dev.omnesis.android.transport.dto.SourceSettingField
+import dev.omnesis.android.transport.sourcesetup.HostDevice
+import dev.omnesis.android.transport.sourcesetup.ListedSource
+import dev.omnesis.android.transport.sourcesetup.SignInRecord
+import dev.omnesis.android.transport.sourcesetup.SourceCredentialsEntry
+import dev.omnesis.android.transport.sourcesetup.SourceCredentialsSpec
+import dev.omnesis.android.transport.sourcesetup.SourceFormField
+import dev.omnesis.android.transport.sourcesetup.SourceHost
+import dev.omnesis.android.transport.sourcesetup.SourceOffer
+import dev.omnesis.android.ui.common.Loadable
+import dev.omnesis.android.ui.sources.add.AddSourceCatalogue
+import dev.omnesis.android.ui.sources.add.AddSourceFlow
+import dev.omnesis.android.ui.sources.add.AddSourceFlowContent
+import dev.omnesis.android.ui.sources.add.AddSourceFrame
+import dev.omnesis.android.ui.sources.add.AttentionNames
+import dev.omnesis.android.ui.sources.add.RemediationGroup
+import dev.omnesis.android.ui.sources.add.ScriptedSetupGateway
+import dev.omnesis.android.ui.sources.add.SetupCatalogue
+import dev.omnesis.android.ui.sources.add.SignInAgainContent
+import dev.omnesis.android.ui.sources.add.SignInAgainFlow
+import dev.omnesis.android.ui.sources.add.SignInAgainGroup
+import dev.omnesis.android.ui.sources.add.SourceAttention
+import dev.omnesis.android.ui.sources.add.SourceAttentionSection
+import dev.omnesis.android.ui.sources.add.SourceMoment
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.serialization.json.jsonObject
+import org.junit.After
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowLooper
+
+/** Adding a source, and signing in to one again. Every source, account and device is invented. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], qualifiers = "w411dp-h891dp-xxhdpi")
+class AddSourceScreenshotTest {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+
+    /**
+     * The flows change snapshot state, and Compose queues one message on the main thread to apply
+     * it. A message still queued when the test ends is dropped while Compose goes on waiting for
+     * it, and no later Compose test in this process is ever idle.
+     */
+    @After
+    fun stop() {
+        scope.cancel()
+        ShadowLooper.idleMainLooper()
+    }
+
+    private fun capture(name: String, content: @Composable () -> Unit) {
+        for (dark in listOf(true, false)) {
+            captureRoboImage(filePath = "src/test/roborazzi/$name-${if (dark) "dark" else "light"}.png") {
+                CompositionLocalProvider(LocalInspectionMode provides true) {
+                    OmnesisTheme(darkTheme = dark) { content() }
+                }
+            }
+        }
+    }
+
+    // The invented corpus
+
+    private val studio = SourceHost("dev-studio", "Studio desktop")
+    private val laptop = SourceHost("dev-laptop", "Travel laptop")
+
+    private fun offer(id: String, name: String, summary: String) =
+        SourceOffer(id = id, name = name, summary = summary, provider = SourceOffer.Provider(id, name), hosts = listOf(studio, laptop))
+
+    private val credentials = SourceCredentialsSpec(
+        fileKey = "example-app",
+        required = true,
+        fields = listOf(
+            SourceCredentialsSpec.Field("clientId", "Client ID", placeholder = "example-client"),
+            SourceCredentialsSpec.Field("clientSecret", "Client secret", secret = true),
+        ),
+        intro = "Example Mail needs an app of your own before anyone can sign in. You create it **once**.",
+        why = "The app belongs to you, so nobody else can read what it is allowed to.",
+        estMinutes = 5,
+        steps = listOf(
+            SourceCredentialsSpec.Step(
+                "Create the app",
+                "Open the developer page, choose **New app** and add this address:\n\n`{gatewayOrigin}/auth/callback`",
+                "https://developer.example.com/apps",
+            ),
+        ),
+    )
+
+    private fun credentialsEntry(configured: Boolean) = SourceCredentialsEntry("example-app", "Example Mail", configured, credentials)
+
+    private val mail = offer("example-mail", "Example Mail", "Messages, attachments and labels from Example Mail.")
+        .copy(hasAuthFlow = true, authType = "oauth", hosts = listOf(studio))
+
+    private val notes = offer("example-notes", "Example Notes", "Notes kept in a folder of Markdown files.").copy(
+        authType = "local",
+        hosts = listOf(studio),
+        params = listOf(
+            SourceFormField("path", "Notes folder", "path", isMemberScoped = true, required = true, placeholder = "~/Notes"),
+            SourceFormField(
+                "layout", "Layout", "select",
+                options = listOf(SourceFormField.Option("flat", "One folder"), SourceFormField.Option("tree", "Nested folders")),
+            ),
+        ),
+        frameworkSettings = listOf(SourceSettingField("syncInterval", "number", label = "Minutes between syncs", owner = "omnesis")),
+    )
+
+    private val tasks = offer("example-tasks", "Example Tasks", "Projects, lists and completed tasks.").copy(singleInstance = true, hosts = listOf(studio))
+
+    private val chat = offer("example-chat", "Example Chat", "Conversations from a linked phone.")
+        .copy(singleInstance = true, multiDeviceMode = "handoff", hosts = listOf(studio))
+
+    private val catalogue = SetupCatalogue(
+        offers = listOf(mail, notes, tasks, chat, offer("example-bank", "Example Bank", "Accounts and transactions.").copy(experimental = true)),
+        sources = listOf(
+            ListedSource("example-mail:david@example.com", deviceId = studio.id),
+            ListedSource("example-mail:team@example.org", deviceId = laptop.id),
+            ListedSource("example-tasks:local", deviceId = studio.id),
+            ListedSource("example-chat:local", deviceId = studio.id, multiDeviceMode = "handoff"),
+        ),
+        devices = listOf(
+            HostDevice(studio.id, studio.name, "collector", online = true, appliesSettings = true),
+            HostDevice(laptop.id, laptop.name, "collector", online = true),
+        ),
+    )
+
+    private fun record(json: String) = Result.success(checkNotNull(SignInRecord.from(OmnesisJson.parseToJsonElement(json).jsonObject)))
+
+    private fun asking(challenge: String) = record("""{"state":"awaiting","pendingChallenge":{"id":"q","expectsAnswer":true,"challenge":$challenge}}""")
+
+    private fun page(via: String) = asking(
+        """{"kind":"redirect","title":"Sign in to Example Mail","instructions":"Choose the account to read, then allow access.",
+        "url":"https://accounts.example.com/authorize?client_id=example","via":"$via"}""",
+    )
+
+    /** Starts adding [offer] and leaves the flow where the scripted gateway takes it. */
+    private fun flow(offer: SourceOffer, script: ScriptedSetupGateway.() -> Unit = {}): AddSourceFlow {
+        val gateway = ScriptedSetupGateway(catalogue).apply(script)
+        return AddSourceFlow(offer, catalogue, gateway, scope, scope).apply { start() }
+    }
+
+    private fun captureFlow(name: String, flow: AddSourceFlow) {
+        capture(name) { AddSourceFrame(flow.offer.name, {}) { AddSourceFlowContent(flow, null, {}, {}, {}, {}) } }
+        flow.leave()
+    }
+
+    @Test
+    fun `the catalogue`() {
+        for ((name, shown) in listOf("add_source_catalogue" to catalogue, "add_source_catalogue_empty" to SetupCatalogue())) {
+            capture(name) { AddSourceFrame("Add a source", {}) { AddSourceCatalogue(Loadable.Content(shown), "", {}, {}, {}, {}, {}) } }
+        }
+    }
+
+    @Test
+    fun `choosing where and what`() {
+        captureFlow("add_source_pick_computer", flow(mail.copy(hosts = listOf(studio, laptop))))
+        captureFlow("add_source_join", flow(chat))
+        captureFlow("add_source_exclusive", flow(tasks))
+        captureFlow(
+            "add_source_form",
+            flow(notes) { objections = mapOf("path" to "There is no such folder on this computer.") }.apply {
+                editValue("path", "~/Missing")
+                submitForm()
+            },
+        )
+        captureFlow(
+            "add_source_credentials",
+            flow(mail.copy(credentials = credentials)) {
+                credentials = listOf(credentialsEntry(configured = false))
+            },
+        )
+    }
+
+    @Test
+    fun `every step of a sign-in`() {
+        val steps = mapOf(
+            "page" to page("gateway"),
+            "loopback" to page("loopback"),
+            "scan" to asking("""{"kind":"qr","title":"Link this computer","instructions":"In Example Chat, open **Linked devices**.","data":"example-pairing-payload-0001"}"""),
+            "code" to asking("""{"kind":"code","title":"Enter the code","instructions":"Example Chat sent six digits to +1 (555) 010-0142."}"""),
+            "fields" to asking(
+                """{"kind":"fields","title":"Connect your server","instructions":"Use an app password, not the one you sign in with.",
+                "fields":[{"name":"server","label":"Server","required":true,"placeholder":"mail.example.com"},
+                {"name":"password","label":"App password","type":"secret","required":true}]}""",
+            ),
+            "waiting" to asking("""{"kind":"wait","title":"Reading your account"}"""),
+            "widget" to asking("""{"kind":"widget","title":"Connect your bank","renderer":"example","payload":{}}"""),
+            "unsupported" to asking("""{"kind":"hologram","title":"Look at the camera"}"""),
+        )
+        for ((name, record) in steps) captureFlow("sign_in_$name", flow(mail) { records = listOf(record) })
+    }
+
+    @Test
+    fun `what a sign-in comes to`() {
+        val finished = record(
+            """{"state":"completed","resolvedAccountIds":["maya@example.com","team@example.org","sarah@example.com","david@example.com"],
+            "resolvedAccountStates":{"maya@example.com":{"status":"connected","expiresAt":"2030-01-01T00:00:00.000Z"}},
+            "resolvedNotices":[{"title":"History is partial","detail":"Example Mail only supplied the last two years."}]}""",
+        )
+        captureFlow("add_source_accounts", flow(mail) { records = listOf(finished) })
+        captureFlow(
+            "add_source_report",
+            flow(mail) { records = listOf(finished) }.apply { add(listOf("maya@example.com", "team@example.org")) },
+        )
+        captureFlow(
+            "add_source_failed",
+            flow(mail.copy(credentials = credentials)) {
+                credentials = listOf(credentialsEntry(configured = true))
+                records = listOf(
+                    record(
+                        """{"state":"error","errorMessage":"Example Mail turned the client secret down.",
+                        "errorDetail":{"code":"credential-rejected","remedy":"Copy it again from the app's Keys tab.","retryAfterMs":300000}}""",
+                    ),
+                )
+            },
+        )
+    }
+
+    @Test
+    fun `signing in again`() {
+        val group = SignInAgainGroup("example-mail", "maya@example.com", studio.id, listOf("example-mail:maya@example.com"), "example-mail")
+        val names = AttentionNames(mapOf("example-mail:maya@example.com" to "Example Mail"), mapOf(studio.id to studio.name))
+        val attention = SourceAttention(
+            lapsed = listOf(group),
+            expiring = listOf(group.copy(providerType = "example-bank", isExpiring = true, expiresAt = SourceMoment.instant("2030-03-01"))),
+            remediations = listOf(
+                RemediationGroup(
+                    studio.id,
+                    SourceRemediation(
+                        "Allow access to files",
+                        listOf("Open **System Settings**.", "Choose **Privacy & Security**, then **Full Disk Access**."),
+                        executable = "/usr/local/bin/example-collector",
+                        restartRequired = true,
+                    ),
+                    listOf("example-notes:local"),
+                ),
+            ),
+        )
+        capture("sign_in_again_attention") {
+            Box(Modifier.fillMaxSize().background(OmTheme.colors.bgPrimary).padding(16.dp)) {
+                SourceAttentionSection(attention, names, mapOf("example-mail" to "Example Mail", "example-bank" to "Example Bank")) {}
+            }
+        }
+        val records = mapOf(
+            "page" to page("loopback"),
+            "wrong_account" to record("""{"state":"completed","resolvedAccountId":"jamie@example.com"}"""),
+            "done" to record("""{"state":"completed","resolvedAccountId":"maya@example.com"}"""),
+        )
+        for ((name, record) in records) {
+            val gateway = ScriptedSetupGateway(catalogue).also { it.records = listOf(record) }
+            val flow = SignInAgainFlow(group, studio.name, gateway, scope, scope).apply { start() }
+            capture("sign_in_again_$name") { SignInAgainContent(flow, "Example Mail, Example Calendar", null) {} }
+            flow.leave()
+        }
+    }
+}

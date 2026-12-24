@@ -30,7 +30,7 @@ extension CloudRelayPresentation {
     /// connect, a dropped connection, an unavailable service) is not repeated.
     public static func problems(_ status: CloudRelayStatus) -> [String] {
         let inHeadline: [String] = switch status.phase {
-        case .failed: ["connect", "registration"]
+        case .failed, .unfinished: ["connect", "registration"]
         case .disconnected: ["tunnel"]
         case .unavailable: ["service"]
         default: []
@@ -67,6 +67,7 @@ extension CloudRelayPresentation {
     public static func troubled(_ status: CloudRelayStatus) -> Bool {
         // A create the relay refused is said with the choice it leaves, not as something wrong.
         !problems(status).isEmpty || (status.phase == .failed && !status.choosingConnect) || status.phase == .disconnected
+            || (status.phase == .unfinished && status.unfinished?.error != nil)
     }
 
     public static func problemsTitle(count: Int) -> String {

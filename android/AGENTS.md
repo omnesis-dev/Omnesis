@@ -179,6 +179,12 @@ Android JVM CI failures retain XML and HTML reports as `android-jvm-failures`.
   `scripts/run-android-e2e.sh` boots a synth gateway on a high port and runs the real
   transport clients against it on the **host JVM** (`:core-transport` unit tests, no
   emulator), reaching it at `https://localhost:<port>` with the leaf certificate pinned.
+  The `*LiveE2ETest` classes in `core-transport/.../transport/e2e/` cover one area each;
+  `LiveGateway` hands them the paired phone and the ids of what
+  `scripts/ci/native-live-fixture.sh` made beside the universe (agent connections,
+  watches, recordings, a conversation and two computers to add sources on). A new
+  client method gets a case there, a new class goes in the script's `run_suite` list,
+  and a write puts back what it changed.
   A green E2E is a **per-phase gate**.
 
 ### Tier B — instrumented Health Connect round-trip

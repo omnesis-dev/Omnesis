@@ -10,6 +10,7 @@ import androidx.navigation.NavType
 import androidx.navigation.navArgument
 import dev.omnesis.android.access.AccessAuthorizationPairingIdentity
 import dev.omnesis.android.setup.flow.PhoneSetupEntry
+import dev.omnesis.android.ui.debug.DEBUG_ROUTE
 import dev.omnesis.android.ui.phonesetup.PHONE_SETUP_ENTRY_ARGUMENT
 import dev.omnesis.android.ui.phonesetup.PHONE_SETUP_STEP_ARGUMENT
 
@@ -17,6 +18,9 @@ internal const val SETTINGS_ROUTE = "settings"
 internal const val LAB_ROUTE = "lab"
 internal const val MODELS_ROUTE = "models"
 internal const val DEVICES_ROUTE = "devices"
+
+/** Set on the Sources entry by a screen that changed what it lists. */
+internal const val SOURCES_CHANGED = "sourcesChanged"
 
 /**
  * The privacy policy families. A policy is a rule an answer is judged by, so it sits under
@@ -29,13 +33,23 @@ internal const val POLICIES_ROUTE = "policies"
  * for the title; the document route does not carry one.
  */
 internal const val POLICY_ROUTE_PATTERN = "$POLICIES_ROUTE/{familyId}?name={name}"
+
+/** The service that may decide held approvals, opened from the policies. */
+internal const val APPROVAL_HOOK_ROUTE = "approval-hook"
 internal const val ACCESS_AUTHORIZATION_ROUTE = "access/authorize"
 
 /** The access levels and the agents connected under each, opened from Settings. */
 internal const val ACCESS_HOME_ROUTE = "access-home"
 
+/** The recordings a restored backup holds back until the owner checks them. */
+internal const val RECORDING_RESTORE_ROUTE = "recordings/restore"
+
 /** The gateway's Omnesis account and remote access. */
 internal const val OMNESIS_ACCOUNT_ROUTE = "omnesis-account"
+
+/** What can be set on the gateway itself: a list, and one route beneath it per screen. */
+internal const val GATEWAY_SETTINGS_ROUTE = "gateway-settings"
+internal const val GATEWAY_SETTINGS_ROUTE_PATTERN = "$GATEWAY_SETTINGS_ROUTE/{page}"
 
 /**
  * The phone setup flow. Opened from Settings it starts at Choose, or shows one
@@ -81,6 +95,8 @@ private val settingsChildRoutes =
         ACCESS_HOME_ROUTE,
         ACCESS_AUTHORIZATION_ROUTE,
         OMNESIS_ACCOUNT_ROUTE,
+        GATEWAY_SETTINGS_ROUTE,
+        DEBUG_ROUTE,
     )
 
 /**
@@ -127,7 +143,8 @@ private fun NavController.popToCanonicalSettings(): Boolean {
 private fun String?.isSettingsLineage(): Boolean =
     this == SETTINGS_ROUTE || this in settingsChildRoutes ||
         this == ACCESS_AUTHORIZATION_ROUTE_PATTERN || this == POLICY_ROUTE_PATTERN ||
-        this?.startsWith("$MODELS_ROUTE/") == true
+        this == APPROVAL_HOOK_ROUTE || this == GATEWAY_SETTINGS_ROUTE_PATTERN ||
+        this?.startsWith("$MODELS_ROUTE/") == true || this?.startsWith("$DEBUG_ROUTE/") == true
 
 /** Both segments are URL-encoded so an id or a name with `/`, `?` or `&` round-trips. */
 internal fun policyRoute(familyId: String, name: String? = null): String {

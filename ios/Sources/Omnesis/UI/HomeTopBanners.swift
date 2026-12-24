@@ -70,6 +70,7 @@ struct HomeTopBanners: View {
                     }
                 )
             }
+            RecordingRestoreBanner { onOpenSettings(.recordingRestore) }
             let showNotificationWarning = NotificationWarningDismissal.shouldShowWarning(
                 health: store.pushDeliveryHealth,
                 dismissed: store.notificationWarningDismissed

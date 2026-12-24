@@ -57,6 +57,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import dev.omnesis.android.feature.recording.R
+import dev.omnesis.android.feature.recording.RecordingPlayback
+import dev.omnesis.android.transport.dto.RecordingSuggestion
+import kotlinx.coroutines.delay
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.omnesis.android.designsystem.components.ErrorView
@@ -75,16 +88,35 @@ import dev.omnesis.android.transport.dto.SpeakerMapping
 import dev.omnesis.android.transport.dto.displayName
 
 /**
- * Who spoke in a recording, and saying who each speaker is; and who else was
- * there without a speaking turn of their own (experimental).
+ * One recording (experimental): its audio while the gateway keeps it, its
+ * transcript, who spoke and saying who each speaker is, and who else was there
+ * without a speaking turn of their own.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RecordingSpeakersScreen(
     onBack: () -> Unit,
+    onOpenDocument: (documentId: String) -> Unit,
     vm: RecordingSpeakersViewModel = hiltViewModel(),
+    pageVm: RecordingPageViewModel = hiltViewModel(),
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
+    val page by pageVm.state.collectAsStateWithLifecycle()
+    val playback by pageVm.player.state.collectAsStateWithLifecycle()
+    RecordingPageEffects(state, page, playback, vm, pageVm)
+    LaunchedEffect(page.deleted) { if (page.deleted) onBack() }
+    val actions = remember(vm, pageVm, onOpenDocument) {
+        RecordingPageActions(
+            onOpenTranscript = onOpenDocument,
+            onUseTitle = pageVm::useTitle,
+            onDismissSuggestion = pageVm::dismiss,
+            onAcceptPerson = { speaker, person -> vm.setPerson(speaker, person.personId.orEmpty(), person.name.orEmpty()) },
+            onTogglePlay = pageVm.player::toggle,
+            onPlayChunk = pageVm.player::playChunk,
+            onSeek = pageVm.player::seekTo,
+            onSkip = pageVm.player::skip,
+        )
+    }
     val snackbar = remember { SnackbarHostState() }
     var naming by rememberSaveable { mutableStateOf<Int?>(null) }
     LaunchedEffect(state.message) {
@@ -100,10 +132,11 @@ fun RecordingSpeakersScreen(
             TopAppBar(
                 title = {
                     Column {
-                        Text("Who spoke", style = MaterialTheme.typography.titleMedium)
-                        if (state.title.isNotBlank()) {
+                        Text(stringResource(R.string.recording_page_title), style = MaterialTheme.typography.titleMedium)
+                        val title = page.recording?.title ?: state.title
+                        if (title.isNotBlank()) {
                             Text(
-                                state.title,
+                                title,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = OmTheme.colors.textMuted,
                                 maxLines = 1,
@@ -117,6 +150,7 @@ fun RecordingSpeakersScreen(
                         Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
                     }
                 },
+                actions = { if (page.recording != null && !page.live) RecordingMenu(enabled = !page.busy, onDelete = pageVm::delete) },
             )
         },
     ) { padding ->
@@ -130,6 +164,9 @@ fun RecordingSpeakersScreen(
             onAddPresent = { vm.openPicker(RecordingSpeakersViewModel.ALSO_PRESENT) },
             onNamePresent = { naming = RecordingSpeakersViewModel.ALSO_PRESENT },
             onRemovePresent = vm::removeParticipant,
+            page = page,
+            playback = playback,
+            pageActions = actions,
             modifier = Modifier.padding(padding),
         )
     }
@@ -177,6 +214,9 @@ fun RecordingSpeakersContent(
     onAddPresent: () -> Unit = {},
     onNamePresent: () -> Unit = {},
     onRemovePresent: (String) -> Unit = {},
+    page: RecordingPageUiState = RecordingPageUiState(),
+    playback: RecordingPlayback = RecordingPlayback(),
+    pageActions: RecordingPageActions = RecordingPageActions(),
 ) {
     val c = OmTheme.colors
     val base = modifier.fillMaxSize().background(c.bgPrimary)
@@ -188,6 +228,10 @@ fun RecordingSpeakersContent(
             verticalArrangement = Arrangement.spacedBy(OmSpacing.md),
             contentPadding = PaddingValues(OmSpacing.lg),
         ) {
+            page.recording?.let { item(key = "recording") { RecordingHeaderCard(it, page, pageActions) } }
+            if (playback.timeline.segments.isNotEmpty()) {
+                item(key = "player") { RecordingPlayerCard(playback, pageActions) }
+            }
             item {
                 Text(
                     if (state.speakers.isEmpty()) {
@@ -200,7 +244,8 @@ fun RecordingSpeakersContent(
                     color = c.textSecondary,
                 )
             }
-            items(state.speakers, key = { it.speaker }) { speaker ->
+            val conversations = page.recording?.conversations.orEmpty()
+            fun speakers(of: List<RecordingSpeakerDto>, conversation: Int?) = items(of, key = { it.speaker }) { speaker ->
                 SpeakerCard(
                     speaker = speaker,
                     saving = speaker.speaker in state.saving,
@@ -208,7 +253,18 @@ fun RecordingSpeakersContent(
                     onChoosePerson = onChoosePerson,
                     onName = onName,
                     onClear = onClear,
+                    suggestions = if (speaker.mapped) emptyList() else page.people(conversation),
+                    actions = pageActions,
                 )
+            }
+            conversations.forEach { conversation ->
+                item(key = "conversation-${conversation.number}") { RecordingConversationCard(conversation, page, pageActions) }
+                speakers(state.speakers.filter { it.conversation == conversation.number }, conversation.number)
+            }
+            // Everyone in a recording that was not split, and voices no conversation claims.
+            speakers(state.speakers.filter { s -> conversations.none { it.number == s.conversation } }, null)
+            if (conversations.isNotEmpty() && page.recording?.state == "recording") {
+                item(key = "going-on") { QuietText(stringResource(R.string.recording_going_on)) }
             }
             item(key = "also-present") {
                 AlsoPresentCard(
@@ -218,7 +274,12 @@ fun RecordingSpeakersContent(
                     onAdd = onAddPresent,
                     onName = onNamePresent,
                     onRemove = onRemovePresent,
+                    suggestions = page.everyoneSuggested,
+                    actions = pageActions,
                 )
+            }
+            page.detail?.let {
+                item(key = "chunks") { RecordingChunksCard(it, playback, pageActions.onPlayChunk, pageActions.onTogglePlay) }
             }
         }
     }
@@ -233,6 +294,8 @@ private fun AlsoPresentCard(
     onAdd: () -> Unit,
     onName: () -> Unit,
     onRemove: (String) -> Unit,
+    suggestions: List<RecordingSuggestion>,
+    actions: RecordingPageActions,
 ) {
     val c = OmTheme.colors
     OmnesisCard(modifier = Modifier.fillMaxWidth(), padding = OmSpacing.lg) {
@@ -278,6 +341,7 @@ private fun AlsoPresentCard(
                 }
             }
         }
+        PersonSuggestions(suggestions, RecordingSpeakersViewModel.ALSO_PRESENT, enabled = !saving, actions)
         Spacer(Modifier.height(OmSpacing.sm))
         Row(modifier = Modifier.offset(x = -OmSpacing.sm)) {
             val padding = PaddingValues(horizontal = OmSpacing.sm, vertical = 0.dp)
@@ -300,6 +364,8 @@ private fun SpeakerCard(
     onChoosePerson: (Int) -> Unit,
     onName: (Int) -> Unit,
     onClear: (Int) -> Unit,
+    suggestions: List<RecordingSuggestion>,
+    actions: RecordingPageActions,
 ) {
     val c = OmTheme.colors
     val label = speakerLabel(speaker)
@@ -329,10 +395,14 @@ private fun SpeakerCard(
             Spacer(Modifier.width(OmSpacing.md))
             Column(Modifier.weight(1f)) {
                 Text(
-                    label,
+                    when {
+                        speaker.isSelf && speaker.selfMatched -> stringResource(R.string.recording_you_by_voice)
+                        speaker.voiceMatched -> stringResource(R.string.recording_by_voice, label)
+                        else -> label
+                    },
                     style = MaterialTheme.typography.titleSmall,
                     color = c.textPrimary,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
@@ -359,6 +429,7 @@ private fun SpeakerCard(
                 }
             }
         }
+        PersonSuggestions(suggestions, speaker.speaker, enabled = !saving, actions)
         Spacer(Modifier.height(OmSpacing.sm))
         // Text buttons keep the card compact; the negative offset lines their
         // labels up with the text above while keeping the full touch target.
@@ -384,6 +455,110 @@ private fun SpeakerCard(
     }
 }
 
+/** The people on the owner's calendar at the time, offered for [speaker]. */
+@Composable
+private fun PersonSuggestions(
+    suggestions: List<RecordingSuggestion>,
+    speaker: Int,
+    enabled: Boolean,
+    actions: RecordingPageActions,
+) = suggestions.forEach { suggestion ->
+    RecordingPersonSuggestion(
+        suggestion = suggestion,
+        enabled = enabled,
+        onAccept = { actions.onAcceptPerson(speaker, suggestion) },
+        onDismiss = { actions.onDismissSuggestion(suggestion) },
+    )
+}
+
+/** Keeps the page's two halves and the sound in step with each other and with the screen. */
+@Composable
+private fun RecordingPageEffects(
+    state: RecordingSpeakersUiState,
+    page: RecordingPageUiState,
+    playback: RecordingPlayback,
+    vm: RecordingSpeakersViewModel,
+    pageVm: RecordingPageViewModel,
+) {
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { pageVm.player.pause() }
+    // Naming someone changes the counts and what the calendar still suggests.
+    val settled = state.saving.isEmpty() && !state.savingParticipants
+    val named = state.speakers.map { it.speaker to it.mapped } to state.participants.map { it.key }
+    LaunchedEffect(settled, named) { if (settled && state.load == RecordingSpeakersUiState.Load.Loaded) pageVm.refresh() }
+    // A recording still arriving moves on by itself; one that plays is left under its scrubber.
+    val progress = page.recording?.state
+    var seen by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(progress) {
+        if (seen != null && progress != seen) vm.load()
+        seen = progress ?: seen
+    }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(progress, playback.phase) {
+        if (progress == null || progress == "done" || playback.phase != RecordingPlayback.Phase.STOPPED) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                delay(FOLLOW_MS)
+                pageVm.refresh()
+            }
+        }
+    }
+    LaunchedEffect(playback.phase) {
+        while (playback.phase == RecordingPlayback.Phase.PLAYING) {
+            pageVm.player.tick()
+            delay(TICK_MS)
+        }
+    }
+}
+
+private const val FOLLOW_MS = 10_000L
+private const val TICK_MS = 250L
+
+@Composable
+private fun RecordingMenu(enabled: Boolean, onDelete: () -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    var confirming by rememberSaveable { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { open = true }, enabled = enabled) {
+            Icon(Icons.Outlined.MoreVert, contentDescription = stringResource(R.string.recording_more_actions))
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.recording_delete), color = OmTheme.colors.danger) },
+                leadingIcon = { Icon(Icons.Outlined.Delete, contentDescription = null, tint = OmTheme.colors.danger) },
+                onClick = {
+                    open = false
+                    confirming = true
+                },
+            )
+        }
+    }
+    if (confirming) {
+        RecordingDeleteDialog(
+            title = stringResource(R.string.recording_delete_title),
+            message = stringResource(R.string.recording_delete_message),
+            onDismiss = { confirming = false },
+            onDelete = {
+                confirming = false
+                onDelete()
+            },
+        )
+    }
+}
+
+/** Says what is lost before something is deleted for good. */
+@Composable
+internal fun RecordingDeleteDialog(title: String, message: String, onDismiss: () -> Unit, onDelete: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = { Text(message) },
+        confirmButton = {
+            TextButton(onClick = onDelete) { Text(stringResource(R.string.recording_delete_confirm), color = OmTheme.colors.danger) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.recording_cancel)) } },
+    )
+}
+
 private fun mappingLine(speaker: RecordingSpeakerDto): String = when {
     speaker.isSelf -> "your voice"
     speaker.personId != null -> "one of your people"
@@ -398,14 +573,16 @@ fun PersonPickerContent(
     onQueryChange: (String) -> Unit,
     onPick: (PersonSummary) -> Unit,
     modifier: Modifier = Modifier,
+    /** Takes the typed text as a name; null where a name is given another way. */
+    onUseName: ((String) -> Unit)? = null,
 ) {
     val c = OmTheme.colors
     Column(modifier.fillMaxWidth().padding(bottom = OmSpacing.lg)) {
         Text(
-            if (picker.speaker == RecordingSpeakersViewModel.ALSO_PRESENT) {
-                "Who else was there?"
-            } else {
-                "Who is speaker ${picker.speaker}?"
+            when (picker.speaker) {
+                RecordingSpeakersViewModel.ALSO_PRESENT -> "Who else was there?"
+                RecordingSpeakersViewModel.NEW_VOICE -> stringResource(R.string.recording_voice_add_title)
+                else -> "Who is speaker ${picker.speaker}?"
             },
             style = MaterialTheme.typography.titleMedium,
             color = c.textPrimary,
@@ -420,6 +597,12 @@ fun PersonPickerContent(
             singleLine = true,
             modifier = Modifier.fillMaxWidth().padding(horizontal = OmSpacing.lg),
         )
+        val typed = picker.query.trim()
+        if (onUseName != null && typed.isNotEmpty()) {
+            TextButton(onClick = { onUseName(typed) }, modifier = Modifier.padding(horizontal = OmSpacing.sm)) {
+                Text(stringResource(R.string.recording_use_as_name, typed))
+            }
+        }
         Spacer(Modifier.height(OmSpacing.sm))
         Box(Modifier.fillMaxWidth().heightIn(min = 120.dp)) {
             when {

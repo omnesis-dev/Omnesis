@@ -140,10 +140,6 @@
       "controls": ["startup-enable"]
     },
     {
-      "reason": "The provider's sign-in page opens in the browser by itself; source-auth-reopen opens it again.",
-      "controls": ["source-auth-open"]
-    },
-    {
       "reason": "A text row carries its own label, error and state, and a card its own details, so these parts have no node of their own.",
       "controls": [
         "source-legacy-auth-answer-label",

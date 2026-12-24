@@ -312,6 +312,7 @@ struct BackendDetailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Spacing.md) {
                 header
+                if row.status.isConfidential { EnclaveProofCard(backendKey: row.key) }
                 if verifyTargets.isEmpty {
                     emptyVerify
                 } else {

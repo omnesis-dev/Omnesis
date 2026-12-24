@@ -5,16 +5,15 @@ import Foundation
 #if canImport(SwiftUI) && canImport(UIKit)
 import SwiftUI
 
-/// Read-only merge-rules audit — mirrors the portal's Merge rules tab
+/// The merges in force — mirrors the portal's Merge rules tab
 /// (`packages/gateway/portal/js/views/merge-rules.js`).
 ///
 /// Each row is a *merged identity* (the surviving canonical person); expanding
 /// it reveals the source aliases that were merged into it — the aliases that
 /// triggered each merge. A `User` / `System` segmented filter sits at the top
 /// (the per-row trigger badge is gone), and the same alias-nesting and search
-/// the portal uses keep the list scannable.
-///
-/// iOS surfaces these read-only — delete / undo stay in the portal.
+/// the portal uses keep the list scannable. Ticking identities offers to undo
+/// their merges, which splits them back apart.
 @available(iOS 17.0, *)
 struct MergeRulesView: View {
     @Environment(AppStore.self) private var store
@@ -25,6 +24,8 @@ struct MergeRulesView: View {
     @State private var loading = true
     @State private var loadError: Error?
     @State private var paging = CursorPagingState()
+    @State private var undoing = false
+    @State private var undoError: String?
 
     var body: some View {
         content
@@ -56,9 +57,31 @@ struct MergeRulesView: View {
                 query: $query,
                 filter: $filter,
                 paging: paging,
-                onLoadMore: { Task { await loadMore() } }
+                onLoadMore: { Task { await loadMore() } },
+                undoing: undoing,
+                undoError: undoError,
+                onUndo: undo
             )
         }
+    }
+
+    /// Split `chosen` back into the people they were merged from, then reload.
+    private func undo(_ chosen: [MergeIdentity]) async {
+        guard let client = store.search, !undoing else { return }
+        undoing = true
+        undoError = nil
+        do {
+            try await undoMerges(
+                chosen.flatMap(\.sources).map { MergeUndoTarget(ruleId: $0.id, groupId: $0.groupId) },
+                deleteGroup: { try await client.deleteMergeRuleGroup(id: $0) },
+                deleteRule: { try await client.deleteMergeRule(id: $0) }
+            )
+        } catch {
+            undoError = String(localized: "Failed to undo merge: \(peopleActionError(error))")
+        }
+        undoing = false
+        // A failure part-way leaves some merges undone, so the list is stale either way.
+        await load()
     }
 
     private func load() async {
@@ -164,7 +187,17 @@ struct MergeRulesList: View {
     @Binding var filter: MergeTriggerFilter
     var paging = CursorPagingState()
     var onLoadMore: () -> Void = {}
+    var undoing = false
+    var undoError: String?
+    var onUndo: ([MergeIdentity]) async -> Void = { _ in }
+    @State var selected: Set<String> = []
     @State private var collapsed: Set<String> = []
+    @State private var pendingUndo: [MergeIdentity]?
+
+    /// The ticked identities still in the list, which a search or filter may have shortened.
+    private var chosen: [MergeIdentity] {
+        identities.filter { selected.contains($0.id) }
+    }
 
     var body: some View {
         if identities.isEmpty, query.isEmpty, filter == .all,
@@ -181,6 +214,13 @@ struct MergeRulesList: View {
                         }
                     }
                     .pickerStyle(.segmented)
+                    if let undoError {
+                        Text(undoError)
+                            .scaledFont(size: 12)
+                            .foregroundStyle(Theme.danger)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    if !identities.isEmpty { selectionBar }
                     if identities.isEmpty, !paging.hasPagingBoundary {
                         noMatchState
                     } else {
@@ -188,8 +228,12 @@ struct MergeRulesList: View {
                             MergeIdentityCard(
                                 identity: identity,
                                 expanded: !collapsed.contains(identity.id),
-                                onToggle: { toggleCollapse(identity.id) }
+                                onToggle: { toggleCollapse(identity.id) },
+                                selected: selected.contains(identity.id),
+                                onSelect: { selected.formSymmetricDifference([identity.id]) },
+                                onUndo: { pendingUndo = [identity] }
                             )
+                            .disabled(undoing)
                         }
                     }
                     ListPagingFooter(
@@ -201,7 +245,44 @@ struct MergeRulesList: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(Theme.Spacing.lg)
             }
+            .alert(
+                String(localized: "Undo merge?"),
+                isPresented: Binding(get: { pendingUndo != nil }, set: { if !$0 { pendingUndo = nil } }),
+                presenting: pendingUndo
+            ) { targets in
+                Button(String(localized: "Undo"), role: .destructive) {
+                    selected.subtract(targets.map(\.id))
+                    Task { await onUndo(targets) }
+                }
+                Button(String(localized: "Cancel"), role: .cancel) {}
+            } message: { targets in
+                Text(targets.count == 1
+                    ? String(localized: "Undo this merge? Its source identities split back apart within a few seconds.")
+                    : String(localized: "Undo \(targets.count) merges? Their source identities split back apart within a few seconds."))
+            }
         }
+    }
+
+    private var selectionBar: some View {
+        HStack(spacing: Theme.Spacing.md) {
+            Button(chosen.count == identities.count ? String(localized: "Clear") : String(localized: "Select all")) {
+                selected = chosen.count == identities.count ? [] : Set(identities.map(\.id))
+            }
+            .foregroundStyle(Theme.accent)
+            Spacer(minLength: 0)
+            if undoing {
+                ProgressView().controlSize(.small)
+            } else if !chosen.isEmpty {
+                Text(String(localized: "\(chosen.count) selected"))
+                    .foregroundStyle(Theme.textSecondary)
+                Button(String(localized: "Undo")) { pendingUndo = chosen }
+                    .foregroundStyle(Theme.danger)
+                    .accessibilityIdentifier("merge.rules.undoSelected")
+            }
+        }
+        .scaledFont(size: 13, weight: .semibold)
+        .frame(minHeight: Theme.tapTarget)
+        .disabled(undoing)
     }
 
     private func toggleCollapse(_ id: String) {
@@ -291,6 +372,9 @@ struct MergeIdentity: Identifiable {
         /// Why the rule exists — user-entered, or the system tier's
         /// (auto-approval / background-agent adjudication) rationale.
         let reason: String?
+        /// Shared by every rule one cluster merge recorded.
+        var groupId: String?
+        var judgement: MergeJudgement?
     }
 
     init(_ group: MergeRuleGroup) {
@@ -307,7 +391,9 @@ struct MergeIdentity: Identifiable {
                 aliasType: $0.aliasType,
                 name: $0.name,
                 sourceIds: $0.sourceIds,
-                reason: $0.reason
+                reason: $0.reason,
+                groupId: $0.groupId,
+                judgement: $0.judgement
             )
         }
     }
@@ -378,7 +464,8 @@ struct MergeIdentity: Identifiable {
                 aliasType: loserSide.aliasType,
                 name: loser?.canonicalName.nilIfBlank,
                 sourceIds: loser?.sourceIds ?? [],
-                reason: rule.reason?.nilIfBlank
+                reason: rule.reason?.nilIfBlank,
+                groupId: rule.groupId
             )
 
             if byKey[key] == nil {
@@ -426,63 +513,114 @@ struct MergeIdentityCard: View {
     let identity: MergeIdentity
     let expanded: Bool
     let onToggle: () -> Void
+    let selected: Bool
+    let onSelect: () -> Void
+    let onUndo: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Button(action: onToggle) {
-                HStack(spacing: Theme.Spacing.sm) {
-                    Image(systemName: expanded ? "chevron.down" : "chevron.right")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(Theme.textMuted)
-                        .frame(width: 12)
-                    PersonAvatar(name: identity.name, isSelf: false, size: 28)
-                    VStack(alignment: .leading, spacing: 2) {
-                        HStack(spacing: 6) {
-                            Text(identity.name)
-                                .scaledFont(size: 14, weight: .semibold)
-                                .foregroundStyle(identity.person == nil ? Theme.textSecondary : Theme.accent)
-                                .lineLimit(1)
-                            Text("\(identity.sources.count) \(identity.sources.count == 1 ? "rule" : "rules")")
-                                .scaledFont(size: 10.5)
-                                .foregroundStyle(Theme.textMuted)
-                        }
-                        if let email = identity.canonicalEmail {
-                            Text(email)
-                                .scaledFont(size: 11, design: .monospaced)
-                                .foregroundStyle(Theme.textSecondary)
-                                .lineLimit(1)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    if let when = identity.latest.flatMap({ formatTimeAgo($0) }) {
-                        Text(when)
-                            .scaledFont(size: 11)
-                            .foregroundStyle(Theme.textMuted)
-                    }
-                }
-                .padding(Theme.Spacing.md)
+            HStack(spacing: 0) {
+                checkbox
+                summary
             }
-            .buttonStyle(.plain)
-
             if expanded {
                 VStack(spacing: 0) {
                     ForEach(identity.sources) { source in
                         Divider().overlay(Theme.borderLight)
                         sourceRow(source)
                     }
+                    Divider().overlay(Theme.borderLight)
+                    actions
                 }
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.bgSecondary)
-        .overlay(
-            RoundedRectangle(cornerRadius: Theme.Radius.large)
-                .stroke(Theme.border, lineWidth: 1)
-        )
-        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.large))
+        .mergeCard()
+    }
+
+    private var checkbox: some View {
+        Button(action: onSelect) {
+            Image(systemName: selected ? "checkmark.square.fill" : "square")
+                .font(.system(size: 18))
+                .foregroundStyle(selected ? Theme.accent : Theme.textMuted)
+                .frame(width: Theme.tapTarget, height: Theme.tapTarget)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(String(localized: "Select merged identity"))
+        .accessibilityValue(identity.name)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private var actions: some View {
+        HStack(spacing: Theme.Spacing.md) {
+            if let person = identity.person {
+                NavigationLink {
+                    PersonDetailView(personId: person.id, presetName: identity.name)
+                } label: {
+                    Text(String(localized: "Open \(identity.name)"))
+                        .foregroundStyle(Theme.accent)
+                        .lineLimit(1)
+                }
+            }
+            Spacer(minLength: 0)
+            Button(String(localized: "Undo"), action: onUndo)
+                .foregroundStyle(Theme.danger)
+        }
+        .buttonStyle(.plain)
+        .scaledFont(size: 13, weight: .semibold)
+        .frame(minHeight: Theme.tapTarget)
+        .padding(.horizontal, Theme.Spacing.md)
+    }
+
+    private var summary: some View {
+        Button(action: onToggle) {
+            HStack(spacing: Theme.Spacing.sm) {
+                Image(systemName: expanded ? "chevron.down" : "chevron.right")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Theme.textMuted)
+                    .frame(width: 12)
+                PersonAvatar(name: identity.name, isSelf: false, size: 28)
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
+                        Text(identity.name)
+                            .scaledFont(size: 14, weight: .semibold)
+                            .foregroundStyle(identity.person == nil ? Theme.textSecondary : Theme.accent)
+                            .lineLimit(1)
+                        Text("\(identity.sources.count) \(identity.sources.count == 1 ? "rule" : "rules")")
+                            .scaledFont(size: 10.5)
+                            .foregroundStyle(Theme.textMuted)
+                    }
+                    if let email = identity.canonicalEmail {
+                        Text(email)
+                            .scaledFont(size: 11, design: .monospaced)
+                            .foregroundStyle(Theme.textSecondary)
+                            .lineLimit(1)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if let when = identity.latest.flatMap({ formatTimeAgo($0) }) {
+                    Text(when)
+                        .scaledFont(size: 11)
+                        .foregroundStyle(Theme.textMuted)
+                }
+            }
+            .padding(.vertical, Theme.Spacing.md)
+            .padding(.trailing, Theme.Spacing.md)
+        }
+        .buttonStyle(.plain)
     }
 
     private func sourceRow(_ source: MergeIdentity.Source) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            sourceLine(source)
+            if let judgement = source.judgement {
+                MergeJudgementCard(judgement: judgement)
+                    .padding([.horizontal, .bottom], Theme.Spacing.md)
+            }
+        }
+        .background(Theme.bgPrimary.opacity(0.4))
+    }
+
+    private func sourceLine(_ source: MergeIdentity.Source) -> some View {
         HStack(spacing: Theme.Spacing.sm) {
             Text("↳")
                 .scaledFont(size: 12)
@@ -514,7 +652,6 @@ struct MergeIdentityCard: View {
         .padding(.horizontal, Theme.Spacing.md)
         .padding(.vertical, Theme.Spacing.sm)
         .padding(.leading, Theme.Spacing.lg)
-        .background(Theme.bgPrimary.opacity(0.4))
     }
 }
 

@@ -154,6 +154,21 @@ public final class NotesClient: Sendable {
         return try decodeOrThrow(NotesDayPage.self, from: data).entries
     }
 
+    /// What the gateway has made of the notes of `day`: the document that keeps them together, and what they mention.
+    func references(day: String, timeZone: TimeZone = .current) async throws -> NoteDayReferences {
+        var query = URLComponents()
+        query.queryItems = [
+            URLQueryItem(name: "day", value: day),
+            URLQueryItem(name: "timeZone", value: timeZone.identifier),
+        ]
+        let (data, _) = try await dispatch(
+            method: "GET",
+            path: "/notes/provenance?" + (query.percentEncodedQuery ?? "").replacingOccurrences(of: "+", with: "%2B"),
+            body: nil
+        )
+        return try decodeOrThrow(NoteDayReferences.self, from: data)
+    }
+
     public func editNote(id: String, text: String) async throws -> NoteEntry {
         let (data, _) = try await dispatch(method: "PATCH", path: notePath(id), body: encoder.encode(["text": text]))
         return try decodeOrThrow(NoteEntry.self, from: data)

@@ -11592,7 +11592,7 @@ div.source-activity-popover-link:hover {
   line-height: 1.5;
 }
 .add-source-host-warning strong {
-  color: #ffb020;
+  color: var(--warning);
   display: block;
   margin-bottom: 4px;
 }
@@ -11607,6 +11607,28 @@ div.source-activity-popover-link:hover {
   padding: 1px 4px;
   border-radius: 3px;
 }
+.add-source-host-warning .add-source-host-url {
+  display: block;
+  margin: 10px 0;
+  padding: 6px 8px;
+  max-height: 60px;
+  overflow: auto;
+  word-break: break-all;
+  user-select: all;
+}
+.add-source-host-warning .add-source-auth-code-status { margin-left: 8px; }
+.add-source-continue-here summary {
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+.add-source-continue-here p {
+  margin: 8px 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+.add-source-continue-here a.btn-tiny { display: inline-block; margin-bottom: 10px; }
 
 .add-source-auth-card {
   background: var(--bg-tertiary);

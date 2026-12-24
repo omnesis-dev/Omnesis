@@ -10,8 +10,13 @@ public enum CloudRelayConnectIntent: String, Encodable, Equatable, Sendable {
 
 /// A change made from the Omnesis account screen. Each one answers the gateway's new relay status.
 public enum CloudRelayOperation: Equatable, Sendable {
-    case connect(CloudRelayConnectIntent)
+    /// `invite` lets the relay create the account while new ones need an invitation.
+    case connect(CloudRelayConnectIntent, invite: String? = nil)
     case cancelConnect
+    /// The owner has read that the account they signed in with already existed.
+    case acknowledgeConnect
+    /// Gives up the address reserved by a connection that never finished.
+    case startOver
     case enable
     case disable
     case reconnect
@@ -28,6 +33,8 @@ public enum CloudRelayOperation: Equatable, Sendable {
         switch self {
         case .connect: "connect"
         case .cancelConnect: "connect/cancel"
+        case .acknowledgeConnect: "connect/acknowledge"
+        case .startOver: "start-over"
         case .enable: "enable"
         case .disable: "disable"
         case .reconnect: "reconnect"
@@ -41,10 +48,12 @@ public enum CloudRelayOperation: Equatable, Sendable {
         struct Connect: Encodable {
             let termsAccepted = true
             let intent: CloudRelayConnectIntent
+            /// Left out of the request when there is none.
+            let invite: String?
         }
         struct Policy: Encodable { let policy: String }
         return switch self {
-        case .connect(let intent): try encoder.encode(Connect(intent: intent))
+        case .connect(let intent, let invite): try encoder.encode(Connect(intent: intent, invite: invite))
         case .setEnrollmentPolicy(let policy): try encoder.encode(Policy(policy: policy))
         default: Data("{}".utf8)
         }

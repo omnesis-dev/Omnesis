@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.Description
@@ -35,8 +36,10 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -44,6 +47,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -56,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.omnesis.android.R
 import dev.omnesis.android.designsystem.components.LoadingStyle
 import dev.omnesis.android.designsystem.components.LoadingView
 import dev.omnesis.android.designsystem.components.NoticeButton
@@ -77,6 +82,9 @@ import dev.omnesis.android.ui.common.isReloading
 import dev.omnesis.android.ui.common.PullToRefresh
 import dev.omnesis.android.ui.common.PushHealthBanner
 import dev.omnesis.android.ui.common.inlineRefreshErrorText
+import dev.omnesis.android.ui.sources.add.AttentionNames
+import dev.omnesis.android.ui.sources.add.SignInAgainViewModel
+import dev.omnesis.android.ui.sources.add.SourceAttentionHost
 
 @Composable
 fun SourcesScreen(
@@ -84,8 +92,19 @@ fun SourcesScreen(
     onOpenMenu: () -> Unit,
     onOpenSource: (String) -> Unit,
     onOpenSettings: () -> Unit = {},
+    onAddSource: () -> Unit = {},
+    /** Another screen changed the sources; [onChangeSeen] is called once they are read again. */
+    hasChanged: Boolean = false,
+    onChangeSeen: () -> Unit = {},
     vm: SourcesViewModel = hiltViewModel(),
+    signInAgain: SignInAgainViewModel = hiltViewModel(),
 ) {
+    LaunchedEffect(hasChanged) {
+        if (hasChanged) {
+            vm.refresh()
+            onChangeSeen()
+        }
+    }
     val state by vm.state.collectAsStateWithLifecycle()
     val pushHealth by vm.pushHealth.collectAsStateWithLifecycle()
     SourcesContent(
@@ -96,6 +115,11 @@ fun SourcesScreen(
         onRefresh = vm::refresh,
         onOpenSource = onOpenSource,
         onOpenSettings = onOpenSettings,
+        onAddSource = onAddSource,
+        attentionSection = { content ->
+            val names = AttentionNames(content.sources.associate { it.sourceId to it.label }, content.deviceNames)
+            SourceAttentionHost(content.attention, names, signInAgain, onChange = vm::refresh)
+        },
         deliveryBanner = {
             PushHealthBanner(
                 snapshot = pushHealth.snapshot,
@@ -120,6 +144,9 @@ fun SourcesContent(
     onRefresh: () -> Unit = onRetry,
     onOpenSource: (String) -> Unit,
     onOpenSettings: () -> Unit = {},
+    onAddSource: () -> Unit = {},
+    /** What waits for the person among the sources shown. */
+    attentionSection: @Composable (SourcesContent) -> Unit = {},
     /**
      * Delivery health for this phone's own sources. A slot rather than a set of
      * fields, so this screen carries no knowledge of what "undelivered" means.
@@ -145,6 +172,11 @@ fun SourcesContent(
                         color = c.textPrimary,
                     )
                 },
+                actions = {
+                    IconButton(onClick = onAddSource) {
+                        Icon(Icons.Outlined.Add, contentDescription = stringResource(R.string.add_source_title), tint = c.accent)
+                    }
+                },
                 colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
                     containerColor = c.bgPrimary,
                     navigationIconContentColor = c.accent,
@@ -165,7 +197,7 @@ fun SourcesContent(
             is Loadable.Content -> {
                 val content = state.value
                 if (content.sources.isEmpty() && content.pendingRemovals.isEmpty()) {
-                    SourcesEmptyState(onRefresh = onRetry, modifier = Modifier.padding(padding))
+                    SourcesEmptyState(onAddSource = onAddSource, onRefresh = onRetry, modifier = Modifier.padding(padding))
                 } else {
                     PullToRefresh(
                         refreshing = state.isReloading,
@@ -183,6 +215,7 @@ fun SourcesContent(
                                 Modifier.padding(start = OmSpacing.lg, end = OmSpacing.lg, top = OmSpacing.sm),
                             )
                         }
+                        item { attentionSection(content) }
                         item { deliveryBanner() }
                         content.refreshError?.let { err ->
                             item {
@@ -471,7 +504,7 @@ private fun InlineRefreshBanner(message: String, modifier: Modifier = Modifier) 
 }
 
 @Composable
-private fun SourcesEmptyState(onRefresh: () -> Unit, modifier: Modifier = Modifier) {
+private fun SourcesEmptyState(onAddSource: () -> Unit, onRefresh: () -> Unit, modifier: Modifier = Modifier) {
     val c = OmTheme.colors
     Column(
         modifier.fillMaxSize().padding(OmSpacing.lg),
@@ -481,24 +514,21 @@ private fun SourcesEmptyState(onRefresh: () -> Unit, modifier: Modifier = Modifi
         Icon(Icons.Outlined.GridView, contentDescription = null, tint = c.textMuted, modifier = Modifier.size(48.dp))
         Text("No sources yet", style = MaterialTheme.typography.titleMedium, color = c.textPrimary)
         Text(
-            buildAnnotatedString {
-                append("Add sources from the desktop CLI with ")
-                withStyle(SpanStyle(fontFamily = FontFamily.Monospace)) { append("omnesis add") }
-                append(".")
-            },
+            stringResource(R.string.add_source_empty_body),
             style = MaterialTheme.typography.bodySmall,
             color = c.textSecondary,
             textAlign = TextAlign.Center,
         )
         FilledTonalButton(
-            onClick = onRefresh,
+            onClick = onAddSource,
             colors = ButtonDefaults.filledTonalButtonColors(
                 containerColor = c.accent.copy(alpha = 0.15f),
                 contentColor = c.accent,
             ),
         ) {
-            Text("Refresh")
+            Text(stringResource(R.string.add_source_title))
         }
+        TextButton(onClick = onRefresh) { Text("Refresh", color = c.textSecondary) }
     }
 }
 

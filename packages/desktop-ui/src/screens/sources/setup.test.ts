@@ -339,6 +339,35 @@ describe("a source with accounts", () => {
     expect(ui.text()).toContain("Shared folders are not included.");
   });
 
+  it("hands the link to the computer that collects, and opens nothing here unasked", async () => {
+    library.devices = [computer(HERE, "Desk"), computer(THERE, "Studio")];
+    library.kinds = [mail({ devices: [{ id: THERE, name: "Studio" }] })];
+    const flow = signIn(redirect({ via: "loopback" }));
+    await open("mail");
+    await ui.act("source-setup-continue");
+    expect(opened()).toEqual([]);
+    expect(ui.get("source-auth-elsewhere").props).toMatchObject({
+      kind: "attention",
+      title: "Finish this sign-in on Studio",
+    });
+    await ui.act("source-auth-copy-link");
+    expect(ui.calls).toContainEqual({ method: "copyText", params: { text: SIGN_IN } });
+    expect(ui.find("source-auth-answer")).toBeUndefined();
+    await ui.act("source-auth-open");
+    expect(opened()).toEqual([SIGN_IN]);
+    await flow.say({ state: "completed", resolvedAccountIds: ["maya@example.com"] });
+    expect(added()).toMatchObject([{ accountIds: ["maya@example.com"] }]);
+  });
+
+  it("keeps a sign-in that returns to this computer in its own browser", async () => {
+    library.kinds = [mail()];
+    signIn(redirect({ via: "loopback" }));
+    await open("mail");
+    await ui.act("source-setup-continue");
+    expect(opened()).toEqual([SIGN_IN]);
+    expect(ui.find("source-auth-elsewhere")).toBeUndefined();
+  });
+
   it("takes the address of the page when another computer collects", async () => {
     library.devices = [computer(HERE, "Desk"), computer(THERE, "Studio")];
     library.kinds = [mail({ devices: [{ id: THERE, name: "Studio" }] })];
@@ -347,7 +376,7 @@ describe("a source with accounts", () => {
     library.on("POST", `${FLOW}/code`, {});
     await open("mail");
     await ui.act("source-setup-continue");
-    expect(ui.text()).toContain("it belongs to Studio");
+    expect(ui.text()).toContain("Continue here anyway");
     expect(ui.get("source-auth-submit").props.disabled).toBe(true);
     await ui.act("source-auth-answer", "change", " http://127.0.0.1:3000/?code=abc ");
     await ui.act("source-auth-submit");

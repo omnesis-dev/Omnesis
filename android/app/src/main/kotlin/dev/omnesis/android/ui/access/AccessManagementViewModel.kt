@@ -9,6 +9,8 @@ import dev.omnesis.android.session.SessionManager
 import dev.omnesis.android.access.accessAuthorizationIdentity
 import dev.omnesis.android.transport.GatewayException
 import dev.omnesis.android.transport.dto.*
+import dev.omnesis.android.ui.privacy.AgentLogoStore
+import dev.omnesis.android.ui.privacy.agentLogoFor
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -32,7 +34,12 @@ data class AccessManagementState(
     val refreshing: Boolean = false, val deleting: Boolean = false, val deleteError: String? = null,
     /** The privacy policy being read over the level editor, or null while none is. */
     val policyPreview: AccessPolicyPreview? = null,
+    /** The agent hosts' grants, which also hold a level; null while the gateway has not answered about them. */
+    val hosts: AccessHostIdentity? = null,
 )
+
+internal fun AccessManagementState.usersOf(level: AccessLevelSummary, overview: AccessOverview): AccessLevelUsers =
+    level.users(overview, hosts?.levelUses?.get(level.id) ?: 0)
 
 internal const val ACCESS_LEVEL_GONE_MESSAGE =
     "This access level is no longer available. Your changes are kept; close it to return to Access."
@@ -61,7 +68,11 @@ internal fun accessLevelDeleteError(error: Exception): String = when {
 }
 
 @HiltViewModel
-class AccessManagementViewModel @Inject constructor(private val session: SessionManager, private val sourceCatalog: dev.omnesis.android.sources.SourceCatalog) : ViewModel() {
+class AccessManagementViewModel @Inject constructor(
+    private val session: SessionManager,
+    private val sourceCatalog: dev.omnesis.android.sources.SourceCatalog,
+    private val logoStore: AgentLogoStore,
+) : ViewModel() {
     private val pairingIdentity = session.requireSession().pairing.accessAuthorizationIdentity()
     private fun activeOwner() = session.requireSession().also {
         check(it.pairing.accessAuthorizationIdentity() == pairingIdentity) { "Gateway pairing changed. Reopen Access." }
@@ -71,6 +82,15 @@ class AccessManagementViewModel @Inject constructor(private val session: Session
     val scopeGateway: FilterEditorGateway = PairedFilterEditorGateway(session).editorSession()
     fun sourceIcon(sourceId: String) = sourceCatalog.iconModel(sourceId)
     fun sourceName(sourceId: String) = sourceCatalog.familyLabel(sourceId)
+    /** Whether the gateway takes the owner's decisions about integrations and connections from this phone. */
+    val ownerActions = session.ownerActionsAvailable
+    val logos = logoStore.logos
+
+    /** Fetches the logos of [names] and of every agent that signed in. */
+    fun ensureLogos(names: List<String>) {
+        val signedIn = state.value.overview?.principals.orEmpty().flatMap { it.grants }.flatMap { it.credentials }.mapNotNull { it.clientName }
+        logoStore.ensure((names + signedIn).mapNotNull(::agentLogoFor).toSet())
+    }
     private fun openDraft(level: AccessLevelSummary?, overview: AccessOverview) =
         AccessLevelDraft.forSettings(level, overview, session.lab.value, session.accessLevelEditingAvailable.value)
 
@@ -89,7 +109,18 @@ class AccessManagementViewModel @Inject constructor(private val session: Session
                     conflict = if (reloadDraft) false else old.conflict || (old.draft?.expectedRevision != null && overview.levels.firstOrNull { it.id == old.draft.id }?.revision != old.draft.expectedRevision)) }
             } catch (error: CancellationException) { throw error }
             catch (error: Exception) { mutable.update { it.copy(refreshing = false, error = accessManagementError(error, reading = true)) } }
+            refreshHosts()
         }
+    }
+
+    /** Only which levels agent hosts use: the page stands without it, and an older gateway has no hosts. */
+    private suspend fun refreshHosts() {
+        try {
+            val hosts = activeOwner().admin.connections.hostIdentity()
+            activeOwner()
+            mutable.update { it.copy(hosts = hosts) }
+        } catch (error: CancellationException) { throw error }
+        catch (_: Exception) { /* Kept as last read. */ }
     }
     fun edit(level: AccessLevelSummary?) {
         val overview = state.value.overview ?: return

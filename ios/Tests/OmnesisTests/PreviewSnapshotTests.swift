@@ -4230,7 +4230,7 @@ final class PreviewSnapshotTests: XCTestCase {
                 modes: SourceResyncMode.allCases,
                 brainNote: brainNote,
                 initialMode: initial,
-                onConfirm: { _ in }
+                onConfirm: { _, _ in }
             )
         }
         let size = CGSize(width: 393, height: 480)
@@ -8934,14 +8934,11 @@ final class PreviewSnapshotTests: XCTestCase {
         )
     }
 
-    /// Policy is rendered read-only and points edits to the portal. Reached
+    /// A policy whose Markdown spans every table the reader renders. Reached
     /// from Settings and from the grant it governs, never from the feed.
     func testPrivacyPolicyGrid() {
         let view = NavigationStack {
-            PrivacyPolicyPane(previewPolicy: PreviewMocks.privacyPolicy)
-                .navigationTitle("Privacy policy")
-                .navigationBarTitleDisplayMode(.inline)
-                .background(Theme.bgPrimary.ignoresSafeArea())
+            PrivacyPolicyScreen(previewPolicy: PreviewMocks.privacyPolicy, name: "Privacy policy")
         }
         .environment(AppStore.preview())
         snapshot(view, name: "111u-privacy-policy", size: CGSize(width: 393, height: 1800))
@@ -9170,7 +9167,7 @@ final class PreviewSnapshotTests: XCTestCase {
     }
 
     func testPrivacyPolicyLoading() {
-        let view = PrivacyPolicyPane(previewPolicy: nil, previewLoading: true)
+        let view = NavigationStack { PrivacyPolicyScreen(previewPolicy: nil, name: "Work safe") }
             .environment(AppStore.preview())
         snapshot(
             view,
@@ -9180,9 +9177,8 @@ final class PreviewSnapshotTests: XCTestCase {
     }
 
     func testPrivacyPolicyError() {
-        let view = PrivacyPolicyPane(
-            previewPolicy: nil,
-            previewLoadError: URLError(.cannotConnectToHost)
+        let view = PrivacyPolicyScreen(
+            previewModel: .preview(document: nil, loadError: URLError(.cannotConnectToHost))
         )
         .environment(AppStore.preview())
         snapshot(
@@ -9271,9 +9267,8 @@ final class PreviewSnapshotTests: XCTestCase {
 
     /// The same banner on the document: the text stays, the failure is stated.
     func testPrivacyPolicyRefreshFailed() {
-        let view = PrivacyPolicyPane(
-            previewPolicy: PreviewMocks.privacyPolicyFamily,
-            previewLoadError: URLError(.cannotConnectToHost)
+        let view = PrivacyPolicyScreen(
+            previewModel: .preview(document: PreviewMocks.privacyPolicyFamily, loadError: URLError(.cannotConnectToHost))
         )
         .environment(AppStore.preview())
         snapshot(view, name: "111uk-privacy-policy-refresh-failed", size: CGSize(width: 393, height: 900))

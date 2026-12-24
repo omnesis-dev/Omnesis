@@ -9,19 +9,40 @@ import Foundation
 //
 // MARK: - Wire types
 
+/// One policy's text as it stands. The family it belongs to and its version
+/// are absent from a gateway that sends only the text.
 public struct PrivacyPolicyDocument: Decodable, Equatable, Sendable {
     public let policy: String
     public let revision: String
     public let updatedAt: Int64?
+    public let familyId: String?
+    public let familyName: String?
+    public let familyVersion: Int?
+
     public init(
         policy: String,
         revision: String,
-        updatedAt: Int64?
+        updatedAt: Int64?,
+        familyId: String? = nil,
+        familyName: String? = nil,
+        familyVersion: Int? = nil
     ) {
         self.policy = policy
         self.revision = revision
         self.updatedAt = updatedAt
+        self.familyId = familyId
+        self.familyName = familyName
+        self.familyVersion = familyVersion
     }
+}
+
+/// Whether the gateway would let a policy be deleted.
+public enum PrivacyPolicyDeletion: Equatable, Sendable {
+    /// The gateway does not say.
+    case unreported
+    case allowed
+    /// Refused, with the gateway's reason.
+    case blocked(String)
 }
 
 /// One named policy family as the catalogue lists it: its identity, where its
@@ -36,6 +57,29 @@ public struct PrivacyPolicyFamilySummary: Decodable, Equatable, Sendable, Identi
     public let updatedAt: Int64
     public let archivedAt: Int64?
     public let affectedGrantIds: [String]
+    public let deletion: PrivacyPolicyDeletion
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, currentRevision, currentVersion, updatedAt, archivedAt, affectedGrantIds, deletionBlockedReason
+    }
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        id = try values.decode(String.self, forKey: .id)
+        name = try values.decode(String.self, forKey: .name)
+        currentRevision = try values.decode(String.self, forKey: .currentRevision)
+        currentVersion = try values.decode(Int.self, forKey: .currentVersion)
+        updatedAt = try values.decode(Int64.self, forKey: .updatedAt)
+        archivedAt = try values.decodeIfPresent(Int64.self, forKey: .archivedAt)
+        affectedGrantIds = try values.decode([String].self, forKey: .affectedGrantIds)
+        deletion = if !values.contains(.deletionBlockedReason) {
+            .unreported
+        } else if let reason = try values.decodeIfPresent(String.self, forKey: .deletionBlockedReason) {
+            .blocked(reason)
+        } else {
+            .allowed
+        }
+    }
 
     public init(
         id: String,
@@ -44,7 +88,8 @@ public struct PrivacyPolicyFamilySummary: Decodable, Equatable, Sendable, Identi
         currentVersion: Int,
         updatedAt: Int64,
         archivedAt: Int64?,
-        affectedGrantIds: [String]
+        affectedGrantIds: [String],
+        deletion: PrivacyPolicyDeletion = .unreported
     ) {
         self.id = id
         self.name = name
@@ -53,6 +98,7 @@ public struct PrivacyPolicyFamilySummary: Decodable, Equatable, Sendable, Identi
         self.updatedAt = updatedAt
         self.archivedAt = archivedAt
         self.affectedGrantIds = affectedGrantIds
+        self.deletion = deletion
     }
 }
 

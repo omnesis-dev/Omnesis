@@ -71,6 +71,9 @@ import dev.omnesis.android.ui.devannotate.devTargetForRoute
 import dev.omnesis.android.ui.devices.DevicesScreen
 import dev.omnesis.android.ui.devices.DeviceApprovalsSheet
 import dev.omnesis.android.ui.devices.TailscaleJoinRequestsViewModel
+import dev.omnesis.android.ui.debug.DEBUG_ROUTE
+import dev.omnesis.android.ui.debug.DebugNav
+import dev.omnesis.android.ui.debug.debugScreens
 import dev.omnesis.android.ui.document.DocumentAccessScreen
 import dev.omnesis.android.ui.document.DOCUMENT_ITEM_ARGUMENT
 import dev.omnesis.android.ui.document.DocumentDetailScreen
@@ -89,11 +92,15 @@ import dev.omnesis.android.ui.people.PersonDetailScreen
 import dev.omnesis.android.ui.privacy.DirectAuditDetailScreen
 import dev.omnesis.android.ui.privacy.PrivacyApprovalScreen
 import dev.omnesis.android.ui.privacy.PrivacyExchangeDetailScreen
+import dev.omnesis.android.ui.privacy.ApprovalHookScreen
 import dev.omnesis.android.ui.privacy.PoliciesListScreen
 import dev.omnesis.android.ui.privacy.PrivacyPolicyScreen
+import dev.omnesis.android.feature.recording.ui.RecordingRestoreBanner
+import dev.omnesis.android.feature.recording.ui.RecordingRestoreReviewScreen
 import dev.omnesis.android.feature.recording.ui.RecordingScreen
 import dev.omnesis.android.feature.recording.ui.RecordingSpeakersScreen
 import dev.omnesis.android.feature.recording.ui.RecordingSpeakersViewModel
+import dev.omnesis.android.feature.recording.ui.RecordingVoicesScreen
 import dev.omnesis.android.ui.watches.WatchCompilingScreen
 import dev.omnesis.android.ui.watches.WatchDetailScreen
 import dev.omnesis.android.ui.watches.WatchesScreen
@@ -102,13 +109,19 @@ import dev.omnesis.android.ui.privacy.PrivacySubscriptionApprovalScreen
 import dev.omnesis.android.ui.search.SearchScreen
 import dev.omnesis.android.ui.tasks.TasksScreen
 import dev.omnesis.android.ui.settings.CloudAccountScreen
+import dev.omnesis.android.ui.settings.gateway.GatewaySettingsHomeScreen
+import dev.omnesis.android.ui.settings.gateway.GatewaySettingsNavigation
+import dev.omnesis.android.ui.settings.gateway.GatewaySettingsScreen
+import dev.omnesis.android.ui.settings.gateway.GatewaySettingsScreenHost
 import dev.omnesis.android.ui.settings.SettingsScreen
 import dev.omnesis.android.setup.flow.PhoneSetupEntry
 import dev.omnesis.android.ui.phonesetup.PhoneSetupScreen
 import dev.omnesis.android.ui.sources.SourceDetailScreen
 import dev.omnesis.android.ui.sources.SourceRecentScreen
 import dev.omnesis.android.ui.sources.SourceSettingsScreen
+import dev.omnesis.android.ui.sources.WebCaptureScreen
 import dev.omnesis.android.ui.sources.SourcesScreen
+import dev.omnesis.android.ui.sources.add.AddSourceScreen
 import kotlinx.coroutines.delay
 import java.time.Duration
 import java.time.Instant
@@ -695,6 +708,8 @@ fun HomeScaffold(
                 conversationsPaging = agentState.conversationsPaging,
                 conversationsError = agentState.conversationsError,
                 conversationActionError = agentState.conversationActionError,
+                conversationSearch = agentState.conversationSearch,
+                onSearchConversations = vm::searchConversations,
                 onNewConversation = {
                     closeDrawer()
                     vm.newConversation()
@@ -748,14 +763,29 @@ fun HomeScaffold(
                     connection = connection,
                     onOpenMenu = { openDrawer() },
                     onOpenDocument = { nav.navigate("document/${Uri.encode(it)}") },
+                    onOpenPerson = { id, name -> nav.navigate(personRoute(id, name)) },
+                    onOpenModels = openModels,
                 )
             }
-            composable("sources") {
+            composable("sources") { entry ->
+                val hasChanged by entry.savedStateHandle.getStateFlow(SOURCES_CHANGED, false).collectAsStateWithLifecycle()
                 SourcesScreen(
                     connection = connection,
                     onOpenMenu = { openDrawer() },
                     onOpenSource = { nav.navigate("source/${Uri.encode(it)}") },
                     onOpenSettings = openSettings,
+                    onAddSource = { nav.navigate("sources/add") { launchSingleTop = true } },
+                    hasChanged = hasChanged,
+                    onChangeSeen = { entry.savedStateHandle[SOURCES_CHANGED] = false },
+                )
+            }
+            composable("sources/add") {
+                AddSourceScreen(
+                    onBack = { nav.popBackStack() },
+                    onOpenSettings = openSettings,
+                    onOpenSource = { nav.navigate("source/${Uri.encode(it)}") },
+                    onOpenPhoneSources = { nav.navigate(PHONE_SETUP_ROUTE) { launchSingleTop = true } },
+                    onChange = { nav.previousBackStackEntry?.savedStateHandle?.set(SOURCES_CHANGED, true) },
                 )
             }
             composable("people") {
@@ -771,12 +801,14 @@ fun HomeScaffold(
                 MergeCandidatesScreen(
                     onBack = { nav.popBackStack() },
                     onOpenSettings = openSettings,
+                    onOpenPerson = { id, name -> nav.navigate(personRoute(id, name)) },
                 )
             }
             composable("people/merge-rules") {
                 MergeRulesScreen(
                     onBack = { nav.popBackStack() },
                     onOpenSettings = openSettings,
+                    onOpenPerson = { id, name -> nav.navigate(personRoute(id, name)) },
                 )
             }
             composable(DEVICES_ROUTE) {
@@ -844,16 +876,59 @@ fun HomeScaffold(
             composable(OMNESIS_ACCOUNT_ROUTE) {
                 CloudAccountScreen(onBack = { nav.returnToSettings() })
             }
+            composable(GATEWAY_SETTINGS_ROUTE) {
+                GatewaySettingsHomeScreen(
+                    onBack = { nav.returnToSettings() },
+                    onOpen = { nav.navigate("$GATEWAY_SETTINGS_ROUTE/${it.route}") { launchSingleTop = true } },
+                )
+            }
+            composable(GATEWAY_SETTINGS_ROUTE_PATTERN) { entry ->
+                val page = entry.arguments?.getString("page")
+                val screen = GatewaySettingsScreen.entries.firstOrNull { it.route == page }
+                if (screen == null) {
+                    LaunchedEffect(Unit) { nav.returnToSettings() }
+                } else {
+                    GatewaySettingsScreenHost(
+                        screen,
+                        GatewaySettingsNavigation(
+                            onBack = { nav.popBackStack() },
+                            onOpenSettings = { nav.returnToSettings() },
+                            onOpenDevices = {
+                                focusedDeviceId = null
+                                openSettingsChild(DEVICES_ROUTE)
+                            },
+                            onOpenAccount = { openSettingsChild(OMNESIS_ACCOUNT_ROUTE) },
+                        ),
+                    )
+                }
+            }
             composable(ACCESS_HOME_ROUTE) {
                 dev.omnesis.android.ui.access.AccessHomeScreen(
                     onClose = { nav.returnToSettings() },
-                    onConnect = { openSettingsChild(ACCESS_AUTHORIZATION_ROUTE) },
+                    // Pushed over Access, so that closing the request returns to the page that opened it.
+                    onReview = { requestId ->
+                        nav.navigate(
+                            accessAuthorizationRoute(
+                                code = null,
+                                nonce = System.nanoTime(),
+                                pairing = vm.accessAuthorizationPairing(),
+                                requestId = requestId,
+                            ),
+                        ) { launchSingleTop = true }
+                    },
                 )
             }
             composable(POLICIES_ROUTE) {
                 PoliciesListScreen(
                     onBack = { nav.returnToSettings() },
                     onOpenPolicy = openPolicy,
+                    onOpenApprovalHook = { nav.navigate(APPROVAL_HOOK_ROUTE) { launchSingleTop = true } },
+                    onOpenSettings = { nav.returnToSettings() },
+                )
+            }
+            composable(APPROVAL_HOOK_ROUTE) {
+                ApprovalHookScreen(
+                    onBack = { nav.popBackStack() },
                     onOpenSettings = { nav.returnToSettings() },
                 )
             }
@@ -903,17 +978,13 @@ fun HomeScaffold(
                 if (BuildConfig.CONVERSATION_RECORDING_ENABLED) {
                     RecordingScreen(
                         onOpenMenu = { openDrawer() },
-                        onOpenSpeakers = { id, title ->
+                        onOpenRecording = { id, title ->
                             nav.navigate("recordings/${Uri.encode(id)}/speakers?title=${Uri.encode(title)}")
                         },
+                        onOpenVoices = { nav.navigate("recordings/voices") },
                     )
                 } else {
-                    LaunchedEffect(Unit) {
-                        nav.navigate("agent") {
-                            popUpTo(nav.graph.id) { inclusive = true }
-                            launchSingleTop = true
-                        }
-                    }
+                    LeaveForAgent(nav)
                 }
             }
             composable(
@@ -929,14 +1000,29 @@ fun HomeScaffold(
                 ),
             ) {
                 if (BuildConfig.CONVERSATION_RECORDING_ENABLED) {
-                    RecordingSpeakersScreen(onBack = { nav.popBackStack() })
+                    RecordingSpeakersScreen(
+                        onBack = { nav.popBackStack() },
+                        onOpenDocument = { nav.navigate(documentRoute(it)) },
+                    )
                 } else {
-                    LaunchedEffect(Unit) {
-                        nav.navigate("agent") {
-                            popUpTo(nav.graph.id) { inclusive = true }
-                            launchSingleTop = true
-                        }
-                    }
+                    LeaveForAgent(nav)
+                }
+            }
+            composable("recordings/voices") {
+                if (BuildConfig.CONVERSATION_RECORDING_ENABLED) {
+                    RecordingVoicesScreen(onBack = { nav.popBackStack() })
+                } else {
+                    LeaveForAgent(nav)
+                }
+            }
+            composable(RECORDING_RESTORE_ROUTE) {
+                if (BuildConfig.CONVERSATION_RECORDING_ENABLED) {
+                    RecordingRestoreReviewScreen(
+                        onBack = { nav.popBackStack() },
+                        onOpenModels = { nav.navigate(MODELS_ROUTE) { launchSingleTop = true } },
+                    )
+                } else {
+                    LeaveForAgent(nav)
                 }
             }
             composable("watches") {
@@ -946,6 +1032,7 @@ fun HomeScaffold(
                     onOpenApproval = { nav.navigate("privacy/subscription-approvals/${Uri.encode(it)}") },
                     onOpenCompiling = { nav.navigate("watches/compiling/${Uri.encode(it)}") },
                     onOpenSettings = openSettings,
+                    onOpenModels = openModels,
                 )
             }
             // A connected app's request while it compiles. When it settles, the page is replaced
@@ -986,6 +1073,8 @@ fun HomeScaffold(
                     },
                     onOpenApproval = { nav.navigate("privacy/subscription-approvals/${Uri.encode(it)}") },
                     onOpenSettings = openSettings,
+                    onOpenDocument = { id, item -> nav.navigate(documentRoute(id, item)) },
+                    onOpenExchange = openPrivacyExchange,
                 )
             }
             composable(
@@ -1162,7 +1251,14 @@ fun HomeScaffold(
                     onOpenRecent = { nav.navigate("source/${Uri.encode(it)}/recent") },
                     onOpenSettings = openSettings,
                     onOpenSourceSettings = { nav.navigate("source/${Uri.encode(it)}/settings") },
+                    onOpenPageCapture = { nav.navigate("source/${Uri.encode(it)}/capture") },
                 )
+            }
+            composable(
+                route = "source/{id}/capture",
+                arguments = listOf(navArgument("id") { type = NavType.StringType }),
+            ) {
+                WebCaptureScreen(onBack = { nav.popBackStack() }, onOpenSettings = openSettings)
             }
             composable(
                 route = "source/{id}/settings",
@@ -1218,6 +1314,7 @@ fun HomeScaffold(
                         attentionNow = Instant.now()
                         pendingSheetOpen = true
                     },
+                    onOpenDocument = { nav.navigate("document/${Uri.encode(it)}") },
                 )
             }
             composable(
@@ -1257,6 +1354,21 @@ fun HomeScaffold(
                 if (labAvailable) dev.omnesis.android.ui.settings.LabScreen(onBack = { nav.returnToSettings() })
                 else LaunchedEffect(Unit) { nav.returnToSettings() }
             }
+            debugScreens(
+                DebugNav(
+                    back = { if (nav.currentDestination?.route == DEBUG_ROUTE) nav.returnToSettings() else nav.popBackStack() },
+                    open = { nav.navigate(it) { launchSingleTop = true } },
+                    openDocument = { nav.navigate(documentRoute(it)) },
+                    openPerson = { id, name -> nav.navigate(personRoute(id, name)) },
+                    openTask = { taskId -> vm.focusTask(taskId); nav.navigate("tasks") { launchSingleTop = true } },
+                    openConversation = { id ->
+                        vm.resumeConversation(id)
+                        vm.refreshConversations()
+                        bringAgentForward()
+                    },
+                    openSettings = openSettings,
+                ),
+            )
             composable(SETTINGS_ROUTE) {
                 SettingsScreen(
                     focusedSourceId = focusedSourcePermissionId,
@@ -1270,6 +1382,7 @@ fun HomeScaffold(
                     onRepair = {},
                     onOpenLab = { openSettingsChild(LAB_ROUTE) },
                     onOpenModels = { openSettingsChild(MODELS_ROUTE) },
+                    onOpenDebug = { openSettingsChild(DEBUG_ROUTE) },
                     onOpenDevices = {
                         focusedSourcePermissionId = null
                         focusedDeviceId = null
@@ -1277,6 +1390,7 @@ fun HomeScaffold(
                     },
                     onOpenPolicies = { openSettingsChild(POLICIES_ROUTE) },
                     onOpenOmnesisAccount = { openSettingsChild(OMNESIS_ACCOUNT_ROUTE) },
+                    onOpenGatewaySettings = { openSettingsChild(GATEWAY_SETTINGS_ROUTE) },
                     onOpenAccessHome = { openSettingsChild(ACCESS_HOME_ROUTE) },
                     onOpenAccessAuthorization = {
                         openSettingsChild(ACCESS_AUTHORIZATION_ROUTE)
@@ -1326,6 +1440,14 @@ fun HomeScaffold(
                     onDismiss = vm::dismissPairingPending,
                 )
             }
+            if (BuildConfig.CONVERSATION_RECORDING_ENABLED && currentRoute != RECORDING_RESTORE_ROUTE) {
+                RecordingRestoreBanner(
+                    onReview = {
+                        closeDrawer()
+                        nav.navigate(RECORDING_RESTORE_ROUTE) { launchSingleTop = true }
+                    },
+                )
+            }
             if (currentRoute != SETTINGS_ROUTE) {
                 GlobalHealthWarningBanner(
                     notificationNeedsAttention = notificationNeedsAttention,
@@ -1368,6 +1490,17 @@ fun HomeScaffold(
             )
         }
       }
+    }
+}
+
+/** Where a screen this build does not carry sends a restored back stack. */
+@Composable
+private fun LeaveForAgent(nav: NavHostController) {
+    LaunchedEffect(Unit) {
+        nav.navigate("agent") {
+            popUpTo(nav.graph.id) { inclusive = true }
+            launchSingleTop = true
+        }
     }
 }
 

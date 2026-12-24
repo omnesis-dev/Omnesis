@@ -23,6 +23,8 @@ import dev.omnesis.android.transport.ws.DeviceSocket.ConnectionState
 import dev.omnesis.android.transport.ws.DeviceSocket.WsEvent
 import dev.omnesis.android.ui.common.Loadable
 import dev.omnesis.android.ui.common.reloading
+import dev.omnesis.android.ui.sources.add.SourceAttention
+import dev.omnesis.android.ui.sources.add.listed
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -94,6 +96,9 @@ data class SourcesContent(
      */
     val refreshError: Throwable? = null,
     val pendingRemovals: List<PendingSourceRemoval> = emptyList(),
+    /** Sign-ins to renew and permissions to give, across every source. */
+    val attention: SourceAttention = SourceAttention(),
+    val deviceNames: Map<String, String> = emptyMap(),
 )
 
 @HiltViewModel
@@ -360,7 +365,13 @@ class SourcesViewModel @Inject constructor(
             totalIndexErrors = index?.totalIndexErrors,
             diskBytes = status?.onDiskBytes,
         )
-        return SourcesContent(overview, rows, pendingRemovals = snap.pendingRemovals)
+        return SourcesContent(
+            overview,
+            rows,
+            pendingRemovals = snap.pendingRemovals,
+            attention = SourceAttention.of(snap.sources.listed(), snap.syncById),
+            deviceNames = snap.deviceNames,
+        )
     }
 }
 
