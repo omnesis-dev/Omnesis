@@ -614,6 +614,39 @@ describe("restoring a backup", () => {
     expect(ui.page.props.title).toBe("Ask");
   });
 
+  it("says why the restored library did not start", async () => {
+    let phase = "idle";
+    const { ui, lifecycle } = await replace({
+      restoreStatus: () => status(phase, phase === "idle" ? {} : { operationId: id }),
+      restoreApply: () => {
+        phase = "pending";
+        return applied;
+      },
+      connect: () => ({ phase: "error", message: "The library could not start." }),
+    });
+    lifecycle.state = { phase: "waiting", mode: "home", encrypted: true, pending: "restore" };
+    await ui.act("restore-start");
+    expect(ui.get("restore-error").props.title).toBe("The library could not start.");
+    expect(ui.get("restore-start").props.disabled).toBeFalsy();
+  });
+
+  it.each(["idle", "complete", "rolled-back"])(
+    "drops the backup that was read when the page is left after %s",
+    async (phase) => {
+      const saved = backup({
+        restoreStatus: () => status(phase, phase === "idle" ? {} : { operationId: id }),
+      });
+      const { ui, app, lifecycle } = await open(home, restoreScreen, saved.answers);
+      ui.results.set("pickFiles", [saved.archive]);
+      await ui.act("restore-choose");
+      await vi.waitFor(() => expect(ui.find("restore-apply")).toBeDefined());
+      app.nav.back();
+      await vi.waitFor(() =>
+        expect(lifecycle.requests.map(({ command }) => command)).toContain("restoreImportCancel"),
+      );
+    },
+  );
+
   it("lists only the models that were chosen before the restore", async () => {
     let phase = "idle";
     const review = {

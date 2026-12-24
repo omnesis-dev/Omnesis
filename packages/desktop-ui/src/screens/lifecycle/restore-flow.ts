@@ -296,7 +296,10 @@ export class RestoreFlow extends Model {
     this.#started = true;
     this.onReplacing();
     return this.#run(async () => {
-      this.#app.session.accept(await this.#request("connect"));
+      const { session } = this.#app;
+      session.accept(await this.#request("connect"));
+      // A start that was refused is answered with a state that says why.
+      if (session.state?.phase === "error") throw new Error(session.state.message);
       await this.#verify();
     }, "Your library didn’t finish its startup checks. The recovery copy is still there.");
   }
@@ -368,7 +371,8 @@ export class RestoreFlow extends Model {
     try {
       this.#status = await this.#currentStatus();
       // An apply acknowledged after the cancellation is still a real one.
-      const untouched = !this.#outcome && ["idle", "complete"].includes(this.#status.status);
+      const unfinished = ["pending", "recovery-required"].includes(this.#status.status);
+      const untouched = !this.#outcome && !unfinished;
       if (untouched && this.#slot) {
         await this.#request("restoreImportCancel", { importId: this.#slot.importId });
         this.#slot = undefined;
