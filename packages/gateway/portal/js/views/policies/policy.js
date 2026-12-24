@@ -3,7 +3,7 @@
 
 import { Fragment } from "preact";
 import { html } from "htm/preact";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 
 import {
   forkPrivacyPolicy,
@@ -24,6 +24,8 @@ import { t } from "../../lib/i18n.js";
 import { navigate } from "../../lib/router.js";
 import { errorMessage } from "../shared/privacy-vocabulary.js";
 import { policyDiffPage } from "./policy-diff.js";
+import { keepLineEndings, readPolicy, shownInField } from "../../lib/policy-sections.js";
+import { CredentialReviewNote, PolicySectionsEditor } from "./policy-sections-editor.js";
 import { DEFAULT_POLICY_FAMILY_ID, normalizeGrantRules } from "../../components/grant-builder-state.js";
 import { accessLevels, connectionEntries, levelDevices } from "../access/shared.js";
 
@@ -425,9 +427,11 @@ export function PrivacyPolicyPane({ policyId }) {
   const [accessLoading, setAccessLoading] = useState(false);
   const [diffPage, setDiffPage] = useState(0);
   const [pendingRevert, setPendingRevert] = useState(null);
+  const [asText, setAsText] = useState(false);
   const [historyRefresh, setHistoryRefresh] = useState(0);
   const draftKey = `${POLICY_DRAFT_KEY}:${policyId}`;
   const dirty = Boolean(policy && draft !== policy.policy);
+  const sections = useMemo(() => readPolicy(draft), [draft]);
 
   useEffect(() => {
     let cancelled = false;
@@ -470,6 +474,11 @@ export function PrivacyPolicyPane({ policyId }) {
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
   }, [dirty, draft, policy, draftKey]);
+
+  function write(next) {
+    setDraft(next);
+    setNotice(null);
+  }
 
   function adopt(next, message) {
     setPolicy(next);
@@ -564,6 +573,7 @@ export function PrivacyPolicyPane({ policyId }) {
   if (!policy) return html`<div class="privacy-banner error" role="alert">${notice?.message ?? t("access.policy.policyUnavailable")}</div>`;
 
   const invalidDraft = !draft.trim() || draft.length > MAX_POLICY_CHARS;
+  const bySection = !asText && sections.table !== null;
 
   return html`<div class="privacy-policy-pane">
     ${notice ? html`<div class=${`privacy-banner ${notice.kind}`} role=${notice.kind === "error" ? "alert" : "status"}>
@@ -571,22 +581,35 @@ export function PrivacyPolicyPane({ policyId }) {
     </div>` : null}
 
     <section class="privacy-section privacy-policy-editor-section">
-      <div class="privacy-policy-label">${t("access.policy.editorLabel")}</div>
-      <div id="privacy-policy-editor" class="privacy-policy-code-editor">
-        <${TextEditor}
-          value=${draft}
-          ariaLabel=${t("access.policy.editorAria")}
-          wrap
-          onChange=${(value) => { setDraft(value); setNotice(null); }}
-        />
-      </div>
+      ${bySection
+        ? html`<${PolicySectionsEditor} policy=${sections} onChange=${write} />`
+        : html`<${Fragment}>
+            <div class="privacy-policy-label">${t("access.policy.editorLabel")}</div>
+            ${sections.table === null && draft.trim()
+              ? html`<p class="policy-section-note">${t("access.policySections.onlyAsText")}</p>` : null}
+            <div id="privacy-policy-editor" class="privacy-policy-code-editor">
+              <${TextEditor}
+                value=${shownInField(draft)}
+                ariaLabel=${t("access.policy.editorAria")}
+                wrap
+                onChange=${(value) => {
+                  // Stays on the text the owner is typing in, even once it reads as sections.
+                  setAsText(true);
+                  write(keepLineEndings(draft, value));
+                }}
+              />
+            </div>
+          </${Fragment}>`}
       <div class="privacy-policy-toolbar">
         <span class=${draft.length > MAX_POLICY_CHARS ? "privacy-char-count over" : "privacy-char-count"}>
           ${draft.length.toLocaleString()} / ${MAX_POLICY_CHARS.toLocaleString()}
         </span>
         <span class="privacy-policy-actions">
+          ${sections.table === null ? null : html`<button type="button" class="btn-secondary"
+            onClick=${() => setAsText(bySection)}>${bySection
+              ? t("access.policySections.editAsText") : t("access.policySections.editBySection")}</button>`}
           <button type="button" class="btn-secondary" disabled=${saving || !dirty}
-            onClick=${() => { setDraft(policy.policy); setNotice(null); }}>${t("access.policy.discardChanges")}</button>
+            onClick=${() => write(policy.policy)}>${t("access.policy.discardChanges")}</button>
           <button type="button" class="btn-primary" disabled=${saving || !dirty || invalidDraft}
             onClick=${reviewAndSave}>${t("access.policy.reviewAndSave")}</button>
         </span>
@@ -605,6 +628,7 @@ export function PrivacyPolicyPane({ policyId }) {
       open=${confirmSave}
       title=${t("access.policy.reviewChangesTitle")}
       body=${html`<div>
+        <${CredentialReviewNote} before=${policy.policy} policy=${sections} />
         <p>${t("access.policy.diffLegend")}</p>
         <${PrivacyPolicyDiff} before=${policy.policy} after=${draft} page=${diffPage} onPage=${setDiffPage} />
         <${AffectedPolicyAccess} overview=${accessOverview} familyId=${policyId} loading=${accessLoading} />
