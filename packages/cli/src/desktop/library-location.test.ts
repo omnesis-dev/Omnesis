@@ -18,7 +18,7 @@ let anchor: string;
 let disk: string;
 
 beforeEach(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), "omnesis-location-")));
+  root = realpathSync.native(mkdtempSync(join(tmpdir(), "omnesis-location-")));
   anchor = join(root, "support", "app");
   disk = join(root, "disk");
   mkdirSync(disk);

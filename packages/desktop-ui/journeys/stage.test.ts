@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { mkdtemp, readFile, rm } from "node:fs/promises";
-import { createServer, type Server } from "node:net";
+import { createServer, type AddressInfo, type Server } from "node:net";
 import { createInterface } from "node:readline";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -146,9 +146,13 @@ describe("the journey stage", () => {
         socket.write(`${JSON.stringify({ ...application.answer(request), id: request.id })}\n`);
       });
     });
-    const path = join(folder, "automation.sock");
-    await new Promise<void>((resolve) => server.listen(path, resolve));
-    automation = await Automation.connect(path);
+    // Loopback TCP rather than a socket file: Windows listens only on named pipes, not paths.
+    await new Promise<void>((resolve, reject) => {
+      server.once("error", reject);
+      server.listen(0, "127.0.0.1", resolve);
+    });
+    const { port } = server.address() as AddressInfo;
+    automation = await Automation.connect(`127.0.0.1:${port}`);
     stage = new Stage(automation, application, folder);
     await stage.open();
   });
