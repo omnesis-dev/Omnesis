@@ -11,6 +11,7 @@ import dev.omnesis.android.transport.client.TasksClient
 import dev.omnesis.android.transport.dto.LabFlags
 import dev.omnesis.android.transport.dto.debug.DebugStore
 import dev.omnesis.android.transport.http.GatewayHttp
+import dev.omnesis.android.ui.common.OpenViewModels
 import java.time.LocalDate
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
@@ -41,6 +42,7 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class DebugViewModelsTest {
     private val server = MockWebServer()
+    private val models = OpenViewModels()
     private val answers = ConcurrentHashMap<String, MockResponse>()
     private val asked = CopyOnWriteArrayList<String>()
 
@@ -69,7 +71,7 @@ class DebugViewModelsTest {
 
     @After
     fun stop() {
-        server.shutdown()
+        models.close(server::shutdown)
         Dispatchers.resetMain()
     }
 
@@ -82,7 +84,7 @@ class DebugViewModelsTest {
     @Test
     fun performanceShowsWhatItHasWhenThePartsAreMissing() = runBlocking {
         answer("GET /admin/metrics", """{"routes":[{"route":"GET /search","count":2,"totalP95":40}]}""")
-        val vm = DebugActivityViewModel(gateway)
+        val vm = models.open(DebugActivityViewModel(gateway))
         vm.select(ActivityTab.Performance)
         vm.setWindow(900)
         vm.poll()
@@ -96,7 +98,7 @@ class DebugViewModelsTest {
 
     @Test
     fun aGatewayWithoutTheJobsRouteIsUnsupported() = runBlocking {
-        val vm = DebugActivityViewModel(gateway)
+        val vm = models.open(DebugActivityViewModel(gateway))
         vm.poll()
         assertTrue(vm.jobs.value.unsupported)
     }
@@ -110,7 +112,7 @@ class DebugViewModelsTest {
             override fun read(store: DebugStore) = kept[store] ?: QueryBook()
             override fun write(store: DebugStore, book: QueryBook) { kept[store] = book }
         }
-        val vm = DebugSqlViewModel(gateway, books, DebugStore.Sqlite, "SELECT 1")
+        val vm = models.open(DebugSqlViewModel(gateway, books, DebugStore.Sqlite, "SELECT 1"))
         vm.run()
         val failed = vm.state.await { it.error != null }
         assertEquals(503, (failed.error as GatewayException.ServerError).status)
@@ -127,7 +129,7 @@ class DebugViewModelsTest {
     @Test
     fun theLatestBriefStandsForItsDayWhenMovingAway() {
         answer("GET /admin/brain/morning-brief", """{"sent":{"day":"2027-03-01"},"items":[]}""")
-        val vm = BrainMorningBriefViewModel(gateway) { LocalDate.of(2027, 3, 5) }
+        val vm = models.open(BrainMorningBriefViewModel(gateway) { LocalDate.of(2027, 3, 5) })
         vm.refresh()
         vm.brief.await { it.value != null }
         assertNull(vm.day.value)
@@ -146,7 +148,7 @@ class DebugViewModelsTest {
     fun changingTheRunFilterAsksAgainFromTheFirstPage() {
         answer("GET /admin/brain/run-kinds", """{"items":[{"kind":"synthesis","label":"Knowledge"}]}""")
         answer("GET /admin/brain/runs", """{"items":[{"id":"r1","kind":"synthesis","status":"failed"}],"pageInfo":{"nextCursor":"n"}}""")
-        val vm = BrainRunsViewModel(gateway)
+        val vm = models.open(BrainRunsViewModel(gateway))
         vm.runs.await { it.items.isNotEmpty() }
         assertEquals("Knowledge", vm.kinds.await { it.isNotEmpty() }.single().label)
         vm.setStatus("failed")
@@ -158,7 +160,7 @@ class DebugViewModelsTest {
     fun pausingTheHistoryReadsTheNewStateBack() {
         answer("GET /admin/brain/bootstrap", """{"state":"off"}""")
         answer("PATCH /admin/config", """{"ok":true}""")
-        val vm = BrainHistoryViewModel(gateway)
+        val vm = models.open(BrainHistoryViewModel(gateway))
         vm.setEnabled(false)
         assertEquals("off", vm.status.await { it.value != null }.value?.state)
         assertNull(vm.action.await { !it.running }.error)
@@ -168,7 +170,7 @@ class DebugViewModelsTest {
     fun anActionTheGatewayRefusesIsSaidAndNotShownAsDone() {
         answer("GET /admin/brain/bootstrap", """{"state":"unstarted"}""")
         answer("POST /admin/brain/bootstrap/start", """{"error":"Choose a model for the Brain first"}""", status = 409)
-        val vm = BrainHistoryViewModel(gateway)
+        val vm = models.open(BrainHistoryViewModel(gateway))
         vm.start()
         assertNotNull(vm.action.await { it.error != null }.error)
         assertNull(vm.status.value.value)
@@ -177,7 +179,7 @@ class DebugViewModelsTest {
     @Test
     fun theHistoryIsCountedAgainOnlyWhenAskedFor() {
         answer("GET /admin/brain/bootstrap/timeline", """{"pending":true,"months":[]}""")
-        val vm = BrainHistoryViewModel(gateway)
+        val vm = models.open(BrainHistoryViewModel(gateway))
         vm.timeline.await { it.value != null }
         assertTrue(asked.single { it.contains("timeline") }.endsWith("cached=1"))
         vm.measure()
@@ -189,7 +191,7 @@ class DebugViewModelsTest {
     fun aTaskReadsWithWhateverPartsTheGatewayHas() {
         answer("GET /admin/brain/loops/l1", """{"loop":{"id":"l1","title":"Send the crew list"}}""")
         answer("GET /admin/brain/loops/l1/ledger", """{"items":[{"seq":1,"runId":"r1","note":"Created"}],"pageInfo":{}}""")
-        val vm = BrainTaskViewModel(gateway, "l1")
+        val vm = models.open(BrainTaskViewModel(gateway, "l1"))
         assertEquals("Send the crew list", vm.task.await { it.value != null }.value?.loop?.title)
         assertEquals("Created", vm.ledger.await { it.items.isNotEmpty() }.items.single().note)
         assertTrue(vm.observations.await { it.first.error != null }.first.unsupported)
@@ -199,7 +201,7 @@ class DebugViewModelsTest {
     @Test
     fun aKindLeavesTheStatusOfAnotherBehind() {
         answer("GET /admin/brain/knowledge/library", """{"items":[],"pageInfo":{}}""")
-        val vm = BrainKnowledgeViewModel(gateway)
+        val vm = models.open(BrainKnowledgeViewModel(gateway))
         vm.setKind("loop")
         vm.setStatus("open")
         vm.items.await { !it.first.loading }
@@ -213,7 +215,7 @@ class DebugViewModelsTest {
     fun aPersonsGraphStartsAtADocumentThatNamesThem() {
         answer("GET /people/p1/documents", """{"items":[{"id":"d1"}]}""")
         answer("GET /documents/d1/graph", """{"seeds":["doc:d1"],"vertices":[{"id":"doc:d1","kind":"document"},{"id":"person:p1","kind":"person","personId":"p1"}],"edges":[]}""")
-        val vm = DebugGraphViewModel(gateway, SourceCatalog())
+        val vm = models.open(DebugGraphViewModel(gateway, SourceCatalog()))
         vm.start(GraphStart.Person("p1", "Maya Reeves"))
         assertEquals(2, vm.graph.await { it.value != null }.value?.vertices?.size)
         vm.centre("doc:d1")
@@ -226,7 +228,7 @@ class DebugViewModelsTest {
     @Test
     fun onlyDepthAndLimitReadTheGraphAgain() {
         answer("GET /documents/d1/graph", """{"seeds":[],"vertices":[],"edges":[]}""")
-        val vm = DebugGraphViewModel(gateway, SourceCatalog())
+        val vm = models.open(DebugGraphViewModel(gateway, SourceCatalog()))
         vm.start(GraphStart.Document("d1"))
         vm.graph.await { it.value != null }
         fun reads() = asked.count { it.contains("/graph") }
