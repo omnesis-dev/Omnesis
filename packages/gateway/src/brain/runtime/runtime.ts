@@ -66,7 +66,8 @@ import { currentEvidenceFingerprint, getMergeCandidateById } from "../../merge-c
 import { getOpenLoop } from "../storage/open-loops.js";
 import { systemClock, type ClaimedCognitionRun, type Clock } from "../storage/types.js";
 import { resolveAddressedEntries } from "../addressed-entry-context.js";
-import { renderKnowledgeRootContext } from "../knowledge/root-context.js";
+import { KNOWLEDGE_CONTEXT_READS, type KnowledgeContextReads } from "../knowledge/context-reads.js";
+import { directReadPort } from "../../scheduler/read-port.js";
 import { recheckObservations } from "../observations/recheck.js";
 import { buildMorningBriefSendTool } from "../observations/morning-brief.js";
 import { morningBriefSent } from "../storage/morning-brief-items.js";
@@ -127,7 +128,7 @@ export interface CognitionRuntime {
   /** A completed run that left required work undone fails with this reason and retries. */
   validateRun?: (run: ClaimedCognitionRun) => Promise<string | null>;
   promptBuilder: (run: ClaimedCognitionRun) => string | Promise<string>;
-  systemPrompt: (run?: ClaimedCognitionRun) => string;
+  systemPrompt: (run?: ClaimedCognitionRun) => Promise<string>;
   /**
    * Build ONLY the Brain's own mutating tools (open loops, observations, notes,
    * schedule, annotate, temporal annotation), stamped with `runId` as their
@@ -512,6 +513,8 @@ export interface CognitionRuntimeDeps {
    * they run synchronously.
    */
   temporalStoreReads?: TemporalStoreReads;
+  /** Read worker for the orientation page a run opens with; absent, it is read on `db`. */
+  knowledgeContextReads?: KnowledgeContextReads;
   getSettings: () => ResolvedBrainSettings;
   /** Entailment verifier resolver for the annotation firewall. Optional. */
   getEntailmentVerifier?: (signal?: AbortSignal) => Promise<EntailCapability | null>;
@@ -582,6 +585,8 @@ export async function createCognitionRuntime(
   const clock = deps.clock ?? systemClock;
   // Background runs read temporal windows at BACKGROUND priority, for the
   // same reason as their person lookups.
+  const knowledgeContextReads =
+    deps.knowledgeContextReads ?? directReadPort(KNOWLEDGE_CONTEXT_READS, deps.db);
   const temporalStoreReads = deps.temporalStoreReads
     ? backgroundTemporalStoreReads(deps.temporalStoreReads)
     : undefined;
@@ -1065,12 +1070,15 @@ export async function createCognitionRuntime(
       }
       return basePrompt;
     },
-    systemPrompt: (run) => {
+    systemPrompt: async (run) => {
       // Trusted rules stay ahead of the changing root reference context.
       // Operator instructions retain their own authority section; derived
       // root prose stays explicitly untrusted even in the system tail.
       const settings = deps.getSettings();
       const annotationsOn = settings.annotations.enabled;
+      const rootContext = await runWithPriority("background", () =>
+        knowledgeContextReads.knowledgeRootContext(settings.knowledge.rootMaxChars),
+      );
       return (
         buildCognitionSystemPrompt({
           tasksEnabled: labFeatureEnabled(deps.db, "tasks"),
@@ -1080,7 +1088,7 @@ export async function createCognitionRuntime(
           selfPersonId: annotationsOn ? fetchSelfPersonId(deps.db) : null,
           operatorInstructions: deps.getOperatorInstructions?.() ?? "",
           locale: deps.getLocale?.(),
-        }) + renderKnowledgeRootContext(deps.db, settings.knowledge.rootMaxChars)
+        }) + rootContext
       );
     },
   };

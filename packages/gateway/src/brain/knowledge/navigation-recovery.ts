@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { navigationTargets } from "./navigation.js";
-import { knowledgeNodeFence } from "./storage-fence.js";
+import { isKnowledgeNodeReadable } from "./storage-fence.js";
 import type Database from "better-sqlite3";
 
 // Investigation safety bounds, independent of the number of retained revisions.
@@ -34,8 +34,7 @@ export function recoverRootNavigation(
          WHERE id=? AND kind='root' AND COALESCE(json_extract(fields_json,'$.withdrawn'),0)!=1`,
       )
       .get(rootId);
-    if (!root || root.plain_text === null || knowledgeNodeFence(db, rootId).hidden)
-      return undefined;
+    if (!root || root.plain_text === null || !isKnowledgeNodeReadable(db, rootId)) return undefined;
     const target = db.prepare<[string], { id: string; title: string; revision: number }>(
       `SELECT id,substr(title,1,200) AS title,revision FROM knowledge_nodes
        WHERE id=? AND kind='wiki' AND COALESCE(json_extract(fields_json,'$.withdrawn'),0)!=1`,
@@ -44,7 +43,7 @@ export function recoverRootNavigation(
     const currentTarget = (link: { id: string; kind: string }) => {
       if (link.kind !== "wiki" && link.kind !== "node") return undefined;
       const row = target.get(link.id);
-      return row && !knowledgeNodeFence(db, row.id).hidden ? row : undefined;
+      return row && isKnowledgeNodeReadable(db, row.id) ? row : undefined;
     };
     const currentLinks = [...navigationTargets(root.plain_text).values()];
     if (currentLinks.length > MAX_TARGETS || currentLinks.some(currentTarget)) return undefined;

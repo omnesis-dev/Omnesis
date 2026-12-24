@@ -1714,6 +1714,8 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     // `temporal_query` reads its window's store half off the main loop.
     temporalStoreReads: ioGate,
     sourceBrowseReads: ioGate,
+    // The maintained pages a conversation opens with, judged off the main loop.
+    knowledgeContextReads: ioGate,
     // The Privacy page's exchange pages read off the main loop.
     privacyExchangeReads: ioGate,
     scopeHistoryReads: ioGate,
@@ -3955,6 +3957,8 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
         personLookupGate: ioGate,
         // The knowledge engine's per-tick ledger scans, off the main event loop.
         knowledgeSelectionReads: ioGate,
+        // The orientation page each run opens with, off the main event loop.
+        knowledgeContextReads: ioGate,
         // The collision sweep's ledger-wide candidate selection, off the main event loop.
         collisionSweepReads: ioGate,
         // The background agent's temporal window reads, off the main event loop.
