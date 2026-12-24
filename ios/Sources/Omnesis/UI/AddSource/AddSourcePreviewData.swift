@@ -142,7 +142,7 @@ enum AddSourcePreviewData {
         lines: [
             .init(title: AddSourceCopy.addedTitle("Example Mail (maya@example.com)"), detail: AddSourceCopy.addedTail),
             .init(
-                title: AddSourceCopy.refusedTitle("example-mail:team@example.org"),
+                title: AddSourceCopy.refusedTitle("Example Mail (team@example.org)"),
                 detail: AddSourceCopy.refusedExclusive("Travel laptop"),
                 isRefusal: true
             ),
@@ -262,7 +262,7 @@ struct AddSourceCataloguePreview: View {
 
     var body: some View {
         NavigationStack {
-            AddSourceCatalogueList(catalogue: catalogue, filter: $filter, phoneSources: {}, onPick: { _ in })
+            AddSourceCatalogueList(catalogue: catalogue, filter: $filter, phoneSources: {}, onConnect: {}, onPick: { _ in })
                 .background(Theme.bgPrimary.ignoresSafeArea())
                 .navigationTitle(AddSourceCopy.title)
                 .navigationBarTitleDisplayMode(.inline)

@@ -21,22 +21,6 @@ public struct LocalSourceDepartureRequest: Equatable, Sendable {
         defer { sourceId = nil }
         return sourceId
     }
-
-    public static let explanation =
-        "Uploads from this iPhone stop. When the gateway processes the request, it detaches this "
-            + "iPhone if another member remains. For a partitioned source, that deletes this iPhone's "
-            + "gateway contribution; sibling streams stay. Shared or replicated data stays. If this is "
-            + "the last member, the source is paused and its data retained. Ownership may pass to another member. "
-            + "Membership can change before this runs. Offline requests wait for reconnect."
-
-    public static let deletionLimits =
-        "Deletion covers managed gateway data, not originals on your phone or provider, retained "
-            + "backups or exported copies. It does not guarantee physical secure erasure."
-
-    public static let wholeSourceExplanation =
-        "Remove this entire source for every device. Its managed documents, analytics and sync state "
-            + "are purged asynchronously. Re-adding is blocked until cleanup finishes; then enable or add "
-            + "the source explicitly to ingest again."
 }
 
 /// Durable outbox keeping the gateway's view of which sources this phone

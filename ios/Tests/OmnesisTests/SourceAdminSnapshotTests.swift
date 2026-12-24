@@ -8,12 +8,17 @@ import XCTest
 /// Managing a source that already exists: its devices, a resync of one of
 /// them, its history import, and page capture.
 extension PreviewSnapshotTests {
-    private func sourceDetail(_ source: SourceRecord) -> some View {
+    private func sourceDetail(
+        _ source: SourceRecord,
+        outcomes: [SourceDetailAction: ActionOutcome] = [:]
+    )
+        -> some View {
         let devices = SourceAdminPreviewData.devices
         return NavigationStack {
             SourceDetailView(
                 sourceId: source.id,
-                admin: SourceAdminModel(devices: devices, descriptor: SourceAdminPreviewData.descriptor)
+                admin: SourceAdminModel(devices: devices, descriptor: SourceAdminPreviewData.descriptor),
+                outcomes: outcomes
             )
         }
         .environment(AppStore.preview(
@@ -29,12 +34,43 @@ extension PreviewSnapshotTests {
         snapshot(sourceDetail(SourceAdminPreviewData.exclusive), name: "source-admin-one-device")
     }
 
+    func testSourceAdminOutcomesStayBesideWhatWasPressed() {
+        let source = SourceAdminPreviewData.partitioned
+        let outcomes: [SourceDetailAction: ActionOutcome] = [
+            .sync: .init(text: "Sync sent to studio-mac; failed on travel-laptop (offline)", failed: true),
+            .pause: .init(text: "Omnesis did not answer. Try again.", failed: true),
+            .remove: .init(text: "Omnesis did not answer. Try again.", failed: true),
+        ]
+        snapshot(
+            sourceDetail(source, outcomes: outcomes), name: "source-admin-outcomes", size: CGSize(width: 393, height: 1500)
+        )
+        snapshot(
+            sourceDetail(source).environment(\.dynamicTypeSize, .accessibility2),
+            name: "source-admin-large-text",
+            size: CGSize(width: 393, height: 2200)
+        )
+    }
+
+    func testSourceAbout() {
+        snapshot(
+            NavigationStack {
+                SourceAboutView(
+                    source: SourceAdminPreviewData.partitioned, coverage: .read(SourceAdminPreviewData.watermark)
+                )
+            }
+            .environment(AppStore.preview(
+                deviceNames: Dictionary(uniqueKeysWithValues: SourceAdminPreviewData.devices.map { ($0.id, $0.name) }),
+                sourceLabelByType: ["notes": "Notes"]
+            )),
+            name: "source-about"
+        )
+    }
+
     func testSourceHostChanges() {
         func sheet(_ change: HostChange, _ options: SourceAdminOptions, _ picked: String?) -> some View {
             HostChangeSheet(
                 change: change,
                 sourceName: "Notes",
-                sourceId: "notes:local",
                 options: options,
                 picked: picked,
                 onConfirm: { _ in }
@@ -76,10 +112,16 @@ extension PreviewSnapshotTests {
     }
 
     func testPageCapture() {
-        func screen(_ policy: WebCapturePolicy, note: String? = nil, error: String? = nil) -> some View {
+        func screen(
+            _ policy: WebCapturePolicy,
+            note: String? = nil,
+            error: String? = nil,
+            acted: WebCaptureSettingsScreen.Place = .add
+        )
+            -> some View {
             NavigationStack {
                 WebCaptureSettingsScreen(
-                    sourceId: "web:local", editor: WebCaptureEditor(policy: policy, note: note, error: error)
+                    sourceId: "web:local", editor: WebCaptureEditor(policy: policy, note: note, error: error), acted: acted
                 )
             }
             .environment(AppStore.preview())
@@ -95,7 +137,8 @@ extension PreviewSnapshotTests {
         snapshot(
             screen(
                 .init(pause: .init(until: nil), screenshots: .init(enabled: false, available: false)),
-                error: "Pair a browser before changing its capture settings"
+                error: "Pair a browser before changing its capture settings",
+                acted: .pause
             ),
             name: "page-capture-paused"
         )

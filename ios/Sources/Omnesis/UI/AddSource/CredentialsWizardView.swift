@@ -40,11 +40,8 @@ struct CredentialsWizardView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
-            Text(AddSourceCopy.credsTitle(ask.providerName))
-                .font(.headline)
-                .foregroundStyle(Theme.textPrimary)
-                .accessibilityAddTraits(.isHeader)
             if page < 0 {
+                AddSourceQuestion(text: AddSourceCopy.credsTitle(ask.providerName))
                 introduction
             } else if page < steps.count {
                 step(steps[page])
@@ -57,21 +54,22 @@ struct CredentialsWizardView: View {
     @ViewBuilder
     private var introduction: some View {
         MarkdownView(text: ask.spec.wizard.intro, bodySize: 15)
-        if !ask.spec.wizard.why.isEmpty {
-            DisclosureGroup(isExpanded: $showsWhy) {
-                MarkdownView(text: ask.spec.wizard.why, bodySize: 14).padding(.top, Theme.Spacing.sm)
-            } label: {
-                Text(AddSourceCopy.credsWhy).font(.subheadline.weight(.medium)).foregroundStyle(Theme.textPrimary)
-            }
-            .tint(Theme.accent)
-        }
         if let minutes = ask.spec.wizard.estMinutes {
             AddSourceLead(text: AddSourceCopy.credsMinutes(String(minutes)))
         }
         if !steps.isEmpty {
-            Button(AddSourceCopy.credsStart) { page = 0 }.buttonStyle(AccessPrimaryButtonStyle())
+            Button(AddSourceCopy.credsStart) { page = 0 }.buttonStyle(GroupedConfirmButtonStyle())
         }
-        Button(AddSourceCopy.credsHave) { page = steps.count }.buttonStyle(AccessSecondaryButtonStyle())
+        AddSourceGroup([true, false].filter { $0 || !ask.spec.wizard.why.isEmpty }, id: \.self) { isCredentials in
+            if isCredentials {
+                AddSourceOptionRow(title: AddSourceCopy.credsHave, systemImage: nil) { page = steps.count }
+            } else {
+                AddSourceFold(title: AddSourceCopy.credsWhy, isOpen: $showsWhy) {
+                    MarkdownView(text: ask.spec.wizard.why, bodySize: 14)
+                }
+                .padding(.vertical, -6)
+            }
+        }
     }
 
     @ViewBuilder
@@ -81,9 +79,9 @@ struct CredentialsWizardView: View {
             .foregroundStyle(Theme.textSecondary)
         SignInStepHeading(title: step.title, instructions: step.body)
         if let address = step.url, SignInAddress.isWebPage(address), let url = URL(string: address) {
-            Button(AddSourceCopy.credsOpenPage) { openURL(url) }.buttonStyle(AccessSecondaryButtonStyle())
+            Button(AddSourceCopy.credsOpenPage) { openURL(url) }.buttonStyle(GroupedSecondaryButtonStyle())
         }
-        Button(AddSourceCopy.proceed) { page += 1 }.buttonStyle(AccessPrimaryButtonStyle())
+        Button(AddSourceCopy.proceed) { page += 1 }.buttonStyle(GroupedConfirmButtonStyle())
         backButton
     }
 
@@ -93,9 +91,8 @@ struct CredentialsWizardView: View {
             title: AddSourceCopy.credsPasteTitle,
             instructions: ask.isAccount ? AddSourceCopy.credsCollectOnly : AddSourceCopy.credsSavedOn(ask.deviceName)
         )
-        ForEach(ask.spec.fields) { field in
+        AddSourceGroup(ask.spec.fields) { field in
             VStack(alignment: .leading, spacing: 6) {
-                Text(field.label).font(.subheadline.weight(.medium)).foregroundStyle(Theme.textPrimary)
                 AddSourceTextInput(
                     label: field.label,
                     placeholder: field.placeholder ?? "",
@@ -107,7 +104,7 @@ struct CredentialsWizardView: View {
         }
         if let problem { AddSourceNote(tone: .danger, text: problem) }
         Button(isSaving ? AddSourceCopy.credsSaving : saveLabel, action: submit)
-            .buttonStyle(AccessPrimaryButtonStyle())
+            .buttonStyle(GroupedConfirmButtonStyle())
             .disabled(isSaving)
         backButton
     }

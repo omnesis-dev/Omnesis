@@ -30,7 +30,7 @@ struct SourceSettingsScreen: View {
     /// to the gateway is not offered Save and resync.
     let canResync: Bool
     @State private var settings: SourceSettings?
-    @State private var loadError: String?
+    @State private var loadError: Error?
     @State private var drafts: SettingDrafts
     @State private var showAdvanced: Bool
     @State private var saving = false
@@ -38,6 +38,13 @@ struct SourceSettingsScreen: View {
     /// The gateway's reasons for refusing values, by scope then setting name.
     @State private var refused: [SettingScope: [String: String]]
     @State private var confirmingDiscard = false
+    /// The field to bring into view: the first one a save was refused for.
+    @State private var scrollTarget: FieldKey?
+
+    private struct FieldKey: Hashable {
+        let scope: SettingScope
+        let name: String
+    }
 
     /// `settings` fills the screen without a request (previews and snapshots);
     /// nil reads them from the gateway.
@@ -60,26 +67,29 @@ struct SourceSettingsScreen: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-                if let settings {
-                    editor(settings)
-                } else if let loadError {
-                    Label(SourceSettingsCopy.loadFailed(loadError), systemImage: "exclamationmark.triangle.fill")
-                        .scaledFont(size: 13)
-                        .foregroundStyle(Theme.danger)
-                } else {
-                    LoadingSkeleton(style: .cards, label: SourceSettingsCopy.loading)
+        Group {
+            if let settings {
+                ScrollViewReader { proxy in
+                    Form { editor(settings) }
+                        .groupedPage()
+                        .scrollDismissesKeyboard(.interactively)
+                        .onChange(of: scrollTarget) { _, target in
+                            guard let target else { return }
+                            withAnimation { proxy.scrollTo(target, anchor: .center) }
+                            scrollTarget = nil
+                        }
                 }
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    if banner != nil || !changes(settings).isEmpty || !refused.isEmpty { actionBar(settings) }
+                }
+            } else if let loadError {
+                GatewayErrorView(context: SourceSettingsCopy.loadContext, error: loadError) { Task { await load() } }
+            } else {
+                LoadingSkeleton(style: .cards, label: SourceSettingsCopy.loading).padding(Theme.Spacing.lg)
             }
-            .padding(Theme.Spacing.lg)
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .scrollDismissesKeyboard(.interactively)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.bgPrimary.ignoresSafeArea())
-        .safeAreaInset(edge: .bottom) {
-            if let settings, !changes(settings).isEmpty { actionBar(settings) }
-        }
         .navigationTitle("Settings")
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(hasDrafts)
@@ -118,17 +128,13 @@ struct SourceSettingsScreen: View {
         let groups = grouped.groups
         let hidden = grouped.hidden
         let problems = self.problems(settings)
-        if let note = SourceSettingsCopy.providerNote(settings.providerSettings) {
-            hint(note)
-        }
+        PageHeader(title: sourceName, detail: SourceSettingsCopy.providerNote(settings.providerSettings))
         if groups.isEmpty, hidden == 0 {
-            hint(SourceSettingsCopy.empty)
+            Section { Text(SourceSettingsCopy.empty).foregroundStyle(Theme.textSecondary) }.groupedRows()
         }
         ForEach(groups) { group in
-            FlatSection(group.title) {
-                if let text = group.hint { hint(text) }
-                ForEach(Array(group.fields.enumerated()), id: \.element.name) { index, field in
-                    if index > 0 { Divider().background(Theme.borderLight) }
+            Section {
+                ForEach(group.fields, id: \.name) { field in
                     SourceSettingFieldRow(
                         field: field,
                         current: group.values[field.name],
@@ -137,48 +143,45 @@ struct SourceSettingsScreen: View {
                         problem: problems[group.scope]?[field.name],
                         disabled: saving
                     ) { edit(group.scope, field.name, $0) }
+                        .id(FieldKey(scope: group.scope, name: field.name))
                 }
+            } header: {
+                Text(group.title)
+            } footer: {
+                if let text = group.hint { Text(text) }
             }
+            .textCase(nil)
+            .groupedRows()
         }
         // An advanced setting with an unsaved edit stays in view, so the
         // toggle that would hide it is not offered until the edit goes.
         if hidden > 0 || showAdvanced, !advancedDrafted {
-            Button(showAdvanced ? SourceSettingsCopy.hideAdvanced : SourceSettingsCopy.showAdvanced(hidden)) {
-                showAdvanced.toggle()
+            Section {
+                Button(showAdvanced ? SourceSettingsCopy.hideAdvanced : SourceSettingsCopy.showAdvanced(hidden)) {
+                    withAnimation { showAdvanced.toggle() }
+                }
+                .foregroundStyle(Theme.accent)
             }
-            .scaledFont(size: 13, weight: .medium)
-            .foregroundStyle(Theme.accent)
-            .buttonStyle(.plain)
-            .padding(.top, Theme.Spacing.sm)
+            .groupedRows()
         }
-        if let banner { bannerView(banner) }
     }
 
-    private func hint(_ text: String) -> some View {
-        Text(text)
-            .scaledFont(size: 12)
-            .foregroundStyle(Theme.textSecondary)
-            .fixedSize(horizontal: false, vertical: true)
+    private var sourceName: String {
+        store.sourceLabel(forSourceId: sourceId) ?? store.sourceDisplayName(forType: sourceTypeOf(sourceId))
     }
 
     private func bannerView(_ banner: Banner) -> some View {
-        let isError = if case .error = banner { true } else { false }
-        let (text, notice): (String, String?) = switch banner {
-        case .info(let text, let notice): (text, notice)
-        case .error(let text): (text, nil)
-        }
-        return VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-            Label(text, systemImage: isError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
-                .scaledFont(size: 13)
-                .foregroundStyle(isError ? Theme.danger : Theme.success)
-                .fixedSize(horizontal: false, vertical: true)
-            if let notice {
-                Label(notice, systemImage: "info.circle")
-                    .scaledFont(size: 13)
-                    .foregroundStyle(Theme.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
+        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+            switch banner {
+            case .info(let text, let notice):
+                Label(text, systemImage: "checkmark.circle.fill").foregroundStyle(Theme.success)
+                if let notice { Label(notice, systemImage: "info.circle").foregroundStyle(Theme.textSecondary) }
+            case .error(let text):
+                Label(text, systemImage: "exclamationmark.triangle.fill").foregroundStyle(Theme.danger)
             }
         }
+        .font(.subheadline)
+        .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isStaticText)
@@ -189,38 +192,48 @@ struct SourceSettingsScreen: View {
     private func actionBar(_ settings: SourceSettings) -> some View {
         let resyncLabels = canResync ? SourceSettingsEditing.resyncLabels(drafts, settings: settings) : []
         let invalid = !SourceSettingsEditing.problems(drafts, settings: settings).isEmpty
-        return VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            if !resyncLabels.isEmpty {
-                hint(SourceSettingsCopy.saveResyncHint(resyncLabels))
+        return VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+            if let banner {
+                bannerView(banner)
+            } else if !refused.isEmpty {
+                bannerView(.error(SourceSettingsCopy.refused))
             }
-            HStack(spacing: Theme.Spacing.sm) {
-                Button(SourceSettingsCopy.discard) {
-                    drafts = [:]
-                    banner = nil
-                }
-                .buttonStyle(.bordered)
-                .tint(Theme.textSecondary)
-                Spacer(minLength: 0)
+            if !changes(settings).isEmpty {
                 if !resyncLabels.isEmpty {
+                    Text(SourceSettingsCopy.saveResyncHint(resyncLabels))
+                        .font(.footnote)
+                        .foregroundStyle(Theme.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
                     Button(SourceSettingsCopy.saveAndResync) { Task { await save(resync: true) } }
-                        .buttonStyle(.bordered)
-                        .tint(Theme.accent)
-                        .disabled(invalid)
+                        .buttonStyle(GroupedSecondaryButtonStyle())
+                        .disabled(invalid || saving)
                 }
-                Button(saving ? SourceSettingsCopy.saving : SourceSettingsCopy.save) {
-                    Task { await save(resync: false) }
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: Theme.Spacing.lg) { saveButtons(invalid: invalid) }
+                    VStack(spacing: Theme.Spacing.sm) { saveButtons(invalid: invalid) }
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(Theme.accent)
-                .disabled(invalid)
             }
-            .scaledFont(size: 14, weight: .medium)
-            .disabled(saving)
         }
         .padding(.horizontal, Theme.Spacing.lg)
         .padding(.vertical, Theme.Spacing.md)
-        .background(Theme.bgSecondary)
+        .background(Theme.bgPrimary)
         .overlay(alignment: .top) { Rectangle().fill(Theme.border).frame(height: 1) }
+    }
+
+    @ViewBuilder
+    private func saveButtons(invalid: Bool) -> some View {
+        Button(SourceSettingsCopy.discard) {
+            drafts = [:]
+            banner = nil
+            refused = [:]
+        }
+        .foregroundStyle(Theme.textSecondary)
+        .fixedSize()
+        .frame(minHeight: Theme.tapTarget)
+        .disabled(saving)
+        Button(saving ? SourceSettingsCopy.saving : SourceSettingsCopy.save) { Task { await save(resync: false) } }
+            .buttonStyle(GroupedConfirmButtonStyle())
+            .disabled(invalid || saving)
     }
 
     private var hasDrafts: Bool {
@@ -242,6 +255,7 @@ struct SourceSettingsScreen: View {
     private func edit(_ scope: SettingScope, _ name: String, _ draft: SettingDraft?) {
         banner = nil
         refused[scope]?[name] = nil
+        if refused[scope]?.isEmpty == true { refused[scope] = nil }
         var entries = drafts[scope] ?? [:]
         entries[name] = draft
         drafts[scope] = entries.isEmpty ? nil : entries
@@ -249,14 +263,14 @@ struct SourceSettingsScreen: View {
 
     private func load() async {
         guard let admin = store.admin else {
-            loadError = SourceSettingsCopy.notPaired
+            loadError = GatewayClient.Error.invalidResponse
             return
         }
         do {
             settings = try await admin.sourceSettings(sourceId: sourceId)
             loadError = nil
         } catch {
-            loadError = SourceSettingsEditing.message(for: error)
+            loadError = error
         }
     }
 
@@ -281,6 +295,10 @@ struct SourceSettingsScreen: View {
             banner = .error(SourceSettingsCopy.changedElsewhere)
         case .invalid(let scope, let problems):
             refused = [scope: problems]
+            let shown = SourceSettingsEditing.groups(report.settings, showAdvanced: true).groups
+            if let field = shown.first(where: { $0.scope == scope })?.fields.first(where: { problems[$0.name] != nil }) {
+                scrollTarget = FieldKey(scope: scope, name: field.name)
+            }
         case .failed(let message):
             banner = .error(message)
         }

@@ -36,40 +36,53 @@ struct HistoryImportSheet: View {
     }
 
     var body: some View {
-        SourceSheet(title: spec.label) {
-            if let description = spec.description, !description.isEmpty {
-                SourceSheetNote(text: description)
-            }
+        GroupedSheet(title: spec.label, cancelTitle: phase == .form ? SourceAdminCopy.cancel : SourceAdminCopy.close, confirm: confirm) {
             switch phase {
             case .form: form
             case .running(let progress, let cancelling): running(progress, cancelling: cancelling)
             case .done(let summary): done(summary)
-            case .failed(let reason): ended(reason, color: Theme.danger)
-            case .cancelled: ended(SourceAdminCopy.importCancelled, color: Theme.textPrimary)
+            case .failed(let reason): ended(reason, symbol: "exclamationmark.circle.fill", color: Theme.danger)
+            case .cancelled: ended(SourceAdminCopy.importCancelled, symbol: "minus.circle", color: Theme.textSecondary)
             }
+        }
+    }
+
+    private var confirm: GroupedSheetConfirm? {
+        guard phase == .form else { return nil }
+        return GroupedSheetConfirm(title: SourceAdminCopy.importStart, enabled: spec.isComplete(values)) {
+            onStart(spec.submission(values))
         }
     }
 
     @ViewBuilder
     private var form: some View {
-        ForEach(spec.visibleFields(values)) { field in
-            VStack(alignment: .leading, spacing: 6) {
-                Text(field.required == true ? field.label : "\(field.label) \(SourceAdminCopy.importOptional)")
-                    .scaledFont(size: 14, weight: .medium)
-                    .foregroundStyle(Theme.textPrimary)
+        if let description = spec.description, !description.isEmpty {
+            Text(description)
+                .font(.subheadline)
+                .foregroundStyle(Theme.textSecondary)
+                .pageHeaderRow()
+        }
+        let fields = spec.visibleFields(values)
+        ForEach(fields) { field in
+            Section {
                 input(field)
-                if let help = field.help, !help.isEmpty {
-                    SourceSheetNote(text: help)
+            } header: {
+                if field.type != "select" { Text(label(field)) }
+            } footer: {
+                VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+                    if let help = field.help, !help.isEmpty { Text(help) }
+                    if field.id == fields.last(where: { $0.type != "select" && $0.type != "secret" })?.id {
+                        Text(SourceAdminCopy.importPathNote(device))
+                    }
                 }
             }
+            .textCase(nil)
+            .groupedRows()
         }
-        SourceSheetNote(text: SourceAdminCopy.importPathNote(device))
-        SourceSheetActions(
-            confirm: SourceAdminCopy.importStart,
-            enabled: spec.isComplete(values),
-            onCancel: { dismiss() },
-            onConfirm: { onStart(spec.submission(values)) }
-        )
+    }
+
+    private func label(_ field: HistoryImportSpec.Field) -> String {
+        field.required == true ? field.label : "\(field.label) \(SourceAdminCopy.importOptional)"
     }
 
     @ViewBuilder
@@ -77,95 +90,73 @@ struct HistoryImportSheet: View {
         let value = Binding(get: { values[field.key] ?? "" }, set: { values[field.key] = $0 })
         switch field.type {
         case "select":
-            Picker(field.label, selection: value) {
+            Picker(label(field), selection: value) {
                 Text(SourceAdminCopy.importChoose).tag("")
                 ForEach(field.options ?? [], id: \.value) { option in
                     Text(option.label).tag(option.value)
                 }
             }
             .pickerStyle(.menu)
-            .labelsHidden()
-            .tint(Theme.accent)
         case "secret":
-            SecureField(field.label, text: value).modifier(ImportFieldStyle())
+            SecureField(field.label, text: value).typedExactly()
         default:
-            TextField(field.label, text: value).modifier(ImportFieldStyle())
+            TextField(field.label, text: value, axis: .vertical).typedExactly()
         }
     }
 
     @ViewBuilder
     private func running(_ progress: HistoryImportProgress?, cancelling: Bool) -> some View {
-        Text(progress?.phase.map { "\($0)…" } ?? SourceAdminCopy.importStarting)
-            .scaledFont(size: 15)
-            .foregroundStyle(Theme.textPrimary)
-        ProgressView(value: progress?.fraction)
-            .progressViewStyle(.linear)
-            .tint(Theme.accent)
-            .accessibilityLabel(SourceAdminCopy.importProgress)
-        Text(counts(progress))
-            .scaledFont(size: 13)
-            .monospacedDigit()
-            .foregroundStyle(Theme.textSecondary)
-        if let detail = progress?.detail, !detail.isEmpty {
-            SourceSheetNote(text: detail)
+        Section {
+            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                Text(progress?.phase.map { "\($0)…" } ?? SourceAdminCopy.importStarting).font(.headline)
+                ProgressView(value: progress?.fraction)
+                    .progressViewStyle(.linear)
+                    .accessibilityLabel(SourceAdminCopy.importProgress)
+                Text(counts(progress)).font(.subheadline).monospacedDigit().foregroundStyle(Theme.textSecondary)
+                if let detail = progress?.detail, !detail.isEmpty {
+                    Text(detail).font(.subheadline).foregroundStyle(Theme.textSecondary)
+                }
+            }
+            .padding(.vertical, Theme.Spacing.xs)
+        } footer: {
+            Text(SourceAdminCopy.importRunsOn(device))
         }
-        SourceSheetNote(text: SourceAdminCopy.importRunsOn(device))
-        HStack {
-            Spacer()
-            Button(SourceAdminCopy.importCancel, role: .destructive, action: onCancelImport)
-                .foregroundStyle(cancelling ? Theme.textMuted : Theme.danger)
-                .frame(minHeight: Theme.tapTarget)
-                .disabled(cancelling)
+        .groupedRows()
+        Section {
+            GroupedActionRow(title: SourceAdminCopy.importCancel, destructive: true, running: cancelling, action: onCancelImport)
         }
+        .groupedRows()
     }
 
     private func counts(_ progress: HistoryImportProgress?) -> String {
         guard let processed = progress?.processed else { return SourceAdminCopy.importWorking }
         guard let total = progress?.total, total > 0 else { return SourceAdminCopy.importProcessed(processed) }
-        return "\(processed) / \(total)"
+        return "\(processed.formatted()) / \(total.formatted())"
     }
 
     @ViewBuilder
     private func done(_ summary: HistoryImportSummary) -> some View {
-        Text(SourceAdminCopy.importComplete)
-            .scaledFont(size: 15, weight: .medium)
-            .foregroundStyle(Theme.success)
-        ended(
-            [
-                SourceAdminCopy.importImported(summary.imported),
-                SourceAdminCopy.importMerged(summary.merged),
-                SourceAdminCopy.importSkipped(summary.skipped),
-            ].joined(separator: " · "),
-            color: Theme.textPrimary
-        )
+        ended(SourceAdminCopy.importComplete, symbol: "checkmark.circle.fill", color: Theme.success)
+        Section {
+            Text(SourceAdminCopy.importImported(summary.imported))
+            Text(SourceAdminCopy.importMerged(summary.merged))
+            Text(SourceAdminCopy.importSkipped(summary.skipped))
+        }
+        .groupedRows()
     }
 
-    @ViewBuilder
-    private func ended(_ text: String, color: Color) -> some View {
-        Text(text)
-            .scaledFont(size: 14)
-            .foregroundStyle(color)
-            .fixedSize(horizontal: false, vertical: true)
-        HStack {
-            Spacer()
-            Button(SourceAdminCopy.close) { dismiss() }
-                .foregroundStyle(Theme.accent)
-                .frame(minHeight: Theme.tapTarget)
+    private func ended(_ text: String, symbol: String, color: Color) -> some View {
+        Section {
+            Label { Text(text).font(.headline) } icon: { Image(systemName: symbol).foregroundStyle(color) }
         }
+        .groupedRows()
     }
 }
 
-/// A field for something typed exactly, such as a path.
-@available(iOS 17.0, *)
-private struct ImportFieldStyle: ViewModifier {
-    func body(content: Content) -> some View {
-        content
-            .textInputAutocapitalization(.never)
-            .autocorrectionDisabled()
-            .padding(.horizontal, Theme.Spacing.md)
-            .frame(minHeight: Theme.tapTarget)
-            .background(Theme.bgSecondary, in: RoundedRectangle(cornerRadius: 10))
-            .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.border))
+extension View {
+    /// For something typed exactly, such as a path.
+    fileprivate func typedExactly() -> some View {
+        textInputAutocapitalization(.never).autocorrectionDisabled()
     }
 }
 

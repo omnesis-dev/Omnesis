@@ -18,6 +18,14 @@ extension SerializedDescriptor {
 struct DeviceChoice: Identifiable, Equatable {
     let id: String
     let name: String
+    /// Not connected right now; it takes a change once it is back.
+    var offline = false
+}
+
+/// What a change does, in a sentence or two, and the rarer consequences behind it.
+struct ConsequenceText: Equatable {
+    let text: String
+    var details: String?
 }
 
 /// A change to which devices host a source.
@@ -51,8 +59,9 @@ struct SourceAdminOptions: Equatable {
 
     init(source: SourceRecord, descriptor: SerializedDescriptor?, devices: [DeviceRecord], thisDeviceId: String?) {
         let names = Dictionary(devices.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
+        let offline = Set(devices.filter { $0.online == false }.map(\.id))
         func choice(_ id: String) -> DeviceChoice {
-            DeviceChoice(id: id, name: deviceName(id, in: names))
+            DeviceChoice(id: id, name: deviceName(id, in: names), offline: offline.contains(id))
         }
         // A phone's own source is synced by this app, whatever sends it elsewhere.
         canSync = !source.pushBased || thisDeviceId.map(source.hosts) == true
@@ -79,21 +88,26 @@ struct SourceAdminOptions: Equatable {
         }
     }
 
-    /// What joining, leaving or moving does, once a device is picked.
-    func explanation(_ change: HostChange, device: DeviceChoice, sourceId: String) -> String {
+    /// What adding, removing or changing to `device` does, once it is picked.
+    func consequence(_ change: HostChange, device: DeviceChoice, sourceName: String) -> ConsequenceText {
         switch change {
         case .join:
-            return members.count > 1
-                ? SourceAdminCopy.joinBodyMany(name: device.name, id: sourceId)
-                : SourceAdminCopy.joinBodyOne(name: device.name, id: sourceId)
+            ConsequenceText(text: members.count > 1
+                ? SourceAdminCopy.joinBodyMany(name: device.name, source: sourceName)
+                : SourceAdminCopy.joinBodyOne(name: device.name, source: sourceName))
         case .detach:
-            let body = detachDeletes
-                ? SourceAdminCopy.detachPartitioned(device: device.name, id: sourceId)
-                : SourceAdminCopy.detachShared(device: device.name, id: sourceId)
-            return "\(body) \(SourceAdminCopy.detachTail)"
+            ConsequenceText(
+                text: detachDeletes
+                    ? SourceAdminCopy.detachPartitioned(device: device.name, source: sourceName)
+                    : SourceAdminCopy.detachShared(device: device.name, source: sourceName),
+                details: detachDeletes
+                    ? SourceAdminCopy.detachDetails
+                    : "\(SourceAdminCopy.detachSharedDetails) \(SourceAdminCopy.detachDetails)"
+            )
         case .move:
-            let from = members.first?.name ?? SourceAdminCopy.theDevice
-            return SourceAdminCopy.moveBody(toName: device.name, id: sourceId, fromName: from)
+            ConsequenceText(text: SourceAdminCopy.moveBody(
+                toName: device.name, source: sourceName, fromName: members.first?.name ?? SourceAdminCopy.theDevice
+            ))
         }
     }
 }

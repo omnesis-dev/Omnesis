@@ -39,51 +39,6 @@ struct SourceSheet<Content: View>: View {
     }
 }
 
-/// One radio row of a source's sheet.
-@available(iOS 17.0, *)
-struct SourceChoiceRow: View {
-    let title: String
-    var detail: String?
-    /// A caution shown under the detail, when there is one.
-    var note: String?
-    let selected: Bool
-    let onSelect: () -> Void
-
-    var body: some View {
-        Button(action: onSelect) {
-            HStack(alignment: detail == nil ? .center : .top, spacing: Theme.Spacing.sm) {
-                Image(systemName: selected ? "largecircle.fill.circle" : "circle")
-                    .font(.system(size: 20))
-                    .foregroundStyle(selected ? Theme.accent : Theme.textSecondary)
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(title)
-                        .scaledFont(size: 15, weight: .medium)
-                        .foregroundStyle(Theme.textPrimary)
-                    if let detail {
-                        Text(detail)
-                            .scaledFont(size: 13)
-                            .foregroundStyle(Theme.textSecondary)
-                    }
-                    if let note {
-                        Text(note)
-                            .scaledFont(size: 13)
-                            .foregroundStyle(Theme.warning)
-                    }
-                }
-                .multilineTextAlignment(.leading)
-                .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
-            }
-            .padding(.vertical, Theme.Spacing.md)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(selected ? [.isSelected] : [])
-    }
-}
-
 /// The cancel and confirm buttons closing a sheet.
 @available(iOS 17.0, *)
 struct SourceSheetActions: View {
@@ -131,15 +86,13 @@ struct SourceSheetNote: View {
     }
 }
 
-/// Picks the device that joins, leaves or takes over a source, and says what
-/// that does before it happens.
+/// Picks the device that starts, stops or takes over reading a source, and says what that does before it happens.
 @available(iOS 17.0, *)
 struct HostChangeSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     let change: HostChange
     let sourceName: String
-    let sourceId: String
     let options: SourceAdminOptions
     let onConfirm: (DeviceChoice) -> Void
     @State private var pickedId: String?
@@ -149,14 +102,12 @@ struct HostChangeSheet: View {
     init(
         change: HostChange,
         sourceName: String,
-        sourceId: String,
         options: SourceAdminOptions,
         picked: String? = nil,
         onConfirm: @escaping (DeviceChoice) -> Void
     ) {
         self.change = change
         self.sourceName = sourceName
-        self.sourceId = sourceId
         self.options = options
         self.onConfirm = onConfirm
         let devices = options.candidates(for: change)
@@ -166,37 +117,42 @@ struct HostChangeSheet: View {
     var body: some View {
         let devices = options.candidates(for: change)
         let picked = devices.first { $0.id == pickedId }
-        SourceSheet(title: title) {
+        let consequence = picked.map { options.consequence(change, device: $0, sourceName: sourceName) }
+        GroupedSheet(
+            title: change.menuTitle,
+            cancelTitle: SourceAdminCopy.cancel,
+            confirm: devices.isEmpty ? nil : GroupedSheetConfirm(
+                title: confirm, destructive: change == .detach, enabled: picked != nil
+            ) {
+                guard let picked else { return }
+                onConfirm(picked)
+                dismiss()
+            }
+        ) {
             if devices.isEmpty {
-                SourceSheetNote(text: SourceAdminCopy.joinEmpty)
+                Section { Text(SourceAdminCopy.joinEmpty).foregroundStyle(Theme.textSecondary) }.groupedRows()
             } else {
-                VStack(alignment: .leading, spacing: 0) {
+                Section {
                     ForEach(devices) { device in
-                        if device.id != devices.first?.id {
-                            Divider().background(Theme.borderLight)
-                        }
-                        SourceChoiceRow(title: device.name, selected: device.id == pickedId) { pickedId = device.id }
+                        GroupedChoiceRow(
+                            title: device.name,
+                            caption: device.offline ? SourceAdminCopy.deviceOffline : nil,
+                            selected: device.id == pickedId
+                        ) { pickedId = device.id }
                     }
+                } header: {
+                    Text(question).font(.subheadline).foregroundStyle(Theme.textPrimary)
+                } footer: {
+                    if let consequence { Text(consequence.text).font(.subheadline) }
                 }
+                .textCase(nil)
+                .groupedRows()
+                ConsequenceDetails(text: consequence?.details)
             }
-            if let picked {
-                SourceSheetNote(text: options.explanation(change, device: picked, sourceId: sourceId))
-            }
-            SourceSheetActions(
-                confirm: confirm,
-                destructive: change == .detach,
-                enabled: picked != nil,
-                onCancel: { dismiss() },
-                onConfirm: {
-                    guard let picked else { return }
-                    onConfirm(picked)
-                    dismiss()
-                }
-            )
         }
     }
 
-    private var title: String {
+    private var question: String {
         switch change {
         case .join: SourceAdminCopy.joinTitle(sourceName)
         case .detach: SourceAdminCopy.detachTitle(sourceName)
@@ -213,6 +169,24 @@ struct HostChangeSheet: View {
     }
 }
 
+/// The rarer consequences of a change, folded until asked for.
+@available(iOS 17.0, *)
+struct ConsequenceDetails: View {
+    let text: String?
+
+    var body: some View {
+        if let text {
+            Section {
+                DisclosureGroup(SourceAdminCopy.details) {
+                    Text(text).font(.subheadline).foregroundStyle(Theme.textSecondary)
+                }
+                .tint(Theme.textMuted)
+            }
+            .groupedRows()
+        }
+    }
+}
+
 private struct SourceSheetHeightKey: PreferenceKey {
     static let defaultValue: CGFloat = 420
 
@@ -223,22 +197,20 @@ private struct SourceSheetHeightKey: PreferenceKey {
 
 #if DEBUG
 @available(iOS 17.0, *)
-#Preview("Join a device") {
+#Preview("Add another device") {
     HostChangeSheet(
         change: .join,
         sourceName: "Notes",
-        sourceId: SourceAdminPreviewData.partitioned.id,
         options: SourceAdminPreviewData.partitionedOptions,
         onConfirm: { _ in }
     )
 }
 
 @available(iOS 17.0, *)
-#Preview("Detach — deletes the device's data") {
+#Preview("Remove a device — deletes its data") {
     HostChangeSheet(
         change: .detach,
         sourceName: "Notes",
-        sourceId: SourceAdminPreviewData.partitioned.id,
         options: SourceAdminPreviewData.partitionedOptions,
         picked: "dev_travel",
         onConfirm: { _ in }

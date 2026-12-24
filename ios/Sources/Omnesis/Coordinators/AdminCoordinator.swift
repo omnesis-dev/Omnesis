@@ -34,6 +34,7 @@ final class AdminCoordinator {
 
     private(set) var sources: [SourceRecord] = []
     private(set) var pendingSourceRemovals: [PendingSourceRemoval] = []
+    let historyImports = HistoryImports()
     /// Gateway-internal sources (a dataset the gateway hosts itself) from the same
     /// `/admin/sources` envelope. Rendered as read-only rows — counters,
     /// recent documents, per-document delete — with no sync actions.
@@ -434,6 +435,7 @@ final class AdminCoordinator {
         sourceRegistryRevision += 1
         pendingSourceRemovals = []
         pendingSourceResumes = []
+        historyImports.forgetAll()
         sources = []
         syncStatusesBySource = [:]
         deviceNamesById = [:]

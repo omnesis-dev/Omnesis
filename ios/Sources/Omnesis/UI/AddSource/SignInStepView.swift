@@ -65,7 +65,7 @@ struct SignInStepHeading: View {
         VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
             if let title {
                 Text(title)
-                    .font(.headline)
+                    .font(.title3.weight(.semibold))
                     .foregroundStyle(Theme.textPrimary)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
@@ -82,6 +82,7 @@ private struct SignInPageStep: View {
     let page: SignInStep.Page
     let providerName: String
     let machine: String?
+    @State private var pastes = false
     @Environment(\.openURL) private var openURL
 
     var body: some View {
@@ -95,9 +96,11 @@ private struct SignInPageStep: View {
             Button(AddSourceCopy.openSignIn) {
                 if let url = URL(string: page.url), SignInAddress.isWebPage(page.url) { openURL(url) }
             }
-            .buttonStyle(AccessPrimaryButtonStyle())
+            .buttonStyle(GroupedConfirmButtonStyle())
             AddSourceLead(text: AddSourceCopy.returnHere)
-            if page.acceptsPaste { SignInPasteForm(signIn: signIn) }
+            if page.acceptsPaste {
+                AddSourceFold(title: AddSourceCopy.notBack, isOpen: $pastes) { SignInPasteForm(signIn: signIn) }
+            }
         }
     }
 }
@@ -122,16 +125,16 @@ private struct LoopbackHandover: View {
             UIPasteboard.general.string = page.url
             isCopied = true
         }
-        .buttonStyle(AccessPrimaryButtonStyle())
+        .buttonStyle(GroupedConfirmButtonStyle())
         ShareLink(item: page.url) { Text(AddSourceCopy.shareLink) }
-            .buttonStyle(AccessSecondaryButtonStyle())
+            .buttonStyle(GroupedSecondaryButtonStyle())
         if isCopied {
             Label(AddSourceCopy.linkCopied, systemImage: "checkmark")
                 .font(.footnote)
                 .foregroundStyle(Theme.success)
         }
         AddSourceWorking(text: AddSourceCopy.loopbackWaiting(machine))
-        DisclosureGroup(isExpanded: $continuesHere) {
+        AddSourceFold(title: AddSourceCopy.continueHere, isOpen: $continuesHere) {
             VStack(alignment: .leading, spacing: Theme.Spacing.md) {
                 AddSourceLead(
                     text: page.acceptsPaste
@@ -141,14 +144,10 @@ private struct LoopbackHandover: View {
                 Button(AddSourceCopy.openHere) {
                     if let url = URL(string: page.url), SignInAddress.isWebPage(page.url) { openURL(url) }
                 }
-                .buttonStyle(AccessSecondaryButtonStyle())
+                .buttonStyle(GroupedSecondaryButtonStyle())
                 if page.acceptsPaste { SignInPasteForm(signIn: signIn) }
             }
-            .padding(.top, Theme.Spacing.md)
-        } label: {
-            Text(AddSourceCopy.continueHere).font(.subheadline.weight(.medium)).foregroundStyle(Theme.textPrimary)
         }
-        .tint(Theme.accent)
     }
 }
 
@@ -159,12 +158,13 @@ private struct SignInPasteForm: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            Text(AddSourceCopy.pasteLabel).font(.subheadline.weight(.medium)).foregroundStyle(Theme.textPrimary)
-            AddSourceTextInput(label: AddSourceCopy.pasteLabel, placeholder: AddSourceCopy.pastePlaceholder, text: $text)
-                .submitLabel(.send)
-                .onSubmit(send)
+            AddSourceGroup([0], id: \.self) { _ in
+                AddSourceTextInput(label: AddSourceCopy.pasteLabel, placeholder: AddSourceCopy.pastePlaceholder, text: $text)
+                    .submitLabel(.send)
+                    .onSubmit(send)
+            }
             Button(signIn.isSending ? AddSourceCopy.submitting : AddSourceCopy.submitCode, action: send)
-                .buttonStyle(AccessSecondaryButtonStyle())
+                .buttonStyle(GroupedSecondaryButtonStyle())
                 .disabled(signIn.isSending || text.trimmed.isEmpty)
         }
     }
@@ -194,11 +194,10 @@ private struct SignInScanStep: View {
                 item: picture,
                 preview: SharePreview(code.title ?? AddSourceCopy.scanWith(providerName), image: picture)
             ) { Text(AddSourceCopy.shareCode) }
-                .buttonStyle(AccessSecondaryButtonStyle())
+                .buttonStyle(GroupedSecondaryButtonStyle())
         }
-        Button(AddSourceCopy.copyPayload.localizedCapitalizedFirst) { UIPasteboard.general.string = code.data }
-            .font(.footnote)
-            .frame(minHeight: 44)
+        Button(AddSourceCopy.copyCode) { UIPasteboard.general.string = code.data }
+            .frame(maxWidth: .infinity, minHeight: 44)
             .tint(Theme.accent)
     }
 }
@@ -218,12 +217,19 @@ private struct SignInCodeStep: View {
 
     var body: some View {
         SignInStepHeading(title: question.challenge.title, instructions: question.challenge.instructions)
-        AddSourceTextInput(label: question.challenge.title, placeholder: "", text: $code)
-            .textContentType(.oneTimeCode)
-            .onSubmit(send)
-        if let problem { AddSourceProblem(text: problem) }
+        AddSourceGroup([0], id: \.self) { _ in
+            VStack(alignment: .leading, spacing: 6) {
+                TextField(question.challenge.title, text: $code)
+                    .font(.title3.monospacedDigit())
+                    .textContentType(.oneTimeCode)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .onSubmit(send)
+                if let problem { AddSourceProblem(text: problem) }
+            }
+        }
         Button(signIn.isSending ? AddSourceCopy.submitting : AddSourceCopy.proceed, action: send)
-            .buttonStyle(AccessPrimaryButtonStyle())
+            .buttonStyle(GroupedConfirmButtonStyle())
             .disabled(signIn.isSending || code.trimmed.isEmpty)
     }
 
@@ -254,7 +260,7 @@ private struct SignInFieldsStep: View {
 
     var body: some View {
         SignInStepHeading(title: question.challenge.title, instructions: question.challenge.instructions)
-        ForEach(question.challenge.fields) { field in
+        AddSourceGroup(question.challenge.fields) { field in
             SourceFormFieldRow(
                 field: field,
                 value: Binding(get: { values[field.name] ?? "" }, set: { values[field.name] = $0 }),
@@ -262,7 +268,7 @@ private struct SignInFieldsStep: View {
             )
         }
         Button(signIn.isSending ? AddSourceCopy.submitting : AddSourceCopy.proceed, action: send)
-            .buttonStyle(AccessPrimaryButtonStyle())
+            .buttonStyle(GroupedConfirmButtonStyle())
             .disabled(signIn.isSending)
     }
 
@@ -293,18 +299,11 @@ struct SignInFailedView: View {
             details: [problem.remedy, problem.wait.map(AddSourceCopy.tryAgainIn)].compactMap { $0 }
         )
         Button(AddSourceCopy.signInAgain) { host.retrySignIn() }
-            .buttonStyle(AccessPrimaryButtonStyle())
+            .buttonStyle(GroupedConfirmButtonStyle())
         if canChangeCredentials {
             Button(AddSourceCopy.useDifferentCreds) { host.changeCredentials() }
-                .buttonStyle(AccessSecondaryButtonStyle())
+                .buttonStyle(GroupedSecondaryButtonStyle())
         }
-    }
-}
-
-extension String {
-    /// A catalogue phrase at the start of a button.
-    var localizedCapitalizedFirst: String {
-        prefix(1).localizedUppercase + dropFirst()
     }
 }
 #endif

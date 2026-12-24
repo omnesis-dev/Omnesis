@@ -119,7 +119,7 @@ public enum SourceSettingsEditing {
                     id: "device:\(device.deviceId)",
                     scope: .device(device.deviceId),
                     title: device.online ? "On \(device.name)" : "On \(device.name) (offline)",
-                    hint: "Each device that hosts this source keeps its own value.",
+                    hint: "Each device that reads this source keeps its own value.",
                     fields: member,
                     values: device.values
                 )

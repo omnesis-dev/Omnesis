@@ -10,7 +10,7 @@ import SwiftUI
 /// counts, db size, embedding model). Per-source rows show count,
 /// indexing %, sync state, last sync, and last activity (with title
 /// of the most recent doc when available). Drill into
-/// `SourceDetailView` for actions + debug.
+/// `SourceDetailView` for actions.
 ///
 /// Data flow:
 ///   - Initial load: `/admin/sources` + `/admin/sync/status` +
@@ -92,20 +92,6 @@ struct SourcesView: View {
                     if !attention.isEmpty {
                         SourceAttentionSection(attention: attention, store: store, signingIn: $signingInAgain)
                             .padding(.horizontal, Theme.Spacing.lg)
-                    }
-
-                    ForEach(store.pendingSourceRemovals) { removal in
-                        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                            Label("Removing " + store.sourceDisplayName(forType: removal.type), systemImage: "trash")
-                                .font(.headline)
-                            Text(removal.accountId).font(.caption).foregroundStyle(Theme.textSecondary)
-                            Text("Gateway cleanup is still pending. Re-add this source after cleanup finishes. Pull to refresh its status.")
-                                .font(.footnote).foregroundStyle(Theme.textSecondary)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(Theme.Spacing.md)
-                        .background(Theme.bgSecondary, in: RoundedRectangle(cornerRadius: Theme.Radius.medium))
-                        .padding(.horizontal, Theme.Spacing.lg)
                     }
 
                     // A source whose pushes the gateway is refusing still
@@ -202,20 +188,28 @@ struct SourcesView: View {
             return lhs.accountId.localizedCaseInsensitiveCompare(rhs.accountId) == .orderedAscending
         }
         return VStack(spacing: 0) {
-            ForEach(Array(sorted.enumerated()), id: \.element.id) { index, source in
+            ForEach(sorted) { source in
                 NavigationLink {
                     SourceDetailView(sourceId: source.id)
                 } label: {
                     SourceRowView(source: source, store: store)
                 }
                 .buttonStyle(.plain)
-                if index < sorted.count - 1 {
-                    Divider()
-                        .background(Theme.borderLight)
-                        .padding(.leading, 44)
-                }
+                if source.id != sorted.last?.id || !store.pendingSourceRemovals.isEmpty { rowDivider }
+            }
+            ForEach(store.pendingSourceRemovals) { removal in
+                RemovingSourceRow(removal: removal, store: store)
+                if removal.id != store.pendingSourceRemovals.last?.id { rowDivider }
             }
         }
+    }
+
+    /// From where a row's text starts to where it ends.
+    private var rowDivider: some View {
+        Divider()
+            .overlay(Theme.border)
+            .padding(.leading, Theme.Spacing.md + 28 + Theme.Spacing.sm)
+            .padding(.trailing, Theme.Spacing.md)
     }
 
     private var emptyState: some View {
@@ -393,6 +387,36 @@ private struct OverviewCard: View {
 }
 
 // MARK: - One source row
+
+/// A source that is being removed, among the others until the last of its data is gone.
+@available(iOS 17.0, *)
+private struct RemovingSourceRow: View {
+    let removal: PendingSourceRemoval
+    let store: AppStore
+
+    var body: some View {
+        HStack(alignment: .top, spacing: Theme.Spacing.sm) {
+            SourceIconView(sourceId: removal.id, store: store, size: 28).padding(.top, 2)
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 6) {
+                    Text(store.sourceDisplayName(forType: removal.type))
+                        .scaledFont(size: 14, weight: .semibold)
+                        .foregroundStyle(Theme.textPrimary)
+                    Spacer(minLength: 6)
+                    OmnesisPill(text: SourceDetailCopy.removing, colors: Theme.PillColor.neutralPill)
+                }
+                Text(SourceDetailCopy.removingHint)
+                    .scaledFont(size: 11)
+                    .foregroundStyle(Theme.textSecondary)
+            }
+        }
+        .opacity(0.75)
+        .padding(.horizontal, Theme.Spacing.md)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+}
 
 @available(iOS 17.0, *)
 private struct SourceRowView: View {
@@ -599,536 +623,6 @@ private struct SourceRowView: View {
     }
 }
 
-// MARK: - Per-source detail view
-
-@available(iOS 17.0, *)
-struct SourceDetailView: View {
-    @Environment(AppStore.self) private var store
-    @Environment(\.dismiss) private var dismiss
-
-    let sourceId: String
-    @State private var showRemoveConfirm = false
-    @State private var showResyncConfirm = false
-    @State private var showDebugSheet = false
-    @State private var actionError: String?
-    @State private var actionInFlight = false
-    /// Where the last sync or resync went, or what a move did.
-    @State private var actionNote: String?
-    @State private var hostChange: HostChange?
-    @State private var importing = false
-    @State private var admin: SourceAdminModel
-
-    /// `admin` fills what the devices and the source's type declare without a
-    /// request; previews and snapshots pass it.
-    init(sourceId: String, admin: SourceAdminModel? = nil) {
-        self.sourceId = sourceId
-        _admin = State(initialValue: admin ?? SourceAdminModel())
-    }
-
-    var body: some View {
-        ScrollView {
-            if let source = store.sources.first(where: { $0.id == sourceId })
-                ?? (store.isInternalSource(sourceId) ? store.internalSourceRecord(for: sourceId) : nil) {
-                VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-                    SourceDetailHeader(source: source)
-                    statusCard(source: source)
-                    actionsCard(source: source)
-
-                    if !store.isInternalSource(source.id), !source.archived {
-                        Text(
-                            "Pause stops ingestion for the whole source and keeps its data and cursors. "
-                                + "Remove purges the entire source for all devices."
-                        )
-                        .font(.footnote).foregroundStyle(Theme.textSecondary)
-                    }
-                    if let actionNote {
-                        Text(actionNote)
-                            .font(.footnote)
-                            .foregroundStyle(Theme.textSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    aboutCard(source: source)
-
-                    if let err = actionError {
-                        Label(err, systemImage: "exclamationmark.triangle.fill")
-                            .font(.footnote)
-                            .foregroundStyle(Theme.danger)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                }
-                .padding(Theme.Spacing.lg)
-            } else {
-                Text("Source no longer exists")
-                    .foregroundStyle(Theme.textMuted)
-                    .padding()
-            }
-        }
-        .background(Theme.bgPrimary.ignoresSafeArea())
-        .navigationTitle(sourceTitle())
-        .navigationBarTitleDisplayMode(.inline)
-        .sheet(isPresented: $showRemoveConfirm) {
-            SourceDepartureConfirmation(sourceName: sourceTitle(), wholeSource: true) {
-                Task {
-                    await run { try await store.removeSource(sourceId: sourceId) }
-                    if actionError == nil { dismiss() }
-                }
-            }
-        }
-        .sourceResyncConfirmation(
-            isPresented: $showResyncConfirm,
-            prompt: SourceResyncPrompt(
-                offer: resyncOffer,
-                sourceName: sourceTitle(),
-                brainNote: sourceResyncBrainNote(status: store.statusSnapshot),
-                members: ResyncMembers(devices: adminOptions?.members ?? [], modes: adminOptions?.memberModes ?? [])
-            )
-        ) { mode, deviceId in
-            Task {
-                await run {
-                    let answer = try await store.resync(sourceId: sourceId, mode: mode, deviceId: deviceId)
-                    actionNote = answer.map { sourceActionNote($0, names: deviceNames) }
-                }
-            }
-        }
-        .sheet(item: $hostChange) { change in
-            if let adminOptions {
-                HostChangeSheet(change: change, sourceName: sourceTitle(), sourceId: sourceId, options: adminOptions) { device in
-                    Task { await run { try await changeHost(change, to: device) } }
-                }
-            }
-        }
-        .sheet(isPresented: $importing) {
-            if let spec = adminOptions?.historyImport {
-                historyImportSheet(spec)
-            }
-        }
-        .task(id: sourceId) {
-            guard let client = store.admin, !store.isInternalSource(sourceId) else { return }
-            await admin.load(sourceType: sourceType, client: client)
-        }
-        .sheet(isPresented: $showDebugSheet) {
-            SourceDebugSheet(sourceId: sourceId)
-        }
-        .omnesisColorScheme()
-    }
-
-    private func statusCard(source: SourceRecord) -> some View {
-        let status = store.syncStatusesBySource[source.id]
-        let raw = source.archived ? "historical" : !source.enabled ? "paused" : (status?.state ?? "idle")
-        return VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            HStack(spacing: 8) {
-                Text("STATUS")
-                    .scaledFont(size: 12, weight: .semibold)
-                    .tracking(0.5)
-                    .foregroundStyle(Theme.textSecondary)
-                Rectangle()
-                    .fill(Theme.border)
-                    .frame(height: 1)
-                    .frame(maxWidth: .infinity)
-                OmnesisPill(
-                    text: sourceStateLabel(raw),
-                    colors: Theme.pillColor(forState: raw, paused: !source.enabled && !source.archived)
-                )
-            }
-            .padding(.top, Theme.Spacing.md)
-            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                if let status {
-                    if let ago = formatTimeAgo(status.lastSyncAt) {
-                        SourceFactRow("Last sync", value: ago)
-                    }
-                    if let unit = status.unitName {
-                        SourceFactRow("Unit", value: unit)
-                    }
-                    if let progress = status.runningProgress {
-                        SyncProgressLine(
-                            progress: progress,
-                            unitName: status.unitName,
-                            fontSize: 11,
-                            color: Theme.textMuted
-                        )
-                    }
-                }
-                if let pct = store.indexStats?.bySource?[source.id]?.percentIndexed {
-                    HStack {
-                        Text("Indexed")
-                            .scaledFont(size: 12)
-                            .foregroundStyle(Theme.textSecondary)
-                        Spacer()
-                        Text("\(Int(pct))%")
-                            .scaledFont(size: 12, weight: .semibold)
-                            .foregroundStyle(pct >= 100 ? Theme.success : Theme.warning)
-                            .monospacedDigit()
-                    }
-                }
-            }
-        }
-    }
-
-    private func actionsCard(source: SourceRecord) -> some View {
-        // Gateway-internal sources have no sync engine, registration or host device to act on —
-        // Recent items is the whole card. Document deletion lives on that page.
-        VStack(spacing: 0) {
-            if !store.isInternalSource(source.id) {
-                if !source.archived {
-                    if adminOptions?.canSync != false {
-                        actionButton(
-                            label: actionInFlight ? "Working…" : "Sync now",
-                            systemImage: "arrow.triangle.2.circlepath",
-                            color: source.enabled ? Theme.accent : Theme.textMuted
-                        ) {
-                            Task {
-                                await run {
-                                    let outcome = try await store.triggerSync(sourceId: source.id)
-                                    actionNote = sourceActionNote(.sync(outcome), names: deviceNames)
-                                }
-                            }
-                        }
-                        .disabled(!source.enabled)
-                        Divider().background(Theme.borderLight)
-                    }
-                    actionButton(
-                        label: source.enabled ? "Pause sync — keep data" : "Resume sync",
-                        systemImage: source.enabled ? "pause.circle" : "play.circle",
-                        color: Theme.textPrimary
-                    ) {
-                        Task {
-                            await run {
-                                try await store.setEnabled(sourceId: source.id, enabled: !source.enabled)
-                            }
-                        }
-                    }
-                    Divider().background(Theme.borderLight)
-                    SignInAgainRow(source: source)
-                }
-                if let adminOptions {
-                    adminRows(adminOptions)
-                }
-                SourceSettingsLink(source: source)
-                actionButton(
-                    label: "Debug",
-                    systemImage: "ant",
-                    color: Theme.textPrimary
-                ) {
-                    showDebugSheet = true
-                }
-                Divider().background(Theme.borderLight)
-                if !source.archived, resyncOffer != .unavailable {
-                    actionButton(
-                        label: "Resync",
-                        systemImage: "arrow.counterclockwise.circle",
-                        color: resyncOffer == .wipeOnly ? Theme.danger : Theme.textPrimary
-                    ) {
-                        showResyncConfirm = true
-                    }
-                    Divider().background(Theme.borderLight)
-                }
-                if adminOptions?.historyImport != nil { importRow }
-                actionButton(
-                    label: "Remove entire source",
-                    systemImage: "trash",
-                    color: Theme.danger
-                ) {
-                    showRemoveConfirm = true
-                }
-                Divider().background(Theme.borderLight)
-            }
-            NavigationLink {
-                SourceRecentDocumentsView(sourceId: source.id)
-            } label: {
-                SourceNavigationRow("Recent items", systemImage: "doc.text.magnifyingglass", color: Theme.accent)
-            }
-            .buttonStyle(.plain)
-        }
-    }
-
-    @ViewBuilder
-    private var importRow: some View {
-        actionButton(label: SourceAdminCopy.importMenu, systemImage: "clock.arrow.circlepath", color: Theme.textPrimary) {
-            admin.historyImport.reset()
-            importing = true
-        }
-        Divider().background(Theme.borderLight)
-    }
-
-    /// The source's devices and page capture, where its type has them.
-    @ViewBuilder
-    private func adminRows(_ options: SourceAdminOptions) -> some View {
-        ForEach(options.hostChanges) { change in
-            let row: (label: String, symbol: String) = switch change {
-            case .join: (SourceAdminCopy.joinMenu, "plus.circle")
-            case .detach: (SourceAdminCopy.detachMenu, "minus.circle")
-            case .move: (SourceAdminCopy.moveMenu, "arrow.left.arrow.right")
-            }
-            actionButton(label: row.label, systemImage: row.symbol, color: Theme.textPrimary) { hostChange = change }
-            Divider().background(Theme.borderLight)
-        }
-        if options.capturesPages {
-            NavigationLink {
-                WebCaptureSettingsScreen(sourceId: sourceId)
-            } label: {
-                SourceNavigationRow(SourceAdminCopy.captureMenu, systemImage: "globe", color: Theme.textPrimary)
-            }
-            .buttonStyle(.plain)
-            Divider().background(Theme.borderLight)
-        }
-    }
-
-    private var adminOptions: SourceAdminOptions? {
-        guard !store.isInternalSource(sourceId), let source = store.sources.first(where: { $0.id == sourceId }) else {
-            return nil
-        }
-        return SourceAdminOptions(
-            source: source,
-            descriptor: admin.descriptor,
-            devices: admin.devices,
-            thisDeviceId: store.pairing?.deviceId
-        )
-    }
-
-    private var sourceType: String {
-        store.sources.first { $0.id == sourceId }?.type ?? sourceTypeFromId(sourceId)
-    }
-
-    private var deviceNames: [String: String] {
-        store.deviceNamesById.merging(admin.deviceNames) { _, latest in latest }
-    }
-
-    private func changeHost(_ change: HostChange, to device: DeviceChoice) async throws {
-        guard let client = store.admin else { throw GatewayClient.Error.invalidResponse }
-        actionNote = try await admin.change(change, sourceId: sourceId, device: device, client: client)
-        await store.refreshSources()
-        await admin.load(sourceType: sourceType, client: client)
-    }
-
-    private func historyImportSheet(_ spec: HistoryImportSpec) -> some View {
-        HistoryImportSheet(
-            spec: spec,
-            device: adminOptions?.members.first?.name ?? SourceAdminCopy.theDevice,
-            phase: admin.historyImport.phase,
-            onStart: { values in
-                guard let client = store.admin else { return }
-                admin.historyImport.start(values, gateway: .init(sourceId: sourceId, client: client))
-            },
-            onCancelImport: {
-                guard let client = store.admin else { return }
-                Task { await admin.historyImport.cancel(gateway: .init(sourceId: sourceId, client: client)) }
-            }
-        )
-    }
-
-    private func actionButton(
-        label: String,
-        systemImage: String,
-        color: Color,
-        action: @escaping () -> Void
-    )
-        -> some View {
-        Button(action: action) {
-            HStack(spacing: Theme.Spacing.sm) {
-                Image(systemName: systemImage)
-                    .font(.system(size: 14))
-                    .foregroundStyle(color)
-                    .frame(width: 20)
-                Text(label)
-                    .scaledFont(size: 14)
-                    .foregroundStyle(color)
-                Spacer()
-                if !actionInFlight {
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 11))
-                        .foregroundStyle(Theme.textMuted)
-                }
-            }
-            .padding(.horizontal, Theme.Spacing.md)
-            .padding(.vertical, 12)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .disabled(actionInFlight)
-    }
-
-    private func aboutCard(source: SourceRecord) -> some View {
-        FlatSection("About") {
-            VStack(alignment: .leading, spacing: 8) {
-                SourceFactRow("Type", value: source.type, mono: true)
-                SourceFactRow("Account", value: source.accountId, mono: true)
-                hostDevicesRow(source)
-                SourceFactRow("Source ID", value: source.id, mono: true)
-            }
-        }
-    }
-
-    /// Every host and its notices. A status member missing from the registration
-    /// still gets its line, so no device’s notices go unshown.
-    private func hostDevicesRow(_ source: SourceRecord) -> some View {
-        let entries = store.hostNoticeEntries(for: source)
-        return HStack(alignment: .top) {
-            Text(source.archived ? "Historical data from" : store.isInternalSource(source.id) ? "Host" : entries
-                .count == 1 ? "Host device" : "Host devices")
-                .scaledFont(size: 12)
-                .foregroundStyle(Theme.textSecondary)
-            Spacer(minLength: 12)
-            VStack(alignment: .trailing, spacing: 4) {
-                ForEach(entries) { entry in
-                    HStack(spacing: 4) {
-                        SourceNoticeIcons(notices: entry.notices, deviceName: entry.name)
-                        Text(entry.name)
-                            .scaledFont(size: 12, design: entry.isResolved ? nil : .monospaced)
-                            .foregroundStyle(Theme.textPrimary)
-                            .multilineTextAlignment(.trailing)
-                            .lineLimit(2)
-                    }
-                    if source.hostDeviceIds.count > 1, source.hosts(entry.id) {
-                        memberStateLine(source, deviceId: entry.id)
-                    }
-                }
-            }
-        }
-    }
-
-    private func memberStateLine(_ source: SourceRecord, deviceId: String) -> some View {
-        let state = SourceMemberState(
-            source: source,
-            status: store.syncStatusesBySource[source.id],
-            device: admin.devices.first { $0.id == deviceId },
-            deviceId: deviceId
-        )
-        return Text(state.label(ago: formatTimeAgo))
-            .scaledFont(size: 11)
-            .foregroundStyle(state.needsAttention ? Theme.danger : state == .syncing ? Theme.accent : Theme.textSecondary)
-    }
-
-    /// What Resync can do for this source on the paired gateway.
-    private var resyncOffer: SourceResyncOffer {
-        SourceResyncOffer(resyncModes: store.sources.first { $0.id == sourceId }?.resyncModes)
-    }
-
-    private func sourceTitle() -> String {
-        if let label = store.sourceLabel(forSourceId: sourceId) {
-            return label
-        }
-        guard let source = store.sources.first(where: { $0.id == sourceId }) else {
-            return sourceId
-        }
-        return store.sourceDisplayName(forType: source.type)
-    }
-
-    private func run(_ action: @escaping () async throws -> Void) async {
-        actionInFlight = true
-        actionNote = nil
-        defer { actionInFlight = false }
-        do {
-            try await action()
-            actionError = nil
-        } catch let e {
-            actionError = gatewayActionError(e)
-        }
-    }
-}
-
-// MARK: - Debug sheet
-
-/// Bottom sheet that fetches `/admin/sources/:id/debug` and renders the
-/// raw JSON response. The collector returns whatever per-source debug
-/// info it has — pretty-printing is sufficient for an iOS surface
-/// (anyone who needs to slice it goes to the portal).
-@available(iOS 17.0, *)
-struct SourceDebugSheet: View {
-    @Environment(AppStore.self) private var store
-    @Environment(\.dismiss) private var dismiss
-
-    let sourceId: String
-    @State private var output: String?
-    @State private var coverage: SourceCoverageState?
-    @State private var error: String?
-    @State private var loading = true
-
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-                    if let coverage {
-                        SourceCoverageView(state: coverage)
-                    }
-                    if loading {
-                        LoadingSkeleton(style: .detail, count: 8, label: "Fetching debug info…")
-                    } else if let error {
-                        Label(error, systemImage: "exclamationmark.triangle.fill")
-                            .foregroundStyle(Theme.danger)
-                    } else if let output {
-                        Text(output)
-                            .scaledFont(size: 11, design: .monospaced)
-                            .foregroundStyle(Theme.textPrimary)
-                            .textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                }
-                .padding(Theme.Spacing.lg)
-            }
-            .background(Theme.bgPrimary.ignoresSafeArea())
-            .navigationTitle("Debug")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .primaryAction) {
-                    Button("Done") { dismiss() }
-                        .tint(Theme.accent)
-                }
-            }
-            .task { await load() }
-        }
-        .omnesisColorScheme()
-    }
-
-    private func load() async {
-        guard !store.isInternalSource(sourceId) else {
-            error = "Internal sources have nothing to debug."
-            loading = false
-            return
-        }
-        guard let admin = store.admin else {
-            error = "Not paired"
-            loading = false
-            return
-        }
-        loading = true
-        do {
-            coverage = try await .read(admin.sourceWatermark(sourceId: sourceId))
-        } catch {
-            coverage = .unavailable(gatewayActionError(error))
-        }
-        do {
-            let value = try await admin.sourceDebug(sourceId: sourceId)
-            output = prettyPrint(value)
-        } catch let e {
-            error = gatewayActionError(e)
-        }
-        loading = false
-    }
-
-    /// Recursive pretty-printer for JSONValue. Two-space indent.
-    private func prettyPrint(_ v: JSONValue, indent: Int = 0) -> String {
-        let pad = String(repeating: "  ", count: indent)
-        switch v {
-        case .null: return "null"
-        case .bool(let b): return b ? "true" : "false"
-        case .int(let i): return "\(i)"
-        case .double(let d): return "\(d)"
-        case .string(let s): return "\"\(s)\""
-        case .array(let arr):
-            if arr.isEmpty { return "[]" }
-            let inner = arr.map { prettyPrint($0, indent: indent + 1) }
-            return "[\n" + inner.map { pad + "  " + $0 }.joined(separator: ",\n") + "\n" + pad + "]"
-        case .object(let obj):
-            if obj.isEmpty { return "{}" }
-            let keys = obj.keys.sorted()
-            let inner = keys.map { key in
-                "\"\(key)\": " + prettyPrint(obj[key] ?? .null, indent: indent + 1)
-            }
-            return "{\n" + inner.map { pad + "  " + $0 }.joined(separator: ",\n") + "\n" + pad + "}"
-        }
-    }
-}
-
 /// Format an ISO timestamp as a compact relative phrase. Returns nil
 /// if the input is missing or unparseable so callers can omit the row.
 func timeAgo(_ iso: String?) -> String? {
@@ -1207,71 +701,6 @@ func humanName(for type: String) -> String {
             indexStats: PreviewMocks.indexStats,
             sourcesError: URLError(.notConnectedToInternet)
         ))
-}
-
-@available(iOS 17.0, *)
-#Preview("Source detail — synced") {
-    NavigationStack {
-        SourceDetailView(sourceId: PreviewMocks.sourceAppleNotes.id)
-            .environment(AppStore.preview(
-                sources: PreviewMocks.sources,
-                statusesBySource: PreviewMocks.syncStatuses,
-                deviceNames: PreviewMocks.deviceNames,
-                indexStats: PreviewMocks.indexStats
-            ))
-    }
-}
-
-@available(iOS 17.0, *)
-#Preview("Source detail — multiple hosts, pause keeps data, removal affects every host") {
-    NavigationStack {
-        SourceDetailView(sourceId: PreviewMocks.sourceAppleHealth.id)
-            .environment(AppStore.preview(
-                sources: PreviewMocks.sources,
-                statusesBySource: PreviewMocks.syncStatuses,
-                deviceNames: PreviewMocks.deviceNames,
-                indexStats: PreviewMocks.indexStats
-            ))
-    }
-}
-
-@available(iOS 17.0, *)
-#Preview("Source detail — syncing") {
-    NavigationStack {
-        SourceDetailView(sourceId: PreviewMocks.sourceGmail.id)
-            .environment(AppStore.preview(
-                sources: PreviewMocks.sources,
-                statusesBySource: PreviewMocks.syncStatuses,
-                deviceNames: PreviewMocks.deviceNames,
-                indexStats: PreviewMocks.indexStats
-            ))
-    }
-}
-
-@available(iOS 17.0, *)
-#Preview("Source detail — notices beside each member device") {
-    NavigationStack {
-        SourceDetailView(sourceId: PreviewMocks.sourceSharedVault.id)
-            .environment(AppStore.preview(
-                sources: PreviewMocks.sources,
-                statusesBySource: PreviewMocks.syncStatuses,
-                deviceNames: PreviewMocks.deviceNames,
-                indexStats: PreviewMocks.indexStats
-            ))
-    }
-}
-
-@available(iOS 17.0, *)
-#Preview("Source detail — error") {
-    NavigationStack {
-        SourceDetailView(sourceId: PreviewMocks.sourceWhatsApp.id)
-            .environment(AppStore.preview(
-                sources: PreviewMocks.sources,
-                statusesBySource: PreviewMocks.syncStatuses,
-                deviceNames: PreviewMocks.deviceNames,
-                indexStats: PreviewMocks.indexStats
-            ))
-    }
 }
 #endif
 #endif

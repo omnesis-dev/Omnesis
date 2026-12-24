@@ -11,8 +11,12 @@ struct AddSourceFlowView: View {
     @State private var showsPairing = false
     @Environment(\.dismiss) private var dismiss
 
-    init(flow: AddSourceFlow, onDone: @escaping () -> Void) {
+    /// The devices a source could move to, when a preview knows them.
+    private let moveFrom: SourceAdminModel?
+
+    init(flow: AddSourceFlow, moveFrom: SourceAdminModel? = nil, onDone: @escaping () -> Void) {
         _flow = State(initialValue: flow)
+        self.moveFrom = moveFrom
         self.onDone = onDone
     }
 
@@ -39,10 +43,13 @@ struct AddSourceFlowView: View {
         HStack(alignment: .top, spacing: Theme.Spacing.md) {
             SourceOfferIcon(offer: flow.offer, size: 36)
             VStack(alignment: .leading, spacing: 4) {
-                Text(flow.offer.name).font(.title3.weight(.semibold)).foregroundStyle(Theme.textPrimary)
+                Text(flow.offer.name)
+                    .font(.title2.weight(.semibold))
+                    .foregroundStyle(Theme.textPrimary)
+                    .accessibilityAddTraits(.isHeader)
                 if !flow.offer.summary.isEmpty { AddSourceLead(text: flow.offer.summary) }
                 if flow.offer.experimental {
-                    OmnesisPill(text: AddSourceCopy.experimental, colors: Theme.PillColor.neutralPill)
+                    Text(AddSourceCopy.experimental).font(.footnote).foregroundStyle(Theme.textMuted)
                 }
             }
         }
@@ -53,7 +60,7 @@ struct AddSourceFlowView: View {
         switch flow.stage {
         case .working(let text): AddSourceWorking(text: text)
         case .guide(let guide): SourceSetupGuideView(guide: guide) { showsPairing = true }
-        case .join, .configure, .enable, .exclusive, .paused, .pickComputer: AddSourceChoiceStage(flow: flow)
+        case .join, .configure, .enable, .exclusive, .paused, .pickComputer: AddSourceChoiceStage(flow: flow, moveFrom: moveFrom)
         case .form: AddSourceFormView(flow: flow)
         case .choose(let offer): AccountChoiceView(flow: flow, offer: offer).id(offer.fresh)
         case .credentials(let ask):
@@ -85,19 +92,20 @@ struct AddSourceFlowView: View {
     @ViewBuilder
     private func closing(_ note: AddSourceNote) -> some View {
         note
-        Button(AddSourceCopy.back) { dismiss() }.buttonStyle(AccessSecondaryButtonStyle())
+        Button(AddSourceCopy.back) { dismiss() }.buttonStyle(GroupedSecondaryButtonStyle())
     }
 
     private var cancelButton: some View {
         Button(AddSourceCopy.cancel) { dismiss() }
             .frame(maxWidth: .infinity, minHeight: 44)
-            .tint(Theme.danger)
+            .tint(Theme.textSecondary)
     }
 }
 
 /// The stages that ask which computer, or what to do with a source that is there already.
 private struct AddSourceChoiceStage: View {
     let flow: AddSourceFlow
+    let moveFrom: SourceAdminModel?
 
     private var name: String {
         flow.offer.name
@@ -107,44 +115,41 @@ private struct AddSourceChoiceStage: View {
         switch flow.stage {
         case .pickComputer(let hosts):
             if let problem = flow.pickProblem { AddSourceNote(tone: .danger, text: problem) }
-            AddSourceLead(text: AddSourceCopy.pickComputer(name))
-            ForEach(hosts) { host in AddSourceOptionRow(title: host.name) { flow.use(host) } }
+            AddSourceQuestion(text: AddSourceCopy.pickComputer(name))
+            AddSourceGroup(hosts) { host in AddSourceOptionRow(title: host.name) { flow.use(host) } }
         case .join(let source, let hostName, let candidates, let members):
-            AddSourceLead(text: AddSourceCopy.joinHint(name, source.id, hostName, source.multiDeviceMode))
-            ForEach(candidates) { device in
-                AddSourceOptionRow(title: AddSourceCopy.joinFrom(device.name), systemImage: DeviceSymbol.name(device.kind)) {
+            AddSourceQuestion(text: AddSourceCopy.joinHint(name, hostName))
+            AddSourceGroup(candidates) { device in
+                AddSourceOptionRow(title: device.name, systemImage: DeviceSymbol.name(device.kind)) {
                     flow.join(source, from: device)
                 }
             }
             if !members.isEmpty {
-                AddSourceLead(text: AddSourceCopy.orUpdateMember)
-                configureRows(source, members)
+                configureRows(source, members, title: AddSourceCopy.orUpdateMember)
             }
         case .configure(let source, let members):
-            AddSourceLead(text: AddSourceCopy.memberConfigureHint(name))
+            AddSourceQuestion(text: AddSourceCopy.memberConfigureHint(name))
             configureRows(source, members)
         case .enable(let source, let mode):
-            AddSourceLead(text: AddSourceCopy.enableModeHint(name, mode))
-            Button(AddSourceCopy.enableModeBtn(mode)) { flow.enable(source, mode: mode) }
-                .buttonStyle(AccessPrimaryButtonStyle())
+            AddSourceQuestion(text: AddSourceCopy.enableModeHint(name))
+            Button(AddSourceCopy.enableModeBtn) { flow.enable(source, mode: mode) }
+                .buttonStyle(GroupedConfirmButtonStyle())
         case .exclusive(let source, let hostName):
-            AddSourceNote(tone: .info, text: AddSourceCopy.exclusiveBanner(name, source.id, hostName))
-            NavigationLink { SourceDetailView(sourceId: source.id) } label: { Text(AddSourceCopy.openSource) }
-                .buttonStyle(AccessSecondaryButtonStyle())
+            AddSourceExclusiveStage(name: name, sourceId: source.id, hostName: hostName, admin: moveFrom)
         case .paused(let source, let hostName):
             AddSourceNote(
                 tone: .info,
-                title: AddSourceCopy.pausedBanner(name, source.id, hostName),
+                title: AddSourceCopy.pausedBanner(name, hostName),
                 text: AddSourceCopy.pausedHint(hostName)
             )
             Button(AddSourceCopy.resume) { flow.resume(source, hostName: hostName) }
-                .buttonStyle(AccessPrimaryButtonStyle())
+                .buttonStyle(GroupedConfirmButtonStyle())
         default: EmptyView()
         }
     }
 
-    private func configureRows(_ source: ListedSource, _ members: [HostDevice]) -> some View {
-        ForEach(members) { device in
+    private func configureRows(_ source: ListedSource, _ members: [HostDevice], title: String? = nil) -> some View {
+        AddSourceGroup(members, title: title) { device in
             AddSourceOptionRow(title: AddSourceCopy.configureName(device.name), systemImage: DeviceSymbol.name(device.kind)) {
                 flow.configure(source, on: device)
             }
@@ -159,48 +164,123 @@ private enum DeviceSymbol {
     }
 }
 
+/// The question a choice answers.
+struct AddSourceQuestion: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .font(.headline)
+            .foregroundStyle(Theme.textPrimary)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// A source one computer already reads, of a kind only one can: open it, or let another computer take it over.
+private struct AddSourceExclusiveStage: View {
+    let name: String
+    let sourceId: String
+    let hostName: String
+    @State private var admin: SourceAdminModel
+    @State private var moving: HostChange?
+    @State private var outcome: ActionOutcome?
+    @State private var isMoving = false
+    @Environment(AppStore.self) private var store
+
+    init(name: String, sourceId: String, hostName: String, admin: SourceAdminModel?) {
+        self.name = name
+        self.sourceId = sourceId
+        self.hostName = hostName
+        _admin = State(initialValue: admin ?? SourceAdminModel())
+    }
+
+    var body: some View {
+        if let outcome {
+            AddSourceNote(tone: outcome.failed ? .danger : .success, text: outcome.text)
+        }
+        if outcome?.failed != false {
+            AddSourceQuestion(text: AddSourceCopy.exclusiveBanner(name, hostName))
+        }
+        if isMoving {
+            AddSourceWorking(text: AddSourceCopy.checking)
+        } else if let options, !options.move.isEmpty, outcome?.failed != false {
+            Button(AddSourceCopy.moveInstead) { moving = .move }.buttonStyle(GroupedConfirmButtonStyle())
+        }
+        NavigationLink { SourceDetailView(sourceId: sourceId) } label: { Text(AddSourceCopy.openSource) }
+            .buttonStyle(GroupedSecondaryButtonStyle())
+            .sheet(item: $moving) { change in
+                if let options {
+                    HostChangeSheet(change: change, sourceName: name, options: options) { device in Task { await move(to: device) } }
+                }
+            }
+            .task {
+                guard admin.descriptor == nil, let client = store.admin else { return }
+                await admin.load(sourceType: sourceTypeOf(sourceId), client: client)
+            }
+    }
+
+    private var options: SourceAdminOptions? {
+        store.sources.first { $0.id == sourceId }.map {
+            SourceAdminOptions(
+                source: $0, descriptor: admin.descriptor, devices: admin.devices, thisDeviceId: store.pairing?.deviceId
+            )
+        }
+    }
+
+    private func move(to device: DeviceChoice) async {
+        guard let client = store.admin else { return }
+        isMoving = true
+        defer { isMoving = false }
+        do {
+            let note = try await admin.change(.move, sourceId: sourceId, sourceName: name, device: device, client: client)
+            await store.refreshSources()
+            outcome = note.map { ActionOutcome(text: $0) }
+        } catch {
+            outcome = ActionOutcome(text: gatewayActionError(error), failed: true)
+        }
+    }
+}
+
 /// The values a source needs, and the settings that may be chosen with them.
 private struct AddSourceFormView: View {
     @Bindable var flow: AddSourceFlow
     @State private var showsSettings = false
 
     var body: some View {
-        ForEach(flow.form.fields) { field in
-            SourceFormFieldRow(
-                field: field,
-                value: Binding(
-                    get: { flow.form.values[field.name] ?? "" },
-                    set: { flow.form.values[field.name] = $0 }
-                ),
-                problem: flow.form.problems[field.name]
-            )
+        if !flow.form.fields.isEmpty {
+            AddSourceGroup(flow.form.fields) { field in
+                SourceFormFieldRow(
+                    field: field,
+                    value: Binding(
+                        get: { flow.form.values[field.name] ?? "" },
+                        set: { flow.form.values[field.name] = $0 }
+                    ),
+                    problem: flow.form.problems[field.name]
+                )
+            }
         }
         if !flow.form.settings.isEmpty {
-            DisclosureGroup(isExpanded: $showsSettings) {
-                VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
-                    AddSourceLead(text: AddSourceCopy.moreSettingsHint)
-                    ForEach(flow.form.settings) { field in
-                        SourceSettingFieldRow(
-                            field: field,
-                            current: nil,
-                            scope: .shared,
-                            draft: flow.form.drafts[field.name],
-                            problem: flow.form.problems[field.name],
-                            disabled: flow.isCheckingForm
-                        ) { flow.form.drafts[field.name] = $0 }
-                    }
+            AddSourceFold(title: AddSourceCopy.moreSettings, isOpen: $showsSettings) {
+                AddSourceGroup(flow.form.settings, id: \.name, title: AddSourceCopy.moreSettingsHint) { field in
+                    SourceSettingFieldRow(
+                        field: field,
+                        current: nil,
+                        scope: .shared,
+                        draft: flow.form.drafts[field.name],
+                        problem: flow.form.problems[field.name],
+                        disabled: flow.isCheckingForm
+                    ) { flow.form.drafts[field.name] = $0 }
                 }
-                .padding(.top, Theme.Spacing.md)
-            } label: {
-                Text(AddSourceCopy.moreSettings).font(.subheadline.weight(.medium)).foregroundStyle(Theme.textPrimary)
             }
-            .tint(Theme.accent)
+            .padding(.horizontal, showsSettings ? 0 : Theme.Spacing.xs)
             .onChange(of: flow.form.problems) { _, problems in
                 if flow.form.settings.contains(where: { problems[$0.name] != nil }) { showsSettings = true }
             }
         }
         Button(flow.isCheckingForm ? AddSourceCopy.checking : AddSourceCopy.proceed) { flow.submitForm() }
-            .buttonStyle(AccessPrimaryButtonStyle())
+            .buttonStyle(GroupedConfirmButtonStyle())
             .disabled(flow.isCheckingForm)
     }
 }
@@ -218,30 +298,25 @@ private struct AccountChoiceView: View {
     }
 
     var body: some View {
-        AddSourceLead(text: lead)
-        VStack(spacing: 0) {
-            ForEach(offer.fresh, id: \.self) { account in
-                Toggle(isOn: Binding(
-                    get: { ticked.contains(account) },
-                    set: { if $0 { ticked.insert(account) } else { ticked.remove(account) } }
-                )) {
-                    Text(account).font(.body).foregroundStyle(Theme.textPrimary).textSelection(.enabled)
-                }
-                .tint(Theme.accent)
-                .padding(Theme.Spacing.md)
-                if account != offer.fresh.last { Divider() }
+        AddSourceQuestion(text: lead)
+        AddSourceGroup(offer.fresh, id: \.self) { account in
+            Toggle(isOn: Binding(
+                get: { ticked.contains(account) },
+                set: { if $0 { ticked.insert(account) } else { ticked.remove(account) } }
+            )) {
+                Text(account).font(.body).foregroundStyle(Theme.textPrimary).textSelection(.enabled)
             }
+            .tint(Theme.accent)
         }
-        .background(Theme.bgSecondary, in: RoundedRectangle(cornerRadius: Theme.Radius.large))
         if !offer.alreadyAdded.isEmpty {
             AddSourceLead(text: AddSourceCopy.alreadyList(offer.alreadyAdded.joined(separator: ", ")))
         }
         Button(AddSourceCopy.proceed) { flow.add(offer.fresh.filter(ticked.contains)) }
-            .buttonStyle(AccessPrimaryButtonStyle())
+            .buttonStyle(GroupedConfirmButtonStyle())
             .disabled(ticked.isEmpty)
         if flow.offer.hasAuthFlow {
             Button(AddSourceCopy.connectDifferent(flow.offer.name)) { flow.connectDifferentAccount() }
-                .buttonStyle(AccessSecondaryButtonStyle())
+                .buttonStyle(GroupedSecondaryButtonStyle())
         }
     }
 
@@ -263,8 +338,8 @@ private struct AddSourceReportView: View {
             AddSourceNote(tone: line.isRefusal ? .warning : .success, title: line.title, text: line.detail)
         }
         SignInAftermath(notices: report.notices, accessEndsAt: report.accessEndsAt)
-        Button(AddSourceCopy.done, action: onDone).buttonStyle(AccessPrimaryButtonStyle())
-        Button(AddSourceCopy.addAnother, action: onAddAnother).buttonStyle(AccessSecondaryButtonStyle())
+        Button(AddSourceCopy.done, action: onDone).buttonStyle(GroupedConfirmButtonStyle())
+        Button(AddSourceCopy.addAnother, action: onAddAnother).buttonStyle(GroupedSecondaryButtonStyle())
     }
 }
 
@@ -289,14 +364,14 @@ private struct SourceSetupGuideView: View {
 
     var body: some View {
         if let guide {
-            Text(guide.title).font(.headline).foregroundStyle(Theme.textPrimary).accessibilityAddTraits(.isHeader)
+            AddSourceQuestion(text: guide.title)
             ForEach(guide.paragraphs, id: \.self) { MarkdownView(text: $0, bodySize: 15) }
             ForEach(guide.links, id: \.url) { link in
-                Button(link.label) { openURL(link.url) }.buttonStyle(AccessSecondaryButtonStyle())
+                Button(link.label) { openURL(link.url) }.buttonStyle(GroupedSecondaryButtonStyle())
             }
             if let note = guide.note { AddSourceNote(tone: .info, text: note) }
             if let pairing = guide.pairing {
-                Button(pairing.label, action: onPair).buttonStyle(AccessPrimaryButtonStyle())
+                Button(pairing.label, action: onPair).buttonStyle(GroupedConfirmButtonStyle())
             }
         } else {
             AddSourceNote(tone: .warning, title: AddSourceCopy.guideTitle, text: AddSourceCopy.guideUnavailable)

@@ -1205,54 +1205,7 @@ extension SettingsView {
     }
 }
 
-/// The same lifecycle explanation is used for Settings and source removal.
-@available(iOS 17.0, *)
-struct SourceDepartureConfirmation: View {
-    @Environment(\.dismiss) private var dismiss
-    var sourceName: String
-    var wholeSource = false
-    var onConfirm: () -> Void
-
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    Text(sourceName).font(.title2.bold())
-                    Text(wholeSource
-                        ? LocalSourceDepartureRequest.wholeSourceExplanation
-                        : LocalSourceDepartureRequest.explanation)
-                    Text(LocalSourceDepartureRequest.deletionLimits)
-                        .font(.footnote).foregroundStyle(.secondary)
-                    Button(wholeSource ? "Remove entire source" : "Stop contributing", role: .destructive) {
-                        onConfirm()
-                        dismiss()
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .tint(Theme.danger)
-                    Button("Cancel", role: .cancel) { dismiss() }
-                        .buttonStyle(.bordered)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding()
-            }
-            .background(Theme.bgPrimary.ignoresSafeArea())
-            .navigationTitle(wholeSource ? "Remove source?" : "Leave source?")
-            .navigationBarTitleDisplayMode(.inline)
-        }
-    }
-}
-
 #if DEBUG
-@available(iOS 17.0, *)
-#Preview("Device departure — membership may change or be offline") {
-    SourceDepartureConfirmation(sourceName: humanName(for: PreviewMocks.sourceAppleHealth.type), onConfirm: {})
-}
-
-@available(iOS 17.0, *)
-#Preview("Whole source deletion") {
-    SourceDepartureConfirmation(sourceName: humanName(for: PreviewMocks.sourceAppleHealth.type), wholeSource: true, onConfirm: {})
-}
-
 @available(iOS 17.0, *)
 #Preview("Settings — offline activation pending") {
     SettingsView(initialDestination: .root, previewData: true)

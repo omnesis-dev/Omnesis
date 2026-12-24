@@ -22,7 +22,6 @@ extension PreviewSnapshotTests {
             ("join", Data.flow(tasks, .join(
                 source, hostName: Data.studio.name, candidates: [Data.catalogue.devices[1]], members: [Data.catalogue.devices[0]]
             ))),
-            ("exclusive", Data.flow(tasks, .exclusive(source, hostName: Data.studio.name))),
             ("form", Data.flow(Data.notes, .form, form: Data.notesForm)),
             ("accounts", Data.flow(Data.mail, .choose(AccountOffer(
                 fresh: ["maya@example.com", "team@example.org"], alreadyAdded: ["david@example.com"], isFromSignIn: true
@@ -39,6 +38,21 @@ extension PreviewSnapshotTests {
         for (name, flow) in stages {
             snapshot(AddSourceStagePreview(flow: flow), name: "add-source-\(name)")
         }
+    }
+
+    /// A source only one computer can read offers to move it from here.
+    func testAddSourceOffersToMoveIt() {
+        let source = SourceAdminPreviewData.exclusive
+        let flow = Data.flow(Data.notes, .exclusive(
+            ListedSource(id: source.id, type: source.type, accountId: source.accountId, deviceId: source.deviceId),
+            hostName: "studio-mac"
+        ))
+        let admin = SourceAdminModel(devices: SourceAdminPreviewData.devices, descriptor: SourceAdminPreviewData.descriptor)
+        snapshot(
+            NavigationStack { AddSourceFlowView(flow: flow, moveFrom: admin) {} }
+                .environment(AppStore.preview(sources: [source])),
+            name: "add-source-exclusive"
+        )
     }
 
     func testAddSourceSignInSteps() {
