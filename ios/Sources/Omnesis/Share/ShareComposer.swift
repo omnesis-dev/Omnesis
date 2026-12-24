@@ -405,9 +405,9 @@ struct ShareComposer: View {
             ))
         } else if part.isImage {
             Text(String(localized: """
-                Your gateway discards the image after processing and keeps text if OCR is configured. \
-                Your iPhone resizes the image and removes location data before sending.
-                """))
+            Your gateway discards the image after processing and keeps text if OCR is configured. \
+            Your iPhone resizes the image and removes location data before sending.
+            """))
         } else if part.kind == .file, !part.keepOriginal {
             Text(String(localized: "The gateway discards the original after text extraction, even if the file can’t be read."))
         } else if !part.fields.isEmpty {

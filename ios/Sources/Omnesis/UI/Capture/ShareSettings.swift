@@ -46,9 +46,9 @@ struct ShareSettings: View {
                 }
             } header: { Text(String(localized: "Default for this iPhone")) } footer: {
                 Text(String(localized: """
-                    You can change each link before saving. Enrichment reveals the link and your gateway’s IP address to the site. \
-                    Full text can include articles and captions.
-                    """))
+                You can change each link before saving. Enrichment reveals the link and your gateway’s IP address to the site. \
+                Full text can include articles and captions.
+                """))
             }
             if !settings.rules.isEmpty {
                 Section("Site preferences") {
