@@ -235,7 +235,7 @@ extension PreviewSnapshotTests {
                 "criteria":["At least one side is not a person: a room, a list or a team mailbox.",
                 "Both sides are people."]},
               "samePerson":{"instructions":"Do both sides describe the same human being?",
-                "criteria":["Different people.","Cannot tell from this evidence.","The same person: one individual under two addresses."]}}},
+                "criteria":["Different people.","Cannot tell from this evidence.","The same person: one individual, two addresses."]}}},
           "response":{"model":"example-judge","answers":{
             "individuals":{"type":"score","score":0.98,"probabilities":{"0":0.02,"1":0.98}},
             "samePerson":{"type":"score","score":1.9,"confidence":0.8,

@@ -87,10 +87,12 @@ class MergePagesUiTest {
         compose.onNodeWithTag("merge-candidate-merge").assertIsNotEnabled()
     }
 
-    @Test fun `the score is behind the details row`() {
+    @Test fun `the score is behind the technical details`() {
         show { Duplicates() }
         compose.onNodeWithText("Score", substring = true).assertDoesNotExist()
         compose.onNodeWithText("Details").performScrollTo().performClick()
+        compose.onNodeWithText("Score", substring = true).assertDoesNotExist()
+        compose.onNodeWithTag("merge-judgement-technical").performScrollTo().performClick()
         compose.onNodeWithText("Score", substring = true).assertExists()
     }
 
