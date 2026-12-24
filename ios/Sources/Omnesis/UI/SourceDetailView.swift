@@ -92,7 +92,8 @@ struct SourceDetailView: View {
                     .groupedRows()
                 everyday(source)
                 if !store.isInternalSource(source.id) {
-                    occasional(source)
+                    // Data nothing reads any more has nothing to change, and an empty section still takes its space.
+                    if !source.archived { occasional(source) }
                     devices(source)
                 }
                 Section {
@@ -146,12 +147,12 @@ struct SourceDetailView: View {
                 }
             }
             SourceSettingsLink(source: source)
-            if !source.archived { pauseRow(source) }
-            if !source.archived, problemSignIn(source) == nil, admin.hasSignIn, let group = store.signInBehind(source) {
+            pauseRow(source)
+            if problemSignIn(source) == nil, admin.hasSignIn, let group = store.signInBehind(source) {
                 GroupedActionRow(title: AddSourceCopy.signInAgain, symbol: "person.badge.key") { signingIn = group }
                     .disabled(isBusy())
             }
-            if !source.archived, resyncOffer != .unavailable {
+            if resyncOffer != .unavailable {
                 GroupedActionRow(
                     title: SourceDetailCopy.resync, symbol: "arrow.counterclockwise", running: running == .resync
                 ) { showResyncConfirm = true }
@@ -169,10 +170,8 @@ struct SourceDetailView: View {
                 }
             }
         } footer: {
-            VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                outcome(.pause)
-                outcome(.resync)
-            }
+            outcome(.pause)
+            outcome(.resync)
         }
         .groupedRows()
     }

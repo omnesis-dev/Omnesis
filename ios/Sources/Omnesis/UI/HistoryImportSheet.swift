@@ -97,6 +97,7 @@ struct HistoryImportSheet: View {
                 }
             }
             .pickerStyle(.menu)
+            .tint(Theme.textSecondary)
         case "secret":
             SecureField(field.label, text: value).typedExactly()
         default:

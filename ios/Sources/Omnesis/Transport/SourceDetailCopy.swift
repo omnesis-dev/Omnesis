@@ -113,6 +113,16 @@ enum SourceDetailCopy {
         String(localized: "It can be added again once this has finished.")
     }
 
+    /// How a source is doing: its state, and when it last synced where that says more.
+    static func status(_ state: String, ago: String?) -> String {
+        let label = Self.state(state)
+        guard state != "syncing", state != "historical", let ago else { return label }
+        return switch state {
+        case "synced", "completed", "idle": synced(ago)
+        default: "\(label) · \(lastSynced(ago))"
+        }
+    }
+
     /// A sync state in words; one this build does not know is shown as sent.
     static func state(_ state: String) -> String {
         switch state {

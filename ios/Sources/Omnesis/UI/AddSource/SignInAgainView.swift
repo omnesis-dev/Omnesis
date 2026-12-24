@@ -30,6 +30,7 @@ struct SignInAgainView: View {
                             AddSourceLead(text: AddSourceCopy.affects(sourceNames.joined(separator: ", ")))
                         }
                     }
+                    .padding(.bottom, Theme.Spacing.lg)
                     stage
                 }
                 .padding(Theme.Spacing.lg)

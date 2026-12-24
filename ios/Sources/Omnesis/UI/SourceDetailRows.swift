@@ -28,7 +28,7 @@ struct SourceDetailHeader: View {
                 }
             }
             VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                StatusLine(text: statusText(raw, lastSync: status?.lastSyncAt), color: color)
+                StatusLine(text: SourceDetailCopy.status(raw, ago: formatTimeAgo(status?.lastSyncAt)), color: color)
                 if let progress = status?.runningProgress {
                     SyncProgressLine(progress: progress, unitName: status?.unitName, color: Theme.textSecondary)
                 }
@@ -38,15 +38,6 @@ struct SourceDetailHeader: View {
             }
         }
         .pageHeaderRow()
-    }
-
-    private func statusText(_ state: String, lastSync: String?) -> String {
-        let label = SourceDetailCopy.state(state)
-        guard state != "syncing", state != "historical", let ago = formatTimeAgo(lastSync) else { return label }
-        return switch state {
-        case "synced", "completed", "idle": SourceDetailCopy.synced(ago)
-        default: "\(label) · \(SourceDetailCopy.lastSynced(ago))"
-        }
     }
 }
 
@@ -65,6 +56,7 @@ struct SourceProblemSection: View {
         if let worst = all.map(\.notice.severity).max(), let first = all.first(where: { $0.notice.severity == worst }) {
             Section {
                 problem(first.notice, device: sections.count > 1 ? first.device : nil)
+                    .listRowSeparator(onSignIn == nil ? .automatic : .hidden, edges: .bottom)
                 if let onSignIn {
                     Button(AddSourceCopy.signInAgain, action: onSignIn)
                         .buttonStyle(GroupedConfirmButtonStyle())

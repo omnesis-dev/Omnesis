@@ -137,7 +137,7 @@ final class SourceSettingsTests: XCTestCase {
 
     func testGroupsSourceThenOmnesisThenEachDevice() throws {
         let (groups, hidden) = try SourceSettingsEditing.groups(view(), showAdvanced: false)
-        XCTAssertEqual(groups.map(\.title), ["Source settings", "Omnesis settings", "On laptop-2", "On studio-1 (offline)"])
+        XCTAssertEqual(groups.map(\.title), ["This source", "Omnesis settings", "On laptop-2", "On studio-1 (offline)"])
         XCTAssertEqual(groups[0].fields.map(\.name), ["vault", "format", "includeDrafts", "token", "limit", "shape"])
         XCTAssertEqual(groups[1].fields.map(\.name), ["syncInterval", "attachments"])
         XCTAssertEqual(groups[2].scope, .device("dev-a"))

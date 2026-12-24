@@ -5,12 +5,9 @@ import Foundation
 #if canImport(SwiftUI) && canImport(UIKit)
 import SwiftUI
 
-/// Cross-device source list — full parity with the portal's Sources
-/// page. The hero card mirrors `OverviewBar` (indexing %, doc/chunk
-/// counts, db size, embedding model). Per-source rows show count,
-/// indexing %, sync state, last sync, and last activity (with title
-/// of the most recent doc when available). Drill into
-/// `SourceDetailView` for actions.
+/// Every source, whichever device reads it. Above the list stand the
+/// index's own figures and whatever waits for the person; each row says
+/// how one source is doing and opens `SourceDetailView`.
 ///
 /// Data flow:
 ///   - Initial load: `/admin/sources` + `/admin/sync/status` +
@@ -208,8 +205,7 @@ struct SourcesView: View {
     private var rowDivider: some View {
         Divider()
             .overlay(Theme.border)
-            .padding(.leading, Theme.Spacing.md + 28 + Theme.Spacing.sm)
-            .padding(.trailing, Theme.Spacing.md)
+            .padding(.leading, sourceRowIconSize + Theme.Spacing.md)
     }
 
     private var emptyState: some View {
@@ -388,6 +384,33 @@ private struct OverviewCard: View {
 
 // MARK: - One source row
 
+private let sourceRowIconSize: CGFloat = 32
+
+/// One source in the list: its icon, its name, and under them whatever `content` says about it.
+@available(iOS 17.0, *)
+private struct SourceRowLayout<Content: View>: View {
+    let sourceId: String
+    let name: String
+    let store: AppStore
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        HStack(alignment: .top, spacing: Theme.Spacing.md) {
+            SourceIconView(sourceId: sourceId, store: store, size: sourceRowIconSize).padding(.top, 2)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(name).font(.body.weight(.medium)).foregroundStyle(Theme.textPrimary)
+                content
+            }
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .multilineTextAlignment(.leading)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+    }
+}
+
 /// A source that is being removed, among the others until the last of its data is gone.
 @available(iOS 17.0, *)
 private struct RemovingSourceRow: View {
@@ -395,238 +418,46 @@ private struct RemovingSourceRow: View {
     let store: AppStore
 
     var body: some View {
-        HStack(alignment: .top, spacing: Theme.Spacing.sm) {
-            SourceIconView(sourceId: removal.id, store: store, size: 28).padding(.top, 2)
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 6) {
-                    Text(store.sourceDisplayName(forType: removal.type))
-                        .scaledFont(size: 14, weight: .semibold)
-                        .foregroundStyle(Theme.textPrimary)
-                    Spacer(minLength: 6)
-                    OmnesisPill(text: SourceDetailCopy.removing, colors: Theme.PillColor.neutralPill)
-                }
-                Text(SourceDetailCopy.removingHint)
-                    .scaledFont(size: 11)
-                    .foregroundStyle(Theme.textSecondary)
-            }
+        SourceRowLayout(sourceId: removal.id, name: store.sourceDisplayName(forType: removal.type), store: store) {
+            StatusLine(text: SourceDetailCopy.removing, color: Theme.textSecondary)
+            Text(SourceDetailCopy.removingHint).font(.footnote).foregroundStyle(Theme.textSecondary)
         }
         .opacity(0.75)
-        .padding(.horizontal, Theme.Spacing.md)
-        .padding(.vertical, 10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
     }
 }
 
 @available(iOS 17.0, *)
 private struct SourceRowView: View {
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let source: SourceRecord
     let store: AppStore
-    @State private var noticesPresentation: SourceNoticesPresentation?
 
     var body: some View {
         let status = store.syncStatusesBySource[source.id]
-        let activity = store.statusSnapshot?.latestActivityBySource?[source.id]
-        let docCount = store.statusSnapshot?.documents.bySource[source.id] ?? 0
-        let pctIndexed = store.indexStats?.bySource?[source.id]?.percentIndexed
-        let hostName = store.sourceRowHostLabel(for: source, status: status)
-        let noticeSections = source.archived ? [] : (status.map { store.noticeSections(for: $0, source: source) } ?? [])
-
-        HStack(alignment: .top, spacing: Theme.Spacing.sm) {
-            SourceIconView(sourceId: source.id, store: store, size: 28)
-                .padding(.top, 2)
-
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 6) {
-                    Text(store.sourceLabel(forSourceId: source.id) ?? store.sourceDisplayName(forType: source.type))
-                        .scaledFont(size: 14, weight: .semibold)
-                        .foregroundStyle(Theme.textPrimary)
-                        .lineLimit(1)
-                    Spacer(minLength: 6)
-                    statePill(status: status, paused: !source.enabled, archived: source.archived)
-                }
-
-                Text(source.accountId)
-                    .scaledFont(size: 11, design: .monospaced)
-                    .foregroundStyle(Theme.textMuted)
-                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 1)
-
-                metadataRow(
-                    docCount: docCount,
-                    pctIndexed: pctIndexed,
-                    hostName: hostName,
-                    noticeSections: noticeSections
-                )
-
-                if let progress = status?.runningProgress {
-                    SyncProgressLine(
-                        progress: progress,
-                        unitName: status?.unitName,
-                        fontSize: 10,
-                        color: Theme.textMuted
-                    )
-                }
-
-                if let activity, let title = activityTitle(activity) {
-                    HStack(spacing: 6) {
-                        Image(systemName: "doc.text")
-                            .font(.system(size: 9))
-                            .foregroundStyle(Theme.textMuted)
-                        Text(title)
-                            .scaledFont(size: 11)
-                            .foregroundStyle(Theme.textSecondary)
-                            .lineLimit(1)
-                        Text("·")
-                            .foregroundStyle(Theme.textMuted)
-                        Text(formatTimeAgo(activity.latestActivityAt) ?? "")
-                            .scaledFont(size: 11)
-                            .foregroundStyle(Theme.textMuted)
-                    }
-                }
+        let state = source.archived ? "historical" : !source.enabled ? "paused" : (status?.state ?? "idle")
+        let line = SourceRowStatus(
+            state: state,
+            ago: formatTimeAgo(status?.lastSyncAt),
+            notices: status?.allDisplayNotices ?? [],
+            percentIndexed: store.indexStats?.bySource?[source.id]?.percentIndexed
+        )
+        SourceRowLayout(
+            sourceId: source.id,
+            name: store.sourceLabel(forSourceId: source.id) ?? store.sourceDisplayName(forType: source.type),
+            store: store
+        ) {
+            if source.accountId != "local", !store.isInternalSource(source.id) {
+                Text(source.accountId).font(.footnote).foregroundStyle(Theme.textSecondary)
             }
-        }
-        .padding(.horizontal, Theme.Spacing.md)
-        .padding(.vertical, 10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .contentShape(Rectangle())
-        .sourceNoticesAccessibilityAction(sections: noticeSections, presentation: $noticesPresentation)
-    }
-
-    /// Counts, index progress and host, with one notice icon standing for
-    /// every device's notices — the row has no room for one per device; the
-    /// detail screen places them beside each device. Above the default text
-    /// size, when they don't fit on one line, each takes its own line.
-    @ViewBuilder
-    private func metadataRow(
-        docCount: Int,
-        pctIndexed: Double?,
-        hostName: String?,
-        noticeSections: [SourceNoticeSection]
-    )
-        -> some View {
-        let items = { (stacked: Bool) in
-            metadataItems(
-                docCount: docCount,
-                pctIndexed: pctIndexed,
-                hostName: hostName,
-                noticeSections: noticeSections,
-                stacked: stacked
+            StatusLine(
+                text: line.text,
+                color: line.noticeSeverity?.color ?? Theme.pillColor(forState: state, paused: state == "paused").foreground
             )
-        }
-        if dynamicTypeSize > .large {
-            ViewThatFits(in: .horizontal) {
-                items(false)
-                items(true)
+            if let progress = status?.runningProgress {
+                SyncProgressLine(progress: progress, unitName: status?.unitName, color: Theme.textSecondary)
+                    .padding(.top, 4)
             }
-        } else {
-            items(false)
         }
     }
-
-    private func metadataItems(
-        docCount: Int,
-        pctIndexed: Double?,
-        hostName: String?,
-        noticeSections: [SourceNoticeSection],
-        stacked: Bool
-    )
-        -> some View {
-        let layout = stacked
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
-            : AnyLayout(HStackLayout(spacing: 8))
-        return layout {
-            if docCount > 0 {
-                Text("\(docCount)")
-                    .font(.scaledSystem(size: 11, weight: .semibold, at: dynamicTypeSize))
-                    .foregroundStyle(Theme.textSecondary)
-                    .monospacedDigit()
-                    + Text(" \(store.sourceUnitName(forSourceType: source.type) ?? unitName(for: source))")
-                    .font(.scaledSystem(size: 11, at: dynamicTypeSize))
-                    .foregroundStyle(Theme.textMuted)
-            }
-            if let pct = pctIndexed {
-                let isFull = pct >= 100
-                let color: Color = isFull ? Theme.success : Theme.warning
-                HStack(spacing: 3) {
-                    Circle().fill(color).frame(width: 5, height: 5)
-                    Text("\(Int(pct))% indexed")
-                        .scaledFont(size: 11)
-                        .foregroundStyle(color)
-                        .monospacedDigit()
-                }
-            }
-            if let hostName, !hostName.isEmpty {
-                if !stacked {
-                    Text("·")
-                        .foregroundStyle(Theme.textMuted)
-                }
-                Text(hostName)
-                    .scaledFont(size: 11)
-                    .foregroundStyle(Theme.textMuted)
-                    .lineLimit(1)
-            }
-            SourceNoticeSummaryIcon(sections: noticeSections, presentation: $noticesPresentation)
-        }
-    }
-
-    @ViewBuilder
-    private func statePill(status: SourceSyncStatus?, paused: Bool, archived: Bool = false) -> some View {
-        let raw = archived ? "historical" : paused ? "paused" : (status?.state ?? "idle")
-        let label = pillLabel(state: raw)
-        OmnesisPill(text: label, colors: Theme.pillColor(forState: raw, paused: paused && !archived))
-    }
-
-    private func pillLabel(state: String) -> String {
-        switch state {
-        case "syncing": "syncing"
-        case "synced", "completed": "synced"
-        case "error": "error"
-        case "needs-auth": "auth"
-        case "auth-expiring": "expiring"
-        case "stale": "stale"
-        case "rate-limited": "limited"
-        case "paused": "paused"
-        case "idle": "idle"
-        case "disabled": "disabled"
-        default: state
-        }
-    }
-
-    private func activityTitle(_ a: StatusSnapshot.LatestActivity) -> String? {
-        if a.kind == "document" {
-            let title = a.title ?? ""
-            return title.isEmpty ? "(untitled)" : title
-        }
-        if a.kind == "analytics" {
-            return a.tableDisplayName ?? a.tableName
-        }
-        return nil
-    }
-
-    private func unitName(for source: SourceRecord) -> String {
-        switch source.type {
-        case "gmail", "outlook-email": "emails"
-        case "google-calendar": "events"
-        case "apple-notes", "obsidian", "notion-pages": "notes"
-        case "apple-reminders", "things": "tasks"
-        case "apple-contacts", "google-contacts": "contacts"
-        case "browser-history": "visits"
-        case "chrome-bookmarks": "bookmarks"
-        case "google-drive": "files"
-        case "apple-imessage", "whatsapp-messages": "messages"
-        case "strava-activities": "activities"
-        case "screen-time": "sessions"
-        case "notion-databases": "rows"
-        default: "docs"
-        }
-    }
-}
-
-/// Format an ISO timestamp as a compact relative phrase. Returns nil
-/// if the input is missing or unparseable so callers can omit the row.
-func timeAgo(_ iso: String?) -> String? {
-    formatTimeAgo(iso)
 }
 
 /// Turn a source type id into a user-facing label.

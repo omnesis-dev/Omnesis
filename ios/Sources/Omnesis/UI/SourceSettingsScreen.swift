@@ -90,7 +90,7 @@ struct SourceSettingsScreen: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.bgPrimary.ignoresSafeArea())
-        .navigationTitle("Settings")
+        .navigationTitle("Source settings")
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(hasDrafts)
         .toolbar {

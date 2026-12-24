@@ -229,7 +229,7 @@ extension SourceSyncStatus {
     }
 
     /// Every notice across the source's devices, for a surface with room for
-    /// only one indicator.
+    /// only one of them.
     public var allDisplayNotices: [SourceNotice] {
         if let members, !members.isEmpty {
             return members.flatMap(\.displayNotices)
@@ -255,24 +255,6 @@ func sourceNoticeGroupLabel(severity: SourceNotice.Severity, count: Int, deviceN
     let base = "\(count) \(severity.noun(count: count))"
     guard let deviceName, !deviceName.isEmpty else { return base }
     return "\(base) for \(deviceName)"
-}
-
-/// The label for a single icon standing for many notices: "3 notices,
-/// including 1 problem, for studio-desk and travel-laptop". When every notice
-/// shares a severity, the count names it: "2 warnings".
-func sourceNoticeSummaryLabel(_ notices: [SourceNotice], deviceNames: [String]) -> String {
-    guard let worst = notices.map(\.severity).max() else { return "" }
-    let worstCount = notices.filter { $0.severity == worst }.count
-    var label = if worstCount == notices.count {
-        "\(notices.count) \(worst.noun(count: notices.count))"
-    } else {
-        "\(notices.count) notices, including \(worstCount) \(worst.noun(count: worstCount))"
-    }
-    let names = deviceNames.filter { !$0.isEmpty }
-    if !names.isEmpty {
-        label += "\(worstCount == notices.count ? "" : ",") for \(ListFormatter.localizedString(byJoining: names))"
-    }
-    return label
 }
 
 /// "Since 2 Jan, 03:04" — the portal's phrasing, in the reader's locale.

@@ -3089,36 +3089,6 @@ enum PreviewMocks {
         subjects: ["Activities"]
     )
 
-    /// Source-type → unit-name map mirroring what `SourceDescriptor.unitName`
-    /// would return for the providers used in agent previews. Production
-    /// code reads this from `/admin/source-descriptors`; in previews
-    /// `AppStore.preview(...)` seeds it from here so the agent search
-    /// summary renders the right per-source nouns ("emails", "files",
-    /// "messages") instead of the generic "items" fallback. Adding a new
-    /// source to a preview only needs an entry here when that source's
-    /// docs appear in a mock — no production code change.
-    static let agentSourceUnitNames: [String: String] = [
-        "gmail": "emails",
-        "google-drive": "files",
-        "google-calendar": "events",
-        "google-contacts": "contacts",
-        "whatsapp-messages": "messages",
-        "apple-notes": "notes",
-        "apple-reminders": "reminders",
-        "apple-imessage": "messages",
-        "apple-contacts": "contacts",
-        "apple-health": "samples",
-        "strava-activities": "activities",
-        "screen-time": "sessions",
-        "things": "tasks",
-        "notion-pages": "pages",
-        "notion-databases": "rows",
-        "obsidian": "notes",
-        "browser-history": "visits",
-        "chrome-bookmarks": "bookmarks",
-        "outlook-email": "emails",
-    ]
-
     /// Per-source brand bg color, keyed by source type. Mirrors the
     /// `icon.bgColor` each provider package declares so SwiftUI
     /// previews render citation sticky tabs with the same palette

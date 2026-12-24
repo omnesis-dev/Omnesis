@@ -128,8 +128,8 @@ struct SourceSettingFieldRow: View {
         Button(title, action: action)
             .font(.subheadline)
             .foregroundStyle(Theme.accent)
-            .frame(minHeight: Theme.tapTarget)
-            .contentShape(.rect)
+            // Reaches the size of a tap target without making the row taller, so its space above and below stays the same.
+            .contentShape(Rectangle().inset(by: -12))
             .buttonStyle(.borderless)
             .disabled(disabled)
     }

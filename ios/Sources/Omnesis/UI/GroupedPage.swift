@@ -80,8 +80,13 @@ struct StatusLine: View {
     let color: Color
 
     var body: some View {
-        HStack(spacing: 6) {
-            Circle().fill(color).frame(width: 7, height: 7).accessibilityHidden(true)
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            // Half way up the letters of the first line, however many lines there are.
+            Circle()
+                .fill(color)
+                .frame(width: 7, height: 7)
+                .accessibilityHidden(true)
+                .alignmentGuide(.firstTextBaseline) { $0[.bottom] + 1.5 }
             Text(text).font(.subheadline.weight(.medium)).foregroundStyle(color)
         }
         .accessibilityElement(children: .combine)
@@ -249,7 +254,9 @@ struct GroupedSheet<Content: View>: View {
                 .navigationTitle(title)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button(cancelTitle) { dismiss() } }
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button(cancelTitle) { dismiss() }.tint(Theme.textSecondary)
+                    }
                 }
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     if let confirm {

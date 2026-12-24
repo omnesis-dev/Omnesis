@@ -49,6 +49,18 @@ extension PreviewSnapshotTests {
             name: "source-admin-large-text",
             size: CGSize(width: 393, height: 2200)
         )
+        snapshot(
+            SourcesView(menuOpen: .constant(false))
+                .environment(AppStore.preview(
+                    sources: PreviewMocks.sources,
+                    statusesBySource: PreviewMocks.syncStatuses,
+                    statusSnapshot: PreviewMocks.statusSnapshot,
+                    indexStats: PreviewMocks.indexStats
+                ))
+                .environment(\.dynamicTypeSize, .accessibility2),
+            name: "sources-large-text",
+            size: CGSize(width: 393, height: 2200)
+        )
     }
 
     func testSourceAbout() {

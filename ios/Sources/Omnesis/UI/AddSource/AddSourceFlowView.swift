@@ -23,7 +23,7 @@ struct AddSourceFlowView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
-                header
+                header.padding(.bottom, Theme.Spacing.lg)
                 stage
             }
             .padding(Theme.Spacing.lg)

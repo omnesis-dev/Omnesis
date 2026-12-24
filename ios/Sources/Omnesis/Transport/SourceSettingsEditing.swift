@@ -99,7 +99,7 @@ public enum SourceSettingsEditing {
             SettingGroup(
                 id: "shared:source",
                 scope: .shared,
-                title: "Source settings",
+                title: "This source",
                 hint: nil,
                 fields: shared.filter { $0.owner == "source" },
                 values: settings.shared
