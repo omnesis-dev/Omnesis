@@ -67,22 +67,17 @@ jobs:
       - name: Clear the desktop
         # The runner's own console would cover the application.
         run: (New-Object -ComObject Shell.Application).MinimizeAll()
-      - name: Keep Windows's own messages off the desktop
-        # A runner may start with a paging file Windows made up, and says so in a window that can
-        # come up over the application at any time.
+      - name: Keep Windows's own settings off the desktop
+        # A runner may start with a paging file Windows made up. Its settings then come up over the
+        # application at any time, first with a message about it.
         run: |
-          $watch = @'
-          Add-Type -Namespace Desktop -Name Window -MemberDefinition '
-            [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string type, string title);
-            [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint message, IntPtr first, IntPtr second);'
+          $script = Join-Path $env:RUNNER_TEMP 'end-settings.ps1'
+          Set-Content $script @'
           while ($true) {
-            $window = [Desktop.Window]::FindWindow('#32770', 'System Properties')
-            if ($window -ne [IntPtr]::Zero) { [void][Desktop.Window]::PostMessage($window, 0x10, 0, 0) }
+            Get-Process SystemProperties* | Stop-Process -Force
             Start-Sleep -Milliseconds 500
           }
           '@
-          $script = Join-Path $env:RUNNER_TEMP 'close-messages.ps1'
-          Set-Content $script $watch
           Start-Process pwsh -WindowStyle Hidden -ArgumentList '-NoProfile', '-File', $script
       - name: Play the journeys
         shell: bash
