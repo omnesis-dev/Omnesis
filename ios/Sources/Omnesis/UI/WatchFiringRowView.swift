@@ -73,6 +73,7 @@ struct WatchFiringsSection: View {
 /// firing's own page, which the row opens.
 @available(iOS 17.0, *)
 struct WatchFiringRowView: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     let row: WatchFiringRow
     /// Whether this is the firing the reader was notified about. A ledger of
     /// instants looks the same whichever line brought you here, so the one that
@@ -113,7 +114,7 @@ struct WatchFiringRowView: View {
                 }
                 Text(verbatim: subject ?? when)
                     .foregroundStyle(Theme.textPrimary)
-                    .lineLimit(2)
+                    .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
                 if let caption {
                     caption
                         .font(.footnote)

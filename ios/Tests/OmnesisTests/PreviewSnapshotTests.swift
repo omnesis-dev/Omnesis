@@ -2970,7 +2970,7 @@ final class PreviewSnapshotTests: XCTestCase {
                     loadError: nil,
                     onRetry: {}
                 )
-                .navigationTitle("listing-unanswered")
+                .navigationTitle("Watch")
                 .navigationBarTitleDisplayMode(.inline)
             },
             name: "72-watch-detail"
@@ -3076,7 +3076,7 @@ final class PreviewSnapshotTests: XCTestCase {
                     loadError: nil,
                     onRetry: {}
                 )
-                .navigationTitle("listing-unanswered")
+                .navigationTitle("Watch")
                 .navigationBarTitleDisplayMode(.inline)
             },
             name: "74-watch-detail-from-notification"
@@ -3096,7 +3096,7 @@ final class PreviewSnapshotTests: XCTestCase {
                     loadError: nil,
                     onRetry: {}
                 )
-                .navigationTitle("listing-unanswered")
+                .navigationTitle("Watch")
                 .navigationBarTitleDisplayMode(.inline)
             },
             name: "75-watch-detail-from-older-notification"
@@ -3117,7 +3117,7 @@ final class PreviewSnapshotTests: XCTestCase {
                     loadError: nil,
                     onRetry: {}
                 )
-                .navigationTitle("listing-unanswered")
+                .navigationTitle("Watch")
                 .navigationBarTitleDisplayMode(.inline)
             },
             name: "76-watch-detail-notified-firing-missing"

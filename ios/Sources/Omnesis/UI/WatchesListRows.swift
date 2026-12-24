@@ -8,6 +8,7 @@ import SwiftUI
 /// two lines, and one quiet line under it.
 @available(iOS 17.0, *)
 struct WatchesListRowBody: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     let title: String
     /// The word that says how it is doing, when the row has one, coloured only
     /// when it asks for attention.
@@ -23,20 +24,20 @@ struct WatchesListRowBody: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(title)
                     .foregroundStyle(Theme.textPrimary)
-                    .lineLimit(2)
+                    .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
                 HStack(spacing: 6) {
                     if working { ProgressView().controlSize(.mini) }
                     line
                         .font(.footnote)
                         .monospacedDigit()
                         .foregroundStyle(Theme.textSecondary)
-                        .lineLimit(3)
+                        .lineLimit(typeSize.isAccessibilitySize ? nil : 3)
                 }
                 if let attention {
                     Text(attention)
                         .font(.footnote)
                         .foregroundStyle(Theme.warning)
-                        .lineLimit(3)
+                        .lineLimit(typeSize.isAccessibilitySize ? nil : 3)
                 }
             }
             .multilineTextAlignment(.leading)

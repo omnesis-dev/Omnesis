@@ -198,10 +198,39 @@ struct GroupedOutcome: View {
     var failed = false
 
     var body: some View {
-        Label(text, systemImage: failed ? "exclamationmark.triangle" : "checkmark.circle")
+        SymbolRow(symbol: failed ? "exclamationmark.triangle" : "checkmark.circle") { Text(text) }
             .font(.subheadline)
             .foregroundStyle(failed ? Theme.danger : Theme.success)
             .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// A symbol and the text beside it. The system's label wraps the text back under the symbol at the largest text sizes,
+/// so there the two stand in columns of their own.
+@available(iOS 17.0, *)
+private struct SymbolRow<Content: View>: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
+    let symbol: String
+    var symbolColor: Color?
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        if typeSize.isAccessibilitySize {
+            HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.md) {
+                image
+                content()
+            }
+        } else {
+            Label { content() } icon: { image }
+        }
+    }
+
+    @ViewBuilder private var image: some View {
+        if let symbolColor {
+            Image(systemName: symbol).foregroundStyle(symbolColor)
+        } else {
+            Image(systemName: symbol)
+        }
     }
 }
 
@@ -218,7 +247,7 @@ struct GroupedRow: View {
 
     var body: some View {
         if let symbol {
-            Label { text } icon: { Image(systemName: symbol).foregroundStyle(symbolColor) }
+            SymbolRow(symbol: symbol, symbolColor: symbolColor) { text }
         } else {
             text
         }

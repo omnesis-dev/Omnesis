@@ -460,7 +460,7 @@ private fun RecentRow(recent: RecentRecording, onDelete: (String) -> Unit) {
         }
         Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(IconSize))
         Spacer(Modifier.width(OmSpacing.md))
-        Column(Modifier.weight(1f)) {
+        Column(Modifier.weight(1f).padding(vertical = OmSpacing.xs)) {
             Text(
                 recent.title,
                 style = MaterialTheme.typography.bodyMedium,

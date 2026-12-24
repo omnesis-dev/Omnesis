@@ -333,7 +333,7 @@ private fun VoiceRow(name: String, detail: String, current: Boolean, trailing: @
         Modifier.fillMaxWidth().padding(start = OmSpacing.lg, end = OmSpacing.xs, top = OmSpacing.sm, bottom = OmSpacing.sm),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(Modifier.weight(1f)) {
+        Column(Modifier.weight(1f).padding(vertical = OmSpacing.xs)) {
             Text(name, style = MaterialTheme.typography.bodyLarge, color = OmTheme.colors.textPrimary)
             QuietText(detail, warning = !current)
         }
