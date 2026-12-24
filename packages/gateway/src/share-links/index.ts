@@ -53,7 +53,12 @@ const fileTypes = [
 ];
 const fileLimit = 20 * 1024 * 1024;
 
-async function parse(resource: Resource, full: boolean, signal: AbortSignal): Promise<Article> {
+async function parse(
+  resource: Resource,
+  full: boolean,
+  signal: AbortSignal,
+  render = false,
+): Promise<Article> {
   const entry = resolveSubprocessEntry("./article-worker.ts", import.meta.url);
   const env: Record<string, string> = {};
   for (const key of [
@@ -81,7 +86,7 @@ async function parse(resource: Resource, full: boolean, signal: AbortSignal): Pr
       body: resource.body,
       full,
       feed: feedTypes.includes(resource.type),
-      embed: resource.type === "application/x-oembed",
+      render,
     }),
   });
   assertProcessCleanupConfirmed(result);
@@ -283,7 +288,18 @@ export async function enrichShareLink(
     if (resource.type === "text/plain" && full) return finish({ text: resource.body.toString() });
     if (!htmlTypes.includes(resource.type) && !feedTypes.includes(resource.type))
       throw new Refused();
-    const result = await deps.parse(resource, full, signal);
+    let result = await deps.parse(resource, full, signal);
+    // Keep static evidence outside the browser's process and time budget.
+    // A rendered access barrier still takes precedence over the public shell.
+    if (full && result.render && !result.refused && htmlTypes.includes(resource.type)) {
+      try {
+        const rendered = await deps.parse(resource, true, signal, true);
+        if (rendered.refused || rendered.text.length > result.text.length) result = rendered;
+      } catch (error) {
+        if (error instanceof Refused || hasUnconfirmedProcessCleanup(error)) throw error;
+        signal.throwIfAborted();
+      }
+    }
     if (full && result.transcript && URL.canParse(result.transcript, resource.url)) {
       const transcript = new URL(result.transcript, resource.url);
       try {

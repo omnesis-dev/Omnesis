@@ -53,7 +53,37 @@ describe("enrichShareLink", () => {
     expect(result).toMatchObject({ status: "ok", title: "Page title" });
     expect(result.text).toContain("Intro\nFull content with emphasis.");
     expect(result.text).not.toMatch(/Skip me|not content|Ignore footer/);
-  }, 25_000);
+  }, 45_000);
+  it.each([
+    ["deadline", "ok", "Public summary"],
+    ["shorter", "ok", "Public summary"],
+    ["more", "ok", "Additional published information"],
+    ["sign-in", "blocked", ""],
+  ])("handles an isolated browser result of %s", async (outcome, status, text) => {
+    const parse = vi.fn(
+      (_resource: unknown, _full: boolean, _signal: AbortSignal, render = false) => {
+        if (!render) return Promise.resolve({ text: "Public summary", render: true });
+        if (outcome === "deadline") return Promise.reject(new Error("browser deadline"));
+        if (outcome === "sign-in") return Promise.resolve({ text: "", refused: true });
+        return Promise.resolve({
+          text: outcome === "more" ? "Additional published information" : "Short",
+        });
+      },
+    );
+    const result = await enrichShareLink(url, full, { read: response("text/html", html), parse });
+    expect(parse).toHaveBeenCalledTimes(2);
+    expect(result).toMatchObject({ status, text });
+  });
+  it("does not hide an unconfirmed browser shutdown behind static evidence", async () => {
+    const failure = Object.assign(new Error("shutdown"), { cleanupFailure: true });
+    const parse = vi
+      .fn()
+      .mockResolvedValueOnce({ text: "Summary", render: true })
+      .mockRejectedValueOnce(failure);
+    await expect(
+      enrichShareLink(url, full, { read: response("text/html", html), parse }),
+    ).rejects.toBe(failure);
+  });
   it("metadata mode keeps attribution and excludes body text", async () => {
     const result = await enrichShareLink(url, metadata, { read: response("text/html", html) });
     expect(result).toMatchObject({
@@ -99,7 +129,7 @@ describe("enrichShareLink", () => {
     expect(result.title).toBe("Page title");
     expect(media).toHaveBeenCalledOnce();
     expect(read).toHaveBeenCalledTimes(2);
-  }, 25_000);
+  }, 45_000);
   it("does not mask a refusal with a different strategy or leak stderr", async () => {
     const read = vi.fn();
     expect(
