@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { isDeepStrictEqual } from "node:util";
 import { Model } from "../runtime/model.js";
 import { LibraryApi } from "../library/api.js";
 import { Unsent } from "../library/conversations.js";
@@ -249,19 +250,21 @@ export class Session extends Model {
     this.changed();
   }
 
-  /** Opens the library the state names, replacing one that belongs to another connection. */
+  /** Opens the library the state names, replacing one at another address or on another installation. */
   #follow(state: LifecycleState, previous: LifecycleState | undefined): void {
     const connection = canOpenLibrary(state) ? state.connection : undefined;
     const current = this.#library?.api.connection;
     const same =
       connection !== undefined &&
       current?.url === connection.url &&
-      current.token === connection.token &&
       current.certificatePEM === connection.certificatePEM &&
-      current.collectorDeviceId === connection.collectorDeviceId &&
       previous?.installationId === state.installationId &&
       previous?.mode === state.mode;
-    if (same) return;
+    if (same) {
+      // A new library gives the application its own credential soon after setup, while it is in use.
+      if (!isDeepStrictEqual(current, connection)) this.#library?.renew(connection);
+      return;
+    }
     this.#library?.dispose();
     this.#library = undefined;
     if (!connection) return;

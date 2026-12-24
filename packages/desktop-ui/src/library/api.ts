@@ -76,7 +76,7 @@ export function query(
  * route, which never leaves the computer, may be plain HTTP.
  */
 export class LibraryApi {
-  readonly connection: LibraryConnection;
+  #connection: LibraryConnection;
   readonly #origin: URL;
   readonly #agent: http.Agent;
   readonly #closed = new AbortController();
@@ -90,7 +90,7 @@ export class LibraryApi {
     if (origin.username || origin.password || origin.search || origin.hash) {
       throw new Error("Omnesis received an invalid library address.");
     }
-    this.connection = connection;
+    this.#connection = connection;
     this.#origin = origin;
     this.#agent = proxied
       ? new http.Agent({ keepAlive: true })
@@ -98,6 +98,15 @@ export class LibraryApi {
           keepAlive: true,
           ...(connection.certificatePEM ? { ca: connection.certificatePEM } : {}),
         });
+  }
+
+  get connection(): LibraryConnection {
+    return this.#connection;
+  }
+
+  /** Takes another credential for the library at the same address. Requests that run keep theirs. */
+  renew(connection: LibraryConnection): void {
+    this.#connection = connection;
   }
 
   get signal(): AbortSignal {

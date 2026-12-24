@@ -10,6 +10,7 @@ import { readyState } from "../testing/library-stub.js";
 import { StubApprovals } from "../testing/approvals-stub.js";
 import { pass, stopClock } from "../testing/timers.js";
 import type { App, AppOptions } from "../app/app.js";
+import type { LifecycleState } from "../app/lifecycle.js";
 
 const THIS_COMPUTER = "collector-1";
 const source = (id: string, more: object = {}) => ({
@@ -336,5 +337,47 @@ describe("a question asked outside the window", () => {
     await ui.settle();
     expect(ui.get("chat-input").props.value).toBe("When is the workshop?");
     expect(library.to("POST", "/agent/sessions")).toHaveLength(0);
+  });
+});
+
+describe("a library that is already open", () => {
+  const start: LifecycleState = {
+    ...readyState,
+    installationId: "home-1",
+    connection: { url: "https://library.example.com", token: "first-start" },
+  };
+  const given = { ...start.connection!, token: "own", collectorDeviceId: THIS_COMPUTER };
+
+  beforeEach(() => {
+    library.on("GET", "/admin/sources", { items: [] });
+    library.on("GET", "/admin/source-descriptors", { items: [] });
+  });
+
+  it("keeps the page when the application is given its own credential", async () => {
+    const { lifecycle } = ({ app, ui } = await openTestApp(start));
+    app.show("sources");
+    await ui.settle();
+    await ui.act("add-source-empty");
+    const asked = library.to("GET", "/admin/source-descriptors").length;
+    const opened = app.library;
+    const { id } = ui.page;
+    lifecycle.state = { ...start, connection: given };
+    await app.session.command("status");
+    await ui.settle();
+    expect(app.library).toBe(opened);
+    expect(app.library.api.connection).toEqual(given);
+    expect(ui.page.id).toBe(id);
+    // The kinds of source are read again, because this computer may only now offer its own.
+    expect(library.to("GET", "/admin/source-descriptors").length).toBeGreaterThan(asked);
+  });
+
+  it("is replaced by one at another address", async () => {
+    const { lifecycle } = ({ app, ui } = await openTestApp(start));
+    const opened = app.library;
+    lifecycle.state = { ...start, connection: { ...given, url: "https://other.example.com" } };
+    await app.session.command("status");
+    await ui.settle();
+    expect(app.library).not.toBe(opened);
+    expect(opened.api.signal.aborted).toBe(true);
   });
 });
