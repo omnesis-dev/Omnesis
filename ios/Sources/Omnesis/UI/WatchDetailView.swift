@@ -115,7 +115,8 @@ struct WatchDetailView: View {
         .background(Theme.bgPrimary.ignoresSafeArea())
         .refreshable { await load() }
         .toolbar {
-            if page != nil {
+            // A watch whose page could not be read can still be removed.
+            if page != nil || watch != nil {
                 ToolbarItem(placement: .topBarTrailing) {
                     WatchPageMenu(busy: controller.busy != nil, onRemove: remove)
                 }
