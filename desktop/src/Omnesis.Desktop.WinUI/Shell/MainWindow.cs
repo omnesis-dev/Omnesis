@@ -27,6 +27,7 @@ internal sealed class MainWindow
     private readonly Border content = new();
     private readonly TitleBar bar = new() { Title = "Omnesis", IsBackButtonVisible = false, IsPaneToggleButtonVisible = false };
     private readonly MenuFlyout menu = new();
+    private readonly Dictionary<(VirtualKey Key, VirtualKeyModifiers Modifiers), Action> shortcuts = [];
     private ViewTree? starting;
     private bool maximized;
 
@@ -69,9 +70,16 @@ internal sealed class MainWindow
 
         AddShortcuts();
         root.SizeChanged += (_, change) => Kit.Narrow = change.NewSize.Width < SidebarView.WideWindow;
-        // Before the control with the focus, because some take every arrow key.
+        // Before the control with the focus, because some take every arrow key and a text box starts a cedilla with Ctrl+comma.
         root.PreviewKeyDown += (_, key) =>
         {
+            if (shortcuts.TryGetValue((key.Key, Modifiers()), out Action? work))
+            {
+                key.Handled = true;
+                if (!key.KeyStatus.WasKeyDown) work();
+                return;
+            }
+
             if (key.Key != VirtualKey.Left || !key.KeyStatus.IsMenuKeyDown || Kit.Overlays.Front is not null || Kit.GoBack is not { } back) return;
             key.Handled = true;
             back();
@@ -282,6 +290,14 @@ internal sealed class MainWindow
         }.ShowAsync();
     }
 
+    private static VirtualKeyModifiers Modifiers()
+    {
+        return Held(VirtualKey.Control, VirtualKeyModifiers.Control) | Held(VirtualKey.Shift, VirtualKeyModifiers.Shift) | Held(VirtualKey.Menu, VirtualKeyModifiers.Menu);
+
+        static VirtualKeyModifiers Held(VirtualKey key, VirtualKeyModifiers modifier) =>
+            Keys.IsDown(key) ? modifier : VirtualKeyModifiers.None;
+    }
+
     private void AddShortcuts()
     {
         AddCommand(VirtualKey.N, VirtualKeyModifiers.Control, AppCommand.NewConversation);
@@ -310,6 +326,8 @@ internal sealed class MainWindow
 
         void Add(VirtualKey key, VirtualKeyModifiers modifiers, Action work)
         {
+            shortcuts.Add((key, modifiers), work);
+            // Also where the focus is outside the page, as in an open menu.
             KeyboardAccelerator shortcut = new() { Key = key, Modifiers = modifiers };
             shortcut.Invoked += (_, invoked) =>
             {
