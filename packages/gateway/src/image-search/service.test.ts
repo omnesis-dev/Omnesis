@@ -135,6 +135,14 @@ function begin(overrides: Partial<ImageSearchDeps> = {}): ImageSearchService {
 
 const reaches = (state: string) =>
   vi.waitFor(() => expect(service.status().state).toBe(state), { timeout: 5_000 });
+/** Under fake timers: run the loop's pauses until the service says `state`. */
+const settle = async (state: string) => {
+  for (let i = 0; i < 200 && service.status().state !== state; i++) {
+    await vi.advanceTimersByTimeAsync(1_000);
+  }
+  expect(service.status().state).toBe(state);
+};
+const fakePauses = () => vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
 const found = async (query: string) =>
   (await service.search(query, 50))?.matches.map((match) => match.documentId) ?? null;
 
@@ -254,16 +262,10 @@ describe("ImageSearchService", () => {
   });
 
   it("blames an outage on the server, not the pictures, and recovers by itself", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    fakePauses();
     server.down = true;
     keep("p-kite", 0);
     begin();
-    const settle = async (state: string) => {
-      for (let i = 0; i < 200 && service.status().state !== state; i++) {
-        await vi.advanceTimersByTimeAsync(1_000);
-      }
-      expect(service.status().state).toBe(state);
-    };
     await settle("unavailable");
     expect(service.status()).toMatchObject({ failed: 0, images: 1 });
     expect(service.status().reason).toMatch(/not answering/);
@@ -274,6 +276,7 @@ describe("ImageSearchService", () => {
   });
 
   it("sends no further picture once consent is withdrawn", async () => {
+    fakePauses();
     for (let i = 0; i < 60; i++) keep(`p-${i}`, i);
     assigned = remote("one");
     begin({
@@ -286,9 +289,9 @@ describe("ImageSearchService", () => {
         return answer;
       }) as typeof fetch,
     });
-    await vi.waitFor(() => expect(server.pictures.length).toBeGreaterThanOrEqual(20));
-    await vi.waitFor(() => expect(service.status().embedded).toBeGreaterThan(0));
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    await settle("unavailable");
+    expect(service.status().reason).toMatch(/does not allow that/);
+    expect(server.pictures.length).toBeGreaterThanOrEqual(20);
     // At most the requests that were already under way.
     expect(server.pictures.length).toBeLessThanOrEqual(24);
   });
@@ -315,35 +318,29 @@ describe("ImageSearchService", () => {
     server.silent = true;
     keep("p-kite", 0);
     begin();
-    const start = Date.now();
     await expect(service.search("kite", 50, AbortSignal.timeout(50))).rejects.toThrow();
+    // Both would otherwise outlast the test's own limit.
     await service.close();
-    expect(Date.now() - start).toBeLessThan(5_000);
   });
 
   it.each([404, 422])("blames no picture when the server refuses them all (%i)", async (status) => {
+    fakePauses();
     keep("p-kite", 0);
     begin();
-    await reaches("ready");
+    await settle("ready");
     server.refusesAll = status;
     keep("p-lemon", 2);
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    await settle("unavailable");
     expect(service.status().failed).toBe(0);
     server.refusesAll = 0;
-    service.configChanged();
-    await vi.waitFor(async () => expect(await found("lemon")).toEqual(["p-lemon"]));
+    await settle("ready");
+    expect(await found("lemon")).toEqual(["p-lemon"]);
   });
 
   it("asks to read every picture again when the model changed its vectors, and then works", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    fakePauses();
     keep("p-kite", 0);
     begin();
-    const settle = async (state: string) => {
-      for (let i = 0; i < 200 && service.status().state !== state; i++) {
-        await vi.advanceTimersByTimeAsync(1_000);
-      }
-      expect(service.status().state).toBe(state);
-    };
     await settle("ready");
     server.extraDimension = true;
     keep("p-lemon", 2);
@@ -356,7 +353,7 @@ describe("ImageSearchService", () => {
   });
 
   it("notices from searches that the model went down after every picture was read", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    fakePauses();
     keep("p-kite", 0);
     begin();
     for (let i = 0; i < 50 && service.status().state !== "ready"; i++) {
@@ -375,7 +372,7 @@ describe("ImageSearchService", () => {
   });
 
   it("waits while the gateway is short of disk, and still finds what it has read", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    fakePauses();
     let full = false;
     keep("p-kite", 0);
     begin({
@@ -383,12 +380,6 @@ describe("ImageSearchService", () => {
         if (full) throw new Error("The disk is almost full");
       },
     });
-    const settle = async (state: string) => {
-      for (let i = 0; i < 200 && service.status().state !== state; i++) {
-        await vi.advanceTimersByTimeAsync(1_000);
-      }
-      expect(service.status().state).toBe(state);
-    };
     await settle("ready");
     full = true;
     keep("p-later", 1);

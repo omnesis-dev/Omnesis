@@ -155,7 +155,6 @@ describe("SearchPipeline image lane", () => {
 
   it("gives up on a slow image model and still answers", async () => {
     const abort = vi.fn();
-    const started = Date.now();
     const r = await pipeline(
       (_query, _limit, signal) =>
         new Promise((_resolve, reject) =>
@@ -167,7 +166,6 @@ describe("SearchPipeline image lane", () => {
     ).search({ text: "kite" });
     expect(abort).toHaveBeenCalledOnce();
     expect(ids(r)).toEqual(["email"]);
-    expect(Date.now() - started).toBeLessThan(10_000);
   });
 
   it("does not ask when the lane weighs nothing", async () => {

@@ -4,7 +4,7 @@
 import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import sharp from "sharp";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import {
   MAX_COPY_BYTES,
   PictureBusyError,
@@ -184,9 +184,9 @@ describe("PictureRenderer", () => {
       .toBuffer();
     // About a megabyte that would unpack to a quarter of a gigabyte.
     expect(bomb.byteLength).toBeLessThan(2 * 1024 * 1024);
-    const started = Date.now();
-    expect(await renderer().render(bomb, () => true)).toEqual({ kind: "undecodable" });
-    expect(Date.now() - started).toBeLessThan(5_000);
+    const wanted = vi.fn(() => true);
+    expect(await renderer().render(bomb, wanted)).toEqual({ kind: "undecodable" });
+    expect(wanted).not.toHaveBeenCalled();
   });
 
   test("without the image library there are no copies, and it is asked for once", async () => {
@@ -221,10 +221,14 @@ describe("PictureRenderer", () => {
     let running = 0;
     let most = 0;
     const jpeg = await halves(300, 300).jpeg().toBuffer();
+    let bothRunning!: () => void;
+    const both = new Promise<void>((resolve) => (bothRunning = resolve));
     const slow: PictureToolRunner = async (_command, args) => {
       running++;
       most = Math.max(most, running);
-      await new Promise((resolve) => setTimeout(resolve, 20));
+      if (running === 2) bothRunning();
+      await both;
+      await new Promise((resolve) => setImmediate(resolve));
       running--;
       writeFileSync(args.at(-1)!, jpeg);
     };
