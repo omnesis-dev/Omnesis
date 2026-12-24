@@ -235,6 +235,16 @@ describe("describeTileState", () => {
     });
   });
 
+  test("a source kept only for its history leaves its type to be added", () => {
+    const history = { ...notesOnLaptop, archived: true, enabled: false, joinCandidates: [] };
+    const none = { ...notesDescriptor, devices: [] };
+    for (const row of [history, { ...history, enabled: true }]) {
+      expect(describeTileState(none, [row], devices)).toEqual({ kind: "add" });
+      expect(catalogueEntry(none, [row]).kind).toBe("add");
+      expect(sourcePageActions(none, row, [row], devices)).toEqual([]);
+    }
+  });
+
   test("a single-instance source nobody could join or take over is configured, inert", () => {
     const nobody = { ...notesOnLaptop, joinCandidates: [] };
     expect(describeTileState(notesDescriptor, [nobody], devices)).toEqual({

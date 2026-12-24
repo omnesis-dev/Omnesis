@@ -235,20 +235,24 @@ export function sourceSetupPath(sourceType, sourceId = null) {
 }
 
 /**
+ * The sources of a type there are. One kept only for its history has no device
+ * collecting it, so it does not count as added.
+ */
+function addedSources(d, registeredSources) {
+  return (registeredSources ?? []).filter((s) => rowIsOfType(s, d.id) && s.archived !== true);
+}
+
+/**
  * What the catalogue says about a type, and where picking it leads:
  *
  *   - `add`: none is added, so picking it starts the setup.
  *   - `source`: one is added; picking it opens that source's page.
  *   - `accounts`: several are; picking it lists them.
  *
- * `paused` is set when every added source of the type is paused. A source
- * kept only for its history has no device collecting it, so it does not count
- * as added.
+ * `paused` is set when every added source of the type is paused.
  */
 export function catalogueEntry(d, registeredSources) {
-  const sources = (registeredSources ?? []).filter(
-    (s) => rowIsOfType(s, d.id) && s.archived !== true,
-  );
+  const sources = addedSources(d, registeredSources);
   if (sources.length === 0) return { kind: "add", sources };
   return {
     kind: sources.length === 1 ? "source" : "accounts",
@@ -344,7 +348,7 @@ const SOURCE_ACTION_LABELS = {
  * The state of a descriptor's setup flow, from the sources the gateway lists
  * and the paired devices:
  *
- *   - `add`: nothing of the type exists.
+ *   - `add`: nothing of the type is added.
  *   - `accounts`: configured instances exist and another setup is possible.
  *     For a multi-account type that means adding another account. For a
  *     single-instance type it means an advertising host is still free; its
@@ -367,7 +371,7 @@ const SOURCE_ACTION_LABELS = {
  * whose only possible outcomes are a refusal or a duplicate.
  */
 export function describeTileState(d, registeredSources, devices) {
-  const rows = (registeredSources ?? []).filter((s) => rowIsOfType(s, d.id));
+  const rows = addedSources(d, registeredSources);
   if (rows.length === 0) return { kind: "add" };
   const paused = rows.filter((s) => s.enabled === false);
   if (!d.singleInstance) return { kind: "accounts" };
@@ -1596,8 +1600,9 @@ export function AddSourceFlow({
  * The way back on its own row above the title, as on the access-level pages.
  * In the catalogue it leaves for the Sources list; inside a type's flow it
  * returns to the catalogue, or to the page of the source the flow acts on,
- * and the title names the type. A type's heading takes focus when it opens, so a screen reader hears the new page; the
- * catalogue gives focus to its filter instead.
+ * and the title names the type. A type's heading takes focus when it opens, so
+ * a screen reader hears the new page; the catalogue gives focus to its filter
+ * instead.
  */
 function PageHeader({ descriptor, sourceId, onBack }) {
   const headingRef = useRef(null);
