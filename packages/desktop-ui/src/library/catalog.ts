@@ -45,6 +45,37 @@ interface Described {
 const colour = (value: string | null | undefined): string | undefined =>
   value && HEX_COLOUR.test(value) ? value : undefined;
 
+const LIGHTEST_DARK = 0x60;
+const PAPER = "#ffffff";
+const NIGHT = "#0d1117";
+const TINT = 0.12;
+
+const channels = (hex: string): number[] =>
+  [1, 3, 5].map((at) => Number.parseInt(hex.slice(at, at + 2), 16));
+
+/** A surface with a little of a colour in it. */
+function tinted(surface: string, color: string): string {
+  const over = channels(color);
+  const mixed = channels(surface).map((channel, at) =>
+    Math.round(channel + (over[at]! - channel) * TINT)
+      .toString(16)
+      .padStart(2, "0"),
+  );
+  return `#${mixed.join("")}`;
+}
+
+/**
+ * The square behind a source's logo. Most sources declare one dark enough to be a hole in a light
+ * page, so there a logo stands on a pale tint of the source's own colour instead. A source that
+ * declares none has a tint on both, so that logos beside each other have one size.
+ */
+function badgeOf(accent: string | undefined, declared: string | undefined): Partial<Icon> {
+  if (declared && Math.max(...channels(declared)) >= LIGHTEST_DARK) return { background: declared };
+  if (!declared && !accent) return {};
+  const color = accent ?? "#808080";
+  return { background: tinted(PAPER, color), darkBackground: declared ?? tinted(NIGHT, color) };
+}
+
 function imageOf(uri: string | null | undefined): CatalogImage | undefined {
   const match = DATA_URI.exec(uri ?? "");
   if (!match) return undefined;
@@ -97,7 +128,6 @@ export class SourceCatalog extends Model {
     const entry = this.#entries[sourceId] ?? this.#entries[type] ?? this.#declared[type];
     const image = imageOf(entry?.icon);
     const color = colour(entry?.accentColor);
-    const background = colour(entry?.bgColor);
     const described: Described = {
       name: entry?.label || readableType(type),
       image,
@@ -105,7 +135,7 @@ export class SourceCatalog extends Model {
         symbol: "source",
         ...(image ? { asset: image.id } : {}),
         ...(color ? { color } : {}),
-        ...(background ? { background } : {}),
+        ...badgeOf(color, colour(entry?.bgColor)),
       },
     };
     this.#described.set(sourceId, described);

@@ -8,7 +8,7 @@ import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import { kindIcon, suggestedAgents } from "../assistants/agents.js";
 import { connectPhone, openCollecting } from "../links.js";
 import { SourceActions, policyOf } from "./actions.js";
-import { AddSourceScreen, choiceTile, TILE_WIDTH } from "./add.js";
+import { AddSourceScreen, choiceTile, findingSources, TILE_WIDTH } from "./add.js";
 import { firstChoices } from "./choices.js";
 import { Connections } from "./connections.js";
 import { progressLabel, reports, sourceStatus } from "./health.js";
@@ -119,7 +119,7 @@ export class SourcesScreen extends Screen {
 
   #empty(): Children {
     const app = this.#app;
-    const { items } = app.library.descriptors;
+    const { items, waiting } = app.library.descriptors;
     const first = firstChoices(items ?? []);
     return [
       ui.empty(
@@ -138,14 +138,16 @@ export class SourcesScreen extends Screen {
       ),
       items === undefined
         ? ui.skeleton({ shape: "tiles", count: 8 })
-        : first.length > 0 &&
-          ui.group(
-            { title: "Pick one to start" },
-            ui.grid(
-              { minTileWidth: TILE_WIDTH },
-              first.map((choice) => choiceTile(app, choice, `sources-start-${choice.id}`)),
+        : waiting
+          ? findingSources("sources-finding")
+          : first.length > 0 &&
+            ui.group(
+              { title: "Pick one to start" },
+              ui.grid(
+                { minTileWidth: TILE_WIDTH },
+                first.map((choice) => choiceTile(app, choice, `sources-start-${choice.id}`)),
+              ),
             ),
-          ),
       this.#more(),
     ];
   }

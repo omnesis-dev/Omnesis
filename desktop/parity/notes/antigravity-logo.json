@@ -1,0 +1,6 @@
+{
+  "area": "assistants",
+  "changed": "shared",
+  "status": "settled",
+  "reason": "The Antigravity logo is asked for as a raster, because WinUI does not draw the masks and filters of the SVG. The Mac app does not use WinUI and keeps the SVG."
+}

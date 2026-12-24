@@ -366,6 +366,23 @@ final class DesktopSafariCaptureTests: XCTestCase {
         }
     }
 
+    /// A source's dark square is kept for a dark window; in a light one its art stands on a pale tint.
+    func testADarkBadgeIsPaleInALightWindow() throws {
+        func lightness(_ art: DesktopIdentityArt, _ name: NSAppearance.Name) throws -> CGFloat {
+            var found: CGFloat = 0
+            let surface = NSColor(art.badgeSurface)
+            try XCTUnwrap(NSAppearance(named: name)).performAsCurrentDrawingAppearance {
+                found = surface.usingColorSpace(.sRGB)?.brightnessComponent ?? 0
+            }
+            return found
+        }
+        let dark = DesktopIdentityArt(color: "#0EA5E9", background: "#0B2230")
+        XCTAssertGreaterThan(try lightness(dark, .aqua), 0.9)
+        XCTAssertLessThan(try lightness(dark, .darkAqua), 0.25)
+        let bright = DesktopIdentityArt(color: "#FFFFFF", background: "#3A7BE0")
+        XCTAssertEqual(try lightness(bright, .aqua), try lightness(bright, .darkAqua))
+    }
+
     func testGuideDone() async throws {
         try await guide(
             DesktopSafariCaptureProgress(extensionState: .on, pageSeen: true, credential: .ready),
