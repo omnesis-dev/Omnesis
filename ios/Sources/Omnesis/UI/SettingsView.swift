@@ -706,9 +706,7 @@ extension SettingsView {
                     .accessibilityLabel("Sync \(source.copy.title) now")
                 }
                 Button(action: open) {
-                    Image(systemName: "chevron.right")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(Theme.textMuted)
+                    GroupedChevron()
                         .frame(width: 44, height: 44, alignment: .trailing)
                         .contentShape(Rectangle())
                 }

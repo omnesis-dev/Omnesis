@@ -116,9 +116,7 @@ struct PrivacyReviewedUnderRow: View {
                     .scaledFont(size: 13, weight: .semibold)
                     .foregroundStyle(Theme.accent)
                 Spacer(minLength: Theme.Spacing.sm)
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(Theme.textMuted)
+                GroupedChevron()
             }
             .contentShape(Rectangle())
         }

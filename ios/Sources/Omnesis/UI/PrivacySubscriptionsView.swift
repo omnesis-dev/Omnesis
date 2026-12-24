@@ -33,9 +33,7 @@ struct PrivacySubscriptionApprovalRow: View {
                     .foregroundStyle(Theme.textMuted)
             }
             Spacer(minLength: Theme.Spacing.sm)
-            Image(systemName: "chevron.right")
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(Theme.textMuted)
+            GroupedChevron()
                 .padding(.top, 5)
         }
         .padding(.vertical, Theme.Spacing.sm)

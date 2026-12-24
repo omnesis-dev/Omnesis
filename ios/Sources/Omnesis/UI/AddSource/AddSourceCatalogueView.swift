@@ -150,7 +150,7 @@ struct AddSourceCatalogueList: View {
             content().frame(maxWidth: .infinity, alignment: .leading)
             Image(systemName: opens ? "chevron.right" : "checkmark")
                 .font(.footnote.weight(.semibold))
-                .foregroundStyle(Theme.textMuted)
+                .foregroundStyle(opens ? Color(.tertiaryLabel) : Theme.textMuted)
                 .accessibilityHidden(true)
         }
         .multilineTextAlignment(.leading)

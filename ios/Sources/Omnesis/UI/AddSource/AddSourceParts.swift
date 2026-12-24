@@ -151,10 +151,7 @@ struct AddSourceOptionRow: View {
             HStack(spacing: Theme.Spacing.md) {
                 GroupedRow(title: title, symbol: systemImage)
                 Spacer(minLength: 0)
-                Image(systemName: "chevron.right")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(Theme.textMuted)
-                    .accessibilityHidden(true)
+                GroupedChevron()
             }
             .contentShape(.rect)
         }
