@@ -105,18 +105,20 @@ func privacyPolicyFamiliesForListing(
         }
 }
 
-/// How many grants a family currently governs, as a phrase. Zero is worded as
-/// "yet" because a family with no grant is usually one the owner just wrote.
-func privacyPolicyGovernanceLine(grantCount: Int) -> String {
-    switch grantCount {
-    case 0: "governs no grant yet"
-    case 1: "governs 1 grant"
-    default: "governs \(grantCount) grants"
+/// Who uses a family, as the list says it: the access levels and lone connections it reviews answers for, or, while
+/// the access overview could not be read, only whether anything does.
+func privacyPolicyUse(_ family: PrivacyPolicyFamilySummary, access: PrivacyPolicyAffectedAccess?) -> String {
+    guard let access else {
+        return family.affectedGrantIds.isEmpty ? String(localized: "Not used yet") : String(localized: "In use")
     }
+    let users = [
+        access.levels.isEmpty ? nil : privacyPolicyLevelCount(access.levels.count),
+        access.connections.isEmpty ? nil : AccessConnectionCopy.connectionCount(access.connections.count),
+    ].compactMap { $0 }
+    guard !users.isEmpty else { return String(localized: "Not used yet") }
+    return String(localized: "Used by \(users.formatted(.list(type: .and)))")
 }
 
-/// A revision as the list shows it: enough of the digest to tell two apart,
-/// not the whole hash.
-func privacyPolicyShortRevision(_ revision: String) -> String {
-    String(revision.prefix(12))
+private func privacyPolicyLevelCount(_ count: Int) -> String {
+    count == 1 ? String(localized: "1 access level") : String(localized: "\(count) access levels")
 }

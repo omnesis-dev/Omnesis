@@ -43,7 +43,7 @@ struct StandingInstructionsView: View {
                 }
             }
             .confirmationDialog("Delete OMNESIS.md?", isPresented: $confirmingDelete, titleVisibility: .visible) {
-                Button("Delete file", role: .destructive) { Task { await editor.delete(store.admin) } }
+                Button("Delete the file", role: .destructive) { Task { await editor.delete(store.admin) } }
                 Button("Keep it", role: .cancel) {}
             } message: {
                 Text(String(localized: """
@@ -64,37 +64,29 @@ struct StandingInstructionsView: View {
                     GatewaySettingsStaleNotice(error: error) { Task { await editor.load(store.admin) } }
                 }
                 if let failure = editor.failure { GatewaySettingsFailureRow(error: failure) }
-                Section {
-                    GatewaySettingsNote(text: String(localized:
-                        """
-                        Your standing instructions to the agent — who you are, how you want to be answered, \
-                        conventions you expect it to keep. Every agent run reads them, from the agent you chat \
-                        with to the background agent; the privacy reviewer does not, so nothing here widens what \
-                        leaves your gateway.
-                        """))
-                    if editor.conflicted {
-                        GatewaySettingsNote(
-                            text: String(localized:
-                                """
-                                OMNESIS.md changed elsewhere since you started. Your text is still here: discard \
-                                it to see the current file, or save again to overwrite.
-                                """),
+                if editor.conflicted {
+                    Section {
+                        GroupedRow(
+                            title: String(localized: "Changed elsewhere"),
+                            caption: String(localized: """
+                            Your text is still here. Discard it to see the current file, or save to replace it.
+                            """),
                             symbol: "exclamationmark.triangle.fill",
-                            tint: Theme.warning
+                            symbolColor: Theme.warning
                         )
                     }
-                    if editor.saved, !editor.dirty {
-                        GatewaySettingsNote(
-                            text: String(localized: "Saved. The next agent run reads it."),
-                            symbol: "checkmark.circle.fill",
-                            tint: Theme.success
-                        )
-                    }
+                    .groupedRows()
                 }
-                .listRowBackground(Theme.bgSecondary)
                 if editor.editable { editing(editor, latest) } else { closed(editor, latest) }
+                about
+                if editor.editable, latest.exists {
+                    Section {
+                        Button("Delete the file", role: .destructive) { confirmingDelete = true }.disabled(editor.working)
+                    }
+                    .groupedRows()
+                }
             }
-            .scrollContentBackground(.hidden)
+            .groupedPage()
         } else if let error = editor.loadError {
             if case .notFound? = error as? GatewayClient.Error {
                 ContentUnavailableView(
@@ -114,19 +106,43 @@ struct StandingInstructionsView: View {
         }
     }
 
+    /// What the file is for, and who reads it.
+    private var about: some View {
+        Section {
+            DisclosureGroup {
+                GatewaySettingsNote(text: String(localized:
+                    """
+                    Your standing instructions to the agent — who you are, how you want to be answered, \
+                    conventions you expect it to keep. Every agent run reads them, from the agent you chat \
+                    with to the background agent; the privacy reviewer does not, so nothing here widens what \
+                    leaves your gateway.
+                    """))
+            } label: {
+                GroupedRow(
+                    title: String(localized: "About standing instructions"),
+                    caption: String(localized: "What every agent run reads first: who you are, and how you want to be answered.")
+                )
+            }
+            .tint(Theme.textMuted)
+        }
+        .groupedRows()
+    }
+
     private func editing(_ editor: StandingInstructionsEditor, _ latest: StandingInstructions) -> some View {
         Section {
             TextEditor(text: Binding(get: { editor.text }, set: { editor.text = $0 }))
                 .font(Theme.monospace(size: 14))
-                .frame(minHeight: 320)
+                .frame(minHeight: 280)
                 .focused($focused)
                 .autocorrectionDisabled()
                 .accessibilityLabel("OMNESIS.md instructions")
-            if editor.dirty {
-                Button("Discard changes", role: .destructive) { confirmingDiscard = true }.disabled(editor.working)
+            if editor.saved, !editor.dirty {
+                GatewaySettingsNote(
+                    text: String(localized: "Saved. The next agent run reads it."), symbol: "checkmark.circle.fill", tint: Theme.success
+                )
             }
-            if latest.exists {
-                Button("Delete file", role: .destructive) { confirmingDelete = true }.disabled(editor.working)
+            if editor.dirty {
+                Button("Discard changes") { confirmingDiscard = true }.disabled(editor.working)
             }
         } header: {
             Text(String(localized: "Instructions (Markdown)"))
@@ -136,7 +152,7 @@ struct StandingInstructionsView: View {
                     .foregroundStyle(editor.overLimit ? Theme.danger : Theme.textSecondary)
             }
         }
-        .listRowBackground(Theme.bgSecondary)
+        .groupedRows()
     }
 
     private func closed(_ editor: StandingInstructionsEditor, _ latest: StandingInstructions) -> some View {
@@ -170,10 +186,10 @@ struct StandingInstructionsView: View {
                 }
             }
             if latest.exists {
-                Button("Delete file", role: .destructive) { confirmingDelete = true }.disabled(editor.working)
+                Button("Delete the file", role: .destructive) { confirmingDelete = true }.disabled(editor.working)
             }
         }
-        .listRowBackground(Theme.bgSecondary)
+        .groupedRows()
     }
 }
 #endif

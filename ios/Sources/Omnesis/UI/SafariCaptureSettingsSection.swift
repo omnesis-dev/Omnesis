@@ -65,7 +65,7 @@ struct SafariCaptureSettingsSection: View {
                     .frame(width: 28)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Safari")
-                        .font(.body.weight(.semibold))
+                        .font(.body)
                         .foregroundStyle(Theme.textPrimary)
                     Text(title)
                         .font(.caption)

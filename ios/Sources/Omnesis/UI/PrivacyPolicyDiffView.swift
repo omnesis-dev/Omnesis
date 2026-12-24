@@ -37,7 +37,7 @@ struct PrivacyPolicyDiffView: View {
             if let result {
                 if result.added == 0, result.removed == 0 {
                     Text(String(localized: "These texts are the same."))
-                        .scaledFont(size: 14)
+                        .padding(Theme.Spacing.lg)
                         .foregroundStyle(Theme.textSecondary)
                 } else {
                     legend(result)
@@ -46,17 +46,15 @@ struct PrivacyPolicyDiffView: View {
                             PrivacyPolicyDiffRow(row: row)
                         }
                     }
-                    .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.medium))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: Theme.Radius.medium).stroke(Theme.border, lineWidth: 1)
-                    }
                     if result.totalPages > 1 { pages(result) }
                 }
             } else {
-                LoadingSkeleton(style: .detail, label: String(localized: "Comparing…"))
+                LoadingSkeleton(style: .detail, label: String(localized: "Comparing…")).padding(Theme.Spacing.lg)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        // The colour of a changed line reaches both edges of its group.
+        .listRowInsets(EdgeInsets())
         .task(id: Request(before: before, after: after, page: pageIndex)) {
             let (before, after, page) = (before, after, pageIndex)
             let fresh = await Task.detached(priority: .userInitiated) {
@@ -71,8 +69,10 @@ struct PrivacyPolicyDiffView: View {
             Text(String(localized: "Added \(result.added)")).foregroundStyle(Theme.success)
             Text(String(localized: "Removed \(result.removed)")).foregroundStyle(Theme.danger)
         }
-        .scaledFont(size: 13, weight: .semibold)
+        .font(.subheadline.weight(.medium))
         .monospacedDigit()
+        .padding(.horizontal, Theme.Spacing.lg)
+        .padding(.top, Theme.Spacing.md)
     }
 
     private func pages(_ result: PrivacyPolicyDiff.Page) -> some View {
@@ -87,7 +87,9 @@ struct PrivacyPolicyDiffView: View {
             Button(String(localized: "Next")) { pageIndex = result.page + 1 }
                 .disabled(result.page + 1 >= result.totalPages)
         }
-        .scaledFont(size: 14)
+        .font(.subheadline)
+        .buttonStyle(.borderless)
+        .padding(.horizontal, Theme.Spacing.lg)
         .frame(minHeight: Theme.tapTarget)
     }
 }
@@ -116,7 +118,7 @@ private struct PrivacyPolicyDiffRow: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             .scaledFont(size: 12, design: .monospaced)
-            .padding(.horizontal, Theme.Spacing.sm)
+            .padding(.horizontal, Theme.Spacing.lg)
             .padding(.vertical, 3)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(line.kind == .same ? Theme.bgSecondary : line.kind.tint.opacity(0.12))

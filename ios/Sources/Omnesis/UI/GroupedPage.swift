@@ -14,6 +14,8 @@ extension View {
     /// Applied to the page's `Form`.
     func groupedPage() -> some View {
         scrollContentBackground(.hidden)
+            // A page starts at one distance from its bar, whether a header or a group comes first.
+            .contentMargins(.top, Theme.Spacing.md, for: .scrollContent)
             .background(Theme.bgPrimary.ignoresSafeArea())
             .tint(Theme.accent)
     }
@@ -23,31 +25,52 @@ extension View {
         listRowBackground(Theme.bgSecondary)
             .listRowSeparatorTint(Theme.border)
     }
+
+    /// Leaves out the hairline under a row while the row below only says what is wrong with it, or how it went.
+    func joinedBelow(_ joined: Bool) -> some View {
+        listRowSeparator(joined ? .hidden : .automatic, edges: .bottom)
+    }
+
+    /// The row below a `joinedBelow` one.
+    func joinedAbove() -> some View {
+        listRowSeparator(.hidden, edges: .top)
+    }
+
+    /// Text that stands on the page itself rather than on the raised surface of a group.
+    func pageHeaderRow() -> some View {
+        fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            // In line with the text of the rows below, and clear of the rounded corners the system clips a section to.
+            .listRowInsets(EdgeInsets(
+                top: Theme.Spacing.xs, leading: Theme.Spacing.lg, bottom: Theme.Spacing.xs, trailing: Theme.Spacing.lg
+            ))
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+    }
 }
 
 /// What a page is about: its name, how it is doing, and the sentence the owner knows it by.
 @available(iOS 17.0, *)
 struct PageHeader<Status: View>: View {
+    /// Empty when `status` is itself what stands out, as a large number does.
     let title: String
     var detail: String?
     @ViewBuilder var status: () -> Status
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            Text(title)
-                .font(.title2.weight(.semibold))
-                .foregroundStyle(Theme.textPrimary)
-                .accessibilityAddTraits(.isHeader)
+            if !title.isEmpty {
+                Text(title)
+                    .font(.title2.weight(.semibold))
+                    .foregroundStyle(Theme.textPrimary)
+                    .accessibilityAddTraits(.isHeader)
+            }
             status()
             if let detail {
                 Text(detail).font(.subheadline).foregroundStyle(Theme.textSecondary)
             }
         }
-        .fixedSize(horizontal: false, vertical: true)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .listRowInsets(EdgeInsets(top: 0, leading: Theme.Spacing.xs, bottom: 0, trailing: Theme.Spacing.xs))
-        .listRowBackground(Color.clear)
-        .listRowSeparator(.hidden)
+        .pageHeaderRow()
     }
 }
 
@@ -83,6 +106,8 @@ struct GroupedRow: View {
     var value: String?
     var titleColor = Theme.textPrimary
     var symbolColor = Theme.accent
+    /// When the caption says that something needs attention.
+    var captionColor = Theme.textSecondary
 
     var body: some View {
         if let symbol {
@@ -93,28 +118,125 @@ struct GroupedRow: View {
     }
 
     private var text: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: Theme.Spacing.md) {
-                words
-                Spacer(minLength: 0)
-                if let value { Text(value).foregroundStyle(Theme.textSecondary) }
-            }
-            VStack(alignment: .leading, spacing: 2) {
-                words
-                if let value { Text(value).font(.subheadline).foregroundStyle(Theme.textSecondary) }
-            }
-        }
-        .accessibilityElement(children: .combine)
-    }
-
-    private var words: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(title).foregroundStyle(titleColor)
+            if let value {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: Theme.Spacing.md) {
+                        name
+                        Spacer(minLength: 0)
+                        Text(value).foregroundStyle(Theme.textSecondary)
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        name
+                        Text(value).font(.subheadline).foregroundStyle(Theme.textSecondary)
+                    }
+                }
+            } else {
+                name
+            }
             if let caption {
-                Text(caption).font(.footnote).foregroundStyle(Theme.textSecondary)
+                Text(caption).font(.footnote).foregroundStyle(captionColor)
             }
         }
         .fixedSize(horizontal: false, vertical: true)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var name: some View {
+        Text(title).foregroundStyle(titleColor)
+    }
+}
+
+/// A sheet made of groups of rows. Cancel leads its bar, and its one action, when it has one, trails it.
+@available(iOS 17.0, *)
+struct GroupedSheet<Content: View>: View {
+    struct Confirm {
+        let title: String
+        var enabled = true
+        let action: () -> Void
+    }
+
+    let title: String
+    var confirm: Confirm?
+    /// A change is being made: nothing on the sheet answers until it ended.
+    var busy = false
+    var detents: Set<PresentationDetent> = [.large]
+    @ViewBuilder var content: () -> Content
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            Form { content() }
+                .groupedPage()
+                .disabled(busy)
+                .navigationTitle(title)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button(String(localized: "Cancel")) { dismiss() }.disabled(busy)
+                    }
+                    if let confirm {
+                        ToolbarItem(placement: .confirmationAction) {
+                            if busy {
+                                ProgressView()
+                            } else {
+                                Button(confirm.title, action: confirm.action).disabled(!confirm.enabled)
+                            }
+                        }
+                    }
+                }
+        }
+        .interactiveDismissDisabled(busy)
+        .omnesisColorScheme()
+        .presentationDetents(detents)
+        .presentationDragIndicator(.visible)
+    }
+}
+
+/// One choice of a group where exactly one is made: a mark at the end of the chosen row.
+@available(iOS 17.0, *)
+struct GroupedChoice<Label: View>: View {
+    let selected: Bool
+    let choose: () -> Void
+    @ViewBuilder var label: () -> Label
+
+    var body: some View {
+        Button(action: choose) {
+            HStack(spacing: Theme.Spacing.md) {
+                label()
+                Spacer(minLength: 0)
+                Image(systemName: "checkmark")
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(Theme.accent)
+                    .opacity(selected ? 1 : 0)
+                    .accessibilityHidden(true)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+/// A row that opens a page this screen pushes itself, with the chevron a `NavigationLink` would draw.
+@available(iOS 17.0, *)
+struct GroupedOpenRow<Label: View>: View {
+    let open: () -> Void
+    @ViewBuilder var label: () -> Label
+
+    var body: some View {
+        Button(action: open) {
+            HStack(spacing: Theme.Spacing.md) {
+                label()
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Theme.textMuted)
+                    .accessibilityHidden(true)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 }
 #endif

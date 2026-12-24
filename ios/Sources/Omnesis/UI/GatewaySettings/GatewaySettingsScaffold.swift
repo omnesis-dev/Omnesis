@@ -38,7 +38,7 @@ struct GatewaySettingsScaffold<Value: Sendable, Content: View>: View {
                     if let failure = resource.failure { GatewaySettingsFailureRow(error: failure) }
                     content(value)
                 }
-                .scrollContentBackground(.hidden)
+                .groupedPage()
                 .refreshable { await load() }
             } else if let error = resource.loadError {
                 if case .notFound? = error as? GatewayClient.Error {
@@ -85,7 +85,7 @@ struct GatewaySettingsStaleNotice: View {
                 Button("Retry", action: retry).buttonStyle(.borderless)
             }
         }
-        .listRowBackground(Theme.bgSecondary)
+        .groupedRows()
     }
 }
 
@@ -110,7 +110,7 @@ struct GatewaySettingsFailureRow: View {
                 }
                 .accessibilityElement(children: .combine)
             }
-            .listRowBackground(Theme.bgSecondary)
+            .groupedRows()
         }
     }
 }
@@ -135,18 +135,39 @@ struct GatewaySettingsNote: View {
     }
 }
 
+/// Something the gateway is doing now.
+@available(iOS 17.0, *)
+struct GatewaySettingsWaitingRow: View {
+    let text: String
+    var detail: String?
+
+    var body: some View {
+        HStack(spacing: Theme.Spacing.md) {
+            GroupedRow(title: text, caption: detail)
+            Spacer(minLength: 0)
+            ProgressView()
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
 /// A value to copy: an address, or a command for the gateway's computer.
 @available(iOS 17.0, *)
 struct GatewaySettingsCopyRow: View {
     let text: String
+    /// What it is, when the page has more than one.
+    var label: String?
     @State private var copied = false
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline) {
-            Text(text)
-                .font(Theme.monospace(size: 13))
-                .foregroundStyle(Theme.textPrimary)
-                .textSelection(.enabled)
+        HStack(alignment: .center) {
+            VStack(alignment: .leading, spacing: 2) {
+                if let label { Text(label).foregroundStyle(Theme.textPrimary) }
+                Text(text)
+                    .font(Theme.monospace(size: 13))
+                    .foregroundStyle(label == nil ? Theme.textPrimary : Theme.textSecondary)
+                    .textSelection(.enabled)
+            }
             Spacer(minLength: 8)
             Button(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc") {
                 UIPasteboard.general.string = text
@@ -154,6 +175,7 @@ struct GatewaySettingsCopyRow: View {
             }
             .labelStyle(.iconOnly)
             .buttonStyle(.borderless)
+            .frame(minWidth: 44, minHeight: 44)
         }
         .task(id: copied) {
             guard copied else { return }
@@ -163,8 +185,25 @@ struct GatewaySettingsCopyRow: View {
     }
 }
 
-func gatewayBytes(_ bytes: Int64?) -> String {
-    bytes.map { $0.formatted(.byteCount(style: .file, spellsOutZero: false)) } ?? "–"
+/// A size as every page writes it: "48.3 GB", "310 MB". Whole units once it has three digits, one decimal below that.
+func gatewayBytes(_ bytes: Int64?, locale: Locale = .current) -> String {
+    guard let bytes else { return "–" }
+    let count = Double(bytes)
+    let (size, unit): (Double, UnitInformationStorage) = switch count {
+    case 1e12...: (count / 1e12, .terabytes)
+    case 1e9...: (count / 1e9, .gigabytes)
+    case 1e6...: (count / 1e6, .megabytes)
+    default: (count / 1e3, .kilobytes)
+    }
+    let whole = size >= 100 || (count < 1e9 && size >= 10)
+    let digits = FloatingPointFormatStyle<Double>.number.precision(.fractionLength(0 ... (whole ? 0 : 1)))
+    let style = Measurement<UnitInformationStorage>.FormatStyle(
+        width: .abbreviated,
+        locale: locale,
+        usage: .asProvided,
+        numberFormatStyle: digits.locale(locale)
+    )
+    return style.format(Measurement(value: size, unit: unit))
 }
 
 /// A gateway time, in the reader's own format.

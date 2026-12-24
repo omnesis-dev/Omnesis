@@ -6,9 +6,10 @@ import SwiftUI
 import XCTest
 
 extension PreviewSnapshotTests {
+    /// Pages whose rows open other pages are drawn inside a navigation stack: outside one, those rows look disabled.
     private func agentAccess(_ name: String, height: CGFloat = 852, owner: Bool = true, @ViewBuilder _ view: () -> some View) {
         snapshot(
-            view().environment(AppStore.preview(
+            NavigationStack { view() }.environment(AppStore.preview(
                 statusSnapshot: owner ? PreviewMocks.ownerActionsSnapshot : nil,
                 sourceIconByType: PreviewMocks.accessGalleryIcons
             )),
@@ -65,12 +66,10 @@ extension PreviewSnapshotTests {
         agentAccess("connection-expired-older-gateway", owner: false) {
             AccessConnectionView(connectionId: "principal-riverside", overview: overview)
         }
-        agentAccess("connection-removing") {
-            AccessConnectionView(
-                connectionId: "principal-riverside",
-                overview: overview,
-                previewDialog: .remove(overview.levels[1])
-            )
+        agentAccess("connection-removing", height: 520) {
+            AccessRemoveConnectionSheet(
+                connection: PreviewMocks.accessConnection("principal-riverside"), level: overview.levels[1]
+            ) { _ in }
         }
         agentAccess("connection-moving") {
             AccessMoveConnectionSheet(
@@ -85,21 +84,34 @@ extension PreviewSnapshotTests {
         let overview = PreviewMocks.accessConnectedAgentsOverview
         let connection = PreviewMocks.accessConnection("principal-aurora")
         let hosts = PreviewMocks.accessHosts()
-        agentAccess("host", height: 2100) {
+        agentAccess("host", height: 1100) {
             AccessHostView(
                 connection: connection,
                 overview: overview,
                 identity: hosts,
-                previewHook: .init(available: true, hook: PreviewMocks.accessHook, secret: "whsec_ZXhhbXBsZS1vbmx5"),
-                previewNotice: "instance:planner now gets “Research assistant” for jamie@example.com."
+                previewHook: .init(available: true, hook: PreviewMocks.accessHook),
+                previewNotice: "planner now gets “Research assistant” for jamie@example.com."
             )
         }
-        agentAccess("host-removal-choice") {
-            AccessHostView(
-                connection: connection,
-                overview: overview,
-                identity: hosts,
-                previewFallback: hosts.bindings[0].agents?[0]
+        agentAccess("host-expired", height: 1000) {
+            AccessHostView(connection: connection, overview: overview, identity: PreviewMocks.accessHosts(expired: true))
+        }
+        agentAccess("host-agent") {
+            let person = hosts.bindings[0].people.first { $0.person == "maya@example.com" }!
+            AccessHostChangeSheet(
+                change: .agent(person: person, person.agents[0]), binding: hosts.bindings[0], levels: overview.levels
+            ) { _ in }
+        }
+        agentAccess("host-new-agent") {
+            AccessHostChangeSheet(change: .agent(person: nil, nil), binding: hosts.bindings[0], levels: overview.levels) { _ in }
+        }
+        agentAccess("host-hook") {
+            AccessConnectionHookView(
+                model: .init(
+                    connectionId: "principal-aurora",
+                    preview: .init(available: true, hook: PreviewMocks.accessHook, secret: "whsec_ZXhhbXBsZS1vbmx5")
+                ),
+                locked: false
             )
         }
         agentAccess("host-binding", height: 1000) {
@@ -126,7 +138,6 @@ extension PreviewSnapshotTests {
                 previewLevels: accessLevelsForIntegrations(overview),
                 request: .init(kind: "integration", name: "Kitchen speaker", level: overview.levels[0])
             )
-            .background(Theme.bgPrimary)
         }
         agentAccess("integration-code") {
             PairingResultView(
@@ -135,19 +146,13 @@ extension PreviewSnapshotTests {
                 gatewayURL: "https://omnesis.example.com",
                 levelName: overview.levels[0].name
             )
-            .background(Theme.bgPrimary)
         }
-        agentAccess("integration-card", height: 500) {
-            DeviceCard(
+        agentAccess("integration-card") {
+            DevicePage(
                 device: PreviewMocks.integrationDevice,
-                tokens: [],
-                onAccessLevelChanged: {},
-                previewAccess: overview,
-                startExpanded: true
+                actions: DevicePageActions(accessLevelChanged: {}),
+                previewAccess: overview
             )
-            .padding()
-            .frame(maxHeight: .infinity, alignment: .top)
-            .background(Theme.bgPrimary)
         }
     }
 }

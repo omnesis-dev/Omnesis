@@ -19,83 +19,77 @@ struct McpAddressesView: View {
 
     var body: some View {
         ConnectivityPage(title: "MCP server", resource: resource) { value in
-            Section("At home") {
-                Text(String(localized: "Agents on the gateway's own computer can always connect."))
-                    .font(.footnote).foregroundStyle(Theme.textSecondary)
+            Section {
+                PageHeader(
+                    title: String(localized: "Connect an assistant"),
+                    detail: String(localized: """
+                    Assistants such as Claude, ChatGPT or Codex connect to Omnesis at one of these addresses. Those on the \
+                    gateway’s own computer always can.
+                    """)
+                )
             }
-            .listRowBackground(Theme.bgSecondary)
+            Section("Away from home") {
+                if value.awayMcp.isEmpty {
+                    GatewaySettingsNote(text: String(localized: "No address away from home is set up yet."))
+                }
+                ForEach(value.awayMcp) { row in away(row, value) }
+            }
+            .groupedRows()
             home(value)
-            if value.awayMcp.isEmpty {
-                Section { GatewaySettingsNote(text: String(localized: "No address away from home is set up yet.")) }
-                    .listRowBackground(Theme.bgSecondary)
-            }
-            ForEach(value.awayMcp) { row in away(row, value) }
         }
     }
 
-    @ViewBuilder
     private func home(_ value: Connectivity) -> some View {
-        if let row = value.homeMcp {
-            Section {
+        let offered = value.homeMcp?.available == true && value.homeMcp?.reach == "off"
+        return Section {
+            if let row = value.homeMcp {
                 picker(row, value)
                 if row.available != true {
                     GatewaySettingsNote(text: String(localized:
                         "This gateway found no address of its own on your home network. Check that its computer is connected to it."))
-                } else if row.reach == "off" {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(String(localized: "Before you allow it:")).font(.footnote.weight(.semibold))
-                        ForEach(warnings, id: \.self) {
-                            Text(verbatim: "• \($0)").font(.footnote).foregroundStyle(Theme.textSecondary)
-                        }
-                    }
-                    if let docs = URL(string: "https://omnesis.dev/docs/connect#home-network") {
-                        Link("Home network in the docs", destination: docs)
-                    }
+                } else if offered, let docs = URL(string: "https://omnesis.dev/docs/connect#home-network") {
+                    Link("Home network in the docs", destination: docs)
                 }
                 endpoints(row)
-            } header: {
-                Text(row.title)
-            }
-            .listRowBackground(Theme.bgSecondary)
-        } else {
-            Section {
+            } else {
                 GatewaySettingsNote(text: String(localized:
                     "This gateway listens on its own computer only, so other computers can't reach it."))
             }
-            .listRowBackground(Theme.bgSecondary)
+        } header: {
+            Text(String(localized: "At home"))
+        } footer: {
+            if offered { Text(warnings.joined(separator: " ")) }
         }
+        .groupedRows()
     }
 
     private var warnings: [String] {
         [
-            String(localized: "Any device on your network can reach the sign-in page. You still approve each agent."),
-            String(localized: "The agent's computer has to trust this gateway's certificate."),
+            String(localized:
+                "If you allow it, any device on your network can reach the sign-in page, and you still approve each assistant."),
+            String(localized: "The assistant’s computer has to trust this gateway’s certificate."),
             String(localized: "Hosted apps such as ChatGPT can't use it."),
         ]
     }
 
+    @ViewBuilder
     private func away(_ row: RemoteAccess.McpAddress, _ value: Connectivity) -> some View {
-        Section {
-            picker(row, value)
-            endpoints(row)
-            if row.reach == "public", row.id == "host" || row.id == "tailnet" {
-                GatewaySettingsNote(text: String(localized: "Only the MCP server goes on the Internet, through Tailscale Funnel."))
-            }
-            if row.opening == true {
-                GatewaySettingsNote(text: String(localized:
-                    "Tailscale hasn't opened it yet: see what it needs on the page for this gateway's own Tailscale device."))
-            }
-            if row.reach != "off", row.namesPort {
-                GatewaySettingsNote(text: String(localized:
-                    "Some agents, such as ChatGPT, connect only on port 443 and may not reach it."))
-            }
-            if let refused, refused.id == row.id, row.reach != refused.reach {
-                HostCommandRows(reason: refused.refusal.reason, command: refused.refusal.command)
-            }
-        } header: {
-            Text(row.title)
+        picker(row, value)
+        endpoints(row)
+        if row.reach == "public", row.id == "host" || row.id == "tailnet" {
+            GatewaySettingsNote(text: String(localized: "Only the MCP server goes on the Internet, through Tailscale Funnel."))
         }
-        .listRowBackground(Theme.bgSecondary)
+        if row.opening == true {
+            GatewaySettingsNote(text: String(localized:
+                "Tailscale hasn't opened it yet: see what it needs on the page for this gateway's own Tailscale device."))
+        }
+        if row.reach != "off", row.namesPort {
+            GatewaySettingsNote(text: String(localized:
+                "Some agents, such as ChatGPT, connect only on port 443 and may not reach it."))
+        }
+        if let refused, refused.id == row.id, row.reach != refused.reach {
+            HostCommandRows(reason: refused.refusal.reason, command: refused.refusal.command)
+        }
     }
 
     @ViewBuilder
@@ -104,7 +98,7 @@ struct McpAddressesView: View {
     }
 
     private func picker(_ row: RemoteAccess.McpAddress, _ value: Connectivity) -> some View {
-        Picker("Agents", selection: Binding(get: { row.reach }, set: { choose($0, row, value) })) {
+        Picker(row.title, selection: Binding(get: { row.reach }, set: { choose($0, row, value) })) {
             ForEach(row.choices ?? [row.reach], id: \.self) { Text(row.name(ofReach: $0)).tag($0) }
         }
         .disabled(resource.busy != nil || (row.id == "home" && row.available != true && row.reach == "off"))
@@ -166,7 +160,7 @@ struct OwnAddressView: View {
                         OMNESIS_PUBLIC_BASE_URL in its environment, so it can't be changed here.
                         """))
                 }
-                .listRowBackground(Theme.bgSecondary)
+                .groupedRows()
             } else {
                 entry(value)
                 if let checkError { GatewaySettingsFailureRow(error: checkError) }
@@ -192,11 +186,11 @@ struct OwnAddressView: View {
         } footer: {
             Text(String(localized: "An https address you run in front of this gateway. Omnesis checks that it works before saving it."))
         }
-        .listRowBackground(Theme.bgSecondary)
+        .groupedRows()
     }
 
     private func result(_ check: AddressCheck, _ value: Connectivity) -> some View {
-        Section("Checks") {
+        Section {
             ForEach(check.steps ?? []) { step in
                 GatewaySettingsNote(
                     text: [name(step.id), step.detail].compactMap(\.self).joined(separator: ": "),
@@ -204,15 +198,6 @@ struct OwnAddressView: View {
                     tint: step.ok ? Theme.success : Theme.danger
                 )
             }
-            GatewaySettingsNote(
-                text: String(localized:
-                    """
-                    This check runs inside your network, so it can't tell whether the address is reachable from \
-                    outside. Try it from a phone on mobile data.
-                    """),
-                symbol: "questionmark.circle",
-                tint: Theme.textSecondary
-            )
             if check.ok {
                 if value.ownAddress == check.url {
                     GatewaySettingsNote(
@@ -222,8 +207,15 @@ struct OwnAddressView: View {
                     Button("Use this address") { save(check.url) }.disabled(resource.busy != nil)
                 }
             }
+        } header: {
+            Text(String(localized: "Checks"))
+        } footer: {
+            Text(String(localized: """
+            This check runs inside your network, so it can't tell whether the address is reachable from outside. \
+            Try it from a phone on mobile data.
+            """))
         }
-        .listRowBackground(Theme.bgSecondary)
+        .groupedRows()
     }
 
     private func removal(_ own: String) -> some View {
@@ -238,7 +230,7 @@ struct OwnAddressView: View {
                         : String(localized: "New devices and agents are no longer given \(own)."))
                 }
         }
-        .listRowBackground(Theme.bgSecondary)
+        .groupedRows()
     }
 
     private func name(_ step: String) -> String {

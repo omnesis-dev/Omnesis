@@ -68,6 +68,12 @@ func accessHostAgentName(_ value: String) -> String? {
     return agent.range(of: "^instance:[a-z][a-z0-9-]{1,40}$", options: .regularExpression) != nil ? agent : nil
 }
 
+/// The agent as its owner knows it: its id on the host, without the prefix the gateway saves it under.
+func accessHostAgentShortName(_ agent: String) -> String {
+    let prefix = "instance:"
+    return agent.hasPrefix(prefix) ? String(agent.dropFirst(prefix.count)) : agent
+}
+
 /// The issuer as the gateway saves it, its origin, so another spelling of the same host is not a change.
 func accessIssuerOrigin(_ value: String) -> String {
     let typed = value.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -95,7 +101,7 @@ enum AccessAgentHostCopy {
         "host-not-bound": String(localized: "This connection is no longer bound to an agent host."),
         "invalid-selection": String(
             localized: """
-            Check the person and the agent: a default is set only for an email address, and an agent is instance: followed by its id.
+            Check the person and the agent: a default is set only for an email address, and an agent is named by its id on the host.
             """
         ),
         "not-found": String(localized: "This connection or its entry no longer exists. The list has been refreshed."),

@@ -14,17 +14,13 @@ struct PhoneSetupSettingsRow: View {
     var body: some View {
         Button(action: onOpen) {
             HStack(spacing: 12) {
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .fill(PhoneSetupPalette.brandGradient)
-                    .frame(width: 34, height: 34)
-                    .overlay(
-                        Image(systemName: "iphone")
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundStyle(.white)
-                    )
+                Image(systemName: "iphone")
+                    .font(.title3)
+                    .foregroundStyle(Theme.accent)
+                    .frame(width: 28)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Set up this iPhone")
-                        .font(.body.weight(.semibold))
+                        .font(.body)
                         .foregroundStyle(Theme.textPrimary)
                     Text("\(summary.enabled) of \(summary.available) sources on")
                         .font(.footnote)
@@ -32,8 +28,9 @@ struct PhoneSetupSettingsRow: View {
                 }
                 Spacer(minLength: 8)
                 Image(systemName: "chevron.right")
-                    .font(.footnote.weight(.semibold))
+                    .font(.caption.weight(.semibold))
                     .foregroundStyle(Theme.textMuted)
+                    .frame(width: 44, height: 44, alignment: .trailing)
             }
             .contentShape(Rectangle())
         }

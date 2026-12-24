@@ -24,6 +24,14 @@ extension PreviewMocks {
         GatewaySettingsResource(loadError: GatewayClient.Error.notFound, frozen: true)
     }
 
+    /// The gateway is almost out of storage and can be updated.
+    static var statusNeedingAttention: StatusSnapshot {
+        var status = statusSnapshot
+        status.storagePressure = .init(state: "warning")
+        status.release = .init(latestVersion: "1.5.0", updateAvailable: true)
+        return status
+    }
+
     // MARK: Standing instructions
 
     static let instructionsConflict = StandingInstructionsEditor(
@@ -70,7 +78,7 @@ extension PreviewMocks {
            {"sourceId":"apple-notes:local","payloadBytes":536870912,"months":[{"month":"2026-03","payloadBytes":536870912}]}]},
          "pressure":{"state":"\#(pressure)","reasons":\#(reasons),"usageBytes":48318382080,
            "volumes":[{"totalBytes":536870912000,"availableBytes":\#(pressure == "blocked" ? 21_474_836_480 : 268_435_456_000)}]},
-         "policy":{"maxBytes":64424509440,"maxDiskUsedPercent":95},
+         "policy":{"maxBytes":60000000000,"maxDiskUsedPercent":95},
          "retention":[{"sourceId":"whatsapp:local","maxAgeDays":365}],
          "trimJobs":\#(trims),"cleanupJobs":\#(cleanups)}
         """#)

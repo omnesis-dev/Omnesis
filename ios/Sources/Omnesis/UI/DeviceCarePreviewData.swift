@@ -115,20 +115,18 @@ enum DeviceCarePreviewData {
 }
 
 @available(iOS 17.0, *)
-#Preview("Device card — health report") {
-    ScrollView {
-        DeviceCard(
+#Preview("Device — health report") {
+    NavigationStack {
+        DevicePage(
             device: DeviceCarePreviewData.behind,
-            tokens: [],
-            care: DeviceCardCare(
-                health: DeviceDoctorEntry(deviceId: "dev-studio", state: .complete, report: DeviceCarePreviewData.report),
-                canUpdate: true
-            ),
-            startExpanded: true
+            care: DevicesListCare(model: DeviceCareModel(target: "0.10.0", health: [
+                DeviceCarePreviewData.behind.id: DeviceDoctorEntry(
+                    deviceId: DeviceCarePreviewData.behind.id, state: .complete, report: DeviceCarePreviewData.report
+                ),
+            ]))
         )
-        .padding(Theme.Spacing.lg)
     }
-    .background(Theme.bgPrimary.ignoresSafeArea())
+    .environment(AppStore.preview())
 }
 
 @available(iOS 17.0, *)

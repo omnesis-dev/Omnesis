@@ -5,7 +5,6 @@ import Foundation
 
 #if canImport(SwiftUI) && canImport(UIKit)
 import SwiftUI
-import UIKit
 
 /// The service the owner lets decide pending privacy approvals: where it is, how its decisions are
 /// checked, and the credential shown once when it is set up or replaced.
@@ -36,20 +35,22 @@ struct ApprovalHookView: View {
     #endif
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-                if let notice = model.notice {
-                    PrivacyBanner(text: notice.text, tone: notice.failed ? .error : .ok)
+        Form {
+            // A form that could not be saved says so under its button.
+            if let notice = model.notice, !(notice.failed && model.editing) {
+                Section {
+                    GatewaySettingsNote(
+                        text: notice.text,
+                        symbol: notice.failed ? "exclamationmark.triangle.fill" : "checkmark.circle.fill",
+                        tint: notice.failed ? Theme.danger : Theme.success
+                    )
                 }
-                content
+                .groupedRows()
             }
-            .padding(.horizontal, Theme.Spacing.lg)
-            .padding(.vertical, Theme.Spacing.md)
+            content
         }
-        .background(Theme.bgPrimary.ignoresSafeArea())
+        .groupedPage()
         .navigationTitle(String(localized: "Approval hook"))
-        // The Access page that opens this one draws its own bar and hides the system's.
-        .toolbar(.visible, for: .navigationBar)
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await model.load(store.privacy) }
         .task {
@@ -67,13 +68,22 @@ struct ApprovalHookView: View {
     @ViewBuilder
     private var content: some View {
         if model.unsupported {
-            paragraph(String(localized: "Your gateway does not have approval hooks. Update Omnesis on it to set one up."))
+            Section {
+                PageHeader(
+                    title: "",
+                    detail: String(localized: "Your gateway does not have approval hooks. Update Omnesis on it to set one up.")
+                )
+            }
         } else if let settings = model.settings {
-            paragraph(String(
-                localized: """
+            Section {
+                PageHeader(title: "", detail: String(localized: """
                 The service receives proposed disclosures before you approve them and can decide every pending privacy approval.
-                """
-            ))
+                """)) {
+                    settings.enabled
+                        ? StatusLine(text: String(localized: "On"), color: Theme.success)
+                        : StatusLine(text: String(localized: "Off"), color: Theme.textSecondary)
+                }
+            }
             if let credential = model.credential {
                 credentialSection(credential)
             } else if model.editing {
@@ -82,210 +92,182 @@ struct ApprovalHookView: View {
                 saved(settings)
             }
             scope
+            if settings.enabled, model.credential == nil, !model.editing { turnOff }
         } else if let error = model.loadError {
             if (error as? GatewayClient.Error)?.gatewayCode == "HTTPS_REQUIRED" {
-                paragraph(ApprovalHookModel.failureMessage(error) ?? "")
+                Section { PageHeader(title: "", detail: ApprovalHookModel.failureMessage(error)) }
             } else {
                 GatewayErrorView(
                     context: "load the approval hook",
                     error: error,
                     onRetry: { Task { await model.load(store.privacy) } }
                 )
-                .frame(minHeight: GatewayErrorView.minScrollHeight)
+                .listRowBackground(Color.clear)
             }
         } else {
-            LoadingSkeleton(style: .detail, label: String(localized: "Loading approval hook…"))
+            LoadingSkeleton(style: .detail, label: String(localized: "Loading approval hook…")).listRowBackground(Color.clear)
         }
     }
 
     // MARK: - Saved
 
     private func saved(_ settings: ApprovalHookSettings) -> some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-            FlatSection(String(localized: "Saved configuration")) {
-                VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-                    fact(String(localized: "Webhook URL"), settings.url ?? "")
-                    fact(
-                        String(localized: "Authentication"),
-                        settings.publicKey == nil
-                            ? String(localized: "Bearer only")
-                            : String(localized: "Bearer and signing key")
+        Section {
+            GatewaySettingsCopyRow(text: settings.url ?? "", label: String(localized: "Service address"))
+            if let publicKey = settings.publicKey {
+                DisclosureGroup {
+                    Text(verbatim: publicKey)
+                        .font(Theme.monospace(size: 12))
+                        .foregroundStyle(Theme.textSecondary)
+                        .textSelection(.enabled)
+                } label: {
+                    GroupedRow(
+                        title: String(localized: "Signed decisions"),
+                        caption: String(localized: "Each one is checked against the service's public key.")
                     )
-                    if let publicKey = settings.publicKey {
-                        DisclosureGroup(String(localized: "Public signing key")) {
-                            Text(verbatim: publicKey)
-                                .scaledFont(size: 12, design: .monospaced)
-                                .foregroundStyle(Theme.textPrimary)
-                                .textSelection(.enabled)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(.top, Theme.Spacing.sm)
-                        }
-                        .tint(Theme.accent)
-                        .scaledFont(size: 14)
-                    }
                 }
+                .foregroundStyle(Theme.textMuted)
+            } else {
+                GroupedRow(
+                    title: String(localized: "Password only"),
+                    caption: String(localized: "Anyone holding the password can decide. No signature is checked.")
+                )
             }
-            action(String(localized: "Change configuration")) { model.beginEditing() }
-            action(String(localized: "Replace credential")) { confirmation = .rotate }
-            action(String(localized: "Turn off"), destructive: true) { confirmation = .disable }
+            Button(String(localized: "Change the service…")) { model.beginEditing() }.disabled(model.busy)
+            Button(String(localized: "Replace the password…")) { confirmation = .rotate }.disabled(model.busy)
         }
+        .groupedRows()
     }
 
-    private func fact(_ label: String, _ value: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(label).scaledFont(size: 12).foregroundStyle(Theme.textSecondary)
-            Text(value)
-                .scaledFont(size: 14)
-                .foregroundStyle(Theme.textPrimary)
-                .textSelection(.enabled)
-                .fixedSize(horizontal: false, vertical: true)
+    private var turnOff: some View {
+        Section {
+            Button(String(localized: "Turn off…"), role: .destructive) { confirmation = .disable }.disabled(model.busy)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .groupedRows()
     }
 
     // MARK: - The form
 
+    @ViewBuilder
     private func form(_ settings: ApprovalHookSettings) -> some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-            FlatSection(String(localized: "Webhook URL")) {
-                VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                    TextField(
-                        String(localized: "Webhook URL"),
-                        text: $model.url,
-                        prompt: Text(verbatim: "https://approvals.example.org/omnesis").foregroundStyle(Theme.textMuted)
-                    )
-                    .keyboardType(.URL)
-                    .textContentType(.URL)
-                    .modifier(ApprovalHookFieldStyle(monospaced: false))
-                    hint(String(localized: "An HTTPS address that receives approval events and acknowledges them."))
-                }
+        Section {
+            TextField(
+                String(localized: "Service address"),
+                text: $model.url,
+                prompt: Text(verbatim: "https://approvals.example.org/omnesis").foregroundStyle(Theme.textMuted)
+            )
+            .keyboardType(.URL)
+            .textContentType(.URL)
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+        } header: {
+            Text(String(localized: "Service address"))
+        } footer: {
+            Text(String(localized: "An HTTPS address that receives approval events and acknowledges them."))
+        }
+        .groupedRows()
+        .disabled(model.busy)
+        Section(String(localized: "How decisions are checked")) {
+            check(
+                .signed,
+                String(localized: "Signed decisions"),
+                String(localized: "Recommended. Every decision must be signed with a private key only your service holds.")
+            )
+            check(
+                .bearerOnly,
+                String(localized: "Password only"),
+                String(localized: "Anyone holding the password can decide. No signature is checked.")
+            )
+        }
+        .groupedRows()
+        .disabled(model.busy)
+        if model.authentication == .signed {
+            Section {
+                TextEditor(text: $model.publicKey)
+                    .font(Theme.monospace(size: 13))
+                    .foregroundStyle(Theme.textPrimary)
+                    .keyboardType(.asciiCapable)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .scrollContentBackground(.hidden)
+                    .frame(minHeight: 96)
+                    .accessibilityLabel(String(localized: "The service's public key"))
+            } header: {
+                Text(String(localized: "The service's public key"))
+            } footer: {
+                Text(String(localized: "Paste the service's Ed25519 public key in PEM form. Never paste a private key."))
             }
-            FlatSection(String(localized: "Authentication")) {
-                VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                    Picker(String(localized: "Authentication"), selection: $model.authentication) {
-                        Text(String(localized: "Signing key")).tag(ApprovalHookModel.Authentication.signed)
-                        Text(String(localized: "Bearer only")).tag(ApprovalHookModel.Authentication.bearerOnly)
-                    }
-                    .pickerStyle(.segmented)
-                    hint(model.authentication == .signed
-                        ? String(localized: "Recommended. Every decision must be signed with a private key only your service holds.")
-                        : String(localized: "Anyone holding the bearer credential can submit decisions. No signature is checked."))
-                }
-            }
-            if model.authentication == .signed {
-                FlatSection(String(localized: "Public signing key")) {
-                    VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                        TextEditor(text: $model.publicKey)
-                            .keyboardType(.asciiCapable)
-                            .scrollContentBackground(.hidden)
-                            .frame(minHeight: 96)
-                            .modifier(ApprovalHookFieldStyle(monospaced: true))
-                            .accessibilityLabel(String(localized: "Public signing key"))
-                        hint(String(localized: "Paste the service's Ed25519 public key in PEM form. Never paste a private key."))
-                    }
-                }
-            }
+            .groupedRows()
+            .disabled(model.busy)
+        }
+        Section {
             Toggle(isOn: $model.trusted) {
                 Text(String(localized: "I trust this service to receive proposed disclosures and decide every pending approval."))
-                    .scaledFont(size: 14)
-                    .foregroundStyle(Theme.textPrimary)
-                    .fixedSize(horizontal: false, vertical: true)
             }
             .tint(Theme.accent)
             Button {
                 if settings.enabled { confirmation = .replace } else { Task { await save() } }
             } label: {
-                Group {
+                HStack {
+                    Text(settings.enabled ? String(localized: "Save") : String(localized: "Turn on"))
                     if model.busy {
+                        Spacer(minLength: 0)
                         ProgressView()
-                    } else {
-                        Text(settings.enabled ? String(localized: "Save") : String(localized: "Turn on"))
                     }
                 }
-                .frame(maxWidth: .infinity, minHeight: 28)
             }
-            .buttonStyle(.borderedProminent)
-            .tint(Theme.accent)
             .disabled(!model.canSubmit)
+            .joinedBelow(model.notice?.failed == true)
+            if let notice = model.notice, notice.failed {
+                GatewaySettingsNote(text: notice.text, symbol: "exclamationmark.triangle.fill", tint: Theme.danger).joinedAbove()
+            }
+            if settings.enabled { Button(String(localized: "Cancel")) { model.cancelEditing() } }
+        } footer: {
             if settings.enabled {
-                hint(String(localized: "Saving creates a new credential. The current configuration works until you save."))
-                action(String(localized: "Cancel")) { model.cancelEditing() }
+                Text(String(localized: "Saving makes a new password. The current service keeps working until you save."))
             }
         }
+        .groupedRows()
         .disabled(model.busy)
+    }
+
+    private func check(_ way: ApprovalHookModel.Authentication, _ title: String, _ detail: String) -> some View {
+        GroupedChoice(selected: model.authentication == way) { model.authentication = way } label: {
+            GroupedRow(title: title, caption: detail)
+        }
     }
 
     // MARK: - The credential
 
     private func credentialSection(_ credential: String) -> some View {
-        FlatSection(String(localized: "Save your credential")) {
-            VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-                paragraph(String(
-                    localized: "This is shown only now. Put it in your service: it submits decisions on every pending approval."
-                ))
-                HStack(spacing: Theme.Spacing.sm) {
-                    Text(verbatim: credential)
-                        .scaledFont(size: 13, design: .monospaced)
-                        .foregroundStyle(Theme.textPrimary)
-                        .textSelection(.enabled)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .privacySensitive()
-                    OmnesisAccountCopyButton(text: credential, label: String(localized: "Copy credential"))
-                }
-                .padding(.leading, Theme.Spacing.md)
-                .background(Theme.bgSecondary, in: RoundedRectangle(cornerRadius: Theme.Radius.medium))
-                Button { model.forgetCredential() } label: {
-                    Text(String(localized: "I have saved it")).frame(maxWidth: .infinity, minHeight: 28)
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(Theme.accent)
-            }
+        Section {
+            GatewaySettingsCopyRow(text: credential, label: String(localized: "Password")).privacySensitive()
+            Button(String(localized: "I have saved it")) { model.forgetCredential() }
+        } header: {
+            Text(String(localized: "Save the password"))
+        } footer: {
+            Text(String(localized: "This is shown only now. Put it in your service: it submits decisions on every pending approval."))
         }
+        .groupedRows()
     }
 
     // MARK: - What the hook can do
 
     private var scope: some View {
-        FlatSection(String(localized: "What it can decide")) {
-            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                hint(String(localized: "Held answers, watch approvals and changes to watch instructions, for every agent."))
-                hint(String(localized: "Pairing devices and changing what agents can access stay with you."))
-                hint(String(localized: "Approvals also stay in this app. The first decision made in either place counts."))
-                Link(
-                    String(localized: "How to build the service"),
-                    destination: URL(string: "https://omnesis.dev/docs/connect#approval-hook")!
-                )
-                .scaledFont(size: 13, weight: .semibold)
-                .foregroundStyle(Theme.accent)
+        Section(String(localized: "What it can decide")) {
+            Group {
+                Text(String(localized: "Held answers, watch approvals and changes to watch instructions, for every agent."))
+                Text(String(localized: "Pairing devices and changing what agents can access stay with you."))
+                Text(String(localized: "Approvals also stay in this app. The first decision made in either place counts."))
             }
-        }
-    }
-
-    // MARK: - Pieces
-
-    private func paragraph(_ text: String) -> some View {
-        Text(text)
-            .scaledFont(size: 14)
-            .foregroundStyle(Theme.textPrimary)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private func hint(_ text: String) -> some View {
-        Text(text)
-            .scaledFont(size: 13)
+            .font(.subheadline)
             .foregroundStyle(Theme.textSecondary)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private func action(_ title: String, destructive: Bool = false, perform: @escaping () -> Void) -> some View {
-        Button(title, action: perform)
-            .scaledFont(size: 15, weight: .semibold)
-            .foregroundStyle(destructive ? Theme.danger : Theme.accent)
-            .frame(minHeight: Theme.tapTarget)
-            .disabled(model.busy)
+            Link(
+                String(localized: "How to build the service"),
+                destination: URL(string: "https://omnesis.dev/docs/connect#approval-hook")!
+            )
+        }
+        .groupedRows()
     }
 
     // MARK: - Confirmations
@@ -296,7 +278,7 @@ struct ApprovalHookView: View {
 
     private var confirmationTitle: String {
         switch confirmation {
-        case .rotate: String(localized: "Replace the credential?")
+        case .rotate: String(localized: "Replace the password?")
         case .disable: String(localized: "Turn off the approval hook?")
         case .replace, .none: String(localized: "Replace the approval hook?")
         }
@@ -310,7 +292,7 @@ struct ApprovalHookView: View {
         switch step {
         case .replace, .rotate:
             String(
-                localized: "The current credential stops working at once. Your service needs the new one to decide approvals."
+                localized: "The current password stops working at once. Your service needs the new one to decide approvals."
             )
         case .disable:
             String(
@@ -329,24 +311,6 @@ struct ApprovalHookView: View {
 
     private func save() async {
         await model.save(store.privacy, confirm: StepUpSystemBrowser.confirm)
-    }
-}
-
-@available(iOS 17.0, *)
-private struct ApprovalHookFieldStyle: ViewModifier {
-    let monospaced: Bool
-
-    func body(content: Content) -> some View {
-        content
-            .scaledFont(size: monospaced ? 13 : 15, design: monospaced ? .monospaced : nil)
-            .foregroundStyle(Theme.textPrimary)
-            .textInputAutocapitalization(.never)
-            .autocorrectionDisabled()
-            .padding(Theme.Spacing.md)
-            .background(Theme.bgSecondary, in: RoundedRectangle(cornerRadius: Theme.Radius.medium))
-            .overlay {
-                RoundedRectangle(cornerRadius: Theme.Radius.medium).stroke(Theme.border, lineWidth: 1)
-            }
     }
 }
 
