@@ -210,7 +210,6 @@ class PoliciesListViewModel @Inject constructor(
 fun PoliciesListScreen(
     onBack: () -> Unit,
     onOpenPolicy: (familyId: String, name: String?) -> Unit,
-    onOpenApprovalHook: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
     vm: PoliciesListViewModel = hiltViewModel(),
 ) {
@@ -237,7 +236,6 @@ fun PoliciesListScreen(
         onRetry = vm::reload,
         onRefresh = vm::refresh,
         onCreate = { creating = true },
-        onOpenApprovalHook = onOpenApprovalHook,
         onOpenSettings = onOpenSettings,
     )
 }
@@ -251,7 +249,6 @@ fun PoliciesListContent(
     onRetry: () -> Unit = {},
     onRefresh: () -> Unit = onRetry,
     onCreate: () -> Unit = {},
-    onOpenApprovalHook: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
 ) {
     val c = OmTheme.colors
@@ -303,8 +300,7 @@ fun PoliciesListContent(
                     staleMessage = state.error?.let { "Could not refresh the policies: ${privacyErrorMessage(it)}" },
                     needsUpdate = state.editability == PrivacyPolicyEditability.NEEDS_UPDATE,
                     onOpenPolicy = onOpenPolicy,
-                    onOpenApprovalHook = onOpenApprovalHook,
-                )
+                            )
             }
         }
     }
@@ -316,7 +312,6 @@ private fun PoliciesListPane(
     staleMessage: String?,
     needsUpdate: Boolean,
     onOpenPolicy: (familyId: String, name: String?) -> Unit,
-    onOpenApprovalHook: () -> Unit,
 ) {
     LazyColumn(
         Modifier.fillMaxSize(),
@@ -340,12 +335,6 @@ private fun PoliciesListPane(
         }
         items(policies, key = { it.id }) { policy ->
             PolicyFamilyRowCard(policy, onClick = { onOpenPolicy(policy.id, policy.name) })
-        }
-        item("approval-hook") {
-            RowCard(onClick = onOpenApprovalHook, modifier = Modifier.padding(top = OmSpacing.md)) {
-                RowTitle(stringResource(R.string.approval_hook_title))
-                PolicyHint(stringResource(R.string.approval_hook_summary))
-            }
         }
     }
 }

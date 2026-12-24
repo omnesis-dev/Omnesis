@@ -34,6 +34,18 @@ final class LabCompatibilityTests: XCTestCase {
         XCTAssertEqual(session.requests.last?.url?.absoluteString, "https://gateway.example.com/admin/lab/future%2Ffeature")
     }
 
+    func testRecordingsIsNotOfferedOnThisDevice() throws {
+        let catalog = Data(#"""
+        {"experimental":true,"features":[
+          {"id":"watches","name":"Watches","description":"Watch your data.","enabled":true},
+          {"id":"recordings","name":"Recordings","description":"Record conversations.","enabled":true},
+          {"id":"future","name":"Future feature","description":"New experiment.","enabled":false}
+        ]}
+        """#.utf8)
+        let snapshot = try JSONDecoder().decode(LabSnapshot.self, from: catalog)
+        XCTAssertEqual(snapshot.offeredFeatures.map(\.id), ["watches", "future"])
+    }
+
     func testFlagsDefaultEachMissingKeyToFalse() throws {
         let empty = try JSONDecoder().decode(LabFlags.self, from: Data("{}".utf8))
         XCTAssertFalse(empty.brain)

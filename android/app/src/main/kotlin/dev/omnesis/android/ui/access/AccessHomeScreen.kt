@@ -43,7 +43,7 @@ import dev.omnesis.android.ui.privacy.LocalAgentLogos
  * comes back to the page that asked.
  */
 @Composable
-fun AccessHomeScreen(onClose: () -> Unit, onReview: (String?) -> Unit, vm: AccessManagementViewModel = hiltViewModel()) {
+fun AccessHomeScreen(onClose: () -> Unit, onReview: (String?) -> Unit, onOpenApprovalHook: () -> Unit, vm: AccessManagementViewModel = hiltViewModel()) {
     val connecting = hiltViewModel<AgentConnectViewModel>()
     val managing = hiltViewModel<AccessConnectionViewModel>()
     val logos by vm.logos.collectAsStateWithLifecycle()
@@ -59,13 +59,13 @@ fun AccessHomeScreen(onClose: () -> Unit, onReview: (String?) -> Unit, vm: Acces
         when {
             openGuide != null -> AgentConnectScreen(openGuide, connecting, onClose = connecting::close, onReview = onReview)
             openConnection != null -> AccessConnectionScreen(openConnection, managing, onClose = managing::close)
-            else -> AccessLevelsScreen(state, vm, onClose, onConnect = connecting::open, onConnection = { id -> state.overview?.let { managing.open(id, it, state.hosts) } })
+            else -> AccessLevelsScreen(state, vm, onClose, onConnect = connecting::open, onConnection = { id -> state.overview?.let { managing.open(id, it, state.hosts) } }, onOpenApprovalHook)
         }
     }
 }
 
 @Composable
-private fun AccessLevelsScreen(state: AccessManagementState, vm: AccessManagementViewModel, onClose: () -> Unit, onConnect: () -> Unit, onConnection: (String) -> Unit) {
+private fun AccessLevelsScreen(state: AccessManagementState, vm: AccessManagementViewModel, onClose: () -> Unit, onConnect: () -> Unit, onConnection: (String) -> Unit, onOpenApprovalHook: () -> Unit) {
     val gateway = remember(vm) { vm.scopeGateway }
     val ownerActions by vm.ownerActions.collectAsStateWithLifecycle()
     var integration by remember { mutableStateOf<IntegrationLevelTarget?>(null) }
@@ -74,7 +74,7 @@ private fun AccessLevelsScreen(state: AccessManagementState, vm: AccessManagemen
         onConnect = onConnect, onEdit = vm::edit, onUpdate = vm::update, onSave = vm::save, onDelete = vm::delete,
         onDismissDeleteError = vm::dismissDeleteError, onShowPolicy = vm::showPolicy, onDismissPolicy = vm::dismissPolicy,
         onReload = { vm.refresh(state.draft != null) }, iconFor = vm::sourceIcon, nameFor = vm::sourceName,
-        onConnection = onConnection, onIntegration = if (ownerActions) { target -> integration = target } else null)
+        onConnection = onConnection, onIntegration = if (ownerActions) { target -> integration = target } else null, onOpenApprovalHook = onOpenApprovalHook)
     integration?.let { IntegrationLevelDialog(it, onClose = { integration = null }, onSaved = vm::refresh) }
 }
 
@@ -82,7 +82,7 @@ private fun AccessLevelsScreen(state: AccessManagementState, vm: AccessManagemen
  * The Access page: every access level with the connections that use it nested under it. The top-right
  * menu adds a level or connects an agent; a tap on a level edits it and a long press offers its deletion.
  * A tap on a connection opens its page, and one on an integration the choice of its level where [onIntegration]
- * is given. [menuOpen] opens the page with that menu showing.
+ * is given. The approval hook, which concerns every assistant, comes last. [menuOpen] opens the page with that menu showing.
  */
 @Composable
 internal fun AccessHomeContent(
@@ -94,7 +94,7 @@ internal fun AccessHomeContent(
     iconFor: (String) -> SourceIconModel = { SourceIconModel(fallbackInitial = it.take(1)) },
     nameFor: (String) -> String? = { null }, menuOpen: Boolean = false,
     onConnection: (String) -> Unit = {}, onIntegration: ((IntegrationLevelTarget) -> Unit)? = null,
-    now: Long = System.currentTimeMillis(),
+    onOpenApprovalHook: () -> Unit = {}, now: Long = System.currentTimeMillis(),
 ) {
     if (state.draft != null && state.overview != null) {
         AccessLevelEditor(state, gateway, iconFor, nameFor, onUpdate, onSave, onClose, onReload, readPolicy = onShowPolicy)
@@ -122,7 +122,11 @@ internal fun AccessHomeContent(
                 AccessGap(8.dp)
             }
             if (overview != null) {
-                if (overview.levels.isEmpty()) Text(stringResource(R.string.access_home_empty), style = AccessType.Subtitle, color = colors.secondary)
+                if (overview.levels.isEmpty()) {
+                    Text(stringResource(R.string.access_home_empty), style = AccessType.Subtitle, color = colors.secondary)
+                    AccessGap(12.dp)
+                    AccessSecondaryButton(stringResource(R.string.access_home_connect_agent), onClick = onConnect)
+                }
                 // Levels are listed by name, whatever their case.
                 overview.levels.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name }).forEachIndexed { index, level ->
                     if (index > 0) { AccessGap(20.dp); AccessDivider(); AccessGap(8.dp) }
@@ -138,6 +142,9 @@ internal fun AccessHomeContent(
                     AccessGap(AccessUi.SectionGap)
                     Text(stringResource(R.string.access_home_delete_hint), style = AccessType.Small, color = colors.muted)
                 }
+                AccessGap(20.dp)
+                AccessDivider()
+                ApprovalHookRow(onOpenApprovalHook)
             }
         }
     }
@@ -150,6 +157,22 @@ internal fun AccessHomeContent(
             onConfirm = { deleting = null; onDelete(level) }, onDismiss = { deleting = null })
     }
     if (deleting == null) state.deleteError?.let { AccessDeleteRefusedDialog(it, inUse = it == ACCESS_LEVEL_IN_USE_HINT, onDismissDeleteError) }
+}
+
+/** Opens the service that decides pending approvals for the owner. */
+@Composable
+private fun ApprovalHookRow(open: () -> Unit) {
+    val colors = AccessUi.colors
+    Row(
+        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = open).heightIn(min = 48.dp).padding(vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(stringResource(R.string.approval_hook_title), style = AccessType.Subtitle, color = colors.primary)
+            Text(stringResource(R.string.approval_hook_summary), style = AccessType.Small, color = colors.muted)
+        }
+        AccessChevron()
+    }
 }
 
 /** The page's menu behind "⋯": the two things the page can start. */

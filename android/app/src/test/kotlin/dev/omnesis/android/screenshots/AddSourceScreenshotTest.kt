@@ -258,9 +258,11 @@ class AddSourceScreenshotTest {
                 ),
             ),
         )
-        capture("sign_in_again_attention") {
-            Box(Modifier.fillMaxSize().background(OmTheme.colors.bgPrimary).padding(16.dp)) {
-                SourceAttentionSection(attention, names, mapOf("example-mail" to "Example Mail", "example-bank" to "Example Bank")) {}
+        for ((name, open) in listOf("sign_in_again_attention" to false, "sign_in_again_attention_open" to true)) {
+            capture(name) {
+                Box(Modifier.fillMaxSize().background(OmTheme.colors.bgPrimary).padding(16.dp)) {
+                    SourceAttentionSection(attention, names, mapOf("example-mail" to "Example Mail", "example-bank" to "Example Bank"), startOpen = open) {}
+                }
             }
         }
         val records = mapOf(

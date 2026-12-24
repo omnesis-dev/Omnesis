@@ -979,14 +979,14 @@
           Open <strong>Settings → Access</strong> in the portal, then choose
           <strong>Configure hook</strong> in the page header. The page is
           <code>/portal/settings/access/approval-hook</code>. In the iPhone and Android apps, open
-          <strong>Settings → Policies → Approval hook</strong>; the phone must reach the gateway
-          over HTTPS. Enter your service's HTTPS webhook URL and choose bearer-only authentication
-          or bearer plus a signature. Signed mode takes the service's PEM-encoded Ed25519 public
-          key; its private key stays with the service. With a key, the gateway verifies a fresh
-          signed challenge containing no disclosure data before each delivery, and requires a
-          separate signature plus bearer on each callback. Without a key, HTTPS authenticates the
-          recipient and the bearer authenticates decisions. Incoming approval events carry an HTTP
-          message signature in both modes so your service can authenticate them before showing their
+          <strong>Settings → Access → Approval hook</strong>; the phone must reach the gateway over
+          HTTPS. Enter your service's HTTPS webhook URL and choose bearer-only authentication or
+          bearer plus a signature. Signed mode takes the service's PEM-encoded Ed25519 public key;
+          its private key stays with the service. With a key, the gateway verifies a fresh signed
+          challenge containing no disclosure data before each delivery, and requires a separate
+          signature plus bearer on each callback. Without a key, HTTPS authenticates the recipient
+          and the bearer authenticates decisions. Incoming approval events carry an HTTP message
+          signature in both modes so your service can authenticate them before showing their
           contents.
         </p>
         <p>

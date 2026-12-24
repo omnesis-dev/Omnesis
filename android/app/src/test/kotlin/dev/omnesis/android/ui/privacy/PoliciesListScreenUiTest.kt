@@ -279,25 +279,12 @@ class PoliciesListScreenUiTest {
         compose.onNodeWithContentDescription("New policy").assertDoesNotExist()
     }
 
-    @Test
-    fun theApprovalHookOpensFromBelowThePolicies() {
-        var opened = 0
-        show(
-            PoliciesListUiState(loading = false, policies = policyFamilyRows(families, defaultId)),
-            onOpenApprovalHook = { opened += 1 },
-        )
-
-        compose.onNodeWithText("Approval hook").performScrollTo().performClick()
-        compose.runOnIdle { assertEquals(1, opened) }
-    }
-
     private fun show(
         state: PoliciesListUiState,
         onBack: () -> Unit = {},
         onRetry: () -> Unit = {},
         onOpenPolicy: (String, String?) -> Unit = { _, _ -> },
         onCreate: () -> Unit = {},
-        onOpenApprovalHook: () -> Unit = {},
     ) {
         compose.setContent {
             OmnesisTheme(darkTheme = false) {
@@ -307,7 +294,6 @@ class PoliciesListScreenUiTest {
                     onOpenPolicy = onOpenPolicy,
                     onRetry = onRetry,
                     onCreate = onCreate,
-                    onOpenApprovalHook = onOpenApprovalHook,
                 )
             }
         }

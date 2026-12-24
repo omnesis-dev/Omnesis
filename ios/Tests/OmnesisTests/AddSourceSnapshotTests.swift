@@ -55,6 +55,7 @@ extension PreviewSnapshotTests {
 
     func testSignInAgain() {
         snapshot(SourceAttentionPreview(), name: "sign-in-again-attention")
+        snapshot(SourceAttentionPreview(isOpen: true), name: "sign-in-again-attention-open")
         for (name, flow) in [
             ("page", Data.again(.signIn, step: Data.loopbackPage)),
             ("wrong-account", Data.again(.wrongAccount("jamie@example.com"))),

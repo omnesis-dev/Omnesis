@@ -162,10 +162,10 @@
           Start the gateway with <code>OMNESIS_EXPERIMENTAL=1</code>, then open
           <strong>Settings → Omnesis Lab</strong> in the portal, iOS app, or Android app. Turn on
           <strong>Brain</strong>, <strong>Tasks</strong>, <strong>Watches</strong>,
-          <strong>Recordings</strong>, and <strong>Real-time calling</strong> individually. They
-          start off on new installs. Choices are shared by all clients and saved independently of
-          feature settings; switching experimental mode off hides them and stops their runtime
-          without forgetting your choices.
+          <strong>Recordings</strong>, and <strong>Real-time calling</strong> individually; the
+          iPhone app leaves out Recordings. They start off on new installs. Choices are shared by
+          all clients and saved independently of feature settings; switching experimental mode off
+          hides them and stops their runtime without forgetting your choices.
         </p>
         <p>
           Tasks works without the Brain: keep your task journal manually or ask Omnesis in chat or
@@ -627,8 +627,8 @@
           advertises it, which also needs a runnable
           <strong>Transcriber</strong>
           assignment and gateway transcription switched on (the setting Tell Omnesis voice notes
-          use). The iPhone app does not record conversations; its <strong>Recordings</strong> page
-          lists, plays and manages the ones the gateway keeps.
+          use). The iPhone app has no Recordings page and leaves the feature out of its Omnesis Lab
+          screen; the documents recordings become are searchable there like any other.
         </p>
         <p>
           Recording runs in a foreground service with a persistent notification that shows the
@@ -701,19 +701,19 @@
         </p>
         <p>
           To have your own voice recognised, also set <code>inference.recordings.selfVoice</code> to
-          <code>"match"</code>. The <strong>Recordings</strong> page in the portal and the apps then
-          offers <strong>Your voice</strong>: read the passage it shows aloud for at least 20
-          seconds, with the microphone or as an audio file you send. The gateway separates the
+          <code>"match"</code>. The <strong>Recordings</strong> page in the portal and the Android
+          app then offers <strong>Your voice</strong>: read the passage it shows aloud for at least
+          20 seconds, with the microphone or as an audio file you send. The gateway separates the
           clip's voice as it does a recording's, keeps one summary of it and deletes the audio. In
           each recording written after that, the speaker who sounds most like you is named as you
           and marked <em>recognised by your voice</em>; clearing or changing that speaker stops the
           recording from recognising you again. A microphone changes how a voice sounds, so the
-          gateway keeps one summary per device: the apps enrol your voice through the phone's own
-          microphone, and enrolling again on a device replaces only that device's summary. A
-          recording is compared with the summary from the device that made it, or, when that device
-          has none, with the closest of the others. The page lists the voices enrolled on your
-          devices, each with its own <strong>Delete</strong>. Each summary is tied to the voice
-          model, so a different model asks you to enrol again, and setting
+          gateway keeps one summary per device: the Android app enrols your voice through the
+          phone's own microphone, and enrolling again on a device replaces only that device's
+          summary. A recording is compared with the summary from the device that made it, or, when
+          that device has none, with the closest of the others. The page lists the voices enrolled
+          on your devices, each with its own <strong>Delete</strong>. Each summary is tied to the
+          voice model, so a different model asks you to enrol again, and setting
           <code>selfVoice</code> back to <code>"off"</code> deletes them all. A clip still being
           read when its device's voice is deleted is not kept, and of two clips sent together from
           one device the one sent last is kept.
@@ -739,10 +739,10 @@
           and every person you choose is listed as a participant, so the conversation appears with
           that person like their messages and emails do. Two speakers can be the same person when
           one voice was split, and someone who says very little in a long recording can be counted
-          with another speaker. The <strong>Recordings</strong> page, in the portal and the apps
-          while Recordings is on in Omnesis Lab, lists every recording with its state (recording,
-          transcribing, done); a recording's own page lists its chunks and any that could not be
-          transcribed.
+          with another speaker. The <strong>Recordings</strong> page, in the portal and the Android
+          app while Recordings is on in Omnesis Lab, lists every recording with its state
+          (recording, transcribing, done); a recording's own page lists its chunks and any that
+          could not be transcribed.
         </p>
         <p>
           Under <strong>Also present</strong>, in the app and the portal, you can add people who
@@ -786,8 +786,8 @@
           A library restore preserves recording history and pauses all recording background work for
           review, including audio deletion, transcription and document processing. Review the
           current transcription model, speaker setting and audio retention in the portal or the
-          apps, which show a notice while the pause lasts, before resuming. Selecting local speakers
-          can download voice models. Retention of zero days can remove old or failed audio
+          Android app, which show a notice while the pause lasts, before resuming. Selecting local
+          speakers can download voice models. Retention of zero days can remove old or failed audio
           immediately; it does not promise to keep audio until transcription succeeds. Unrelated
           configuration updates preserve this pause. An advanced administrator can explicitly
           acknowledge these choices by setting
@@ -2247,10 +2247,7 @@ comfortably within the promised time. An empty pass is a good outcome.</pre>
           Maintenance follows repair batches; Discovery shows coverage, the budget and historical
           admission controls; Confidence &amp; feedback compares stated confidence with observed
           outcomes; Behavioral notes shows the agent-notes file. <strong>Debug → Jobs</strong> shows
-          when each scheduled task last ran. The iPhone and Android apps have the same views under
-          <strong>Settings → Debug → Brain</strong>, including starting, pausing and resuming the
-          reading of your history, and a page for each task with its observations, scheduled checks
-          and ledger. The same data is available from the CLI:
+          when each scheduled task last ran. The same data is available from the CLI:
         </p>
         <div class="table-wrap">
           <table>
@@ -4061,8 +4058,7 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
           stateful node is holding per key and every armed timer, and lights up the path an event
           took, including the times the watch looked and did not fire. It is read-only; actions stay
           in the CLI. The iOS and Android apps show the same page and act on a watch as the portal
-          does. Under <strong>Settings → Debug → Watches</strong> they list the same steps, held
-          state, events and judge questions; only the drawing is in the portal alone.
+          does.
         </p>
         <p>
           <code>omnesis watch report</code> puts every stopped watch in one bucket:

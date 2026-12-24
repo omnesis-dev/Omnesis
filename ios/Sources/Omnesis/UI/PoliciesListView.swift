@@ -70,7 +70,6 @@ struct PoliciesListView: View {
                     PrivacyRefreshFailureBanner(error: loadError)
                 }
                 content
-                if families != nil { ApprovalHookLink() }
             }
             .padding(.horizontal, Theme.Spacing.lg)
             .padding(.bottom, Theme.Spacing.xl)

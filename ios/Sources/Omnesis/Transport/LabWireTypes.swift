@@ -8,31 +8,27 @@ public struct LabFlags: Decodable, Sendable {
     public let brain: Bool
     public let tasks: Bool
     public let watches: Bool
-    public let recordings: Bool
     public let realtimeCalling: Bool
 
     public init(
         brain: Bool = false,
         tasks: Bool = false,
         watches: Bool = false,
-        recordings: Bool = false,
         realtimeCalling: Bool = false
     ) {
         self.brain = brain
         self.tasks = tasks
         self.watches = watches
-        self.recordings = recordings
         self.realtimeCalling = realtimeCalling
     }
 
-    private enum CodingKeys: String, CodingKey { case brain, tasks, watches, recordings, realtimeCalling }
+    private enum CodingKeys: String, CodingKey { case brain, tasks, watches, realtimeCalling }
 
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         brain = try values.decodeIfPresent(Bool.self, forKey: .brain) ?? false
         tasks = try values.decodeIfPresent(Bool.self, forKey: .tasks) ?? false
         watches = try values.decodeIfPresent(Bool.self, forKey: .watches) ?? false
-        recordings = try values.decodeIfPresent(Bool.self, forKey: .recordings) ?? false
         realtimeCalling = try values.decodeIfPresent(Bool.self, forKey: .realtimeCalling) ?? false
     }
 }
@@ -40,6 +36,15 @@ public struct LabFlags: Decodable, Sendable {
 public struct LabSnapshot: Decodable, Sendable {
     public let experimental: Bool
     public let features: [LabFeature]
+
+    /// Gateway features this app has no part in, so it offers no switch for them.
+    /// Conversations are recorded and played back in the Android app and the portal.
+    private static let withoutIPhoneSurface: Set<String> = ["recordings"]
+
+    /// The features to offer on this device, in the gateway's order.
+    public var offeredFeatures: [LabFeature] {
+        features.filter { !Self.withoutIPhoneSurface.contains($0.id) }
+    }
 }
 
 public struct LabFeature: Decodable, Identifiable, Sendable {
@@ -62,11 +67,5 @@ extension StatusSnapshot {
 
     public var watchesEnabled: Bool {
         lab?.watches ?? experimental
-    }
-
-    /// Unlike the others, off on a gateway that predates Lab: such a gateway
-    /// serves none of the recording routes this app reads.
-    public var recordingsEnabled: Bool {
-        lab?.recordings == true
     }
 }

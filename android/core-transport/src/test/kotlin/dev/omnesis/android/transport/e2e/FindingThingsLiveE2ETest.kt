@@ -4,17 +4,19 @@
 package dev.omnesis.android.transport.e2e
 
 import dev.omnesis.android.transport.GatewayException
-import dev.omnesis.android.transport.client.AdminClient
 import dev.omnesis.android.transport.client.AgentClient
 import dev.omnesis.android.transport.client.NotesClient
 import dev.omnesis.android.transport.client.SearchClient
-import dev.omnesis.android.transport.client.debug
 import dev.omnesis.android.transport.dto.CreateMergeRuleBody
 import dev.omnesis.android.transport.dto.CreateNoteBody
 import dev.omnesis.android.transport.dto.MergeRuleSide
-import dev.omnesis.android.transport.dto.debug.DebugStore
+import dev.omnesis.android.transport.dto.OmnesisJson
 import kotlinx.coroutines.runBlocking
-import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -35,6 +37,15 @@ class FindingThingsLiveE2ETest {
         search = SearchClient(live.http)
     }
 
+    /** The app has no list of these, so the test asks the gateway's own read-only SQL. */
+    private suspend fun documentsNamingADate(): List<String> {
+        val sql = """{"sql":"SELECT DISTINCT document_id FROM document_extracted_dates ORDER BY document_id LIMIT 30"}"""
+        val body = sql.toRequestBody("application/json".toMediaType())
+        val request = live.http.newRequest(live.http.urlForSegments(listOf("sql"))).post(body).build()
+        val rows = OmnesisJson.parseToJsonElement(live.http.execute(request, readOnly = true)).jsonObject.getValue("rows").jsonArray
+        return rows.map { it.jsonArray.first().jsonPrimitive.content }
+    }
+
     @Test
     fun aDocumentNamesItsPeopleAndDates() = runBlocking<Unit> {
         val readiness = search.readiness()
@@ -46,9 +57,8 @@ class FindingThingsLiveE2ETest {
         val named = search.documentPeople(documents)
         assertTrue(named.values.any { entry -> entry.people.any { it.personId == jane.id && it.canonicalName == "Jane Doe" } })
         // The gateway leaves out the mentions it judged to be noise, so the first few may name none.
-        val mentioned = "SELECT DISTINCT document_id FROM document_extracted_dates ORDER BY document_id LIMIT 30"
-        val dated = AdminClient(live.http).debug.query(DebugStore.Sqlite, mentioned).rows.any { row ->
-            search.documentDates((row.single() as JsonPrimitive).content).any { it.text.isNotBlank() && it.resolvedStart != null }
+        val dated = documentsNamingADate().any { id ->
+            search.documentDates(id).any { it.text.isNotBlank() && it.resolvedStart != null }
         }
         assertTrue(dated)
         // The corpus holds no Brain annotation and no judged merge.

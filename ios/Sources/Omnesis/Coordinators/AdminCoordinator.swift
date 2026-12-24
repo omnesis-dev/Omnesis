@@ -110,7 +110,6 @@ final class AdminCoordinator {
     private(set) var adminClient: AdminClient?
     private(set) var searchClient: SearchClient?
     private(set) var watchesClient: WatchesClient?
-    private(set) var recordingsClient: RecordingsClient?
     @ObservationIgnored
     private(set) var tasksClient: TasksClient?
     @ObservationIgnored
@@ -348,7 +347,6 @@ final class AdminCoordinator {
         adminClient = admin
         searchClient = SearchClient(baseURL: pairing.url, token: pairing.token)
         watchesClient = WatchesClient(baseURL: pairing.url, token: pairing.token)
-        recordingsClient = RecordingsClient(baseURL: pairing.url, token: pairing.token)
         tasksClient = TasksClient(baseURL: pairing.url, token: pairing.token)
         privacyClient = PrivacyClient(baseURL: pairing.url, token: pairing.token)
         accessClient = AccessClient(baseURL: pairing.url, token: pairing.token)
@@ -414,7 +412,6 @@ final class AdminCoordinator {
         statusSnapshot = nil
         indexStats = nil
         watchesClient = nil
-        recordingsClient = nil
         tasksClient = nil
         privacyClient = nil
         accessClient = nil

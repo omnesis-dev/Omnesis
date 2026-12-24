@@ -7,35 +7,6 @@ import Foundation
 import SwiftUI
 import UIKit
 
-/// The row under the policies that opens the approval hook.
-@available(iOS 17.0, *)
-struct ApprovalHookLink: View {
-    var body: some View {
-        NavigationLink {
-            ApprovalHookView()
-        } label: {
-            HStack(spacing: Theme.Spacing.md) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(String(localized: "Approval hook"))
-                        .scaledFont(size: 14, weight: .semibold)
-                        .foregroundStyle(Theme.textPrimary)
-                    Text(String(localized: "Let a service you run decide pending approvals."))
-                        .scaledFont(size: 12)
-                        .foregroundStyle(Theme.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer(minLength: Theme.Spacing.sm)
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(Theme.textMuted)
-            }
-            .padding(.vertical, Theme.Spacing.md)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-    }
-}
-
 /// The service the owner lets decide pending privacy approvals: where it is, how its decisions are
 /// checked, and the credential shown once when it is set up or replaced.
 @available(iOS 17.0, *)
@@ -77,6 +48,8 @@ struct ApprovalHookView: View {
         }
         .background(Theme.bgPrimary.ignoresSafeArea())
         .navigationTitle(String(localized: "Approval hook"))
+        // The Access page that opens this one draws its own bar and hides the system's.
+        .toolbar(.visible, for: .navigationBar)
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await model.load(store.privacy) }
         .task {

@@ -142,6 +142,39 @@ struct AccessHomeView: View {
             .accessText(.caption, color: AccessUI.muted)
             .fontWeight(.regular)
             .padding(.top, 8)
+        if overview.levels.isEmpty {
+            Button(AccessConnectionCopy.connectAgent) { connecting = true }
+                .buttonStyle(AccessSecondaryButtonStyle())
+        }
+        approvalHookRow
+    }
+
+    /// The one setting here that is about every assistant rather than a level: who decides what they may be told.
+    private var approvalHookRow: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            AccessDivider()
+            NavigationLink {
+                ApprovalHookView()
+            } label: {
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(String(localized: "Approval hook")).accessText(.subtitle)
+                        Text(String(localized: "Let a service you run decide pending approvals."))
+                            .accessText(.caption, color: AccessUI.muted)
+                            .fontWeight(.regular)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    chevron
+                }
+                .multilineTextAlignment(.leading)
+                .padding(.vertical, 14)
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("access.approvalHook")
+        }
+        .padding(.top, 20)
     }
 
     private func levelGroup(_ level: AccessLevelSummary, overview: AccessOverview) -> some View {

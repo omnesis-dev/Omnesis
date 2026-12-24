@@ -273,10 +273,18 @@ struct AddSourceCataloguePreview: View {
 }
 
 struct SourceAttentionPreview: View {
+    var isOpen = false
+
     var body: some View {
+        let attention = AddSourcePreviewData.attention
         ScrollView {
-            SourceAttentionSection(attention: AddSourcePreviewData.attention, store: AddSourcePreviewData.store, signingIn: .constant(nil))
-                .padding(Theme.Spacing.lg)
+            SourceAttentionSection(
+                attention: attention,
+                store: AddSourcePreviewData.store,
+                signingIn: .constant(nil),
+                initiallyOpen: isOpen ? Set((attention.lapsed + attention.expiring).map(\.id) + attention.remediations.map(\.id)) : []
+            )
+            .padding(Theme.Spacing.lg)
         }
         .background(Theme.bgPrimary.ignoresSafeArea())
         .environment(AddSourcePreviewData.store)

@@ -791,7 +791,6 @@ struct HomeView: View {
         // /status is unresolved, so the section has to mount to consume the
         // queued target.
         case .watches: WatchesView(menuOpen: $menuOpen)
-        case .recordings: RecordingsView(menuOpen: $menuOpen)
         }
     }
 }

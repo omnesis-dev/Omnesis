@@ -71,9 +71,6 @@ import dev.omnesis.android.ui.devannotate.devTargetForRoute
 import dev.omnesis.android.ui.devices.DevicesScreen
 import dev.omnesis.android.ui.devices.DeviceApprovalsSheet
 import dev.omnesis.android.ui.devices.TailscaleJoinRequestsViewModel
-import dev.omnesis.android.ui.debug.DEBUG_ROUTE
-import dev.omnesis.android.ui.debug.DebugNav
-import dev.omnesis.android.ui.debug.debugScreens
 import dev.omnesis.android.ui.document.DocumentAccessScreen
 import dev.omnesis.android.ui.document.DOCUMENT_ITEM_ARGUMENT
 import dev.omnesis.android.ui.document.DocumentDetailScreen
@@ -905,6 +902,7 @@ fun HomeScaffold(
             composable(ACCESS_HOME_ROUTE) {
                 dev.omnesis.android.ui.access.AccessHomeScreen(
                     onClose = { nav.returnToSettings() },
+                    onOpenApprovalHook = { nav.navigate(APPROVAL_HOOK_ROUTE) { launchSingleTop = true } },
                     // Pushed over Access, so that closing the request returns to the page that opened it.
                     onReview = { requestId ->
                         nav.navigate(
@@ -922,7 +920,6 @@ fun HomeScaffold(
                 PoliciesListScreen(
                     onBack = { nav.returnToSettings() },
                     onOpenPolicy = openPolicy,
-                    onOpenApprovalHook = { nav.navigate(APPROVAL_HOOK_ROUTE) { launchSingleTop = true } },
                     onOpenSettings = { nav.returnToSettings() },
                 )
             }
@@ -1354,21 +1351,6 @@ fun HomeScaffold(
                 if (labAvailable) dev.omnesis.android.ui.settings.LabScreen(onBack = { nav.returnToSettings() })
                 else LaunchedEffect(Unit) { nav.returnToSettings() }
             }
-            debugScreens(
-                DebugNav(
-                    back = { if (nav.currentDestination?.route == DEBUG_ROUTE) nav.returnToSettings() else nav.popBackStack() },
-                    open = { nav.navigate(it) { launchSingleTop = true } },
-                    openDocument = { nav.navigate(documentRoute(it)) },
-                    openPerson = { id, name -> nav.navigate(personRoute(id, name)) },
-                    openTask = { taskId -> vm.focusTask(taskId); nav.navigate("tasks") { launchSingleTop = true } },
-                    openConversation = { id ->
-                        vm.resumeConversation(id)
-                        vm.refreshConversations()
-                        bringAgentForward()
-                    },
-                    openSettings = openSettings,
-                ),
-            )
             composable(SETTINGS_ROUTE) {
                 SettingsScreen(
                     focusedSourceId = focusedSourcePermissionId,
@@ -1382,7 +1364,6 @@ fun HomeScaffold(
                     onRepair = {},
                     onOpenLab = { openSettingsChild(LAB_ROUTE) },
                     onOpenModels = { openSettingsChild(MODELS_ROUTE) },
-                    onOpenDebug = { openSettingsChild(DEBUG_ROUTE) },
                     onOpenDevices = {
                         focusedSourcePermissionId = null
                         focusedDeviceId = null
