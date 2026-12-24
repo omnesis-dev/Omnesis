@@ -141,7 +141,7 @@ struct WatchDeliveryContent: View {
             waitingHook
             if hook?.format == "signed", canEditHook {
                 Section {
-                    GroupedAction(title: String(localized: "New secret"), symbol: "key", running: busy == .rotateHook) {
+                    GroupedActionRow(title: String(localized: "New secret"), symbol: "key", running: busy == .rotateHook) {
                         confirmRotate = true
                     }
                     .disabled(busy != nil)
@@ -160,10 +160,10 @@ struct WatchDeliveryContent: View {
             }
             if hookState?.hook != nil {
                 Section {
-                    GroupedAction(
+                    GroupedActionRow(
                         title: String(localized: "Remove hook"),
-                        running: busy == .removeHook,
-                        destructive: true
+                        destructive: true,
+                        running: busy == .removeHook
                     ) { confirmRemove = true }
                         .disabled(busy != nil)
                         .accessibilityIdentifier("watch-hook-remove")
@@ -213,7 +213,7 @@ struct WatchDeliveryContent: View {
     @ViewBuilder
     private var everyday: some View {
         if hook != nil, canEditHook {
-            GroupedAction(
+            GroupedActionRow(
                 title: String(localized: "Send test"),
                 symbol: "paperplane",
                 running: busy == .testHook,
@@ -222,7 +222,7 @@ struct WatchDeliveryContent: View {
             .disabled(busy != nil)
             outcome(.testHook)
         } else if page.delivery?.route?.isTestable == true {
-            GroupedAction(
+            GroupedActionRow(
                 title: String(localized: "Send test"),
                 symbol: "paperplane",
                 running: busy == .testRoute,
@@ -234,7 +234,7 @@ struct WatchDeliveryContent: View {
         if let hookFailure {
             GroupedOutcome(text: hookFailure, failed: true)
         } else if let hookState, canEditHook, hookState.hook?.awaitingOwner != true {
-            GroupedAction(
+            GroupedActionRow(
                 title: hookState.hook?.suspended == true
                     ? String(localized: "Resume or change…")
                     : String(localized: "Change…"),
@@ -360,7 +360,7 @@ private struct WatchHookSecretSection: View {
             .fixedSize(horizontal: false, vertical: true)
             .padding(.vertical, Theme.Spacing.xs)
             .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
-            GroupedAction(title: String(localized: "Done")) {
+            GroupedActionRow(title: String(localized: "Done")) {
                 if copied { onDone() } else { confirmClose = true }
             }
             .accessibilityIdentifier("watch-secret-done")

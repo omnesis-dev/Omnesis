@@ -30,6 +30,8 @@ internal fun AccessLevelEditor(
     state: AccessManagementState, gateway: FilterEditorGateway, iconFor: (String) -> SourceIconModel,
     nameFor: (String) -> String?, update: (AccessLevelDraft) -> Unit, save: () -> Unit,
     close: () -> Unit, reload: () -> Unit, readPolicy: ((String) -> Unit)? = null,
+    /** Asks to delete the level; offered on the page of a saved one. */
+    delete: (() -> Unit)? = null,
 ) {
     val draft = state.draft ?: return
     val overview = state.overview ?: return
@@ -157,7 +159,13 @@ internal fun AccessLevelEditor(
             val edit: (AccessLevelDraft) -> Unit = { if (!state.loading) update(it) }
             val openFilter: (AccessSourceInstance, AccessCapability) -> Unit = { source, capability -> if (!state.loading) filter = source.id to capability }
             when (page) {
-                AccessLevelPage.OVERVIEW -> AccessLevelOverview(draft, overview) { if (!state.loading) enter(it) }
+                AccessLevelPage.OVERVIEW -> {
+                    AccessLevelOverview(draft, overview) { if (!state.loading) enter(it) }
+                    delete?.let {
+                        AccessGap(AccessUi.SectionGap)
+                        AccessTextAction(stringResource(R.string.access_level_delete_ask), enabled = !state.loading, danger = true, style = AccessType.RowTitle, onClick = it)
+                    }
+                }
                 AccessLevelPage.REVIEW -> AccessLevelReview(draft, overview, session, iconFor, nameFor, edit) { target ->
                     if (!state.loading) {
                         reviewCapabilities = draft.readingCapabilities.toSet(); requiredReviewPages = emptyList(); returnToReview = true

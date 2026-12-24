@@ -4,29 +4,22 @@
 package dev.omnesis.android.ui.privacy
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.DriveFileRenameOutline
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -43,11 +36,19 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.omnesis.android.R
 import dev.omnesis.android.designsystem.components.LoadingStyle
 import dev.omnesis.android.designsystem.components.LoadingView
-import dev.omnesis.android.designsystem.components.MarkdownText
-import dev.omnesis.android.designsystem.theme.OmRadius
 import dev.omnesis.android.designsystem.theme.OmSpacing
 import dev.omnesis.android.designsystem.theme.OmTheme
+import dev.omnesis.android.ui.common.ActionRow
 import dev.omnesis.android.ui.common.GatewayErrorView
+import dev.omnesis.android.ui.common.GroupedRow
+import dev.omnesis.android.ui.common.GroupedSection
+import dev.omnesis.android.ui.common.PageHeader
+import dev.omnesis.android.ui.settings.gateway.BarAction
+import dev.omnesis.android.ui.settings.gateway.Confirm
+import dev.omnesis.android.ui.settings.gateway.Field
+import dev.omnesis.android.ui.settings.gateway.GatewaySettingsScaffold
+import dev.omnesis.android.ui.settings.gateway.GroupedColumn
+import dev.omnesis.android.ui.settings.gateway.NoteRow
 
 /** What the policy screen can ask for. */
 internal class PrivacyPolicyActions(
@@ -129,7 +130,7 @@ internal fun PrivacyPolicyContent(state: PrivacyPolicyUiState, actions: PrivacyP
 
 /** What to call a policy on screen: its name, or what it is. */
 @Composable
-private fun PrivacyPolicyUiState.displayName(): String = familyName ?: stringResource(R.string.policy_title)
+internal fun PrivacyPolicyUiState.displayName(): String = familyName ?: stringResource(R.string.policy_title)
 
 private enum class NamePrompt { RENAME, DUPLICATE }
 
@@ -137,9 +138,9 @@ private enum class NamePrompt { RENAME, DUPLICATE }
 private fun PrivacyPolicyReader(state: PrivacyPolicyUiState, actions: PrivacyPolicyActions) {
     var prompt by rememberSaveable { mutableStateOf<NamePrompt?>(null) }
     val editable = state.editability == PrivacyPolicyEditability.ALLOWED
-    PolicyScaffold(
-        title = state.displayName(),
-        onBack = actions.back,
+    GatewaySettingsScaffold(
+        stringResource(R.string.policy_bar),
+        actions.back,
         actions = {
             if (state.policy != null) {
                 if (editable) {
@@ -155,17 +156,17 @@ private fun PrivacyPolicyReader(state: PrivacyPolicyUiState, actions: PrivacyPol
                 )
             }
         },
-    ) { padding ->
+    ) { modifier ->
         when {
-            state.policy != null -> PrivacyPolicyPane(state, actions, Modifier.padding(padding))
+            state.policy != null -> PrivacyPolicyPane(state, actions, modifier)
             state.error != null -> GatewayErrorView(
                 context = "load the privacy policy",
                 error = state.error,
                 onRetry = actions.retry,
                 onOpenSettings = actions.openSettings,
-                modifier = Modifier.padding(padding),
+                modifier = modifier,
             )
-            else -> LoadingView(Modifier.padding(padding), style = LoadingStyle.Detail)
+            else -> LoadingView(modifier, style = LoadingStyle.Detail)
         }
     }
     prompt?.let { asked ->
@@ -191,20 +192,17 @@ private fun PrivacyPolicyReader(state: PrivacyPolicyUiState, actions: PrivacyPol
     }
     when (val deletion = state.deletion) {
         null -> Unit
-        PolicyDeletionPrompt.Confirm -> PolicyDialog(
-            title = stringResource(R.string.policy_delete_title, state.displayName()),
-            confirm = stringResource(R.string.policy_delete_confirm),
-            destructive = true,
-            onConfirm = actions.delete,
-            onDismiss = actions.dismissDeletion,
-        ) { Text(stringResource(R.string.policy_delete_body)) }
-        is PolicyDeletionPrompt.Blocked -> PolicyDialog(
-            title = stringResource(R.string.policy_delete_blocked_title),
-            confirm = stringResource(R.string.access_action_ok),
-            cancel = null,
-            onConfirm = actions.dismissDeletion,
-            onDismiss = actions.dismissDeletion,
-        ) { Text(deletion.reason.text()) }
+        PolicyDeletionPrompt.Confirm -> Confirm(
+            stringResource(R.string.policy_delete_title, state.displayName()), stringResource(R.string.policy_delete_body), stringResource(R.string.policy_delete_confirm),
+            onDismiss = actions.dismissDeletion, onConfirm = actions.delete,
+        )
+        is PolicyDeletionPrompt.Blocked -> AlertDialog(
+            onDismissRequest = actions.dismissDeletion,
+            containerColor = OmTheme.colors.bgSecondary,
+            title = { Text(stringResource(R.string.policy_delete_blocked_title), color = OmTheme.colors.textPrimary) },
+            text = { Text(deletion.reason.text(), color = OmTheme.colors.textSecondary) },
+            confirmButton = { BarAction(stringResource(R.string.access_action_ok), true, actions.dismissDeletion) },
+        )
     }
 }
 
@@ -227,7 +225,7 @@ private fun PolicyMenu(
                 tint = if (enabled) c.accent else c.textMuted,
             )
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = c.bgSecondary) {
             @Composable
             fun Entry(label: Int, icon: ImageVector, danger: Boolean = false, onClick: () -> Unit) {
                 val tint = if (danger) c.danger else c.textPrimary
@@ -256,73 +254,34 @@ private fun PolicyNameDialog(
     onConfirm: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val c = OmTheme.colors
     var name by rememberSaveable { mutableStateOf(initial) }
-    PolicyDialog(
-        title = title,
-        confirm = confirm,
-        confirmEnabled = PrivacyPolicyLimits.acceptsName(name),
-        onConfirm = { onConfirm(name) },
-        onDismiss = onDismiss,
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(OmSpacing.md)) {
-            OutlinedTextField(
-                value = name,
-                onValueChange = { name = it },
-                label = { Text(stringResource(R.string.policy_name)) },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Text(note)
-        }
-    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = c.bgSecondary,
+        title = { Text(title, color = c.textPrimary) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(OmSpacing.md)) {
+                Text(note, color = c.textSecondary)
+                Field(name, { name = it }, label = stringResource(R.string.policy_name))
+            }
+        },
+        confirmButton = { BarAction(confirm, PrivacyPolicyLimits.acceptsName(name)) { onConfirm(name) } },
+        dismissButton = { TextButton(onDismiss) { Text(stringResource(R.string.access_action_cancel), color = c.textSecondary) } },
+    )
 }
 
 /** The policy as it is saved, under anything the owner should know first. */
 @Composable
-private fun PrivacyPolicyPane(state: PrivacyPolicyUiState, actions: PrivacyPolicyActions, modifier: Modifier = Modifier) {
-    LazyColumn(
-        modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = OmSpacing.lg, vertical = OmSpacing.md),
-        verticalArrangement = Arrangement.spacedBy(OmSpacing.md),
-    ) {
-        state.error?.let { error ->
-            item("stale") { PrivacyBanner(privacyErrorMessage(error), PrivacyBannerKind.ERROR) }
-        }
-        state.notice?.let { notice -> item("notice") { PolicyNoticeBanner(notice) } }
-        when {
-            state.editability == PrivacyPolicyEditability.NEEDS_UPDATE ->
-                item("needs-update") { PolicyHint(stringResource(R.string.policy_needs_update)) }
-            state.draft != null -> item("draft") {
-                PrivacyBanner(
-                    stringResource(R.string.policy_draft_waiting),
-                    PrivacyBannerKind.WARNING,
-                    action = { PrivacyTextLink(stringResource(R.string.policy_continue_editing), actions.edit) },
-                )
-            }
-        }
-        item("policy") { PrivacyPolicyText(state.policy?.policy.orEmpty()) }
+private fun PrivacyPolicyPane(state: PrivacyPolicyUiState, actions: PrivacyPolicyActions, modifier: Modifier = Modifier) = GroupedColumn(modifier) {
+    PageHeader(state.displayName())
+    if (state.editability == PrivacyPolicyEditability.NEEDS_UPDATE) GroupedSection { NoteRow(stringResource(R.string.policy_needs_update)) }
+    state.notice?.let { PolicyNoticeGroup(it) }
+    if (state.editability == PrivacyPolicyEditability.ALLOWED && state.draft != null) GroupedSection {
+        GroupedRow(stringResource(R.string.policy_draft_waiting))
+        ActionRow(stringResource(R.string.policy_continue_editing), onClick = actions.edit)
     }
-}
-
-@Composable
-internal fun PolicyNoticeBanner(notice: PolicyNotice) {
-    PrivacyBanner(
-        notice.message.text(),
-        if (notice.failed) PrivacyBannerKind.ERROR else PrivacyBannerKind.SUCCESS,
-    )
-}
-
-/** One policy text, rendered. */
-@Composable
-internal fun PrivacyPolicyText(text: String) {
-    val c = OmTheme.colors
-    MarkdownText(
-        markdown = text,
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(c.bgSecondary, RoundedCornerShape(OmRadius.large))
-            .padding(OmSpacing.md),
-        style = MaterialTheme.typography.bodyMedium,
-        color = c.textSecondary,
-    )
+    state.error?.let { RefreshFailedGroup(it) }
+    val header = state.policy?.familyVersion?.let { stringResource(R.string.policy_version, it) }
+    GroupedSection(header) { PrivacyPolicyText(state.policy?.policy.orEmpty()) }
 }

@@ -11,11 +11,14 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.unit.Density
 import com.github.takahirom.roborazzi.captureRoboImage
 import dev.omnesis.android.designsystem.theme.OmSpacing
 import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.designsystem.theme.OmnesisTheme
+import dev.omnesis.android.session.GatewayNotices
 import dev.omnesis.android.sources.SourceCatalog
 import dev.omnesis.android.transport.GatewayException
 import dev.omnesis.android.transport.dto.AddressCheck
@@ -26,6 +29,7 @@ import dev.omnesis.android.transport.dto.CodexRuntimeUpdate
 import dev.omnesis.android.transport.dto.ConfigNode
 import dev.omnesis.android.transport.dto.HostUpdateSnapshot
 import dev.omnesis.android.transport.dto.OmnesisJson
+import dev.omnesis.android.transport.dto.SerializedDescriptor
 import dev.omnesis.android.transport.dto.StandingInstructions
 import dev.omnesis.android.transport.dto.StorageSnapshot
 import dev.omnesis.android.transport.dto.SweepList
@@ -56,11 +60,14 @@ import dev.omnesis.android.ui.settings.gateway.SearchIndexContent
 import dev.omnesis.android.ui.settings.gateway.StandingInstructionsContent
 import dev.omnesis.android.ui.settings.gateway.StorageCleanupContent
 import dev.omnesis.android.ui.settings.gateway.StorageContent
+import dev.omnesis.android.ui.settings.gateway.StorageLimitContent
+import dev.omnesis.android.ui.settings.gateway.StorageMeasurementContent
 import dev.omnesis.android.ui.settings.gateway.StorageSourceContent
 import dev.omnesis.android.ui.settings.gateway.SweepDetailContent
 import dev.omnesis.android.ui.settings.gateway.SweepEditorContent
 import dev.omnesis.android.ui.settings.gateway.SweepsContent
 import dev.omnesis.android.ui.settings.gateway.TailscaleDeviceContent
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -81,8 +88,17 @@ class GatewaySettingsScreenshotTest {
     }
 
     private val navigation = GatewaySettingsNavigation(onBack = {}, onOpenSettings = {})
-    private val catalog = SourceCatalog()
+
+    /** The names the gateway sends with its source types. */
+    private val catalog = SourceCatalog().also { catalog ->
+        val names = listOf("gmail" to "Gmail", "whatsapp-messages" to "WhatsApp")
+        runBlocking { catalog.load({ names.map { (id, name) -> SerializedDescriptor(typeId = id, name = name) } }, { emptyMap() }) }
+    }
     private val route = PhoneRoute("https://$TAILNET")
+
+    private fun large(name: String, content: @Composable () -> Unit) = capture(name) {
+        CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale = 1.6f), content = content)
+    }
 
     private fun capture(name: String, content: @Composable () -> Unit) {
         for (dark in listOf(false, true)) {
@@ -101,6 +117,12 @@ class GatewaySettingsScreenshotTest {
     private inline fun <reified T : Any> read(json: String) = GatewaySettingsResource.State(value = decode<T>(json))
 
     @Test fun home() = capture("home") { GatewaySettingsHomeContent(brain = true, onBack = {}, onOpen = {}) }
+
+    @Test fun home_with_something_waiting() = capture("home-notices") {
+        GatewaySettingsHomeContent(
+            brain = false, onBack = {}, onOpen = {}, notices = GatewayNotices(GatewayNotices.Storage.WARNING, update = "1.5.0"),
+        )
+    }
 
     // Standing instructions
 
@@ -132,12 +154,12 @@ class GatewaySettingsScreenshotTest {
              {"month":"2025-11","payloadBytes":3221225472},{"month":"2025-12","payloadBytes":2147483648},
              {"month":"2026-01","payloadBytes":1073741824},{"month":"2026-02","payloadBytes":4294967296},
              {"month":"2026-03","payloadBytes":2684354560},{"month":"2026-04","payloadBytes":1073741824}]},
-           {"sourceId":"whatsapp:local","payloadBytes":5368709120,"months":[{"month":"2026-04","payloadBytes":5368709120}]}]},
+           {"sourceId":"whatsapp-messages:local","payloadBytes":5368709120,"months":[{"month":"2026-04","payloadBytes":5368709120}]}]},
          "pressure":{"state":"${if (blocked) "blocked" else "normal"}","reasons":[${if (blocked) """"quota","disk-used"""" else ""}],
            "usageBytes":48318382080,
            "volumes":[{"totalBytes":536870912000,"availableBytes":${if (blocked) 21474836480 else 268435456000}}]},
-         "policy":{"maxBytes":64424509440,"maxDiskUsedPercent":95},
-         "retention":[{"sourceId":"whatsapp:local","maxAgeDays":365}],
+         "policy":{"maxBytes":60000000000,"maxDiskUsedPercent":95},
+         "retention":[{"sourceId":"whatsapp-messages:local","maxAgeDays":365}],
          "trimJobs":[${if (working) """{"id":"t1","sourceId":"$MAIL","state":"running","deleted":1240}""" else ""}],
          "cleanupJobs":[${
             if (working) {
@@ -163,6 +185,14 @@ class GatewaySettingsScreenshotTest {
     fun storage_of_one_source() = capture("storage-source") {
         StorageSourceContent(MAIL, storage(working = true), catalog, navigation, initialCutoff = LocalDate.of(2026, 1, 1))
     }
+
+    @Test
+    @Config(qualifiers = TALL)
+    fun storage_in_large_text() = large("storage-large") { StorageContent(storage(), catalog, navigation) }
+
+    @Test fun storage_limit() = capture("storage-limit") { StorageLimitContent(storage(), navigation, initialText = "0") }
+
+    @Test fun storage_details() = capture("storage-details") { StorageMeasurementContent(storage(), navigation) }
 
     @Test fun storage_clean_up() = capture("storage-cleanup") {
         StorageCleanupContent(storage(), navigation, initialCutoff = LocalDate.of(2026, 1, 1))
@@ -342,6 +372,7 @@ class GatewaySettingsScreenshotTest {
                      "steps":{"envelope":{"status":"success"},"provenance":{"status":"success"},"quote":{"status":"success"},
                       "policy":{"status":"success"}},"verifier":{"name":"example-verifier","version":"0.9"},"report":{"format":"example"}}""",
                 ),
+                evidenceOpen = true,
             )
         }
     }

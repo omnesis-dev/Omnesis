@@ -28,7 +28,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
-/** How an action on a device ended. [deviceId] is the card it belongs to; null shows above the list. */
+/** How an action on a device ended. [deviceId] is the device it belongs to; null shows on whatever page is open. */
 data class DeviceCareNotice(val ok: Boolean, val lines: List<DeviceText>, val deviceId: String? = null)
 
 data class DeviceCareUi(
@@ -82,7 +82,7 @@ class DeviceCareViewModel internal constructor(private val gateway: DeviceCareGa
     /** Bumped around every request for a check, so a read that overlapped it is dropped. */
     private var healthGeneration = 0
 
-    /** Reads what the cards need. A gateway that lacks a route simply has nothing to offer for it. */
+    /** Reads what the pages need. A gateway that lacks a route simply has nothing to offer for it. */
     fun refresh() {
         viewModelScope.launch { attempt { gateway.updateTarget() }.onSuccess { target -> _state.update { it.copy(target = target) } } }
         viewModelScope.launch { attempt { gateway.managed() }.onSuccess { managed -> _state.update { it.copy(managed = managed) } } }
@@ -122,13 +122,13 @@ class DeviceCareViewModel internal constructor(private val gateway: DeviceCareGa
     }
 
     private fun allAsked(entries: List<DeviceDoctorEntry>) = if (entries.any { it.outstanding }) {
-        DeviceCareNotice(true, listOf(words(R.string.device_care_health_asked)))
+        DeviceCareNotice(true, listOf(words(R.string.device_health_asked)))
     } else {
         DeviceCareNotice(false, listOf(words(R.string.device_care_health_none_available)))
     }
 
     fun update(devices: List<DeviceRecord>, onChanged: () -> Unit) = act(devices.singleOrNull()?.id, onChanged) {
-        // A refusal belongs to the device's own card when it is the only one asked.
+        // A refusal belongs to the device's own page when it is the only one asked.
         updateAnswer(gateway.requestUpdate(devices.map { it.id })).let { if (it.ok) it else it.copy(deviceId = devices.singleOrNull()?.id) }
     }
 

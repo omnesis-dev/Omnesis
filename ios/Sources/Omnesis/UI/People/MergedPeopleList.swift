@@ -47,7 +47,7 @@ struct MergedPeopleList: View {
                 }
                 if !chosen.isEmpty || undoing {
                     Section {
-                        GroupedAction(title: undoTitle(chosen.count), running: undoing, destructive: true) { confirming = true }
+                        GroupedActionRow(title: undoTitle(chosen.count), destructive: true, running: undoing) { confirming = true }
                             .disabled(undoing)
                             .accessibilityIdentifier("merge.rules.undoSelected")
                     }
@@ -241,11 +241,11 @@ struct MergedPersonView: View {
             .groupedRows()
             Section {
                 if let failure { GroupedOutcome(text: failure, failed: true) }
-                GroupedAction(
+                GroupedActionRow(
                     title: identity.sources.count == 1
                         ? String(localized: "Undo this merge") : String(localized: "Undo these merges"),
-                    running: undoing,
-                    destructive: true
+                    destructive: true,
+                    running: undoing
                 ) { confirming = true }
                     .disabled(undoing)
                     .accessibilityIdentifier("merge.group.undo")
@@ -278,10 +278,10 @@ struct MergedPersonView: View {
             }
         }
         if let judgement = source.judgement {
-            GroupedDetails(
+            GroupedDisclosure(
                 title: String(localized: "How this was decided"),
                 identifier: "merge.judgement",
-                isOpen: Binding(
+                isExpanded: Binding(
                     get: { open.contains(source.id) },
                     set: { if $0 { open.insert(source.id) } else { open.remove(source.id) } }
                 )

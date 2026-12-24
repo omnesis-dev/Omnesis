@@ -67,11 +67,11 @@ enum DeviceGrouping {
     /// are described by recorded activity, not called offline.
     @available(iOS 17.0, *)
     static func statusLine(_ device: DeviceRecord, isCurrent: Bool = false) -> String {
-        if let revokedAt = device.revokedAt { return "Revoked \(formatUnixMillisAgo(revokedAt))" }
-        if isCurrent { return "Active now" }
-        if device.online == true { return "Live connection" }
-        if let last = device.lastSeenAt { return "Last active \(formatUnixMillisAgo(last))" }
-        return "No activity recorded"
+        if let revokedAt = device.revokedAt { return String(localized: "Revoked \(formatUnixMillisAgo(revokedAt))") }
+        if isCurrent { return String(localized: "Active now") }
+        if device.online == true { return String(localized: "Live connection") }
+        if let last = device.lastSeenAt { return String(localized: "Last active \(formatUnixMillisAgo(last))") }
+        return String(localized: "No activity recorded")
     }
 
     /// Device WebSockets live in the gateway's current snapshot; a revoked

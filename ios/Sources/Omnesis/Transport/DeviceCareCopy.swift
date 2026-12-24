@@ -46,7 +46,7 @@ enum DeviceCareCopy {
     }
 
     static func updateAsked(_ names: String) -> String {
-        String(localized: "Update sent to \(names). The version on each device’s card changes once it has restarted.")
+        String(localized: "Update sent to \(names). The version of each device changes once it has restarted.")
     }
 
     static func statePending(_ version: String) -> String {
@@ -70,11 +70,18 @@ enum DeviceCareCopy {
     }
 
     static var versionUnsupported: String {
-        String(localized: "Too old for this gateway — update this device before it can sync again.")
+        String(localized: "Too old for this gateway. Update it before it can sync again.")
     }
 
-    static var versionBehind: String {
-        String(localized: "Older than the gateway. Apps can lag while a store release is in flight.")
+    static var updateAvailable: String {
+        String(localized: "Update available")
+    }
+
+    /// Why a device is behind the gateway: a phone waits for its store, a computer for its owner.
+    static func behind(_ device: DeviceRecord) -> String {
+        device.isPhone
+            ? String(localized: "Older than the gateway. An app update can take a while to reach the store.")
+            : String(localized: "Older than the gateway.")
     }
 
     static var healthHeading: String {
@@ -83,10 +90,6 @@ enum DeviceCareCopy {
 
     static var healthRunAll: String {
         String(localized: "Run health checks")
-    }
-
-    static var healthRun: String {
-        String(localized: "Run")
     }
 
     static var healthRunAgain: String {
@@ -102,11 +105,11 @@ enum DeviceCareCopy {
     }
 
     static var healthPendingOnline: String {
-        String(localized: "Pending — waiting for the collector to begin.")
+        String(localized: "Waiting for the device to begin.")
     }
 
     static var healthPendingOffline: String {
-        String(localized: "Pending — it will run when the collector reconnects.")
+        String(localized: "It will run when the device reconnects.")
     }
 
     static var healthRunning: String {
@@ -141,8 +144,12 @@ enum DeviceCareCopy {
         String(format: String(localized: "Failures: %1$lld. Warnings: %2$lld."), errors, warnings)
     }
 
+    static func healthOthers(_ count: Int) -> String {
+        String(localized: "Other checks (\(count))")
+    }
+
     static var healthAsked: String {
-        String(localized: "Health checks asked for. Expand a device to see its report.")
+        String(localized: "Health checks asked for. Open a device to see its report.")
     }
 
     static var needsRepair: String {
@@ -180,10 +187,6 @@ enum DeviceCareCopy {
         Trusts only the certificate the gateway serves now, so it loses its connection when the gateway \
         renews it on \(date).
         """)
-    }
-
-    static var updateNow: String {
-        String(localized: "Update now")
     }
 
     static var notifications: String {
@@ -247,10 +250,6 @@ enum DeviceCareCopy {
 
     static func revokeTitle(_ name: String) -> String {
         String(localized: "Revoke device \"\(name)\"?")
-    }
-
-    static var revokeConfirm: String {
-        String(localized: "Revoke")
     }
 
     static var revokeBody: String {
@@ -322,42 +321,34 @@ enum DeviceCareCopy {
     }
 
     static var pairBrowser: String {
-        String(
-            localized: "In the Omnesis browser extension, open Options and enter the gateway URL below plus the pairing code shown above:"
-        )
+        String(localized: "In the Omnesis browser extension, open Options and enter this gateway address and the pairing code:")
     }
 
     static var pairBrowserNote: String {
-        String(localized: """
-        The extension redeems the code itself and stores its credential. For installation instructions, open \
-        Sources and choose Add source.
-        """)
+        String(localized: "The extension saves its own sign-in. To install it, open Sources and choose Add source.")
     }
 
     static var pairCollectorFresh: String {
-        String(localized: """
-        On a machine that has no Omnesis yet, one line installs the CLI, redeems this code and registers the \
-        collector service:
-        """)
+        String(localized: "On a computer without Omnesis, this installs it and starts collecting there. Enter the code when it asks:")
     }
 
     static func pairCollectorFingerprint(_ flag: String) -> String {
         String(localized: """
-        It asks for the code above. Add \(flag) with this gateway's certificate fingerprint to verify it \
-        rather than trust it on sight — the gateway's own install printed the whole line.
+        To check the gateway instead of trusting it on sight, add \(flag) with its certificate fingerprint. \
+        The gateway printed the whole line when it was installed.
         """)
     }
 
     static var pairCollectorCli: String {
-        String(localized: "On a machine that already has the CLI, redeem it by hand instead:")
+        String(localized: "On a computer that already has Omnesis, run this instead:")
     }
 
     static var pairPortal: String {
-        String(localized: "Open the Omnesis portal on the new device and paste the pairing code above into its login screen:")
+        String(localized: "Open the portal on the new device and paste the pairing code into its sign-in page:")
     }
 
     static var pairPortalNote: String {
-        String(localized: "The portal redeems the code itself into a browser session — nothing to run in a terminal.")
+        String(localized: "The browser then stays signed in.")
     }
 
     static var pairCli: String {
@@ -365,7 +356,7 @@ enum DeviceCareCopy {
     }
 
     static var pairCliNoCli: String {
-        String(localized: "No Omnesis CLI on that device? Redeem the code directly:")
+        String(localized: "No Omnesis command on that device? Use this one, and keep the token it returns:")
     }
 
     static var pairCertificateFix: String {
@@ -378,9 +369,5 @@ enum DeviceCareCopy {
 
     static var pairCertificateAside: String {
         String(localized: "The code above is still valid, for a browser that already trusts this certificate.")
-    }
-
-    static var pairCopyCommand: String {
-        String(localized: "Copy command")
     }
 }

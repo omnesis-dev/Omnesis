@@ -155,26 +155,26 @@ struct WatchManageSection: View {
         if page != nil || onAudit != nil || disclosure != nil {
             Section {
                 if let delivery = page?.delivery {
-                    GroupedLink(
+                    GroupedOpenRow(
                         title: String(localized: "Delivery"),
-                        symbol: "paperplane",
-                        caption: watchRouteSummary(delivery.route, app: app).label
+                        caption: watchRouteSummary(delivery.route, app: app).label,
+                        symbol: "paperplane"
                     ) { controls.onOpen(.delivery) }
                         .accessibilityIdentifier("watch-open-delivery")
                 }
                 if page != nil {
-                    GroupedLink(
+                    GroupedOpenRow(
                         title: String(localized: "Instructions & approvals"),
-                        symbol: "list.bullet.clipboard",
-                        caption: instruction
+                        caption: instruction,
+                        symbol: "list.bullet.clipboard"
                     ) { controls.onOpen(.history) }
                         .accessibilityIdentifier("watch-open-history")
                 }
                 if let onAudit {
-                    GroupedLink(
+                    GroupedOpenRow(
                         title: String(localized: "Watch activity"),
-                        symbol: "clock.arrow.circlepath",
                         caption: String(localized: "What it sent and what was asked about it"),
+                        symbol: "clock.arrow.circlepath",
                         action: onAudit
                     )
                     .accessibilityIdentifier("watch-open-audit")
@@ -247,7 +247,7 @@ struct WatchDriftCard: View {
         }
         .padding(.vertical, Theme.Spacing.xs)
         if !changes.isEmpty {
-            GroupedDetails(title: String(localized: "What changed"), isOpen: $showingChanges) {
+            GroupedDisclosure(title: String(localized: "What changed"), isExpanded: $showingChanges) {
                 ForEach(changes, id: \.self) { change in
                     Text(verbatim: change).font(.footnote).foregroundStyle(Theme.textSecondary)
                 }

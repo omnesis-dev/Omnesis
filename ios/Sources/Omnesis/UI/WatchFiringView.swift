@@ -210,7 +210,7 @@ struct WatchFiringContent: View {
             if detail != nil { asked }
             if let loadError {
                 GroupedOutcome(text: GatewayErrorView.classify(loadError).detail(for: "load the rest of this firing"), failed: true)
-                GroupedAction(title: String(localized: "Try again"), symbol: "arrow.clockwise", action: onRetry)
+                GroupedActionRow(title: String(localized: "Try again"), symbol: "arrow.clockwise", action: onRetry)
             }
         } header: {
             GroupHeading(String(localized: "Delivery and activity"))
@@ -236,7 +236,7 @@ struct WatchFiringContent: View {
             let text = question(task, agent: agent)
             let when = task.createdAt.map(subscriptionDate)
             if let conversationId = task.conversationId {
-                GroupedLink(title: text, caption: when) { onOpenExchange(conversationId, task.taskId) }
+                GroupedOpenRow(title: text, caption: when) { onOpenExchange(conversationId, task.taskId) }
             } else {
                 GroupedRow(title: text, caption: when)
             }
@@ -245,7 +245,7 @@ struct WatchFiringContent: View {
 
     private var technical: some View {
         Section {
-            GroupedDetails(title: String(localized: "Technical details"), symbol: "info.circle", isOpen: $showingTechnical) {
+            GroupedDisclosure(title: String(localized: "Technical details"), symbol: "info.circle", isExpanded: $showingTechnical) {
                 if let id = detail?.id ?? row.sent?.id { fact("Firing", id) }
                 if let id = detail?.subscriptionId ?? row.sent?.subscriptionId { fact("Record", id) }
                 if let seq = row.caught?.seq ?? detail?.seq { fact("Journal event", String(seq)) }

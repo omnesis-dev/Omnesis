@@ -48,7 +48,7 @@ struct PersonMergeStatus: View {
             .padding(.leading, Theme.Spacing.lg)
             .padding(.vertical, Theme.Spacing.md)
             .padding(.trailing, Theme.Spacing.xs)
-            .groupedSurface()
+            .groupedCard()
         }
     }
 
@@ -82,7 +82,7 @@ struct PersonMergeRules: View {
                 }
             }
             .padding(.horizontal, Theme.Spacing.lg)
-            .groupedSurface()
+            .groupedCard()
             if dormant {
                 Text(String(localized: "Omnesis will merge them once it finds the other person."))
                     .font(.footnote)

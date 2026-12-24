@@ -55,10 +55,10 @@ struct MergeJudgementDetails: View {
         .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)
         .task(id: judgement.id) { await load() }
-        GroupedDetails(
+        GroupedDisclosure(
             title: String(localized: "Technical details"),
             identifier: "merge.judgement.technical",
-            isOpen: $showsTechnical
+            isExpanded: $showsTechnical
         ) { technical }
     }
 
@@ -237,7 +237,7 @@ struct MergeOpinionRow: View {
         .font(.subheadline)
         .fixedSize(horizontal: false, vertical: true)
         if let judgement = opinion.judgement {
-            GroupedDetails(title: String(localized: "Details"), identifier: "merge.judgement", isOpen: $open) {
+            GroupedDisclosure(title: String(localized: "Details"), identifier: "merge.judgement", isExpanded: $open) {
                 MergeJudgementDetails(
                     judgement: judgement,
                     people: String(localized: "\(opinion.firstName) and \(opinion.secondName)")

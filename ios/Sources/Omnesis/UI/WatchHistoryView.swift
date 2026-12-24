@@ -99,7 +99,7 @@ struct WatchHistoryContent: View {
                         fact(String(localized: "Omnesis read it as"), reading)
                     }
                     if let onOpenCompile {
-                        GroupedLink(title: String(localized: "Compilation transcript"), action: onOpenCompile)
+                        GroupedOpenRow(title: String(localized: "Compilation transcript"), action: onOpenCompile)
                             .accessibilityIdentifier("watch-open-compile")
                     }
                 } header: {

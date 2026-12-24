@@ -97,11 +97,11 @@ struct SearchHelp: View {
             }
             .groupedRows()
             Section {
-                GroupedDetails(
+                GroupedDisclosure(
                     title: String(localized: "Search filters"),
                     symbol: "line.3.horizontal.decrease",
                     identifier: "search.syntax",
-                    isOpen: $showsSyntax
+                    isExpanded: $showsSyntax
                 ) { EmptyView() }
             }
             .groupedRows()

@@ -5,7 +5,7 @@ import Foundation
 #if canImport(SwiftUI) && canImport(UIKit)
 import SwiftUI
 
-// The credential rows a device card (`DevicesView.swift`) expands into: one
+// The credential rows of a device's page (`DevicePage.swift`): one
 // token per row with its scopes, and the wrapped scope-chip strip they share.
 
 // MARK: - One token row
@@ -17,41 +17,26 @@ struct TokenRow: View {
     var onRevoke: (() -> Void)?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            HStack(spacing: 6) {
-                Image(systemName: "key.fill")
-                    .font(.system(size: 10))
-                    .foregroundStyle(Theme.textMuted)
-                Text(token.name?.isEmpty == false ? token.name! : "unlabeled")
-                    .scaledFont(size: 13, weight: .medium)
-                    .foregroundStyle(token.name?.isEmpty == false ? Theme.textPrimary : Theme.textMuted)
-                    .lineLimit(1)
-                Spacer(minLength: 0)
-                if let onRevoke {
-                    Button(role: .destructive, action: onRevoke) {
-                        Text("Revoke")
-                            .scaledFont(size: 11, weight: .semibold)
-                            .foregroundStyle(Theme.danger)
-                    }
-                    .buttonStyle(.plain)
-                }
+        HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.md) {
+            VStack(alignment: .leading, spacing: 5) {
+                Text(token.name.flatMap { $0.isEmpty ? nil : $0 } ?? String(localized: "Unnamed token"))
+                if !token.scopes.isEmpty { ScopeChipRow(scopes: token.scopes) }
+                Text(times).font(.footnote).foregroundStyle(Theme.textSecondary)
             }
-            if !token.scopes.isEmpty {
-                ScopeChipRow(scopes: token.scopes)
-            }
-            HStack(spacing: Theme.Spacing.md) {
-                Text("created \(formatUnixMillisAgo(token.createdAt))")
-                    .scaledFont(size: 10)
-                    .foregroundStyle(Theme.textMuted)
-                Text("used \(token.lastUsedAt.map(formatUnixMillisAgo) ?? "never")")
-                    .scaledFont(size: 10)
-                    .foregroundStyle(Theme.textMuted)
+            .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            if let onRevoke {
+                Button("Revoke", role: .destructive, action: onRevoke)
+                    .buttonStyle(.borderless)
+                    .frame(minWidth: Theme.tapTarget, minHeight: Theme.tapTarget)
             }
         }
-        .padding(Theme.Spacing.sm)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.bgTertiary)
-        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.medium))
+    }
+
+    private var times: String {
+        let created = String(localized: "Created \(formatUnixMillisAgo(token.createdAt))")
+        let used = token.lastUsedAt.map { String(localized: "used \(formatUnixMillisAgo($0))") } ?? String(localized: "never used")
+        return "\(created), \(used)"
     }
 }
 

@@ -12,9 +12,9 @@ struct ModelProviderCardsPreview: View {
             VStack(spacing: Theme.Spacing.md) {
                 CodexRuntimeCard(resource: PreviewMocks.codexRuntime)
                 ClaudeCodeCard(status: PreviewMocks.claudeCodeSignedOut)
-                EnclaveProofCard(backendKey: "private", resource: PreviewMocks.attestation)
+                EnclaveProofCard(backendKey: "private", resource: PreviewMocks.attestation, evidenceOpen: true)
             }
-            .padding(Theme.Spacing.md)
+            .padding(Theme.Spacing.lg)
         }
         .background(Theme.bgPrimary)
         .navigationTitle(Text(verbatim: "Backends"))
@@ -44,6 +44,28 @@ struct ModelProviderCardsPreview: View {
         StorageSettingsView(resource: PreviewMocks.storage())
     }
     .environment(AppStore.preview())
+}
+
+@available(iOS 17.0, *)
+#Preview("Storage limit") {
+    NavigationStack {
+        StorageLimitView(resource: PreviewMocks.storage())
+    }
+    .environment(AppStore.preview())
+}
+
+@available(iOS 17.0, *)
+#Preview("Storage details") {
+    NavigationStack {
+        StorageMeasurementView(resource: PreviewMocks.storage())
+    }
+    .environment(AppStore.preview())
+}
+
+@available(iOS 17.0, *)
+#Preview("Gateway settings, needing attention") {
+    NavigationStack { GatewaySettingsHomeView() }
+        .environment(AppStore.preview(statusSnapshot: PreviewMocks.statusNeedingAttention))
 }
 
 @available(iOS 17.0, *)

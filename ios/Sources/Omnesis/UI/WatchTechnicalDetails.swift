@@ -25,11 +25,11 @@ struct WatchTechnicalDetails: View {
     @State private var copied = false
 
     var body: some View {
-        GroupedDetails(
+        GroupedDisclosure(
             title: String(localized: "Technical details"),
             symbol: "info.circle",
             identifier: "watch-technical",
-            isOpen: $expanded
+            isExpanded: $expanded
         ) {
             if let name = page?.name ?? watch?.name, !name.isEmpty { fact(String(localized: "Name"), name) }
             if let note = page?.note ?? watch?.note, !note.isEmpty { fact(String(localized: "Note"), note) }
@@ -62,7 +62,7 @@ struct WatchTechnicalDetails: View {
                 }
                 .menuRevealExcluded()
             }
-            GroupedAction(
+            GroupedActionRow(
                 title: copied ? String(localized: "Copied") : String(localized: "Copy definition"),
                 symbol: copied ? "checkmark" : "doc.on.doc"
             ) {

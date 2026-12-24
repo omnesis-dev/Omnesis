@@ -68,10 +68,10 @@ struct CloudPairingDemoSurface: View {
                 ScrollView {
                     VStack {
                         ForEach([GatewayConnectionPath.local, .relay, .reconnecting], id: \.rawValue) { GatewayConnectionPill(path: $0) }
-                        DeviceCard(device: row("Relay row", path: "relay"), tokens: [])
-                        DeviceCard(device: row("Revoked row", path: "relay", revoked: true), tokens: [])
-                        DeviceCard(device: row("Unknown row", path: "unrecognized"), isThis: true, tokens: [])
-                        DeviceCard(device: row("Missing row", path: nil), isThis: true, tokens: [])
+                        DeviceListRow(device: row("Relay row", path: "relay"))
+                        DeviceListRow(device: row("Revoked row", path: "relay", revoked: true))
+                        DeviceListRow(device: row("Unknown row", path: "unrecognized"), isThis: true)
+                        DeviceListRow(device: row("Missing row", path: nil), isThis: true)
                     }.padding()
                 }.environment(AppStore.preview())
             case .settings:

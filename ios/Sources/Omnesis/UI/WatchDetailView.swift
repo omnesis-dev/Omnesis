@@ -447,7 +447,7 @@ struct WatchDetailContent: View {
         }
         if let disclosure, let onRevoke, canRevokePrivacySubscription(disclosure.status) {
             Section {
-                GroupedAction(title: String(localized: "Revoke this watch's access"), destructive: true, action: onRevoke)
+                GroupedActionRow(title: String(localized: "Revoke this watch's access"), destructive: true, action: onRevoke)
                     .accessibilityIdentifier("watch-revoke")
                 if let actionError {
                     GroupedOutcome(

@@ -8965,12 +8965,13 @@ enum PreviewPageArt {
 #if DEBUG && canImport(SwiftUI) && canImport(UIKit)
 @available(iOS 17.0, *)
 extension PreviewMocks {
+    /// `owner` when the gateway lets this phone choose what agents may read.
     @MainActor
-    static func settingsSourcesStore() -> AppStore {
+    static func settingsSourcesStore(owner: Bool = false) -> AppStore {
         AppStore.preview(
             statusesBySource: syncStatuses,
             pairedDeviceId: "dev_iphone",
-            statusSnapshot: statusSnapshot,
+            statusSnapshot: owner ? ownerActionsSnapshot : statusSnapshot,
             indexStats: indexStats,
             activitySegmentsEnabled: true,
             coreLocationVisitsEnabled: true,

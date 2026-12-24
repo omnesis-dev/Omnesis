@@ -109,7 +109,7 @@ class DeviceCareViewModelTest {
         val vm = DeviceCareViewModel(gateway)
         vm.update(listOf(studio)) { changes++ }
         runCurrent()
-        assertEquals(listOf(words(R.string.device_care_update_asked, "studio-mac")), vm.state.value.notice?.lines)
+        assertEquals(listOf(words(R.string.device_update_sent, "studio-mac")), vm.state.value.notice?.lines)
         gateway.outcome = FleetUpdateOutcome("studio", "studio-mac", "refused", "It is current.")
         vm.update(listOf(studio)) { changes++ }
         runCurrent()

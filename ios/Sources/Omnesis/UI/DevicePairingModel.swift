@@ -97,14 +97,9 @@ enum PairingAddressPresentation {
         }
     }
 
-    /// "an iPhone", "an Android phone", "a device".
-    static func withArticle(_ noun: String) -> String {
-        "\(noun == "device" ? "a" : "an") \(noun)"
-    }
-
     static func alternativesTitle(_ plan: PairingAddressPlan) -> String? {
-        if plan.usable.count > 1 { return "Use a different address" }
-        return plan.refused.isEmpty ? nil : "Why other addresses aren't offered"
+        if plan.usable.count > 1 { return String(localized: "Use a different address") }
+        return plan.refused.isEmpty ? nil : String(localized: "Why other addresses aren't offered")
     }
 
     /// Both phones need the gateway host and the phone on one tailnet; an iPhone also

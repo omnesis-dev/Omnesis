@@ -105,7 +105,7 @@ struct IndexerNoticeCard: View {
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
-                    GroupedChevron().rotationEffect(.degrees(isOpen ? 90 : 0))
+                    GroupedChevron(isOpen: isOpen)
                 }
                 .padding(.vertical, Theme.Spacing.md)
                 .frame(minHeight: Theme.tapTarget)

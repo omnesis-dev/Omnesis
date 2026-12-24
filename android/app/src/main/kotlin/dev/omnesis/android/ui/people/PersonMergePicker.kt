@@ -14,11 +14,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Undo
-import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material3.AlertDialog
@@ -27,7 +25,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -52,8 +49,8 @@ import dev.omnesis.android.transport.dto.PersonDetail
 import dev.omnesis.android.transport.dto.PersonSummary
 import dev.omnesis.android.transport.dto.displayName
 import dev.omnesis.android.ui.common.GroupedOutcome
-import dev.omnesis.android.ui.common.GroupedRow
 import dev.omnesis.android.ui.common.PageHeader
+import dev.omnesis.android.ui.common.PickRow
 import dev.omnesis.android.ui.common.RowGroup
 
 /** What the person page's merge controls can do; the defaults do nothing, for previews. */
@@ -301,8 +298,8 @@ private fun PickerChoices(
     val names = stringResource(R.string.person_merge_keep)
     Column(verticalArrangement = Arrangement.spacedBy(OmSpacing.sm)) {
         RowGroup(header = names) {
-            row { KeepOption(person, side, selected = !state.keepTarget, enabled = !state.creating) { onKeepTarget(false) } }
-            row { KeepOption(target, targetSide, selected = state.keepTarget, enabled = !state.creating) { onKeepTarget(true) } }
+            row(hasIcon = true) { KeepOption(person, side, selected = !state.keepTarget, enabled = !state.creating) { onKeepTarget(false) } }
+            row(hasIcon = true) { KeepOption(target, targetSide, selected = state.keepTarget, enabled = !state.creating) { onKeepTarget(true) } }
         }
         nameOnlyWarning(person, target, side, targetSide)?.let {
             Text(it, Modifier.padding(horizontal = OmSpacing.xs), style = MaterialTheme.typography.bodySmall, color = c.warning)
@@ -331,15 +328,12 @@ private fun nameOnlyWarning(person: PersonDetail, target: PersonDetail, side: Me
 
 @Composable
 private fun KeepOption(person: PersonDetail, side: MergeRuleSide, selected: Boolean, enabled: Boolean, onClick: () -> Unit) {
-    GroupedRow(
+    PickRow(
         person.displayName,
+        selected,
+        enabled,
         caption = side.alias.takeIf { it != person.displayName && side.aliasType != "lid" },
-        modifier = Modifier.selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick),
-        trailing = if (selected) {
-            { Icon(Icons.Outlined.Check, contentDescription = null, tint = OmTheme.colors.accent, modifier = Modifier.size(22.dp)) }
-        } else {
-            null
-        },
+        onPick = onClick,
     )
 }
 

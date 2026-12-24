@@ -39,102 +39,49 @@ struct PrivacyPolicyCreateSheet: View {
     #endif
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-                    if let failure { PrivacyBanner(text: failure, tone: .error) }
-                    FlatSection(String(localized: "Name")) {
-                        TextField(String(localized: "Name"), text: $name)
-                            .scaledFont(size: 16)
-                            .padding(Theme.Spacing.md)
-                            .background(Theme.bgSecondary, in: RoundedRectangle(cornerRadius: Theme.Radius.medium))
-                            .overlay {
-                                RoundedRectangle(cornerRadius: Theme.Radius.medium).stroke(Theme.border, lineWidth: 1)
-                            }
-                            .disabled(busy)
-                    }
-                    FlatSection(String(localized: "Starting template")) { choices }
-                    Text(String(localized: "You can change the text before any access level uses it."))
-                        .scaledFont(size: 13)
-                        .foregroundStyle(Theme.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .padding(.horizontal, Theme.Spacing.lg)
-                .padding(.bottom, Theme.Spacing.xl)
+        GroupedSheet(
+            title: String(localized: "New policy"),
+            confirm: .init(
+                title: String(localized: "Create"), enabled: PrivacyPolicyLimits.acceptsName(name) && templateId != nil
+            ) { Task { await create() } },
+            busy: busy
+        ) {
+            Section {
+                TextField(String(localized: "Name"), text: $name).joinedBelow(failure != nil)
+                AccessProblemRow(text: failure).joinedAbove()
+            } header: {
+                Text(String(localized: "Name"))
             }
-            .background(Theme.bgPrimary.ignoresSafeArea())
-            .navigationTitle(String(localized: "New policy"))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(String(localized: "Cancel")) { dismiss() }.disabled(busy)
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    if busy {
-                        ProgressView()
-                    } else {
-                        Button(String(localized: "Create")) { Task { await create() } }
-                            .disabled(!PrivacyPolicyLimits.acceptsName(name) || templateId == nil)
-                    }
-                }
+            .groupedRows()
+            Section {
+                choices
+            } header: {
+                Text(String(localized: "Starting text"))
+            } footer: {
+                Text(String(localized: "You can change the text before any access level uses it."))
             }
-            .interactiveDismissDisabled(busy)
-            .task {
-                guard !isPreview else { return }
-                await loadTemplates()
-            }
+            .groupedRows()
+        }
+        .task {
+            guard !isPreview else { return }
+            await loadTemplates()
         }
     }
 
     @ViewBuilder
     private var choices: some View {
         if let templates {
-            VStack(spacing: 0) {
-                ForEach(templates) { template in
-                    Button { templateId = template.id } label: { choice(template) }
-                        .buttonStyle(.plain)
-                        .disabled(busy)
-                    Divider().overlay(Theme.borderLight)
+            ForEach(templates) { template in
+                GroupedChoice(selected: template.id == templateId) { templateId = template.id } label: {
+                    GroupedRow(title: template.name, caption: template.description.nilIfBlank)
                 }
             }
         } else if templatesFailed {
-            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                Text(String(localized: "The starting templates could not be loaded."))
-                    .scaledFont(size: 14)
-                    .foregroundStyle(Theme.textPrimary)
-                    .fixedSize(horizontal: false, vertical: true)
-                Button(String(localized: "Try again")) { Task { await loadTemplates() } }
-                    .scaledFont(size: 14, weight: .semibold)
-                    .foregroundStyle(Theme.accent)
-            }
+            AccessProblemRow(text: String(localized: "The starting texts could not be loaded."))
+            Button(String(localized: "Try again")) { Task { await loadTemplates() } }
         } else {
-            LoadingSkeleton(style: .list, label: String(localized: "Loading templates…"))
+            GatewaySettingsWaitingRow(text: String(localized: "Loading templates…"))
         }
-    }
-
-    private func choice(_ template: PrivacyPolicyTemplate) -> some View {
-        let selected = template.id == templateId
-        return HStack(alignment: .top, spacing: Theme.Spacing.md) {
-            Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                .foregroundStyle(selected ? Theme.accent : Theme.textMuted)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(template.name)
-                    .scaledFont(size: 15, weight: .semibold)
-                    .foregroundStyle(Theme.textPrimary)
-                if !template.description.isEmpty {
-                    Text(template.description)
-                        .scaledFont(size: 13)
-                        .foregroundStyle(Theme.textSecondary)
-                }
-            }
-            .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
-        }
-        .padding(.vertical, Theme.Spacing.md)
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private func loadTemplates() async {

@@ -17,6 +17,30 @@ internal data class AccessHostPerson(
     val offersDefault: Boolean get() = other != null || isPersonEmail(person)
 }
 
+/** What the owner is changing on an agent host. */
+internal sealed interface AccessHostChange {
+    val person: String?
+    /** What is chosen now; nothing yet for an agent or a person the owner is about to name. */
+    val pick: AccessLevelPick
+    val agentName: String?
+
+    /** One agent's level for a person: one already named, or, without an [agent], one the owner names now. */
+    data class Agent(val entry: AccessHostPerson? = null, val agent: AccessHostBinding.Agent? = null) : AccessHostChange {
+        override val person get() = agent?.person
+        override val agentName get() = agent?.agent
+        override val pick get() = agent?.let { AccessLevelPick.of(it.levelId) } ?: AccessLevelPick.Unchosen
+    }
+
+    /** What a person's other agents get. Without a person, the owner names one now. */
+    data class Fallback(override val person: String? = null, val levelId: String? = null) : AccessHostChange {
+        override val agentName: String? get() = null
+        override val pick get() = if (person == null) AccessLevelPick.Unchosen else AccessLevelPick.of(levelId)
+    }
+}
+
+/** The agent's id on its host, which is how the owner knows it. */
+internal fun hostAgentShortName(agent: String): String = agent.removePrefix("instance:")
+
 internal val AccessHostBinding.people: List<AccessHostPerson>
     get() = (agents.map { it.person } + defaults.map { it.person }).distinct()
         .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { person: String -> person }.thenBy { it })
@@ -62,7 +86,7 @@ internal val BINDING_REFUSALS = mapOf(
 internal val HOST_AGENT_REFUSALS = mapOf(
     "inactive-grant" to R.string.access_conn_level_gone,
     "host-not-bound" to R.string.access_host_not_bound,
-    "invalid-selection" to R.string.access_host_agent_form,
+    "invalid-selection" to R.string.access_host_invalid,
     "not-found" to R.string.access_host_entry_gone,
 )
 

@@ -15,9 +15,25 @@ extension View {
     /// with one adds none of its own.
     func groupedPage(startsWithHeading: Bool = false) -> some View {
         scrollContentBackground(.hidden)
-            .contentMargins(.top, startsWithHeading ? 0 : Theme.Spacing.sm, for: .scrollContent)
+            .contentMargins(.top, startsWithHeading ? 0 : Theme.Spacing.md, for: .scrollContent)
             .background(Theme.bgPrimary.ignoresSafeArea())
             .tint(Theme.accent)
+    }
+
+    /// Applied to each `Section` of a grouped page.
+    func groupedRows() -> some View {
+        listRowBackground(Theme.bgSecondary)
+            .listRowSeparatorTint(Theme.border)
+    }
+
+    /// Leaves out the hairline under a row while the row below only says what is wrong with it, or how it went.
+    func joinedBelow(_ joined: Bool) -> some View {
+        listRowSeparator(joined ? .hidden : .automatic, edges: .bottom)
+    }
+
+    /// The row below a `joinedBelow` one.
+    func joinedAbove() -> some View {
+        listRowSeparator(.hidden, edges: .top)
     }
 
     /// The search field and choices over a page's groups, on the page's background. They stand in a header because the
@@ -31,44 +47,59 @@ extension View {
         }
     }
 
-    /// The raised surface of a group on a page that is not a `Form`, in the shape the system gives a form's groups.
-    func groupedSurface() -> some View {
-        var radius: CGFloat = 10
-        if #available(iOS 26.0, *) { radius = 26 }
-        return frame(maxWidth: .infinity, alignment: .leading)
-            .background(Theme.bgSecondary, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
+    /// Starts the hairline under a row at the row's edge, for a row with an icon followed by rows without one.
+    func hairlineFromEdge() -> some View {
+        alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
     }
 
-    /// Applied to each `Section` of a grouped page.
-    func groupedRows() -> some View {
-        listRowBackground(Theme.bgSecondary)
-            .listRowSeparatorTint(Theme.border)
+    /// Text that stands on the page itself rather than on the raised surface of a group.
+    func pageHeaderRow() -> some View {
+        fixedSize(horizontal: false, vertical: true)
+            // One line of text stands as high as a longer header does, not in the middle of the least height of a row.
+            .frame(maxWidth: .infinity, minHeight: Theme.tapTarget - 2 * Theme.Spacing.xs, alignment: .topLeading)
+            // In line with the text of the rows below, and clear of the rounded corners the system clips a section to.
+            .listRowInsets(EdgeInsets(
+                top: Theme.Spacing.xs, leading: Theme.Spacing.lg, bottom: Theme.Spacing.xs, trailing: Theme.Spacing.lg
+            ))
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
     }
+
+    /// The surface and the corners of a group, for a page that scrolls cards rather than the sections of a `Form`.
+    func groupedCard() -> some View {
+        frame(maxWidth: .infinity, alignment: .leading)
+            .background(Theme.bgSecondary)
+            .clipShape(RoundedRectangle(cornerRadius: groupedCornerRadius, style: .continuous))
+    }
+}
+
+/// The corners the system gives a section of a `Form`.
+private var groupedCornerRadius: CGFloat {
+    if #available(iOS 26.0, *) { 26 } else { 10 }
 }
 
 /// What a page is about: its name, how it is doing, and the sentence the owner knows it by.
 @available(iOS 17.0, *)
 struct PageHeader<Status: View>: View {
+    /// Empty when `status` is itself what stands out, as a large number does.
     let title: String
     var detail: String?
     @ViewBuilder var status: () -> Status
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            Text(title)
-                .font(.title2.weight(.semibold))
-                .foregroundStyle(Theme.textPrimary)
-                .accessibilityAddTraits(.isHeader)
+            if !title.isEmpty {
+                Text(title)
+                    .font(.title2.weight(.semibold))
+                    .foregroundStyle(Theme.textPrimary)
+                    .accessibilityAddTraits(.isHeader)
+            }
             status()
             if let detail {
                 Text(detail).font(.subheadline).foregroundStyle(Theme.textSecondary)
             }
         }
-        .fixedSize(horizontal: false, vertical: true)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .listRowInsets(EdgeInsets(top: 0, leading: Theme.Spacing.lg, bottom: Theme.Spacing.xs, trailing: Theme.Spacing.lg))
-        .listRowBackground(Color.clear)
-        .listRowSeparator(.hidden)
+        .pageHeaderRow()
     }
 }
 
@@ -86,8 +117,13 @@ struct StatusLine: View {
     let color: Color
 
     var body: some View {
-        HStack(spacing: 6) {
-            Circle().fill(color).frame(width: 7, height: 7).accessibilityHidden(true)
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            // Half way up the letters of the first line, however many lines there are.
+            Circle()
+                .fill(color)
+                .frame(width: 7, height: 7)
+                .accessibilityHidden(true)
+                .alignmentGuide(.firstTextBaseline) { $0[.bottom] + 1.5 }
             Text(text).font(.subheadline.weight(.medium)).foregroundStyle(color)
         }
         .accessibilityElement(children: .combine)
@@ -111,180 +147,6 @@ struct GroupHeading: View {
             .foregroundStyle(Theme.textSecondary)
             .textCase(nil)
             .accessibilityAddTraits(.isHeader)
-    }
-}
-
-/// A row that runs something at once and shows its progress in place. It opens nothing, so it has no chevron.
-@available(iOS 17.0, *)
-struct GroupedAction: View {
-    let title: String
-    var symbol: String?
-    var caption: String?
-    var running = false
-    var destructive = false
-    let action: () -> Void
-
-    private var tint: Color {
-        destructive ? Theme.danger : Theme.accent
-    }
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: Theme.Spacing.md) {
-                GroupedRow(title: title, caption: caption, symbol: symbol, titleColor: tint, symbolColor: tint)
-                Spacer(minLength: 0)
-                if running { ProgressView().controlSize(.small) }
-            }
-            .frame(minHeight: 32)
-            .contentShape(Rectangle())
-        }
-    }
-}
-
-/// A row that opens a page, for a page whose own controller decides what opens.
-@available(iOS 17.0, *)
-struct GroupedLink: View {
-    let title: String
-    var symbol: String?
-    var caption: String?
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: Theme.Spacing.md) {
-                GroupedRow(title: title, caption: caption, symbol: symbol)
-                Spacer(minLength: 0)
-                GroupedChevron()
-            }
-            .frame(minHeight: 32)
-            .contentShape(Rectangle())
-        }
-    }
-}
-
-/// A row that opens in place, and the rows it opens: what only somebody looking into the thing needs.
-@available(iOS 17.0, *)
-struct GroupedDetails<Content: View>: View {
-    let title: String
-    var symbol: String?
-    var identifier = ""
-    @Binding var isOpen: Bool
-    @ViewBuilder var content: () -> Content
-
-    var body: some View {
-        Button {
-            withAnimation { isOpen.toggle() }
-        } label: {
-            HStack(spacing: Theme.Spacing.md) {
-                GroupedRow(title: title, symbol: symbol)
-                Spacer(minLength: 0)
-                GroupedChevron().rotationEffect(.degrees(isOpen ? 90 : 0))
-            }
-            .frame(minHeight: 32)
-            .contentShape(Rectangle())
-        }
-        .accessibilityValue(String(localized: isOpen ? "Expanded" : "Collapsed"))
-        .accessibilityIdentifier(identifier)
-        if isOpen { content() }
-    }
-}
-
-/// The mark of a row that opens a page.
-@available(iOS 17.0, *)
-struct GroupedChevron: View {
-    var body: some View {
-        Image(systemName: "chevron.right")
-            .font(.footnote.weight(.semibold))
-            .foregroundStyle(Theme.textMuted)
-            .accessibilityHidden(true)
-    }
-}
-
-/// How something the owner just asked for went, on the group it belongs to.
-@available(iOS 17.0, *)
-struct GroupedOutcome: View {
-    let text: String
-    var failed = false
-
-    var body: some View {
-        SymbolRow(symbol: failed ? "exclamationmark.triangle" : "checkmark.circle") { Text(text) }
-            .font(.subheadline)
-            .foregroundStyle(failed ? Theme.danger : Theme.success)
-            .fixedSize(horizontal: false, vertical: true)
-    }
-}
-
-/// A symbol and the text beside it. The system's label wraps the text back under the symbol at the largest text sizes,
-/// so there the two stand in columns of their own.
-@available(iOS 17.0, *)
-private struct SymbolRow<Content: View>: View {
-    @Environment(\.dynamicTypeSize) private var typeSize
-    let symbol: String
-    var symbolColor: Color?
-    @ViewBuilder let content: () -> Content
-
-    var body: some View {
-        if typeSize.isAccessibilitySize {
-            HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.md) {
-                image
-                content()
-            }
-        } else {
-            Label { content() } icon: { image }
-        }
-    }
-
-    @ViewBuilder private var image: some View {
-        if let symbolColor {
-            Image(systemName: symbol).foregroundStyle(symbolColor)
-        } else {
-            Image(systemName: symbol)
-        }
-    }
-}
-
-/// The content of one row: a thin symbol when the group uses them, what it is, and one quiet line under it.
-/// A `NavigationLink` around it adds the chevron; a `Button` around it does not.
-@available(iOS 17.0, *)
-struct GroupedRow: View {
-    let title: String
-    var caption: String?
-    var symbol: String?
-    var value: String?
-    var titleColor = Theme.textPrimary
-    var symbolColor = Theme.accent
-
-    var body: some View {
-        if let symbol {
-            SymbolRow(symbol: symbol, symbolColor: symbolColor) { text }
-        } else {
-            text
-        }
-    }
-
-    private var text: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: Theme.Spacing.md) {
-                words
-                Spacer(minLength: 0)
-                if let value { Text(value).foregroundStyle(Theme.textSecondary) }
-            }
-            VStack(alignment: .leading, spacing: 2) {
-                words
-                if let value { Text(value).font(.subheadline).foregroundStyle(Theme.textSecondary) }
-            }
-        }
-        .accessibilityElement(children: .combine)
-    }
-
-    private var words: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(title).foregroundStyle(titleColor)
-            if let caption {
-                Text(caption).font(.footnote).foregroundStyle(Theme.textSecondary)
-            }
-        }
-        .fixedSize(horizontal: false, vertical: true)
     }
 }
 #endif

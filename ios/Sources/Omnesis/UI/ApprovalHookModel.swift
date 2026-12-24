@@ -92,7 +92,7 @@ final class ApprovalHookModel {
             let grant = try await client.rotateApprovalHook(stepUp: confirm)
             self.install(grant.settings)
             self.credential = grant.bearerToken
-            self.notice = .init(text: String(localized: "Credential replaced. The old one no longer works."), failed: false)
+            self.notice = .init(text: String(localized: "Password replaced. The old one no longer works."), failed: false)
         }
     }
 
@@ -103,7 +103,7 @@ final class ApprovalHookModel {
             self.install(.off)
             self.credential = nil
             self.notice = .init(
-                text: String(localized: "Approval hook off. Its credential can no longer submit decisions."),
+                text: String(localized: "Approval hook off. Its password can no longer submit decisions."),
                 failed: false
             )
         }

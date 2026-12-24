@@ -3,6 +3,16 @@
 
 package dev.omnesis.android.ui.privacy
 
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.assertCountEquals
+import dev.omnesis.android.transport.dto.AccessOverview
+import dev.omnesis.android.transport.dto.AccessGrantSummary
+import dev.omnesis.android.transport.dto.AccessPrincipalSummary
+import dev.omnesis.android.transport.dto.AccessLevelSummary
+import dev.omnesis.android.transport.dto.AccessAnswerRelease
+import dev.omnesis.android.transport.dto.AccessSourceMode
+import dev.omnesis.android.transport.dto.AccessSourceBoundary
+import dev.omnesis.android.transport.dto.AccessGrantRule
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
@@ -65,9 +75,9 @@ class PoliciesListScreenUiTest {
     fun rowsLeaveOutArchivedFamiliesAndPutTheDefaultFirstThenTheRestByName() {
         val rows = policyFamilyRows(families, defaultId)
 
-        assertEquals(listOf("Everyday policy", "Family plans", "Work updates"), rows.map { it.title })
+        assertEquals(listOf("Everyday policy", "Family plans", "Work updates"), rows.map { it.name })
         assertEquals(listOf(true, false, false), rows.map { it.isDefault })
-        assertEquals("0123456789ab", rows[0].shortRevision)
+        assertEquals(listOf(true, false, true), rows.map { it.inUse })
     }
 
     @Test
@@ -83,17 +93,16 @@ class PoliciesListScreenUiTest {
         )
 
         assertEquals(listOf("family-twice"), rows.map { it.id })
-        assertEquals(listOf("First copy"), rows.map { it.title })
+        assertEquals(listOf("First copy"), rows.map { it.name })
     }
 
     @Test
-    fun aFamilyWithABlankNameIsTitledPolicyAndCarriesNoName() {
+    fun aFamilyWithABlankNameCarriesNoName() {
         val rows = policyFamilyRows(
             listOf(PrivacyPolicyFamilySummary(id = "family-unnamed", name = "   ")),
             defaultFamilyId = null,
         )
 
-        assertEquals("Policy", rows.single().title)
         assertNull(rows.single().name)
     }
 
@@ -140,26 +149,37 @@ class PoliciesListScreenUiTest {
     /* ── Screen ── */
 
     @Test
-    fun everyLiveFamilyIsListedWithItsRevisionAndTheGrantsItGoverns() {
+    fun everyLiveFamilyIsListedWithWhetherItIsUsed() {
         show(PoliciesListUiState(loading = false, policies = policyFamilyRows(families, defaultId)))
 
         compose.onNodeWithText("Everyday policy").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("Revision 0123456789ab · governs 2 grants").assertIsDisplayed()
+        compose.onNodeWithText("Default policy · In use").assertIsDisplayed()
         compose.onNodeWithText("Work updates").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("Revision fedcba987654 · governs 1 grant").assertIsDisplayed()
+        compose.onNodeWithText("In use").assertIsDisplayed()
         compose.onNodeWithText("Family plans").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("Revision bbbbbbbbbbbb · governs no grant yet").assertIsDisplayed()
+        compose.onNodeWithText("Not used yet").assertIsDisplayed()
         compose.onNodeWithText("Retired policy").assertDoesNotExist()
+    }
+
+    /** Once the access is known, a row says what uses its policy. */
+    @Test
+    fun aRowSaysHowManyLevelsAndConnectionsUseItsPolicy() {
+        val rule = AccessGrantRule.answer(AccessSourceBoundary(AccessSourceMode.ALL, emptyList()), AccessAnswerRelease.reviewed(defaultId))
+        val levels = listOf("Assistant", "Research").map { AccessLevelSummary(it, it, 1, listOf(rule), 0) }
+        val own = AccessPrincipalSummary("desk", "Desk", "interactive", listOf(AccessGrantSummary("grant", "Desk", 1, listOf(rule), emptyList())))
+        show(PoliciesListUiState(loading = false, policies = policyFamilyRows(families, defaultId, AccessOverview(listOf(own), emptyList(), levels = levels))))
+
+        compose.onNodeWithText("Default policy · Used by 2 access levels and 1 connection").assertIsDisplayed()
+        compose.onAllNodesWithText("Not used yet").assertCountEquals(2)
     }
 
     @Test
     fun onlyTheDefaultFamilyCarriesTheDefaultCaption() {
         show(PoliciesListUiState(loading = false, policies = policyFamilyRows(families, defaultId)))
 
-        compose.onNodeWithText("Default policy").assertIsDisplayed()
-        compose.onNode(hasClickAction() and hasText("Everyday policy") and hasText("Default policy"))
+        compose.onNode(hasClickAction() and hasText("Everyday policy") and hasText("Default policy", substring = true))
             .assertIsDisplayed()
-        compose.onNode(hasClickAction() and hasText("Work updates") and hasText("Default policy"))
+        compose.onNode(hasClickAction() and hasText("Work updates") and hasText("Default policy", substring = true))
             .assertDoesNotExist()
     }
 
@@ -181,7 +201,7 @@ class PoliciesListScreenUiTest {
         val rows = policyFamilyRows(listOf(PrivacyPolicyFamilySummary(id = "family-unnamed", name = "")), null)
         show(PoliciesListUiState(loading = false, policies = rows), onOpenPolicy = { id, name -> opened += id to name })
 
-        compose.onNodeWithText("Policy").performScrollTo().performClick()
+        compose.onNodeWithText("Privacy policy").performScrollTo().performClick()
         compose.runOnIdle { assertEquals(listOf("family-unnamed" to null), opened) }
     }
 
@@ -197,7 +217,7 @@ class PoliciesListScreenUiTest {
         var backs = 0
         show(PoliciesListUiState(loading = false), onBack = { backs += 1 })
 
-        compose.onNodeWithContentDescription("Back to Settings").assertIsDisplayed().performClick()
+        compose.onNodeWithContentDescription("Back").assertIsDisplayed().performClick()
         compose.runOnIdle { assertEquals(1, backs) }
     }
 
@@ -225,7 +245,7 @@ class PoliciesListScreenUiTest {
             ),
         )
 
-        compose.onNodeWithText("Could not refresh the policies", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Refresh failed", substring = true).assertIsDisplayed()
         compose.onNodeWithText("Everyday policy").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Retry").assertDoesNotExist()
     }

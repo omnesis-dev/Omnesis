@@ -148,7 +148,7 @@ struct MergeCandidatesList: View {
             }
             if let failure = failures[cluster.id] { GroupedOutcome(text: failure, failed: true) }
             if isPending {
-                GroupedAction(
+                GroupedActionRow(
                     title: ticked.count < 2
                         ? String(localized: "Merge")
                         : String(localized: "Merge \(ticked.count) people"),
@@ -157,7 +157,7 @@ struct MergeCandidatesList: View {
                     .disabled(isBusy || ticked.count < 2)
                     .opacity(ticked.count < 2 ? 0.45 : 1)
                     .accessibilityIdentifier("merge.candidate.merge")
-                GroupedAction(title: String(localized: "Not the same person…"), destructive: true) { dismissing = cluster }
+                GroupedActionRow(title: String(localized: "Not the same person…"), destructive: true) { dismissing = cluster }
                     .disabled(isBusy)
                     .accessibilityIdentifier("merge.candidate.dismiss")
             }
@@ -192,8 +192,7 @@ struct MergeCandidatesList: View {
                 .disabled(busy.contains(cluster.id))
             }
             Button { fold(cluster) } label: {
-                GroupedChevron()
-                    .rotationEffect(.degrees(isFolded ? 0 : 90))
+                GroupedChevron(isOpen: !isFolded)
                     .frame(width: 28, height: Theme.tapTarget, alignment: .trailing)
                     .contentShape(Rectangle())
             }

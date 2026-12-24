@@ -230,7 +230,7 @@ struct WatchCompilingContent: View {
                 }
                 if request.ended != nil {
                     Section {
-                        GroupedAction(title: String(localized: "Dismiss request"), action: onDismissRequest)
+                        GroupedActionRow(title: String(localized: "Dismiss request"), action: onDismissRequest)
                             .accessibilityIdentifier("watch-request-dismiss")
                     }
                     .groupedRows()

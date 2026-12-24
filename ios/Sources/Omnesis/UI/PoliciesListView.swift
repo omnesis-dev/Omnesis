@@ -7,8 +7,7 @@ import Foundation
 import SwiftUI
 
 /// Every privacy policy the gateway holds, as Settings lists them. A row is
-/// one family — its name, where its text stands, and how many grants are
-/// judged against it — and opens that family. Retired families are left out:
+/// one family — its name and what uses it — and opens that family. Retired families are left out:
 /// they govern nothing and are kept only as history.
 ///
 /// Which family is the default is what the access overview reports. It is
@@ -20,6 +19,8 @@ struct PoliciesListView: View {
 
     @State private var families: [PrivacyPolicyFamilySummary]?
     @State private var defaultFamilyId: String?
+    /// Who may read what, once it could be read: it says what uses each policy.
+    @State private var overview: AccessOverview?
     @State private var loading = true
     @State private var loadError: Error?
     @State private var loadGeneration = 0
@@ -44,12 +45,14 @@ struct PoliciesListView: View {
     init(
         previewFamilies: [PrivacyPolicyFamilySummary]?,
         previewDefaultFamilyId: String? = nil,
+        previewOverview: AccessOverview? = nil,
         previewLoading: Bool = false,
         previewLoadError: Error? = nil,
         previewEditing: PrivacyPolicyEditability = .allowed
     ) {
         self._families = State(initialValue: previewFamilies)
         self._defaultFamilyId = State(initialValue: previewDefaultFamilyId)
+        self._overview = State(initialValue: previewOverview)
         self._loading = State(initialValue: previewLoading)
         self._loadError = State(initialValue: previewLoadError)
         self.isPreview = true
@@ -58,25 +61,22 @@ struct PoliciesListView: View {
     #endif
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-                Text(String(localized: "A policy is the text an answer is judged against before it leaves Omnesis."))
-                    .scaledFont(size: 14)
-                    .foregroundStyle(Theme.textPrimary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                if editing == .needsUpdate { PrivacyPolicyUpdateNote() }
-                if let loadError, families != nil {
-                    PrivacyRefreshFailureBanner(error: loadError)
-                }
-                content
+        Form {
+            Section {
+                PageHeader(
+                    title: "",
+                    detail: String(localized: "A policy is the text an answer is judged against before it leaves Omnesis.")
+                )
             }
-            .padding(.horizontal, Theme.Spacing.lg)
-            .padding(.bottom, Theme.Spacing.xl)
+            if editing == .needsUpdate { PrivacyPolicyUpdateNote() }
+            if let loadError, families != nil {
+                PrivacyRefreshFailureSection(error: loadError)
+            }
+            content
         }
+        .groupedPage()
         .navigationTitle("Policies")
         .navigationBarTitleDisplayMode(.inline)
-        .background(Theme.bgPrimary.ignoresSafeArea())
         .refreshable { await load() }
         .task {
             guard !isPreview else { return }
@@ -112,39 +112,34 @@ struct PoliciesListView: View {
     @ViewBuilder
     private var content: some View {
         if loading, families == nil {
-            LoadingSkeleton(style: .list, label: "Loading policies…")
+            LoadingSkeleton(style: .list, label: "Loading policies…").listRowBackground(Color.clear)
         } else if let loadError, families == nil {
             GatewayErrorView(
                 context: "load the privacy policies",
                 error: loadError,
                 onRetry: { Task { await load() } }
             )
-            .frame(minHeight: GatewayErrorView.minScrollHeight)
+            .listRowBackground(Color.clear)
         } else if let families {
             let listed = privacyPolicyFamiliesForListing(families, defaultFamilyId: defaultFamilyId)
-            if listed.isEmpty {
-                PrivacyEmptyState(
-                    symbol: "doc.text",
-                    title: String(localized: "No privacy policy exists yet"),
-                    detail: String(localized: "An access level cannot release reviewed answers until one does.")
-                )
-            } else {
-                FlatSection("Policies", trailing: "\(listed.count)") {
-                    VStack(spacing: 0) {
-                        ForEach(listed) { family in
-                            NavigationLink(
-                                value: SettingsDestination.policy(familyId: family.id, name: family.name)
-                            ) {
-                                PolicyFamilyRow(family: family, isDefault: family.id == defaultFamilyId)
-                            }
-                            .buttonStyle(.plain)
-                            if family.id != listed.last?.id {
-                                Divider().overlay(Theme.borderLight)
-                            }
-                        }
+            Section {
+                if listed.isEmpty {
+                    GroupedRow(
+                        title: String(localized: "No privacy policy exists yet"),
+                        caption: String(localized: "An access level cannot release reviewed answers until one does.")
+                    )
+                }
+                ForEach(listed) { family in
+                    NavigationLink(value: SettingsDestination.policy(familyId: family.id, name: family.name)) {
+                        PolicyFamilyRow(
+                            family: family,
+                            isDefault: family.id == defaultFamilyId,
+                            access: overview.map { PrivacyPolicyAffectedAccess(overview: $0, familyId: family.id) }
+                        )
                     }
                 }
             }
+            .groupedRows()
         }
     }
 
@@ -163,20 +158,15 @@ struct PoliciesListView: View {
             if generation == loadGeneration { loading = false }
         }
         let access = store.access
-        async let advice: PrivacyDefaultPolicyAdvice = {
-            guard let access else { return .unavailable }
-            do {
-                return try await .reported(access.overview().defaultPolicyFamilyId)
-            } catch {
-                return .unavailable
-            }
-        }()
+        async let asked = access?.overview()
         do {
             let fresh = try await client.listPolicyFamilies()
-            let advised = await advice
+            let reported = try? await asked
             guard generation == loadGeneration else { return }
             families = fresh
-            defaultFamilyId = privacyDefaultPolicyMarker(previous: defaultFamilyId, advice: advised)
+            let advice: PrivacyDefaultPolicyAdvice = reported.map { .reported($0.defaultPolicyFamilyId) } ?? .unavailable
+            defaultFamilyId = privacyDefaultPolicyMarker(previous: defaultFamilyId, advice: advice)
+            overview = reported ?? overview
             loadError = nil
         } catch {
             if generation == loadGeneration {
@@ -186,50 +176,20 @@ struct PoliciesListView: View {
     }
 }
 
-/// One family in the list. The revision is shortened to what tells two
-/// revisions apart; the grant count says whether the text is in force.
+/// One family in the list: its name, whether it is the default, and what uses it.
 @available(iOS 17.0, *)
 struct PolicyFamilyRow: View {
     let family: PrivacyPolicyFamilySummary
     let isDefault: Bool
+    /// Nil while the access overview could not be read.
+    var access: PrivacyPolicyAffectedAccess?
 
     var body: some View {
-        HStack(alignment: .top, spacing: Theme.Spacing.md) {
-            Image(systemName: "doc.text")
-                .font(.system(size: 14))
-                .foregroundStyle(Theme.accent)
-                .frame(width: 26, height: 26)
-                .background(Theme.accent.opacity(0.13))
-                .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.small))
-            VStack(alignment: .leading, spacing: 3) {
-                Text(privacyPolicyDisplayName(family.name))
-                    .scaledFont(size: 14, weight: .semibold)
-                    .foregroundStyle(Theme.textPrimary)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text(
-                    "\(privacyPolicyShortRevision(family.currentRevision)) · "
-                        + privacyPolicyGovernanceLine(grantCount: family.affectedGrantIds.count)
-                )
-                .scaledFont(size: 11)
-                .foregroundStyle(Theme.textSecondary)
-                .monospacedDigit()
-                if isDefault {
-                    Text("Default policy")
-                        .scaledFont(size: 10, weight: .semibold)
-                        .foregroundStyle(Theme.textMuted)
-                        .textCase(.uppercase)
-                        .tracking(0.5)
-                }
-            }
-            Spacer(minLength: Theme.Spacing.sm)
-            Image(systemName: "chevron.right")
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(Theme.textMuted)
-                .padding(.top, 5)
-        }
-        .padding(.vertical, Theme.Spacing.sm)
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
+        let use = privacyPolicyUse(family, access: access)
+        GroupedRow(
+            title: privacyPolicyDisplayName(family.name),
+            caption: isDefault ? String(localized: "Default policy") + " · " + use : use
+        )
     }
 }
 

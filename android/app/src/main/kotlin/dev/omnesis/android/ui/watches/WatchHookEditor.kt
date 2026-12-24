@@ -4,14 +4,13 @@
 package dev.omnesis.android.ui.watches
 
 import androidx.annotation.StringRes
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.UnfoldMore
@@ -20,7 +19,6 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -32,7 +30,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -47,6 +44,7 @@ import dev.omnesis.android.ui.common.GroupedContent
 import dev.omnesis.android.ui.common.GroupedOutcome
 import dev.omnesis.android.ui.common.GroupedPage
 import dev.omnesis.android.ui.common.GroupedRow
+import dev.omnesis.android.ui.common.PickRow
 import dev.omnesis.android.ui.common.RowGroup
 
 /** Where the form sends firings: the app that asked, or a hook of the watch's own. */
@@ -112,7 +110,7 @@ internal fun WatchHookEditor(
             footer = if (choice == WatchDestinationChoice.APP) stringResource(R.string.watch_destination_app_note, app) else null,
         ) {
             WatchDestinationChoice.entries.forEach { option ->
-                row { DestinationRow(option, app, selected = choice == option, enabled = !busy) { choice = option } }
+                row(hasIcon = true) { DestinationRow(option, app, selected = choice == option, enabled = !busy) { choice = option } }
             }
         }
         when (choice) {
@@ -178,16 +176,17 @@ private fun FieldFailure(text: String) =
 
 @Composable
 private fun DestinationRow(option: WatchDestinationChoice, app: String, selected: Boolean, enabled: Boolean, onSelect: () -> Unit) {
-    GroupedRow(
+    PickRow(
         when (option) {
             WatchDestinationChoice.APP -> app
             WatchDestinationChoice.CLAUDE_TASK -> stringResource(R.string.watch_destination_claude)
             WatchDestinationChoice.SIGNED -> stringResource(R.string.watch_destination_signed)
         },
+        selected,
+        enabled,
         caption = if (option == WatchDestinationChoice.APP) stringResource(R.string.watch_destination_app) else null,
-        modifier = Modifier.selectable(selected, enabled = enabled, role = Role.RadioButton, onClick = onSelect)
-            .testTag("watch-destination-${option.name.lowercase()}"),
-        trailing = { RadioButton(selected = selected, onClick = null, enabled = enabled) },
+        modifier = Modifier.testTag("watch-destination-${option.name.lowercase()}"),
+        onPick = onSelect,
     )
 }
 

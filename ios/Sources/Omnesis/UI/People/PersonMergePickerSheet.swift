@@ -132,7 +132,7 @@ struct PersonMergePickerSheet: View {
             } label: {
                 GroupedRow(title: String(localized: "View \(name(selected.canonicalName))"), symbol: "person")
             }
-            GroupedAction(
+            GroupedActionRow(
                 title: String(localized: "Choose someone else"),
                 symbol: "arrow.uturn.backward",
                 action: model.clearSelection

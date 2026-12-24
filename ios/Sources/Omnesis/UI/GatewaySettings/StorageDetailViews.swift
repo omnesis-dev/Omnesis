@@ -51,8 +51,7 @@ struct StorageSourceView: View {
                 GatewaySettingsNote(text: String(localized: "No source documents are stored."))
             }
         }
-        .scrollContentBackground(.hidden)
-        .background(Theme.bgPrimary)
+        .groupedPage()
         .navigationTitle(store.storageName(sourceId))
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { days = resource.value?.retentionDays(sourceId).map(String.init) ?? "" }
@@ -89,7 +88,7 @@ struct StorageSourceView: View {
 
     private func history(_ total: StorageSourceTotal) -> some View {
         Section {
-            Text(verbatim: total.id).font(.footnote).foregroundStyle(Theme.textSecondary).textSelection(.enabled)
+            if let account = storageAccount(total.id) { LabeledContent("Account", value: account) }
             LabeledContent("Estimated total", value: gatewayBytes(total.bytes))
             if total.months.isEmpty {
                 GatewaySettingsNote(text: String(localized: "No dated storage to plot."))
@@ -110,7 +109,7 @@ struct StorageSourceView: View {
         } footer: {
             Text(String(localized: "Current storage grouped by source date. The orange part is before the date chosen below."))
         }
-        .listRowBackground(Theme.bgSecondary)
+        .groupedRows()
     }
 
     private func retention(_ value: StorageSnapshot) -> some View {
@@ -136,7 +135,7 @@ struct StorageSourceView: View {
             off.
             """))
         }
-        .listRowBackground(Theme.bgSecondary)
+        .groupedRows()
     }
 
     private func trim(_ value: StorageSnapshot, _ total: StorageSourceTotal) -> some View {
@@ -159,7 +158,7 @@ struct StorageSourceView: View {
         } footer: {
             Text(String(localized: "The estimate covers complete months before this date. Some documents are protected and stay."))
         }
-        .listRowBackground(Theme.bgSecondary)
+        .groupedRows()
     }
 
     private func state(_ job: StorageSnapshot.TrimJob) -> String {
@@ -246,7 +245,7 @@ struct StorageCleanupView: View {
             } footer: {
                 Text(target.explanation)
             }
-            .listRowBackground(Theme.bgSecondary)
+            .groupedRows()
             Section {
                 Button("Clean up", role: .destructive) { confirming = true }
                     .disabled(resource.busy != nil || alreadyRunning)
@@ -254,10 +253,9 @@ struct StorageCleanupView: View {
                     GatewaySettingsNote(text: String(localized: "A cleanup is already active for this category"))
                 }
             }
-            .listRowBackground(Theme.bgSecondary)
+            .groupedRows()
         }
-        .scrollContentBackground(.hidden)
-        .background(Theme.bgPrimary)
+        .groupedPage()
         .navigationTitle("Clean up")
         .navigationBarTitleDisplayMode(.inline)
         .confirmationDialog(

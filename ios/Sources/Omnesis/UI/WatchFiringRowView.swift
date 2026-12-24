@@ -57,7 +57,7 @@ struct WatchFiringsSection: View {
                     .id(row.id)
                 }
                 if shown.count < rows.count {
-                    GroupedAction(title: String(localized: "Show all \(rows.count)")) { showingAll = true }
+                    GroupedActionRow(title: String(localized: "Show all \(rows.count)")) { showingAll = true }
                         .accessibilityIdentifier("watch-firings-all")
                 }
             }

@@ -32,7 +32,7 @@ struct WatchesDriftNotice: View {
                 symbol: "exclamationmark.triangle",
                 symbolColor: Theme.warning
             )
-            GroupedAction(
+            GroupedActionRow(
                 title: count == 1 ? String(localized: "Resume") : String(localized: "Resume all"),
                 symbol: "play",
                 running: state.running,
@@ -79,7 +79,7 @@ struct WatchCompilerMissingNotice: View {
             .accessibilityLabel(String(localized: "Close"))
             .accessibilityIdentifier("watches-compiler-notice-close")
         }
-        GroupedLink(title: String(localized: "Choose a model")) { showingModels = true }
+        GroupedOpenRow(title: String(localized: "Choose a model")) { showingModels = true }
             .sheet(isPresented: $showingModels) {
                 SettingsView(initialDestination: .models(initialRole: nil)).omnesisColorScheme()
             }
