@@ -285,12 +285,10 @@ final class WatchPageTests: XCTestCase {
         let documents = #""documents":{"total":0,"bySource":{}}"#
         let silent = try decode(StatusSnapshot.self, "{\(documents)}")
         XCTAssertNil(silent.watchCompilerAssigned)
-        XCTAssertFalse(silent.recordingsEnabled)
         let told = try decode(
             StatusSnapshot.self,
-            #"{\#(documents),"watchCompiler":{"modelAssigned":false},"lab":{"recordings":true}}"#
+            #"{\#(documents),"watchCompiler":{"modelAssigned":false}}"#
         )
         XCTAssertEqual(told.watchCompilerAssigned, false)
-        XCTAssertTrue(told.recordingsEnabled)
     }
 }
