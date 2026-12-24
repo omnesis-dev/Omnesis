@@ -1,0 +1,353 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import { z } from "zod";
+import { Screen } from "../../app/navigator.js";
+import { isAbort, LibraryRefusal } from "../../library/api.js";
+import { withPasskey } from "../../library/step-up.js";
+import { ui, type Children, type UiNode } from "../../runtime/element.js";
+import { showSettings } from "../links.js";
+import { passkeyPrompt } from "../passkey.js";
+import { kindIcon, type AgentKind } from "./agents.js";
+import { openRequest, waitingGroup, type ShowsRequests } from "./approvals-page.js";
+import {
+  chatApps,
+  developerTools,
+  guideFor,
+  kindDetail,
+  kindTitle,
+  pairs,
+  type Guide,
+} from "./connect-guide.js";
+import { findByCode } from "./connection-request.js";
+import { ConnectAddress } from "./relay.js";
+import { OwnerMessage, Trouble } from "./shared.js";
+import type { App } from "../../app/app.js";
+
+/** Which assistant to connect. */
+export class AssistantPickerScreen extends Screen {
+  constructor(private readonly app: App) {
+    super();
+  }
+
+  render(): UiNode {
+    const { app } = this;
+    const choice = (kind: AgentKind) => ({
+      name: `connect-assistant-${kind}`,
+      title: kindTitle[kind],
+      icon: kindIcon(app, kind),
+      onActivate: () => app.nav.push(new ConnectScreen(app, kind)),
+    });
+    return ui.page(
+      {
+        name: "connect-assistant",
+        title: "Connect an assistant",
+        subtitle: "It can use nothing from your library until you allow it.",
+      },
+      ui.group(
+        { title: "Chat apps" },
+        ui.grid(
+          { minTileWidth: 180 },
+          chatApps.map((kind) => ui.tile({ ...choice(kind), detail: kindDetail[kind] })),
+        ),
+      ),
+      ui.group(
+        { title: "Developer tools and other assistants" },
+        developerTools.map((kind) => ui.row({ ...choice(kind), subtitle: kindDetail[kind] })),
+      ),
+    );
+  }
+}
+
+const pairing = z.looseObject({ pairingCode: z.string().min(1), expiresAt: z.number() });
+type Pairing = z.infer<typeof pairing>;
+
+/** The steps for one assistant, and what arrives from it while they are followed. */
+export class ConnectScreen extends Screen implements ShowsRequests {
+  readonly showsRequests = "assistants";
+  readonly #address: ConnectAddress;
+  readonly #trouble = this.adopt(new Trouble("connect-failure"));
+  #code = "";
+  #finding = false;
+  #pairing: Pairing | undefined;
+  #asking = false;
+  /** Agents that had joined before this page made its code. */
+  #before: ReadonlySet<string> | undefined;
+
+  constructor(
+    private readonly app: App,
+    private readonly kind: AgentKind,
+  ) {
+    super();
+    const { library } = app;
+    this.#address = this.adopt(new ConnectAddress(app));
+    this.own(library.approvals.subscribe(() => this.changed()));
+    this.own(library.subscribe(() => this.changed()));
+    if (!pairs(kind)) return;
+    this.own(() => void this.#withdraw());
+    this.every(3_000, async () => {
+      if (!this.#pairing || this.#joined) return;
+      await library.refresh();
+    });
+    this.every(20_000, () => Promise.resolve(this.changed()));
+  }
+
+  /** The agent that joined with this page's code. */
+  get #joined(): string | undefined {
+    const before = this.#before;
+    return (
+      before &&
+      this.app.library.devices?.find(
+        ({ id, kind, revokedAt }) => kind === "agent" && !revokedAt && !before.has(id),
+      )?.name
+    );
+  }
+
+  async #makeCode(): Promise<void> {
+    const { library } = this.app;
+    if (this.#asking) return;
+    this.#asking = true;
+    this.#trouble.clear();
+    this.changed();
+    try {
+      await this.#withdraw();
+      await library.refresh();
+      if (!library.devices) throw new OwnerMessage("Your devices could not be checked. Try again.");
+      this.#before = new Set(library.devices.map(({ id }) => id));
+      const request = { method: "POST", path: "/admin/devices/pair", body: { kind: "agent" } };
+      const made = await withPasskey(library.api, request, passkeyPrompt(this.app), (headers) =>
+        library.api.json(request.method, request.path, pairing, { body: request.body, headers }),
+      );
+      this.#pairing = made;
+      // The page closed while the code was made, so nobody can see it.
+      if (this.disposed) await this.#withdraw();
+    } catch (error) {
+      if (!this.disposed) {
+        this.#trouble.show(error, "The code for this command could not be made. Try again.");
+      }
+    } finally {
+      this.#asking = false;
+      if (!this.disposed) this.changed();
+    }
+  }
+
+  /** A code nobody can see any more must not let anything in. */
+  async #withdraw(): Promise<void> {
+    const code = this.#pairing?.pairingCode;
+    this.#pairing = undefined;
+    if (code === undefined) return;
+    try {
+      await this.app.library.api.send("DELETE", "/admin/devices/pair", {
+        body: { pairingCode: code },
+      });
+    } catch {
+      // It was used or has expired; either way it admits nothing else.
+    }
+  }
+
+  async #find(): Promise<void> {
+    const { app } = this;
+    const code = this.#code.trim();
+    if (!code || this.#finding) return;
+    this.#finding = true;
+    this.#trouble.clear();
+    this.changed();
+    const unknown = "No connection request matches this code. Check the code and try again.";
+    try {
+      const { request } = await findByCode(app, code);
+      const accepted = this.#address.access?.resources.some(
+        ({ resource }) => resource === request.resource,
+      );
+      const open = request.status === "pending" && request.expiresAt > Date.now();
+      if (!open || accepted === false) {
+        throw new OwnerMessage(
+          "This request has expired or was meant for another address. Start connecting again in your assistant.",
+        );
+      }
+      const { approvals } = app.library;
+      await approvals.refresh(["access"]);
+      const item = approvals.find(`connection:${request.approvalId}`);
+      if (!item) throw new OwnerMessage(unknown);
+      if (this.disposed) return;
+      this.#code = "";
+      openRequest(app, item);
+    } catch (error) {
+      if (isAbort(error) || this.disposed) return;
+      const missing = error instanceof LibraryRefusal && [400, 404].includes(error.status);
+      this.#trouble.show(missing ? new OwnerMessage(unknown) : error, unknown);
+    } finally {
+      this.#finding = false;
+      if (!this.disposed) this.changed();
+    }
+  }
+
+  #copy(text: string): void {
+    const { app } = this;
+    app.run(app.call("copyText", { text }).then(() => app.call("toast", { text: "Copied" })));
+  }
+
+  render(): UiNode {
+    const { app, kind } = this;
+    const title = kindTitle[kind];
+    return ui.page(
+      {
+        name: "connect-guide",
+        title: kind === "other" ? "Connect another assistant" : `Connect ${title}`,
+        icon: kindIcon(app, kind),
+        width: "reading",
+      },
+      this.#trouble.render(),
+      this.#steps(title),
+    );
+  }
+
+  #steps(title: string): Children {
+    const { mcp, library } = this.#address;
+    if (mcp === undefined || library === undefined) return this.#noAddress();
+    if (pairs(this.kind)) return this.#pair(title, mcp, library);
+    const name = this.kind === "other" ? "your assistant" : title;
+    return [
+      ui.group(
+        { name: "connect-add", title: `1. Add Omnesis to ${name}` },
+        this.#guide(guideFor(this.kind, { mcp, library }), mcp),
+      ),
+      ui.group(
+        {
+          name: "connect-confirm",
+          title: "2. Confirm it’s you",
+          description:
+            "When the sign-in shows a short code, enter it here. Only enter a code for a connection you started.",
+        },
+        ui.textRow({
+          name: "assistant-comparison-code",
+          label: "Code",
+          placeholder: "ABCD-1234",
+          value: this.#code,
+          disabled: this.#finding,
+          onChange: (value) => {
+            this.#code = value;
+            this.changed();
+          },
+          onSubmit: (value) => {
+            this.#code = value;
+            void this.#find();
+          },
+          trailing: ui.button({
+            name: "assistant-find-request",
+            title: "Continue",
+            busy: this.#finding,
+            disabled: this.#code.trim() === "",
+            onActivate: () => void this.#find(),
+          }),
+        }),
+      ),
+      waitingGroup(this.app, "assistants") ??
+        ui.progress({ name: "connect-waiting", label: `Waiting for ${name} to sign in` }),
+    ];
+  }
+
+  #noAddress(): Children {
+    const { failure, waiting, needsAccount } = this.#address;
+    if (failure === undefined) return ui.skeleton({ shape: "rows", count: 3 });
+    if (waiting) return ui.progress({ name: "connect-address", label: failure });
+    return ui.statusCard({
+      name: "connect-address",
+      kind: "attention",
+      title: failure,
+      actions:
+        needsAccount &&
+        ui.button({
+          name: "connect-account",
+          title: "Open Settings",
+          style: "suggested",
+          onActivate: () => showSettings(this.app, "connection"),
+        }),
+    });
+  }
+
+  #guide({ steps, commands, needsAddress, links }: Guide, mcp: string): Children {
+    return [
+      steps.map((text, index) => ui.text({ key: `step-${index}`, text: `${index + 1}. ${text}` })),
+      commands.map(({ id, label, text }) =>
+        ui.code({
+          name: `assistant-copy-${id}`,
+          label,
+          text,
+          copyable: true,
+          wrap: true,
+          onCopy: () => this.#copy(text),
+        }),
+      ),
+      needsAddress &&
+        ui.code({
+          name: "copy-mcp-address",
+          label: "Your library’s address",
+          text: mcp,
+          copyable: true,
+          wrap: true,
+          onCopy: () => this.#copy(mcp),
+        }),
+      links.map(({ name, title, url }) =>
+        ui.button({
+          name,
+          title,
+          symbol: "external",
+          style: "link",
+          onActivate: () => this.app.run(this.app.call("openUrl", { url })),
+        }),
+      ),
+    ];
+  }
+
+  #pair(title: string, mcp: string, library: string): Children {
+    const joined = this.#joined;
+    if (joined !== undefined) {
+      return [
+        ui.statusCard({
+          name: "assistant-connection-status",
+          kind: "ready",
+          title: `${joined} is connected`,
+          message: "Its access level says what it may use from your library.",
+        }),
+        ui.stack(
+          { direction: "horizontal", justify: "end" },
+          ui.button({
+            name: "connect-done",
+            title: "Done",
+            style: "suggested",
+            onActivate: () => this.app.nav.leave(this),
+          }),
+        ),
+      ];
+    }
+    const current = this.#pairing;
+    if (!current || current.expiresAt <= Date.now()) {
+      return ui.group(
+        {
+          title: `Add Omnesis to ${title}`,
+          description: current
+            ? "The code in the last command has expired."
+            : `Omnesis makes a command with a code that lets ${title} join your library once.`,
+        },
+        ui.button({
+          name: "connect-make-command",
+          title: current ? "Make a New Command" : "Make the Command",
+          style: "suggested",
+          busy: this.#asking,
+          onActivate: () => void this.#makeCode(),
+        }),
+      );
+    }
+    return [
+      ui.group(
+        {
+          name: "connect-add",
+          title: `Add Omnesis to ${title}`,
+          description: `The code works until ${this.app.formats.time(current.expiresAt)}.`,
+        },
+        this.#guide(guideFor(this.kind, { mcp, library, code: current.pairingCode }), mcp),
+      ),
+      ui.progress({ name: "connect-waiting", label: `Waiting for ${title} to join` }),
+    ];
+  }
+}

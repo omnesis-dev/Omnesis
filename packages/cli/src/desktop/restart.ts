@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { desktopText } from "./platform/index.js";
 import type { DesktopState } from "./coordinator.js";
 import type { CoordinatorDependencies } from "./coordinator-runtime.js";
 import type { DesktopProfile } from "./environment.js";
@@ -27,8 +28,9 @@ export async function restartDesktopHome(
     return {
       phase: "error",
       ...(install ? { mode: install.mode } : {}),
-      message:
+      message: desktopText(
         "Restart your library on the computer that keeps it. This Mac's collection has not been restarted.",
+      ),
     };
   const blocked = await operations.blocked();
   if (blocked) return blocked;
@@ -36,7 +38,7 @@ export async function restartDesktopHome(
     return {
       phase: "error",
       mode: "home",
-      message: "Unlock your Mac's Keychain before restarting your library.",
+      message: desktopText("Unlock your Mac's Keychain before restarting your library."),
     };
   await operations.close();
   if (!(await operations.stopDaemon(profile, signal)))

@@ -22,6 +22,9 @@ const WINDOWS_SENSITIVE_DIRECTORY_NAMES = new Set([
   "program files (x86)",
   "system volume information",
   "$recycle.bin",
+  "windowsapps",
+  "wpsystem",
+  "config.msi",
 ]);
 
 /** Protect absolute config/system locations even when selected as a root or reached by an alias. */

@@ -20,6 +20,7 @@
     "packages/cli-shared",
     "packages/eval",
     "packages/near-dupes",
+    "packages/desktop-ui",
     "packages/watch",
     "packages/relay",
     "packages/agent-integration",
@@ -48,6 +49,8 @@
     "generate:android-play-assets": "node android/scripts/generate-play-store-assets.mjs",
     "typecheck": "node scripts/run-check.mjs typecheck",
     "typecheck:fast": "node scripts/typecheck-fast.mjs",
+    "desktop:parity": "node scripts/desktop/check-parity.mjs --base origin/main",
+    "desktop:protocol": "tsx packages/desktop-ui/scripts/generate-protocol.ts",
     "typecheck:watch": "tsc --build --watch",
     "typecheck:tests": "node scripts/run-check.mjs types-tests",
     "build": "node scripts/build-projects.mjs && node scripts/tailnet-helper/build.mjs --best-effort",
@@ -226,6 +229,10 @@
       },
       "nx-bundle-desktop-account": {
         "command": "node scripts/nx/run-bundle.mjs desktop-account",
+        "cache": false
+      },
+      "nx-bundle-desktop-pages": {
+        "command": "node scripts/nx/run-bundle.mjs desktop-pages",
         "cache": false
       },
       "nx-bundle-desktop-runtime": {

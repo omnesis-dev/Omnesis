@@ -130,7 +130,10 @@ const runtimes = [
   ...(process.platform === "win32" ? [] : [["POSIX shell", runShell]]),
 ];
 
-describe.each(runtimes)("%s dependency bootstrap", (_name, run) => {
+/** Windows on ARM installs in steps of its own, which npm-ci-node.test.mjs covers. */
+const windowsOnArm = process.platform === "win32" && process.arch === "arm64";
+
+describe.skipIf(windowsOnArm).each(runtimes)("%s dependency bootstrap", (_name, run) => {
   test("native builds preserve flags and enable GNU affinity macros on Linux", async () => {
     const result = await run({ installs: ["ok"], env: { CFLAGS: "-O2" } });
     expect(result.cflags).toBe(process.platform === "linux" ? "-O2 -D_GNU_SOURCE" : "-O2");
@@ -461,7 +464,7 @@ async function execBootstrap(fixture, args, env) {
   }
 }
 
-describe("portable Node bootstrap against the real npm", () => {
+describe.skipIf(windowsOnArm)("portable Node bootstrap against the real npm", () => {
   const npmArgs = (fixture) => [
     "--no-audit",
     "--no-fund",

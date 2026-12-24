@@ -3,6 +3,7 @@
 
 import { join } from "node:path";
 import { z } from "zod";
+import { desktopSecretBackend } from "./platform/index.js";
 import type { DesktopProfile } from "./environment.js";
 import type { DesktopEnrollmentRole } from "./enrollment.js";
 export const removalParams = z.object({ eraseData: z.boolean().optional() }).strict();
@@ -21,14 +22,20 @@ export const discoveryParams = z
     collect: z.boolean().optional(),
   })
   .strict();
-export const collectingParams = z.object({ collect: z.boolean() }).strict();
+export const collectingParams = z
+  .object({
+    collect: z.boolean(),
+    /** Signs the collector in again although this Mac already collects: the library revoked it. */
+    reconnect: z.boolean().optional(),
+  })
+  .strict();
 export const healthSchema = z.object({ status: z.literal("ok") });
 
 export function desktopSecretOptions(profile: DesktopProfile) {
   return {
     configDir: profile.configDir,
     service: profile.secretService,
-    backend: "macos-keychain" as const,
+    backend: desktopSecretBackend,
   };
 }
 export function desktopPairPath(profile: DesktopProfile, role: DesktopEnrollmentRole): string {

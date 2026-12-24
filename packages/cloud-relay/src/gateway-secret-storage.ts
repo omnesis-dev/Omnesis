@@ -12,6 +12,7 @@ import {
   decodeSecretTextFileValue,
   isEncryptedSecretFile,
   readWindowsPrivateFile,
+  managedSecretStoreBackend,
   runsInManagedRuntime,
   serializeSecretFileValue,
   writeWindowsPrivateFileAtomicStream,
@@ -30,7 +31,7 @@ export function gatewayCredentialOptions(
     service = env.OMNESIS_SECRET_SERVICE;
   if (!root || !isAbsolute(root) || !service?.trim())
     throw new Error("The managed gateway credential scope is unavailable");
-  return { configDir: root, service, backend: "macos-keychain" };
+  return { configDir: root, service, backend: managedSecretStoreBackend(env) };
 }
 
 function privateRegularFile(info: Stats): boolean {

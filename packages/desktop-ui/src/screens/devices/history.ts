@@ -1,0 +1,108 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import { z } from "zod";
+import { isRefusal } from "../../app/plain-failure.js";
+import { sourceIdentity } from "../../library/catalog.js";
+import { pathPart, query } from "../../library/api.js";
+import { ui, type UiNode } from "../../runtime/element.js";
+import type { App } from "../../app/app.js";
+
+const impact = z.looseObject({
+  fingerprint: z.string(),
+  sources: z.array(
+    z.looseObject({ id: z.string(), type: z.string(), otherDeviceCount: z.number() }),
+  ),
+});
+/** What the library loses when a device leaves it for good. */
+export type LeavingImpact = z.infer<typeof impact>;
+
+export type Keep = "keep" | "delete";
+
+const devicePath = (id: string): string => `/admin/devices/${pathPart(id)}`;
+
+/** Null when the library no longer knows the device. */
+export async function leavingImpact(app: App, id: string): Promise<LeavingImpact | null> {
+  try {
+    return await app.library.api.json("GET", `${devicePath(id)}/forget-impact`, impact);
+  } catch (error) {
+    if (isRefusal(error, 404)) return null;
+    throw error;
+  }
+}
+
+/** Ends a device's place in the library for good, unless an earlier attempt already did. */
+export async function leaveLibrary(
+  app: App,
+  id: string,
+  { fingerprint }: LeavingImpact,
+  data: Keep,
+): Promise<void> {
+  const choice = query({ forget: true, data, impactFingerprint: fingerprint });
+  try {
+    await app.library.api.send("DELETE", `${devicePath(id)}${choice}`);
+  } catch (error) {
+    if (!isRefusal(error, 404)) throw error;
+  }
+}
+
+/** The device's sources changed after its owner read about them. */
+export const impactChanged = (error: unknown): boolean =>
+  isRefusal(error, 409, "DEVICE_FORGET_IMPACT_CHANGED");
+
+/** The sources a device collects, and what becomes of what it collected. */
+export function historyChoice(
+  app: App,
+  options: {
+    readonly name: string;
+    /** The device, inside a sentence. */
+    readonly device: string;
+    readonly sources: LeavingImpact["sources"];
+    readonly value: Keep;
+    readonly disabled: boolean;
+    readonly onChange: (value: Keep) => void;
+  },
+): UiNode[] {
+  const { name, device, sources, value, disabled, onChange } = options;
+  const question = "What happens to what it collected?";
+  return [
+    ui.group(
+      { title: `Sources ${device} collects` },
+      sources.map(({ id, otherDeviceCount }) => {
+        const identity = sourceIdentity(app, id);
+        return ui.row({
+          key: id,
+          title: identity.name,
+          icon: identity.icon,
+          subtitle: otherDeviceCount > 0 ? "Your other computers keep collecting it" : undefined,
+        });
+      }),
+    ),
+    ui.group(
+      {
+        title: question,
+        description:
+          "Your other computers keep collecting. Your original mail, messages and files are not touched.",
+      },
+      ui.radioGroup({
+        name,
+        label: question,
+        value,
+        disabled,
+        options: [
+          {
+            value: "keep",
+            title: "Keep it",
+            detail: `Keep what ${device} already collected searchable.`,
+          },
+          {
+            value: "delete",
+            title: "Delete it",
+            detail: `Remove what only ${device} collected from your library.`,
+          },
+        ],
+        onChange: (chosen) => onChange(chosen === "delete" ? "delete" : "keep"),
+      }),
+    ),
+  ];
+}

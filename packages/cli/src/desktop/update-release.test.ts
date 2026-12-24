@@ -176,3 +176,23 @@ test.skipIf(process.platform === "win32")(
     expect(fetcher).not.toHaveBeenCalled();
   },
 );
+test("a release without an installer for an experimental system is no update there", async () => {
+  vi.resetModules();
+  vi.stubEnv("OMNESIS_DESKTOP_TEST_PLATFORM", "linux");
+  try {
+    const { parseDesktopUpdateRelease: parse } = await import("./update-release.js");
+    expect(parse(feed, "1.2.2", "arm64")).toBeNull();
+    const name = "Omnesis-1.2.3-linux-arm64.deb";
+    const url = `https://github.com/omnesis-dev/Omnesis/releases/download/v1.2.3/${name}`;
+    expect(
+      parse(
+        { ...feed, assets: [asset, { ...asset, name, browser_download_url: url }] },
+        "1.2.2",
+        "arm64",
+      ),
+    ).toMatchObject({ version: "1.2.3", url });
+  } finally {
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  }
+});

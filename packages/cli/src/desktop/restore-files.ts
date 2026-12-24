@@ -4,6 +4,7 @@
 import { constants } from "node:fs";
 import { lstat, open, realpath } from "node:fs/promises";
 import { resolve } from "node:path";
+import { ownerOnlyMode } from "./platform/private-path.js";
 
 /** Descriptor validation is repeated after reading; no pathname-only authority. */
 export async function readDesktopRestoreFile(path: string, maxBytes: number): Promise<Buffer> {
@@ -19,7 +20,7 @@ export async function readDesktopRestoreFile(path: string, maxBytes: number): Pr
     if (
       !before.isFile() ||
       before.nlink !== 1n ||
-      (before.mode & 0o077n) !== 0n ||
+      !ownerOnlyMode(before) ||
       (process.getuid && before.uid !== BigInt(process.getuid())) ||
       before.size > BigInt(maxBytes)
     )

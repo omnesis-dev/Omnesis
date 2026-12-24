@@ -22,6 +22,7 @@ import {
   assertNever,
   makeEvent,
   createLogger,
+  exitStoppedProcess,
   experimentalEnabled,
   GATEWAY_PREVIEW_STORE_FILE,
   loadManifest,
@@ -5112,6 +5113,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     ownedProcessShutdown.releaseLock(gatewayLock);
   };
 
+  let storesClosed = false;
   const shutdown = createStartupShutdown({
     timeoutMs: SHUTDOWN_TIMEOUT_MS,
     async drain() {
@@ -5124,8 +5126,13 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
       wsServer.stop();
       deferredStartupTasks.stop();
       await doShutdown();
+      storesClosed = true;
     },
-    finish: (exitCode) => ownedProcessShutdown.finish(() => process.exit(exitCode)),
+    // A drain that failed or ran out of time may leave a store open; the ordinary exit joins it.
+    finish: (exitCode) =>
+      ownedProcessShutdown.finish(() =>
+        storesClosed ? exitStoppedProcess(exitCode) : process.exit(exitCode),
+      ),
     onFailure: (error) =>
       log.error(
         `Gateway shutdown failed: ${error instanceof Error ? error.message : String(error)}`,

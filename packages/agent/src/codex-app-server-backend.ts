@@ -37,7 +37,6 @@ import {
   type Logger,
   type ToolResult,
   type NodeCommandInvocation,
-  managedDesktopCatalogDiscoveryInvocation,
 } from "@omnesis/core";
 
 import { assertManagedDesktopProcessAuthority } from "@omnesis/core/node-command";
@@ -67,6 +66,7 @@ import {
 import {
   prepareManagedCodexModelCatalog,
   assertManagedCodexStaticCatalog,
+  managedCatalogInvocation,
   type PreparedManagedCodexCatalog,
   type ManagedCatalogPlatform,
 } from "./codex-managed-model-discovery.js";
@@ -883,9 +883,11 @@ export class CodexAppServerRuntime {
           probe.version,
           false,
         );
-      const invocation = (
-        this.managedCatalogPlatform?.invocation ?? managedDesktopCatalogDiscoveryInvocation
-      )(commandInfo.command, this.args, randomUUID());
+      const invocation = (this.managedCatalogPlatform?.invocation ?? managedCatalogInvocation)(
+        commandInfo.command,
+        this.args,
+        randomUUID(),
+      );
       return this.openClient(invocation, probe.version, false);
     }
     const configDir = this.env.OMNESIS_CONFIG_DIR,

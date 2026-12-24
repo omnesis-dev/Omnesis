@@ -6,14 +6,19 @@ import { realpath, mkdtemp, mkdir, readFile, rm, stat, symlink, writeFile } from
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { desktopProfile } from "./environment.js";
+import { desktopProfile, type DesktopProfile } from "./environment.js";
 import {
   restartDesktopCollector,
-  desktopDaemonSocket,
+  desktopControlEndpoint,
   startDesktopDaemonControl,
   stopDesktopDaemon,
 } from "./daemon-control.js";
 
+function controlSocket(profile: DesktopProfile): string {
+  const endpoint = desktopControlEndpoint(profile);
+  if (endpoint.kind !== "socket") throw new Error("Expected a socket endpoint");
+  return endpoint.path;
+}
 const signal = () => new AbortController().signal;
 function deferred() {
   let resolve!: () => void;
@@ -33,7 +38,7 @@ afterEach(async () => {
   await control?.close();
   control = undefined;
   if (process.platform !== "win32")
-    await rm(dirname(desktopDaemonSocket(desktopProfile(home))), { recursive: true, force: true });
+    await rm(dirname(controlSocket(desktopProfile(home))), { recursive: true, force: true });
   await rm(home, { recursive: true, force: true });
 });
 
@@ -96,7 +101,7 @@ describe.skipIf(process.platform === "win32")("private desktop daemon control", 
       stop: requested.resolve,
       drained: drained.promise,
     });
-    const socket = desktopDaemonSocket(profile);
+    const socket = controlSocket(profile);
     expect((await stat(socket)).mode & 0o777).toBe(0o600);
     expect((await stat(dirname(socket))).mode & 0o777).toBe(0o700);
     let acknowledged = false;
@@ -117,7 +122,7 @@ describe.skipIf(process.platform === "win32")("private desktop daemon control", 
     control = await startDesktopDaemonControl(profile, { stop, drained: Promise.resolve() });
     for (const command of ["erase\n", "stop\nextra", "stop\r\n"]) {
       await new Promise<void>((resolve) => {
-        const socket = createConnection(desktopDaemonSocket(profile), () => socket.write(command));
+        const socket = createConnection(controlSocket(profile), () => socket.write(command));
         socket.on("error", () => {});
         socket.once("close", () => resolve());
       });
@@ -147,13 +152,13 @@ describe.skipIf(process.platform === "win32")("private desktop daemon control", 
     const profile = desktopProfile(
       join(home, ...Array.from({ length: 20 }, (_, index) => `long-directory-${index}`)),
     );
-    expect(Buffer.byteLength(desktopDaemonSocket(profile))).toBeLessThan(104);
-    expect(desktopDaemonSocket(profile)).not.toContain("long-directory");
+    expect(Buffer.byteLength(controlSocket(profile))).toBeLessThan(104);
+    expect(controlSocket(profile)).not.toContain("long-directory");
   });
 
   test("an occupied non-socket or symlink is retained and refused", async () => {
     const profile = desktopProfile(home);
-    const path = desktopDaemonSocket(profile);
+    const path = controlSocket(profile);
     await mkdir(dirname(path), { recursive: true, mode: 0o700 });
     await writeFile(path, "unowned-file");
     await expect(

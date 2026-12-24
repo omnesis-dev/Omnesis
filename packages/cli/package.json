@@ -18,6 +18,7 @@
     "@omnesis/eval": "*",
     "@omnesis/gateway": "*",
     "@omnesis/gateway-client": "*",
+    "@omnesis/platform": "*",
     "@omnesis/source-sdk": "*",
     "@omnesis/types": "*",
     "citty": "^0.2.2",
@@ -28,7 +29,7 @@
     "zod": "^4.6.5"
   },
   "devDependencies": {
-    "@omnesis/platform": "*"
+    "@omnesis/desktop-ui": "*"
   },
   "files": [
     "dist"

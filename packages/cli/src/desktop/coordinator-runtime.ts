@@ -30,17 +30,19 @@ import { setDesktopCollecting } from "./collecting.js";
 import { desktopSearchModel } from "./search-model.js";
 import { previewDesktopRemoval, removeDesktopInstall, resumeRetiredDesktop } from "./removal.js";
 import { readDesktopRetirement } from "./retirement.js";
-import { restartDesktopCollector, stopDesktopDaemon } from "./daemon-control.js";
+import { desktopDaemonListening, restartDesktopCollector } from "./daemon-control.js";
 import { prepareDesktopRuntime } from "./runtime-state.js";
 import { readDesktopConnection, requestDesktopGateway } from "./gateway-access.js";
+import { desktopKeyringLocked, unlockDesktopKeyring } from "./keyring-lock.js";
 import { desktopEnvironment, type DesktopProfile } from "./environment.js";
-import { startDesktopBackgroundDaemon } from "./background-start.js";
+import { startDesktopBackgroundDaemon, stopDesktopBackgroundDaemon } from "./background-start.js";
 import { DesktopNearbyHints } from "./nearby-hints.js";
 import { prepareDesktopBackgroundHandoff } from "./background-rebind.js";
 import { discoverDesktopHomes } from "./discovery.js";
 import { enrollDesktopRole, type DesktopPairing } from "./enrollment.js";
 import { connectDesktopAccount } from "./account-connect.js";
 import { withDesktopPublication, publishDesktopHint } from "./publication.js";
+import { desktopRuntimeReplaced } from "./installed-runtime.js";
 import { desktopUpdateBlocked } from "./update-admission.js";
 import { desktopRestoreBlocked } from "./restore-intent.js";
 import { readDesktopRemoteProtection } from "./remote-protection.js";
@@ -48,6 +50,8 @@ import { adoptDesktopAppDevice, type DesktopAppDeviceOutcome } from "./app-devic
 import { declareDesktopManagedDevices } from "./managed-installation.js";
 import { type DesktopRestoreActivation } from "./restore-start-arguments.js";
 import { runDesktopUpdateDataOperation } from "./update-data-operation.js";
+import { adoptInstalledDesktopRuntime } from "./update-installer.js";
+import { desktopSecretBackend } from "./platform/index.js";
 
 /**
  * A first-run hint only. Look at fixed file metadata under the default user
@@ -73,11 +77,13 @@ export interface DesktopSessionTransport {
   close(): Promise<void>;
 }
 export interface CoordinatorDependencies {
+  adoptInstalled: typeof adoptInstalledDesktopRuntime;
   backgroundHandoff: typeof prepareDesktopBackgroundHandoff;
   /** Native EX owns the fixed snapshot/rollback entry; portable lifecycle checks remain shared. */
   updateDataOperation: typeof runDesktopUpdateDataOperation;
   remoteProtection: typeof readDesktopRemoteProtection;
   updateBlocked: typeof desktopUpdateBlocked;
+  runtimeReplaced: typeof desktopRuntimeReplaced;
   restoreBlocked: typeof desktopRestoreBlocked;
   publish: typeof withDesktopPublication;
   hasCommandLineSetup(): Promise<boolean>;
@@ -96,6 +102,8 @@ export interface CoordinatorDependencies {
   readToken: typeof readSecretTextFile;
   saveToken: typeof writeSecretTextFile;
   protected(profile: DesktopProfile): Promise<boolean>;
+  unlockKeyring: typeof unlockDesktopKeyring;
+  keyringLocked: typeof desktopKeyringLocked;
   localCollectorDeviceId(profile: DesktopProfile): Promise<string | undefined>;
   /** Gives the app on a home library its own device; see `app-device.ts`. */
   appDevice(
@@ -110,7 +118,8 @@ export interface CoordinatorDependencies {
     restoreActivation?: DesktopRestoreActivation,
     signal?: AbortSignal,
   ): Promise<void>;
-  stopDaemon: typeof stopDesktopDaemon;
+  daemonListening: typeof desktopDaemonListening;
+  stopDaemon: typeof stopDesktopBackgroundDaemon;
   restartCollector: typeof restartDesktopCollector;
   readRetirement: typeof readDesktopRetirement;
   resumeRetirement: typeof resumeRetiredDesktop;
@@ -128,10 +137,12 @@ export interface CoordinatorDependencies {
   sleep(signal: AbortSignal): Promise<void>;
 }
 export const desktopCoordinatorDefaults: CoordinatorDependencies = {
+  adoptInstalled: adoptInstalledDesktopRuntime,
   backgroundHandoff: prepareDesktopBackgroundHandoff,
   updateDataOperation: runDesktopUpdateDataOperation,
   remoteProtection: readDesktopRemoteProtection,
   updateBlocked: desktopUpdateBlocked,
+  runtimeReplaced: desktopRuntimeReplaced,
   restoreBlocked: desktopRestoreBlocked,
   publish: withDesktopPublication,
   hasCommandLineSetup,
@@ -149,6 +160,8 @@ export const desktopCoordinatorDefaults: CoordinatorDependencies = {
   savePair: savePairedDeviceFile,
   readToken: readSecretTextFile,
   saveToken: writeSecretTextFile,
+  unlockKeyring: unlockDesktopKeyring,
+  keyringLocked: desktopKeyringLocked,
   protected: async (profile) => {
     if (
       !secretFileEncryptionRequired(profile.configDir) ||
@@ -158,16 +171,16 @@ export const desktopCoordinatorDefaults: CoordinatorDependencies = {
     const key = await inspectInstallRootKey({
       configDir: profile.configDir,
       service: profile.secretService,
-      backend: "macos-keychain",
+      backend: desktopSecretBackend,
     });
-    return key.valid && key.store.secure && key.store.backend === "macos-keychain";
+    return key.valid && key.store.secure && key.store.backend === desktopSecretBackend;
   },
   localCollectorDeviceId: async (profile) => {
     const state = readCollectorPairingState(profile.configDir);
     const token = await readSecretTextFile(join(profile.configDir, "collector-token"), {
       configDir: profile.configDir,
       service: profile.secretService,
-      backend: "macos-keychain",
+      backend: desktopSecretBackend,
     });
     if (
       !state ||
@@ -188,7 +201,8 @@ export const desktopCoordinatorDefaults: CoordinatorDependencies = {
       name: () => computerDisplayName(),
       defaultCollectorName: () => `${deviceNameHost()}-collector`,
     }),
-  stopDaemon: stopDesktopDaemon,
+  daemonListening: desktopDaemonListening,
+  stopDaemon: stopDesktopBackgroundDaemon,
   restartCollector: restartDesktopCollector,
   readRetirement: readDesktopRetirement,
   resumeRetirement: resumeRetiredDesktop,

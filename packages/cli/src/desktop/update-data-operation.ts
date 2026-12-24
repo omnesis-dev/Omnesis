@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { statfs } from "node:fs/promises";
-import { assertManagedDesktopDataAuthority } from "@omnesis/core";
+import { assertDesktopDataAuthority } from "./data-authority.js";
 import { desktopRestoreReserveBytes } from "./restore-capacity.js";
 import { runDesktopDataOperation } from "./data-operation-channel.js";
 import { assertDesktopConfigSecretsProtected } from "./config-protection.js";
@@ -22,7 +22,7 @@ import {
 import type { DesktopProfile } from "./environment.js";
 
 interface UpdateDataOperations {
-  authorize: typeof assertManagedDesktopDataAuthority;
+  authorize: typeof assertDesktopDataAuthority;
   stop: typeof stopDesktopDaemon;
   reserve: typeof acquireDesktopRuntimeLeases;
   available(profile: DesktopProfile): Promise<bigint>;
@@ -30,7 +30,7 @@ interface UpdateDataOperations {
   verify: typeof verifyDesktopUpdateSnapshot;
 }
 const defaults: UpdateDataOperations = {
-  authorize: assertManagedDesktopDataAuthority,
+  authorize: assertDesktopDataAuthority,
   stop: stopDesktopDaemon,
   reserve: acquireDesktopRuntimeLeases,
   available: async (profile) => {

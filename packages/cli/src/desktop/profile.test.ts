@@ -7,6 +7,7 @@ import { delimiter, dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { desktopEnvironment, desktopProfile, recommendDesktopResources } from "./profile.js";
 import { desktopExecutableDirectories, initializeDesktopEnvironment } from "./environment.js";
+import { desktopPlatform } from "./platform/index.js";
 
 describe("desktop isolation", () => {
   it("selects the managed directory before configuration modules load", () => {
@@ -14,7 +15,7 @@ describe("desktop isolation", () => {
       OMNESIS_CONFIG_DIR: "/unrelated/headless",
       OMNESIS_TOKEN: "unrelated-headless-token",
       OMNESIS_INSECURE_TLS: "1",
-      NODE_USE_SYSTEM_CA: "1",
+      NODE_USE_SYSTEM_CA: "0",
       NODE_EXTRA_CA_CERTS: "/unrelated/headless/tls/cert.pem",
       NODE_OPTIONS: "--require /unrelated/loader.cjs",
       OPENAI_API_KEY: "unrelated-inference-key",
@@ -26,7 +27,9 @@ describe("desktop isolation", () => {
     expect(env.OMNESIS_TOKEN).toBeUndefined();
     expect(env.OMNESIS_INSECURE_TLS).toBeUndefined();
     expect(env.NODE_EXTRA_CA_CERTS).toBeUndefined();
-    expect(env.NODE_USE_SYSTEM_CA).toBeUndefined();
+    expect(env.NODE_USE_SYSTEM_CA).toBe(
+      desktopPlatform.codeOwner === "installer" ? "1" : undefined,
+    );
     expect(env.NODE_OPTIONS).toBeUndefined();
     expect(env.OPENAI_API_KEY).toBeUndefined();
     expect(env.OMNESIS_SECRET_SERVICE).toBe(profile.secretService);

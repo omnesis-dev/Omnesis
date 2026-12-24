@@ -1,0 +1,33 @@
+[Desktop Entry]
+Type=Application
+Version=1.5
+Name=Omnesis
+GenericName=Personal Library
+Comment=Search your own messages, files and notes, and ask about them
+Keywords=search;library;notes;mail;messages;assistant;privacy;
+Exec=omnesis-desktop
+TryExec=omnesis-desktop
+DBusActivatable=true
+Icon=dev.omnesis.Omnesis
+Terminal=false
+StartupNotify=true
+StartupWMClass=dev.omnesis.Omnesis
+Categories=Utility;GTK;GNOME;
+Actions=new-conversation;tell;find;settings;
+X-GNOME-UsesNotifications=true
+
+[Desktop Action new-conversation]
+Name=New Conversation
+Exec=gapplication action dev.omnesis.Omnesis new-conversation
+
+[Desktop Action tell]
+Name=Tell Omnesis
+Exec=gapplication action dev.omnesis.Omnesis tell
+
+[Desktop Action find]
+Name=Search
+Exec=gapplication action dev.omnesis.Omnesis find
+
+[Desktop Action settings]
+Name=Settings
+Exec=gapplication action dev.omnesis.Omnesis settings

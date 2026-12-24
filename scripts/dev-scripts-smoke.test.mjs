@@ -2579,6 +2579,8 @@ describe("full-validation workflow topology", () => {
       swift: "swift_lint",
       ios: "apple",
       desktop: "desktop",
+      "linux-desktop": "linux_desktop",
+      "windows-desktop": "windows_desktop",
       android: "android",
       "docker-smoke": "docker_smoke",
       "install-smoke": "install_smoke",

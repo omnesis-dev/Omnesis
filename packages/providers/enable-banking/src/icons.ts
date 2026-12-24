@@ -9,14 +9,14 @@ import type { SourceIcon } from "@omnesis/source-sdk";
  * asset never ships in the repo. See TRADEMARKS.md for usage notes.
  *
  * The brand mark is black-on-white; the accent is the near-black sampled
- * from it, with a neutral slate wash for dark-mode surfaces. The SF Symbol
+ * from it, on the white tile the mark is drawn for. The SF Symbol
  * is the instant-render fallback: a bank building reads "bank connection"
  * at a glance.
  */
 export const enableBankingIcon: SourceIcon = {
   sfSymbol: "building.columns.fill",
   color: "#111111",
-  bgColor: "#2E2E31",
+  bgColor: "#FFFFFF",
   url: "https://enablebanking.com/apple-touch-icon.png",
 };
 

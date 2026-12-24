@@ -4,6 +4,7 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
 import { DesktopGatewayRefusal, requestDesktopGateway } from "./gateway-access.js";
+import { desktopText } from "./platform/index.js";
 import type {
   DesktopEnrollmentRole,
   DesktopEnrollmentUI,
@@ -305,8 +306,9 @@ export function desktopEnrollmentUI(
         {
           code: value.verificationCode,
           ...(approvalRole ? { role: approvalRole } : {}),
-          message:
+          message: desktopText(
             "Approve this Mac on the device you already use, and check that these codes match.",
+          ),
         },
         (answer) => {
           if (answer !== "approve") throw new Error("Comparison was not approved");

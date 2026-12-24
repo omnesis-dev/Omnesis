@@ -12,6 +12,7 @@ import {
   CodexRuntimePool,
   buildCodexEnv,
   ensureCodexHome,
+  CODEX_CREDENTIAL_STORE,
   managedCodexAuth,
   managedCodexArgs,
   assertNoManagedCodexAuthFile,
@@ -554,7 +555,7 @@ export class CodexRuntimeService {
       (await managedCodexPoolAuthFiles(this.legacyPaths.poolHomeBase)).length
     )
       throw new Error(
-        "Earlier desktop ChatGPT worker credentials remain outside Keychain. Sign out in Omnesis before signing in again.",
+        `Earlier desktop ChatGPT worker credentials remain outside ${CODEX_CREDENTIAL_STORE}. Sign out in Omnesis before signing in again.`,
       );
     this.assertCleanupConfirmed();
     const childEnv = buildCodexEnv(this.env, this.codexHome);

@@ -18,6 +18,8 @@ import { readDesktopInstall } from "./bootstrap.js";
 import { withDesktopPublication } from "./publication.js";
 import { desktopRootIdentity, sameDesktopRoot, type DesktopRootIdentity } from "./retirement.js";
 import { extractDesktopBackupArchive, type DesktopBackupArchive } from "./restore-archive.js";
+import { ownerOnlyMode, persistentIdentity } from "./platform/private-path.js";
+import { desktopSecretBackend, desktopText } from "./platform/index.js";
 import type { DesktopProfile } from "./environment.js";
 
 export interface DesktopRestoreImportSlot {
@@ -52,11 +54,14 @@ export class DesktopRestoreImports {
   ) {}
   private async rootKey(): Promise<string> {
     const key = await this.dependencies.readRootKey({
-      backend: "macos-keychain",
+      backend: desktopSecretBackend,
       service: this.profile.secretService,
       configDir: this.profile.configDir,
     });
-    if (!key) throw new Error("Unlock or recover this Mac's library key before importing a backup");
+    if (!key)
+      throw new Error(
+        desktopText("Unlock or recover this Mac's library key before importing a backup"),
+      );
     return key;
   }
 
@@ -66,7 +71,7 @@ export class DesktopRestoreImports {
       withDesktopPublication(this.profile, combined, async () => {
         const install = await readDesktopInstall(this.profile);
         if (install?.mode !== "home")
-          throw new Error("Restore a backup on the Mac that owns your library");
+          throw new Error(desktopText("Restore a backup on the Mac that owns your library"));
         combined.throwIfAborted();
         await this.rootKey();
         const target = await desktopRootIdentity(this.profile);
@@ -368,12 +373,12 @@ async function privateDirectory(path: string): Promise<DesktopRootIdentity> {
   if (
     !metadata.isDirectory() ||
     metadata.isSymbolicLink() ||
-    (metadata.mode & 0o077n) !== 0n ||
+    !ownerOnlyMode(metadata) ||
     (process.getuid && metadata.uid !== BigInt(process.getuid())) ||
     (await realpath(path)) !== resolve(path)
   )
     throw new Error("The backup import folder must be private and owned by this app");
-  return { device: String(metadata.dev), inode: String(metadata.ino) };
+  return persistentIdentity(metadata);
 }
 function hasCode(error: unknown, code: string): boolean {
   return error instanceof Error && "code" in error && error.code === code;

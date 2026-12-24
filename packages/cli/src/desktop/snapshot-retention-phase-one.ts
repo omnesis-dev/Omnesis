@@ -9,6 +9,11 @@ import { runDesktopSnapshotReservation } from "./snapshot-retention-native.js";
 import { withDesktopInstallLease } from "./bootstrap.js";
 import { desktopEnvironment, type DesktopProfile } from "./environment.js";
 import { DesktopInteractionBroker } from "./protocol.js";
+import { desktopPlatform } from "./platform/index.js";
+import {
+  finishDesktopSnapshotCleanup,
+  type DesktopSnapshotDeletionResult,
+} from "./snapshot-retention-delete.js";
 import { desktopRuntimeEpoch } from "./update-state.js";
 import {
   prepareDesktopSnapshotCleanupLocked,
@@ -25,7 +30,7 @@ interface PhaseOneOperations {
   epoch(): string | null;
   invocation: typeof managedDesktopSnapshotGcInvocation;
   reserve(profile: DesktopProfile, operationId: string, signal: AbortSignal): Promise<void>;
-  execve: NonNullable<NodeJS.Process["execve"]>;
+  execve: NonNullable<NodeJS.Process["execve"]> | undefined;
 }
 export async function assertDesktopSnapshotCleanupReady(
   profile: DesktopProfile,
@@ -61,19 +66,16 @@ export async function runDesktopSnapshotGcPhaseOne(
   raw: unknown,
   signal: AbortSignal,
   overrides: Partial<PhaseOneOperations> = {},
-): Promise<never> {
+): Promise<DesktopSnapshotDeletionResult> {
   signal.throwIfAborted();
   z.string().uuid().parse(operationId);
   const request = desktopSnapshotGcRequestSchema.parse(raw);
-  const nativeExecve = overrides.execve ?? process.execve;
-  if (!nativeExecve)
-    throw new Error("Recovery cleanup requires a supported native process transition");
   const operations: PhaseOneOperations = {
     ready: assertDesktopSnapshotCleanupReady,
     epoch: desktopRuntimeEpoch,
     invocation: managedDesktopSnapshotGcInvocation,
     reserve: runDesktopSnapshotReservation,
-    execve: nativeExecve,
+    execve: process.execve,
     ...overrides,
   };
   const currentEpoch = operations.epoch();
@@ -113,15 +115,29 @@ export async function runDesktopSnapshotGcPhaseOne(
       prepared.receipt.operationId = operationId;
     }
     signal.throwIfAborted();
-    const invocation = operations.invocation(request.profile, operationId);
+    const transition =
+      desktopPlatform.codeOwner === "application"
+        ? { execve: operations.execve, ...operations.invocation(request.profile, operationId) }
+        : undefined;
+    if (transition && !transition.execve)
+      throw new Error("Recovery cleanup requires a supported native process transition");
     if (!request.retry) await stageDesktopSnapshotCleanupLocked(request.profile, prepared, signal);
+    if (!transition?.execve)
+      // The installer keeps one version of the code, and this process holds the installation
+      // lease that every start and restore of this library needs.
+      return finishDesktopSnapshotCleanup(request.profile, operationId, signal, {
+        assert: (_profile, receipt) => {
+          if (receipt.operationId !== operationId)
+            throw new Error("The reviewed recovery cleanup is unavailable");
+        },
+      });
     await operations.reserve(request.profile, operationId, signal);
     signal.throwIfAborted();
     // The install owner is this PID, not the controlling bridge. execve preserves
     // its birth identity but drops FD>2; native must reacquire all kernel authority.
-    return operations.execve(
-      invocation.command,
-      [invocation.command, ...invocation.args],
+    return transition.execve(
+      transition.command,
+      [transition.command, ...transition.args],
       desktopEnvironment(request.profile),
     );
   });

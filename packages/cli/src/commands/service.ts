@@ -486,6 +486,7 @@ export async function openFdaGrant(
 const HARDENED_BACKEND_OBSTACLE: Record<SecretStoreBackend, string | null> = {
   "secret-service": "a dynamic user has no session bus or login keyring to unlock",
   "macos-keychain": "hardened mode is Linux-only",
+  "windows-credential-manager": "hardened mode is Linux-only",
   passphrase: null,
   file: null,
   // Accepted for outcome parity: it asks the daemon to choose at boot, which

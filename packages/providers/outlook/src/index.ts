@@ -195,6 +195,7 @@ export default defineProvider<MicrosoftContext>({
       name: "Outlook Email",
       description: "Emails from your Outlook.com / Hotmail account",
       unitName: "emails",
+      catalogRank: 100,
       readsAttachments: true,
       urlPatterns: [
         { regex: "outlook\\.live\\.com/mail/\\d+/id/([^/]+)" },

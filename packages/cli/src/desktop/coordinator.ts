@@ -1,7 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { ManagedDesktopNearbyCleanupError, assertNever, createLogger } from "@omnesis/core";
+import {
+  GatewayLockHeldError,
+  ManagedDesktopNearbyCleanupError,
+  SecretStoreUnavailableError,
+  assertNever,
+  createLogger,
+} from "@omnesis/core";
 import { desktopNearbyCleanupRetry } from "./nearby-hints.js";
 import { readDesktopRolePair, persistDesktopRolePair } from "./coordinator-credentials.js";
 import { DesktopProcessAuthorityFailure } from "./process-authority-errors.js";
@@ -20,6 +26,7 @@ import { DesktopBackupRestoreService } from "./restore-service.js";
 import { handleDesktopRestore, isDesktopRestoreCommand } from "./coordinator-restore.js";
 import { handleDesktopRetention, isDesktopRetentionCommand } from "./coordinator-retention.js";
 import { DesktopUpdateController } from "./update-controller.js";
+import { DesktopInstallerUpdates } from "./update-installer.js";
 import { desktopStorageAdmission } from "./desktop-state.js";
 import { desktopRemoteRoute } from "./remote-route.js";
 import {
@@ -86,6 +93,7 @@ import {
   healthSchema,
   desktopSecretOptions,
 } from "./coordinator-input.js";
+import { desktopPlatform, desktopText } from "./platform/index.js";
 
 const log = createLogger("cli:desktop");
 /** How soon the app's device is looked at again while this Mac's collector is still pairing. */
@@ -94,26 +102,29 @@ const APP_DEVICE_COLLECTOR_WAIT_MS = 10_000;
 const APP_DEVICE_FIRST_BACKOFF_MS = 30_000;
 const APP_DEVICE_MAX_BACKOFF_MS = 30 * 60_000;
 /** A home library the owner stopped from Settings. */
-const desktopStoppedState: DesktopState = {
+const desktopStoppedState = (install: DesktopInstall): DesktopState => ({
   phase: "waiting",
-  mode: "home",
+  mode: install.mode,
+  collecting: desktopInstallCollects(install),
   stopped: true,
-  message: "Omnesis is stopped on this Mac.",
-};
+  message: desktopText("Omnesis is stopped on this Mac."),
+});
 /**
  * What a join that found no library needs from the computer that keeps it, which may run the app,
  * the command-line install or a container.
  */
 export const desktopLibraryNotFoundMessage =
   "If you already have a library, check that it’s encrypted and the computer that keeps it is signed in to the same Omnesis account.";
-const searchModelStorageMessage = `Your library is ready, but this Mac is too full to download its search model safely. Omnesis keeps at least ${Math.round(DESKTOP_MIN_FREE_DISK_MB / 1024)} GB free so your library stays safe. Free up some space, then choose Install search.`;
+const searchModelStorageMessage = desktopText(
+  `Your library is ready, but this Mac is too full to download its search model safely. Omnesis keeps at least ${Math.round(DESKTOP_MIN_FREE_DISK_MB / 1024)} GB free so your library stays safe. Free up some space, then choose Install search.`,
+);
 
 /** Native views receive verified state; credentials stay on the private bridge and scoped files. */
 export class DesktopCoordinator {
   private readonly fresh: DesktopFreshInstallService;
   private readonly restore: DesktopBackupRestoreService;
   private readonly recovery: DesktopRecoveryService;
-  private readonly update: DesktopUpdateController;
+  private readonly update: Pick<DesktopUpdateController, "handle" | "close">;
   private readonly deps: CoordinatorDependencies;
   private transport: DesktopSessionTransport | undefined;
   private transportStartupCleanup?: () => Promise<void>;
@@ -126,23 +137,23 @@ export class DesktopCoordinator {
   /** When the next adoption pass may run, and how long the last failure waited. */
   private appDeviceRetryAt = 0;
   private appDeviceBackoffMs = 0;
-  /** The owner stopped this Mac's library; nothing starts it again until they ask. */
+  /** The owner stopped Omnesis on this Mac; nothing starts it again until they ask. */
   private ownerStopped = false;
-  /** Whether this app session already started a home library it found not running. */
-  private homeStartTried = false;
+  /** Whether this app session already started a background service it found not running. */
+  private startTried = false;
   /**
-   * Opening the app starts a home library that is not running: once per app session, so a
-   * library the owner stopped is started again by opening Omnesis, never by a later status check.
+   * Opening the app starts a background service that is not running: once per app session, so one
+   * the owner stopped is started again by opening Omnesis, never by a later status check.
    */
-  private async startHomeOnce(signal: AbortSignal): Promise<void> {
-    if (this.homeStartTried) return;
-    this.homeStartTried = true;
+  private async startOnce(signal: AbortSignal): Promise<void> {
+    if (this.startTried) return;
+    this.startTried = true;
     try {
       await this.deps.backgroundHandoff(this.profile, signal);
       await this.deps.startDaemon(this.profile, undefined, signal);
     } catch (error) {
       if (signal.aborted) throw error;
-      log.warn(`This Mac's library could not be started: ${(error as Error).message}`);
+      log.warn(`The background service could not be started: ${(error as Error).message}`);
     }
   }
 
@@ -200,16 +211,29 @@ export class DesktopCoordinator {
     this.fresh = new DesktopFreshInstallService(profile);
     this.restore = new DesktopBackupRestoreService(profile);
     this.recovery = new DesktopRecoveryService(profile);
-    this.update = new DesktopUpdateController(profile, {
-      dataOperation: (...args) => this.deps.updateDataOperation(...args),
-      closeTransport: () => this.closeTransport(),
-      startCurrent: async (signal) => {
-        await this.deps.backgroundHandoff(profile, signal);
-        await this.deps.startDaemon(profile, undefined, signal);
-        if ((await this.deps.readInstall(profile))?.mode === "home") await this.waitForHome(signal);
-      },
-      ready: (signal) => this.status(signal),
-    });
+    this.update =
+      desktopPlatform.codeOwner === "installer"
+        ? new DesktopInstallerUpdates(profile, (signal) => this.adoptInstalledRuntime(signal))
+        : new DesktopUpdateController(profile, {
+            dataOperation: (...args) => this.deps.updateDataOperation(...args),
+            closeTransport: () => this.closeTransport(),
+            startCurrent: async (signal) => {
+              await this.deps.backgroundHandoff(profile, signal);
+              await this.deps.startDaemon(profile, undefined, signal);
+              if ((await this.deps.readInstall(profile))?.mode === "home")
+                await this.waitForHome(signal);
+            },
+            ready: (signal) => this.status(signal),
+          });
+  }
+
+  /** The first command after an installer replaced the app moves a running library to it. */
+  private async adoptInstalledRuntime(signal: AbortSignal): Promise<void> {
+    if ((await this.deps.adoptInstalled(this.profile, signal)) !== "adopted") return;
+    // A library the owner removed Omnesis from stays stopped until they bring it back.
+    if (await this.deps.readRetirement(this.profile)) return;
+    if ((await this.deps.readInstall(this.profile))?.phase === "configured")
+      await this.deps.startDaemon(this.profile, undefined, signal);
   }
 
   handle(
@@ -235,6 +259,8 @@ export class DesktopCoordinator {
     try {
       context.signal.throwIfAborted();
       assertDesktopProfileGeneration(this.profile);
+      await this.adoptInstalledRuntime(context.signal);
+      await this.deps.unlockKeyring(this.profile, request.command, context.signal);
       if (isDesktopFreshInstallCommand(request.command))
         return handleDesktopFreshInstall(
           this.fresh,
@@ -294,6 +320,8 @@ export class DesktopCoordinator {
         case "dismissHomeChoice":
           this.homeChoice = undefined;
           return await this.status(context.signal);
+        // The keyring prompt every owner-started command opens has been answered by now.
+        case "unlock":
         case "status":
           return await this.status(context.signal);
         case "prepare":
@@ -315,7 +343,7 @@ export class DesktopCoordinator {
             throw new Error("Finish the pending library operation before restarting collection");
           const install = await this.deps.readInstall(this.profile);
           if (!install || install.phase !== "configured")
-            throw new Error("Configure this Mac before restarting collection");
+            throw new Error(desktopText("Configure this Mac before restarting collection"));
           return await this.deps.restartCollector(this.profile, context.signal);
         }
         case "restart": {
@@ -341,15 +369,8 @@ export class DesktopCoordinator {
               message: "Omnesis could not confirm that background collection stopped. Try again.",
             };
           await this.closeTransport();
-          if (install.mode === "home") {
-            this.ownerStopped = true;
-            return desktopStoppedState;
-          }
-          return {
-            phase: "waiting",
-            mode: install.mode,
-            message: "Background collection has stopped. Open Omnesis again to start it.",
-          };
+          this.ownerStopped = true;
+          return desktopStoppedState(install);
         }
         case "respond":
         case "cancel":
@@ -383,6 +404,8 @@ export class DesktopCoordinator {
         throw error;
       const protectionFailure = desktopStorageProtectionFailure(error);
       if (protectionFailure) return protectionFailure;
+      if (error instanceof SecretStoreUnavailableError && desktopPlatform.secretRecovery)
+        return { phase: "error", message: desktopPlatform.secretRecovery };
       if (error instanceof DesktopRestoreFailure) return { phase: "error", message: error.message };
       if (error instanceof DesktopAccountFailure) return { phase: "error", message: error.message };
       const retainedNearbyCleanup =
@@ -438,11 +461,18 @@ export class DesktopCoordinator {
       return {
         phase: "error",
         mode: install.mode,
-        message: "Unlock your Mac's Keychain to protect your Omnesis library.",
+        ...((await this.deps.keyringLocked(this.profile)) ? { locked: true } : {}),
+        // A keyring made now cannot open a library an earlier one protects.
+        message:
+          (install.phase === "configured" ? undefined : desktopPlatform.secretRecovery) ??
+          desktopText("Unlock your Mac's Keychain to protect your Omnesis library."),
       };
     signal.throwIfAborted();
-    if (install.mode === "joined") return this.joinedState(signal);
-    if (this.ownerStopped) return desktopStoppedState;
+    if (this.ownerStopped) return desktopStoppedState(install);
+    if (install.mode === "joined") {
+      if (!(await this.deps.daemonListening(this.profile))) await this.startOnce(signal);
+      return this.joinedState(signal);
+    }
     try {
       healthSchema.parse(await this.deps.request(this.profile, "/health", { signal }));
       let account = desktopAccountSchema.parse(
@@ -512,7 +542,7 @@ export class DesktopCoordinator {
       };
     } catch (error) {
       if (signal.aborted) throw error;
-      await this.startHomeOnce(signal);
+      await this.startOnce(signal);
       return {
         phase: "waiting",
         mode: "home",
@@ -552,7 +582,7 @@ export class DesktopCoordinator {
           await this.waitForHome(context.signal, deadline);
         } catch (error) {
           if (!deadline.aborted || context.signal.aborted) throw error;
-          this.homeStartTried = true;
+          this.startTried = true;
           log.warn("The local library is still starting after initial setup");
           return { phase: "waiting", mode: "home" };
         }
@@ -611,7 +641,7 @@ export class DesktopCoordinator {
         return {
           phase: "error",
           mode: "home",
-          message: "Unlock your Mac's Keychain before connecting your account.",
+          message: desktopText("Unlock your Mac's Keychain before connecting your account."),
         };
       await this.deps.startDaemon(this.profile, undefined, context.signal);
       await this.waitForHome(context.signal);
@@ -642,7 +672,7 @@ export class DesktopCoordinator {
         return {
           phase: "error",
           mode: "joined",
-          message: "Unlock your Mac's Keychain before connecting this Mac.",
+          message: desktopText("Unlock your Mac's Keychain before connecting this Mac."),
         };
     }
     const relayUrl = this.deps.relayUrl();
@@ -738,14 +768,19 @@ export class DesktopCoordinator {
     return this.joinedState(context.signal);
   }
 
-  /** Pairs this Mac's collector with the library the app already joined, unless it already is. */
+  /**
+   * Pairs this Mac's collector with the library the app already joined, unless it already is.
+   * With `again` it signs in once more under the same device key, so the library gives the
+   * collector its earlier identity back, with its sources.
+   */
   private async pairCollector(
     interactive: DesktopPairing,
     relayUrl: string,
     ui: DesktopEnrollmentUI,
     context: DesktopProtocolContext,
+    again = false,
   ): Promise<void> {
-    let collector = await this.savedPair("collector");
+    let collector = again ? null : await this.savedPair("collector");
     if (!collector) {
       collector = await this.deps.enroll({
         role: "collector",
@@ -766,7 +801,7 @@ export class DesktopCoordinator {
         onEvent: () => {},
       });
       if (!sameLibrary(collector, interactive))
-        throw new Error("Choose the same library for this Mac's two permissions");
+        throw new Error(desktopText("Choose the same library for this Mac's two permissions"));
       await this.persist("collector", collector, context.signal);
     }
     if (!sameLibrary(collector, interactive)) throw new Error("The paired library changed");
@@ -785,28 +820,43 @@ export class DesktopCoordinator {
     params: unknown,
     context: DesktopProtocolContext,
   ): Promise<DesktopState> {
-    const { collect } = collectingParams.parse(params);
+    const { collect, reconnect } = collectingParams.parse(params);
+    const again = collect && reconnect === true;
     const blocked = await this.currentLifecycleBlock();
     if (blocked) return blocked;
     const install = await this.deps.readInstall(this.profile);
     if (!install || install.phase !== "configured" || install.mode !== "joined")
-      throw new Error("Only a Mac connected to a library elsewhere can change whether it collects");
-    if (desktopInstallCollects(install) === collect) return this.joinedState(context.signal);
+      throw new Error(
+        desktopText("Only a Mac connected to a library elsewhere can change whether it collects"),
+      );
+    // The library learns of the change from the app, which reaches it only while Omnesis runs.
+    if (this.ownerStopped) throw new Error(desktopText("Start Omnesis on this Mac first."));
+    if (desktopInstallCollects(install) === collect && !again)
+      return this.joinedState(context.signal);
     if (collect) {
       const interactive = await this.savedPair("interactive");
-      if (!interactive) throw new Error("Connect this Mac to its library before collecting");
+      if (!interactive)
+        throw new Error(desktopText("Connect this Mac to its library before collecting"));
       const relayUrl = this.deps.relayUrl();
       if (!relayUrl) throw new Error("Account sign-in is not configured");
       const ui = desktopEnrollmentUI(context);
       try {
-        await this.pairCollector(interactive, relayUrl, ui, context);
+        await this.pairCollector(interactive, relayUrl, ui, context, again);
       } finally {
         ui.finish();
       }
     }
-    if (!(await this.deps.stopDaemon(this.profile, context.signal)))
-      throw new Error("The background service did not stop");
-    await this.deps.setCollecting(this.profile, collect, context.signal);
+    for (let attempt = 1; ; attempt++) {
+      // A service the library refuses exits by itself and is started again later, so there can be
+      // nothing to stop, or one that starts right after. The change is refused while one runs.
+      await this.deps.stopDaemon(this.profile, context.signal);
+      try {
+        await this.deps.setCollecting(this.profile, collect, context.signal);
+        break;
+      } catch (error) {
+        if (!(error instanceof GatewayLockHeldError) || attempt === 3) throw error;
+      }
+    }
     await this.deps.startDaemon(this.profile, undefined, context.signal);
     return this.joinedState(context.signal);
   }
@@ -855,7 +905,7 @@ export class DesktopCoordinator {
       return {
         phase: "error",
         mode: "joined",
-        message: "Unlock your Mac's Keychain to protect this Mac's information.",
+        message: desktopText("Unlock your Mac's Keychain to protect this Mac's information."),
       };
     const install = await this.deps.readInstall(this.profile);
     const collecting = install ? desktopInstallCollects(install) : true;
@@ -867,7 +917,7 @@ export class DesktopCoordinator {
         mode: "joined",
         pendingSignIn: pairing ? "collector" : "interactive",
         ...(pairing?.homeName ? { homeName: pairing.homeName } : {}),
-        message: "Sign in to finish connecting this Mac to your library.",
+        message: desktopText("Sign in to finish connecting this Mac to your library."),
       };
     if (!pairing.scopes.includes("admin") || !pairing.scopes.includes("read"))
       throw new Error("Interactive permissions are incomplete");
@@ -933,7 +983,9 @@ export class DesktopCoordinator {
         encrypted: false,
         message:
           protection === "unprotected"
-            ? "The library on the computer that keeps it isn't encrypted. Turn on encrypted storage there, then connect this Mac."
+            ? desktopText(
+                "The library on the computer that keeps it isn't encrypted. Turn on encrypted storage there, then connect this Mac.",
+              )
             : "The computer that keeps your library couldn't confirm its storage is encrypted. Update Omnesis on that computer, then try again.",
       };
     }

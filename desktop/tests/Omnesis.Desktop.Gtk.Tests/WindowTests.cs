@@ -1,0 +1,569 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+using System.Runtime.InteropServices;
+using System.Text.Json.Nodes;
+using Omnesis.Desktop.Gnome.Controls;
+using Omnesis.Desktop.Gnome.Host;
+using Omnesis.Desktop.Gnome.Views;
+using Omnesis.Desktop.Shared.Client;
+using Omnesis.Desktop.Shared.Protocol;
+using Xunit;
+
+namespace Omnesis.Desktop.Gnome.Tests;
+
+[Collection(Toolkit.Name)]
+public sealed class WindowTests
+{
+    // Longer than an alert waits before it asks an answered question again.
+    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(1.6);
+
+    [Fact]
+    public void AQuestionThatIsWithdrawnUnansweredLeaves()
+    {
+        (Kit kit, GtkViewFactory factory) = Open();
+        ViewTree tree = new(factory, (_, _, _) => 0);
+        tree.Applied += kit.PatchApplied;
+        tree.Apply(JsonNode.Parse("""
+            [
+              {"op":"create","node":1,"kind":"window","parent":0,"slot":"children","index":0,"props":{"title":"Omnesis","layout":"setup"}},
+              {"op":"create","node":2,"kind":"alert","parent":1,"slot":"overlays","index":0,"events":["choose"],
+               "props":{"title":"Restore version 3?","actions":[{"id":"no","title":"Cancel","style":"cancel"},{"id":"yes","title":"Restore"}]}}
+            ]
+            """)!.AsArray(), 0);
+        Run();
+        Assert.NotNull(kit.Window.GetVisibleDialog());
+
+        tree.Apply([new JsonObject { ["op"] = "remove", ["node"] = 2 }], 0);
+        Run();
+        Assert.Null(kit.Window.GetVisibleDialog());
+        kit.Window.Destroy();
+    }
+
+    [Fact]
+    public void TheStartingPageSaysWhatTheFirstPageOfSetupSays()
+    {
+        (Kit kit, GtkViewFactory factory) = Open();
+        using StartingPage page = new(kit, factory);
+        kit.Window.SetContent(page.Widget);
+        Run();
+        Assert.True(page.Widget.GetMapped());
+        string setup = File.ReadAllText(Path.Combine(Sources(), "packages/desktop-ui/src/screens/setup/setup.ts"));
+        string[] words = [.. Words(page.Widget)];
+        Assert.Contains("Omnesis is starting…", words);
+        Assert.Contains("Opening your library…", words);
+        Assert.Contains("title: \"Omnesis is starting…\"", setup, StringComparison.Ordinal);
+        Assert.Contains("#starting(\"Opening your library…\")", setup, StringComparison.Ordinal);
+        kit.Window.Destroy();
+    }
+
+    [Fact]
+    public void AScreenReaderHasANameForEveryTabAndList()
+    {
+        (Kit kit, GtkViewFactory factory) = Open();
+        ViewTree tree = new(factory, (_, _, _) => 0);
+        tree.RootChanged += view => kit.Window.SetContent(((GtkView?)view)?.Widget);
+        tree.Apply(JsonNode.Parse("""
+            [
+              {"op":"create","node":1,"kind":"stack","parent":0,"slot":"children","index":0,"props":{}},
+              {"op":"create","node":2,"kind":"tabs","parent":1,"slot":"children","index":0,"events":["select"],
+               "props":{"selected":"a","items":[{"id":"a","title":"General"},{"id":"b","title":"Requests","count":3}]}},
+              {"op":"create","node":3,"kind":"group","parent":1,"slot":"children","index":1,"props":{"title":"Your library"}},
+              {"op":"create","node":4,"kind":"row","parent":3,"slot":"children","index":0,"props":{"title":"On this computer"}}
+            ]
+            """)!.AsArray(), 0);
+        Run();
+        Gtk.Widget[] widgets = [.. All(kit.Window)];
+        Gtk.ToggleButton[] tabs = [.. widgets.OfType<Gtk.ToggleButton>().Where(button => button.HasCssClass("omn-tab"))];
+        Assert.Equal(2, tabs.Length);
+        AssertNamed("General", tabs[0]);
+        AssertNamed("Requests, 3", tabs[1]);
+        AssertNamed("Your library", Assert.Single(widgets.OfType<Gtk.ListBox>(), list => list.GetMapped()));
+        kit.Window.Destroy();
+    }
+
+    [Fact]
+    public void AScreenReaderHearsWhoseActionsAMenuHolds()
+    {
+        (Kit kit, GtkViewFactory factory) = Open();
+        ViewTree tree = new(factory, (_, _, _) => 0);
+        tree.RootChanged += view => kit.Window.SetContent(((GtkView?)view)?.Widget);
+        tree.Apply(JsonNode.Parse("""
+            [
+              {"op":"create","node":1,"kind":"stack","parent":0,"slot":"children","index":0,"props":{}},
+              {"op":"create","node":2,"kind":"group","parent":1,"slot":"children","index":0,"props":{}},
+              {"op":"create","node":3,"kind":"row","parent":2,"slot":"children","index":0,"events":["menu"],
+               "props":{"title":"Kitchen speaker","menu":[{"id":"a","title":"Remove"}]}},
+              {"op":"create","node":4,"kind":"table","parent":1,"slot":"children","index":1,"events":["menu"],
+               "props":{"label":"Files","columns":[{"id":"name","title":"Name"}],
+                        "rows":[{"id":"one","cells":[{"text":"Race plan"}],"menu":[{"id":"a","title":"Delete"}]}]}}
+            ]
+            """)!.AsArray(), 0);
+        Run();
+        Gtk.Widget[] buttons = [.. All(kit.Window).OfType<Gtk.MenuButton>().Where(button => button.GetMapped()).Select(button => button.GetFirstChild()!)];
+        Assert.Equal(2, buttons.Length);
+        AssertNamed("More actions for Kitchen speaker", buttons[0]);
+        AssertNamed("More actions for Race plan", buttons[1]);
+        kit.Window.Destroy();
+    }
+
+    [Fact]
+    public void AScreenReaderHearsWhatAnAlertAsks()
+    {
+        (Kit kit, GtkViewFactory factory) = Open();
+        ViewTree tree = new(factory, (_, _, _) => 0);
+        tree.Applied += kit.PatchApplied;
+        tree.Apply(JsonNode.Parse("""
+            [
+              {"op":"create","node":1,"kind":"window","parent":0,"slot":"children","index":0,"props":{"title":"Omnesis","layout":"setup"}},
+              {"op":"create","node":2,"kind":"alert","parent":1,"slot":"overlays","index":0,"events":["choose"],
+               "props":{"title":"Delete this note?","message":"Omnesis forgets it.","actions":[{"id":"no","title":"Cancel","style":"cancel"}]}}
+            ]
+            """)!.AsArray(), 0);
+        Run();
+        Gtk.Widget dialog = Assert.IsAssignableFrom<Gtk.Widget>(kit.Window.GetVisibleDialog());
+        AssertNamed("Delete this note?", dialog);
+        AssertDescribed("Omnesis forgets it.", dialog);
+        kit.Window.Destroy();
+    }
+
+    [Fact]
+    public void EscapeInASearchFieldClearsItThenLeavesTheDialog()
+    {
+        (Kit kit, GtkViewFactory factory) = Open();
+        List<string> sent = [];
+        ViewTree tree = new(factory, (_, name, _) =>
+        {
+            sent.Add(name);
+            return 0;
+        });
+        tree.Applied += kit.PatchApplied;
+        tree.Apply(JsonNode.Parse("""
+            [
+              {"op":"create","node":1,"kind":"window","parent":0,"slot":"children","index":0,"props":{"title":"Omnesis","layout":"setup"}},
+              {"op":"create","node":2,"kind":"dialog","parent":1,"slot":"overlays","index":0,"events":["close"],"props":{"title":"Search in"}},
+              {"op":"create","node":3,"kind":"searchField","parent":2,"slot":"children","index":0,"events":["change"],"props":{"value":"note","placeholder":"Find a source"}}
+            ]
+            """)!.AsArray(), 0);
+        Run();
+        Gtk.SearchEntry entry = Assert.Single(All(kit.Window).OfType<Gtk.SearchEntry>());
+        PressEscape(entry);
+        Assert.Equal("", entry.GetText());
+        Assert.DoesNotContain("close", sent);
+        PressEscape(entry);
+        Assert.Contains("close", sent);
+        kit.Window.Destroy();
+    }
+
+    [Fact]
+    public void ACardThatAnswersTheOwnerIsScrolledTo()
+    {
+        (Kit kit, GtkViewFactory factory) = Open();
+        ViewTree tree = new(factory, (_, _, _) => 0);
+        tree.RootChanged += view => kit.Window.SetContent(((GtkView?)view)?.Widget);
+        string rows = string.Join(',', Enumerable.Range(0, 60).Select(index =>
+            $$$"""{"op":"create","node":{{{index + 10}}},"kind":"row","parent":2,"slot":"children","index":{{{index}}},"props":{"title":"Row {{{index}}}"}}"""));
+        tree.Apply(JsonNode.Parse($$$"""
+            [
+              {"op":"create","node":1,"kind":"page","parent":0,"slot":"children","index":0,"props":{"title":"Settings"}},
+              {"op":"create","node":2,"kind":"group","parent":1,"slot":"children","index":0,"props":{}},
+              {{{rows}}}
+            ]
+            """)!.AsArray(), 0);
+        Run();
+        Gtk.Adjustment place = All(kit.Window).OfType<Gtk.ScrolledWindow>().Select(scroller => scroller.GetVadjustment()!)
+            .Single(adjustment => adjustment.GetUpper() > adjustment.GetPageSize() + 200);
+        double end = place.GetUpper() - place.GetPageSize();
+        place.SetValue(end);
+        Run();
+        Assert.Equal(end, place.GetValue());
+        tree.Apply(JsonNode.Parse("""
+            [{"op":"create","node":3,"kind":"statusCard","parent":1,"slot":"children","index":0,"props":{"kind":"failed","title":"The reset did not finish.","reveal":true}}]
+            """)!.AsArray(), 0);
+        Run();
+        Assert.InRange(place.GetValue(), 0, 40);
+        kit.Window.Destroy();
+    }
+
+    [Fact]
+    public void ChipsThatWrapBelowCentredTextAreCentredToo()
+    {
+        (Kit kit, GtkViewFactory factory) = Open();
+        ViewTree tree = new(factory, (_, _, _) => 0);
+        tree.RootChanged += view => kit.Window.SetContent(((GtkView?)view)?.Widget);
+        tree.Apply(JsonNode.Parse("""
+            [
+              {"op":"create","node":1,"kind":"empty","parent":0,"slot":"children","index":0,"props":{"title":"Find something"}},
+              {"op":"create","node":2,"kind":"chips","parent":1,"slot":"children","index":0,"events":["select"],
+               "props":{"label":"Examples","items":[
+                 {"id":"a","title":"Everything that arrived in the first week of last month, from anybody at all"},
+                 {"id":"b","title":"Every note that mentions the harbour run, the volunteers or the timing mats"},
+                 {"id":"c","title":"Whatever I wrote down myself about the water stations and the paper cups"}]}}
+            ]
+            """)!.AsArray(), 0);
+        Run();
+        Gtk.Widget last = All(kit.Window).Last(widget => widget.HasCssClass("omn-chip"));
+        Assert.True(last.ComputeBounds(kit.Window, out Graphene.Rect bounds));
+        double middle = bounds.GetX() + (bounds.GetWidth() / 2);
+        Assert.InRange(middle, (kit.Window.GetWidth() / 2.0) - 2, (kit.Window.GetWidth() / 2.0) + 2);
+        kit.Window.Destroy();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ANarrowListCutsNeitherTheStateOfARowNorTheCommandOfItsGroup(bool startsNarrow)
+    {
+        (Kit kit, GtkViewFactory factory) = Open();
+        kit.Window.SetDefaultSize(360, 600);
+        kit.Narrow = startsNarrow;
+        ViewTree tree = new(factory, (_, _, _) => 0);
+        tree.Applied += kit.PatchApplied;
+        tree.RootChanged += view => kit.Window.SetContent(((GtkView?)view)?.Widget);
+        tree.Apply(JsonNode.Parse("""
+            [
+              {"op":"create","node":1,"kind":"group","parent":0,"slot":"children","index":0,
+               "props":{"title":"Access levels","description":"What an assistant may read."}},
+              {"op":"create","node":2,"kind":"button","parent":1,"slot":"actions","index":0,"events":["activate"],
+               "props":{"title":"New Access Level","icon":{"symbol":"add"}}},
+              {"op":"create","node":3,"kind":"row","parent":1,"slot":"children","index":0,"events":["activate"],
+               "props":{"title":"When is the harbour run?","subtitle":"Harbour assistant","value":"Yesterday, 14:42",
+                        "status":{"kind":"ready","label":"No private information"}}}
+            ]
+            """)!.AsArray(), 0);
+        kit.Narrow = true;
+        Run();
+        string[] words = ["New Access Level", "No private information"];
+        Gtk.Label[] labels = [.. All(kit.Window).OfType<Gtk.Label>().Where(label => words.Contains(label.GetText()))];
+        Assert.Equal(2, labels.Length);
+        Assert.All(labels, label => Assert.False(label.GetLayout().IsEllipsized()));
+        Assert.True(Top(LabelOf(words[0])) > Top(LabelOf("What an assistant may read.")));
+        Assert.True(Top(LabelOf(words[1])) > Top(LabelOf("Harbour assistant")));
+
+        kit.Narrow = false;
+        Run();
+        Assert.True(Top(LabelOf(words[0])) < Top(LabelOf("Harbour assistant")));
+        Assert.True(Left(LabelOf(words[1])) > Left(LabelOf("Harbour assistant")) + 40);
+        kit.Window.Destroy();
+
+        Gtk.Label LabelOf(string text) => All(kit.Window).OfType<Gtk.Label>().First(label => label.GetText() == text);
+        float Top(Gtk.Widget widget) => BoundsOf(widget).GetY();
+        float Left(Gtk.Widget widget) => BoundsOf(widget).GetX();
+        Graphene.Rect BoundsOf(Gtk.Widget widget)
+        {
+            Assert.True(widget.ComputeBounds(kit.Window, out Graphene.Rect bounds));
+            return bounds;
+        }
+    }
+
+    [Fact]
+    public void ANarrowRowShowsAllOfItsValueAndItsButtons()
+    {
+        (Kit kit, GtkViewFactory factory) = Open();
+        kit.Window.SetDefaultSize(360, 600);
+        kit.Narrow = true;
+        ViewTree tree = new(factory, (_, _, _) => 0);
+        tree.Applied += kit.PatchApplied;
+        tree.RootChanged += view => kit.Window.SetContent(((GtkView?)view)?.Widget);
+        tree.Apply(JsonNode.Parse("""
+            [
+              {"op":"create","node":1,"kind":"group","parent":0,"slot":"children","index":0,"props":{}},
+              {"op":"create","node":2,"kind":"row","parent":1,"slot":"children","index":0,"events":["activate"],
+               "props":{"title":"Answers questions","value":"Your own server · garden-1"}},
+              {"op":"create","node":3,"kind":"row","parent":1,"slot":"children","index":1,
+               "props":{"title":"Backup of the harbour library","subtitle":"Saved this morning, 12 MB"}},
+              {"op":"create","node":4,"kind":"menuButton","parent":3,"slot":"trailing","index":0,"events":["choose"],
+               "props":{"title":"Save a Copy","items":[{"id":"a","title":"As it is"}]}},
+              {"op":"create","node":5,"kind":"button","parent":3,"slot":"trailing","index":1,"events":["activate"],
+               "props":{"title":"Restore"}},
+              {"op":"create","node":6,"kind":"row","parent":1,"slot":"children","index":2,"events":["activate"],
+               "props":{"title":"Search model","value":"Ready"}},
+              {"op":"create","node":7,"kind":"row","parent":1,"slot":"children","index":3,"events":["menu"],
+               "props":{"title":"garden-computer","subtitle":"Connect it to keep its sources updating",
+                        "status":{"kind":"attention","label":"Needs reconnecting"},"menu":[{"id":"a","title":"Remove"}]}},
+              {"op":"create","node":8,"kind":"button","parent":7,"slot":"trailing","index":0,"events":["activate"],
+               "props":{"title":"Reconnect"}}
+            ]
+            """)!.AsArray(), 0);
+        Run();
+        string[] below = ["Your own server · garden-1", "Save a Copy", "Restore", "Needs reconnecting", "Reconnect"];
+        Assert.All(below, text => Assert.False(LabelOf(text).GetLayout().IsEllipsized()));
+        Assert.True(Top(below[0]) > Top("Answers questions"));
+        Assert.True(Top(below[1]) > Top("Saved this morning, 12 MB"));
+        Assert.True(Top(below[2]) > Top("Saved this morning, 12 MB"));
+        Assert.True(Top(below[3]) > Top("Connect it to keep its sources updating"));
+        Assert.InRange(Top("Ready") - Top("Search model"), -4, 4);
+        kit.Window.Destroy();
+
+        Gtk.Label LabelOf(string text) => All(kit.Window).OfType<Gtk.Label>().First(label => label.GetText() == text);
+        float Top(string text)
+        {
+            Assert.True(LabelOf(text).ComputeBounds(kit.Window, out Graphene.Rect bounds));
+            return bounds.GetY();
+        }
+    }
+
+    [Fact]
+    public void CommandsOfANarrowPageTakeAsManyLinesAsTheyNeed()
+    {
+        (Kit kit, GtkViewFactory factory) = Open();
+        kit.Window.SetDefaultSize(360, 600);
+        kit.Narrow = true;
+        ViewTree tree = new(factory, (_, _, _) => 0);
+        tree.Applied += kit.PatchApplied;
+        tree.RootChanged += view =>
+        {
+            Adw.NavigationView pages = Adw.NavigationView.New();
+            if (view is PageView page) pages.Add(page.Page);
+            kit.Window.SetContent(pages);
+        };
+        tree.Apply(JsonNode.Parse("""
+            [
+              {"op":"create","node":1,"kind":"page","parent":0,"slot":"children","index":0,"props":{"title":"Assistants"}},
+              {"op":"create","node":2,"kind":"button","parent":1,"slot":"actions","index":0,"events":["activate"],
+               "props":{"title":"Every privacy policy there is"}},
+              {"op":"create","node":3,"kind":"button","parent":1,"slot":"actions","index":1,"events":["activate"],
+               "props":{"title":"Connect another assistant…"}},
+              {"op":"create","node":5,"kind":"statusCard","parent":1,"slot":"banner","index":0,
+               "props":{"kind":"attention","title":"A device is asking to use your library."}},
+              {"op":"create","node":6,"kind":"button","parent":5,"slot":"actions","index":0,"events":["activate"],
+               "props":{"title":"Review the device"}},
+              {"op":"create","node":7,"kind":"stack","parent":1,"slot":"children","index":0,
+               "props":{"direction":"horizontal","justify":"center"}},
+              {"op":"create","node":8,"kind":"button","parent":7,"slot":"children","index":0,"events":["activate"],
+               "props":{"title":"I Already Have a Library"}},
+              {"op":"create","node":9,"kind":"button","parent":7,"slot":"children","index":1,"events":["activate"],
+               "props":{"title":"Create My First Library"}},
+              {"op":"create","node":4,"kind":"text","parent":1,"slot":"footer","index":0,
+               "props":{"text":"What is written below a narrow page wraps, and every line of it is shown."}}
+            ]
+            """)!.AsArray(), 0);
+        Run();
+        string[] titles =
+        [
+            "Every privacy policy there is", "Connect another assistant…", "Review the device",
+            "I Already Have a Library", "Create My First Library",
+        ];
+        Gtk.Label[] shown = [.. All(kit.Window).OfType<Gtk.Label>().Where(label => titles.Contains(label.GetText()))];
+        Assert.Equal(titles.Length, shown.Length);
+        foreach (Gtk.Label label in shown)
+        {
+            Assert.False(label.GetLayout().IsEllipsized());
+            Assert.True(label.ComputeBounds(kit.Window, out Graphene.Rect bounds));
+            Assert.InRange(bounds.GetY() + bounds.GetHeight(), 0, kit.Window.GetHeight());
+        }
+
+        kit.Window.Destroy();
+    }
+
+    [Fact]
+    public void StateOfARowIsReadWholeInANarrowTable()
+    {
+        (Kit kit, GtkViewFactory factory) = Open();
+        kit.Window.SetDefaultSize(360, 600);
+        kit.Narrow = true;
+        ViewTree tree = new(factory, (_, _, _) => 0);
+        tree.Applied += kit.PatchApplied;
+        tree.RootChanged += view => kit.Window.SetContent(((GtkView?)view)?.Widget);
+        tree.Apply(JsonNode.Parse("""
+            [
+              {"op":"create","node":1,"kind":"table","parent":0,"slot":"children","index":0,"events":["activate"],
+               "props":{"label":"Sources",
+                "columns":[{"id":"source","title":"Source","weight":3,"priority":0},
+                           {"id":"state","title":"State","weight":2,"priority":0}],
+                "rows":[{"id":"files","cells":[
+                  {"text":"Local Files on this computer","icon":{"symbol":"computer"}},
+                  {"status":{"kind":"attention","label":"Needs reconnecting"}}]}]}}
+            ]
+            """)!.AsArray(), 0);
+        Run();
+        Gtk.Label state = Assert.Single(All(kit.Window).OfType<Gtk.Label>(), label => label.GetText() == "Needs reconnecting");
+        Assert.Equal(2, state.GetLayout().GetLineCount());
+        Assert.False(state.GetLayout().IsEllipsized());
+        kit.Window.Destroy();
+    }
+
+    [Theory]
+    [InlineData("textRow", """{"label":"What should Omnesis remember?","input":"multiline","value":"TEXT"}""")]
+    [InlineData("composer", """{"placeholder":"Ask","value":"TEXT"}""")]
+    public void TextIsAsHighWhenItsPageComesBackAsWhenItIsTyped(string kind, string props)
+    {
+        (Kit kit, GtkViewFactory factory) = Open();
+        kit.Window.SetDefaultSize(700, 600);
+        ViewTree tree = new(factory, (_, _, _) => 0);
+        tree.Applied += kit.PatchApplied;
+        tree.RootChanged += view =>
+        {
+            Adw.NavigationView pages = Adw.NavigationView.New();
+            if (view is PageView page) pages.Add(page.Page);
+            kit.Window.SetContent(pages);
+        };
+
+        Gtk.TextView Visit(string text)
+        {
+            tree.Apply(JsonNode.Parse("""
+                [
+                  {"op":"create","node":1,"kind":"page","parent":0,"slot":"children","index":0,"props":{"title":"Notes"}},
+                  {"op":"create","node":2,"kind":"KIND","parent":1,"slot":"children","index":0,"events":["change"],"props":PROPS}
+                ]
+                """.Replace("KIND", kind, StringComparison.Ordinal)
+                .Replace("PROPS", props.Replace("TEXT", text, StringComparison.Ordinal), StringComparison.Ordinal))!.AsArray(), 0);
+            Run();
+            return Assert.Single(All(kit.Window).OfType<Gtk.TextView>());
+        }
+
+        const string note = "Order more plant labels";
+        Gtk.TextView view = Visit("");
+        view.GetBuffer().Replace(note);
+        Run();
+        int typed = view.GetParent()!.GetHeight();
+        tree.Apply(JsonNode.Parse("""[{"op":"remove","node":1}]""")!.AsArray(), 0);
+        Run();
+        Assert.Equal(typed, Visit(note).GetParent()!.GetHeight());
+        kit.Window.Destroy();
+    }
+
+    [Theory]
+    [InlineData("Order more plant labels", 1)]
+    [InlineData("Order more plant labels\nand a new hose", 2)]
+    public void TextKnowsItsHeightBeforeItIsFirstDrawn(string text, int lines)
+    {
+        int HeightOf(string words)
+        {
+            Gtk.TextView view = Gtk.TextView.New();
+            view.SetWrapMode(Gtk.WrapMode.WordChar);
+            view.GetBuffer().Replace(words);
+            TextLayout.Scroll(view, minimumHeight: -1, maximumHeight: 1000)
+                .Measure(Gtk.Orientation.Vertical, 600, out _, out int natural, out _, out _);
+            return natural;
+        }
+
+        // Enough lines to be higher than an empty scroller.
+        int line = HeightOf("a\na\na\na\na\na") - HeightOf("a\na\na\na\na");
+        Assert.InRange(line, 10, 40);
+        Assert.Equal((4 + lines) * line, HeightOf("a\na\na\na\n" + text));
+    }
+
+    [Fact]
+    public void EveryIconOfARowTakesTheSameWidth()
+    {
+        (Kit kit, _) = Open();
+        int[] widths = [.. new[]
+        {
+            new Icon { Symbol = SymbolName.Computer },
+            new Icon { Symbol = SymbolName.Phone, Asset = "logo" },
+            new Icon { Symbol = SymbolName.Phone, Asset = "logo", Template = true },
+            new Icon { Symbol = SymbolName.Phone, Badge = true },
+        }.Select(icon =>
+        {
+            using IconImage image = IconImage.ForRow(kit);
+            image.Show(icon);
+            image.Widget.Measure(Gtk.Orientation.Horizontal, -1, out _, out int width, out _, out _);
+            return width;
+        })];
+        Assert.Equal([28, 28, 28, 28], widths);
+        kit.Window.Destroy();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void WhatATileHoldsStandsUnderItsWords(bool square)
+    {
+        (Kit kit, GtkViewFactory factory) = Open();
+        ViewTree tree = new(factory, (_, _, _) => 0);
+        Gtk.Widget? tile = null;
+        tree.RootChanged += view => tile = ((GtkView?)view)?.Widget;
+        tree.Apply(JsonNode.Parse("""
+            [
+              {"op":"create","node":1,"kind":"tile","parent":0,"slot":"children","index":0,"props":{"title":"Connect an assistant","square":SQUARE}},
+              {"op":"create","node":2,"kind":"stack","parent":1,"slot":"children","index":0,"props":{"direction":"horizontal"}},
+              {"op":"create","node":3,"kind":"icon","parent":2,"slot":"children","index":0,"name":"logo","props":{"size":24,"icon":{"symbol":"chat"}}}
+            ]
+            """.Replace("SQUARE", square ? "true" : "false", StringComparison.Ordinal))!.AsArray(), 0);
+        kit.Window.SetContent(tile);
+        Run();
+        (double titleStart, double titleMiddle) = Place(All(tile!).First(part => part is Gtk.Label label && label.GetText() == "Connect an assistant"));
+        (double logoStart, double logoMiddle) = Place(All(tile!).First(part => part.GetName() == "logo"));
+        if (square) Assert.Equal(titleMiddle, logoMiddle, 1.0);
+        else Assert.Equal(titleStart, logoStart, 1.0);
+        kit.Window.Destroy();
+
+        (double Start, double Middle) Place(Gtk.Widget part)
+        {
+            Assert.True(part.ComputeBounds(tile!, out Graphene.Rect area));
+            return (area.GetX(), area.GetX() + (area.GetWidth() / 2));
+        }
+    }
+
+    private static (Kit Kit, GtkViewFactory Factory) Open()
+    {
+        Adw.ApplicationWindow window = Adw.ApplicationWindow.New(Adw.Application.New(null, Gio.ApplicationFlags.NonUnique));
+        Adw.ToastOverlay toasts = Adw.ToastOverlay.New();
+        window.SetContent(toasts);
+        window.SetDefaultSize(900, 700);
+        window.Present();
+        Kit kit = new()
+        {
+            Window = window,
+            Toasts = toasts,
+            Assets = new AssetStore(),
+            Appearance = new Appearance(window),
+            ScratchFolder = Path.GetTempPath(),
+        };
+        return (kit, new GtkViewFactory(kit, new Tray(null, "", _ => { })));
+    }
+
+    /// <remarks>GTK says what differs, and nothing when the name is the one expected.</remarks>
+    private static void AssertNamed(string name, Gtk.Widget widget) =>
+        Assert.Equal(0, CheckText(widget.Handle.DangerousGetHandle(), (int)Gtk.AccessibleProperty.Label, name));
+
+    private static void AssertDescribed(string description, Gtk.Widget widget) =>
+        Assert.Equal(0, CheckText(widget.Handle.DangerousGetHandle(), (int)Gtk.AccessibleProperty.Description, description));
+
+    [DllImport("libgtk-4.so.1", EntryPoint = "gtk_test_accessible_check_property")]
+    private static extern nint CheckText(nint accessible, int property, [MarshalAs(UnmanagedType.LPUTF8Str)] string text);
+
+    private static IEnumerable<string> Words(Gtk.Widget widget) => All(widget).OfType<Gtk.Label>().Select(label => label.GetText());
+
+    private static IEnumerable<Gtk.Widget> All(Gtk.Widget widget)
+    {
+        yield return widget;
+        for (Gtk.Widget? child = widget.GetFirstChild(); child is not null; child = child.GetNextSibling())
+        {
+            foreach (Gtk.Widget part in All(child)) yield return part;
+        }
+    }
+
+    private static string Sources()
+    {
+        string folder = AppContext.BaseDirectory;
+        while (!Directory.Exists(Path.Combine(folder, "packages/desktop-ui"))) folder = Path.GetDirectoryName(folder)!;
+        return folder;
+    }
+
+    private static void Run()
+    {
+        DateTime end = DateTime.UtcNow + Patience;
+        while (DateTime.UtcNow < end)
+        {
+            if (!GLib.MainContext.Default().Iteration(false)) Thread.Sleep(5);
+        }
+    }
+
+    private static void PressEscape(Gtk.Widget widget)
+    {
+        Gio.ListModel controllers = widget.ObserveControllers();
+        for (uint index = 0; index < controllers.GetNItems(); index++)
+        {
+            if (controllers.GetObject(index) is not Gtk.EventControllerKey { PropagationPhase: Gtk.PropagationPhase.Capture } keys) continue;
+            Emit(keys.Handle.DangerousGetHandle(), "key-pressed", Gdk.Constants.KEY_Escape, 0, 0, out bool taken);
+            if (taken) return;
+        }
+        Assert.Fail("Nothing took Escape.");
+    }
+
+    [DllImport("libgobject-2.0.so.0", EntryPoint = "g_signal_emit_by_name")]
+    private static extern void Emit(
+        nint instance, [MarshalAs(UnmanagedType.LPUTF8Str)] string signal, uint key, uint code, uint state, out bool taken);
+}

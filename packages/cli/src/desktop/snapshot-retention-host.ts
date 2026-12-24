@@ -8,6 +8,7 @@ import { setFlagsFromString } from "node:v8";
 import { desktopEnvironment } from "./environment.js";
 import { readDesktopDataFrame } from "./data-operation-frame.js";
 import { DesktopSnapshotRetentionFailure } from "./snapshot-retention-errors.js";
+import type { DesktopSnapshotDeletionResult } from "./snapshot-retention-delete.js";
 process.umask(0o077);
 // As `compileOnMainThread` does, without another file in this program's sealed import graph.
 setFlagsFromString("--no-concurrent-sparkplug");
@@ -35,6 +36,10 @@ function profile() {
     throw new Error("Invalid managed scope");
   return { configDir, instance, secretService };
 }
+function respond(result: DesktopSnapshotDeletionResult): void {
+  finished = true;
+  process.stdout.write(JSON.stringify({ version: 1, ok: true, result }), () => process.exit(0));
+}
 try {
   const [phase, operationId, ...extra] = process.argv.slice(2);
   if (
@@ -60,21 +65,21 @@ try {
     for (const key of Object.keys(process.env)) if (!(key in isolated)) delete process.env[key];
     Object.assign(process.env, isolated);
     const { runDesktopSnapshotGcPhaseOne } = await import("./snapshot-retention-phase-one.js");
-    await runDesktopSnapshotGcPhaseOne(operationId, input, controller.signal);
-    throw new Error("The native transition unexpectedly returned");
-  }
-  if (phase !== "--perform") throw new Error("Invalid cleanup phase");
-  process.stdin.on("data", cancel);
-  process.stdin.resume();
-  const { assertManagedDesktopSnapshotGcAuthority } = await import("@omnesis/core/node-command");
-  assertManagedDesktopSnapshotGcAuthority(scope, operationId);
-  const { finishDesktopSnapshotCleanup } = await import("./snapshot-retention-delete.js");
-  const result = await finishDesktopSnapshotCleanup(scope, operationId, controller.signal, {
-    assert: (expected, receipt) =>
-      assertManagedDesktopSnapshotGcAuthority(expected, receipt.operationId),
-  });
-  finished = true;
-  process.stdout.write(JSON.stringify({ version: 1, ok: true, result }), () => process.exit(0));
+    // On macOS this process continues as the native reclaimer instead of returning.
+    respond(await runDesktopSnapshotGcPhaseOne(operationId, input, controller.signal));
+  } else if (phase === "--perform") {
+    process.stdin.on("data", cancel);
+    process.stdin.resume();
+    const { assertManagedDesktopSnapshotGcAuthority } = await import("@omnesis/core/node-command");
+    assertManagedDesktopSnapshotGcAuthority(scope, operationId);
+    const { finishDesktopSnapshotCleanup } = await import("./snapshot-retention-delete.js");
+    respond(
+      await finishDesktopSnapshotCleanup(scope, operationId, controller.signal, {
+        assert: (expected, receipt) =>
+          assertManagedDesktopSnapshotGcAuthority(expected, receipt.operationId),
+      }),
+    );
+  } else throw new Error("Invalid cleanup phase");
 } catch (error) {
   finished = true;
   process.stdout.write(

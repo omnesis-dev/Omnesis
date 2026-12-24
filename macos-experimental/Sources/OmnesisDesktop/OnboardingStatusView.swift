@@ -72,7 +72,9 @@ struct DesktopWaitingStep: View {
                 DesktopStatusCard(
                     kind: .off,
                     title: "Omnesis is stopped on this Mac",
-                    message: "Your phone, the browser extension and your assistants can’t reach your library until you start it. Nothing collects meanwhile."
+                    message: store.state.mode == "joined"
+                        ? "Nothing is collected on this Mac until you start Omnesis again. Your library and its information are not affected."
+                        : "Your phone, the browser extension and your assistants can’t reach your library until you start it. Nothing collects meanwhile."
                 ).accessibilityIdentifier("waiting-stopped-summary")
                 Button("Start Omnesis") { store.command("connect") }
                     .buttonStyle(DesktopButtonStyle(primary: true)).controlSize(.large)

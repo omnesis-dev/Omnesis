@@ -64,6 +64,7 @@ function entry(
     supportedPlatforms: session ? ["darwin"] : undefined,
     selfIdentity: { aliasPrefix: "slack", accountPattern: "^T[A-Z0-9]{2,40}-[UW][A-Z0-9]{2,40}$" },
     unitName: "conversations",
+    catalogRank: 110,
     primaryCount: "documents",
     icon: slackIcon,
     defaultSyncInterval: "15m",

@@ -12,6 +12,10 @@ import {
   managedCodexProcessArgs,
 } from "./codex-managed-process.js";
 
+/** The credential store as this system names it to a person. */
+export const CODEX_CREDENTIAL_STORE =
+  process.platform === "darwin" ? "Keychain" : "the system secret store";
+
 /** Whether Codex keeps its login only in the operating system's secret store; see `runsInManagedRuntime`. */
 export function managedCodexAuth(env: NodeJS.ProcessEnv): boolean {
   return runsInManagedRuntime(env);
@@ -37,7 +41,7 @@ export function assertManagedCodexPolicy(value: unknown): void {
     record(config.otel)?.metrics_exporter !== "none"
   )
     throw new Error(
-      "Codex could not confirm this app's strict Keychain and history policy. Review the runtime configuration before signing in.",
+      `Codex could not confirm this app's strict ${CODEX_CREDENTIAL_STORE} and history policy. Review the runtime configuration before signing in.`,
     );
   assertManagedCodexProcessPolicy(value);
 }
@@ -93,7 +97,7 @@ export async function assertNoManagedCodexAuthFile(
       throw error;
     }
     throw new Error(
-      "An earlier desktop Codex sign-in left credentials outside Keychain. Sign out of ChatGPT in Omnesis, then sign in again to store this app’s credentials in Keychain.",
+      `An earlier desktop Codex sign-in left credentials outside ${CODEX_CREDENTIAL_STORE}. Sign out of ChatGPT in Omnesis, then sign in again to store this app’s credentials in ${CODEX_CREDENTIAL_STORE}.`,
     );
   }
 }
@@ -130,10 +134,10 @@ export async function managedCodexPoolAuthFiles(poolHome: string): Promise<strin
         if (entry.name === "auth.json") files.push(path);
         else if (entry.isDirectory()) pending.push(path);
         else if (entry.isSymbolicLink()) {
-          // The native CLI leaves two temporary command links after a model probe.
+          // The native CLI leaves temporary command links after a model probe.
           // Never follow the link. Resolve the pinned executable independently.
           if (
-            /(?:^|\/)tmp\/arg0-macos\/codex-arg0[A-Za-z0-9]+\/apply_?patch$/u.test(
+            /(?:^|\/)tmp\/arg0-(?:macos|linux)\/codex-arg0[A-Za-z0-9]+\/(?:apply_?patch|codex-linux-sandbox)$/u.test(
               relative(poolHome, path),
             )
           ) {

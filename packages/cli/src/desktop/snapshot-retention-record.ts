@@ -8,6 +8,7 @@ import { constants } from "node:fs";
 import { lstat, open, realpath, rename, unlink } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { assertDesktopProfileGeneration } from "./generation.js";
+import { ownerOnlyMode, syncDirectory } from "./platform/private-path.js";
 import type { DesktopProfile } from "./environment.js";
 
 export const MAX_RETAINED_DESKTOP_SNAPSHOTS = 16;
@@ -277,7 +278,7 @@ async function parent(profile: DesktopProfile): Promise<void> {
   if (
     !stat.isDirectory() ||
     stat.isSymbolicLink() ||
-    (stat.mode & 0o077) !== 0 ||
+    !ownerOnlyMode(stat) ||
     (process.getuid && stat.uid !== process.getuid()) ||
     (await realpath(path)) !== resolve(path)
   )
@@ -306,7 +307,7 @@ export async function readDesktopSnapshotRetention(
     if (
       !before.isFile() ||
       before.nlink !== 1n ||
-      (before.mode & 0o077n) !== 0n ||
+      !ownerOnlyMode(before) ||
       (process.getuid && before.uid !== BigInt(process.getuid())) ||
       before.size > BigInt(MAX_RECORD_BYTES)
     )
@@ -385,15 +386,7 @@ export async function writeDesktopSnapshotRetention(
     }
     throw error;
   }
-  const directory = await open(
-    `${profile.configDir}.bootstrap`,
-    constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW,
-  );
-  try {
-    await directory.sync();
-  } finally {
-    await directory.close();
-  }
+  await syncDirectory(`${profile.configDir}.bootstrap`);
 }
 function hasCode(error: unknown, code: string): boolean {
   return error instanceof Error && "code" in error && error.code === code;

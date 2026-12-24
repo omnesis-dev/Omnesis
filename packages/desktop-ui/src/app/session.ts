@@ -1,0 +1,348 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import { Model } from "../runtime/model.js";
+import { LibraryApi } from "../library/api.js";
+import { Unsent } from "../library/conversations.js";
+import { Library } from "../library/library.js";
+import { failureText } from "./failures.js";
+import {
+  canOpenLibrary,
+  isLoopback,
+  isSecureUrl,
+  LifecycleError,
+  lifecycleState,
+  type Lifecycle,
+  type LifecycleInteraction,
+  type LifecycleState,
+} from "./lifecycle.js";
+import { AccountProgress, readSetupProgress, type SetupProgress } from "./progress.js";
+
+const STATUS_INTERVAL_MS = 5_000;
+
+export interface SessionHost {
+  openUrl(url: string): void;
+  presentWindow(): void;
+  /** Keeps the technical words of a failure for whoever investigates it. */
+  record(error: unknown): void;
+}
+
+type InteractionHandler = (interaction: LifecycleInteraction) => void;
+
+/**
+ * Omnesis on this computer as the lifecycle reports it: its state, the operation under way, the
+ * question it asks, and the library it opened.
+ */
+export class Session extends Model {
+  readonly lifecycle: Lifecycle;
+  readonly #host: SessionHost;
+  readonly #handlers = new Map<string, InteractionHandler>();
+  #state: LifecycleState | undefined;
+  #library: Library | undefined;
+  #failure: string | undefined;
+  #interaction: LifecycleInteraction | undefined;
+  #account: AccountProgress | undefined;
+  #connected: AccountProgress | undefined;
+  #setup: SetupProgress | undefined;
+  readonly #openedPages = new Set<string>();
+  #cancelledSignIn: string | undefined;
+  #unsent: { readonly owner: string; readonly questions: Unsent } | undefined;
+  #running: string | undefined;
+  #polling = false;
+
+  constructor(lifecycle: Lifecycle, host: SessionHost) {
+    super();
+    this.lifecycle = lifecycle;
+    this.#host = host;
+    this.own(lifecycle.onInteraction((interaction) => this.#receive(interaction)));
+    this.own(() => this.#library?.dispose());
+  }
+
+  /** What the owner has not sent, and the library it was written for. */
+  get unsent(): { readonly owner: string; readonly questions: Unsent } | undefined {
+    return this.#unsent;
+  }
+
+  /** Goes on with what was being written before the application was opened again. */
+  resume(owner: string, questions: Unsent): void {
+    this.#unsent = { owner, questions };
+  }
+
+  start(): void {
+    this.every(STATUS_INTERVAL_MS, () => this.#poll());
+  }
+
+  /** Undefined until the first report, when nothing is known yet. */
+  get state(): LifecycleState | undefined {
+    return this.#state;
+  }
+
+  get library(): Library | undefined {
+    return this.#library;
+  }
+
+  /** The last failure, in words for the owner. */
+  get failure(): string | undefined {
+    return this.#failure;
+  }
+
+  /** The command the owner started that is still running. */
+  get running(): string | undefined {
+    return this.#running;
+  }
+
+  get busy(): boolean {
+    return this.#running !== undefined;
+  }
+
+  get interaction(): LifecycleInteraction | undefined {
+    return this.#interaction;
+  }
+
+  get account(): AccountProgress | undefined {
+    return this.#account;
+  }
+
+  /** The account connection that finished since the application started. */
+  get accountConnected(): AccountProgress | undefined {
+    return this.#connected;
+  }
+
+  get setup(): SetupProgress | undefined {
+    return this.#setup;
+  }
+
+  dismissFailure(): void {
+    this.#failure = undefined;
+    this.changed();
+  }
+
+  fail(error: unknown): void {
+    this.#host.record(error);
+    this.#failure = failureText(error);
+    this.changed();
+  }
+
+  /** Lets one part of the application answer interactions of a kind, such as those of an update. */
+  handle(kind: string, handler: InteractionHandler): () => void {
+    this.#handlers.set(kind, handler);
+    return () => void this.#handlers.delete(kind);
+  }
+
+  /** Runs a command whose answer is the new state, reporting a failure to the owner. */
+  async command(name: string, params?: Record<string, unknown>): Promise<void> {
+    if (this.#running !== undefined) return;
+    this.#failure = undefined;
+    try {
+      this.#apply(await this.#run(name, params));
+    } catch (error) {
+      const cancelled = error instanceof LifecycleError && error.code === "CANCELLED";
+      if (!cancelled) this.fail(error);
+    }
+  }
+
+  /** Runs a command for a page that presents the answer and the failure itself. */
+  async request(name: string, params?: Record<string, unknown>): Promise<unknown> {
+    if (this.#running !== undefined) {
+      throw new Error("Wait for the current operation to finish, then try again.");
+    }
+    return this.#run(name, params);
+  }
+
+  /** Applies a state that another command returned. */
+  accept(state: unknown): void {
+    this.#apply(state);
+  }
+
+  /** Repeats a command while a page waits. It does nothing when anything else is going on. */
+  async retry(name: string): Promise<void> {
+    if (this.#running !== undefined || this.#polling || this.#interaction) return;
+    this.#polling = true;
+    try {
+      this.#apply(await this.lifecycle.request(name));
+    } catch {
+      // The page keeps waiting and asks again.
+    } finally {
+      this.#polling = false;
+    }
+  }
+
+  answer(interaction: LifecycleInteraction, value: unknown): void {
+    if (this.#interaction?.id === interaction.id) this.#interaction = undefined;
+    this.changed();
+    this.lifecycle
+      .request("respond", { interactionId: interaction.id, value })
+      .catch((error: unknown) => this.fail(error));
+  }
+
+  refuse(interaction: LifecycleInteraction): void {
+    if (this.#interaction?.id === interaction.id) this.#interaction = undefined;
+    this.changed();
+    this.lifecycle
+      .request("cancel", { interactionId: interaction.id })
+      .catch((error: unknown) => this.fail(error));
+  }
+
+  /** Stops the command that is running. */
+  cancel(): void {
+    this.#interaction = undefined;
+    this.changed();
+    this.lifecycle.request("cancel").catch((error: unknown) => this.fail(error));
+  }
+
+  cancelAccount(): void {
+    if (!this.#account || this.#account.finished) return;
+    this.#cancelledSignIn = this.#account.id;
+    this.#account = undefined;
+    this.cancel();
+  }
+
+  /** Opens the current sign-in page again, for a tab closed too early. */
+  reopenAccountPage(): void {
+    const url = this.#account?.browserUrl;
+    if (url) this.#host.openUrl(url);
+  }
+
+  async #run(name: string, params?: Record<string, unknown>): Promise<unknown> {
+    this.#running = name;
+    this.changed();
+    try {
+      return await this.lifecycle.request(name, params);
+    } finally {
+      this.#running = undefined;
+      this.changed();
+    }
+  }
+
+  async #poll(): Promise<void> {
+    if (this.#running !== undefined || this.#interaction || this.#polling) return;
+    this.#polling = true;
+    try {
+      this.#apply(await this.lifecycle.request("status"));
+    } catch (error) {
+      if (!this.disposed) this.fail(error);
+    } finally {
+      this.#polling = false;
+    }
+  }
+
+  #apply(value: unknown): void {
+    if (this.disposed) return;
+    const parsed = lifecycleState.safeParse(value);
+    if (!parsed.success) {
+      this.fail(new Error("Omnesis received an answer it does not understand. Restart Omnesis."));
+      return;
+    }
+    const state = parsed.data;
+    const previous = this.#state;
+    this.#state = state;
+    if (this.#account?.finished && state.phase !== "accountRequired") this.#account = undefined;
+    if (state.phase === "error" && previous?.phase !== "error" && state.message) {
+      this.#host.record(state.message);
+      this.#failure = failureText(state.message);
+    }
+    // A sign-in that is still to be finished keeps the reason the last attempt ended.
+    if (state.phase !== "error" && previous?.phase === "error" && !state.pendingSignIn) {
+      this.#failure = undefined;
+    }
+    this.#follow(state, previous);
+    this.changed();
+  }
+
+  /** Opens the library the state names, replacing one that belongs to another connection. */
+  #follow(state: LifecycleState, previous: LifecycleState | undefined): void {
+    const connection = canOpenLibrary(state) ? state.connection : undefined;
+    const current = this.#library?.api.connection;
+    const same =
+      connection !== undefined &&
+      current?.url === connection.url &&
+      current.token === connection.token &&
+      current.certificatePEM === connection.certificatePEM &&
+      current.collectorDeviceId === connection.collectorDeviceId &&
+      previous?.installationId === state.installationId &&
+      previous?.mode === state.mode;
+    if (same) return;
+    this.#library?.dispose();
+    this.#library = undefined;
+    if (!connection) return;
+    // A library that comes back after an outage still has what the owner was writing.
+    const owner = `${state.mode} ${state.installationId}`;
+    if (this.#unsent?.owner !== owner) this.#unsent = { owner, questions: new Unsent() };
+    this.#library = this.#open(new Library(new LibraryApi(connection), this.#unsent.questions));
+  }
+
+  #open(library: Library): Library {
+    library.subscribe(() => {
+      if (this.#library === library) this.changed();
+    });
+    library.start();
+    return library;
+  }
+
+  #receive(interaction: LifecycleInteraction): void {
+    const handler = this.#handlers.get(interaction.kind);
+    if (handler) {
+      handler(interaction);
+      return;
+    }
+    switch (interaction.kind) {
+      case "ended":
+        // A finished connection stays up until setup moves past the account step.
+        if (this.#account?.id === interaction.id && !this.#account.finished) {
+          this.#account = undefined;
+        }
+        if (this.#interaction?.id === interaction.id) this.#interaction = undefined;
+        if (this.#setup?.id === interaction.id) this.#setup = undefined;
+        break;
+      case "setupProgress":
+        // A malformed report leaves the last one showing.
+        this.#setup = readSetupProgress(interaction) ?? this.#setup;
+        break;
+      case "accountConnect":
+        this.#receiveAccount(interaction);
+        break;
+      case "openBrowser":
+        // A page to look at, not a question: open it and let the operation go on.
+        if (interaction.url && isBrowsable(interaction.url)) {
+          this.#host.openUrl(interaction.url);
+          this.answer(interaction, "continue");
+        } else {
+          this.refuse(interaction);
+          this.fail(new Error("Omnesis received an invalid link. Try again."));
+        }
+        break;
+      default:
+        this.#interaction = interaction;
+        this.#host.presentWindow();
+    }
+    this.changed();
+  }
+
+  #receiveAccount(interaction: LifecycleInteraction): void {
+    // A report already on its way must not reopen a sign-in the owner dismissed.
+    if (this.#cancelledSignIn === interaction.id) return;
+    const progress = AccountProgress.read(interaction, this.#account);
+    if (!progress) {
+      this.cancel();
+      this.fail(new Error("Omnesis received an invalid sign-in step. Try connecting again."));
+      return;
+    }
+    const leftBrowser = this.#account?.browserUrl !== undefined && !progress.browserUrl;
+    if (this.#account?.id !== progress.id) this.#openedPages.clear();
+    this.#account = progress;
+    const url = progress.browserUrl;
+    if (url && !this.#openedPages.has(url)) {
+      this.#openedPages.add(url);
+      this.#host.openUrl(url);
+    }
+    if (progress.finished) this.#connected = progress;
+    if (leftBrowser) this.#host.presentWindow();
+  }
+}
+
+/** HTTPS, or plain HTTP to this computer, and never with a credential in the address. */
+export function isBrowsable(text: string): boolean {
+  if (isSecureUrl(text)) return true;
+  const url = URL.parse(text);
+  return url?.protocol === "http:" && isLoopback(url.hostname) && !url.username && !url.password;
+}

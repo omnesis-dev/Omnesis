@@ -18,7 +18,7 @@ import { builtinModules } from "node:module";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "vitest";
-import { listPublishablePackages } from "./stage-packages.mjs";
+import { listPublishablePackages, UNPUBLISHED } from "./stage-packages.mjs";
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
@@ -63,6 +63,8 @@ describe("publishable packages declare every runtime import", () => {
         ...Object.keys(pkg.peerDependencies ?? {}),
         ...Object.keys(pkg.optionalDependencies ?? {}),
         pkg.name,
+        // The packages of the Linux and Windows applications add this one; see the test below.
+        ...(pkg.name === "omnesis" ? UNPUBLISHED : []),
       ]);
       const srcDir = join(repoRoot, dir, "src");
       if (!existsSync(srcDir)) return;
@@ -84,6 +86,22 @@ describe("publishable packages declare every runtime import", () => {
       ).toEqual([]);
     });
   }
+});
+
+test("the command line reaches an unpublished package only when it serves the desktop interface", () => {
+  const source = join(repoRoot, "packages/cli/src");
+  const eager = (name) =>
+    [...walkTsFiles(source)]
+      .filter((file) =>
+        // Everything but `import type`, which leaves nothing in the compiled code.
+        new RegExp(`^(?:import (?!type\\b)[^;]*?|export [^;]*?)from "[^"]*${name}"`, "mu").test(
+          readFileSync(file, "utf8"),
+        ),
+      )
+      .map((file) => relative(source, file));
+  expect([...UNPUBLISHED].flatMap(eager)).toEqual([join("desktop", "ui-lifecycle.ts")]);
+  // `omnesis desktop ui` loads that file on demand, and nothing else does.
+  expect(eager("ui-lifecycle.js")).toEqual([]);
 });
 
 /**

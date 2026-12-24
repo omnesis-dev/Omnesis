@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { desktopPlatform, desktopText } from "./platform/index.js";
+import { DesktopUpdateFailure } from "./update-errors.js";
 import type { DesktopState } from "./coordinator.js";
 import type { CoordinatorDependencies } from "./coordinator-runtime.js";
 import type { DesktopProfile } from "./environment.js";
@@ -8,7 +10,12 @@ import type { DesktopRetirement } from "./retirement.js";
 
 type Operations = Pick<
   CoordinatorDependencies,
-  "readRetirement" | "readInstall" | "resumeRetirement" | "updateBlocked" | "restoreBlocked"
+  | "readRetirement"
+  | "readInstall"
+  | "resumeRetirement"
+  | "updateBlocked"
+  | "restoreBlocked"
+  | "runtimeReplaced"
 >;
 
 export async function readDesktopLifecycleBlock(
@@ -23,16 +30,25 @@ export async function readDesktopLifecycleBlock(
   }
   if (await operations.updateBlocked(profile)) {
     await close();
-    return (await operations.restoreBlocked(profile))
+    if (await operations.restoreBlocked(profile))
+      return {
+        phase: "waiting",
+        pending: "restore",
+        message: "Finish restoring your backup before starting this library.",
+      };
+    return desktopPlatform.codeOwner === "installer" && operations.runtimeReplaced()
       ? {
           phase: "waiting",
-          pending: "restore",
-          message: "Finish restoring your backup before starting this library.",
+          pending: "relaunch",
+          message: new DesktopUpdateFailure("UPDATE_RELAUNCH").message,
         }
       : {
           phase: "waiting",
           pending: "update",
-          message: "Finish updating Omnesis before starting this library.",
+          message:
+            desktopPlatform.codeOwner === "installer"
+              ? new DesktopUpdateFailure("UPDATE_OLDER_APPLICATION").message
+              : "Finish updating Omnesis before starting this library.",
         };
   }
   return null;
@@ -68,12 +84,15 @@ export async function resumeKeptDesktopLibrary(
 function retiredState(record: DesktopRetirement): DesktopState {
   let message = "Removal has not finished. Finish removing Omnesis before starting it again.";
   if (record.phase === "keyCleanupPending")
-    message =
-      "Your local data was erased, but its Keychain cleanup still needs attention. Finish removal before starting Omnesis again.";
+    message = desktopText(
+      "Your local data was erased, but its Keychain cleanup still needs attention. Finish removal before starting Omnesis again.",
+    );
   else if (record.phase === "complete")
     message =
       record.mode === "keep-data"
-        ? "Omnesis has stopped on this Mac. Your encrypted library was kept. Choose Look again to use it again."
+        ? desktopText(
+            "Omnesis has stopped on this Mac. Your encrypted library was kept. Choose Look again to use it again.",
+          )
         : "Your local Omnesis data and its protection key have been removed. You can now remove the app.";
   return {
     phase: "waiting",
@@ -95,7 +114,8 @@ export function desktopStorageProtectionFailure(error: unknown): DesktopState | 
     phase: "error",
     mode: "joined",
     encrypted: false,
-    message:
+    message: desktopText(
       "The library on the computer that keeps it isn't encrypted. Turn on encrypted storage there, then connect this Mac.",
+    ),
   };
 }

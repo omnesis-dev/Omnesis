@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { GatewayRequestRefused } from "@omnesis/cloud-relay";
 import { desktopPairPath, desktopSecretOptions } from "./coordinator-input.js";
 import { sameDesktopLibrary } from "./enrollment.js";
+import { desktopText } from "./platform/index.js";
 import type { DesktopEnrollmentUI, DesktopPairing } from "./enrollment.js";
 import type { DesktopProfile } from "./environment.js";
 import type { CoordinatorDependencies } from "./coordinator-runtime.js";
@@ -25,7 +26,7 @@ export const desktopInteractiveRepairState: DesktopState = {
   phase: "error",
   mode: "joined",
   pairingRepairRequired: true,
-  message: "Sign in again to reconnect this Mac to your library.",
+  message: desktopText("Sign in again to reconnect this Mac to your library."),
 };
 
 type Operations = Pick<
@@ -34,7 +35,9 @@ type Operations = Pick<
 >;
 const changed = () =>
   new Error(
-    "This Mac's saved connection changed. Check its current status before signing in again.",
+    desktopText(
+      "This Mac's saved connection changed. Check its current status before signing in again.",
+    ),
   );
 
 /** Caller just observed a 401 for this exact grant in an explicit existing-account connect. */

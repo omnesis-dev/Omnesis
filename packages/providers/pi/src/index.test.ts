@@ -51,8 +51,8 @@ describe("Pi session source", () => {
     expect(source.unitName).toBe("conversation days");
     expect(source.icon).toMatchObject({
       sfSymbol: "terminal.fill",
-      color: "#FFFFFF",
-      bgColor: "#09090B",
+      color: "#111111",
+      bgColor: "#F4F4F5",
       url: "https://pi.dev/favicon.svg",
     });
   });

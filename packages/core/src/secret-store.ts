@@ -15,6 +15,7 @@ import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { readWindowsCredentialSync, runWindowsCredential } from "@omnesis/platform";
 import { runManagedKeyRecoveryCommand } from "./managed-key-recovery.js";
 import {
   managedRuntimeExecutableInvocation,
@@ -58,19 +59,49 @@ const ROOT_KEY_RE = /^omn_root_v1_[A-Za-z0-9_-]{43}$/;
 const SECRET_SERVICE_OBJECT = "/org/freedesktop/secrets";
 const SECRET_SERVICE_IFACE = "org.freedesktop.Secret.Service";
 const SECRET_COLLECTION_IFACE = "org.freedesktop.Secret.Collection";
+/** A locked keyring makes `secret-tool` wait on its unlock prompt, which nobody may be there to see. */
+const SECRET_PROMPT_TIMEOUT_MS = 120_000;
 const SECRET_LOGIN_COLLECTION = "/org/freedesktop/secrets/collection/login";
 
 export const SECRET_STORE_BACKENDS = [
   "auto",
   "macos-keychain",
   "secret-service",
+  "windows-credential-manager",
   "passphrase",
   "file",
 ] as const;
 
 export type SecretStoreBackend = (typeof SECRET_STORE_BACKENDS)[number];
-export type ResolvedSecretStoreBackend =
-  "macos-keychain" | "secret-service" | "passphrase" | "file" | "unavailable";
+export type ResolvedSecretStoreBackend = Exclude<SecretStoreBackend, "auto"> | "unavailable";
+
+/** The operating systems' own stores: no key material ever lands in a file Omnesis writes. */
+export const OS_SECRET_STORE_BACKENDS = [
+  "macos-keychain",
+  "secret-service",
+  "windows-credential-manager",
+] as const satisfies readonly SecretStoreBackend[];
+export type OsSecretStoreBackend = (typeof OS_SECRET_STORE_BACKENDS)[number];
+
+export function isOsSecretStoreBackend(value: unknown): value is OsSecretStoreBackend {
+  return (OS_SECRET_STORE_BACKENDS as readonly unknown[]).includes(value);
+}
+
+/** The store a desktop app fixed for its managed processes. A managed secret never goes elsewhere. */
+export function managedSecretStoreBackend(
+  env: NodeJS.ProcessEnv = process.env,
+): OsSecretStoreBackend {
+  const backend = env.OMNESIS_SECRET_STORE;
+  if (!isOsSecretStoreBackend(backend))
+    throw new Error("The managed credential scope is unavailable");
+  return backend;
+}
+
+/**
+ * How entries are addressed inside the store: as Omnesis writes them, or as the Rust `keyring`
+ * crate does, whose entries Codex owns. The two agree on macOS only.
+ */
+export type SecretEntryLayout = "omnesis" | "keyring-crate";
 
 /** Environment/credential sources for the `passphrase` backend, in priority order. */
 export const PASSPHRASE_ENV = "OMNESIS_KEYRING_PASSPHRASE";
@@ -148,6 +179,10 @@ export interface SecretStore {
   read(name: string): Promise<string | null>;
   write(name: string, value: string): Promise<void>;
   delete(name: string): Promise<void>;
+  /** Writes only where nothing exists yet, on stores that can do both in one step. */
+  create?(name: string, value: string): Promise<void>;
+  /** Asks about presence alone, never for the secret. Throws when the store cannot tell. */
+  confirmAbsent?(name: string): Promise<boolean>;
 }
 
 export interface CreateSecretStoreOptions {
@@ -156,6 +191,10 @@ export interface CreateSecretStoreOptions {
   configDir?: string;
   platform?: NodeJS.Platform;
   runCommand?: SecretCommandRunner;
+  /** Default `omnesis`. */
+  layout?: SecretEntryLayout;
+  /** The Windows vault worker; tests substitute it. */
+  runCredential?: typeof runWindowsCredential;
 }
 
 export interface InstallRootKeyState {
@@ -218,7 +257,20 @@ export function createSecretStore(opts: CreateSecretStoreOptions = {}): SecretSt
     return new MacosKeychainSecretStore(requestedBackend, service, runCommand);
   }
   if (backend === "secret-service") {
-    return new SecretServiceSecretStore(requestedBackend, service, runCommand);
+    return new SecretServiceSecretStore(
+      requestedBackend,
+      service,
+      runCommand,
+      opts.layout === "keyring-crate" ? "username" : "account",
+    );
+  }
+  if (backend === "windows-credential-manager") {
+    return new WindowsCredentialSecretStore(
+      requestedBackend,
+      platform,
+      (name) => windowsCredentialTarget(service, name, opts.layout),
+      opts.runCredential ?? runWindowsCredential,
+    );
   }
   if (backend === "passphrase") {
     return new PassphraseSecretStore(requestedBackend, configDir);
@@ -321,16 +373,21 @@ export function readInstallRootKeySync(opts: CreateSecretStoreOptions = {}): str
       return value !== null && isInstallRootKey(value) ? value : null;
     }
     if (backend === "secret-service") {
-      const res = spawnSync("secret-tool", [
-        "lookup",
-        "service",
-        service,
-        "account",
-        OMNESIS_INSTALL_ROOT_KEY,
-      ]);
+      const res = spawnSync(
+        "secret-tool",
+        ["lookup", "service", service, "account", OMNESIS_INSTALL_ROOT_KEY],
+        { timeout: SECRET_PROMPT_TIMEOUT_MS },
+      );
       if (res.status !== 0 || res.error) return null;
       const value = stripFinalNewline(String(res.stdout ?? ""));
       return isInstallRootKey(value) ? value : null;
+    }
+    if (backend === "windows-credential-manager") {
+      if (platform !== "win32") return null;
+      const value = readWindowsCredentialSync(
+        windowsCredentialTarget(service, OMNESIS_INSTALL_ROOT_KEY),
+      )?.toString("utf8");
+      return value !== undefined && isInstallRootKey(value) ? value : null;
     }
     if (backend === "macos-keychain") {
       const invocation = managedRuntimeExecutableInvocation(
@@ -433,8 +490,8 @@ export function isInstallRootKey(value: string): boolean {
   return ROOT_KEY_RE.test(value);
 }
 
-/** Authoritative absence for a narrowly named macOS service; access errors never mean missing. */
-export async function confirmMacosKeychainEntriesAbsent(
+/** Authoritative absence in one operating-system store; access errors never mean missing. */
+export async function confirmOsSecretEntriesAbsent(
   names: readonly string[],
   options: CreateSecretStoreOptions,
   metadataGeneration?: string,
@@ -444,12 +501,12 @@ export async function confirmMacosKeychainEntriesAbsent(
     names.length > 8 ||
     names.some((name) => !name || name.length > 256 || /[\x00-\x1f\x7f]/u.test(name))
   )
-    throw new Error("Invalid Keychain absence request");
-  if (options.backend !== "macos-keychain")
-    throw new Error("A scoped macOS Keychain backend is required");
+    throw new Error("Invalid secret absence request");
+  if (!isOsSecretStoreBackend(options.backend))
+    throw new Error("A scoped operating-system secret store is required");
   const runner = options.runCommand ?? defaultSecretCommandRunner;
   const store = createSecretStore(
-    metadataGeneration
+    metadataGeneration && options.backend === "macos-keychain"
       ? {
           ...options,
           runCommand: (cmd, args, opts) =>
@@ -461,8 +518,9 @@ export async function confirmMacosKeychainEntriesAbsent(
         }
       : options,
   );
-  if (!(store instanceof MacosKeychainSecretStore) || !(await store.status()).available)
-    throw new Error("macOS Keychain is unavailable");
+  const status = await store.status();
+  if (!status.available) throw new SecretStoreUnavailableError(status);
+  if (!store.confirmAbsent) throw new Error("The secret store cannot confirm absence");
   for (const name of names) if (!(await store.confirmAbsent(name))) return false;
   return true;
 }
@@ -626,6 +684,7 @@ class SecretServiceSecretStore implements SecretStore {
     private readonly requestedBackend: SecretStoreBackend,
     private readonly service: string,
     private readonly runCommand: SecretCommandRunner,
+    private readonly nameAttribute: "account" | "username" = "account",
   ) {}
 
   async status(): Promise<SecretStoreStatus> {
@@ -659,7 +718,7 @@ class SecretServiceSecretStore implements SecretStore {
       "lookup",
       "service",
       this.service,
-      "account",
+      this.nameAttribute,
       name,
     ]);
     const unavailable = secretServiceUnavailableDetail(res);
@@ -682,7 +741,7 @@ class SecretServiceSecretStore implements SecretStore {
         `Omnesis ${name}`,
         "service",
         this.service,
-        "account",
+        this.nameAttribute,
         name,
       ],
       { input: `${value}\n` },
@@ -697,7 +756,59 @@ class SecretServiceSecretStore implements SecretStore {
   }
 
   async delete(name: string): Promise<void> {
-    await this.runCommand("secret-tool", ["clear", "service", this.service, "account", name]);
+    await this.runCommand("secret-tool", [
+      "clear",
+      "service",
+      this.service,
+      this.nameAttribute,
+      name,
+    ]);
+    // `secret-tool` reports a refused deletion and a missing entry alike.
+    if ((await this.search(name)) === "present")
+      throw new Error("The login keyring still holds the entry. Unlock the keyring and retry.");
+  }
+
+  async confirmAbsent(name: string): Promise<boolean> {
+    const found = await this.search(name);
+    if (found === "unknown")
+      throw new Error("The login keyring could not confirm absence. Unlock the keyring and retry.");
+    return found === "absent";
+  }
+
+  /** Asks the service for matching items, locked ones included, never for their secrets. */
+  private async search(name: string): Promise<"present" | "absent" | "unknown"> {
+    if (/['"\\]/u.test(name + this.service)) throw new Error("Invalid secret entry name");
+    let result = await this.runCommand("busctl", [
+      "--user",
+      "call",
+      "org.freedesktop.secrets",
+      SECRET_SERVICE_OBJECT,
+      SECRET_SERVICE_IFACE,
+      "SearchItems",
+      "a{ss}",
+      "2",
+      "service",
+      this.service,
+      this.nameAttribute,
+      name,
+    ]);
+    if (result.code === 127)
+      result = await this.runCommand("gdbus", [
+        "call",
+        "--session",
+        "--dest",
+        "org.freedesktop.secrets",
+        "--object-path",
+        SECRET_SERVICE_OBJECT,
+        "--method",
+        `${SECRET_SERVICE_IFACE}.SearchItems`,
+        `{'service': '${this.service}', '${this.nameAttribute}': '${name}'}`,
+      ]);
+    if (result.code !== 0) return "unknown";
+    if (result.stdout.includes(`${SECRET_SERVICE_OBJECT}/`)) return "present";
+    return /^(?:aoao 0 0|\((?:@ao )?\[\], (?:@ao )?\[\]\))\s*$/u.test(result.stdout)
+      ? "absent"
+      : "unknown";
   }
 
   private async loginCollectionProblem(): Promise<string | null> {
@@ -714,43 +825,31 @@ class SecretServiceSecretStore implements SecretStore {
   }
 
   private async collectionPaths(): Promise<string[] | null> {
-    const busctl = await this.runCommand("busctl", [
-      "--user",
-      "get-property",
-      "org.freedesktop.secrets",
-      SECRET_SERVICE_OBJECT,
-      SECRET_SERVICE_IFACE,
-      "Collections",
-    ]);
-    if (busctl.code === 0) return parseSecretServiceCollectionPaths(busctl.stdout);
-    if (busctl.code !== 127) return null;
-
-    const gdbus = await this.runCommand("gdbus", [
-      "call",
-      "--session",
-      "--dest",
-      "org.freedesktop.secrets",
-      "--object-path",
-      SECRET_SERVICE_OBJECT,
-      "--method",
-      "org.freedesktop.DBus.Properties.Get",
-      SECRET_SERVICE_IFACE,
-      "Collections",
-    ]);
-    if (gdbus.code === 0) return parseSecretServiceCollectionPaths(gdbus.stdout);
-    return null;
+    const properties = await this.properties(SECRET_SERVICE_OBJECT, SECRET_SERVICE_IFACE);
+    return properties === null ? null : parseSecretServiceCollectionPaths(properties);
   }
 
   private async loginCollectionLocked(): Promise<boolean | null> {
+    const properties = await this.properties(SECRET_LOGIN_COLLECTION, SECRET_COLLECTION_IFACE);
+    return properties === null ? null : parseSecretServiceLocked(properties);
+  }
+
+  /**
+   * Always all of an object's properties: gnome-keyring aborts, and comes back locked, when a
+   * client that asked for a single one has gone by the time it answers.
+   */
+  private async properties(path: string, iface: string): Promise<string | null> {
     const busctl = await this.runCommand("busctl", [
       "--user",
-      "get-property",
+      "call",
       "org.freedesktop.secrets",
-      SECRET_LOGIN_COLLECTION,
-      SECRET_COLLECTION_IFACE,
-      "Locked",
+      path,
+      "org.freedesktop.DBus.Properties",
+      "GetAll",
+      "s",
+      iface,
     ]);
-    if (busctl.code === 0) return parseSecretServiceBoolean(busctl.stdout);
+    if (busctl.code === 0) return busctl.stdout;
     if (busctl.code !== 127) return null;
 
     const gdbus = await this.runCommand("gdbus", [
@@ -759,14 +858,95 @@ class SecretServiceSecretStore implements SecretStore {
       "--dest",
       "org.freedesktop.secrets",
       "--object-path",
-      SECRET_LOGIN_COLLECTION,
+      path,
       "--method",
-      "org.freedesktop.DBus.Properties.Get",
-      SECRET_COLLECTION_IFACE,
-      "Locked",
+      "org.freedesktop.DBus.Properties.GetAll",
+      iface,
     ]);
-    if (gdbus.code === 0) return parseSecretServiceBoolean(gdbus.stdout);
-    return null;
+    return gdbus.code === 0 ? gdbus.stdout : null;
+  }
+}
+
+/** The `keyring` crate names a Windows entry `<user>.<service>`. */
+function windowsCredentialTarget(
+  service: string,
+  name: string,
+  layout: SecretEntryLayout = "omnesis",
+): string {
+  return layout === "keyring-crate" ? `${name}.${service}` : `${service}/${name}`;
+}
+
+class WindowsCredentialSecretStore implements SecretStore {
+  readonly backend = "windows-credential-manager" as const;
+
+  constructor(
+    private readonly requestedBackend: SecretStoreBackend,
+    private readonly platform: NodeJS.Platform,
+    private readonly target: (name: string) => string,
+    private readonly run: typeof runWindowsCredential,
+  ) {}
+
+  async status(): Promise<SecretStoreStatus> {
+    if (this.platform !== "win32")
+      return unavailableStatus(
+        this.requestedBackend,
+        this.backend,
+        "Windows Credential Manager exists only on Windows.",
+      );
+    try {
+      await this.run({
+        action: "credential-probe",
+        target: this.target("__omnesis_status_probe__"),
+      });
+    } catch {
+      return unavailableStatus(
+        this.requestedBackend,
+        this.backend,
+        "Windows Credential Manager is not available to this session. Sign in to Windows with a password, PIN or remote desktop; a key-authenticated SSH session has no vault.",
+      );
+    }
+    return {
+      requestedBackend: this.requestedBackend,
+      backend: this.backend,
+      available: true,
+      secure: true,
+      detail: "Windows Credential Manager is available for this account.",
+      writeExposure: "stdin",
+    };
+  }
+
+  async read(name: string): Promise<string | null> {
+    const value = await this.run({ action: "credential-read", target: this.target(name) });
+    return value === null ? null : value.toString("utf8");
+  }
+
+  async write(name: string, value: string): Promise<void> {
+    await this.put(name, value, true);
+  }
+
+  /** Fails with `EEXIST` rather than replacing an entry. */
+  async create(name: string, value: string): Promise<void> {
+    await this.put(name, value, false);
+  }
+
+  private async put(name: string, value: string, replace: boolean): Promise<void> {
+    await this.run({
+      action: "credential-write",
+      target: this.target(name),
+      user: name,
+      value,
+      replace,
+    });
+  }
+
+  async delete(name: string): Promise<void> {
+    await this.run({ action: "credential-delete", target: this.target(name) });
+    if (!(await this.confirmAbsent(name)))
+      throw new Error("Windows Credential Manager still holds the entry. Retry.");
+  }
+
+  async confirmAbsent(name: string): Promise<boolean> {
+    return (await this.run({ action: "credential-probe", target: this.target(name) })) === null;
   }
 }
 
@@ -1061,10 +1241,10 @@ function parseSecretServiceCollectionPaths(value: string): string[] {
   );
 }
 
-function parseSecretServiceBoolean(value: string): boolean | null {
-  if (/\btrue\b/.test(value)) return true;
-  if (/\bfalse\b/.test(value)) return false;
-  return null;
+/** Reads `busctl` (`"Locked" b true`) and `gdbus` (`'Locked': <true>`) output. */
+function parseSecretServiceLocked(value: string): boolean | null {
+  const locked = /(?:"Locked" b |'Locked': <)(true|false)\b/u.exec(value)?.[1];
+  return locked === undefined ? null : locked === "true";
 }
 
 function stripFinalNewline(value: string): string {

@@ -227,10 +227,10 @@ start() {
       > "${CONFIG_DIR}/omnesis.json"
   fi
 
-  # Symlink the embedding model so we don't re-download ~500 MB.
-  if [[ ! -e "${CONFIG_DIR}/models/nomic-embed-text-v1.5.Q8_0.gguf" ]]; then
-    ln -sf "${HOME}/.config/omnesis/models/nomic-embed-text-v1.5.Q8_0.gguf" \
-      "${CONFIG_DIR}/models/"
+  # Symlink the embedding model, where this computer has it, so we don't re-download ~500 MB.
+  local model="nomic-embed-text-v1.5.Q8_0.gguf"
+  if [[ -e "${HOME}/.config/omnesis/models/${model}" && ! -e "${CONFIG_DIR}/models/${model}" ]]; then
+    ln -sf "${HOME}/.config/omnesis/models/${model}" "${CONFIG_DIR}/models/"
   fi
 
   echo "Booting gateway on ${URL} (universe=${UNIVERSE})…"
