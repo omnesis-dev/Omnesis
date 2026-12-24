@@ -88,20 +88,21 @@ final class DesktopLocalModelSetupTests: XCTestCase {
         XCTAssertTrue(read.localSetup.isEmpty)
     }
 
-    func testCardsShowTheDownloadAndWhyThereIsNone() async throws {
+    func testRowsShowTheDownloadAndWhyThereIsNone() async throws {
         let read = try Self.read()
         let model = Self.model(read)
-        let cards = VStack {
+        let rows = VStack {
             ForEach(read.overview.capabilities, id: \.role) { capability in
-                DesktopAICapabilityCard(capability: capability, overview: read.overview, setup: model.setupLine(for: capability.role)) {}
+                DesktopAICapabilityRow(capability: capability, overview: read.overview, setup: model.setupLine(for: capability.role)) {}
             }
         }
-        try await render(cards, name: "cards") { view in
+        try await render(rows, name: "rows") { view in
             let voice = try DesktopAccessibilityDriver.element("model-capability-transcriber", in: view)
             XCTAssertEqual(voice.accessibilityRole(), .button)
-            XCTAssertEqual(voice.accessibilityTextValue(), model.setupLine(for: "transcriber")?.line)
+            let setup = try XCTUnwrap(model.setupLine(for: "transcriber")?.line)
+            XCTAssertEqual(voice.accessibilityTextValue(), "Setting up, " + setup)
             let images = try DesktopAccessibilityDriver.element("model-capability-ocr", in: view)
-            XCTAssertEqual(images.accessibilityTextValue(), "No private model can do this on this computer yet.")
+            XCTAssertEqual(images.accessibilityTextValue(), "Not set up, No private model can do this on this computer yet.")
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Setting up", in: view))
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("No private model can do this on this computer yet.", in: view))
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Not set up", in: view))
