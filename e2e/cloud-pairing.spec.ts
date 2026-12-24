@@ -155,7 +155,7 @@ test("device approval presents the complete comparison code and takes one explic
   });
   expect(Math.abs(space.top - space.bottom)).toBeLessThanOrEqual(1);
   // On its own page the cards are the notice: no strip above them.
-  await expect(page.locator(".cloud-pairing-notice")).toHaveCount(0);
+  await expect(page.locator(".approvals-strip")).toHaveCount(0);
   await page.screenshot({
     path: test.info().outputPath("approval-card-desktop.png"),
     fullPage: true,
@@ -210,7 +210,7 @@ test("a request the gateway still lists as approved, denied or out of time is no
   await expect(section).toHaveCount(0);
 });
 
-test("a device waiting for approval is announced above every page, in the page flow, and the strip leads to its card", async ({
+test("a device waiting for approval has its sidebar row, on a narrow screen a strip in the page flow, and both lead to its card", async ({
   page,
 }) => {
   await configured(page);
@@ -229,11 +229,20 @@ test("a device waiting for approval is announced above every page, in the page f
   );
   await page.goto(`/portal/?token=${encodeURIComponent(token())}`);
   await page.locator("nav.sidebar-nav").waitFor();
-  const strip = page.getByRole("region", { name: "Devices waiting for approval" });
+  const strip = page.locator("section.approvals-strip");
+  const approvals = page.locator("a.sidebar-approvals");
+  // Beside a sidebar in view, its row says it with the number and no strip repeats it.
+  await page.goto("/portal/sources");
+  await expect(approvals).toHaveText(/Approvals waiting\s*2/);
+  await expect(approvals).toHaveAttribute("href", "/portal/settings/devices");
+  await expect(strip).toBeHidden();
+  await page.screenshot({ path: test.info().outputPath("approvals-desktop.png"), fullPage: true });
+
+  // Where the sidebar is behind the menu button, one strip says it.
+  await page.setViewportSize({ width: 390, height: 844 });
   for (const path of ["/portal/", "/portal/sources", "/portal/settings/access"]) {
     await page.goto(path);
-    // Several requests share one strip, with a count.
-    await expect(strip).toHaveCount(1);
+    await expect(strip).toBeVisible();
     await expect(strip).toContainText(
       "2 devices are waiting for your approval to pair to this gateway.",
     );
@@ -243,20 +252,18 @@ test("a device waiting for approval is announced above every page, in the page f
     await expect
       .poll(() =>
         strip.evaluate((node) =>
-          [...node.parentElement!.children]
-            .slice(1)
-            .some((item) => item.getBoundingClientRect().height > 0),
+          [...node.parentElement!.children].some(
+            (item) => item !== node && item.getBoundingClientRect().height > 1,
+          ),
         ),
       )
       .toBe(true);
     // It takes its own room at the top of the page: nothing after it starts above its bottom edge.
     const overlap = await strip.evaluate((node) => {
       const bottom = node.getBoundingClientRect().bottom;
-      const main = node.parentElement!;
-      if (main.firstElementChild !== node) return "not first";
-      return [...main.children]
-        .slice(1)
-        .filter((item) => item.getBoundingClientRect().height > 0)
+      // The announcement for screen readers is a clipped one-pixel box.
+      return [...node.parentElement!.children]
+        .filter((item) => item !== node && item.getBoundingClientRect().height > 1)
         .every((item) => item.getBoundingClientRect().top >= bottom)
         ? "clear"
         : "covered";
@@ -265,46 +272,16 @@ test("a device waiting for approval is announced above every page, in the page f
   }
   await page.goto("/portal/sources");
   await expect(strip).toBeVisible();
-  await page.screenshot({ path: test.info().outputPath("banner-desktop.png"), fullPage: true });
-  await page.setViewportSize({ width: 390, height: 844 });
-  await expect(strip).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
     true,
   );
   await page.screenshot({ path: test.info().outputPath("banner-mobile.png"), fullPage: true });
-  await page.setViewportSize({ width: 1280, height: 720 });
-
-  // An access request from an MCP client uses the same strip on its own page. Both show, one under the other.
-  await page.route("**/admin/access", async (route) => {
-    if (route.request().method() !== "GET") return route.fallback();
-    await amend(route, (body) => ({
-      ...body,
-      pendingRequests: [
-        {
-          id: "approval-fictional",
-          clientName: "Fictional client",
-          createdAt: Date.now(),
-          expiresAt: Date.now() + 300_000,
-        },
-      ],
-    }));
-  });
-  await page.goto("/portal/settings/access");
-  const strips = page.locator("section.access-pending");
-  await expect(strips).toHaveCount(2);
-  await expect(strips.nth(1)).toContainText("Fictional client wants to connect");
-  const boxes = await strips.evaluateAll((nodes) =>
-    nodes.map((node) => {
-      const box = node.getBoundingClientRect();
-      return { top: box.top, bottom: box.bottom };
-    }),
-  );
-  expect(boxes[1].top).toBeGreaterThanOrEqual(boxes[0].bottom);
-  await page.screenshot({
-    path: test.info().outputPath("banner-both-desktop.png"),
-    fullPage: true,
-  });
-  await page.unroute("**/admin/access");
+  // The open menu holds the row, so the strip steps aside.
+  await page.locator(".debug-mobile-navigation-toggle").click();
+  await expect(approvals).toBeVisible();
+  await expect(strip).toBeHidden();
+  await page.locator(".debug-mobile-navigation-toggle").click();
+  await expect(strip).toBeVisible();
 
   // One request answered: the count goes, the strip stays.
   items = items.slice(1);
@@ -323,14 +300,15 @@ test("a device waiting for approval is announced above every page, in the page f
     .getByRole("article");
   await expect(cards).toHaveCount(1);
   await expect(cards).toHaveClass(/cloud-pairing-focused/);
-  await expect(page.locator(".cloud-pairing-notice")).toHaveCount(0);
+  await expect(page.locator(".approvals-strip")).toHaveCount(0);
 
-  // Nothing waiting any more: no strip on any page.
+  // Nothing waiting any more: no row and no strip.
   items = [];
   const read = page.waitForResponse("**/admin/cloud-pairing/requests");
   await page.goto("/portal/sources");
   await read;
   await expect(strip).toHaveCount(0);
+  await expect(approvals).toHaveCount(0);
 });
 
 test("a device that joined by signing in has the same actions as any other, all under one menu", async ({
@@ -442,7 +420,7 @@ test("a gateway with no account asks for no waiting devices and shows no strip",
   await page.locator("nav.sidebar-nav").waitFor();
   await page.goto("/portal/sources");
   await expect(page.locator("nav.sidebar-nav")).toBeVisible();
-  await expect(page.locator(".cloud-pairing-notice")).toHaveCount(0);
+  await expect(page.locator(".approvals-strip")).toHaveCount(0);
   expect(asked).toBe(false);
 });
 
