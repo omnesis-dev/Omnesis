@@ -421,6 +421,11 @@ export const createNote = (body) => request("POST", "/notes", { body });
 export const getNotesHistory = ({ limit = NOTES_HISTORY_PAGE_SIZE, cursor, day } = {}) =>
   request("GET", "/notes/history", { query: { limit, cursor, day } });
 
+export const getSharedItems = (id) =>
+  request("GET", `/notes/share/${encodeURIComponent(id)}`, { cache: "no-store" });
+export const enrichSharedItem = (id, index) =>
+  request("POST", `/notes/share/${encodeURIComponent(id)}/enrich`, { body: { index, enrich: "full" } });
+
 // Refresh pending entries from a known day, including older loaded history pages.
 export const getNotesForDay = (day) => request("GET", "/notes", { query: { day } });
 

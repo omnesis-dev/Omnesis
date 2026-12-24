@@ -109,12 +109,12 @@ struct SettingsView: View {
                 }
 
                 Section {
+                    shareSettingsLink(paired: store.pairing != nil)
                     NavigationLink(value: SettingsDestination.notifications) {
                         Label("Notifications", systemImage: "bell")
                     }
                 }
                 .listRowBackground(Theme.bgSecondary)
-
                 if let dictation = store.dictationStatus, dictation.visible {
                     VoiceSettingsSection(status: dictation)
                 }

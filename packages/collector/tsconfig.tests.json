@@ -37,7 +37,7 @@
     "../collector/src/**/*.d.ts"
   ],
   "exclude": [
-    "src/attachments/helpers.test.ts",
+    "src/attachments-helpers.test.ts",
     "src/auth-subprocess-emit.test.ts",
     "src/e2e/briefs-cli.e2e.test.ts",
     "src/e2e/fake-apns.test.ts",

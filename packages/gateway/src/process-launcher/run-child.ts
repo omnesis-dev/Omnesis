@@ -14,6 +14,8 @@ import {
 export interface RunProcessOptions {
   /** Environment overrides, applied to the launcher host's inherited environment. */
   env?: Record<string, string>;
+  /** Supply only env to programs that must never inherit gateway credentials. */
+  cleanEnv?: boolean;
   /** Written to the program's stdin, which is then closed. Absent: stdin is ignored. */
   input?: Uint8Array;
   /** The program, and every process it started, is killed with SIGKILL after this long. */
@@ -83,13 +85,18 @@ export function runChild(
   opts: RunProcessOptions,
   onSpawn?: (pid: number) => void,
 ): Promise<ProcessResult> {
+  const environment = opts.cleanEnv
+    ? { env: opts.env ?? {} }
+    : opts.env
+      ? { env: { ...process.env, ...opts.env } }
+      : {};
   if (process.platform === "win32") {
     return runWindowsJob(
       command,
       args,
       {
         ...opts,
-        ...(opts.env ? { env: { ...process.env, ...opts.env } } : {}),
+        ...environment,
       },
       onSpawn,
     );
@@ -113,7 +120,7 @@ export function runChild(
       proc = spawn(invocation.command, invocation.args, {
         detached: process.platform !== "win32",
         windowsHide: true,
-        ...(opts.env ? { env: { ...process.env, ...opts.env } } : {}),
+        ...environment,
         stdio: [
           opts.input ? "pipe" : "ignore",
           opts.captureStdout === false ? "ignore" : "pipe",

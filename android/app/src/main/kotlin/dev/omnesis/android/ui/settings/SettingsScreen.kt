@@ -73,6 +73,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.omnesis.android.AppVersionInfo
 import dev.omnesis.android.R
+import dev.omnesis.android.share.ShareSettingsSection
 import dev.omnesis.android.designsystem.components.OmSpinner
 import dev.omnesis.android.designsystem.components.OmnesisCard
 import dev.omnesis.android.designsystem.theme.OmSpacing
@@ -263,6 +264,7 @@ fun SettingsScreen(
             },
             // All health specifics live in :feature-health; the app just mounts the section.
             watchSection = { WatchSettingsSection() },
+            shareSection = { ShareSettingsSection() },
             healthSection = { HealthSettingsSection() },
             // Distribution-specific sources are supplied only by the artifact that ships them.
             distributionSection = { DistributionSettingsSection() },
@@ -334,6 +336,7 @@ fun SettingsContent(
     appUsageSection: @Composable () -> Unit = {},
     activitySegmentsSection: @Composable () -> Unit = {},
     photosSection: @Composable () -> Unit = {},
+    shareSection: @Composable () -> Unit = {},
 ) {
     val c = OmTheme.colors
     var showUnpairConfirm by remember { mutableStateOf(false) }
@@ -509,6 +512,7 @@ fun SettingsContent(
                 VoiceSection(voice, onSetTranscribeOnGateway, onOpenModels)
             }
 
+            shareSection()
             watchSection()
             phoneSection()
 

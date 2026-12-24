@@ -3,7 +3,7 @@
 //
 // Generates the committed `.pkpass` / `.pkpasses` test fixtures used by
 // extract-pkpass.test.ts. Re-run with:
-//   node packages/collector/src/attachments/fixtures/gen-pkpass-fixtures.mjs
+//   node packages/attachments/src/formats/fixtures/gen-pkpass-fixtures.mjs
 //
 // All data is invented (fictional names / vendors / codes) per the repo's
 // privacy rule — never sourced from the corpus.

@@ -9,6 +9,7 @@
     "dev": "tsx watch src/main.ts"
   },
   "dependencies": {
+    "@omnesis/attachments": "*",
     "@omnesis/cloud-relay": "*",
     "@omnesis/config": "*",
     "@omnesis/core": "*",
@@ -52,15 +53,6 @@
     "@omnesis/provider-whatsapp": "*",
     "@omnesis/source-sdk": "*",
     "@omnesis/types": "*",
-    "cfb": "^1.2.2",
-    "ical.js": "^2.2.1",
-    "jszip": "^3.10.2",
-    "linkedom": "^0.18.15",
-    "mammoth": "^1.13.1",
-    "postal-mime": "^4.2.1",
-    "turndown": "^7.2.5",
-    "unpdf": "^3.1.0",
-    "word-extractor": "^1.0.4",
     "zod": "^4.6.7"
   },
   "devDependencies": {
@@ -113,8 +105,6 @@
     "@omnesis/provider-whatsapp-synth": "*",
     "@omnesis/providers-synth-common": "*",
     "@omnesis/relay": "*",
-    "@types/turndown": "^5.0.6",
-    "@types/word-extractor": "^1.0.6",
     "playwright": "^1.60.0"
   },
   "files": [

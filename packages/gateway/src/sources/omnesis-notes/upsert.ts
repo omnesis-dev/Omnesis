@@ -24,7 +24,7 @@
 
 import { createHash } from "node:crypto";
 
-import { createLogger } from "@omnesis/core";
+import { createLogger, type AttachmentInfo } from "@omnesis/core";
 import {
   ProviderId,
   SourceId,
@@ -46,6 +46,7 @@ export const DEFAULT_DEBOUNCE_MS = 3_000;
 
 export interface NotesDayUpserterDeps {
   /** Reads the day's entries at flush time (freshest ledger state). */
+  attachments?: (day: string) => AttachmentInfo[];
   listEntries: (day: string) => NoteEntry[] | Promise<NoteEntry[]>;
   /**
    * Document write path. `DocumentService.ingest` in production — it
@@ -120,7 +121,12 @@ export class NotesDayUpserter {
       return;
     }
     await this.deps.ingest([
-      buildNotesDayDocument(day, entries, this.deps.isTranscriptionVocabularyEnabled?.() === true),
+      buildNotesDayDocument(
+        day,
+        entries,
+        this.deps.isTranscriptionVocabularyEnabled?.() === true,
+        this.deps.attachments?.(day),
+      ),
     ]);
   }
 }
@@ -156,6 +162,7 @@ export function buildNotesDayDocument(
   day: string,
   entries: readonly NoteEntry[],
   vocabularyEnabled = false,
+  attachments?: AttachmentInfo[],
 ): DocumentInput {
   if (entries.length === 0) {
     throw new Error(`buildNotesDayDocument: no entries for day ${day}`);
@@ -164,7 +171,9 @@ export function buildNotesDayDocument(
   // Retrieval boundaries are part of the indexed content identity, even when
   // the rendered body is unchanged.
   const contentHash = createHash("sha256")
-    .update(JSON.stringify({ body, chunkBoundaries }))
+    .update(
+      JSON.stringify({ body, chunkBoundaries, ...(attachments?.length ? { attachments } : {}) }),
+    )
     .digest("hex");
   // First capture opens the day; the newest capture-or-edit instant is
   // the update stamp (an edit to an old entry must bump it so consumers
@@ -236,6 +245,7 @@ export function buildNotesDayDocument(
       })),
       extra: {
         entryCount: entries.length,
+        ...(attachments?.length ? { attachments } : {}),
         chunkBoundaries,
         ...(entries.some((entry) => entry.page)
           ? {

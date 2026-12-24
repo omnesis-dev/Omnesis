@@ -4245,6 +4245,27 @@ final class PreviewSnapshotTests: XCTestCase {
 
     // MARK: - Settings hierarchy
 
+    func testShareSheet() {
+        snapshot(ShareComposer(draft: PreviewMocks.shareDraft()), name: "share-link")
+        snapshot(ShareComposer(draft: PreviewMocks.shareDraft(files: true)), name: "share-files")
+        snapshot(ShareComposer(draft: PreviewMocks.shareDraft(ask: true)), name: "share-ask")
+        snapshot(ShareComposer(draft: PreviewMocks.shareDraft(phase: .unavailable)), name: "share-unavailable")
+        snapshot(ShareComposer(draft: PreviewMocks.shareDraft(phase: .queued)), name: "share-queued")
+        snapshot(ShareComposer(draft: PreviewMocks.shareDraft(phase: .sent)), name: "share-sent")
+        snapshot(ShareComposer(draft: PreviewMocks.shareDraft(phase: .loading)), name: "share-loading")
+        snapshot(
+            ShareComposer(draft: PreviewMocks.shareDraft()).dynamicTypeSize(.xxLarge),
+            name: "share-small",
+            size: CGSize(width: 375, height: 667)
+        )
+        snapshot(NavigationStack { ShareSettings(access: nil, entries: PreviewMocks.shares) }, name: "share-settings")
+        snapshot(NavigationStack { ShareSettings(access: nil) }, name: "share-empty")
+        snapshot(
+            NavigationStack { ShareDetails(entry: PreviewMocks.shares[1], receipt: PreviewMocks.shareReceipt) },
+            name: "share-receipt"
+        )
+    }
+
     func testSettingsHierarchyOverview() {
         snapshot(
             SettingsView(initialDestination: .root, previewData: true)

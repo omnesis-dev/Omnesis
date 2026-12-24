@@ -19863,6 +19863,28 @@ summary.decision-card-head {
   .note-reference-count { font-size: 11px; }
 }
 
+.shared-items {
+  margin-top: 8px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.shared-items .btn-secondary {
+  padding: 4px 10px;
+  font-size: 13px;
+}
+.shared-item {
+  margin-block: 12px;
+  border-inline-start: 2px solid var(--border);
+  padding-inline-start: 12px;
+}
+.shared-item-body {
+  white-space: pre-wrap;
+  margin: 6px 0;
+  line-height: 1.55;
+  max-height: 18rem;
+  overflow: auto;
+}
+
 .note-item-text {
   margin: 0;
   white-space: pre-wrap;

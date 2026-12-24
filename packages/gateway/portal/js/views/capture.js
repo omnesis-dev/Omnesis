@@ -14,6 +14,7 @@ import { readCaptureDraft, writeCaptureDraft, clearCaptureDraft } from "../lib/c
 import { t } from "../lib/i18n.js";
 import { navigate } from "../lib/router.js";
 import { createNote, deleteNoteEntry, getNotesHistory, getNotesForDay, getStatus, patchNoteEntry } from "../api.js";
+import { SharedItems } from "../components/shared-items.js";
 import { NoteAgentReceipt } from "../components/note-agent-receipt.js";
 import {
   NOTE_AGENT_REFRESH_MS,
@@ -337,6 +338,8 @@ function NoteRow({ entry, onChanged, onRemoved }) {
     <tr class="note-row" key=${entry.id}>
       <td>
         <p class="note-item-text">${entry.text}</p>
+        ${(entry.surface === "ios-share" || entry.surface === "android-share") &&
+          html`<${SharedItems} id=${entry.id} />`}
         ${entry.transcription === "pending" &&
           // A voice note whose gateway transcript is still to come: the text
           // is the device's own (or a placeholder) and is due to be replaced.

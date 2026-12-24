@@ -175,3 +175,25 @@ a certificate that isn't asks the gateway to hold the request for approval. Set
 `OMNESIS_CLOUD_RELAY_PUBLIC_CERT_CHECK=0` to skip that check for a test gateway in a
 debug build; a release build always checks, and `:app:verifyPlayReleasePolicy` fails if
 it would not.
+
+## Receive a share
+
+On a phone paired as an administrator, use **Share → Omnesis** in another app.
+Review the items, optionally add a note, and tap **Save**. One note can carry up to
+16 items and 32 MiB of files. A link can include a title and time marker. Choosing
+enrichment lets the gateway contact external sites. The first lookup asks for
+confirmation. **Settings → Sharing to Omnesis** controls future defaults,
+per-site exclusions and queued shares.
+
+Android copies granted content into private, no-backup storage. Saving queues a
+WorkManager upload tied to the original gateway and device. A successful receipt
+removes the queued bytes. To view extracted text, retry a lookup or download a
+retained original, open the note in Notes. Image text extraction sends a copy
+without camera metadata. Keeping the original sends the selected file unchanged,
+including any embedded metadata. A crop replaces the image before transfer.
+Contact cards include only selected fields.
+
+The Android tests cover the receiving manifest, foreground composer, content
+grants, privacy controls, queue restart, pairing changes and HTTP contract.
+`ShareScreenshotTest` records the composer, receipt and settings views.
+`FindingThingsLiveE2ETest` exercises a share through the paired synthetic gateway.

@@ -1,0 +1,351 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+#if os(iOS)
+import SwiftUI
+
+@MainActor
+@Observable
+final class ShareDraft {
+    enum Phase: Equatable { case loading, editing, saving, sent, queued, unavailable }
+    var phase: Phase = .loading
+    var parts: [SharePart] = []
+    var annotation = ""
+    var problem: String?
+    var destination = ""
+    var skipped = 0
+    var recent: [ShareOutbox.Entry] = []
+    var appendTo: String?
+    var remember: [String: SharePreferences.Policy] = [:]
+    var ask = Set<UUID>()
+    var acknowledged = false
+    var save: () -> Void = {}
+    var close: () -> Void = {}
+
+    func install(_ selection: ShareProviderLoader.Selection, preferences: SharePreferences) {
+        skipped = selection.skipped
+        acknowledged = preferences.acknowledged
+        parts = selection.parts.map { item in
+            var part = item
+            if item.kind == .url {
+                part.depth = preferences.depth
+                part.enrich = preferences.policy(for: part) == .always
+                if preferences.policy(for: part) == .ask { ask.insert(item.id) }
+            }
+            return part
+        }
+        phase = .editing
+    }
+
+    var canSave: Bool {
+        phase == .editing && !parts.isEmpty && annotation.utf16.count <= 8192 &&
+            !parts.contains {
+                ask.contains($0.id) ||
+                    ($0.isMedia && !$0.keepOriginal && !$0.transcribe && !$0.videoOcr) ||
+                    ($0.kind == .text && $0.selectedText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) ||
+                    !(0 ... 604_800).contains($0.offsetSeconds ?? 0)
+            }
+    }
+}
+
+struct ShareComposer: View {
+    @Bindable var draft: ShareDraft
+    @State private var cropping: SharePart?
+    @State private var confirmSkip = false
+    @State private var explain = false
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                switch draft.phase {
+                case .editing, .saving: editor
+                case .loading: ProgressView("Preparing your share…")
+                case .queued:
+                    ContentUnavailableView(
+                        "Queued on this iPhone",
+                        systemImage: "clock.arrow.circlepath",
+                        description: Text("Open Omnesis to retry. Check Settings → Share sheet within seven days.")
+                    )
+                case .sent:
+                    ContentUnavailableView(
+                        "Saved to your gateway",
+                        systemImage: "checkmark.circle",
+                        description: Text("Find it in Notes as processing finishes.")
+                    )
+                case .unavailable:
+                    ContentUnavailableView(
+                        "Can’t save this share",
+                        systemImage: "exclamationmark.triangle",
+                        description: Text(draft.problem ?? "Open Omnesis and check your pairing, then share again.")
+                    )
+                }
+            }
+            .navigationTitle("Save to Omnesis")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    if draft.phase == .editing || draft.phase == .loading {
+                        Button("Cancel", action: draft.close)
+                    }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    if draft.phase == .saving {
+                        ProgressView()
+                    } else if draft.phase == .editing {
+                        Button("Save") {
+                            if draft.skipped > 0 { confirmSkip = true } else { proceed() }
+                        }
+                        .disabled(!draft.canSave)
+                    } else if draft.phase != .loading {
+                        Button("Done", action: draft.close)
+                    }
+                }
+            }
+            .confirmationDialog("Save only the items shown?", isPresented: $confirmSkip, titleVisibility: .visible) {
+                Button("Save shown items") { proceed() }
+            }
+            .alert("Enrich shared links?", isPresented: $explain) {
+                Button("Save and enrich") {
+                    draft.acknowledged = true
+                    draft.save()
+                }
+                Button("Save without enrichment") {
+                    for index in draft.parts.indices {
+                        draft.parts[index].enrich = false
+                    }
+                    draft.save()
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("Sites see the link and your gateway’s IP address. Change the default in Omnesis → Settings → Share sheet.")
+            }
+            .sheet(item: $cropping) { part in
+                ShareImageEditor(part: part) { updated in
+                    if let index = draft.parts.firstIndex(where: { $0.id == part.id }) {
+                        draft.parts[index] = updated
+                    }
+                }
+            }
+        }
+        .interactiveDismissDisabled(draft.phase == .saving)
+    }
+
+    private func proceed() {
+        if !draft.acknowledged, draft.parts.contains(where: \.enrich) { explain = true } else { draft.save() }
+    }
+
+    private var editor: some View {
+        Form {
+            Section {
+                if !draft.recent.isEmpty {
+                    Picker("Save to", selection: $draft.appendTo) {
+                        Text("New note").tag(String?.none)
+                        ForEach(draft.recent) { entry in
+                            Text(entry.created.formatted(date: .abbreviated, time: .shortened)).tag(Optional(entry.id))
+                        }
+                    }
+                }
+                TextField("Why save this? (optional)", text: $draft.annotation, axis: .vertical)
+                    .lineLimit(3 ... 10)
+            } header: {
+                Label(draft.destination, systemImage: "lock.fill").textCase(nil)
+            } footer: {
+                if draft.annotation.utf16.count > 8192 {
+                    Text("Shorten your note to 8,192 characters.").foregroundStyle(.red)
+                }
+            }
+            if draft.skipped > 0 {
+                Label(
+                    "Couldn’t read \(draft.skipped) item(s). Only the items shown will be saved.",
+                    systemImage: "exclamationmark.triangle"
+                )
+            }
+            if let problem = draft.problem {
+                Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.red)
+            }
+            ForEach($draft.parts) { $part in
+                section($part)
+            }
+        }
+        .buttonStyle(.borderless)
+        .disabled(draft.phase == .saving)
+        .scrollDismissesKeyboard(.interactively)
+    }
+
+    private func section(_ binding: Binding<SharePart>) -> some View {
+        let part = binding.wrappedValue
+        return Section {
+            HStack(spacing: 12) {
+                icon(part)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(verbatim: part.kind == .url && part.sensitive ? (part.host ?? "Link") : part.title ?? part.value)
+                        .font(.headline).lineLimit(4).textSelection(.enabled)
+                    if part.kind == .url, let host = URL(string: part.value)?.host {
+                        Text(verbatim: host).font(.subheadline).foregroundStyle(.secondary)
+                    } else if let mime = part.mimeType {
+                        Text(verbatim: mime).font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                Spacer(minLength: 0)
+                menu(for: part)
+            }
+            if part.kind == .url {
+                enrichment(binding)
+            } else if !part.fields.isEmpty {
+                ForEach(binding.fields) { $field in
+                    Toggle(field.value, isOn: $field.selected)
+                }
+            } else if part.kind == .text {
+                DisclosureGroup("Edit quotation") {
+                    TextField("Quotation", text: binding.value, axis: .vertical).lineLimit(2 ... 10)
+                }
+            } else if part.kind == .file {
+                if part.isImage {
+                    Button("Crop, redact or rotate") { cropping = part }
+                    Button("Read QR code as text") { Task { await readCode(part) } }
+                        .disabled(draft.parts.count >= ShareCapture.maxItems)
+                }
+                if part.isVideo {
+                    Toggle("Read text in keyframes", isOn: binding.videoOcr)
+                }
+                if part.isMedia {
+                    Toggle("Transcribe speech", isOn: binding.transcribe)
+                }
+                Toggle(part.isImage ? "Keep image on gateway" : "Keep original on gateway", isOn: binding.keepOriginal)
+            }
+        } footer: {
+            footer(part)
+        }
+    }
+
+    @ViewBuilder
+    private func icon(_ part: SharePart) -> some View {
+        if part.isImage, let source = part.source, let thumbnail = ShareImageEditor.thumbnail(source, maxSize: 144) {
+            Image(uiImage: thumbnail)
+                .resizable()
+                .scaledToFill()
+                .frame(width: 48, height: 48)
+                .clipShape(RoundedRectangle(cornerRadius: 9))
+        } else {
+            Image(systemName: part.symbol)
+                .font(.title2)
+                .foregroundStyle(.tint)
+                .frame(width: 44, height: 44)
+                .background(.tint.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
+        }
+    }
+
+    private func readCode(_ part: SharePart) async {
+        guard let url = part.source else { return }
+        let code = await Task.detached { ShareImageEditor.code(url) }.value
+        guard draft.phase == .editing, draft.parts.contains(part), draft.parts.count < ShareCapture.maxItems else { return }
+        if let code {
+            draft.parts.append(SharePart(kind: .text, value: code, title: "QR text"))
+            draft.problem = nil
+        } else {
+            draft.problem = "No readable QR code found."
+        }
+    }
+
+    private func menu(for part: SharePart) -> some View {
+        Menu {
+            if let index = draft.parts.firstIndex(where: { $0.id == part.id }) {
+                if index > 0 {
+                    Button("Move up", systemImage: "arrow.up") { draft.parts.swapAt(index, index - 1) }
+                }
+                if index + 1 < draft.parts.count {
+                    Button("Move down", systemImage: "arrow.down") { draft.parts.swapAt(index, index + 1) }
+                }
+                if draft.parts.count > 1 {
+                    Button("Remove", systemImage: "trash", role: .destructive) { draft.parts.remove(at: index) }
+                }
+                if part.kind == .text || part.kind == .url {
+                    Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = part.value }
+                }
+            }
+        } label: {
+            Image(systemName: "ellipsis.circle").frame(width: 36, height: 44)
+        }
+        .accessibilityLabel("Item options")
+    }
+
+    @ViewBuilder
+    private func enrichment(_ item: Binding<SharePart>) -> some View {
+        let part = item.wrappedValue
+        if part.sensitive {
+            Label("Sensitive link · enrichment off", systemImage: "lock.shield")
+        } else if draft.ask.contains(part.id) {
+            Text("Enrich this link?").font(.headline)
+            HStack {
+                Button("Link only") {
+                    item.enrich.wrappedValue = false
+                    draft.ask.remove(part.id)
+                }
+                Button("Enrich") {
+                    item.enrich.wrappedValue = true
+                    draft.ask.remove(part.id)
+                }
+            }
+            .buttonStyle(.bordered)
+        } else {
+            Toggle("Enrich this link", isOn: item.enrich)
+        }
+        DisclosureGroup("Link details") {
+            Text(verbatim: part.value).textSelection(.enabled).font(.footnote)
+            TextField("Start time in seconds", value: item.offsetSeconds, format: .number.grouping(.never)).keyboardType(.numberPad)
+            if !(0 ... 604_800).contains(part.offsetSeconds ?? 0) {
+                Text("Choose a time between 0 and 604,800 seconds.").foregroundStyle(.red)
+            }
+            if let host = part.host, !part.sensitive {
+                Picker("Future shares from this site", selection: $draft.remember[host]) {
+                    Text("No change").tag(SharePreferences.Policy?.none)
+                    Text("Always enrich").tag(Optional(SharePreferences.Policy.always))
+                    Text("Ask each time").tag(Optional(SharePreferences.Policy.ask))
+                    Text("Never enrich").tag(Optional(SharePreferences.Policy.never))
+                }
+            }
+        }
+        if part.enrich {
+            Picker("Include", selection: item.depth) {
+                Text("Metadata").tag(SharePreferences.Depth.metadata)
+                Text("Full text").tag(SharePreferences.Depth.full)
+            }
+            .pickerStyle(.segmented)
+        }
+    }
+
+    @ViewBuilder
+    private func footer(_ part: SharePart) -> some View {
+        if part.kind == .url {
+            if part.enrich || draft.ask.contains(part.id) {
+                Text(
+                    "The site receives the link and your gateway’s IP address. Full text includes available captions."
+                )
+            } else {
+                Text("Your gateway won’t visit this link.")
+            }
+        } else if part.isMedia {
+            Text("Choose what to keep. Transcription requires gateway dictation. Only share recordings you can use.")
+        } else if part.isImage {
+            Text("The gateway reads text with OCR if configured. Images are resized and stripped of location data before sending.")
+            if !part.keepOriginal { Text("Only extracted text survives. Add a note if the picture matters.") }
+        } else if part.kind == .file, !part.keepOriginal {
+            Text("The gateway discards the original after text extraction, even if the file can’t be read.")
+        } else if !part.fields.isEmpty {
+            Text("Only checked fields will be shared. The contact photo and notes stay private.")
+        } else if part.kind == .text {
+            Text("Saved as a quotation, separate from your note.")
+        }
+    }
+}
+
+extension SharePart {
+    var symbol: String {
+        switch kind {
+        case .url: "link"
+        case .text: "text.quote"
+        case .file: isImage ? "photo" : isMedia ? "waveform" : "doc.text"
+        }
+    }
+}
+#endif

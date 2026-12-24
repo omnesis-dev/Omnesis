@@ -10,6 +10,10 @@ import dev.omnesis.android.transport.client.NotesClient
 import dev.omnesis.android.transport.client.SearchClient
 import dev.omnesis.android.transport.client.debug
 import dev.omnesis.android.transport.dto.CreateMergeRuleBody
+import dev.omnesis.android.transport.dto.ShareItem
+import dev.omnesis.android.transport.dto.ShareNote
+import dev.omnesis.android.transport.dto.LinkDepth
+import dev.omnesis.android.transport.dto.EnrichShare
 import dev.omnesis.android.transport.dto.CreateNoteBody
 import dev.omnesis.android.transport.dto.MergeRuleSide
 import dev.omnesis.android.transport.dto.debug.DebugStore
@@ -93,6 +97,37 @@ class FindingThingsLiveE2ETest {
         assertTrue(search.person(chosen.personId).isSelf)
         // Once somebody is, there is nobody to propose.
         assertNull(search.selfCandidate())
+    }
+
+    @Test
+    fun sharePreservesAnnotationOrderAndOriginalAcrossRetry() = runBlocking<Unit> {
+        val notes = NotesClient(live.http)
+        val file = java.nio.file.Files.createTempFile("guide", ".txt").toFile()
+        val note = ShareNote(
+            UUID.randomUUID().toString(), Instant.now().toString(), "android-share",
+            listOf(
+                ShareItem.Link("https://127.0.0.1/private", LinkDepth.OFF),
+                ShareItem.Attachment("guide.txt", "text/plain", keepOriginal = true),
+            ),
+            text = "Check the shelf width",
+        )
+        try {
+            file.writeText("Shelf width 71 cm")
+            val created = notes.share(note, mapOf(1 to file))
+            try {
+                assertEquals(note.id, created.id)
+                assertEquals(created.id, notes.share(note, mapOf(1 to file)).id)
+                val receipt = eventually("attachment extraction", { notes.shareReceipt(created.id) }) { it.status != "pending" }
+                assertEquals(listOf("url", "file"), receipt.items.map { it.kind })
+                assertTrue(receipt.items[1].text.orEmpty().contains("Shelf width 71 cm"))
+                assertEquals(file.readText(), notes.shareOriginal(created.id, 1).decodeToString())
+                assertEquals(1, notes.history().entries.count { it.id == created.id })
+                notes.enrichShare(created.id, EnrichShare(0, LinkDepth.METADATA))
+                eventually("private destination refused", { notes.shareReceipt(created.id) }) {
+                    it.items.first().status == "blocked"
+                }
+            } finally { notes.delete(created.id) }
+        } finally { file.delete() }
     }
 
     @Test

@@ -161,3 +161,59 @@ export const notesProvenanceQuery = z.object({
     }, "must be a calendar date"),
   timeZone: captureTimeZone.default("UTC"),
 });
+
+const enrichment = z.enum(["metadata", "full"]);
+const shareItem = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("text"), text: z.string().trim().min(1).max(65536) }),
+  z.strictObject({
+    kind: z.literal("url"),
+    url: z
+      .string()
+      .max(8192)
+      .refine((value) => {
+        try {
+          const u = new URL(value);
+          return /^https?:\/\//i.test(value) && !u.username && !u.password;
+        } catch {
+          return false;
+        }
+      }),
+    title: z.string().max(512).optional(),
+    offsetSeconds: z.number().int().min(0).max(604800).optional(),
+    enrich: enrichment.or(z.literal("off")).default("off"),
+  }),
+  z.strictObject({
+    kind: z.literal("file"),
+    name: z
+      .string()
+      .trim()
+      .min(1)
+      .max(255)
+      .refine((s) => !/[\\/]/.test(s) && !Array.from(s).some((c) => c.charCodeAt(0) < 32)),
+    mimeType: z
+      .string()
+      .max(128)
+      .toLowerCase()
+      .regex(/^[\w.+-]+\/[\w.+-]+$/),
+    videoOcr: z.boolean().optional(),
+    keepOriginal: z.boolean().optional(),
+    transcribe: z.boolean().optional(),
+  }),
+]);
+export type ShareItem = z.infer<typeof shareItem>;
+export const shareMetadata = z
+  .strictObject({
+    id: z.string().uuid(),
+    capturedAt: isoDateTime,
+    capturedTimeZoneId: noteFields.capturedTimeZoneId,
+    capturedUtcOffsetSeconds: noteFields.capturedUtcOffsetSeconds,
+    appendTo: z.string().uuid().optional(),
+    surface: z.enum(["ios-share", "android-share"]),
+    text: z.string().max(8192).optional(),
+    items: z.array(shareItem).min(1).max(16),
+  })
+  .superRefine(checkNoteFields);
+export const shareRefresh = z.strictObject({
+  index: z.number().int().min(0).max(15),
+  enrich: enrichment,
+});

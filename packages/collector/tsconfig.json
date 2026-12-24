@@ -10,6 +10,7 @@
   "exclude": ["src/**/*.test.ts", "src/e2e/fixtures/**/*.ts"],
   "references": [
     { "path": "../core" },
+    { "path": "../attachments" },
     { "path": "../gateway-client" },
     { "path": "../providers/google" },
     { "path": "../providers/screen-time" }

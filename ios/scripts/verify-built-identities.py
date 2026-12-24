@@ -33,6 +33,7 @@ expect(
 for name, suffix in (
     ("OmnesisNotificationService", "notification-service"),
     ("OmnesisWidgets", "widgets"),
+    ("OmnesisShareExtension", "share-extension"),
     ("OmnesisSafariExtension", "safari-extension"),
 ):
     extension = app / "PlugIns" / f"{name}.appex"
@@ -61,7 +62,7 @@ if not app_group.endswith(f"{base}.notifications"):
 # network use and the app also registers the Google callback scheme: the
 # reversed client ID it was built with.
 bundles = {"app": info}
-for name in ("OmnesisNotificationService", "OmnesisWidgets", "OmnesisSafariExtension"):
+for name in ("OmnesisNotificationService", "OmnesisWidgets", "OmnesisSafariExtension", "OmnesisShareExtension"):
     bundles[name] = read_plist(app / "PlugIns" / f"{name}.appex")
 for label, plist in bundles.items():
     expect(bool(plist.get("NSLocalNetworkUsageDescription")), True, f"{label} local network usage text present")
@@ -71,6 +72,13 @@ callback = ".".join(reversed(client_id.split(".")))
 expect(callback.startswith("com.googleusercontent.apps."), True, "Google client ID is an iOS OAuth client")
 expect(schemes, ["omnesis", callback], "app URL schemes")
 expect(info.get("OmnesisCloudRelayURL", "").startswith("https://"), True, "cloud relay URL is HTTPS")
+share = bundles["OmnesisShareExtension"]
+expect(share["OmnesisShareAccessGroup"], info["OmnesisShareAccessGroup"], "share credential group")
+if not share["OmnesisShareAccessGroup"].endswith(f"{base}.share"):
+    raise SystemExit("Share extension requires a dedicated Keychain group")
+for plist in [share, info]:
+    expect(plist["OmnesisShareContainer"], f"group.{base}.share", "share container")
+expect(share["NSExtension"]["NSExtensionPointIdentifier"], "com.apple.share-services", "share extension")
 safari_group = info["OmnesisSafariAccessGroup"]
 expect(
     read_plist(app / "PlugIns" / "OmnesisSafariExtension.appex")["OmnesisSafariAccessGroup"],

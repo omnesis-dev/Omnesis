@@ -697,6 +697,7 @@ const WRITE_OP_DEFS: readonly WriteOpDef[] = [
   // The enqueue rides the capture request a device is waiting on and carries
   // the recording (up to the audio cap), so it gets a longer budget. The
   // queue's own bookkeeping runs in the background.
+  { name: "notes.share", priority: "user", latencyBudgetMs: 2_000 },
   { name: "voiceNotes.enqueue", priority: "user", latencyBudgetMs: 2_000 },
   { name: "voiceNotes.reschedule", priority: "background" },
   { name: "voiceNotes.delete", priority: "background" },

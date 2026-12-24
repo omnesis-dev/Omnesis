@@ -6,7 +6,9 @@ import { act } from "preact/test-utils";
 import { parseHTML } from "linkedom";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
-const { createNote, deleteNoteEntry, getNotesHistory, getNotesForDay, getNotesProvenance, getStatus, patchNoteEntry, undoTask } = vi.hoisted(() => ({
+const { getSharedItems, enrichSharedItem, createNote, deleteNoteEntry, getNotesHistory, getNotesForDay, getNotesProvenance, getStatus, patchNoteEntry, undoTask } = vi.hoisted(() => ({
+  getSharedItems: vi.fn(),
+  enrichSharedItem: vi.fn(),
   createNote: vi.fn(),
   deleteNoteEntry: vi.fn(),
   getNotesHistory: vi.fn(),
@@ -17,6 +19,8 @@ const { createNote, deleteNoteEntry, getNotesHistory, getNotesForDay, getNotesPr
   undoTask: vi.fn(),
 }));
 vi.mock("../api.js", () => ({
+  getSharedItems,
+  enrichSharedItem,
   createNote,
   deleteNoteEntry,
   getNotesHistory,
@@ -335,6 +339,23 @@ describe("day headings", () => {
 });
 
 describe("note history", () => {
+  test("loads shared evidence on demand and renders untrusted text literally", async () => {
+    getNotesHistory.mockResolvedValue({ entries: [noteEntry({ id: "n1", surface: "ios-share" })], pageInfo: { hasMore: false } });
+    getSharedItems.mockResolvedValue({ items: [{ name: "Reference", kind: "url", status: "ready", text: "<script>test</script>" }] });
+    await act(async () => {
+      render(null, host);
+      render(h(CaptureView, {}), host);
+    });
+    await act(async () => {});
+    expect(getSharedItems).not.toHaveBeenCalled();
+    await click("Shared items ▾");
+    expect(getSharedItems).toHaveBeenCalledWith("n1");
+    expect(host.querySelector(".shared-item-body")?.textContent).toBe("<script>test</script>");
+    expect(host.querySelector(".shared-item-body script")).toBeNull();
+    await click("Visit site and enrich link");
+    expect(enrichSharedItem).toHaveBeenCalledWith("n1", 0);
+    expect(getSharedItems).toHaveBeenCalledTimes(2);
+  });
   test("lists newest first under day headers and loads more without duplicates", async () => {
     getNotesHistory.mockImplementation(async ({ cursor }: { cursor?: string }) => {
       if (!cursor) {

@@ -103,6 +103,8 @@ import { WatchRoutingService } from "./dictation/watch-routing.js";
 import { mountCaptureRoutes, mountWatchCaptureRoutes } from "./http/routes/watch-capture.js";
 import { mountTranscribeRoutes } from "./http/routes/transcribe.js";
 import { mountTranscriptionVocabularyRoutes } from "./http/routes/transcription-vocabulary.js";
+import { mountShareRoutes } from "./http/routes/shares.js";
+import { ShareService } from "./shares/service.js";
 import { mountVoiceNoteRoutes } from "./http/routes/voice-notes.js";
 import { VoiceNoteService, pendingVoiceNoteIds } from "./voice-notes/index.js";
 import { mountRecordingRoutes } from "./http/routes/recordings.js";
@@ -582,6 +584,7 @@ export function createServer(
     /** The cascades that follow a task change (loop mirror, scheduled checks, observations). */
     taskEffects?: import("./brain/tasks/service.js").TaskEffects;
     /** Receives the voice-note queue so the composition root can stop it on shutdown. */
+    onShareService?: (service: ShareService) => void;
     onVoiceNoteService?: (service: import("./voice-notes/index.js").VoiceNoteService) => void;
     onRecordingService?: (
       service: import("./recordings/index.js").RecordingTranscriptionService,
@@ -2634,9 +2637,11 @@ export function createServer(
   // waker and wakes the indexer) — the direct WriteGate path would skip
   // both. NOT agent-gated: capture works with no chat agent configured.
   let omnesisNotesRuntime: OmnesisNotesRuntime | undefined;
+  let shares: ShareService | undefined;
   const getOmnesisNotesRuntime = (): OmnesisNotesRuntime => {
     if (omnesisNotesRuntime) return omnesisNotesRuntime;
     omnesisNotesRuntime = bootOmnesisNotes({
+      onRemove: (id) => shares?.deleted(id),
       writeGate: w,
       readDb: db,
       isTranscriptionVocabularyEnabled: () =>
@@ -2705,6 +2710,27 @@ export function createServer(
       runtime: getOmnesisNotesRuntime,
     }),
   );
+  if (opts?.configDir) {
+    shares = new ShareService({
+      db,
+      writer: w,
+      cacheDir: join(opts.configDir, "share-cache"),
+      noteAgentEnabled: opts.isNoteAgentEnabled,
+      project: (day) => getOmnesisNotesRuntime().project(day),
+      ingest: (docs) => documentService.ingest(docs),
+      remove: (ids) => documentService.deleteByIds("system", "omnesis-notes", ids),
+      ocr: opts.ocrService
+        ? (data, mime, options) => opts.ocrService!.recognize(data, mime, options)
+        : undefined,
+      transcribe: async (data, mime) => {
+        if (!opts.transcribeService || !opts.getDictationStatus?.().enabled) return null;
+        await opts.transcribeService.settledReadiness();
+        return opts.transcribeService.transcribe(data, mime);
+      },
+    });
+    opts.onShareService?.(shares);
+    mountShareRoutes(app, shares, opts.assertStorageCanGrow);
+  }
   mountNotesRoutes(app, {
     provenance: new NotesProvenanceService(db),
     runtime: getOmnesisNotesRuntime,

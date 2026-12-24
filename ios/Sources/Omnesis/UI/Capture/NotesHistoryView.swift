@@ -184,6 +184,14 @@ struct NoteHistoryDetail: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .textSelection(.enabled)
                 }
+                if !editing, ["ios-share", "android-share"].contains(note.surface ?? ""),
+                   let entry = ShareOutbox.Entry.history(id: note.id) {
+                    NavigationLink {
+                        ShareDetails(entry: entry)
+                    } label: {
+                        Label("View shared items", systemImage: "paperclip")
+                    }
+                }
                 NoteResponseCard(note: note, undone: model.undoneSequences, busy: busy) { seq in
                     Task { await undo(seq) }
                 }

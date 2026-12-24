@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { writeShare, type ShareWrite } from "./shares/storage.js";
 import { markWatchApprovalNotificationReady } from "./push/watch-approval-delivery.js";
 import {
   membershipInventoryContext,
@@ -2568,6 +2569,7 @@ export interface WriteGate extends KnowledgeWriteGate {
    * false when a row with that id already exists — the id doubles as
    * the client idempotency key, so a retried capture is a no-op.
    */
+  writeShare(change: ShareWrite): Promise<boolean>;
   appendNoteEntry(
     entry: NoteEntry,
     audit?: McpToolInvocationAuditInput,
@@ -3489,6 +3491,7 @@ export function writeGateFromCall(call: WriterCallFn): WriteGate {
     upsertConversationCitations: (sourceDocId, citations, projection) =>
       call("omnesisChat.upsertConversationCitations", [sourceDocId, citations, projection]),
 
+    writeShare: (change) => call("notes.share", [change]),
     appendNoteEntry: (entry, audit, browserAuthority) =>
       call("notes.appendEntry", [entry, audit, browserAuthority]),
     updateNoteEntry: (id, text, now, authority) =>
@@ -4354,6 +4357,7 @@ export function directWriteGate(db: Db): WriteGate {
     upsertConversationCitations: async (sourceDocId, citations, projection) =>
       upsertConversationCitations(db, sourceDocId, citations, projection),
 
+    writeShare: async (change) => writeShare(db, change),
     appendNoteEntry: async (entry, audit, browserAuthority) =>
       insertNoteEntry(db, entry, audit, browserAuthority),
     updateNoteEntry: async (id, text, now, authority) =>

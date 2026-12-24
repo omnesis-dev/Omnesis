@@ -32,6 +32,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -48,6 +49,9 @@ import dev.omnesis.android.designsystem.components.LoadingStyle
 import dev.omnesis.android.designsystem.components.LoadingView
 import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.notes.PendingNote
+import dev.omnesis.android.R
+import dev.omnesis.android.share.ShareReceiptPanel
+import dev.omnesis.android.share.isShare
 import dev.omnesis.android.transport.dto.NoteEntryDto
 import dev.omnesis.android.ui.common.GatewayErrorView
 import dev.omnesis.android.ui.common.classifyGatewayError
@@ -361,6 +365,7 @@ private fun NoteDetail(
                 }
             }
         }
+        if (isShare(note.surface)) ShareReceiptPanel(note.id)
         NoteAgentPanel(state, note, onUndo, onOpenTask, onOpenConversation)
         Spacer(Modifier.height(16.dp))
     }
@@ -431,8 +436,11 @@ internal fun noteTime(raw: String): String = runCatching {
     DateTimeFormatter.ofPattern("d MMM yyyy · HH:mm").withZone(ZoneId.systemDefault()).format(Instant.parse(raw))
 }.getOrDefault(raw)
 
+@Composable
 internal fun noteSurface(surface: String?): String? = when (surface) {
     "portal" -> "Web portal"
+    "ios-share" -> stringResource(R.string.share_ios)
+    "android-share" -> stringResource(R.string.share_android)
     "ios-app" -> "iPhone"
     "ios-siri" -> "Siri"
     "ios-action-button" -> "iPhone Action Button"

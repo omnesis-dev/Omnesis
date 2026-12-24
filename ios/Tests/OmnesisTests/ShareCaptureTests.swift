@@ -1,0 +1,330 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+@testable import Omnesis
+#if os(iOS)
+import UIKit
+#endif
+import UniformTypeIdentifiers
+import XCTest
+
+final class ShareCaptureTests: XCTestCase {
+    private let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    private let access = ShareAccess(keychain: InMemoryStore())
+
+    private func credential(_ token: String = "test", host: String = "gateway.example.org") throws -> ExtensionGatewayCredential {
+        try ExtensionGatewayCredential(
+            url: XCTUnwrap(URL(string: "https://\(host)")),
+            token: token,
+            deviceId: "unit",
+            tlsMode: "system"
+        )
+    }
+
+    override func setUpWithError() throws {
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        try access.publish(credential())
+    }
+
+    override func tearDownWithError() throws {
+        try FileManager.default.removeItem(at: root)
+    }
+
+    func testMultipleRepresentationsKeepProvenanceAndIndependentSelection() throws {
+        let text = "See https://example.org/book?t=83 or https://example.org/art and https://example.org/art"
+        var parts = try SharePart.fromText(text)
+        XCTAssertEqual(parts.map(\.value), [text, "https://example.org/book?t=83", "https://example.org/art"])
+        parts[1].enrich = true
+        parts[1].depth = .metadata
+        let input = try ShareCapture(annotation: "   ", items: parts)
+        let bytes = try JSONEncoder().encode(input)
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: bytes) as? [String: Any])
+        XCTAssertNil(json["text"])
+        XCTAssertEqual(json["surface"] as? String, "ios-share")
+        let items = try XCTUnwrap(json["items"] as? [[String: String]])
+        XCTAssertEqual(items[0], ["kind": "text", "text": text])
+        XCTAssertEqual(items[1]["enrich"], "metadata")
+        XCTAssertEqual(items[2]["enrich"], "off")
+    }
+
+    func testRefusesWebAccessForInvalidSchemesAndEmbeddedCredentials() throws {
+        for raw in ["file:///private/test", "https://test:secret@example.com", "javascript:alert(1)", "example.com", "ftp://example.com"] {
+            XCTAssertNil(SharePart.webLink(raw))
+            XCTAssertThrowsError(try JSONEncoder().encode(SharePart(kind: .url, value: raw)))
+        }
+        XCTAssertEqual(try SharePart.fromText("  https://example.com/a#abc \n").first?.kind, .url)
+    }
+
+    func testRejectsTooManyItemsOrOversizedAnnotationAndText() throws {
+        let part = SharePart(kind: .text, value: "Quote")
+        XCTAssertThrowsError(try ShareCapture(annotation: "", items: []))
+        XCTAssertThrowsError(try ShareCapture(annotation: "", items: Array(repeating: part, count: 17)))
+        XCTAssertThrowsError(try ShareCapture(annotation: String(repeating: "🌲", count: 4097), items: [part]))
+        XCTAssertThrowsError(try SharePart.fromText(String(repeating: "a", count: 65537)))
+        XCTAssertThrowsError(try SharePart.fromText("   "))
+        XCTAssertThrowsError(try JSONEncoder().encode(SharePart(kind: .file, value: "a", source: root, mimeType: "text/plain\r\nX: bad")))
+    }
+
+    func testBinaryMultipartIndicesAndRetryIdentity() async throws {
+        let url = root.appendingPathComponent("private-local-path")
+        let bytes = Data([0, 255, 33, 13, 10])
+        try bytes.write(to: url)
+        let file = SharePart(kind: .file, value: "unsafe\"/name.pdf\r\n", source: url, mimeType: "application/pdf")
+        let capture = try ShareCapture(annotation: "Test annotation", items: [SharePart(kind: .text, value: "Quote"), file])
+        let outbox = try ShareOutbox(root: root)
+        let owner = try XCTUnwrap(credential().shareOwner)
+        let entry = try outbox.enqueue(capture, owner: owner)
+        try FileManager.default.removeItem(at: url)
+        let archive = try Data(contentsOf: outbox.body(for: entry))
+        let body = try XCTUnwrap(String(data: archive, encoding: .isoLatin1))
+        XCTAssertTrue(body.contains("name=\"item1\"; filename=\"item1\"\r\nContent-Type: application/pdf\r\n\r\n"))
+        XCTAssertFalse(body.contains("private-local-path"))
+        XCTAssertTrue(body.contains("unsafe__name.pdf__"))
+        XCTAssertTrue(body.hasSuffix("\r\n--\(entry.boundary)--\r\n"))
+        XCTAssertNotNil(archive.range(of: bytes))
+        let failing = ShareTransport(access: access) { _, _ in throw URLError(.timedOut) }
+        do {
+            try await failing.deliver(entry, in: outbox)
+            XCTFail("A timeout must not acknowledge the share")
+        } catch is URLError {}
+        try access.publish(credential("rotated"))
+        let delivery = ShareTransport(access: access) { request, file in
+            XCTAssertEqual(request.url?.path, "/notes/share")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer rotated")
+            XCTAssertEqual(try Data(contentsOf: XCTUnwrap(file)), archive)
+            return try Self.response(request, id: capture.id)
+        }
+        try await delivery.deliver(entry, in: outbox)
+        try outbox.update(entry, refusal: 403)
+        let recovered = try ShareOutbox(root: root).list(for: owner)
+        XCTAssertEqual(recovered.first?.status, "pending")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: outbox.body(for: entry).path))
+        XCTAssertNil(recovered.first?.refusal)
+    }
+
+    func testPreAndPostRequestPairingFence() async throws {
+        let owner = try XCTUnwrap(credential().shareOwner)
+        let other = try credential(host: "other.example.org")
+        let outbox = try ShareOutbox(root: root)
+        let capture = try ShareCapture(annotation: "", items: SharePart.fromText("https://example.org"))
+        let entry = try outbox.enqueue(capture, owner: owner)
+        let replace = ShareTransport(access: access) { [access] request, _ in
+            try access.publish(other)
+            return try Self.response(request, id: entry.id)
+        }
+        let next = ShareTransport(access: access) { _, _ in
+            XCTFail("Wrong pairing must not receive the request")
+            throw ShareError.ownerChanged
+        }
+        for transport in [replace, next] {
+            do {
+                try await transport.deliver(entry, in: outbox)
+                XCTFail("A changed pairing cannot acknowledge a prior upload")
+            } catch ShareError.ownerChanged {}
+        }
+        XCTAssertTrue(try outbox.list(for: XCTUnwrap(other.shareOwner)).isEmpty)
+        XCTAssertEqual(try outbox.list(for: owner), [entry])
+    }
+
+    func testDuplicateAndInvalidAcknowledgementsPreserveBodyUntilExpiry() async throws {
+        let owner = try XCTUnwrap(credential().shareOwner)
+        let outbox = try ShareOutbox(root: root)
+        let capture = try ShareCapture(annotation: "", items: SharePart.fromText("A quotation"))
+        let entry = try outbox.enqueue(capture, owner: owner)
+        XCTAssertThrowsError(try outbox.enqueue(capture, owner: owner))
+        let transport = ShareTransport(access: access) { request, _ in try Self.response(request, id: UUID().uuidString) }
+        do {
+            try await transport.deliver(entry, in: outbox)
+            XCTFail("Wrong ID")
+        } catch ShareError.invalidResponse {}
+        XCTAssertTrue(FileManager.default.fileExists(atPath: outbox.body(for: entry).path))
+        XCTAssertTrue(try outbox.list(for: owner, now: entry.created.addingTimeInterval(ShareOutbox.lifetime)).isEmpty)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: outbox.body(for: entry).path))
+        XCTAssertThrowsError(try outbox.update(entry, refusal: 401))
+    }
+
+    func testNeverPublishesInsecureOrInvalidPairing() throws {
+        let url = try XCTUnwrap(URL(string: "http://example.org"))
+        try access.publish(.init(url: url, token: "test", deviceId: "unit", tlsMode: "system"))
+        XCTAssertThrowsError(try access.read())
+        try access.publish(.init(url: credential().url, token: "test", deviceId: "unit", tlsMode: "pinned-leaf"))
+        XCTAssertThrowsError(try access.read())
+        try access.save(SharePreferences(policy: .never, depth: .metadata))
+        try access.publish(credential())
+        try access.publish(nil)
+        XCTAssertThrowsError(try access.read())
+        XCTAssertEqual(try access.preferences().policy, .never)
+    }
+
+    private static func response(_ request: URLRequest, id: String) throws -> (Data, URLResponse) {
+        let response = try XCTUnwrap(HTTPURLResponse(
+            url: XCTUnwrap(request.url),
+            statusCode: 202,
+            httpVersion: nil,
+            headerFields: nil
+        ))
+        return (Data("{\"id\":\"\(id)\",\"status\":\"pending\"}".utf8), response)
+    }
+}
+
+extension ShareCaptureTests {
+    func testContactCardFieldsAreIndividuallyOptedIn() throws {
+        let source = root.appendingPathComponent("test.vcf")
+        let vcard = """
+        BEGIN:VCARD
+        VERSION:3.0
+        N:Example;Taylor;;;
+        FN:Taylor Example
+        EMAIL:taylor@example.com
+        TEL:+15550100000
+        NOTE:Omit private notes
+        END:VCARD
+        """
+        try Data(vcard.utf8).write(to: source)
+        var item = try XCTUnwrap(ShareContactField.read(source).first)
+        XCTAssertEqual(item.selectedText, "Taylor Example")
+        XCTAssertEqual(item.fields.count, 3)
+        let index = try XCTUnwrap(item.fields.firstIndex { $0.value.contains("@") })
+        item.fields[index].selected = true
+        let wire = try XCTUnwrap(String(data: JSONEncoder().encode(item), encoding: .utf8))
+        XCTAssertTrue(wire.contains("taylor@example.com"))
+        XCTAssertFalse(wire.contains("555"))
+        XCTAssertFalse(wire.contains("Omit private notes"))
+    }
+
+    func testSensitiveLinkOverridesSiteRulesAndSenderOptions() throws {
+        let rules = SharePreferences(policy: .never, rules: ["example.org": .always])
+        var item = SharePart(kind: .url, value: "https://example.org/course")
+        XCTAssertEqual(rules.policy(for: item), .always)
+        item.enrich = true
+        item.value = "https://example.org/p?%74oken=private"
+        XCTAssertEqual(rules.policy(for: item), .never)
+        let wire = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(item)) as? [String: String])
+        XCTAssertEqual(wire["enrich"], "off")
+        item.offsetSeconds = 604_801
+        XCTAssertThrowsError(try JSONEncoder().encode(item))
+    }
+
+    func testAppendHasStableOperationIdAndUsesParentForAllFollowupRequests() async throws {
+        let owner = try XCTUnwrap(credential().shareOwner)
+        let outbox = try ShareOutbox(root: root)
+        let parent = UUID().uuidString
+        let capture = try ShareCapture(appendTo: parent, annotation: "", items: SharePart.fromText("https://example.org"))
+        let entry = try outbox.enqueue(capture, owner: owner)
+        XCTAssertNotEqual(entry.id, parent)
+        let delivery = ShareTransport(access: access) { request, file in
+            if file == nil {
+                XCTAssertTrue(try XCTUnwrap(request.url).path.hasPrefix("/notes/share/" + parent))
+            }
+            return try Self.response(request, id: parent)
+        }
+        try await delivery.deliver(entry, in: outbox)
+        let receipt = try await delivery.receipt(entry)
+        XCTAssertEqual(receipt.id, parent)
+        try await delivery.enrich(entry, index: 0, depth: .full)
+        XCTAssertEqual(try outbox.list(for: owner).first?.pending, false)
+    }
+
+    func testFilesAreCopiedBeforeTemporaryProviderDisappears() throws {
+        let source = root.appendingPathComponent("Source.pdf")
+        let destination = root.appendingPathComponent("Stored")
+        let bytes = Data("%PDF-test".utf8)
+        try bytes.write(to: source)
+        let part = try ShareProviderLoader.stage(source, suggested: "Export", type: .pdf, to: destination, budget: bytes.count)
+        XCTAssertEqual(part.mimeType, "application/pdf")
+        XCTAssertEqual(part.value, "Export.pdf")
+        XCTAssertThrowsError(try ShareProviderLoader.size(source, budget: 1))
+        try FileManager.default.removeItem(at: source)
+        XCTAssertEqual(try Data(contentsOf: XCTUnwrap(part.source)), bytes)
+        let link = root.appendingPathComponent("Symlink")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: destination)
+        XCTAssertThrowsError(try ShareProviderLoader.size(link, budget: bytes.count))
+    }
+
+    func testRealProvidersPreserveLinkAndTextOrderOnce() async throws {
+        let input = NSExtensionItem()
+        let link = try XCTUnwrap(NSURL(string: "https://example.org/watch?t=83"))
+        input.attachments = [
+            NSItemProvider(object: link),
+            NSItemProvider(object: NSString(string: "A quotation")),
+            NSItemProvider(object: link),
+        ]
+        let loader = ShareProviderLoader(folder: root)
+        let selection = try await loader.read([input])
+        XCTAssertEqual(selection.skipped, 0)
+        XCTAssertEqual(selection.parts.map(\.kind), [.url, .text])
+        XCTAssertEqual(selection.parts.map(\.value), ["https://example.org/watch?t=83", "A quotation"])
+    }
+
+    func testMultiFileLimitRejectsWithoutPublishingPartialRows() throws {
+        let source = root.appendingPathComponent("Large")
+        try Data().write(to: source)
+        let handle = try FileHandle(forWritingTo: source)
+        defer { try? handle.close() }
+        try handle.truncate(atOffset: UInt64(ShareCapture.maxBytes / 2 + 1))
+        let part = SharePart(kind: .file, value: "File.pdf", source: source, mimeType: "application/pdf")
+        let capture = try ShareCapture(annotation: "Test limit", items: [part, part])
+        let owner = try XCTUnwrap(credential().shareOwner)
+        let outbox = try ShareOutbox(root: root)
+        XCTAssertThrowsError(try outbox.enqueue(capture, owner: owner)) { error in
+            XCTAssertEqual(error as? ShareError, .tooLarge)
+        }
+        XCTAssertTrue(try outbox.list(for: owner).isEmpty)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.path), ["Large"])
+    }
+}
+
+#if os(iOS)
+extension ShareCaptureTests {
+    @MainActor
+    func testComposerRequiresDecisionsBeforeSharing() {
+        let draft = ShareDraft()
+        let link = SharePart(kind: .url, value: "https://example.com/demo")
+        let recording = SharePart(kind: .file, value: "recording.mp4", mimeType: "video/mp4")
+        draft.install(.init(parts: [link, recording]), preferences: .init(policy: .ask))
+        XCTAssertFalse(draft.canSave)
+        draft.ask.remove(link.id)
+        XCTAssertFalse(draft.canSave)
+        draft.parts[1].videoOcr = true
+        XCTAssertTrue(draft.canSave)
+        draft.phase = .saving
+        XCTAssertFalse(draft.canSave)
+        draft.install(.init(parts: [link]), preferences: .init(policy: .never))
+        XCTAssertFalse(draft.parts[0].enrich)
+        draft.install(.init(parts: [link]), preferences: .init(policy: .always))
+        XCTAssertTrue(draft.parts[0].enrich)
+    }
+
+    @MainActor
+    func testPhotoEditsDiscardExcludedPixelsAndPrivateMetadata() throws {
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 200, height: 100)).image { context in
+            UIColor.white.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 200, height: 100))
+        }
+        let source = root.appendingPathComponent("photo.png")
+        try XCTUnwrap(image.pngData()).write(to: source)
+        let part = SharePart(kind: .file, value: "photo.png", source: source, mimeType: "image/png")
+        let crop = CGRect(x: 0.25, y: 0, width: 0.5, height: 1)
+        let changed = try ShareImageEditor.cleaned(part, crop: crop)
+        let file = try XCTUnwrap(changed.source)
+        XCTAssertNotEqual(file, source)
+        XCTAssertEqual(changed.mimeType, "image/jpeg")
+        let pixels = try XCTUnwrap(UIImage(contentsOfFile: file.path))
+        XCTAssertEqual(pixels.size.width, pixels.size.height, accuracy: 1)
+        let masked = try XCTUnwrap(ShareImageEditor.thumbnail(source, maxSize: 200, crop: crop, redact: true))
+        var bytes = [UInt8](repeating: 0, count: 200 * 100)
+        let context = try XCTUnwrap(CGContext(
+            data: &bytes,
+            width: 200,
+            height: 100,
+            bitsPerComponent: 8,
+            bytesPerRow: 200,
+            space: CGColorSpaceCreateDeviceGray(),
+            bitmapInfo: CGImageAlphaInfo.none.rawValue
+        ))
+        try context.draw(XCTUnwrap(masked.cgImage), in: CGRect(x: 0, y: 0, width: 200, height: 100))
+        XCTAssertEqual(bytes[100], 0)
+        XCTAssertEqual(bytes[199], 255)
+    }
+}
+#endif

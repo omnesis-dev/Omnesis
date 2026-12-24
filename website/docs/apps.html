@@ -136,6 +136,7 @@
                 <li><a href="#one-design-two-platforms">Finding your way around</a></li>
                 <li><a href="#tasks">Tasks</a></li>
                 <li><a href="#phone-only-sources">Phone-only sources</a></li>
+                <li><a href="#share">Share to Omnesis</a></li>
                 <li><a href="#voice-and-quick-capture">Voice &amp; quick capture</a></li>
                 <li><a href="#gateway-dictation">Gateway dictation</a></li>
                 <li><a href="#privacy-controls">Privacy controls</a></li>
@@ -891,6 +892,67 @@ Expires in 599s. Scopes: admin, read, push:claim, write:apple-health, write:acti
           the source and its data. What detach, pause and remove do in each mode is described in
           <a href="sources#several-devices">Sources on several devices</a> and
           <a href="sources#managing-sources">Managing sources</a>.
+        </p>
+
+        <h2 id="share">Share to Omnesis</h2>
+        <p>
+          Pair your phone with administrator access. In another app choose <strong>Share</strong>,
+          then <strong>Omnesis</strong>. Review what the app sent, add an optional note and save.
+          One share creates one note. You can also add items to a recent share. The phone queues the
+          upload for its paired gateway when offline. Open Omnesis to resume pending deliveries. A
+          share accepts up to 16 items and 32 MiB of files in total.
+        </p>
+        <p>
+          A post or story may provide only a link. To preserve the visible words, share selected
+          text or a cropped screenshot. Omnesis cannot see the surrounding conversation, private
+          account or playback position unless the sender includes it. Check links and screenshots
+          for private details before saving.
+        </p>
+        <p>
+          Search finds the shared items as attachments to the day's notes. Open the note in
+          <strong>Notes</strong> or expand <strong>Shared items</strong> on the portal's
+          <strong>Tell Omnesis</strong> page to inspect the results. Only your annotation goes to
+          the note agent. Editing the annotation leaves the attachments intact. Deleting the note
+          removes its items and any retained originals.
+        </p>
+        <h3>Files and images</h3>
+        <p>
+          The gateway reads text from PDFs, supported office files and text documents. With OCR
+          configured, it reads images and scanned pages too. Speech transcription requires a
+          configured transcriber and the gateway dictation setting. Video text recognition samples
+          up to six frames in the first minute. These operations can use the inference backends
+          configured on your gateway. Without a suitable model a file may yield no searchable text.
+        </p>
+        <p>
+          Unless you choose to keep an original, the gateway discards the temporary file after
+          processing, even if extraction fails. The text alone cannot reproduce a diagram,
+          photograph or page layout. Keep the source elsewhere if you may need to share it again.
+        </p>
+        <h3 id="link-enrichment">Link enrichment</h3>
+        <p>
+          Review <strong>Enrich this link</strong> for each URL. Choose automatic enrichment, ask
+          each time or leave it off by default in the app settings. With enrichment off the gateway
+          saves the link without visiting it. You can request enrichment later. A lookup discloses
+          the request and your gateway's network address to the sites it contacts. Public previews
+          can include a title, author and description. Full text can add article content, structured
+          details such as recipe ingredients, or available video captions. Public PDFs and images up
+          to 20 MiB can also be read in full mode.
+        </p>
+        <p>
+          The gateway accepts public HTTPS destinations for enrichment. It refuses private addresses
+          and known patterns for sensitive or action links. It does not sign in, import cookies or
+          follow links recursively. A private or expired page may yield nothing. Treat the result as
+          a snapshot from the time of the lookup, which may be later than the share. Turn enrichment
+          off for private or single-use links.
+        </p>
+        <p>
+          Full enrichment of supported media may download a verified
+          <a href="https://github.com/yt-dlp/yt-dlp">yt-dlp</a> executable from GitHub on demand. It
+          retrieves metadata and available captions without saving a video. On hosts with
+          <code>gpgv</code> the gateway can check for signed updates. Some pages need a local
+          sandboxed Chromium installation for rendering. Set <code>OMNESIS_SHARE_CHROMIUM_BIN</code>
+          to its executable if the gateway cannot find it. When rendering is unavailable, the
+          gateway can still use the static page.
         </p>
 
         <h2 id="voice-and-quick-capture">Voice and quick capture</h2>

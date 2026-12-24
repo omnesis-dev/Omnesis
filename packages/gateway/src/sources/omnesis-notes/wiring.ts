@@ -21,6 +21,7 @@ import { randomUUID } from "node:crypto";
 
 import { createLogger } from "@omnesis/core";
 
+import { dayAttachments } from "../../shares/storage.js";
 import { resolveMcpNoteId } from "./capture-id.js";
 import { dayKeyFor } from "./day.js";
 import { NotesDayUpserter, type NotesDayUpserterDeps } from "./upsert.js";
@@ -51,6 +52,7 @@ import type { WriteGate } from "../../write-gate.js";
 const log = createLogger("gateway:omnesis-notes");
 
 export interface OmnesisNotesBootDeps {
+  onRemove?: (id: string) => void;
   writeGate: WriteGate;
   /** Read-side SQLite handle for entry lookups + day listings. */
   readDb: Database.Database;
@@ -182,6 +184,7 @@ export function bootOmnesisNotes(deps: OmnesisNotesBootDeps): OmnesisNotesRuntim
   );
 
   const upserter = new NotesDayUpserter({
+    attachments: (day) => dayAttachments(deps.readDb, day),
     listEntries: (day) => listNoteEntriesForDay(deps.readDb, day),
     ingest: deps.ingest,
     deleteDayDoc: async (day) => {
@@ -304,6 +307,7 @@ export function bootOmnesisNotes(deps: OmnesisNotesBootDeps): OmnesisNotesRuntim
     remove: async (id) => {
       const { deleted, day } = await deps.writeGate.deleteNoteEntry(id);
       if (!deleted || day === null) return false;
+      deps.onRemove?.(id);
       upserter.enqueue(day);
       return true;
     },
@@ -343,7 +347,7 @@ function daysToReconcile(db: Database.Database, vocabularyEnabled = false): stri
     .prepare<[string, string], { day: string }>(
       `SELECT external_id AS day FROM documents
        WHERE provider_id = ? AND source_id = ?
-         AND external_id NOT IN (SELECT DISTINCT day FROM note_entries)`,
+         AND external_id NOT LIKE '%/att/%' AND external_id NOT IN (SELECT DISTINCT day FROM note_entries)`,
     )
     .all(OMNESIS_NOTES_PROVIDER_ID, OMNESIS_NOTES_SOURCE_ID);
   // Persist explicit entry boundaries through the acknowledged projection path.
@@ -353,7 +357,7 @@ function daysToReconcile(db: Database.Database, vocabularyEnabled = false): stri
     .prepare<[string, string], { day: string }>(
       `SELECT external_id AS day FROM documents
        WHERE provider_id = ? AND source_id = ?
-         AND json_extract(metadata, '$.extra.chunkBoundaries') IS NULL`,
+         AND external_id NOT LIKE '%/att/%' AND json_extract(metadata, '$.extra.chunkBoundaries') IS NULL`,
     )
     .all(OMNESIS_NOTES_PROVIDER_ID, OMNESIS_NOTES_SOURCE_ID);
   // Source-owned metadata-only enrollment: old day projections had no safe
@@ -365,7 +369,7 @@ function daysToReconcile(db: Database.Database, vocabularyEnabled = false): stri
         .prepare<[string, string], { day: string }>(
           `SELECT external_id AS day FROM documents
          WHERE provider_id = ? AND source_id = ?
-           AND json_extract(metadata, '$.vocabularyText') IS NULL`,
+           AND external_id NOT LIKE '%/att/%' AND json_extract(metadata, '$.vocabularyText') IS NULL`,
         )
         .all(OMNESIS_NOTES_PROVIDER_ID, OMNESIS_NOTES_SOURCE_ID)
     : [];

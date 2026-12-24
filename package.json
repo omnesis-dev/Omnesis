@@ -13,6 +13,7 @@
     "packages/source-sdk",
     "packages/core",
     "packages/agent",
+    "packages/attachments",
     "packages/gateway-client",
     "packages/gateway",
     "packages/collector",

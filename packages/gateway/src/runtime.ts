@@ -2549,6 +2549,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
   // flushAll() then dispose(), beside the omnesis-chat runtime's teardown.
   let omnesisNotesRuntime:
     import("./sources/omnesis-notes/index.js").OmnesisNotesRuntime | undefined;
+  let shareService: import("./shares/service.js").ShareService | undefined;
   let voiceNoteService: import("./voice-notes/index.js").VoiceNoteService | undefined;
   let recordingService: import("./recordings/index.js").RecordingTranscriptionService | undefined;
   // Preparation follows current reviewed choices; paused restoration never loads voice models.
@@ -3343,6 +3344,9 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
       wsServer.broadcast(makeEvent("documents.upserted", { sourceId, count }));
       // Nudge the date-enrichment pass to pick up freshly ingested docs promptly.
       dateEnrichment.kick();
+    },
+    onShareService: (service) => {
+      shareService = service;
     },
     onVoiceNoteService: (service) => {
       voiceNoteService = service;
@@ -4884,6 +4888,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     await ownedProcessShutdown.join(conversationCleanup);
     // Voice notes: stop picking up queued notes. One being transcribed right now
     // is not awaited — it stays queued and is transcribed again after restart.
+    await shareService?.dispose();
     voiceNoteService?.dispose();
     recordingService?.dispose();
     stopVoicePolicy();

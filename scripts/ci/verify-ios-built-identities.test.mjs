@@ -32,7 +32,16 @@ with tempfile.TemporaryDirectory(prefix="omnesis-built-identities-") as temporar
     ]}]
     info["OmnesisCloudRelayURL"] = "https://relay.example.org"
     info["OmnesisSafariAccessGroup"] = f"EXAMPLE.{base}.safari"
+    info["OmnesisShareAccessGroup"] = f"EXAMPLE.{base}.share"
+    info["OmnesisShareContainer"] = f"group.{base}.share"
     bundles = {
+        "PlugIns/OmnesisShareExtension.appex": {
+            "CFBundleIdentifier": f"{base}.share-extension",
+            "OmnesisShareAccessGroup": info["OmnesisShareAccessGroup"],
+            "OmnesisShareContainer": info["OmnesisShareContainer"],
+            "NSExtension": {"NSExtensionPointIdentifier": "com.apple.share-services"},
+            "NSLocalNetworkUsageDescription": "Connect to the paired gateway.",
+        },
         "": info,
         "PlugIns/OmnesisNotificationService.appex": {
             "CFBundleIdentifier": f"{base}.notification-service",

@@ -243,17 +243,17 @@ When the user is away from the macOS build host, `devicectl install` doesn't wor
 
 `project.yml` defines a second application target, `OmnesisDemo`, that ships identical code to `Omnesis` but with a distinct identity:
 
-|                       | `Omnesis` (production)                                        | `OmnesisDemo`                                  |
-| --------------------- | ------------------------------------------------------------- | ---------------------------------------------- |
-| Bundle id             | `dev.omnesis.ios`                                             | `dev.omnesis.ios.demo`                         |
-| Display name          | Omnesis                                                       | Omnesis Demo                                   |
-| Info.plist            | `Info.plist`                                                  | `Info-Demo.plist`                              |
-| Entitlements          | `Omnesis.entitlements`                                        | `Omnesis-Demo.entitlements`                    |
-| Keychain access group | `dev.omnesis.ios` plus shared `dev.omnesis.ios.notifications` | `dev.omnesis.ios.demo`                         |
-| APS environment       | Debug `development`, Release `production`                     | Debug `development`, Release `production`      |
-| Apple Watch app       | `OmnesisWatch` + `OmnesisWatchWidgets`                        | `OmnesisDemoWatch` + `OmnesisDemoWatchWidgets` |
-| Extensions            | Control Center control, notification service, Safari capture  | none                                           |
-| Realtime voice        | Apple audio + secure WebSocket, Lab opt-in required           | same Apple transport and Lab opt-in            |
+|                       | `Omnesis` (production)                                                    | `OmnesisDemo`                                  |
+| --------------------- | ------------------------------------------------------------------------- | ---------------------------------------------- |
+| Bundle id             | `dev.omnesis.ios`                                                         | `dev.omnesis.ios.demo`                         |
+| Display name          | Omnesis                                                                   | Omnesis Demo                                   |
+| Info.plist            | `Info.plist`                                                              | `Info-Demo.plist`                              |
+| Entitlements          | `Omnesis.entitlements`                                                    | `Omnesis-Demo.entitlements`                    |
+| Keychain access group | `dev.omnesis.ios` plus shared `dev.omnesis.ios.notifications`             | `dev.omnesis.ios.demo`                         |
+| APS environment       | Debug `development`, Release `production`                                 | Debug `development`, Release `production`      |
+| Apple Watch app       | `OmnesisWatch` + `OmnesisWatchWidgets`                                    | `OmnesisDemoWatch` + `OmnesisDemoWatchWidgets` |
+| Extensions            | Control Center control, notification service, Safari capture, Share sheet | none                                           |
+| Realtime voice        | Apple audio + secure WebSocket, Lab opt-in required                       | same Apple transport and Lab opt-in            |
 
 Both apps install side-by-side on the same device. Because the keychain access groups differ, each app keeps its own paired gateway URL + token — pair the production app to your live gateway, pair the demo app to whatever the synth/replay demo gateway is serving (`scripts/start-demo-gateway.sh`), and flip between them by tapping the home-screen icon. **No more re-pairing your live setup just to demo.** Each app embeds its own watch app, built from the `WatchApp` / `WatchWidgets` templates in `project.yml`, so the demo app's complications reach the demo app's gateway.
 
@@ -292,6 +292,13 @@ ask for are listed twice, in `SafariBridgeRequest.swift` and
 `extension/src/safari/native-contract.ts`, and both are tested against
 `Tests/OmnesisTests/Fixtures/safari-bridge-requests.json`. Change all three
 together. See [README.md](README.md) § "Safari capture".
+
+The production Share extension and containing app compile
+`Sources/Omnesis/Share/`, the canonical `Intents/NotePairingOwner.swift` contract
+also used by the Watch, and the gateway credential shape used by widgets.
+Keep the Share App Group separate from the dedicated device-only Keychain
+group. See [README.md](README.md) § "Share sheet" for delivery, acknowledgement
+and pairing behavior. Include `testShareSheet` in the snapshot loop.
 
 ## SwiftUI previews + visual feedback loop — mandatory
 

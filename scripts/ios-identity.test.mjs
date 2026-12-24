@@ -75,6 +75,7 @@ describe("iOS build identities", () => {
       "OmnesisDemo",
       "OmnesisNotificationService",
       "OmnesisWidgets",
+      "OmnesisShareExtension",
       "OmnesisSafariExtension",
       "OmnesisWatch",
       "OmnesisWatchWidgets",
@@ -89,6 +90,7 @@ describe("iOS build identities", () => {
       OmnesisDemo: `${base}.demo`,
       OmnesisNotificationService: `${base}.notification-service`,
       OmnesisWidgets: `${base}.widgets`,
+      OmnesisShareExtension: `${base}.share-extension`,
       OmnesisSafariExtension: `${base}.safari-extension`,
       OmnesisWatch: `${base}.watchkitapp`,
       OmnesisWatchWidgets: `${base}.watchkitapp.widgets`,
@@ -131,7 +133,28 @@ describe("iOS build identities", () => {
         [...xml.matchAll(/<string>\$\(AppIdentifierPrefix\)([^<]+)<\/string>/g)].map((match) =>
           expanded(match[1], base),
         );
-      expect(group(production)).toEqual([base, shared, widgetShared, safariShared]);
+      const share = read("ios/OmnesisShareExtension.entitlements");
+      expect(group(production)).toEqual([
+        base,
+        shared,
+        widgetShared,
+        safariShared,
+        `${base}.share`,
+      ]);
+      expect(group(share)).toEqual([`${base}.share`]);
+      for (const entitlements of [share, production]) {
+        expect(expanded(entitlements, base)).toContain(`<string>group.${base}.share</string>`);
+      }
+      expect(demo).not.toContain("com.apple.security.application-groups");
+      for (const path of ["ios/Info.plist", "ios/Sources/OmnesisShareExtension/Info.plist"]) {
+        expect(expanded(plistValue(path, "OmnesisShareAccessGroup"), base)).toBe(
+          `$(AppIdentifierPrefix)${base}.share`,
+        );
+        expect(expanded(plistValue(path, "OmnesisShareContainer"), base)).toBe(
+          `group.${base}.share`,
+        );
+      }
+      expect(read("ios/Info-Demo.plist")).not.toContain("OmnesisShareAccessGroup");
       expect(group(demo)).toEqual([`${base}.demo`]);
       expect(group(service)).toEqual([shared]);
       expect(group(widgets)).toEqual([widgetShared]);
@@ -224,8 +247,13 @@ def write(relative, value):
     bundle.mkdir(parents=True, exist_ok=True)
     (bundle / "Info.plist").write_bytes(plistlib.dumps(value))
 common = {"NSLocalNetworkUsageDescription": "Connect to your gateway."}
+share = {"OmnesisShareAccessGroup": f"EXAMPLETEAM.{base}.share",
+    "OmnesisShareContainer": f"group.{base}.share"}
+write("Omnesis.app/PlugIns/OmnesisShareExtension.appex", {**common, **share,
+    "CFBundleIdentifier": f"{base}.share-extension",
+    "NSExtension": {"NSExtensionPointIdentifier": "com.apple.share-services"}})
 group = "EXAMPLETEAM." + base + ".notifications"
-write("Omnesis.app", {**common, "CFBundleIdentifier": base,
+write("Omnesis.app", {**common, **share, "CFBundleIdentifier": base,
     "BGTaskSchedulerPermittedIdentifiers": json.loads(sys.argv[3]),
     "OmnesisKeychainAccessGroup": group,
     "OmnesisSafariAccessGroup": "EXAMPLETEAM." + base + ".safari",
@@ -1411,7 +1439,13 @@ def write(relative, info):
         plistlib.dump(info, stream)
 
 group = f"EXAMPLETEAM.{base}.notifications"
-write("", {
+share = {"OmnesisShareAccessGroup": f"EXAMPLETEAM.{base}.share",
+    "OmnesisShareContainer": f"group.{base}.share"}
+write("PlugIns/OmnesisShareExtension.appex", {**share,
+    "CFBundleIdentifier": f"{base}.share-extension",
+    "NSLocalNetworkUsageDescription": "Connect to a fictional gateway.",
+    "NSExtension": {"NSExtensionPointIdentifier": "com.apple.share-services"}})
+write("", {**share,
     "CFBundleIdentifier": base,
     "BGTaskSchedulerPermittedIdentifiers": identifiers,
     "OmnesisKeychainAccessGroup": group,

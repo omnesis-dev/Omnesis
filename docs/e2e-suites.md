@@ -6,6 +6,8 @@ One suite, or one group of related suites, per entry, each on its own line, so t
 
 - `replay-scenarios.e2e.test.ts` (drives every replay-agent scenario via HTTP/SSE).
 
+- `share-notes.e2e.test.ts` (a stable gateway ingests a mixed mobile share with PDF text, a quote, a link and recorded speech, detects duplicate and conflicting retries, and preserves both searchable content and deletion across restarts).
+
 - `golden-corpus.e2e.test.ts` (snapshot-based ranking/people/search regression net over the LIKE-based `/documents/search`).
 
 - `search-quality.e2e.test.ts` (the SEMANTIC net golden-corpus omits — wires the real local embedder at `:8001` via `extraInference`, asserts recall@k + ordering on the real `POST /search` hybrid pipeline over an invented judged-query set where a lexical baseline loses; required dependency, so an unreachable `:8001` FAILS in CI and only skips on a local dev box; `scripts/test-embedder.sh start` serves the pinned model on the CPU there, as CI does; `OMNESIS_TEST_EMBEDDER_URL`/`OMNESIS_TEST_EMBEDDER_MODEL` override the defaults).
