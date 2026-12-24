@@ -117,13 +117,13 @@ struct StatusLine: View {
     let color: Color
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
-            // Half way up the letters of the first line, however many lines there are.
-            Circle()
-                .fill(color)
-                .frame(width: 7, height: 7)
+        HStack(alignment: .top, spacing: 6) {
+            // As tall as one line of the text, so the dot stands beside the first line at any text size.
+            Text(verbatim: " ")
+                .font(.subheadline.weight(.medium))
+                .frame(width: 7)
+                .overlay { Circle().fill(color).frame(width: 7, height: 7) }
                 .accessibilityHidden(true)
-                .alignmentGuide(.firstTextBaseline) { $0[.bottom] + 1.5 }
             Text(text).font(.subheadline.weight(.medium)).foregroundStyle(color)
         }
         .accessibilityElement(children: .combine)
