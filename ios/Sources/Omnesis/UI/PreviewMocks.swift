@@ -96,7 +96,9 @@ enum PreviewMocks {
             created: Date(timeIntervalSince1970: queued ? 1_755_518_000 : 1_755_500_000),
             boundary: UUID().uuidString,
             count: 2,
-            status: queued ? nil : "ready"
+            appendTo: queued ? UUID().uuidString : nil,
+            status: queued ? nil : "ready",
+            refusal: queued ? 409 : nil
         )
     }
 

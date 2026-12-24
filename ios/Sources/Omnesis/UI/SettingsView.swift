@@ -109,7 +109,7 @@ struct SettingsView: View {
                 }
 
                 Section {
-                    shareSettingsLink(paired: store.pairing != nil)
+                    shareSettingsLink(paired: store.pairing?.shareCredential != nil)
                     NavigationLink(value: SettingsDestination.notifications) {
                         Label("Notifications", systemImage: "bell")
                     }

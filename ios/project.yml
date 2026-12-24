@@ -447,6 +447,7 @@ targets:
         excludes:
           - PrivacyInfo.xcprivacy
       - path: Sources/OmnesisShareExtension/PrivacyInfo.xcprivacy
+      - path: Resources/Localizable.xcstrings
       - path: Sources/Omnesis/Share
       - path: Sources/Omnesis/Intents/NotePairingOwner.swift
       - path: Sources/Omnesis/Pairing/ExtensionGatewayCredential.swift

@@ -114,7 +114,9 @@ enum ShareFilePolicy {
     }
 
     private static func matchesAudio(_ data: Data, mime: String) -> Bool {
-        func has(_ token: String) -> Bool { data.range(of: Data(token.utf8)) != nil }
+        func has(_ token: String) -> Bool {
+            data.range(of: Data(token.utf8)) != nil
+        }
         switch mime {
         case "audio/ogg", "audio/opus":
             return data.starts(with: "OggS".utf8) && !has("theora") && (has("OpusHead") || has("vorbis") || has("FLAC"))

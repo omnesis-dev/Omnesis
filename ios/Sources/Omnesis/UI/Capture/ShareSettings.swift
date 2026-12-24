@@ -36,26 +36,28 @@ struct ShareSettings: View {
         Form {
             Section {
                 Picker("Link enrichment", selection: $settings.policy) {
-                    Text("Always enrich").tag(SharePreferences.Policy.always)
-                    Text("Ask each time").tag(SharePreferences.Policy.ask)
-                    Text("Never enrich").tag(SharePreferences.Policy.never)
+                    Text(String(localized: "Always enrich")).tag(SharePreferences.Policy.always)
+                    Text(String(localized: "Ask each time")).tag(SharePreferences.Policy.ask)
+                    Text(String(localized: "Never enrich")).tag(SharePreferences.Policy.never)
                 }
                 Picker("Include", selection: $settings.depth) {
-                    Text("Metadata").tag(SharePreferences.Depth.metadata)
-                    Text("Full text").tag(SharePreferences.Depth.full)
+                    Text(String(localized: "Metadata")).tag(SharePreferences.Depth.metadata)
+                    Text(String(localized: "Full text")).tag(SharePreferences.Depth.full)
                 }
-            } header: { Text("Default for this iPhone") } footer: {
-                Text("You can change each link before saving. Enrichment reveals the link and your gateway’s IP address to the site. "
-                    + "Full text can include articles and captions.")
+            } header: { Text(String(localized: "Default for this iPhone")) } footer: {
+                Text(String(localized: """
+                    You can change each link before saving. Enrichment reveals the link and your gateway’s IP address to the site. \
+                    Full text can include articles and captions.
+                    """))
             }
             if !settings.rules.isEmpty {
                 Section("Site preferences") {
                     ForEach(settings.rules.keys.sorted(), id: \.self) { host in
                         Picker(host, selection: $settings.rules[host]) {
-                            Text("Use default").tag(SharePreferences.Policy?.none)
-                            Text("Always enrich").tag(Optional(SharePreferences.Policy.always))
-                            Text("Ask each time").tag(Optional(SharePreferences.Policy.ask))
-                            Text("Never enrich").tag(Optional(SharePreferences.Policy.never))
+                            Text(String(localized: "Use default")).tag(SharePreferences.Policy?.none)
+                            Text(String(localized: "Always enrich")).tag(Optional(SharePreferences.Policy.always))
+                            Text(String(localized: "Ask each time")).tag(Optional(SharePreferences.Policy.ask))
+                            Text(String(localized: "Never enrich")).tag(Optional(SharePreferences.Policy.never))
                         }
                     }
                 }
@@ -78,10 +80,10 @@ struct ShareSettings: View {
                         }
                     }
                 }
-            } header: { Text("Recent shares") } footer: {
-                Text(
-                    "Omnesis retries when opened. This list and unsent files expire after seven days. Saved notes stay on your gateway."
-                )
+            } header: { Text(String(localized: "Recent shares")) } footer: {
+                Text(String(
+                    localized: "Open Omnesis to retry. Recent shares and unsent files expire in 7 days. Saved notes stay on your gateway."
+                ))
             }
         }
         .navigationTitle("Share sheet")
@@ -109,7 +111,7 @@ struct ShareSettings: View {
                 } catch { unavailable = true }
             }
         } message: { _ in
-            Text("An upload already in progress can still reach the gateway. Check Notes to delete any saved copy.")
+            Text(String(localized: "An upload already in progress can still reach the gateway. Check Notes to delete any saved copy."))
         }
     }
 
@@ -120,10 +122,14 @@ struct ShareSettings: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(entry.pending ? "Queued on iPhone" : "Saved to gateway").font(.headline)
                 Text(entry.created.formatted(date: .abbreviated, time: .shortened)).font(.footnote).foregroundStyle(.secondary)
-                if entry.refusal == 404 {
-                    Text("Update your gateway to accept shares.").font(.footnote)
+                if entry.canSaveAsNew {
+                    Text(String(localized: "The note may be full or deleted. You can keep this share in a new note.")).font(.footnote)
+                } else if entry.refusal == 403 {
+                    Text(String(localized: "Sharing requires admin access. Check this device’s permissions.")).font(.footnote)
+                } else if entry.refusal == 404 {
+                    Text(String(localized: "Update your gateway to accept shares.")).font(.footnote)
                 } else if let code = entry.refusal {
-                    Text("Upload refused (HTTP \(code.formatted(.number.grouping(.never)))).").font(.footnote)
+                    Text(String(localized: "Upload refused (HTTP \(code.formatted(.number.grouping(.never)))).")).font(.footnote)
                 }
             }
         }
@@ -133,7 +139,7 @@ struct ShareSettings: View {
         VStack(alignment: .leading, spacing: 12) {
             row(entry)
             HStack {
-                Button("Retry") { Task { await retry(entry) } }
+                Button(entry.canSaveAsNew ? "Save as new note" : "Retry") { Task { await retry(entry) } }
                 if working == entry.id { ProgressView() }
                 Spacer()
                 Button("Remove", role: .destructive) { removing = entry }
@@ -148,7 +154,12 @@ struct ShareSettings: View {
         working = entry.id
         defer { working = nil }
         do {
-            try await ShareTransport(access: access).deliver(entry, in: ShareAccess.outbox())
+            guard try access.read().shareOwner == entry.owner else { throw ShareError.ownerChanged }
+            let outbox = try ShareAccess.outbox()
+            let next = try await Task.detached(priority: .userInitiated) {
+                try entry.canSaveAsNew ? outbox.saveAsNew(entry) : entry
+            }.value
+            try await ShareTransport(access: access).deliver(next, in: outbox)
             refresh()
         } catch {
             refresh()
@@ -229,7 +240,7 @@ struct ShareDetails: View {
             Button("Metadata only") { Task { await enrich(index, depth: .metadata) } }
             Button("Full text") { Task { await enrich(index, depth: .full) } }
         } message: { _ in
-            Text("The website will see the link and your gateway’s IP address.")
+            Text(String(localized: "The website will see the link and your gateway’s IP address."))
         }
         .task(id: revision) {
             if receipt != nil, revision == 0 { return }

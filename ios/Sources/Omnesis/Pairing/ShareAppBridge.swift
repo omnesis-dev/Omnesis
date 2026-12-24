@@ -1,8 +1,28 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-#if os(iOS)
 import Foundation
+
+extension Pairing {
+    var shareCredential: ExtensionGatewayCredential? {
+        // Empty scopes on older pairings mean unknown. The gateway makes
+        // the authoritative access decision on every request.
+        guard scopes.isEmpty || scopes.contains("admin") else { return nil }
+        let credential = ExtensionGatewayCredential(
+            url: url,
+            token: token,
+            deviceId: deviceId,
+            generation: pairingGeneration,
+            tlsMode: tlsMode.rawValue,
+            fingerprint: fingerprint,
+            spkiFingerprint: spkiFingerprint,
+            directCandidates: directCandidates
+        )
+        return credential.isSecure ? credential : nil
+    }
+}
+
+#if os(iOS)
 
 /// The app reconciles staged shares on pairing changes, launch and foreground,
 /// just like the pending text-note queue. Cancellation preserves the body.
@@ -13,18 +33,7 @@ enum ShareAppBridge {
     static func configure(pairing: Pairing?) {
         guard let access = ShareAccess.current else { return }
         retry?.cancel()
-        let credential = pairing.map {
-            ExtensionGatewayCredential(
-                url: $0.url,
-                token: $0.token,
-                deviceId: $0.deviceId,
-                generation: $0.pairingGeneration,
-                tlsMode: $0.tlsMode.rawValue,
-                fingerprint: $0.fingerprint,
-                spkiFingerprint: $0.spkiFingerprint,
-                directCandidates: $0.directCandidates
-            )
-        }
+        let credential = pairing?.shareCredential
         do {
             try access.publish(credential)
         } catch {

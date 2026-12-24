@@ -30,12 +30,12 @@ struct ShareImageEditor: View {
                         .frame(maxWidth: .infinity)
                 }
                 if problem {
-                    Text("Couldn’t read this image. Try sharing a screenshot instead.").foregroundStyle(.red)
+                    Text(String(localized: "Couldn’t read this image. Try sharing a screenshot instead.")).foregroundStyle(.red)
                 }
                 Section {
                     Picker("Adjustment", selection: $redact) {
-                        Text("Crop").tag(false)
-                        Text("Black out").tag(true)
+                        Text(String(localized: "Crop")).tag(false)
+                        Text(String(localized: "Black out")).tag(true)
                     }
                     .pickerStyle(.segmented)
                 } footer: {

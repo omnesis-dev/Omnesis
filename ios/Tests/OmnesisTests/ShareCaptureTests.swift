@@ -143,6 +143,44 @@ final class ShareCaptureTests: XCTestCase {
         XCTAssertThrowsError(try outbox.update(entry, refusal: 401))
     }
 
+    func testDowngradedPairingClearsShareAccess() throws {
+        let url = try credential().url
+        func pairing(_ scopes: [String]) -> Pairing {
+            Pairing(
+                url: url,
+                token: "example",
+                accountId: "local",
+                deviceId: "demo",
+                gatewayName: "Example",
+                scopes: scopes,
+                tlsMode: .system
+            )
+        }
+        XCTAssertNotNil(pairing([]).shareCredential)
+        try access.publish(pairing(["admin"]).shareCredential)
+        XCTAssertEqual(try access.read().deviceId, "demo")
+        try access.publish(pairing(["read"]).shareCredential)
+        XCTAssertThrowsError(try access.read())
+    }
+
+    func testFullQueueDoesNotBlockAnotherPairing() throws {
+        let outbox = try ShareOutbox(root: root)
+        let first = try XCTUnwrap(credential().shareOwner)
+        let second = try XCTUnwrap(credential(host: "second.example.org").shareOwner)
+        func capture() throws -> ShareCapture {
+            try ShareCapture(annotation: "", items: SharePart.fromText("Quote"))
+        }
+        for _ in 0 ..< ShareOutbox.maxPending {
+            _ = try outbox.enqueue(capture(), owner: first)
+        }
+        XCTAssertThrowsError(try outbox.enqueue(capture(), owner: first)) { error in
+            XCTAssertEqual(error as? ShareError, .full)
+        }
+        let next = try outbox.enqueue(capture(), owner: second)
+        XCTAssertEqual(try outbox.list(for: second), [next])
+        XCTAssertEqual(try outbox.list(for: first).count, ShareOutbox.maxPending)
+    }
+
     func testNeverPublishesInsecureOrInvalidPairing() throws {
         let url = try XCTUnwrap(URL(string: "http://example.org"))
         try access.publish(.init(url: url, token: "test", deviceId: "unit", tlsMode: "system"))
@@ -223,6 +261,58 @@ extension ShareCaptureTests {
         XCTAssertEqual(receipt.id, parent)
         try await delivery.enrich(entry, index: 0, depth: .full)
         XCTAssertEqual(try outbox.list(for: owner).first?.pending, false)
+    }
+
+    func testRefusedAppendCanBeExplicitlyRetriedAsANewNoteWithoutDuplicatingFiles() async throws {
+        let owner = try XCTUnwrap(credential().shareOwner)
+        let outbox = try ShareOutbox(root: root)
+        let parent = UUID().uuidString
+        let file = root.appendingPathComponent("example.pdf")
+        let pdf = Data("%PDF-1.7".utf8) + Data([0, 255, 33, 13, 10])
+        try pdf.write(to: file)
+        let attachment = SharePart(kind: .file, value: "Example.pdf", source: file, mimeType: "application/pdf")
+        let capture = try ShareCapture(appendTo: parent, annotation: "New light", items: [attachment])
+        let initial = try outbox.enqueue(capture, owner: owner)
+        try FileManager.default.removeItem(at: file)
+        XCTAssertThrowsError(try outbox.saveAsNew(initial))
+        try outbox.update(initial, refusal: 409)
+        let conflict = try XCTUnwrap(outbox.list(for: owner).first)
+        XCTAssertTrue(conflict.canSaveAsNew)
+        let next = try outbox.saveAsNew(conflict)
+        XCTAssertThrowsError(try outbox.saveAsNew(conflict))
+        XCTAssertEqual(next.id, initial.id)
+        XCTAssertNil(next.appendTo)
+        XCTAssertFalse(next.canSaveAsNew)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: outbox.body(for: initial).path))
+        try outbox.update(initial, refusal: 409)
+        XCTAssertEqual(try outbox.list(for: owner), [next])
+        let delivery = ShareTransport(access: access) { request, file in
+            let bytes = try Data(contentsOf: XCTUnwrap(file))
+            XCTAssertNotNil(bytes.range(of: pdf))
+            XCTAssertNotNil(bytes.range(of: Data("New light".utf8)))
+            XCTAssertNotNil(bytes.range(of: Data(initial.id.utf8)))
+            XCTAssertNil(bytes.range(of: Data("appendTo".utf8)))
+            XCTAssertNil(bytes.range(of: Data(parent.utf8)))
+            return try Self.response(request, id: initial.id)
+        }
+        try await delivery.deliver(next, in: outbox)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: outbox.body(for: next).path))
+    }
+
+    func testRecentTargetsCountSuccessfulAppendsAndExcludeFullNotes() throws {
+        let owner = try XCTUnwrap(credential().shareOwner)
+        let outbox = try ShareOutbox(root: root)
+        let parts = try SharePart.fromText("Text")
+        let parent = try outbox.enqueue(ShareCapture(annotation: "", items: parts), owner: owner)
+        let capture = try ShareCapture(appendTo: parent.id, annotation: "", items: parts)
+        let child = try outbox.enqueue(capture, owner: owner)
+        let receipt = ShareReceipt(id: parent.id, status: "ready")
+        try outbox.update(parent, receipt: receipt)
+        XCTAssertEqual(try ShareOutbox.recentTargets(outbox.list(for: owner), adding: 15).first?.count, 1)
+        try outbox.update(child, receipt: receipt)
+        let records = try outbox.list(for: owner)
+        XCTAssertEqual(ShareOutbox.recentTargets(records, adding: 14).map(\.count), [2])
+        XCTAssertTrue(ShareOutbox.recentTargets(records, adding: 15).isEmpty)
     }
 
     func testFilesAreCopiedBeforeTemporaryProviderDisappears() throws {

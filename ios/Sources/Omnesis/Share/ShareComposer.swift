@@ -48,8 +48,13 @@ final class ShareDraft {
         parts.append(part)
     }
 
+    var targetFull: Bool {
+        guard let appendTo, let target = recent.first(where: { $0.id == appendTo }) else { return false }
+        return target.count + parts.count > ShareCapture.maxItems
+    }
+
     var canSave: Bool {
-        phase == .editing && !parts.isEmpty && annotation.utf16.count <= 8192 &&
+        phase == .editing && !targetFull && !parts.isEmpty && annotation.utf16.count <= 8192 &&
             !parts.contains {
                 ask.contains($0.id) ||
                     ($0.isAudio && !$0.keepOriginal && !$0.transcribe) ||
@@ -77,19 +82,19 @@ struct ShareComposer: View {
                     ContentUnavailableView(
                         "Queued on this iPhone",
                         systemImage: "clock.arrow.circlepath",
-                        description: Text("Open Omnesis to retry. Check Settings → Share sheet within seven days.")
+                        description: Text(String(localized: "Open Omnesis to retry. Check Settings → Share sheet within seven days."))
                     )
                 case .sent:
                     ContentUnavailableView(
                         "Saved to your gateway",
                         systemImage: "checkmark.circle",
-                        description: Text("Find it in Notes as processing finishes.")
+                        description: Text(String(localized: "Find it in Notes as processing finishes."))
                     )
                 case .unavailable:
                     ContentUnavailableView(
                         "Can’t save this share",
                         systemImage: "exclamationmark.triangle",
-                        description: Text(draft.problem ?? "Open Omnesis and check your pairing, then share again.")
+                        description: Text(draft.problem ?? "Open Omnesis and check that this iPhone is paired with admin access.")
                     )
                 }
             }
@@ -142,7 +147,9 @@ struct ShareComposer: View {
                 }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("Sites see the link and your gateway’s IP address. Change the default in Omnesis → Settings → Share sheet.")
+                Text(String(
+                    localized: "Sites see the link and your gateway’s IP address. Change the default in Omnesis → Settings → Share sheet."
+                ))
             }
             .sheet(item: $cropping) { part in
                 ShareImageEditor(part: part) { updated in
@@ -164,7 +171,7 @@ struct ShareComposer: View {
             Section {
                 if !draft.recent.isEmpty {
                     Picker("Save to", selection: $draft.appendTo) {
-                        Text("New note").tag(String?.none)
+                        Text(String(localized: "New note")).tag(String?.none)
                         ForEach(draft.recent) { entry in
                             Text(entry.created.formatted(date: .abbreviated, time: .shortened)).tag(Optional(entry.id))
                         }
@@ -188,9 +195,14 @@ struct ShareComposer: View {
             } header: {
                 Label(draft.destination, systemImage: "lock.fill").textCase(nil)
             } footer: {
+                if draft.targetFull {
+                    Text(String(
+                        localized: "This note would exceed 16 items. Choose New note or remove an item."
+                    )).foregroundStyle(.red)
+                }
                 if SharePreviewDetails.sensitive(draft.annotation) { secretWarning }
                 if draft.annotation.utf16.count > 8192 {
-                    Text("Shorten your note to 8,192 characters.").foregroundStyle(.red)
+                    Text(String(localized: "Shorten your note to 8,192 characters.")).foregroundStyle(.red)
                 }
             }
             if draft.skipped > 0 {
@@ -335,7 +347,7 @@ struct ShareComposer: View {
         if part.sensitive {
             Label("Sensitive link · enrichment off", systemImage: "lock.shield")
         } else if draft.ask.contains(part.id) {
-            Text("Enrich this link?").font(.headline)
+            Text(String(localized: "Enrich this link?")).font(.headline)
             HStack {
                 Button("Link only") {
                     item.enrich.wrappedValue = false
@@ -357,21 +369,21 @@ struct ShareComposer: View {
             Text(verbatim: part.value).textSelection(.enabled).font(.footnote)
             TextField("Start time in seconds", value: item.offsetSeconds, format: .number.grouping(.never)).keyboardType(.numberPad)
             if !(0 ... 604_800).contains(part.offsetSeconds ?? 0) {
-                Text("Choose a time between 0 and 604,800 seconds.").foregroundStyle(.red)
+                Text(String(localized: "Choose a time between 0 and 604,800 seconds.")).foregroundStyle(.red)
             }
             if let host = part.host, !part.sensitive {
                 Picker("Future shares from this site", selection: $draft.remember[host]) {
-                    Text("No change").tag(SharePreferences.Policy?.none)
-                    Text("Always enrich").tag(Optional(SharePreferences.Policy.always))
-                    Text("Ask each time").tag(Optional(SharePreferences.Policy.ask))
-                    Text("Never enrich").tag(Optional(SharePreferences.Policy.never))
+                    Text(String(localized: "No change")).tag(SharePreferences.Policy?.none)
+                    Text(String(localized: "Always enrich")).tag(Optional(SharePreferences.Policy.always))
+                    Text(String(localized: "Ask each time")).tag(Optional(SharePreferences.Policy.ask))
+                    Text(String(localized: "Never enrich")).tag(Optional(SharePreferences.Policy.never))
                 }
             }
         }
         if part.enrich {
             Picker("Include", selection: item.depth) {
-                Text("Metadata").tag(SharePreferences.Depth.metadata)
-                Text("Full text").tag(SharePreferences.Depth.full)
+                Text(String(localized: "Metadata")).tag(SharePreferences.Depth.metadata)
+                Text(String(localized: "Full text")).tag(SharePreferences.Depth.full)
             }
             .pickerStyle(.segmented)
         }
@@ -381,23 +393,27 @@ struct ShareComposer: View {
     private func footer(_ part: SharePart) -> some View {
         if part.kind == .url {
             if part.enrich || draft.ask.contains(part.id) {
-                Text(
-                    "The site receives the link and your gateway’s IP address. Full text includes available captions."
-                )
+                Text(String(
+                    localized: "The site receives the link and your gateway’s IP address. Full text includes available captions."
+                ))
             } else {
-                Text("Your gateway won’t visit this link.")
+                Text(String(localized: "Your gateway won’t visit this link."))
             }
         } else if part.isAudio {
-            Text("Choose what to keep. Transcription requires gateway dictation. Trim longer recordings to fit the 32 MB limit.")
+            Text(String(
+                localized: "Choose what to keep. Transcription requires gateway dictation. Trim longer recordings to fit the 32 MB limit."
+            ))
         } else if part.isImage {
-            Text("The gateway reads text with OCR if configured. Images are resized and stripped of location data before sending.")
-            Text("The gateway discards the image after processing. Only extracted text survives.")
+            Text(String(
+                localized: "The gateway reads text with OCR if configured. Images are resized and stripped of location data before sending."
+            ))
+            Text(String(localized: "The gateway discards the image after processing. Only extracted text survives."))
         } else if part.kind == .file, !part.keepOriginal {
-            Text("The gateway discards the original after text extraction, even if the file can’t be read.")
+            Text(String(localized: "The gateway discards the original after text extraction, even if the file can’t be read."))
         } else if !part.fields.isEmpty {
-            Text("Only checked fields will be shared. The contact photo and notes stay private.")
+            Text(String(localized: "Only checked fields will be shared. The contact photo and notes stay private."))
         } else if part.kind == .text {
-            Text("Saved as a quotation, separate from your note.")
+            Text(String(localized: "Saved as a quotation, separate from your note."))
         }
     }
 }

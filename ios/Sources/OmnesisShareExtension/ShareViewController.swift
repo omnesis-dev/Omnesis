@@ -45,9 +45,7 @@ final class ShareViewController: UIViewController {
             let selected = try await ShareProviderLoader(folder: folder).read(inputs)
             try Task.checkCancellation()
             if let owner, let records = try? ShareAccess.outbox().list(for: owner) {
-                let recent = records.filter {
-                    !$0.pending && $0.appendTo == nil && $0.count + selected.parts.count <= ShareCapture.maxItems
-                }
+                let recent = ShareOutbox.recentTargets(records, adding: selected.parts.count)
                 draft.recent = Array(recent.prefix(5))
             }
             draft.install(selected, preferences: preferences)

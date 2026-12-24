@@ -12,11 +12,16 @@ struct ShareOutbox: Sendable {
         let owner: NotePairingOwner
         let created: Date
         let boundary: String
-        let count: Int
+        var count: Int
         // The body is immutable. A missing or older policy cannot silently
         // replay a file that the current share sheet would refuse.
         var filePolicy: Int? = 1
         var appendTo: String?
+        var recovered: Bool?
+        var canSaveAsNew: Bool {
+            pending && refusal == 409 && appendTo != nil && filePolicy == 1
+        }
+
         var noteId: String {
             appendTo ?? id
         }
@@ -94,6 +99,8 @@ struct ShareOutbox: Sendable {
                 try files.removeItem(at: url)
                 return nil
             }
+            let obsolete = row.recovered == true ? "upload" : "new-note"
+            try? files.removeItem(at: directory(key).appendingPathComponent(obsolete))
             if !row.pending { try? files.removeItem(at: body(for: row)) }
             return row
         }
@@ -104,7 +111,21 @@ struct ShareOutbox: Sendable {
     }
 
     func body(for entry: Entry) -> URL {
-        directory(entry.id).appendingPathComponent("upload")
+        directory(entry.id).appendingPathComponent(entry.recovered == true ? "new-note" : "upload")
+    }
+
+    static func recentTargets(_ records: [Entry], adding count: Int) -> [Entry] {
+        let delivered = records.filter { !$0.pending }
+        var totals: [String: Int] = [:]
+        for record in delivered {
+            totals[record.noteId, default: 0] += record.count
+        }
+        return delivered.compactMap { record -> Entry? in
+            guard record.appendTo == nil, let total = totals[record.id], total + count <= ShareCapture.maxItems else { return nil }
+            var target = record
+            target.count = total
+            return target
+        }
     }
 
     func enqueue(_ capture: ShareCapture, owner: NotePairingOwner, now: Date = Date()) throws -> Entry {
@@ -124,7 +145,8 @@ struct ShareOutbox: Sendable {
         return try locked {
             let all = try entries(now: now)
             guard !all.contains(where: { $0.id == capture.id }) else { throw ShareError.duplicate }
-            guard all.filter(\.pending).count < Self.maxPending else { throw ShareError.full }
+            let waiting = all.filter { $0.pending && $0.owner == owner }
+            guard waiting.count < Self.maxPending else { throw ShareError.full }
             try files.moveItem(at: temporary, to: directory(entry.id))
             return entry
         }
@@ -135,7 +157,7 @@ struct ShareOutbox: Sendable {
     func update(_ entry: Entry, receipt: ShareReceipt? = nil, refusal: Int? = nil) throws {
         try locked {
             var row = try read(entry.id)
-            guard row.owner == entry.owner, row.boundary == entry.boundary, row.pending else { return }
+            guard row.owner == entry.owner, row.boundary == entry.boundary, row.noteId == entry.noteId, row.pending else { return }
             if let receipt {
                 guard receipt.id == row.noteId else { throw ShareError.invalidResponse }
                 row.status = receipt.status
@@ -146,10 +168,52 @@ struct ShareOutbox: Sendable {
         }
     }
 
+    /// Explicit recovery from a refused append. Keep the operation ID, so a
+    /// simultaneous successful append prevents creation of a duplicate note.
+    /// Swap the metadata pointer only after the new file is durable.
+    func saveAsNew(_ entry: Entry) throws -> Entry {
+        guard entry.canSaveAsNew, UUID(uuidString: entry.id) != nil else { throw ShareError.unsupported }
+        let upload = body(for: entry)
+        let folder = directory(entry.id)
+        let temporary = folder.appendingPathComponent(UUID().uuidString)
+        defer { try? files.removeItem(at: temporary) }
+        try rewriteAppend(upload, to: temporary, entry: entry)
+        return try locked {
+            var current = try read(entry.id)
+            guard current == entry else { throw ShareError.ownerChanged }
+            current.recovered = true
+            current.appendTo = nil
+            current.refusal = nil
+            let target = body(for: current)
+            try? files.removeItem(at: target)
+            try files.moveItem(at: temporary, to: target)
+            try JSONEncoder().encode(current).write(to: folder.appendingPathComponent("entry.json"), options: .atomic)
+            try? files.removeItem(at: upload)
+            return current
+        }
+    }
+
+    private func rewriteAppend(_ upload: URL, to target: URL, entry: Entry) throws {
+        let data = try Data(contentsOf: upload, options: .alwaysMapped)
+        let marker = Data("\r\n--\(entry.boundary)".utf8)
+        guard let start = data.range(of: Data("\r\n\r\n".utf8))?.upperBound,
+              let end = data.range(of: marker, in: start ..< data.endIndex)?.lowerBound,
+              var json = try JSONSerialization.jsonObject(with: data[start ..< end]) as? [String: Any],
+              json["id"] as? String == entry.id, json.removeValue(forKey: "appendTo") as? String == entry.appendTo
+        else { throw ShareError.unsupported }
+        try data[..<start].write(to: target, options: .withoutOverwriting)
+        let output = try FileHandle(forWritingTo: target)
+        defer { try? output.close() }
+        try output.seekToEnd()
+        try output.write(contentsOf: JSONSerialization.data(withJSONObject: json))
+        try output.write(contentsOf: data[end...])
+        try output.synchronize()
+    }
+
     func remove(_ entry: Entry) throws {
         try locked {
             let row = try read(entry.id)
-            guard row.owner == entry.owner, row.boundary == entry.boundary else { throw ShareError.ownerChanged }
+            guard row == entry else { throw ShareError.ownerChanged }
             try files.removeItem(at: directory(entry.id))
         }
     }

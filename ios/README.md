@@ -87,7 +87,9 @@ point to a recording. Add a photo, source link or quotation with the plus
 button. Audio transcription requires the gateway’s dictation model.
 
 In Settings → Share sheet, check delivery, retry
-queued items or change the default link behavior. Notes → View shared items
+queued items or change the default link behavior. If a note was deleted or
+filled up before your share arrived, choose Save as new note to recover
+the queued share. Notes → View shared items
 shows the results, retained originals and manual enrichment.
 
 The extension and app share a protected App Group for queued multipart files,
