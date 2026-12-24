@@ -149,12 +149,10 @@ struct PhotoCopiesSettingsSection: View {
                 Button("Keep copies") { Task { await copies.turnOff(deleteCopies: false) } }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text(
-                    """
-                    New photos will no longer be copied. If you delete the copies, photos can still be found by their text, \
-                    but not by what they show. If you keep them, they stay searchable.
-                    """
-                )
+                Text(String(localized: """
+                New photos will no longer be copied. If you delete the copies, photos can still be found by their text, \
+                but not by what they show. If you keep them, they stay searchable.
+                """))
             }
             .task(id: copies.isOn) { await followIndexing() }
         }
@@ -179,14 +177,17 @@ struct PhotoCopiesSettingsSection: View {
                 Button("Delete copies", role: .destructive) { Task { await copies.turnOff(deleteCopies: true) } }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("Photos can still be found by their text, but not by what they show.")
+                Text(String(localized: "Photos can still be found by their text, but not by what they show."))
             }
     }
 
     private var explanation: some View {
         let lines = lines
         return VStack(alignment: .leading, spacing: 8) {
-            Text("Keeps a small copy of each photo on your gateway so you can search for what is in it. Originals stay on this phone.")
+            Text(String(localized: """
+            Keeps a small copy of each photo on your gateway so you can search for what is in it. \
+            Originals stay on this phone.
+            """))
             if let remote = lines.remote { Text(remote) }
             if let cost = lines.cost { Text(cost) }
             if let phone = lines.phone {

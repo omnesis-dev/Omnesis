@@ -25,14 +25,14 @@ struct ImageSearchProgressCard: View {
             }
             VStack(alignment: .leading, spacing: 4) {
                 if status.servingPrevious {
-                    Text("Searches still use the previous model until this finishes.")
+                    Text(String(localized: "Searches still use the previous model until this finishes."))
                 }
                 if status.failed > 0 {
-                    Text("The model could not read \(status.failed.formatted()) images.")
+                    Text(String(localized: "The model could not read \(status.failed.formatted()) images."))
                 }
                 if let recipient = status.recipientLine { Text(recipient) }
                 if status.bytes > 0 {
-                    Text("Small copies use \(ModelManagement.formatBytes(Int(clamping: status.bytes))) on your gateway.")
+                    Text(String(localized: "Small copies use \(ModelManagement.formatBytes(Int(clamping: status.bytes))) on your gateway."))
                 }
             }
             .scaledFont(size: 12)
@@ -72,13 +72,11 @@ struct RemoteImageModelConfirmation: ViewModifier {
             Button("Send copies and use") { onConfirm(option) }
             Button("Cancel", role: .cancel) {}
         } message: { option in
-            Text(
-                """
-                \(recipient(option)) will receive the small copy of every image Omnesis keeps, including phone photos, \
-                pictures from messages, email and files, and web page screenshots, and the words you search for. \
-                Originals are not sent.
-                """
-            )
+            Text(String(localized: """
+            \(recipient(option)) will receive the small copy of every image Omnesis keeps, including phone photos, \
+            pictures from messages, email and files, and web page screenshots, and the words you search for. \
+            Originals are not sent.
+            """))
         }
     }
 }

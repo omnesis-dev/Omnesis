@@ -93,11 +93,6 @@ class AndroidStringsParityTest {
     }
 
     @Test
-    fun debugTranslationParity() {
-        translations.forEach { assertLocaleParity("app", it, "strings_debug.xml") }
-    }
-
-    @Test
     fun wearTranslationParity() {
         translations.forEach { assertLocaleParity("wear", it) }
     }

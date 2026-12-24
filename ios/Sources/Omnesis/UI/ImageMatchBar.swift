@@ -40,15 +40,17 @@ struct ImageMatchBar: View {
     }
 
     private var text: Text {
-        guard !imagesOnly, let matches else { return Text("Showing only pictures") }
-        return matches == 1 ? Text("1 picture matches") : Text("\(matches.formatted()) pictures match")
+        guard !imagesOnly, let matches else { return Text(String(localized: "Showing only pictures")) }
+        return Text(matches == 1
+            ? String(localized: "1 picture matches")
+            : String(localized: "\(matches.formatted()) pictures match"))
     }
 
     private var button: some View {
         Button {
             onChange(!imagesOnly)
         } label: {
-            (imagesOnly ? Text("Show all results") : Text("Show only pictures"))
+            (imagesOnly ? Text(String(localized: "Show all results")) : Text(String(localized: "Show only pictures")))
                 .scaledFont(size: 13, weight: .medium)
                 .foregroundStyle(Theme.accent)
                 .frame(minHeight: 44)

@@ -1115,6 +1115,7 @@ export function deleteDocuments(
   cursorRow = "",
   streamId = "",
   enqueueCascade = false,
+  withAttachments = true,
 ): string[] {
   if (
     externalIds.length === 0 ||
@@ -1123,11 +1124,12 @@ export function deleteDocuments(
     return [];
   }
   // A split document is deleted as one: naming any of its parts names them all.
-  // An attachment goes with what carried it, which is all a source may name.
-  const whole = wholeExternalIds(db, sourceId, streamId, externalIds);
-  externalIds = [
-    ...new Set([...whole, ...attachmentExternalIds(db, providerId, sourceId, streamId, whole)]),
-  ];
+  externalIds = wholeExternalIds(db, sourceId, streamId, externalIds);
+  if (withAttachments) {
+    // An attachment goes with what carried it, which is all a source may name.
+    const attachments = attachmentExternalIds(db, providerId, sourceId, streamId, externalIds);
+    externalIds = [...new Set([...externalIds, ...attachments])];
+  }
   const deletedIds: string[] = [];
   for (let i = 0; i < externalIds.length; i += DELETE_IN_LIST_CHUNK) {
     const chunk = externalIds.slice(i, i + DELETE_IN_LIST_CHUNK);
@@ -1385,7 +1387,17 @@ export function deleteDocumentForRetention(
           .get(providerId, sourceId, externalId)?.original_document_id ?? null
       );
     }
-    const deleted = deleteDocuments(db, providerId, sourceId, [externalId]);
+    const deleted = deleteDocuments(
+      db,
+      providerId,
+      sourceId,
+      [externalId],
+      undefined,
+      "",
+      "",
+      false,
+      false,
+    );
     // The caller cleans up after the one document it named. Any further part
     // of a split whole went with it, and its cleanup is queued for the sweep.
     enqueueDocumentCascade(
