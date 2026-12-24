@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { realpath, mkdtemp, mkdir, rm, writeFile, readFile, chmod } from "node:fs/promises";
+import { realpath, mkdtemp, mkdir, rename, rm, writeFile, readFile, chmod } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, afterEach, expect, test as vitestTest, vi } from "vitest";
@@ -142,15 +142,21 @@ test("joined installs and cancelled operations never become permission to restor
   ).rejects.toMatchObject({ name: "AbortError" });
 });
 
-test("an install directory mutation invalidates an old confirmation even after its entry is removed", async () => {
-  const first = await DesktopRestoreProtection.capture(profile, signal, dependencies),
-    identity = first.identity();
-  const path = join(profile.configDir, "invented-lifecycle-entry");
-  await writeFile(path, "metadata", { mode: 0o600 });
-  await rm(path, { force: true });
-  const after = await DesktopRestoreProtection.capture(profile, signal, dependencies);
-  expect(after.matches(identity)).toBe(false);
-  expect(after.matchesProtection(identity)).toBe(true);
-  first.close();
-  after.close();
+test("a library that keeps running stays the one its owner reviewed", async () => {
+  const reviewed = await DesktopRestoreProtection.capture(profile, signal, dependencies);
+  const identity = reviewed.identity();
+  reviewed.close();
+  const path = join(profile.configDir, "invented-running-library-file");
+  await writeFile(`${path}.tmp`, "first", { mode: 0o600 });
+  await rename(`${path}.tmp`, path);
+  await rm(path);
+  const running = await DesktopRestoreProtection.capture(profile, signal, {
+    ...dependencies,
+    read: async () => {
+      await writeFile(path, "written while its protection is read", { mode: 0o600 });
+      return key;
+    },
+  });
+  expect(running.matches(identity)).toBe(true);
+  running.close();
 });

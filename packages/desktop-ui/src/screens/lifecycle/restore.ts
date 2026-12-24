@@ -32,6 +32,7 @@ export class RestoreScreen extends Screen {
       }),
     );
     flow.onReplacing = () => app.takeOver(this);
+    flow.onUntouched = () => app.handBack(this);
     // Leaving the page drops the imported copy. A library being replaced keeps the page, and one
     // that is being replaced as the application closes is left to finish or to be recovered.
     this.own(() => {
@@ -53,6 +54,7 @@ export class RestoreScreen extends Screen {
           ui.statusCard({ name: "restore-error", kind: "failed", title: flow.failure }),
         this.#content(),
         flow.busy &&
+          flow.step !== "checking" &&
           ui.progress({
             name: "restore-progress",
             label: flow.cancelling

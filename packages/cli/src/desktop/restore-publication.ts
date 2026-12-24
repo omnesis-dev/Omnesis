@@ -228,7 +228,7 @@ export async function buildDesktopRestorePublication(options: {
         new AbortController().signal,
       );
       try {
-        if (!protectedNow.matchesProtection(identity))
+        if (!protectedNow.matches(identity))
           throw new Error("The target library protection changed");
       } finally {
         protectedNow.close();

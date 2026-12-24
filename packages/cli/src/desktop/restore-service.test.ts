@@ -48,10 +48,8 @@ vi.mock("./restore-protection.js", () => ({
           root,
           keyDigest: "1".repeat(64),
           markerDigest: "2".repeat(64),
-          rootChangeTime: "fixture",
         }),
         matches: () => true,
-        matchesProtection: () => true,
         close: () => {},
       };
     }

@@ -583,6 +583,114 @@ describe("restoring a backup", () => {
     expect(app.session.library).toBeDefined();
   });
 
+  const refuse = () => {
+    throw new LifecycleError("OPERATION_FAILED", "The restore step could not finish.");
+  };
+
+  async function replace(answers: Record<string, (params?: Record<string, unknown>) => unknown>) {
+    const saved = backup(answers);
+    const harness = await open(home, restoreScreen, saved.answers);
+    harness.ui.results.set("pickFiles", [saved.archive]);
+    await harness.ui.act("restore-choose");
+    await vi.waitFor(() => expect(harness.ui.find("restore-apply")).toBeDefined());
+    await harness.ui.act("restore-apply");
+    await harness.ui.act("restore-apply-question", "choose", "confirm");
+    await harness.ui.settle();
+    return harness;
+  }
+
+  it.each([
+    ["for the first time", () => status("idle")],
+    ["after an earlier restore", () => status("complete", { operationId: id })],
+  ])("gives the window back when a restore never began, %s", async (_when, restoreStatus) => {
+    const { ui, app } = await replace({ restoreStatus, restoreApply: refuse });
+    expect(ui.get("restore-error").props.title).toContain("could not finish");
+    expect(ui.find("restore-unverified")).toBeUndefined();
+    expect(ui.find("restore-apply")).toBeUndefined();
+    expect(ui.get("restore-choose").props.disabled).toBeFalsy();
+    expect(app.session.library).toBeDefined();
+    app.nav.back();
+    await ui.settle();
+    expect(ui.page.props.title).toBe("Ask");
+  });
+
+  it("offers to start the previous library when a restore was undone", async () => {
+    let phase = "idle";
+    const { ui } = await replace({
+      restoreStatus: () => status(phase, phase === "idle" ? {} : { operationId: id }),
+      restoreApply: () => {
+        phase = "rolled-back";
+        return refuse();
+      },
+    });
+    expect(ui.get("restore-applied").props.title).toBe("Your previous library is back in place");
+    await ui.act("restore-start");
+    expect(ui.find("restore-finished")).toBeDefined();
+  });
+
+  it("knows the previous library is back when the answer to going back was lost", async () => {
+    let phase = "idle";
+    const { ui } = await replace({
+      restoreStatus: () =>
+        status(phase, phase === "idle" ? {} : { operationId: id, canRecover: phase === "pending" }),
+      restoreApply: () => {
+        phase = "pending";
+        return applied;
+      },
+      restoreRecover: () => {
+        phase = "rolled-back";
+        return refuse();
+      },
+    });
+    await ui.act("restore-go-back");
+    await ui.act("restore-go-back-question", "choose", "confirm");
+    await ui.settle();
+    expect(ui.get("restore-applied").props.title).toBe("Your previous library is back in place");
+    await ui.act("restore-start");
+    expect(ui.page.props.title).toBe("Your previous library is running");
+  });
+
+  it("shows no progress on a backup before one is chosen", async () => {
+    let answer: (value: unknown) => void = () => {};
+    const { ui } = await open(
+      home,
+      restoreScreen,
+      backup({ restoreStatus: () => new Promise((resolve) => (answer = resolve)) }).answers,
+    );
+    expect(ui.find("restore-progress")).toBeUndefined();
+    answer(status("idle"));
+    await vi.waitFor(() => expect(ui.find("restore-choose")).toBeDefined());
+  });
+
+  it("offers the way on when a restore stopped halfway", async () => {
+    let phase = "idle";
+    const { ui } = await replace({
+      restoreStatus: () =>
+        status(phase, phase === "idle" ? {} : { operationId: id, canRecover: true }),
+      restoreApply: () => {
+        phase = "recovery-required";
+        return refuse();
+      },
+    });
+    expect(ui.find("restore-interrupted")).toBeDefined();
+    expect(ui.find("restore-go-back")).toBeDefined();
+  });
+
+  it("says that it doesn’t know while the lifecycle can’t tell, then finds out", async () => {
+    let silent = false;
+    const { ui } = await replace({
+      restoreStatus: () => (silent ? refuse() : status("idle")),
+      restoreApply: () => {
+        silent = true;
+        return refuse();
+      },
+    });
+    expect(ui.find("restore-unverified")).toBeDefined();
+    silent = false;
+    await ui.act("restore-check");
+    expect(ui.find("restore-choose")).toBeDefined();
+  });
+
   it("asks for the recovery code and never keeps it", async () => {
     const locked = {
       kind: "desktopRestorePreview",

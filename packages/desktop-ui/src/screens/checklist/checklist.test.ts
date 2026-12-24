@@ -141,16 +141,29 @@ describe("whether this computer is ready", () => {
   });
 
   it("gives a collector a minute to come back before it needs its owner", async () => {
-    library.devices = [computer(HERE, "Desk", { online: false })];
+    library.devices = [computer(HERE, "Desk")];
     library.sources = [source("notes")];
-    library.health = [{ sourceId: "notes:local", state: "unavailable" }];
+    library.health = [{ sourceId: "notes:local", state: "synced" }];
     await open();
-    expect(app.readiness.state).toBe("checking");
-    await pass(ui, 90_000);
+    expect(app.readiness.state).toBe("ready");
+    library.devices = [computer(HERE, "Desk", { online: false })];
+    await pass(ui, 45_000);
+    expect(app.readiness.state).toBe("ready");
+    await pass(ui, 75_000);
     expect(app.readiness.title).toBe("This computer needs to reconnect");
     library.devices = [computer(HERE, "Desk")];
     await pass(ui, 30_000);
     expect(app.readiness.state).toBe("ready");
+  });
+
+  it("gives a collector that has not started yet longer than one that went away", async () => {
+    library.devices = [computer(HERE, "Desk", { online: false })];
+    library.sources = [source("notes")];
+    await open();
+    await pass(ui, 150_000);
+    expect(app.readiness.state).toBe("checking");
+    await pass(ui, 60_000);
+    expect(app.readiness.title).toBe("This computer needs to reconnect");
   });
 
   it("notices within seconds that a collector came back", async () => {
@@ -168,7 +181,7 @@ describe("whether this computer is ready", () => {
     library.health = [{ sourceId: "notes:local", state: "needs-auth" }];
     await open({ ...collectingState, connection: readyState.connection });
     expect(app.readiness.requirements).toMatchObject([{ id: "devices", state: "checking" }]);
-    await pass(ui, 90_000);
+    await pass(ui, 210_000);
     expect(app.readiness.title).toBe("This computer needs to reconnect");
   });
 
