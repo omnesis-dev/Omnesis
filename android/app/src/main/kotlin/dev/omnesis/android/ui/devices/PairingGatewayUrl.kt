@@ -31,6 +31,3 @@ fun pairingNoun(kind: String?): String = when (kind) {
     "android" -> "Android phone"
     else -> "device"
 }
-
-/** "an iPhone", "an Android phone", "a device". */
-fun pairingWithArticle(noun: String): String = "${if (noun == "device") "a" else "an"} $noun"

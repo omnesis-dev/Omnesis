@@ -50,8 +50,8 @@ class GatewaySettingsLogicTest {
     }
 
     @Test fun a_limit_is_read_in_the_owners_number_format() {
-        assertEquals(1_610_612_736L, storageLimitBytes("1,5", Locale.FRANCE))
-        assertEquals("1,5", storageLimitText(1_610_612_736L, Locale.FRANCE))
+        assertEquals(1_500_000_000L, storageLimitBytes("1,5", Locale.FRANCE))
+        assertEquals("1,5", storageLimitText(1_500_000_000L, Locale.FRANCE))
         for (text in listOf("0", "-1", "lots", "")) assertNull(text, storageLimitBytes(text, Locale.US))
     }
 

@@ -312,7 +312,8 @@ class AccessGalleryScreenshotTest {
     }
     private fun deletion(level: String) {
         home()
-        compose.onNode(hasText(level) and hasClickAction()).performTouchInput { longClick() }
+        compose.onNode(hasText(level) and hasClickAction()).performClick()
+        compose.onNodeWithText("Delete access level…").performScrollTo().performClick()
     }
     private fun filter(account: AccessSourceInstance = fixture.source, gateway: FilterEditorGateway = fixture.gateway, policy: SourceFilter = fixture.policy) = show {
         SourceFilterEditor(account, fixture.level.id, "answer", policy, true, gateway, onClose = {}, icon = fixture.icons(account.id), nameFor = fixture.names) {}

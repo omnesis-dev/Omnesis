@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
@@ -44,6 +45,12 @@ import dev.omnesis.android.transport.settings.retentionDays
 import dev.omnesis.android.transport.settings.sourceTotals
 import dev.omnesis.android.transport.settings.storageInstant
 import dev.omnesis.android.transport.settings.visibleTrims
+import dev.omnesis.android.ui.common.ActionRow
+import dev.omnesis.android.ui.common.GroupedContent
+import dev.omnesis.android.ui.common.GroupedSection
+import dev.omnesis.android.ui.common.LinkRow
+import dev.omnesis.android.ui.common.ToggleRow
+import dev.omnesis.android.ui.common.ValueRow
 import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
@@ -75,26 +82,29 @@ internal fun StorageSourceContent(
         catalog.familyLabel(sourceId), "load storage", state, navigation.onBack, actions.retry, navigation.onOpenSettings,
     ) { value ->
         val total = remember(value) { value.sourceTotals().firstOrNull { it.id == sourceId } }
-            ?: return@GatewaySettingsPage Note(stringResource(R.string.gateway_settings_no_source_documents_are_stored))
+            ?: return@GatewaySettingsPage GroupedSection { NoteRow(stringResource(R.string.gateway_settings_no_source_documents_are_stored)) }
         val busy = state.busy != null
         val jobs = value.visibleTrims(sourceId)
-        Section(footer = stringResource(R.string.gateway_settings_current_storage_grouped_by_source_date)) {
-            Note(total.id)
+        GroupedSection(footer = stringResource(R.string.gateway_settings_current_storage_grouped_by_source_date)) {
+            total.id.substringAfter(':', "").takeIf { it.isNotEmpty() && it != "local" }?.let {
+                ValueRow(stringResource(R.string.gateway_settings_account), it)
+            }
             ValueRow(stringResource(R.string.gateway_settings_estimated_total), bytes(total.bytes))
-            if (total.months.isEmpty()) Note(stringResource(R.string.gateway_settings_no_dated_storage_to_plot)) else MonthChart(total.months, before)
+            if (total.months.isEmpty()) NoteRow(stringResource(R.string.gateway_settings_no_dated_storage_to_plot))
+            else GroupedContent { MonthChart(total.months, before) }
         }
         Retention(value.retentionDays(sourceId), busy, onClear = { actions.retention(sourceId, null) }, onReview = { keeping = it })
-        Section(
+        GroupedSection(
             stringResource(R.string.gateway_settings_trim_stored_history),
             stringResource(R.string.gateway_settings_the_estimate_covers_complete_months),
         ) {
             CutoffRow(before) { before = it }
             ValueRow(stringResource(R.string.gateway_settings_estimated_size), bytes(total.estimateBefore(before.instant())))
-            ActionButton(stringResource(R.string.gateway_settings_trim), !busy && jobs.none { it.active }, danger = true) { trimming = true }
+            ActionRow(stringResource(R.string.gateway_settings_trim), enabled = !busy && jobs.none { it.active }, danger = true) { trimming = true }
             jobs.forEach { job ->
                 val text = trimText(job)
                 if (job.active || job.cleanupPending == true) WaitingRow(text)
-                else Note(text, if (job.state == "failed") Tone.DANGER else Tone.PLAIN)
+                else NoteRow(text, if (job.state == "failed") Tone.DANGER else Tone.PLAIN)
             }
         }
     }
@@ -132,23 +142,25 @@ private fun Retention(current: Int?, busy: Boolean, onClear: () -> Unit, onRevie
     val saved = current?.toString().orEmpty()
     var days by remember(saved) { mutableStateOf(saved) }
     var problem by remember { mutableStateOf(false) }
-    Section(
+    GroupedSection(
         stringResource(R.string.gateway_settings_rolling_retention),
         stringResource(R.string.gateway_settings_omnesis_will_automatically_remove_older),
     ) {
-        Field(
-            days,
-            {
-                days = it
-                problem = false
-            },
-            label = stringResource(R.string.gateway_settings_days_to_keep),
-            placeholder = stringResource(R.string.gateway_settings_keep_all_dates),
-            keyboard = KeyboardType.Number,
-            error = problem,
-        )
-        if (problem) Note(stringResource(R.string.gateway_settings_enter_a_number_of_days_from_1_to, number(MAX_RETENTION_DAYS)), Tone.DANGER)
-        ActionButton(stringResource(R.string.gateway_settings_save_rolling_retention), !busy && days != saved) {
+        GroupedContent {
+            Field(
+                days,
+                {
+                    days = it
+                    problem = false
+                },
+                label = stringResource(R.string.gateway_settings_days_to_keep),
+                placeholder = stringResource(R.string.gateway_settings_keep_all_dates),
+                keyboard = KeyboardType.Number,
+                error = problem,
+            )
+            if (problem) Note(stringResource(R.string.gateway_settings_enter_a_number_of_days_from_1_to, number(MAX_RETENTION_DAYS)), Tone.DANGER)
+        }
+        ActionRow(stringResource(R.string.gateway_settings_save_rolling_retention), enabled = !busy && days != saved) {
             val count = days.trim().toIntOrNull()?.takeIf { it in 1..MAX_RETENTION_DAYS }
             problem = days.isNotBlank() && count == null
             if (count != null) onReview(count) else if (!problem) onClear()
@@ -201,9 +213,7 @@ private const val MAX_BARS = 180L
 @Composable
 private fun CutoffRow(before: LocalDate, onChange: (LocalDate) -> Unit) {
     var choosing by remember { mutableStateOf(false) }
-    LinkRow({ choosing = true }) {
-        Box(Modifier.weight(1f)) { ValueRow(stringResource(R.string.gateway_settings_remove_before_utc), before.text()) }
-    }
+    LinkRow(stringResource(R.string.gateway_settings_remove_before_utc), value = before.text()) { choosing = true }
     if (!choosing) return
     val latest = today()
     val picker = rememberDatePickerState(
@@ -244,19 +254,19 @@ internal fun StorageCleanupContent(
         stringResource(R.string.gateway_settings_this_can_remove_every_completed_backup)
     GatewaySettingsPage(stringResource(R.string.gateway_settings_clean_up), "load storage", state, navigation.onBack, actions.retry, navigation.onOpenSettings) { value ->
         val running = value.cleanupJobs.orEmpty().any { it.target == target.wire && it.active }
-        Section(footer = explanation(target)) {
+        GroupedSection(footer = explanation(target)) {
             ChoiceRow(
                 stringResource(R.string.gateway_settings_what_to_remove), value.cleanupTargets(), target, name = { cleanupTitle(it.wire) }, onSelect = { target = it },
             )
             CutoffRow(before) { before = it }
             if (target == StorageCleanupTarget.BACKUPS) {
                 ToggleRow(stringResource(R.string.gateway_settings_keep_the_newest_completed_backup), keepNewest) { keepNewest = it }
-                if (everyBackup) Note(noBackupLeft, Tone.DANGER)
+                if (everyBackup) NoteRow(noBackupLeft, Tone.DANGER)
             }
         }
-        Section {
-            ActionButton(stringResource(R.string.gateway_settings_clean_up), state.busy == null && !running, danger = true) { confirming = true }
-            if (running) Note(stringResource(R.string.gateway_settings_a_cleanup_is_already_active_for_this))
+        GroupedSection {
+            ActionRow(stringResource(R.string.gateway_settings_clean_up), enabled = state.busy == null && !running, danger = true) { confirming = true }
+            if (running) NoteRow(stringResource(R.string.gateway_settings_a_cleanup_is_already_active_for_this))
         }
     }
     if (confirming) {

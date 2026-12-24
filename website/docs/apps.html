@@ -601,10 +601,10 @@ Expires in 599s. Scopes: admin, read, push:claim, write:apple-health, write:acti
           <a href="agent">The agent</a>.
         </p>
         <p>
-          <strong>Settings → Gateway</strong> holds Configure Models, Configure Devices, Policies,
-          and Authorize an MCP connection. The first three open as child pages; Authorize opens the
-          code-gated access flow (a sheet on iPhone) described under
+          <strong>Settings → Assistants</strong> holds Access and Policies, described under
           <a href="#privacy-controls">Privacy controls</a>.
+          <strong>Settings → Gateway</strong> holds Models, Devices, Gateway settings and Omnesis
+          Lab. A line in a warning colour under a row says what on that page needs you.
         </p>
         <p>
           <strong>Settings → Gateway settings</strong>, on both phones, holds what the portal's
@@ -1359,7 +1359,7 @@ Expires in 599s. Scopes: admin, read, push:claim, write:apple-health, write:acti
           When an AI agent asks to connect, the phone gets a notification with no details in it. Tap
           it, or scan the QR code on the agent's approval page with the phone's camera, to open the
           request in the app, choose its access level, and approve or deny it; the same screen is
-          under <strong>Settings → Gateway → Authorize an MCP connection</strong>.
+          under <strong>Settings → Access → + → Connect an agent → Enter code</strong>.
         </p>
         <p>
           <strong>Settings → Access</strong> manages the agents once they are connected. It holds
@@ -1375,17 +1375,17 @@ Expires in 599s. Scopes: admin, read, push:claim, write:apple-health, write:acti
           <strong>Settings → Policies</strong> lists every privacy policy and marks the default. Tap
           <strong>+</strong> to create one from a built-in template. Open a policy to read or edit
           it, and use its menu to see its version history, rename, duplicate or delete it. Before a
-          change is saved, the app shows every line it adds or removes and the access it reaches. An
-          older version can be compared with the current one and restored. Changing policies needs a
-          gateway that accepts changes from a paired phone; with an older one the app says to update
-          Omnesis and policies stay readable. An exchange reviewed under a named policy says so on
-          its detail screen.
+          change is saved, the app names the rules it adds, removes or changes and the access it
+          reaches; <strong>Line by line</strong> opens every changed line. An older version can be
+          compared with the current one and restored. Changing policies needs a gateway that accepts
+          changes from a paired phone; with an older one the app says to update Omnesis and policies
+          stay readable. An exchange reviewed under a named policy says so on its detail screen.
         </p>
         <p>
           <strong>Settings → Access → Approval hook</strong> sets up the
           <a href="connect#approval-hook">external privacy approval service</a>, replaces its
-          credential, or turns it off. The credential is shown once, so copy it to your service
-          before closing that screen.
+          password, or turns it off. The password is shown once, so copy it to your service before
+          closing that screen.
         </p>
         <p>
           A document can be deleted from its page or from a source's recent list, and the prompt

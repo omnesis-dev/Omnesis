@@ -3,14 +3,17 @@
 
 package dev.omnesis.android.ui.privacy
 
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -24,10 +27,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -38,10 +41,13 @@ import androidx.compose.ui.unit.dp
 import dev.omnesis.android.R
 import dev.omnesis.android.designsystem.components.LoadingRows
 import dev.omnesis.android.designsystem.components.LoadingStyle
+import dev.omnesis.android.designsystem.theme.OmRadius
 import dev.omnesis.android.designsystem.theme.OmSpacing
 import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.designsystem.theme.OmnesisColors
+import dev.omnesis.android.ui.common.GroupedSection
 import dev.omnesis.android.ui.privacy.PrivacyPolicyDiff.Kind
+import dev.omnesis.android.ui.settings.gateway.NoteRow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -79,21 +85,25 @@ internal fun LazyListScope.policyDiff(comparison: PolicyComparison) {
         return
     }
     if (result.added == 0 && result.removed == 0) {
-        item("same") { PolicyHint(stringResource(R.string.policy_diff_same)) }
+        item("same") { GroupedSection { NoteRow(stringResource(R.string.policy_diff_same)) } }
         return
     }
     item("legend") {
         val c = OmTheme.colors
         val style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold)
         Row(
-            Modifier.padding(bottom = OmSpacing.sm),
+            Modifier.padding(horizontal = OmSpacing.xs).padding(bottom = OmSpacing.sm),
             horizontalArrangement = Arrangement.spacedBy(OmSpacing.md),
         ) {
             Text(stringResource(R.string.policy_diff_added_count, result.added), style = style, color = c.success)
             Text(stringResource(R.string.policy_diff_removed_count, result.removed), style = style, color = c.danger)
         }
     }
-    itemsIndexed(result.rows) { _, row -> PolicyDiffRow(row) }
+    itemsIndexed(result.rows) { index, row ->
+        val top = if (index == 0) OmRadius.large else 0.dp
+        val bottom = if (index == result.rows.lastIndex) OmRadius.large else 0.dp
+        Box(Modifier.clip(RoundedCornerShape(top, top, bottom, bottom))) { PolicyDiffRow(row) }
+    }
     if (result.totalPages > 1) item("pages") { PolicyDiffPages(result) { comparison.page = it } }
 }
 
@@ -140,7 +150,7 @@ private fun PolicyDiffRow(row: PrivacyPolicyDiff.Row) {
                 Modifier
                     .fillMaxWidth()
                     .background(if (line.kind == Kind.SAME) c.bgSecondary else tint.copy(alpha = 0.12f))
-                    .padding(horizontal = OmSpacing.sm, vertical = 3.dp)
+                    .padding(horizontal = OmSpacing.lg, vertical = 3.dp)
                     .clearAndSetSemantics { contentDescription = "$spoken: ${line.text}" },
             ) {
                 Text(

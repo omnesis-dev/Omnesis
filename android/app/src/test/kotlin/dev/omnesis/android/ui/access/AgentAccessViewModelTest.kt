@@ -10,6 +10,7 @@ import dev.omnesis.android.transport.dto.AccessLevelTarget
 import dev.omnesis.android.transport.dto.OmnesisJson
 import dev.omnesis.android.transport.http.GatewayHttp
 import dev.omnesis.android.ui.common.OpenViewModels
+import java.util.Collections
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -32,7 +33,6 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
-import java.util.Collections
 
 /** The agent pages over a scripted gateway: what a change sends, and what the page says when it is refused. */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -113,21 +113,24 @@ class AgentAccessViewModelTest {
         answer("DELETE /admin/access/host-agents/agent-1", """{"error":"default-would-apply"}""", 409)
         answer("DELETE /admin/access/host-agents/agent-1?fallback=default")
         val vm = connection()
-        vm.show(AccessConnectionState.Page.HOST)
         val agent = fixtures.hosts().bindings[0].agents[0]
+        vm.open(AccessHostChange.Agent(agent = agent))
         vm.removeAgent(agent)
         val asked = vm.settled()
         assertEquals(agent, asked.fallback)
         assertNull(asked.problem)
+        assertEquals(AccessConnectionState.Page.CHANGE, asked.page)
         vm.removeAgent(agent, acceptingDefault = true)
-        assertEquals(accessWords(R.string.access_host_agent_removed_default, agent.agent, agent.person), vm.settled().notice)
+        val removed = vm.settled()
+        assertEquals(accessWords(R.string.access_host_agent_removed_default, "researcher-1", agent.person), removed.notice)
+        assertEquals(AccessConnectionState.Page.HOST, removed.page)
     }
 
     @Test fun a_hooks_secret_leaves_with_its_page() {
         val hook = """{"url":"https://agents.example.com/omnesis","host":"agents.example.com"}"""
         answer("PUT /admin/access/connections/aurora/hook", """{"hook":$hook,"secret":"whsec_example"}""")
         val vm = connection()
-        vm.show(AccessConnectionState.Page.HOST)
+        vm.show(AccessConnectionState.Page.HOOK)
         vm.setHook(" https://agents.example.com/omnesis ")
         assertEquals("whsec_example", vm.settled().hook.secret)
         vm.show(AccessConnectionState.Page.DETAIL)

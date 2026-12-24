@@ -3,6 +3,8 @@
 
 package dev.omnesis.android.screenshots
 
+import dev.omnesis.android.ui.privacy.PolicyNotice
+import dev.omnesis.android.ui.privacy.PolicyMessage
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalInspectionMode
@@ -61,6 +63,12 @@ class PrivacyPolicyEditingScreenshotTest {
         Omnesis may share short summaries of my notes and calendar.
 
         ## Never share
+        | Topic | Existence | Summary | Exact details |
+        | --- | --- | --- | --- |
+        | Calendar | Allow | Allow | Approval required |
+        | Health | Approval required | Deny | Deny |
+        | Money | Allow | Approval required | Deny |
+
         - Exact dates and places
         - Names of people outside my household
         - Amounts of money
@@ -72,6 +80,8 @@ class PrivacyPolicyEditingScreenshotTest {
     private val edited = saved
         .replace("- Exact dates and places", "- Exact dates, times and places")
         .replace("- Amounts of money", "- Amounts of money\n- Account names")
+        .replace("| Calendar | Allow | Allow | Approval required |", "| Calendar | Allow | Allow | Allow |\n| Travel | Allow | Approval required | Deny |")
+        .replace("| Health | Approval required | Deny | Deny |\n", "")
 
     private val reading = PrivacyPolicyUiState(
         loading = false,
@@ -195,6 +205,11 @@ class PrivacyPolicyEditingScreenshotTest {
     )
 
     @Test fun hookOn() = hook("approval_hook_on", hookOn)
+
+    @Test @Config(qualifiers = "w411dp-h1200dp-xxhdpi") fun hookRefused() = hook("approval_hook_refused", hookOn.copy(
+        editing = true, form = ApprovalHookForm(url = "https://approvals.example.org/omnesis", signed = false, trusted = true),
+        notice = PolicyNotice(PolicyMessage.Gateway("The service did not answer."), failed = true),
+    ))
 
     @Test fun hookCredential() = hook("approval_hook_credential", hookOn.copy(credential = "example-credential-shown-once"))
 

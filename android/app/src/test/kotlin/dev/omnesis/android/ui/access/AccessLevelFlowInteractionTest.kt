@@ -151,15 +151,15 @@ class AccessLevelFlowInteractionTest {
         }
         assertEquals(0, closed)
     }
-    @Test fun deletingAnUnusedLevelFromTheListAsksForConfirmationFirst() {
+    @Test fun deletingAnUnusedLevelFromItsPageAsksForConfirmationFirst() {
         val level = AccessLevelSummary("saved-level", "Project helper", 7, listOf(AccessGrantRule.notes()), 0)
         val catalogue = overview.copy(levels = listOf(level))
         val deleted = mutableListOf<AccessLevelSummary>()
         compose.setContent { CompositionLocalProvider(LocalInspectionMode provides true) { OmnesisTheme {
-            AccessHomeContent(AccessManagementState(catalogue), gateway, onClose = {}, onDelete = { deleted += it })
+            AccessHomeContent(AccessManagementState(catalogue, AccessLevelDraft.opening(level, catalogue)), gateway, onClose = {}, onDelete = { deleted += it })
         } } }
         compose.onNodeWithText("Delete “Project helper”?").assertDoesNotExist()
-        compose.onNodeWithText("Project helper").performTouchInput { longClick() }
+        compose.onNodeWithText("Delete access level…").performScrollTo().performClick()
         compose.onNodeWithText("Delete “Project helper”?").assertExists()
         assertTrue(deleted.isEmpty())
         compose.onNodeWithText("Delete").performClick()
@@ -171,9 +171,9 @@ class AccessLevelFlowInteractionTest {
         val catalogue = overview.copy(levels = listOf(level))
         var deleted = 0
         compose.setContent { CompositionLocalProvider(LocalInspectionMode provides true) { OmnesisTheme {
-            AccessHomeContent(AccessManagementState(catalogue), gateway, onClose = {}, onDelete = { deleted++ })
+            AccessHomeContent(AccessManagementState(catalogue, AccessLevelDraft.opening(level, catalogue)), gateway, onClose = {}, onDelete = { deleted++ })
         } } }
-        compose.onNodeWithText("Project helper").performTouchInput { longClick() }
+        compose.onNodeWithText("Delete access level…").performScrollTo().performClick()
         compose.onNodeWithText("This access level is still in use").assertExists()
         compose.onNodeWithText("Move its connections and integrations off it first.").assertExists()
         compose.onNodeWithText("Delete “Project helper”?").assertDoesNotExist()
@@ -192,14 +192,14 @@ class AccessLevelFlowInteractionTest {
         compose.onNodeWithText("OK").performClick()
         assertEquals(1, dismissed)
     }
-    @Test fun theLevelPageHoldsOnlyEditingDecisions() {
+    @Test fun theLevelPageHoldsItsDecisionsAndItsDeletion() {
         val level = AccessLevelSummary("saved-level", "Project helper", 7, listOf(AccessGrantRule.notes()), 0)
         val catalogue = overview.copy(levels = listOf(level))
         var draft by mutableStateOf(AccessLevelDraft.opening(level, catalogue))
         compose.setContent { CompositionLocalProvider(LocalInspectionMode provides true) { OmnesisTheme {
             AccessHomeContent(AccessManagementState(catalogue, draft), gateway, onClose = { closed++ }, onUpdate = { draft = it })
         } } }
-        compose.onNodeWithText("Delete access level", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Delete access level…").assertExists()
         compose.onNodeWithText("Cancel").assertDoesNotExist()
         compose.onNodeWithContentDescription("Change name").performClick()
         compose.onNodeWithText("What should this access level be called?").assertExists()

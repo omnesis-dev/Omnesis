@@ -4,113 +4,90 @@
 package dev.omnesis.android.ui.devices
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Android
 import androidx.compose.material.icons.outlined.Devices
 import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material.icons.outlined.Hub
-import androidx.compose.material.icons.outlined.KeyboardArrowDown
-import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.Laptop
-import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Power
 import androidx.compose.material.icons.outlined.Smartphone
 import androidx.compose.material.icons.outlined.Terminal
-import androidx.compose.material.icons.outlined.VpnKey
-import androidx.compose.material.icons.outlined.Warning
+import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material.icons.outlined.Web
 import androidx.compose.material3.CenterAlignedTopAppBar
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import dev.omnesis.android.designsystem.components.LoadingRows
+import androidx.lifecycle.repeatOnLifecycle
+import dev.omnesis.android.R
 import dev.omnesis.android.designsystem.components.LoadingStyle
 import dev.omnesis.android.designsystem.components.LoadingView
+import dev.omnesis.android.designsystem.components.OmSpinner
 import dev.omnesis.android.designsystem.components.SourceIcon
 import dev.omnesis.android.designsystem.components.SourceIconModel
-import dev.omnesis.android.designsystem.components.OmSpinner
-import dev.omnesis.android.designsystem.theme.OmRadius
 import dev.omnesis.android.designsystem.theme.OmSpacing
 import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.designsystem.theme.OmnesisTheme
 import dev.omnesis.android.transport.dto.AgentIntegrationCapability
 import dev.omnesis.android.transport.dto.DeviceCapabilities
-import dev.omnesis.android.transport.dto.DeviceEnrollmentRecord
 import dev.omnesis.android.transport.dto.DeviceForgetData
 import dev.omnesis.android.transport.dto.DeviceRecord
 import dev.omnesis.android.transport.dto.TokenRecord
-import dev.omnesis.android.ui.common.GatewayErrorView
-import dev.omnesis.android.ui.common.Loadable
-import dev.omnesis.android.ui.common.PullToRefresh
 import dev.omnesis.android.ui.access.IntegrationLevelDialog
 import dev.omnesis.android.ui.access.IntegrationLevelTarget
-import dev.omnesis.android.ui.common.TimeFormat
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.repeatOnLifecycle
-import dev.omnesis.android.R
-import dev.omnesis.android.transport.dto.DeviceDoctorEntry
-import dev.omnesis.android.transport.dto.ManagedInstallation
+import dev.omnesis.android.ui.common.ActionRow
+import dev.omnesis.android.ui.common.GatewayErrorView
+import dev.omnesis.android.ui.common.GroupedRow
+import dev.omnesis.android.ui.common.GroupedSection
+import dev.omnesis.android.ui.common.Loadable
+import dev.omnesis.android.ui.common.PageHeader
+import dev.omnesis.android.ui.common.PullToRefresh
 import kotlinx.coroutines.delay
 
 /** How often an update or a health check still under way is read again. */
@@ -118,15 +95,14 @@ private const val CARE_POLL_MS = 3_000L
 
 /**
  * Device-management screen — Android counterpart of the iOS `DevicesView` and a
- * port of the portal's Settings → Devices tab. Lists every paired device with
- * its kind, live-connection state, and paired / activity times; expanding a row reveals
- * the credentials (tokens) minted for it. Reached from the Settings Gateway card.
+ * port of the portal's Settings → Devices tab. Lists every paired device by how it is
+ * connected; a row opens the device's own page ([DevicePage]).
  *
  * Beyond listing, this surface mutates: update a device or check its health, take
  * back a phone's relay access, revoke a token or a device, forget a revoked device
  * (each destructive one behind a confirm), and pair a new device (one-time code +
  * generated QR). Credentials with custom scopes are issued from the CLI, so the
- * card only points there. Mutations follow the refresh-after-mutation +
+ * page only points there. Mutations follow the refresh-after-mutation +
  * last-action-wins notice pattern.
  */
 @Composable
@@ -194,7 +170,7 @@ fun DevicesScreen(
         onBack = onBack,
         onRetry = vm::load,
         onRefresh = { vm.load(); care.refresh(); tailscaleJoins.refresh() },
-        onExpand = vm::loadTokens,
+        onLoadTokens = vm::loadTokens,
         onRevokeToken = { tokenId, deviceId -> care.dismissNotice(); vm.revokeToken(tokenId, deviceId) },
         onOpenForgetDevice = { care.dismissNotice(); vm.openForget(it) },
         forget = forget,
@@ -263,7 +239,7 @@ fun DevicesContent(
     onBack: () -> Unit,
     onRetry: () -> Unit,
     onRefresh: () -> Unit = onRetry,
-    onExpand: (String) -> Unit = {},
+    onLoadTokens: (String) -> Unit = {},
     onRevokeToken: (String, String) -> Unit = { _, _ -> },
     onOpenForgetDevice: (DeviceRecord) -> Unit = {},
     forget: DevicesViewModel.ForgetState? = null,
@@ -274,8 +250,10 @@ fun DevicesContent(
     onPairingRequests: (() -> Unit)? = null,
     onDismissNotice: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
-    otherExpanded: Boolean = false,
+    /** The device whose page opens at once. */
     focusedDeviceId: String? = null,
+    /** The instant relative times ("just now", "5m ago") are measured from. */
+    now: Long = System.currentTimeMillis(),
     sourceLabel: (String) -> String = { it.substringBefore(":") },
     sourceIcon: (String) -> SourceIconModel = { SourceIconModel() },
     integrationAccess: IntegrationAccess? = null,
@@ -287,7 +265,33 @@ fun DevicesContent(
     var withdrawConfirm by remember { mutableStateOf<DeviceRecord?>(null) }
     var revokeTokenConfirm by remember { mutableStateOf<Pair<String, String>?>(null) }
 
-    Scaffold(
+    var opened by rememberSaveable { mutableStateOf(focusedDeviceId) }
+    val open = (devices as? Loadable.Content)?.value?.firstOrNull { it.id == opened }
+
+    if (open != null) {
+        val leave = { onDismissNotice(); opened = null }
+        BackHandler(onBack = leave)
+        DevicePage(
+            device = open,
+            tokens = tokens[open.id],
+            isThis = open.id == thisDeviceId,
+            answer = notice?.takeIf { it.deviceId == null || it.deviceId == open.id },
+            health = care.health?.get(open.id),
+            asking = care.asking,
+            managed = care.managed?.takeIf { it.keepsDevicePaired(open.id) },
+            onUpdate = if (open in updatableDevices(listOf(open), care.target)) ({ updateConfirm = listOf(open) }) else null,
+            onRunHealth = { careActions.onRunHealth(open.id) },
+            onWithdrawRelay = { withdrawConfirm = open },
+            onLoadTokens = { onLoadTokens(open.id) },
+            onRevokeDevice = { revokeDeviceConfirm = open },
+            onForgetDevice = { onOpenForgetDevice(open) },
+            onRepairDevice = { onRepairDevice(open) },
+            onRevokeToken = { revokeTokenConfirm = it to open.id },
+            now = now,
+            integrationAccess = integrationAccess,
+            onBack = leave,
+        )
+    } else Scaffold(
         containerColor = c.bgPrimary,
         topBar = {
             CenterAlignedTopAppBar(
@@ -295,20 +299,20 @@ fun DevicesContent(
                     IconButton(onClick = onBack) {
                         Icon(
                             Icons.AutoMirrored.Outlined.ArrowBack,
-                            contentDescription = "Back to Settings",
+                            contentDescription = stringResource(R.string.gateway_settings_back),
                             tint = c.accent,
                         )
                     }
                 },
-                title = { Text("Devices", style = MaterialTheme.typography.titleMedium, color = c.textPrimary) },
+                title = { Text(stringResource(R.string.settings_nav_devices), style = MaterialTheme.typography.titleMedium, color = c.textPrimary) },
                 actions = {
                     if (onPairingRequests != null) {
                         IconButton(onClick = onPairingRequests) {
-                            Icon(Icons.Outlined.VerifiedUser, contentDescription = "Pairing requests", tint = c.textPrimary)
+                            Icon(Icons.Outlined.VerifiedUser, contentDescription = stringResource(R.string.devices_requests), tint = c.textPrimary)
                         }
                     }
                     IconButton(onClick = onPair) {
-                        Icon(Icons.Outlined.Add, contentDescription = "Pair a device", tint = c.textPrimary)
+                        Icon(Icons.Outlined.Add, contentDescription = stringResource(R.string.pair_title), tint = c.textPrimary)
                     }
                 },
                 colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
@@ -335,21 +339,12 @@ fun DevicesContent(
                             DevicesList(
                                 devices = devices.value,
                                 thisDeviceId = thisDeviceId,
-                                tokens = tokens,
-                                notice = notice,
+                                notice = notice?.takeIf { it.deviceId == null },
                                 care = care,
+                                now = now,
+                                onOpen = { onDismissNotice(); opened = it.id },
                                 onUpdate = { updateConfirm = it },
-                                onRunHealth = careActions.onRunHealth,
-                                onWithdrawRelay = { withdrawConfirm = it },
-                                onExpand = onExpand,
-                                onRevokeDevice = { revokeDeviceConfirm = it },
-                                onForgetDevice = onOpenForgetDevice,
-                                onRepairDevice = onRepairDevice,
-                                onRevokeToken = { tokenId, deviceId -> revokeTokenConfirm = tokenId to deviceId },
-                                onDismissNotice = onDismissNotice,
-                                otherExpanded = otherExpanded,
-                                focusedDeviceId = focusedDeviceId,
-                                integrationAccess = integrationAccess,
+                                onRunHealth = { careActions.onRunHealth(null) },
                             )
                         }
                     }
@@ -396,9 +391,9 @@ fun DevicesContent(
     }
     revokeTokenConfirm?.let { (tokenId, deviceId) ->
         ConfirmDialog(
-            title = "Revoke token?",
-            body = "Any process still using this token will start getting 401s on its next request.",
-            confirmLabel = "Revoke",
+            title = stringResource(R.string.device_revoke_token),
+            body = stringResource(R.string.device_revoke_token_help),
+            confirmLabel = stringResource(R.string.device_care_revoke_confirm),
             onConfirm = { onRevokeToken(tokenId, deviceId); revokeTokenConfirm = null },
             onDismiss = { revokeTokenConfirm = null },
         )
@@ -508,12 +503,12 @@ private fun ConfirmDialog(
         onDismissRequest = onDismiss,
         containerColor = c.bgSecondary,
         title = { Text(title, color = c.textPrimary) },
-        text = { Text(body, color = c.textSecondary, style = MaterialTheme.typography.bodySmall) },
+        text = { Text(body, color = c.textSecondary) },
         confirmButton = {
             androidx.compose.material3.TextButton(onClick = onConfirm) { Text(confirmLabel, color = c.danger) }
         },
         dismissButton = {
-            androidx.compose.material3.TextButton(onClick = onDismiss) { Text("Cancel", color = c.accent) }
+            androidx.compose.material3.TextButton(onClick = onDismiss) { Text(stringResource(R.string.settings_cancel), color = c.textSecondary) }
         },
     )
 }
@@ -566,686 +561,73 @@ internal fun PairDeviceSheetContent(
     )
 }
 
+/** The paired devices: this phone, those connected now, the rest, and those whose access was taken back. */
 @Composable
 private fun DevicesList(
     devices: List<DeviceRecord>,
     thisDeviceId: String?,
-    tokens: Map<String, Loadable<List<TokenRecord>>>,
     notice: DevicesViewModel.Notice?,
     care: DeviceCareUi,
+    now: Long,
+    onOpen: (DeviceRecord) -> Unit,
     onUpdate: (List<DeviceRecord>) -> Unit,
-    onRunHealth: (String?) -> Unit,
-    onWithdrawRelay: (DeviceRecord) -> Unit,
-    onExpand: (String) -> Unit,
-    onRevokeDevice: (DeviceRecord) -> Unit,
-    onForgetDevice: (DeviceRecord) -> Unit,
-    onRepairDevice: (DeviceRecord) -> Unit,
-    onRevokeToken: (String, String) -> Unit,
-    onDismissNotice: () -> Unit,
-    otherExpanded: Boolean,
-    focusedDeviceId: String?,
-    integrationAccess: IntegrationAccess?,
+    onRunHealth: () -> Unit,
 ) {
-    var showOther by remember { mutableStateOf(otherExpanded || focusedDeviceId != null) }
     val grouped = remember(devices, thisDeviceId) { DeviceGrouping.group(devices, thisDeviceId) }
-    LaunchedEffect(focusedDeviceId, devices) {
-        if (focusedDeviceId != null && devices.any { it.id == focusedDeviceId }) {
-            onExpand(focusedDeviceId)
-        }
-    }
-
     val updatable = remember(devices, care.target) { updatableDevices(devices, care.target) }
-    val card: @Composable (DeviceRecord, Boolean) -> Unit = { device, isThis ->
-        DeviceCard(
-            device = device,
-            isThis = isThis,
-            tokens = tokens[device.id],
-            failure = notice?.takeIf { it.deviceId == device.id && !it.ok }?.text,
-            health = care.health?.get(device.id),
-            asking = care.asking,
-            managed = care.managed?.takeIf { it.keepsDevicePaired(device.id) },
-            onUpdate = if (device in updatable) ({ onUpdate(listOf(device)) }) else null,
-            onRunHealth = { onRunHealth(device.id) },
-            onWithdrawRelay = { onWithdrawRelay(device) },
-            onExpand = { onExpand(device.id) },
-            onRevokeDevice = { onRevokeDevice(device) },
-            onForgetDevice = { onForgetDevice(device) },
-            onRepairDevice = { onRepairDevice(device) },
-            onRevokeToken = { tokenId -> onRevokeToken(tokenId, device.id) },
-            integrationAccess = integrationAccess,
-        )
-    }
-
-    LazyColumn(
-        Modifier.fillMaxWidth(),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(OmSpacing.lg),
-        verticalArrangement = Arrangement.spacedBy(OmSpacing.md),
-    ) {
-        item("stats") { DevicesStatsBar(devices) }
-        if (updatable.isNotEmpty() || care.health != null) {
-            item("fleet") {
-                FleetActions(
-                    updatable = updatable.size,
-                    healthOffered = care.health != null,
-                    asking = care.asking,
-                    onUpdateAll = { onUpdate(updatable) },
-                    onRunHealth = { onRunHealth(null) },
-                )
+    val (revoked, paired) = grouped.other.partition { it.revoked }
+    val group: @Composable (Int, List<DeviceRecord>) -> Unit = { title, members ->
+        if (members.isNotEmpty()) {
+            GroupedSection(stringResource(title)) {
+                members.forEach { DeviceListRow(it, isThis = it.id == grouped.thisDevice?.id, updates = it in updatable, now = now) { onOpen(it) } }
             }
         }
-        // A notice about one device is rendered in that device's card instead:
-        // the only affordance that can refuse — Forget, on a revoked device —
-        // lives in a group the user had to scroll to and expand, so a banner
-        // pinned to the top of the list would paint off-screen.
-        notice?.takeIf { it.deviceId == null }?.let { n ->
-            item("notice") { NoticeBanner(n, onDismissNotice) }
-        }
-
-        grouped.thisDevice?.let { device ->
-            item("h-this") { GroupHeader("This device", null) }
-            item("c-${device.id}") {
-                card(device, true)
-            }
-        }
-
-        item("h-live") { GroupHeader("Live connections", grouped.live.size) }
-        if (grouped.live.isEmpty()) {
-            item("connected-empty") {
-                Text("No other live connections right now.", fontSize = 12.sp, color = OmTheme.colors.textMuted)
-            }
-        } else {
-            items(grouped.live, key = { "l-${it.id}" }) { device ->
-                card(device, false)
-            }
-        }
-
-        if (grouped.other.isNotEmpty()) {
-            item("h-other") {
-                OtherDevicesToggle(grouped.other.size, showOther) { showOther = !showOther }
-            }
-            if (showOther) {
-                items(grouped.other, key = { "o-${it.id}" }) { device ->
-                    card(device, false)
-                }
-            }
-        }
-
-        item("footer") {
-            Text(
-                "Tap a device to see its credentials.",
-                fontSize = 11.sp,
-                color = OmTheme.colors.textMuted,
-                modifier = Modifier.padding(top = OmSpacing.sm),
-            )
-        }
     }
-}
-
-@Composable
-private fun GroupHeader(title: String, count: Int?) {
-    val c = OmTheme.colors
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = Modifier.padding(top = OmSpacing.sm),
-    ) {
-        Text(
-            title.uppercase(),
-            fontSize = 11.sp,
-            fontWeight = FontWeight.SemiBold,
-            letterSpacing = 0.5.sp,
-            color = c.textMuted,
-        )
-        if (count != null) CountPill(count)
-    }
-}
-
-@Composable
-private fun CountPill(n: Int) {
-    val c = OmTheme.colors
-    Text(
-        n.toString(),
-        fontSize = 11.sp,
-        fontWeight = FontWeight.Medium,
-        color = c.textSecondary,
-        modifier = Modifier
-            .clip(CircleShape)
-            .background(c.bgTertiary)
-            .padding(horizontal = 7.dp, vertical = 1.dp),
-    )
-}
-
-@Composable
-private fun OtherDevicesToggle(count: Int, expanded: Boolean, onToggle: () -> Unit) {
-    val c = OmTheme.colors
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(OmRadius.medium))
-            .clickable { onToggle() }
-            .padding(top = OmSpacing.sm),
-    ) {
-        Icon(
-            if (expanded) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.KeyboardArrowDown,
-            contentDescription = null,
-            tint = c.textMuted,
-            modifier = Modifier.size(16.dp),
-        )
-        Text(
-            "OTHER DEVICES",
-            fontSize = 11.sp,
-            fontWeight = FontWeight.SemiBold,
-            letterSpacing = 0.5.sp,
-            color = c.textMuted,
-        )
-        CountPill(count)
-    }
-}
-
-@Composable
-private fun NoticeBanner(notice: DevicesViewModel.Notice, onDismiss: () -> Unit) {
-    val c = OmTheme.colors
-    val tint = if (notice.ok) c.success else c.danger
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(OmRadius.medium))
-            .background(tint.copy(alpha = 0.10f))
-            .border(1.dp, tint.copy(alpha = 0.4f), RoundedCornerShape(OmRadius.medium))
-            .clickable { onDismiss() }
-            .padding(OmSpacing.sm),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(notice.text, fontSize = 12.sp, color = tint, modifier = Modifier.weight(1f))
-    }
-}
-
-/** The refusal, in the card that produced it. */
-@Composable
-private fun CardFailure(text: String) {
-    val c = OmTheme.colors
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(OmRadius.medium))
-            .background(c.danger.copy(alpha = 0.10f))
-            .border(1.dp, c.danger.copy(alpha = 0.4f), RoundedCornerShape(OmRadius.medium))
-            .padding(OmSpacing.sm),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Icon(
-            Icons.Outlined.Warning,
-            contentDescription = null,
-            tint = c.danger,
-            modifier = Modifier.size(14.dp),
-        )
-        Text(text, fontSize = 12.sp, color = c.danger, modifier = Modifier.weight(1f))
-    }
-}
-
-@Composable
-private fun DevicesStatsBar(devices: List<DeviceRecord>) {
-    val live = DeviceGrouping.liveConnectionCount(devices)
-    val revoked = DeviceGrouping.revokedCount(devices)
-    Row(horizontalArrangement = Arrangement.spacedBy(OmSpacing.md)) {
-        StatChip(devices.size, if (devices.size == 1) "device" else "devices")
-        StatChip(live, if (live == 1) "live connection" else "live connections")
-        if (revoked > 0) StatChip(revoked, "revoked")
-    }
-}
-
-@Composable
-private fun StatChip(value: Int, label: String) {
-    val c = OmTheme.colors
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(
-            value.toString(),
-            fontSize = 13.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = c.textPrimary,
-            style = TextStyle(fontFeatureSettings = "tnum"),
-        )
-        Text(label, fontSize = 12.sp, color = c.textMuted)
-    }
-}
-
-// --- Device card (header + expandable token list) --------------------------
-
-@Composable
-fun DeviceCard(
-    device: DeviceRecord,
-    tokens: Loadable<List<TokenRecord>>?,
-    isThis: Boolean = false,
-    /**
-     * Why the last action on this device failed, rendered under the header so
-     * the message lands where the action was taken rather than at the top of a
-     * list the card may be scrolled far below.
-     */
-    failure: String? = null,
-    /** The device's latest health check; null when the gateway has none to give. */
-    health: DeviceDoctorEntry? = null,
-    /** A health check is being asked for, so no other can be. */
-    asking: Boolean = false,
-    /** The program that depends on this device staying paired. */
-    managed: ManagedInstallation? = null,
-    /** Null when the gateway would not command this device to update. */
-    onUpdate: (() -> Unit)? = null,
-    onRunHealth: () -> Unit = {},
-    onWithdrawRelay: () -> Unit = {},
-    onExpand: () -> Unit = {},
-    onRevokeDevice: () -> Unit = {},
-    onForgetDevice: () -> Unit = {},
-    onRepairDevice: () -> Unit = {},
-    onRevokeToken: (String) -> Unit = {},
-    startExpanded: Boolean = false,
-    /** The instant the card's relative times ("just now", "5m ago") are measured from. */
-    now: Long = System.currentTimeMillis(),
-    /** Given where this phone may choose an integration's access level. */
-    integrationAccess: IntegrationAccess? = null,
-) {
-    val c = OmTheme.colors
-    var expanded by remember { mutableStateOf(startExpanded) }
-    val enrollment = device.enrollment
-    val notices = remember(device) { deviceNotices(device) }
-
-    // Trigger the lazy token fetch the first time the row opens.
-    LaunchedEffect(expanded) {
-        if (expanded) onExpand()
-    }
-
     Column(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(OmRadius.large))
-            .background(c.bgSecondary)
-            .border(
-                if (isThis) 1.5.dp else 1.dp,
-                if (isThis) c.accent else c.border,
-                RoundedCornerShape(OmRadius.large),
-            )
-            .clickable { expanded = !expanded }
-            .padding(OmSpacing.md),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(OmSpacing.lg),
+        verticalArrangement = Arrangement.spacedBy(OmSpacing.xl),
     ) {
-        DeviceHeader(
-            device,
-            expanded,
-            menu = DeviceActions.menu(device, isThis, canUpdate = onUpdate != null, keptPaired = managed != null),
-            isThis = isThis,
-            onUpdate = { onUpdate?.invoke() },
-            onRevokeDevice = onRevokeDevice,
-            onForgetDevice = onForgetDevice,
-            onRepairDevice = onRepairDevice,
+        val online = grouped.live.size + if (grouped.thisDevice?.revoked == false) 1 else 0
+        PageHeader(
+            when (online) {
+                0 -> stringResource(R.string.devices_online_zero)
+                1 -> stringResource(R.string.devices_online_one)
+                else -> stringResource(R.string.devices_online_count, online)
+            },
         )
-        enrollment?.let(::deviceJoinLabel)?.let {
-            Spacer(Modifier.height(OmSpacing.sm))
-            DeviceJoinRow(it)
+        notice?.let { GroupedSection { AnswerRow(it) } }
+        group(R.string.device_this, listOfNotNull(grouped.thisDevice))
+        group(R.string.devices_online_now, grouped.live)
+        if (updatable.isNotEmpty() || care.health != null) GroupedSection {
+            if (updatable.isNotEmpty()) ActionRow(stringResource(R.string.device_care_update_all, updatable.size)) { onUpdate(updatable) }
+            if (care.health != null) ActionRow(stringResource(R.string.device_care_health_run_all), enabled = !care.asking, onClick = onRunHealth)
         }
-        if (notices.isNotEmpty()) {
-            Spacer(Modifier.height(OmSpacing.sm))
-            DeviceNotices(notices, expanded, onUpdate)
-        }
-        failure?.let {
-            Spacer(Modifier.height(OmSpacing.sm))
-            CardFailure(it)
-        }
-        AnimatedVisibility(visible = expanded) {
-            Column {
-                Spacer(Modifier.height(OmSpacing.md))
-                androidx.compose.material3.HorizontalDivider(thickness = 1.dp, color = c.borderLight)
-                Spacer(Modifier.height(OmSpacing.md))
-                DeviceTimesRow(device, isThis = isThis, now = now)
-                Spacer(Modifier.height(OmSpacing.sm))
-                Text(
-                    device.id,
-                    fontSize = 11.sp,
-                    fontFamily = FontFamily.Monospace,
-                    color = c.textMuted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (!device.revoked && device.versionState == "behind") {
-                    Spacer(Modifier.height(OmSpacing.sm))
-                    CardNote(stringResource(R.string.device_care_version_behind))
-                }
-                managed?.let {
-                    Spacer(Modifier.height(OmSpacing.sm))
-                    CardNote(managedReason(it).show())
-                }
-                health?.let {
-                    Spacer(Modifier.height(OmSpacing.md))
-                    DeviceHealth(it, asking = asking, now = now, onRun = onRunHealth)
-                }
-                if (device.isPhone) {
-                    Spacer(Modifier.height(OmSpacing.md))
-                    DeviceNotifications(device, now = now, onWithdraw = onWithdrawRelay)
-                }
-                Spacer(Modifier.height(OmSpacing.md))
-                // A revoked integration keeps its row only to be taken off its level.
-                if (integrationAccess != null && device.kind == INTEGRATION_KIND && (!device.revoked || device.accessLevelId != null)) {
-                    IntegrationLevelRow(device, integrationAccess)
-                    Spacer(Modifier.height(OmSpacing.md))
-                }
-                TokenSection(tokens, now = now, revocable = managed == null, onRevokeToken = onRevokeToken)
-                // The pointer sits under the loaded list, never beside the
-                // spinner or an error; a revoked device can take no new
-                // credential, so it gets no pointer at all.
-                if (!device.revoked && tokens is Loadable.Content) {
-                    Spacer(Modifier.height(OmSpacing.sm))
-                    CliCredentialsFootnote()
-                }
-            }
-        }
+        group(R.string.devices_other, paired)
+        group(R.string.devices_revoked, revoked)
     }
 }
 
+/** What a device is and how it is doing, on the row that opens its page. */
 @Composable
-private fun CardNote(text: String) {
-    Text(text, fontSize = 12.sp, lineHeight = 16.sp, color = OmTheme.colors.textSecondary)
-}
-
-@Composable
-private fun DeviceHeader(
-    device: DeviceRecord,
-    expanded: Boolean,
-    menu: List<DeviceMenuItem>,
-    isThis: Boolean = false,
-    onUpdate: () -> Unit = {},
-    onRevokeDevice: () -> Unit = {},
-    onForgetDevice: () -> Unit = {},
-    onRepairDevice: () -> Unit = {},
-) {
+private fun DeviceListRow(device: DeviceRecord, isThis: Boolean, updates: Boolean, now: Long, onClick: () -> Unit) {
     val c = OmTheme.colors
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OmSpacing.sm)) {
-        Icon(
-            DeviceKindMeta.icon(device.kind),
-            contentDescription = null,
-            tint = c.textSecondary,
-            modifier = Modifier.size(20.dp),
-        )
-        Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    device.name,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = c.textPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-                if (isThis) ThisDeviceBadge()
-                if (device.revoked) RevokedBadge()
-            }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(DeviceKindMeta.label(device.kind), fontSize = 11.sp, color = c.textMuted)
-                val integration = device.capabilities?.agentIntegration
-                val host = device.capabilities?.hostname
-                if (integration != null) {
-                    Text(
-                        "· ${agentHarnessLabel(integration.harness)}",
-                        fontSize = 11.sp,
-                        color = c.textMuted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                } else if (!host.isNullOrBlank()) {
-                    Text(
-                        "· $host",
-                        fontSize = 11.sp,
-                        fontFamily = FontFamily.Monospace,
-                        color = c.textMuted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
-                }
-                if (!device.revoked && !device.version.isNullOrBlank()) {
-                    Text("· ${device.version}", fontSize = 11.sp, color = c.textMuted, maxLines = 1, modifier = Modifier.testTag("device.version"))
-                }
-            }
-            StatusLabel(device, isThis = isThis)
-        }
-        DeviceMenu(menu) { action ->
-            when (action) {
-                DeviceAction.Update -> onUpdate()
-                DeviceAction.Repair -> onRepairDevice()
-                DeviceAction.Revoke -> onRevokeDevice()
-                DeviceAction.Forget -> onForgetDevice()
-            }
-        }
-        Icon(
-            if (expanded) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.KeyboardArrowDown,
-            contentDescription = null,
-            tint = c.textMuted,
-            modifier = Modifier.size(18.dp),
-        )
-    }
-}
-
-@Composable
-private fun ThisDeviceBadge() {
-    val c = OmTheme.colors
-    Text(
-        "THIS DEVICE",
-        fontSize = 9.sp,
-        fontWeight = FontWeight.SemiBold,
-        letterSpacing = 0.3.sp,
-        color = c.accent,
-        modifier = Modifier
-            .clip(CircleShape)
-            .border(1.dp, c.accent.copy(alpha = 0.5f), CircleShape)
-            .padding(horizontal = 6.dp, vertical = 2.dp),
+    val caption = listOfNotNull(
+        DeviceKindMeta.label(device.kind),
+        device.version?.takeIf { !device.revoked && it.isNotBlank() },
+        if (!isThis && (device.revoked || device.online != true)) DeviceGrouping.statusLine(device, now = now).show() else null,
+    ).joinToString(" · ")
+    val notice = remember(device) { deviceNotices(device) }.firstOrNull()
+    GroupedRow(
+        device.name,
+        caption,
+        DeviceKindMeta.icon(device.kind),
+        modifier = Modifier.testTag("devices.row.${device.id}"),
+        iconColor = c.textSecondary,
+        note = notice?.title?.show() ?: if (updates) stringResource(R.string.device_update_available) else null,
+        noteColor = notice?.tone?.color() ?: c.accent,
+        opensPage = true,
+        onClick = onClick,
     )
-}
-
-/** Revocation keeps the row: the only thing left to do with it is forget it. */
-@Composable
-private fun RevokedBadge() {
-    val c = OmTheme.colors
-    Text(
-        "REVOKED",
-        fontSize = 9.sp,
-        fontWeight = FontWeight.SemiBold,
-        letterSpacing = 0.3.sp,
-        color = c.danger,
-        modifier = Modifier
-            .clip(CircleShape)
-            .border(1.dp, c.danger.copy(alpha = 0.5f), CircleShape)
-            .padding(horizontal = 6.dp, vertical = 2.dp),
-    )
-}
-
-/** Every action on the device, from the one list [DeviceActions.menu] gives. */
-@Composable
-private fun DeviceMenu(items: List<DeviceMenuItem>, perform: (DeviceAction) -> Unit) {
-    val c = OmTheme.colors
-    var open by remember { mutableStateOf(false) }
-    Box {
-        IconButton(onClick = { open = true }, modifier = Modifier.size(28.dp).testTag("devices.actions")) {
-            Icon(Icons.Outlined.MoreVert, contentDescription = "Device actions", tint = c.textMuted, modifier = Modifier.size(18.dp))
-        }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            for (item in items) {
-                DropdownMenuItem(
-                    text = { Text(item.action.title.show(), color = if (item.action.destructive) c.danger else Color.Unspecified) },
-                    enabled = item.enabled,
-                    onClick = { open = false; perform(item.action) },
-                )
-            }
-        }
-    }
-}
-
-/** Revocation first, then current-client activity, live transport for others, then last activity. */
-@Composable
-private fun StatusLabel(device: DeviceRecord, isThis: Boolean) {
-    val c = OmTheme.colors
-    val activeNow = !device.revoked && (isThis || device.online == true)
-    val fg = when {
-        device.revoked -> c.danger
-        activeNow -> c.success
-        else -> c.textMuted
-    }
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
-    ) {
-        Box(Modifier.size(6.dp).clip(CircleShape).background(fg))
-        val path = when (device.connectionPath) {
-            "local" -> dev.omnesis.android.transport.routing.GatewayConnectionPath.LOCAL
-            "relay" -> dev.omnesis.android.transport.routing.GatewayConnectionPath.RELAY
-            "reconnecting" -> dev.omnesis.android.transport.routing.GatewayConnectionPath.RECONNECTING
-            else -> null
-        }
-        if (!device.revoked && path != null) dev.omnesis.android.ui.common.GatewayConnectionPill(path)
-        else Text(
-            DeviceGrouping.statusLine(device, isCurrent = isThis),
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Medium,
-            color = fg,
-            maxLines = 1,
-        )
-    }
-}
-
-@Composable
-private fun DeviceTimesRow(device: DeviceRecord, isThis: Boolean, now: Long) {
-    Row(horizontalArrangement = Arrangement.spacedBy(OmSpacing.md)) {
-        MetaPair("Paired", TimeFormat.relative(device.pairedAt, now))
-        MetaPair(
-            "Last activity",
-            if (isThis) "now" else device.lastSeenAt?.let { TimeFormat.relative(it, now) } ?: "not recorded",
-        )
-    }
-}
-
-@Composable
-private fun MetaPair(label: String, value: String) {
-    val c = OmTheme.colors
-    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-        Text(label, fontSize = 10.sp, color = c.textMuted)
-        Text(value, fontSize = 12.sp, color = c.textSecondary)
-    }
-}
-
-// --- Token section ---------------------------------------------------------
-
-@Composable
-private fun TokenSection(tokens: Loadable<List<TokenRecord>>?, now: Long, revocable: Boolean, onRevokeToken: (String) -> Unit) {
-    val c = OmTheme.colors
-    when (tokens) {
-        null, Loadable.Loading -> LoadingRows(count = 2, label = "Loading tokens…")
-        is Loadable.Error -> Text(
-            "Couldn't load tokens",
-            fontSize = 12.sp,
-            color = c.warning,
-        )
-        is Loadable.Content -> {
-            if (tokens.value.isEmpty()) {
-                Text("No tokens", fontSize = 12.sp, color = c.textMuted)
-            } else {
-                Column(verticalArrangement = Arrangement.spacedBy(OmSpacing.sm)) {
-                    Text(
-                        "CREDENTIALS",
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        letterSpacing = 0.6.sp,
-                        color = c.textMuted,
-                    )
-                    tokens.value.forEach { TokenRow(it, now = now, revocable = revocable, onRevoke = { onRevokeToken(it.id) }) }
-                }
-            }
-        }
-    }
-}
-
-/**
- * Where to get another credential. The app only lists and revokes them;
- * credentials with custom scopes are issued from the CLI.
- */
-@Composable
-private fun CliCredentialsFootnote() {
-    val c = OmTheme.colors
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text("Extra credentials are issued from the CLI:", fontSize = 11.sp, color = c.textMuted)
-        Text(
-            "omnesis tokens create --device <device> --scopes …",
-            fontSize = 11.sp,
-            fontFamily = FontFamily.Monospace,
-            color = c.textMuted,
-        )
-    }
-}
-
-@Composable
-private fun TokenRow(token: TokenRecord, now: Long, revocable: Boolean, onRevoke: () -> Unit) {
-    val c = OmTheme.colors
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(OmRadius.medium))
-            .background(c.bgTertiary)
-            .padding(OmSpacing.sm),
-        verticalArrangement = Arrangement.spacedBy(5.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Icon(Icons.Outlined.VpnKey, contentDescription = null, tint = c.textMuted, modifier = Modifier.size(12.dp))
-            val labelled = !token.name.isNullOrBlank()
-            Text(
-                if (labelled) token.name!! else "unlabeled",
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Medium,
-                color = if (labelled) c.textPrimary else c.textMuted,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            Text(
-                "Revoke",
-                fontSize = 11.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = if (revocable) c.danger else c.textMuted,
-                modifier = Modifier.clickable(enabled = revocable) { onRevoke() }.padding(start = 6.dp),
-            )
-        }
-        if (token.scopes.isNotEmpty()) {
-            ScopeChipRow(token.scopes)
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(OmSpacing.md)) {
-            Text("created ${TimeFormat.relative(token.createdAt, now)}", fontSize = 10.sp, color = c.textMuted)
-            Text("used ${TimeFormat.relative(token.lastUsedAt ?: 0L, now)}", fontSize = 10.sp, color = c.textMuted)
-        }
-    }
-}
-
-/**
- * Wrapped row of scope chips. Scope strings are the gateway's canonical
- * vocabulary (`read`, `admin`, `write:*`, `write:<type>`, …) — rendered
- * verbatim so the labels match the portal's `ScopeChip`.
- */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-internal fun ScopeChipRow(scopes: List<String>) {
-    val c = OmTheme.colors
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-        scopes.forEach { scope ->
-            val admin = scope == "admin" || scope.startsWith("admin:")
-            Text(
-                scope,
-                fontSize = 10.sp,
-                fontFamily = FontFamily.Monospace,
-                fontWeight = FontWeight.Medium,
-                color = if (admin) c.accentHover else c.textSecondary,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(OmRadius.small))
-                    .background(if (admin) c.accent.copy(alpha = 0.15f) else c.bgSecondary)
-                    .border(1.dp, c.border, RoundedCornerShape(OmRadius.small))
-                    .padding(horizontal = 6.dp, vertical = 2.dp),
-            )
-        }
-    }
 }
 
 // --- Device-kind display metadata ------------------------------------------
@@ -1297,42 +679,12 @@ object DeviceKindMeta {
     fun usesQr(kind: String?): Boolean = kind == "ios" || kind == "android"
 }
 
-/**
- * How a device came to join, under its name. It only says so: a device that joined with the
- * Omnesis account has the same actions as any other, in its menu.
- */
-@Composable
-private fun DeviceJoinRow(label: String) {
-    Text(
-        label,
-        fontSize = 12.sp,
-        lineHeight = 16.sp,
-        color = OmTheme.colors.textSecondary,
-        // Lines up with the name, past the kind icon.
-        modifier = Modifier.padding(start = 20.dp + OmSpacing.sm).testTag("device.joined"),
-    )
-}
-
-/** How a device joined, in the words the Devices screen uses, or null when it was paired with a code or QR. */
-internal fun deviceJoinLabel(enrollment: DeviceEnrollmentRecord): String? = when (enrollment.method) {
-    // A device that joined by signing in reads the same whatever the sign-in was.
-    "automatic" -> "Joined with Omnesis account"
-    "approved" -> "Approved"
-    else -> null
-}
-
 /** The sign-in a waiting device used, as one word beside its kind. */
 internal fun deviceSignInMethod(signIn: String?): String? = when (signIn) {
     "google" -> "Google"
     "apple" -> "Apple"
     "passkey" -> "Passkey"
     else -> null
-}
-
-private fun agentHarnessLabel(harness: String): String = when (harness.lowercase()) {
-    "openclaw" -> "OpenClaw"
-    "hermes" -> "Hermes"
-    else -> harness
 }
 
 @Composable
@@ -1345,10 +697,10 @@ private fun DevicesEmpty() {
     ) {
         Icon(Icons.Outlined.Devices, contentDescription = null, tint = c.textMuted, modifier = Modifier.size(36.dp))
         Spacer(Modifier.height(10.dp))
-        Text("No devices", style = MaterialTheme.typography.titleSmall, color = c.textPrimary)
+        Text(stringResource(R.string.devices_empty), style = MaterialTheme.typography.titleSmall, color = c.textPrimary)
         Spacer(Modifier.height(4.dp))
         Text(
-            "Paired phones, collectors, and CLI sessions show up here once they connect to the gateway.",
+            stringResource(R.string.devices_empty_help),
             style = MaterialTheme.typography.bodySmall,
             color = c.textSecondary,
             textAlign = TextAlign.Center,

@@ -83,7 +83,7 @@ class ApprovalHookViewModelTest {
         assertFalse(vm.state.value.form.signed)
         vm.disable()
         assertEquals(ApprovalHookSettings(false), vm.state.value.settings)
-        assertEquals(PolicyNotice(R.string.approval_hook_turned_off, failed = false), vm.state.value.notice)
+        assertEquals(PolicyNotice(R.string.hook_turned_off, failed = false), vm.state.value.notice)
     }
 
     @Test fun aGatewayWithoutHooksSaysSo() {

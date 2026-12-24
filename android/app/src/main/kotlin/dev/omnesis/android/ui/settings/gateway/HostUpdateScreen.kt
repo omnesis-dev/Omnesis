@@ -18,8 +18,12 @@ import dev.omnesis.android.transport.client.GatewaySettingsClient
 import dev.omnesis.android.transport.dto.HostUpdateSnapshot
 import dev.omnesis.android.transport.settings.HostUpdateTracker
 import dev.omnesis.android.transport.settings.HostUpdateTracker.Phase
-import kotlinx.coroutines.launch
+import dev.omnesis.android.ui.common.ActionRow
+import dev.omnesis.android.ui.common.GroupedSection
+import dev.omnesis.android.ui.common.LinkRow
+import dev.omnesis.android.ui.common.ValueRow
 import javax.inject.Inject
+import kotlinx.coroutines.launch
 
 @HiltViewModel
 class HostUpdateViewModel @Inject constructor(private val session: SessionManager) : ViewModel() {
@@ -92,14 +96,14 @@ internal fun HostUpdateContent(
         if (allowed) {
             state.loadError?.takeUnless { state.following }?.let { StaleNotice(it, onRetry) }
             state.failure?.let { FailureNotice(it) }
-            Section { Status(state, onRetry, onReview) }
+            GroupedSection { Status(state, onRetry, onReview) }
         } else {
-            Section {
-                Note(stringResource(R.string.gateway_settings_this_gateway_cant_be_updated_from_the))
+            GroupedSection {
+                NoteRow(stringResource(R.string.gateway_settings_this_gateway_cant_be_updated_from_the))
                 CopyRow(UPDATE_COMMAND)
             }
         }
-        Section(footer = stringResource(R.string.gateway_settings_your_other_computers_are_updated_from)) {
+        GroupedSection(footer = stringResource(R.string.gateway_settings_your_other_computers_are_updated_from)) {
             LinkRow(stringResource(R.string.gateway_settings_devices), onClick = navigation.onOpenDevices)
         }
     }
@@ -127,30 +131,30 @@ private fun Status(state: HostUpdateTracker.State, onRetry: () -> Unit, onReview
             if (phase.reconnecting) stringResource(R.string.gateway_settings_the_gateway_is_restarting_reconnecting) else stringResource(R.string.gateway_settings_updating_the_gateway),
             stringResource(R.string.gateway_settings_target, phase.target),
         )
-        is Phase.Updated -> Note(stringResource(R.string.gateway_settings_updated_the_gateway_now_runs, phase.version), Tone.SUCCESS)
-        is Phase.NotRunning -> Note(
+        is Phase.Updated -> NoteRow(stringResource(R.string.gateway_settings_updated_the_gateway_now_runs, phase.version), Tone.SUCCESS)
+        is Phase.NotRunning -> NoteRow(
             stringResource(R.string.gateway_settings_the_updater_finished_but_the_gateway, phase.running ?: "–", phase.target),
             Tone.DANGER,
         )
         is Phase.Failed -> {
-            Note(listOfNotNull(stringResource(R.string.gateway_settings_the_update_to_failed, phase.target), phase.detail).joinToString(" "), Tone.DANGER)
+            NoteRow(listOfNotNull(stringResource(R.string.gateway_settings_the_update_to_failed, phase.target), phase.detail).joinToString(" "), Tone.DANGER)
             Plan(state.plan, onReview)
         }
         is Phase.Unreachable -> {
-            Note(stringResource(R.string.gateway_settings_the_gateway_has_not_come_back_check_it), Tone.DANGER)
-            ActionButton(stringResource(R.string.gateway_settings_check_again), onClick = onRetry)
+            NoteRow(stringResource(R.string.gateway_settings_the_gateway_has_not_come_back_check_it), Tone.DANGER)
+            ActionRow(stringResource(R.string.gateway_settings_check_again), onClick = onRetry)
         }
     }
 }
 
 @Composable
 private fun Plan(plan: HostUpdateSnapshot.Plan?, onReview: () -> Unit) {
-    if (plan == null) return Note(stringResource(R.string.gateway_settings_the_gateway_is_up_to_date), Tone.SUCCESS)
+    if (plan == null) return NoteRow(stringResource(R.string.gateway_settings_the_gateway_is_up_to_date), Tone.SUCCESS)
     ValueRow(stringResource(R.string.gateway_settings_available), plan.targetVersion)
     if (plan.supported == false) {
-        Note(plan.unsupportedReason ?: stringResource(R.string.gateway_settings_this_gateway_cannot_start_its_own))
+        NoteRow(plan.unsupportedReason ?: stringResource(R.string.gateway_settings_this_gateway_cannot_start_its_own))
         CopyRow(UPDATE_COMMAND)
     } else {
-        ActionButton(stringResource(R.string.gateway_settings_update_the_gateway_2), onClick = onReview)
+        ActionRow(stringResource(R.string.gateway_settings_update_the_gateway_2), onClick = onReview)
     }
 }

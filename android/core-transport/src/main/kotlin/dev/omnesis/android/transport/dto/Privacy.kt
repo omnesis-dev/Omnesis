@@ -34,6 +34,8 @@ data class PrivacyPolicyDocument(
     /** The family the text belongs to and its name; null from a gateway that sends only the text. */
     val familyId: String? = null,
     val familyName: String? = null,
+    /** Which saved version of the policy this is; null from a gateway that keeps none. */
+    val familyVersion: Int? = null,
 )
 
 @Serializable

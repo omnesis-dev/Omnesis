@@ -3,7 +3,22 @@
 
 package dev.omnesis.android.screenshots
 
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import dev.omnesis.android.session.GatewayNotices
+import dev.omnesis.android.transport.PermissionCapability
+import dev.omnesis.android.transport.PermissionCapabilityState
+import dev.omnesis.android.transport.PermissionHealthEntry
+import dev.omnesis.android.transport.PermissionHealthSnapshot
+import dev.omnesis.android.transport.PermissionRepairAction
+import dev.omnesis.android.transport.PermissionRequirement
+import dev.omnesis.android.ui.common.NotificationHealthBanner
+import dev.omnesis.android.ui.common.PermissionHealthBanner
+import dev.omnesis.android.ui.phonesetup.BackgroundSyncingState
+import dev.omnesis.android.ui.phonesetup.PhoneSetupSettingsSection
+import dev.omnesis.android.ui.phonesetup.PhoneSetupSummary
 import androidx.compose.ui.platform.LocalInspectionMode
 import com.github.takahirom.roborazzi.captureRoboImage
 import dev.omnesis.android.designsystem.theme.OmnesisTheme
@@ -34,14 +49,24 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "w411dp-h2400dp-xhdpi")
 class SettingsHierarchyScreenshotTest {
-    private fun capture(dark: Boolean, syncing: Boolean = false) {
-        captureRoboImage(filePath = "src/test/roborazzi/settings_hierarchy_${if (syncing) "syncing_" else ""}${if (dark) "dark" else "light"}.png") {
-            CompositionLocalProvider(LocalInspectionMode provides true) {
+    private fun capture(dark: Boolean, syncing: Boolean = false, attention: Boolean = false, large: Boolean = false) {
+        val variant = listOfNotNull("syncing".takeIf { syncing }, "attention".takeIf { attention }, "large".takeIf { large }, if (dark) "dark" else "light")
+        captureRoboImage(filePath = "src/test/roborazzi/settings_hierarchy_${variant.joinToString("_")}.png") {
+            CompositionLocalProvider(
+                LocalInspectionMode provides true,
+                LocalDensity provides Density(LocalDensity.current.density, if (large) 1.6f else 1f),
+            ) {
                 OmnesisTheme(darkTheme = dark) {
                     SettingsContent(
                         gateway = SettingsViewModel.GatewayInfo("Studio Northstar", "https://gateway.example.com", "dev-example", listOf("read", "admin")),
-                        connection = ConnectionState.Disconnected, mode = AppearanceMode.SYSTEM,
+                        connection = ConnectionState.Connected("dev-example", "Studio Northstar", listOf("read", "admin")), mode = AppearanceMode.SYSTEM,
                         appVersion = sampleAppVersion(), onClose = {}, onSetAppearance = {}, onSaveUrl = { null }, onUnpair = {},
+                        omnesisAccountOffered = true, labAvailable = true, modelsNeedAttention = attention,
+                        gatewayNotices = if (attention) GatewayNotices(GatewayNotices.Storage.BLOCKED, "1.5.0") else GatewayNotices(),
+                        notices = if (attention) ({ Notices() }) else null,
+                        phoneSection = {
+                            PhoneSetupSettingsSection(PhoneSetupSummary(on = 2, total = 4), setupReady = true, BackgroundSyncingState.ON, {}, {})
+                        },
                         healthSection = {
                             HealthSettingsSectionContent(
                                 HealthViewModel.UiState(availability = HealthConnectAvailability.Available, enabled = true, syncing = syncing,
@@ -61,6 +86,22 @@ class SettingsHierarchyScreenshotTest {
             }
         }
     }
+    @Composable
+    private fun Notices() {
+        NotificationHealthBanner("permission-denied") {}
+        val capability = PermissionCapability(
+            id = "background",
+            label = "Background updates",
+            state = PermissionCapabilityState.BACKGROUND_ACCESS_MISSING,
+            requirement = PermissionRequirement.OPTIONAL,
+            repairAction = PermissionRepairAction.OPEN_SOURCE_SETTINGS,
+        )
+        val health = PermissionHealthSnapshot(checkedAt = 1, capabilities = listOf(capability))
+        PermissionHealthBanner(listOf(PermissionHealthEntry("example:local", health)), { "Example" }) { _, _ -> }
+    }
+
+    @Test fun hierarchy_attention_dark() = capture(true, attention = true)
+    @Test fun hierarchy_attention_large_light() = capture(false, attention = true, large = true)
     @Test fun hierarchy_light() = capture(false)
     @Test fun hierarchy_dark() = capture(true)
     @Test fun hierarchy_syncing_light() = capture(false, true)

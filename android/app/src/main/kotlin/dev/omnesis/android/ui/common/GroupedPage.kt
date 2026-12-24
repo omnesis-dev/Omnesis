@@ -14,15 +14,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -30,13 +27,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import dev.omnesis.android.designsystem.components.OmnesisCard
 import dev.omnesis.android.designsystem.theme.OmSpacing
 import dev.omnesis.android.designsystem.theme.OmTheme
 
@@ -74,77 +71,38 @@ internal fun StatusLine(text: String, color: Color) {
 
 /** The rows of a [RowGroup]. Each call adds one row, and the group puts the hairlines between them. */
 internal class RowGroupScope {
-    internal class Entry(val startsAtIcon: Boolean, val content: @Composable () -> Unit)
-
-    internal val rows = mutableListOf<Entry>()
+    internal val rows = mutableListOf<@Composable () -> Unit>()
 
     /** Any content on the group's own insets. [hasIcon] says that its text starts after an icon. */
     fun row(hasIcon: Boolean = false, content: @Composable () -> Unit) {
-        rows += Entry(hasIcon, content)
+        rows += { Column(if (hasIcon) Modifier.hairlineFrom(TextAfterIcon) else Modifier) { content() } }
     }
 
     /** A row that opens another page. */
-    fun link(title: String, caption: String? = null, icon: ImageVector? = null, value: String? = null, onClick: () -> Unit) =
-        row(icon != null) { GroupedRow(title, caption, icon, value, onClick = onClick, opensPage = true) }
+    fun link(title: String, caption: String? = null, icon: ImageVector? = null, value: String? = null, onClick: () -> Unit) {
+        rows += { LinkRow(title, caption, icon, value, onClick) }
+    }
 
     /** A row that acts at once, in the accent colour, or in red when it takes something away. */
-    fun action(title: String, caption: String? = null, icon: ImageVector? = null, danger: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) =
-        row(icon != null) {
-            val c = OmTheme.colors
-            val tint = if (!enabled) c.textMuted else if (danger) c.danger else c.accent
-            GroupedRow(title, caption, icon, titleColor = tint, iconColor = tint, enabled = enabled, onClick = onClick)
-        }
+    fun action(title: String, caption: String? = null, icon: ImageVector? = null, danger: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
+        rows += { ActionRow(title, caption, icon, enabled, danger, onClick = onClick) }
+    }
 
     /** A fact: what it is, and its value at the end of the row. */
-    fun value(title: String, value: String, caption: String? = null) = row { GroupedRow(title, caption, value = value) }
+    fun value(title: String, value: String, caption: String? = null) {
+        rows += { ValueRow(title, value, caption) }
+    }
 
-    fun toggle(title: String, checked: Boolean, caption: String? = null, enabled: Boolean = true, onChange: (Boolean) -> Unit) = row {
-        GroupedRow(
-            title,
-            caption,
-            modifier = Modifier.toggleable(checked, enabled, Role.Switch, onChange),
-            trailing = {
-                Switch(checked, onCheckedChange = null, enabled = enabled, colors = SwitchDefaults.colors(checkedTrackColor = OmTheme.colors.accent))
-            },
-        )
+    fun toggle(title: String, checked: Boolean, caption: String? = null, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
+        rows += { ToggleRow(title, checked, enabled, caption, onChange) }
     }
 }
 
+/** A [GroupedSection] whose rows are listed rather than composed; it shows nothing when there are none. */
 @Composable
 internal fun RowGroup(modifier: Modifier = Modifier, header: String? = null, footer: String? = null, rows: RowGroupScope.() -> Unit) {
     val entries = RowGroupScope().apply(rows).rows
-    if (entries.isEmpty()) return
-    val c = OmTheme.colors
-    Column(modifier.fillMaxWidth()) {
-        header?.let {
-            Text(
-                it,
-                style = MaterialTheme.typography.titleSmall,
-                color = c.textSecondary,
-                modifier = Modifier.padding(horizontal = OmSpacing.xs).padding(bottom = OmSpacing.sm).semantics { heading() },
-            )
-        }
-        OmnesisCard(Modifier.fillMaxWidth(), padding = 0.dp) {
-            entries.forEachIndexed { index, entry ->
-                if (index > 0) {
-                    HorizontalDivider(
-                        Modifier.padding(start = if (entry.startsAtIcon) TextAfterIcon else OmSpacing.lg, end = OmSpacing.lg),
-                        thickness = 1.dp,
-                        color = c.borderLight,
-                    )
-                }
-                entry.content()
-            }
-        }
-        footer?.let {
-            Text(
-                it,
-                style = MaterialTheme.typography.bodySmall,
-                color = c.textSecondary,
-                modifier = Modifier.padding(horizontal = OmSpacing.xs).padding(top = OmSpacing.sm),
-            )
-        }
-    }
+    if (entries.isNotEmpty()) GroupedSection(header, footer, modifier) { entries.forEach { it() } }
 }
 
 /** The content of one row: a thin icon when the group uses them, what it is, and one quiet line under it. */
@@ -156,15 +114,29 @@ internal fun GroupedRow(
     value: String? = null,
     modifier: Modifier = Modifier,
     titleColor: Color = OmTheme.colors.textPrimary,
+    titleWeight: FontWeight? = null,
     iconColor: Color = OmTheme.colors.accent,
+    /** When the caption says that something needs attention. */
+    captionColor: Color? = null,
+    /** A dot before the caption, for a thing that is live. */
+    dot: Color? = null,
+    /** A second line under the caption, for what needs attention. */
+    note: String? = null,
+    noteColor: Color = OmTheme.colors.warning,
     enabled: Boolean = true,
     opensPage: Boolean = false,
     trailing: (@Composable () -> Unit)? = null,
+    /** Stands in for [icon] when the picture is not a symbol, at the same 22dp. */
+    leading: (@Composable () -> Unit)? = null,
+    /** Shown under the caption when words alone do not say it, such as what an access level allows. */
+    extra: (@Composable () -> Unit)? = null,
     onClick: (() -> Unit)? = null,
 ) {
     val c = OmTheme.colors
+    // At large text sizes a value beside a title leaves room for neither.
+    val valueBelow = LocalDensity.current.fontScale > 1.3f
     Row(
-        modifier
+        (if (icon == null && leading == null) modifier else modifier.hairlineFrom(TextAfterIcon))
             .fillMaxWidth()
             .then(if (onClick == null) Modifier else Modifier.clickable(enabled = enabled, role = Role.Button, onClick = onClick))
             .heightIn(min = 52.dp)
@@ -172,13 +144,28 @@ internal fun GroupedRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(OmSpacing.md),
     ) {
+        leading?.invoke()
         icon?.let { Icon(it, contentDescription = null, tint = iconColor, modifier = Modifier.size(IconSize)) }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge, color = titleColor)
-            caption?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = c.textSecondary) }
+            Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = titleWeight, color = titleColor)
+            caption?.let {
+                Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    // Centred on the first line of the caption, whatever the text size.
+                    dot?.let { color ->
+                        val line = with(LocalDensity.current) { MaterialTheme.typography.bodySmall.lineHeight.toDp() }
+                        Box(Modifier.padding(top = (line - 7.dp) / 2).size(7.dp).clip(CircleShape).background(color))
+                    }
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = captionColor ?: c.textSecondary)
+                }
+            }
+            extra?.invoke()
+            note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = noteColor) }
+            if (valueBelow) value?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = c.textSecondary) }
         }
-        value?.let {
-            Text(it, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.bodyMedium, color = c.textSecondary, textAlign = TextAlign.End)
+        if (!valueBelow) {
+            value?.let {
+                Text(it, Modifier.widthIn(max = 180.dp), style = MaterialTheme.typography.bodyMedium, color = c.textSecondary, textAlign = TextAlign.End)
+            }
         }
         trailing?.invoke()
         if (opensPage) {
@@ -196,4 +183,4 @@ internal fun GroupedContent(modifier: Modifier = Modifier, content: @Composable 
 )
 
 private val IconSize = 22.dp
-private val TextAfterIcon = OmSpacing.lg + IconSize + OmSpacing.md
+internal val TextAfterIcon = OmSpacing.lg + IconSize + OmSpacing.md

@@ -27,6 +27,11 @@ import dev.omnesis.android.transport.settings.PhoneRoute
 import dev.omnesis.android.transport.settings.TAILSCALE_NAME_LIMIT
 import dev.omnesis.android.transport.settings.TailscaleDevicePhase
 import dev.omnesis.android.transport.settings.phase
+import dev.omnesis.android.ui.common.ActionRow
+import dev.omnesis.android.ui.common.GroupedContent
+import dev.omnesis.android.ui.common.GroupedSection
+import dev.omnesis.android.ui.common.ToggleRow
+import dev.omnesis.android.ui.common.ValueRow
 
 /** The Tailscale app already on the gateway's computer, serving the gateway. */
 @Composable
@@ -47,32 +52,32 @@ internal fun HostTailscaleContent(
     ConnectivityFrame(stringResource(R.string.gateway_settings_tailscale_on_the_gateways_computer), state, navigation, actions) { value ->
         val host = value.host
         when {
-            host == null -> Section { Note(stringResource(R.string.gateway_settings_couldnt_check)) }
-            host.state != "available" -> Section {
-                Note(host.reason ?: host.summary())
+            host == null -> GroupedSection { NoteRow(stringResource(R.string.gateway_settings_couldnt_check)) }
+            host.state != "available" -> GroupedSection {
+                NoteRow(host.reason ?: host.summary())
                 if (host.state == "missing") WebLink(stringResource(R.string.gateway_settings_install_tailscale), "https://tailscale.com/download")
             }
-            else -> Section(
+            else -> GroupedSection(
                 footer = stringResource(R.string.gateway_settings_for_the_portal_and_devices_without),
             ) {
                 HostState(host)
                 if (host.blocked == null) {
-                    ToggleRow(stringResource(R.string.gateway_settings_also_reachable_from_the_internet), wanted, free) { wanted = it }
+                    ToggleRow(stringResource(R.string.gateway_settings_also_reachable_from_the_internet), wanted, enabled = free) { wanted = it }
                     if (host.servesGateway != true || wanted != onInternet) {
                         val leaves = onInternet && !wanted
-                        ActionButton(if (leaves) stringResource(R.string.gateway_settings_take_it_off_the_internet) else stringResource(R.string.gateway_settings_set_it_up_for_me), free) {
+                        ActionRow(if (leaves) stringResource(R.string.gateway_settings_take_it_off_the_internet) else stringResource(R.string.gateway_settings_set_it_up_for_me), enabled = free) {
                             if (leaves) leavingInternet = true else actions.publishHost(wanted)
                         }
                     }
                 }
                 if (host.servesGateway == true) {
-                    ActionButton(stringResource(R.string.gateway_settings_stop_serving_this_gateway), free, danger = true) { stopping = true }
+                    ActionRow(stringResource(R.string.gateway_settings_stop_serving_this_gateway), enabled = free, danger = true) { stopping = true }
                 }
                 answers.hostRefusal?.let { HostCommand(it.reason, it.command) }
             }
         }
-        Section {
-            ActionButton(if (state.busy == "check") stringResource(R.string.gateway_settings_checking) else stringResource(R.string.gateway_settings_check_again), free, onClick = actions.lookAtHost)
+        GroupedSection {
+            ActionRow(if (state.busy == "check") stringResource(R.string.gateway_settings_checking) else stringResource(R.string.gateway_settings_check_again), enabled = free, onClick = actions.lookAtHost)
         }
     }
     val warning = if (route.uses(known?.url)) " " + phoneRouteWarning() else ""
@@ -102,7 +107,7 @@ private fun HostState(host: HostTailscale) {
     val blocked = host.blocked
     when {
         host.servesGateway == true && url != null -> {
-            Note(
+            NoteRow(
                 when {
                     host.publicGateway == true -> stringResource(R.string.gateway_settings_serving_this_gateway_on_your_tailscale)
                     host.publicMcp == true -> stringResource(R.string.gateway_settings_serving_this_gateway_on_your_tailscale_2)
@@ -112,11 +117,11 @@ private fun HostState(host: HostTailscale) {
             )
             CopyRow(url)
         }
-        blocked != null -> Note(blocked, Tone.WARNING)
-        else -> Note(stringResource(R.string.gateway_settings_omnesis_runs_the_tailscale_command_for))
+        blocked != null -> NoteRow(blocked, Tone.WARNING)
+        else -> NoteRow(stringResource(R.string.gateway_settings_omnesis_runs_the_tailscale_command_for))
     }
     host.port?.takeIf { it != 443 }?.let {
-        Note(stringResource(R.string.gateway_settings_another_app_uses_the_usual_address_so, it.toString()))
+        NoteRow(stringResource(R.string.gateway_settings_another_app_uses_the_usual_address_so, it.toString()))
     }
 }
 
@@ -139,19 +144,19 @@ internal fun TailscaleDeviceContent(
         DeviceStatus(device, free, actions)
         if (!device.enabled) return@ConnectivityFrame
         if (device.phase == TailscaleDevicePhase.CONNECTED) {
-            Section(stringResource(R.string.gateway_settings_address)) {
+            GroupedSection(stringResource(R.string.gateway_settings_address)) {
                 device.url?.let { CopyRow(it) }
                 (device.owner?.login ?: device.owner?.displayName)?.let { ValueRow(stringResource(R.string.gateway_settings_tailscale_account), it) }
                 Certificate(device.certificate)
             }
         }
         PublicAddress(device.publicMcp)
-        Rename(device, name, { name = it }, free) { confirming = DeviceLoss.RENAME }
-        Section {
+        Rename(device, name, { name = it }, free = free) { confirming = DeviceLoss.RENAME }
+        GroupedSection {
             if (device.phase == TailscaleDevicePhase.CONNECTED) {
-                ActionButton(stringResource(R.string.gateway_settings_sign_out_of_tailscale), free, danger = true) { confirming = DeviceLoss.SIGN_OUT }
+                ActionRow(stringResource(R.string.gateway_settings_sign_out_of_tailscale), enabled = free, danger = true) { confirming = DeviceLoss.SIGN_OUT }
             }
-            ActionButton(stringResource(R.string.gateway_settings_turn_off), free, danger = true) { confirming = DeviceLoss.TURN_OFF }
+            ActionRow(stringResource(R.string.gateway_settings_turn_off), enabled = free, danger = true) { confirming = DeviceLoss.TURN_OFF }
         }
     }
     val warning = if (route.uses(known?.node?.dnsName) || route.uses(known?.url)) " " + phoneRouteWarning() else ""
@@ -181,37 +186,37 @@ internal fun TailscaleDeviceContent(
 }
 
 @Composable
-private fun DeviceStatus(device: TailscaleDevice, free: Boolean, actions: ConnectivityActions) = Section(
+private fun DeviceStatus(device: TailscaleDevice, free: Boolean, actions: ConnectivityActions) = GroupedSection(
     footer = stringResource(R.string.gateway_settings_reach_this_gateway_from_your_own),
 ) {
     when (device.phase) {
         TailscaleDevicePhase.OFF -> {
-            Note(stringResource(R.string.gateway_settings_turn_it_on_to_give_this_gateway_its_own))
-            ActionButton(if (free) stringResource(R.string.gateway_settings_turn_on) else stringResource(R.string.gateway_settings_turning_on), free) { actions.device(TailscaleDeviceChange.Enable(true)) }
+            NoteRow(stringResource(R.string.gateway_settings_turn_it_on_to_give_this_gateway_its_own))
+            ActionRow(if (free) stringResource(R.string.gateway_settings_turn_on) else stringResource(R.string.gateway_settings_turning_on), enabled = free) { actions.device(TailscaleDeviceChange.Enable(true)) }
         }
         TailscaleDevicePhase.STARTING -> WaitingRow(stringResource(R.string.gateway_settings_connecting_this_gateway_to_tailscale))
         TailscaleDevicePhase.RESTARTING -> WaitingRow(stringResource(R.string.gateway_settings_tailscale_stopped_unexpectedly_on_this))
         TailscaleDevicePhase.NEEDS_SIGN_IN -> {
-            Note(stringResource(R.string.gateway_settings_sign_in_to_tailscale_to_add_this))
+            NoteRow(stringResource(R.string.gateway_settings_sign_in_to_tailscale_to_add_this))
             val link = device.signInUrl?.takeIf { it.startsWith("https://") }
             if (link == null) {
                 WaitingRow(stringResource(R.string.gateway_settings_getting_a_sign_in_link))
             } else {
                 WebLink(stringResource(R.string.gateway_settings_open_sign_in_page), link)
-                ActionButton(stringResource(R.string.gateway_settings_get_a_new_link), free) { actions.device(TailscaleDeviceChange.SignIn) }
+                ActionRow(stringResource(R.string.gateway_settings_get_a_new_link), enabled = free) { actions.device(TailscaleDeviceChange.SignIn) }
             }
         }
         TailscaleDevicePhase.NEEDS_APPROVAL -> {
-            Note(stringResource(R.string.gateway_settings_your_tailscale_network_requires_an, device.deviceName.orEmpty()))
+            NoteRow(stringResource(R.string.gateway_settings_your_tailscale_network_requires_an, device.deviceName.orEmpty()))
             AdminConsole()
         }
         TailscaleDevicePhase.CONNECTED ->
-            Note(stringResource(R.string.gateway_settings_connected_as, device.node?.dnsName ?: device.deviceName.orEmpty()), Tone.SUCCESS)
+            NoteRow(stringResource(R.string.gateway_settings_connected_as, device.node?.dnsName ?: device.deviceName.orEmpty()), Tone.SUCCESS)
         TailscaleDevicePhase.STOPPED -> {
-            Note(stringResource(R.string.gateway_settings_this_gateway_is_no_longer_connected_to), Tone.WARNING)
-            ActionButton(stringResource(R.string.gateway_settings_sign_in_again), free) { actions.device(TailscaleDeviceChange.SignIn) }
+            NoteRow(stringResource(R.string.gateway_settings_this_gateway_is_no_longer_connected_to), Tone.WARNING)
+            ActionRow(stringResource(R.string.gateway_settings_sign_in_again), enabled = free) { actions.device(TailscaleDeviceChange.SignIn) }
         }
-        TailscaleDevicePhase.UNAVAILABLE -> Note(device.helper?.reason ?: stringResource(R.string.gateway_settings_tailscale_cant_start_on_this_gateway), Tone.DANGER)
+        TailscaleDevicePhase.UNAVAILABLE -> NoteRow(device.helper?.reason ?: stringResource(R.string.gateway_settings_tailscale_cant_start_on_this_gateway), Tone.DANGER)
     }
 }
 
@@ -222,10 +227,10 @@ private fun AdminConsole() = WebLink(stringResource(R.string.gateway_settings_op
 private fun Certificate(certificate: TailscaleDevice.Certificate?) {
     val reason = certificate?.reason
     when {
-        certificate?.source == "tailscale" -> Note(stringResource(R.string.gateway_settings_trusted_certificate_browsers_and_apps), Tone.SUCCESS)
+        certificate?.source == "tailscale" -> NoteRow(stringResource(R.string.gateway_settings_trusted_certificate_browsers_and_apps), Tone.SUCCESS)
         reason == "pending" -> WaitingRow(stringResource(R.string.gateway_settings_getting_a_trusted_certificate))
         reason == "https-disabled" || reason == "magicdns-disabled" -> {
-            Note(
+            NoteRow(
                 if (reason == "https-disabled") {
                     stringResource(R.string.gateway_settings_https_certificates_are_turned_off_in)
                 } else {
@@ -236,49 +241,51 @@ private fun Certificate(certificate: TailscaleDevice.Certificate?) {
             WebLink(stringResource(R.string.gateway_settings_turn_on_https_certificates), "https://login.tailscale.com/admin/dns")
         }
         certificate?.error != null ->
-            Note(stringResource(R.string.gateway_settings_couldnt_get_a_trusted_certificate_from), Tone.WARNING)
+            NoteRow(stringResource(R.string.gateway_settings_couldnt_get_a_trusted_certificate_from), Tone.WARNING)
     }
 }
 
 @Composable
 private fun PublicAddress(open: TailscaleDevice.PublicMcp?) {
     if (open?.wanted != true) return
-    Section(stringResource(R.string.gateway_settings_address_for_chatgpt_and_claude), stringResource(R.string.gateway_settings_choose_where_your_mcp_server_answers_on)) {
+    GroupedSection(stringResource(R.string.gateway_settings_address_for_chatgpt_and_claude), stringResource(R.string.gateway_settings_choose_where_your_mcp_server_answers_on)) {
         when (open.state) {
             "on" -> open.url?.let { CopyRow(it) }
             "needs-enable" -> {
-                Note(stringResource(R.string.gateway_settings_allow_public_access_for_this_gateway_in))
+                NoteRow(stringResource(R.string.gateway_settings_allow_public_access_for_this_gateway_in))
                 open.enableUrl?.let { WebLink(stringResource(R.string.gateway_settings_allow_in_tailscale), it) }
             }
             "starting" -> WaitingRow(stringResource(R.string.gateway_settings_opening))
-            else -> Note(open.reason ?: stringResource(R.string.gateway_settings_tailscale_cant_open_a_public_address))
+            else -> NoteRow(open.reason ?: stringResource(R.string.gateway_settings_tailscale_cant_open_a_public_address))
         }
     }
 }
 
 @Composable
-private fun Rename(device: TailscaleDevice, name: String, onChange: (String) -> Unit, free: Boolean, onSave: () -> Unit) = Section(
+private fun Rename(device: TailscaleDevice, name: String, onChange: (String) -> Unit, free: Boolean, onSave: () -> Unit) = GroupedSection(
     stringResource(R.string.gateway_settings_device_name),
     stringResource(R.string.gateway_settings_your_devices_see_the_gateway_under_this),
 ) {
     val typed = name.trim()
     val long = typed.length > TAILSCALE_NAME_LIMIT
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OmSpacing.sm)) {
-        Field(name, onChange, modifier = Modifier.weight(1f), keyboard = KeyboardType.Ascii, error = long)
-        TextButton(onClick = onSave, enabled = free && typed.isNotEmpty() && typed != device.deviceName && !long) { Text(stringResource(R.string.settings_save)) }
+    GroupedContent {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OmSpacing.sm)) {
+            Field(name, onChange, modifier = Modifier.weight(1f), keyboard = KeyboardType.Ascii, error = long)
+            TextButton(onClick = onSave, enabled = free && typed.isNotEmpty() && typed != device.deviceName && !long) { Text(stringResource(R.string.settings_save)) }
+        }
+        if (long) Note(stringResource(R.string.gateway_settings_use_63_characters_or_fewer), Tone.DANGER)
     }
-    if (long) Note(stringResource(R.string.gateway_settings_use_63_characters_or_fewer), Tone.DANGER)
     when (device.node?.naming) {
         "pending" -> WaitingRow(stringResource(R.string.gateway_settings_renaming_to, device.deviceName.orEmpty()))
         "taken" -> {
-            Note(
+            NoteRow(
                 stringResource(R.string.gateway_settings_tailscale_named_it_because_is_already, device.node?.name.orEmpty(), device.deviceName.orEmpty()),
                 Tone.WARNING,
             )
             AdminConsole()
         }
         "renamed" -> {
-            Note(stringResource(R.string.gateway_settings_it_was_renamed_in_the_tailscale_admin))
+            NoteRow(stringResource(R.string.gateway_settings_it_was_renamed_in_the_tailscale_admin))
             AdminConsole()
         }
     }
