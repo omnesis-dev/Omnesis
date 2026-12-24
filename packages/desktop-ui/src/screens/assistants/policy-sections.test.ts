@@ -15,6 +15,7 @@ import {
   sectionBody,
   setCredentialApproval,
   setDecision,
+  type PolicyDecision,
 } from "./policy-sections.js";
 
 const fixture = JSON.parse(
@@ -24,7 +25,7 @@ const fixture = JSON.parse(
   ),
 );
 const policies: [string, any][] = fixture.policies.map((entry: any) => [entry.name, entry]);
-const DECISIONS = ["allow", "reduce", "approve", "deny"];
+const DECISIONS: PolicyDecision[] = ["allow", "reduce", "approve", "deny"];
 
 const apply = (text: string, splice: any) =>
   splice && text.slice(0, splice.at) + splice.insert + text.slice(splice.at + splice.remove);
@@ -133,7 +134,7 @@ describe("a policy as sections", () => {
             expect(next.slice(0, start)).toBe(text.slice(0, start));
             expect(next.slice(next.length - (text.length - end))).toBe(text.slice(end));
             const plain = (policyText: string) =>
-              readPolicy(policyText).table.rows.map(
+              readPolicy(policyText).table!.rows.map(
                 ({ cells: _cells, ...decisions }: any) => decisions,
               );
             expect(plain(next)).toEqual(
@@ -151,15 +152,15 @@ describe("a policy as sections", () => {
 
   it("offers no reduction for existence, and nothing for credentials that the clause would overrule", () => {
     const open = readPolicy(fixture.policies.find((entry: any) => entry.name === "guarded").text);
-    const [plain] = open.table.rows;
+    const [plain] = open.table!.rows;
     expect(decisionChoices(open, plain, "existence")).toEqual(["allow", "approve", "deny"]);
     expect(decisionChoices(open, plain, "exact")).toEqual(DECISIONS);
-    const credentials = open.credentials.row;
+    const credentials = open.credentials.row!;
     expect(decisionChoices(open, credentials, "exact")).toEqual(["approve", "deny"]);
     expect(decisionChoices(open, credentials, "summary")).toEqual(DECISIONS);
 
-    const blocked = readPolicy(setCredentialApproval(open.text, false));
-    expect(decisionChoices(blocked, blocked.credentials.row, "summary")).toEqual([
+    const blocked = readPolicy(setCredentialApproval(open.text, false)!);
+    expect(decisionChoices(blocked, blocked.credentials.row!, "summary")).toEqual([
       "allow",
       "reduce",
       "deny",
@@ -171,7 +172,7 @@ describe("a policy as sections", () => {
     const { text } = fixture.policies.find((entry: any) => entry.name === "guarded");
     expect(setDecision(text, CREDENTIAL_WORDS.rowLabel, "exact", "deny")).toBeNull();
     expect(setDecision(text, CREDENTIAL_WORDS.rowLabel, "summary", "deny")).not.toBeNull();
-    const blocked = setCredentialApproval(text, false);
+    const blocked = setCredentialApproval(text, false)!;
     expect(setDecision(blocked, CREDENTIAL_WORDS.rowLabel, "summary", "approve")).toBeNull();
   });
 
