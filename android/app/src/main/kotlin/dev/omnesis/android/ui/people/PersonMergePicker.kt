@@ -7,6 +7,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -16,30 +17,27 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowForward
+import androidx.compose.material.icons.automirrored.outlined.Undo
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
-import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.omnesis.android.R
@@ -53,6 +51,10 @@ import dev.omnesis.android.transport.dto.MergeRuleSide
 import dev.omnesis.android.transport.dto.PersonDetail
 import dev.omnesis.android.transport.dto.PersonSummary
 import dev.omnesis.android.transport.dto.displayName
+import dev.omnesis.android.ui.common.GroupedOutcome
+import dev.omnesis.android.ui.common.GroupedRow
+import dev.omnesis.android.ui.common.PageHeader
+import dev.omnesis.android.ui.common.RowGroup
 
 /** What the person page's merge controls can do; the defaults do nothing, for previews. */
 data class PersonMergeActions(
@@ -106,7 +108,7 @@ internal fun PersonMergeStatus(state: PersonMergeState, onDismissNotice: () -> U
                         color = c.textSecondary,
                     )
                 }
-                IconButton(onClick = onDismissNotice, modifier = Modifier.size(28.dp)) {
+                IconButton(onClick = onDismissNotice) {
                     Icon(
                         Icons.Outlined.Close,
                         contentDescription = stringResource(R.string.people_self_dismiss),
@@ -120,34 +122,15 @@ internal fun PersonMergeStatus(state: PersonMergeState, onDismissNotice: () -> U
 }
 
 /**
- * The rules behind a merged-away person, or, on a person nothing is merged with, the rules
- * that name one of their aliases and match nobody else at the moment.
+ * Why a person was merged into somebody else, or, for a person merged with nobody, the merges that name them and are
+ * waiting for the other side to turn up.
  */
 @Composable
-internal fun PersonMergeRules(
-    rules: List<MergeRule>,
-    dormant: Boolean,
-    enabled: Boolean,
-    onDelete: (MergeRule) -> Unit,
-) {
-    val c = OmTheme.colors
-    OmnesisCard(Modifier.fillMaxWidth()) {
-        Column(verticalArrangement = Arrangement.spacedBy(OmSpacing.sm)) {
-            Text(
-                if (dormant) stringResource(R.string.person_rules_dormant_title)
-                else pluralStringResource(R.plurals.person_rules_caused_by, rules.size, rules.size),
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = c.textPrimary,
-            )
-            if (dormant) {
-                Text(stringResource(R.string.person_rules_dormant_body), fontSize = 11.sp, color = c.textSecondary)
-            }
-            rules.forEach { rule ->
-                HorizontalDivider(color = c.borderLight)
-                PersonRuleRow(rule, enabled = enabled, onDelete = { onDelete(rule) })
-            }
-        }
+internal fun PersonMergeRules(rules: List<MergeRule>, dormant: Boolean, enabled: Boolean, onDelete: (MergeRule) -> Unit) {
+    val title = stringResource(if (dormant) R.string.person_rules_dormant_title else R.string.person_rules_why)
+    val body = stringResource(R.string.person_rules_dormant_body)
+    RowGroup(header = title, footer = body.takeIf { dormant }) {
+        rules.forEach { rule -> row { PersonRuleRow(rule, enabled) { onDelete(rule) } } }
     }
 }
 
@@ -157,58 +140,31 @@ private fun PersonRuleRow(rule: MergeRule, enabled: Boolean, onDelete: () -> Uni
     val winnerIsA = rule.winnerSide != "b"
     val loser = if (winnerIsA) rule.sideB else rule.sideA
     val winner = if (winnerIsA) rule.sideA else rule.sideB
-    Row(
-        Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(OmSpacing.sm),
-    ) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            MergeRuleSides(loser, winner)
-            rule.reason?.takeIf { it.isNotBlank() }?.let {
-                Text(
-                    it,
-                    fontSize = 11.sp,
-                    fontStyle = FontStyle.Italic,
-                    color = c.textMuted,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+    Column(Modifier.fillMaxWidth().padding(start = OmSpacing.lg, end = OmSpacing.lg, top = OmSpacing.md)) {
+        Text(
+            stringResource(R.string.person_rule_same, loser.alias, winner.alias),
+            style = MaterialTheme.typography.bodyMedium,
+            color = c.textPrimary,
+        )
+        rule.reason?.takeIf { it.isNotBlank() }?.let {
+            Text(it, style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
         }
-        TextButton(onClick = onDelete, enabled = enabled) {
+        TextButton(onClick = onDelete, enabled = enabled, contentPadding = PaddingValues(0.dp)) {
             Text(
-                // A rule the gateway detected by itself is vetoed, so it is not detected again.
-                stringResource(if (rule.kind == "system") R.string.person_rule_veto else R.string.person_rule_remove),
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
+                // Omnesis found this one by itself, so taking it back also stops it being found again.
+                stringResource(if (rule.kind == "system") R.string.person_rule_veto else R.string.merge_undo_this),
                 color = if (enabled) c.danger else c.textMuted,
             )
         }
     }
 }
 
-/** `loser → winner`, one alias per line so long addresses stay readable. */
-@Composable
-private fun MergeRuleSides(loser: MergeRuleSide, winner: MergeRuleSide) {
-    val c = OmTheme.colors
-    Text(loser.alias, fontSize = 12.sp, fontFamily = FontFamily.Monospace, color = c.textSecondary)
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OmSpacing.xs)) {
-        Icon(
-            Icons.AutoMirrored.Outlined.ArrowForward,
-            contentDescription = null,
-            tint = c.textMuted,
-            modifier = Modifier.size(14.dp),
-        )
-        Text(winner.alias, fontSize = 12.sp, fontFamily = FontFamily.Monospace, color = c.textPrimary)
-    }
-}
-
 @Composable
 internal fun DeleteMergeRuleDialog(onDismiss: () -> Unit, onConfirm: () -> Unit) {
     MergeConfirmDialog(
-        title = stringResource(R.string.person_rule_delete_title),
-        body = stringResource(R.string.person_rule_delete_body),
-        confirm = stringResource(R.string.person_rule_remove),
+        title = stringResource(R.string.merge_undo_title),
+        body = stringResource(R.string.merge_undo_one_body),
+        confirm = stringResource(R.string.merge_undo),
         onDismiss = onDismiss,
         onConfirm = onConfirm,
     )
@@ -239,7 +195,7 @@ internal fun MergeConfirmDialog(
 
 // MARK: - Choosing the other person
 
-/** Body of the "Merge with…" bottom sheet: find a person, then say which identity survives. */
+/** Body of the "Merge with…" bottom sheet: find the other person, then say which name stays. */
 @Composable
 internal fun PersonMergePickerBody(
     person: PersonDetail,
@@ -251,69 +207,36 @@ internal fun PersonMergePickerBody(
     onKeepTarget: (Boolean) -> Unit,
     onReasonChange: (String) -> Unit,
     onCreate: () -> Unit,
+    onOpenPerson: (id: String, name: String?) -> Unit = { _, _ -> },
 ) {
-    val c = OmTheme.colors
     Column(
         Modifier
             .fillMaxWidth()
-            .background(c.bgPrimary)
+            .background(OmTheme.colors.bgPrimary)
             .verticalScroll(rememberScrollState())
             .padding(start = OmSpacing.lg, end = OmSpacing.lg, bottom = OmSpacing.xl),
-        verticalArrangement = Arrangement.spacedBy(OmSpacing.md),
+        verticalArrangement = Arrangement.spacedBy(OmSpacing.lg),
     ) {
-        Text(
-            stringResource(R.string.person_merge_title, person.displayName),
-            style = MaterialTheme.typography.titleMedium,
-            color = c.textPrimary,
-        )
-        if (state.selected == null) {
-            MergeSearchField(state.query, onQueryChange, stringResource(R.string.person_merge_search))
-            state.error?.let { PickerError(it) }
-            when {
-                state.searching && state.results.isEmpty() -> PickerBusy(stringResource(R.string.person_merge_searching))
-                state.query.isNotBlank() && !state.searching && state.results.isEmpty() && state.error == null ->
-                    Text(stringResource(R.string.person_merge_no_people), fontSize = 13.sp, color = c.textMuted)
-                else -> Column {
-                    state.results.forEachIndexed { index, found ->
-                        if (index > 0) HorizontalDivider(color = c.borderLight)
-                        PickerRow(found, iconFor, onClick = { onSelect(found) })
-                    }
-                }
-            }
+        val selected = state.selected
+        if (selected == null) {
+            PickerSearch(person, state, iconFor, onQueryChange, onSelect)
         } else {
-            PickerSelection(state.selected, iconFor, enabled = !state.creating, onClear = onClearSelection)
-            val target = state.target
-            if (target == null) {
-                PickerBusy(stringResource(R.string.person_merge_resolving))
-            } else {
-                PickerRule(person, target, state, onKeepTarget, onReasonChange, onCreate)
-            }
-            state.error?.let { PickerError(it) }
-        }
-    }
-}
-
-@Composable
-private fun PickerRow(person: PersonSummary, iconFor: (String) -> SourceIconModel, onClick: () -> Unit) {
-    PickerPerson(person, iconFor, Modifier.clickable(onClick = onClick)) {}
-}
-
-@Composable
-private fun PickerSelection(
-    person: PersonSummary,
-    iconFor: (String) -> SourceIconModel,
-    enabled: Boolean,
-    onClear: () -> Unit,
-) {
-    val c = OmTheme.colors
-    OmnesisCard(Modifier.fillMaxWidth(), padding = 0.dp) {
-        PickerPerson(person, iconFor, Modifier.padding(start = OmSpacing.md)) {
-            IconButton(onClick = onClear, enabled = enabled) {
-                Icon(
-                    Icons.Outlined.Close,
-                    contentDescription = stringResource(R.string.merge_clear),
-                    tint = c.textMuted,
-                    modifier = Modifier.size(18.dp),
+            PageHeader(
+                stringResource(R.string.person_merge_choose),
+                detail = stringResource(R.string.person_merge_become_one, person.displayName, selected.displayName),
+            )
+            state.target?.let { PickerChoices(person, it, state, onKeepTarget, onReasonChange, onCreate) }
+                ?: PickerBusy(stringResource(R.string.access_state_loading))
+            val view = stringResource(R.string.merge_view_person, selected.displayName)
+            val other = stringResource(R.string.person_merge_other)
+            RowGroup {
+                link(view, icon = Icons.Outlined.Person) { onOpenPerson(selected.id, selected.displayName) }
+                action(
+                    other,
+                    icon = Icons.AutoMirrored.Outlined.Undo,
+                    enabled = !state.creating,
+                    modifier = Modifier.testTag("person-merge-clear"),
+                    onClick = onClearSelection,
                 )
             }
         }
@@ -321,35 +244,46 @@ private fun PickerSelection(
 }
 
 @Composable
-private fun PickerPerson(
-    person: PersonSummary,
+private fun PickerSearch(
+    person: PersonDetail,
+    state: MergePickerState,
     iconFor: (String) -> SourceIconModel,
-    modifier: Modifier,
-    trailing: @Composable () -> Unit,
+    onQueryChange: (String) -> Unit,
+    onSelect: (PersonSummary) -> Unit,
 ) {
-    val c = OmTheme.colors
-    Row(
-        modifier.fillMaxWidth().heightIn(min = 52.dp).padding(vertical = OmSpacing.xs),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(OmSpacing.md),
-    ) {
-        PeopleAvatar(name = person.displayName, isSelf = person.isSelf, size = 32.dp)
-        Text(
-            person.displayName,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.Medium,
-            color = c.textPrimary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
+    PageHeader(stringResource(R.string.person_merge_create), detail = stringResource(R.string.person_merge_who, person.displayName))
+    MergeSearchField(state.query, onQueryChange, stringResource(R.string.merge_search_people))
+    val error = state.error
+    when {
+        error != null -> GroupedOutcome(peopleActionError(error), failed = true)
+        state.searching && state.results.isEmpty() -> PickerBusy(stringResource(R.string.person_merge_searching))
+        state.results.isNotEmpty() -> RowGroup {
+            state.results.forEach { found -> row { PickerPerson(found, iconFor) { onSelect(found) } } }
+        }
+        state.query.isNotBlank() && !state.searching -> Text(
+            stringResource(R.string.merge_nobody_matches),
+            style = MaterialTheme.typography.bodyMedium,
+            color = OmTheme.colors.textSecondary,
         )
-        PersonSourceStrip(sourceIds = person.sourceIds.orEmpty(), iconFor = iconFor, max = 4)
-        trailing()
     }
 }
 
 @Composable
-private fun PickerRule(
+private fun PickerPerson(person: PersonSummary, iconFor: (String) -> SourceIconModel, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).heightIn(min = 56.dp)
+            .padding(horizontal = OmSpacing.lg, vertical = OmSpacing.sm),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(OmSpacing.md),
+    ) {
+        PeopleAvatar(name = person.displayName, isSelf = person.isSelf, size = 32.dp)
+        Text(person.displayName, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = OmTheme.colors.textPrimary)
+        PersonSourceStrip(sourceIds = person.sourceIds.orEmpty(), iconFor = iconFor, max = 4)
+    }
+}
+
+@Composable
+private fun PickerChoices(
     person: PersonDetail,
     target: PersonDetail,
     state: MergePickerState,
@@ -361,78 +295,59 @@ private fun PickerRule(
     val side = bestMergeAlias(person)
     val targetSide = bestMergeAlias(target)
     if (side == null || targetSide == null) {
-        Text(
-            stringResource(
-                if (side == null) R.string.person_merge_no_alias_this else R.string.person_merge_no_alias_target,
-            ),
-            fontSize = 13.sp,
-            color = c.danger,
-        )
+        GroupedOutcome(stringResource(R.string.person_merge_impossible), failed = true)
         return
     }
-    Column {
-        KeepOption(person.displayName, selected = !state.keepTarget, enabled = !state.creating) { onKeepTarget(false) }
-        KeepOption(target.displayName, selected = state.keepTarget, enabled = !state.creating) { onKeepTarget(true) }
+    val names = stringResource(R.string.person_merge_keep)
+    Column(verticalArrangement = Arrangement.spacedBy(OmSpacing.sm)) {
+        RowGroup(header = names) {
+            row { KeepOption(person, side, selected = !state.keepTarget, enabled = !state.creating) { onKeepTarget(false) } }
+            row { KeepOption(target, targetSide, selected = state.keepTarget, enabled = !state.creating) { onKeepTarget(true) } }
+        }
+        nameOnlyWarning(person, target, side, targetSide)?.let {
+            Text(it, Modifier.padding(horizontal = OmSpacing.xs), style = MaterialTheme.typography.bodySmall, color = c.warning)
+        }
     }
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(stringResource(R.string.person_merge_will_create), fontSize = 12.sp, color = c.textSecondary)
-        if (state.keepTarget) MergeRuleSides(side, targetSide) else MergeRuleSides(targetSide, side)
-    }
-    if (isFallbackAlias(person, side) || isFallbackAlias(target, targetSide)) {
-        Text(stringResource(R.string.person_merge_warn_fallback), fontSize = 12.sp, color = c.warning)
-    }
-    if (side.aliasType == "name" && targetSide.aliasType == "name") {
-        Text(stringResource(R.string.person_merge_warn_names), fontSize = 12.sp, color = c.warning)
-    }
-    MergeTextField(
-        value = state.reason,
-        onValueChange = onReasonChange,
-        placeholder = stringResource(R.string.person_merge_reason),
-    )
+    MergeTextField(value = state.reason, onValueChange = onReasonChange, placeholder = stringResource(R.string.person_merge_reason))
+    state.error?.let { GroupedOutcome(peopleActionError(it), failed = true) }
     Button(
         onClick = onCreate,
         enabled = !state.creating,
         colors = ButtonDefaults.buttonColors(containerColor = c.accent, contentColor = Color.White),
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("person-merge-create"),
     ) {
-        Text(
-            stringResource(if (state.creating) R.string.person_merge_creating else R.string.person_merge_create),
-            fontWeight = FontWeight.SemiBold,
-        )
+        Text(stringResource(if (state.creating) R.string.person_merge_applying else R.string.person_merge_create))
     }
 }
 
+/** A merge matched by name also catches anybody else of that name, so the owner is asked to look twice. */
 @Composable
-private fun KeepOption(name: String, selected: Boolean, enabled: Boolean, onClick: () -> Unit) {
-    val c = OmTheme.colors
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .heightIn(min = 44.dp)
-            .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(OmSpacing.sm),
-    ) {
-        RadioButton(
-            selected = selected,
-            onClick = null,
-            enabled = enabled,
-            colors = RadioButtonDefaults.colors(selectedColor = c.accent, unselectedColor = c.textMuted),
-        )
-        Text(stringResource(R.string.person_merge_keep, name), fontSize = 14.sp, color = c.textPrimary)
-    }
+private fun nameOnlyWarning(person: PersonDetail, target: PersonDetail, side: MergeRuleSide, targetSide: MergeRuleSide): String? = when {
+    side.aliasType == "name" && targetSide.aliasType == "name" -> stringResource(R.string.person_merge_warn_names)
+    isFallbackAlias(person, side) -> stringResource(R.string.person_merge_warn_fallback, person.displayName)
+    isFallbackAlias(target, targetSide) -> stringResource(R.string.person_merge_warn_fallback, target.displayName)
+    else -> null
+}
+
+@Composable
+private fun KeepOption(person: PersonDetail, side: MergeRuleSide, selected: Boolean, enabled: Boolean, onClick: () -> Unit) {
+    GroupedRow(
+        person.displayName,
+        caption = side.alias.takeIf { it != person.displayName && side.aliasType != "lid" },
+        modifier = Modifier.selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick),
+        trailing = if (selected) {
+            { Icon(Icons.Outlined.Check, contentDescription = null, tint = OmTheme.colors.accent, modifier = Modifier.size(22.dp)) }
+        } else {
+            null
+        },
+    )
 }
 
 @Composable
 private fun PickerBusy(label: String) {
     val c = OmTheme.colors
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OmSpacing.sm)) {
-        OmSpinner(color = c.accent, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
-        Text(label, fontSize = 13.sp, color = c.textMuted)
+        OmSpinner(color = c.accent, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = c.textSecondary)
     }
-}
-
-@Composable
-private fun PickerError(error: Throwable) {
-    Text(peopleActionError(error), fontSize = 13.sp, color = OmTheme.colors.danger)
 }

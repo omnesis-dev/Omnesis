@@ -5,15 +5,7 @@ import Foundation
 #if canImport(SwiftUI) && canImport(UIKit)
 import SwiftUI
 
-/// The merges in force — mirrors the portal's Merge rules tab
-/// (`packages/gateway/portal/js/views/merge-rules.js`).
-///
-/// Each row is a *merged identity* (the surviving canonical person); expanding
-/// it reveals the source aliases that were merged into it — the aliases that
-/// triggered each merge. A `User` / `System` segmented filter sits at the top
-/// (the per-row trigger badge is gone), and the same alias-nesting and search
-/// the portal uses keep the list scannable. Ticking identities offers to undo
-/// their merges, which splits them back apart.
+/// Everyone Omnesis shows as one person because two or more were merged, by the owner or by Omnesis itself.
 @available(iOS 17.0, *)
 struct MergeRulesView: View {
     @Environment(AppStore.self) private var store
@@ -24,13 +16,11 @@ struct MergeRulesView: View {
     @State private var loading = true
     @State private var loadError: Error?
     @State private var paging = CursorPagingState()
-    @State private var undoing = false
-    @State private var undoError: String?
 
     var body: some View {
         content
             .background(Theme.bgPrimary.ignoresSafeArea())
-            .navigationTitle("Merge rules")
+            .navigationTitle(String(localized: "Merged people"))
             .navigationBarTitleDisplayMode(.inline)
             .refreshable { await load() }
             .task(id: "\(filter.rawValue):\(query)") {
@@ -47,29 +37,26 @@ struct MergeRulesView: View {
             LoadingSkeleton(style: .list).page
         } else if let loadError, identities.isEmpty {
             GatewayErrorView(
-                context: "load merge rules",
+                context: "load merged people",
                 error: loadError,
                 onRetry: { Task { await load() } }
             )
         } else {
-            MergeRulesList(
+            MergedPeopleList(
                 identities: identities,
                 query: $query,
                 filter: $filter,
                 paging: paging,
                 onLoadMore: { Task { await loadMore() } },
-                undoing: undoing,
-                undoError: undoError,
                 onUndo: undo
             )
         }
     }
 
-    /// Split `chosen` back into the people they were merged from, then reload.
-    private func undo(_ chosen: [MergeIdentity]) async {
-        guard let client = store.search, !undoing else { return }
-        undoing = true
-        undoError = nil
+    /// Split `chosen` back into the people they were merged from, then reload. Says why when it did not work.
+    private func undo(_ chosen: [MergeIdentity]) async -> String? {
+        guard let client = store.search else { return peopleActionError(URLError(.cannotConnectToHost)) }
+        var failure: String?
         do {
             try await undoMerges(
                 chosen.flatMap(\.sources).map { MergeUndoTarget(ruleId: $0.id, groupId: $0.groupId) },
@@ -77,11 +64,11 @@ struct MergeRulesView: View {
                 deleteRule: { try await client.deleteMergeRule(id: $0) }
             )
         } catch {
-            undoError = String(localized: "Failed to undo merge: \(peopleActionError(error))")
+            failure = peopleActionError(error)
         }
-        undoing = false
         // A failure part-way leaves some merges undone, so the list is stale either way.
         await load()
+        return failure
     }
 
     private func load() async {
@@ -157,7 +144,7 @@ struct MergeRulesView: View {
     }
 }
 
-// MARK: - Trigger filter
+// MARK: - Who merged them
 
 @available(iOS 17.0, *)
 enum MergeTriggerFilter: String, CaseIterable, Identifiable {
@@ -168,193 +155,18 @@ enum MergeTriggerFilter: String, CaseIterable, Identifiable {
 
     var label: String {
         switch self {
-        case .all: "All"
-        case .user: "User"
-        case .system: "System"
+        case .all: String(localized: "All")
+        case .user: String(localized: "By you")
+        case .system: String(localized: "By Omnesis")
         }
     }
 }
 
-// MARK: - List (shared with the preview wrapper)
+// MARK: - One merged person
 
-/// Pure layout over a fixed `rules` array so the snapshot test exercises the
-/// same view tree the live screen renders. Owns the search + trigger-filter
-/// state and the per-identity expand/collapse set locally.
+/// One person and everyone merged into them.
 @available(iOS 17.0, *)
-struct MergeRulesList: View {
-    let identities: [MergeIdentity]
-    @Binding var query: String
-    @Binding var filter: MergeTriggerFilter
-    var paging = CursorPagingState()
-    var onLoadMore: () -> Void = {}
-    var undoing = false
-    var undoError: String?
-    var onUndo: ([MergeIdentity]) async -> Void = { _ in }
-    @State var selected: Set<String> = []
-    @State private var collapsed: Set<String> = []
-    @State private var pendingUndo: [MergeIdentity]?
-
-    /// The ticked identities still in the list, which a search or filter may have shortened.
-    private var chosen: [MergeIdentity] {
-        identities.filter { selected.contains($0.id) }
-    }
-
-    var body: some View {
-        if identities.isEmpty, query.isEmpty, filter == .all,
-           !paging.hasPagingBoundary {
-            emptyState
-        } else {
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: Theme.Spacing.md) {
-                    statsBar
-                    MergeSearchField(text: $query, placeholder: "Search people or emails")
-                    Picker("Trigger", selection: $filter) {
-                        ForEach(MergeTriggerFilter.allCases) { trigger in
-                            Text(trigger.label).tag(trigger)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                    if let undoError {
-                        Text(undoError)
-                            .scaledFont(size: 12)
-                            .foregroundStyle(Theme.danger)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    if !identities.isEmpty { selectionBar }
-                    if identities.isEmpty, !paging.hasPagingBoundary {
-                        noMatchState
-                    } else {
-                        ForEach(identities) { identity in
-                            MergeIdentityCard(
-                                identity: identity,
-                                expanded: !collapsed.contains(identity.id),
-                                onToggle: { toggleCollapse(identity.id) },
-                                selected: selected.contains(identity.id),
-                                onSelect: { selected.formSymmetricDifference([identity.id]) },
-                                onUndo: { pendingUndo = [identity] }
-                            )
-                            .disabled(undoing)
-                        }
-                    }
-                    ListPagingFooter(
-                        state: paging,
-                        label: "Load more merge rules",
-                        retry: onLoadMore
-                    )
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(Theme.Spacing.lg)
-            }
-            .alert(
-                String(localized: "Undo merge?"),
-                isPresented: Binding(get: { pendingUndo != nil }, set: { if !$0 { pendingUndo = nil } }),
-                presenting: pendingUndo
-            ) { targets in
-                Button(String(localized: "Undo"), role: .destructive) {
-                    selected.subtract(targets.map(\.id))
-                    Task { await onUndo(targets) }
-                }
-                Button(String(localized: "Cancel"), role: .cancel) {}
-            } message: { targets in
-                Text(targets.count == 1
-                    ? String(localized: "Undo this merge? Its source identities split back apart within a few seconds.")
-                    : String(localized: "Undo \(targets.count) merges? Their source identities split back apart within a few seconds."))
-            }
-        }
-    }
-
-    private var selectionBar: some View {
-        HStack(spacing: Theme.Spacing.md) {
-            Button(chosen.count == identities.count ? String(localized: "Clear") : String(localized: "Select all")) {
-                selected = chosen.count == identities.count ? [] : Set(identities.map(\.id))
-            }
-            .foregroundStyle(Theme.accent)
-            Spacer(minLength: 0)
-            if undoing {
-                ProgressView().controlSize(.small)
-            } else if !chosen.isEmpty {
-                Text(String(localized: "\(chosen.count) selected"))
-                    .foregroundStyle(Theme.textSecondary)
-                Button(String(localized: "Undo")) { pendingUndo = chosen }
-                    .foregroundStyle(Theme.danger)
-                    .accessibilityIdentifier("merge.rules.undoSelected")
-            }
-        }
-        .scaledFont(size: 13, weight: .semibold)
-        .frame(minHeight: Theme.tapTarget)
-        .disabled(undoing)
-    }
-
-    private func toggleCollapse(_ id: String) {
-        if collapsed.contains(id) { collapsed.remove(id) } else { collapsed.insert(id) }
-    }
-
-    private var emptyState: some View {
-        VStack(spacing: 10) {
-            Image(systemName: "arrow.triangle.merge")
-                .font(.system(size: 36))
-                .foregroundStyle(Theme.textMuted)
-            Text("No merge rules")
-                .font(.headline)
-                .foregroundStyle(Theme.textPrimary)
-            Text("Your people graph has no applied merges yet. Auto-detected duplicates and operator-issued merges show up here.")
-                .font(.footnote)
-                .multilineTextAlignment(.center)
-                .foregroundStyle(Theme.textSecondary)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .padding()
-    }
-
-    private var noMatchState: some View {
-        Text("No merge rules match the current search or filter.")
-            .font(.footnote)
-            .foregroundStyle(Theme.textMuted)
-            .frame(maxWidth: .infinity, alignment: .center)
-            .padding(.vertical, Theme.Spacing.xl)
-    }
-
-    private var statsBar: some View {
-        let ruleCount = identities.reduce(0) { $0 + $1.sources.count }
-        let userCount = identities.filter { $0.kinds.contains("user") }.count
-        let systemCount = identities.filter { $0.kinds.contains("system") }.count
-        return VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-            if paging.countIsPartial {
-                Text("LOADED RESULTS")
-                    .scaledFont(size: 9, weight: .semibold)
-                    .tracking(0.5)
-                    .foregroundStyle(Theme.textMuted)
-            }
-            HStack(spacing: Theme.Spacing.md) {
-                statChip(value: identities.count, label: identities.count == 1 ? "group" : "groups")
-                statChip(value: ruleCount, label: ruleCount == 1 ? "rule" : "rules")
-                statChip(value: userCount, label: "user")
-                statChip(value: systemCount, label: "system")
-                Spacer(minLength: 0)
-            }
-        }
-    }
-
-    private func statChip(value: Int, label: String) -> some View {
-        HStack(spacing: 4) {
-            Text("\(value)")
-                .scaledFont(size: 13, weight: .semibold)
-                .foregroundStyle(Theme.textPrimary)
-                .monospacedDigit()
-            Text(label)
-                .scaledFont(size: 12)
-                .foregroundStyle(Theme.textMuted)
-        }
-    }
-}
-
-// MARK: - Merged-identity model
-
-/// A surviving canonical identity and the source aliases merged into it. Built
-/// from the flat rule list (filtered by trigger + search), grouping every rule
-/// by its winner person — mirrors the portal's `buildIdentities`.
-@available(iOS 17.0, *)
-struct MergeIdentity: Identifiable {
+struct MergeIdentity: Identifiable, Hashable {
     let id: String
     let person: MergeRulePerson?
     let name: String
@@ -363,7 +175,7 @@ struct MergeIdentity: Identifiable {
     let kinds: Set<String>
     let sources: [Source]
 
-    struct Source: Identifiable {
+    struct Source: Identifiable, Hashable {
         let id: String
         let alias: String
         let aliasType: String
@@ -505,160 +317,10 @@ struct MergeIdentity: Identifiable {
     }
 }
 
-// MARK: - Identity card
-
-@available(iOS 17.0, *)
-struct MergeIdentityCard: View {
-    @Environment(AppStore.self) private var store
-    let identity: MergeIdentity
-    let expanded: Bool
-    let onToggle: () -> Void
-    let selected: Bool
-    let onSelect: () -> Void
-    let onUndo: () -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 0) {
-                checkbox
-                summary
-            }
-            if expanded {
-                VStack(spacing: 0) {
-                    ForEach(identity.sources) { source in
-                        Divider().overlay(Theme.borderLight)
-                        sourceRow(source)
-                    }
-                    Divider().overlay(Theme.borderLight)
-                    actions
-                }
-            }
-        }
-        .mergeCard()
-    }
-
-    private var checkbox: some View {
-        Button(action: onSelect) {
-            Image(systemName: selected ? "checkmark.square.fill" : "square")
-                .font(.system(size: 18))
-                .foregroundStyle(selected ? Theme.accent : Theme.textMuted)
-                .frame(width: Theme.tapTarget, height: Theme.tapTarget)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(String(localized: "Select merged identity"))
-        .accessibilityValue(identity.name)
-        .accessibilityAddTraits(selected ? .isSelected : [])
-    }
-
-    private var actions: some View {
-        HStack(spacing: Theme.Spacing.md) {
-            if let person = identity.person {
-                NavigationLink {
-                    PersonDetailView(personId: person.id, presetName: identity.name)
-                } label: {
-                    Text(String(localized: "Open \(identity.name)"))
-                        .foregroundStyle(Theme.accent)
-                        .lineLimit(1)
-                }
-            }
-            Spacer(minLength: 0)
-            Button(String(localized: "Undo"), action: onUndo)
-                .foregroundStyle(Theme.danger)
-        }
-        .buttonStyle(.plain)
-        .scaledFont(size: 13, weight: .semibold)
-        .frame(minHeight: Theme.tapTarget)
-        .padding(.horizontal, Theme.Spacing.md)
-    }
-
-    private var summary: some View {
-        Button(action: onToggle) {
-            HStack(spacing: Theme.Spacing.sm) {
-                Image(systemName: expanded ? "chevron.down" : "chevron.right")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(Theme.textMuted)
-                    .frame(width: 12)
-                PersonAvatar(name: identity.name, isSelf: false, size: 28)
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 6) {
-                        Text(identity.name)
-                            .scaledFont(size: 14, weight: .semibold)
-                            .foregroundStyle(identity.person == nil ? Theme.textSecondary : Theme.accent)
-                            .lineLimit(1)
-                        Text("\(identity.sources.count) \(identity.sources.count == 1 ? "rule" : "rules")")
-                            .scaledFont(size: 10.5)
-                            .foregroundStyle(Theme.textMuted)
-                    }
-                    if let email = identity.canonicalEmail {
-                        Text(email)
-                            .scaledFont(size: 11, design: .monospaced)
-                            .foregroundStyle(Theme.textSecondary)
-                            .lineLimit(1)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                if let when = identity.latest.flatMap({ formatTimeAgo($0) }) {
-                    Text(when)
-                        .scaledFont(size: 11)
-                        .foregroundStyle(Theme.textMuted)
-                }
-            }
-            .padding(.vertical, Theme.Spacing.md)
-            .padding(.trailing, Theme.Spacing.md)
-        }
-        .buttonStyle(.plain)
-    }
-
-    private func sourceRow(_ source: MergeIdentity.Source) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            sourceLine(source)
-            if let judgement = source.judgement {
-                MergeJudgementCard(judgement: judgement)
-                    .padding([.horizontal, .bottom], Theme.Spacing.md)
-            }
-        }
-        .background(Theme.bgPrimary.opacity(0.4))
-    }
-
-    private func sourceLine(_ source: MergeIdentity.Source) -> some View {
-        HStack(spacing: Theme.Spacing.sm) {
-            Text("↳")
-                .scaledFont(size: 12)
-                .foregroundStyle(Theme.textMuted)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(source.alias)
-                    .scaledFont(size: 11.5, design: .monospaced)
-                    .foregroundStyle(Theme.textSecondary)
-                    .lineLimit(1)
-                if let name = source.name {
-                    Text(name)
-                        .scaledFont(size: 10.5)
-                        .foregroundStyle(Theme.textMuted)
-                        .lineLimit(1)
-                }
-                if let reason = source.reason {
-                    Text(reason)
-                        .scaledFont(size: 10.5)
-                        .italic()
-                        .foregroundStyle(Theme.textMuted)
-                        .lineLimit(2)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            if !source.sourceIds.isEmpty {
-                PersonSourceStrip(sourceIds: source.sourceIds, store: store, max: 4, size: 13)
-            }
-        }
-        .padding(.horizontal, Theme.Spacing.md)
-        .padding(.vertical, Theme.Spacing.sm)
-        .padding(.leading, Theme.Spacing.lg)
-    }
-}
-
 // MARK: - Shared search field
 
 /// Search field styled to the portal's `.search-input` (magnifier + rounded
-/// input on `bg-tertiary`). Shared by the Merge rules + Candidates lists.
+/// input on `bg-tertiary`). Shared by the merged people, possible duplicates and merge pages.
 @available(iOS 17.0, *)
 struct MergeSearchField: View {
     @Binding var text: String
@@ -667,7 +329,7 @@ struct MergeSearchField: View {
     var body: some View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass")
-                .font(.system(size: 13))
+                .font(.footnote)
                 .foregroundStyle(Theme.textMuted)
             TextField(placeholder, text: $text)
                 .scaledFont(size: 14)
@@ -677,7 +339,7 @@ struct MergeSearchField: View {
                 .textInputAutocapitalization(.never)
         }
         .padding(.horizontal, 10)
-        .padding(.vertical, 9)
+        .frame(minHeight: Theme.tapTarget)
         .background(Theme.bgTertiary)
         .overlay(
             RoundedRectangle(cornerRadius: Theme.Radius.medium)
@@ -691,9 +353,9 @@ struct MergeSearchField: View {
 
 #if DEBUG
 @available(iOS 17.0, *)
-#Preview("Merge rules — list") {
+#Preview("Merged people") {
     NavigationStack {
-        MergeRulesList(
+        MergedPeopleList(
             identities: MergeIdentity.build(
                 from: PreviewMocks.mergeRules,
                 filter: .all,
@@ -703,8 +365,7 @@ struct MergeSearchField: View {
             filter: .constant(.all),
             paging: CursorPagingState(nextCursor: "next")
         )
-        .background(Theme.bgPrimary.ignoresSafeArea())
-        .navigationTitle("Merge rules")
+        .navigationTitle(String(localized: "Merged people"))
         .navigationBarTitleDisplayMode(.inline)
     }
     .environment(AppStore.preview())

@@ -5,77 +5,38 @@ import Foundation
 #if canImport(SwiftUI) && canImport(UIKit)
 import SwiftUI
 
-/// One merge-judge decision: what it concluded, its score against the
-/// threshold, and on demand the request it was sent and the answer it gave.
+/// What the automatic check made of a pair, with its score, the question it was asked and the answer it gave.
 @available(iOS 17.0, *)
-struct MergeJudgementCard: View {
+struct MergeJudgementDetails: View {
     @Environment(AppStore.self) private var store
     let judgement: MergeJudgement
-    @State private var open = false
 
     private var outcome: JudgementOutcome? {
         JudgementOutcome(judgement)
     }
 
-    private var tint: Color {
-        switch outcome?.tone {
-        case .positive: Theme.success
-        case .warning: Theme.warning
-        case .neutral, .none: Theme.textSecondary
-        }
-    }
-
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-            HStack(spacing: 6) {
-                Image(systemName: "scalemass")
-                    .font(.system(size: 12))
-                    .foregroundStyle(Theme.textMuted)
-                    .accessibilityHidden(true)
-                Text(String(localized: "Merge judge"))
-                    .scaledFont(size: 11)
-                    .foregroundStyle(Theme.textMuted)
-                Text(outcome?.label ?? judgement.verdict ?? judgement.lane ?? "")
-                    .scaledFont(size: 12, weight: .semibold)
-                    .foregroundStyle(tint)
+        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+            Text(String(localized: "Automatic check: \(outcome?.label ?? judgement.verdict ?? judgement.lane ?? "")"))
+                .font(.subheadline)
+                .foregroundStyle(Theme.textPrimary)
+            if let outcome {
+                Text(outcome.sentence).font(.subheadline).foregroundStyle(Theme.textSecondary)
             }
             if let scoreLine {
-                Text(scoreLine)
-                    .scaledFont(size: 11, design: .monospaced)
-                    .foregroundStyle(Theme.textMuted)
+                Text(scoreLine).font(.footnote).foregroundStyle(Theme.textSecondary)
             }
-            if let outcome {
-                Text(outcome.sentence)
-                    .scaledFont(size: 12)
-                    .foregroundStyle(Theme.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Button { open.toggle() } label: {
-                HStack(spacing: Theme.Spacing.xs) {
-                    Text(String(localized: "Request and answer"))
-                    Image(systemName: open ? "chevron.up" : "chevron.down").font(.system(size: 10, weight: .semibold))
-                }
-                .scaledFont(size: 12, weight: .medium)
-                .foregroundStyle(Theme.accent)
-                .frame(minHeight: 36)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            if open { MergeDecisionLoader(id: judgement.id, client: store.search) }
+            MergeDecisionLoader(id: judgement.id, client: store.search)
         }
-        .padding(Theme.Spacing.sm)
+        .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.bgPrimary)
-        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.medium).stroke(Theme.borderLight, lineWidth: 1))
-        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.medium))
     }
 
     private var scoreLine: String? {
         guard let score = judgement.score else { return nil }
         let number = FloatingPointFormatStyle<Double>.number.precision(.fractionLength(2))
-        let line = String(localized: "score") + " " + score.formatted(number)
-        guard let threshold = judgement.threshold else { return line }
-        return line + (score >= threshold ? " ≥ " : " < ") + String(localized: "threshold") + " " + threshold.formatted(number)
+        guard let threshold = judgement.threshold else { return String(localized: "Score \(score.formatted(number))") }
+        return String(localized: "Score \(score.formatted(number)), needs \(threshold.formatted(number))")
     }
 }
 
@@ -98,13 +59,13 @@ private struct MergeDecisionLoader: View {
             case .loading:
                 HStack(spacing: Theme.Spacing.sm) {
                     ProgressView().controlSize(.small)
-                    Text(String(localized: "Loading decision…")).foregroundStyle(Theme.textMuted)
+                    Text(String(localized: "Loading…")).foregroundStyle(Theme.textMuted)
                 }
             case .failed:
-                Text(String(localized: "Decision inspection could not be loaded. Close and reopen to retry."))
+                Text(String(localized: "This could not be loaded. Close it and open it again to retry."))
                     .foregroundStyle(Theme.danger)
             case .missing:
-                Text(String(localized: "No model request or answer is retained for this judgement."))
+                Text(String(localized: "Nothing was kept from this check."))
                     .foregroundStyle(Theme.textMuted)
             case .loaded(let inspection):
                 MergeDecisionBody(inspection: inspection)
@@ -138,26 +99,23 @@ struct MergeDecisionBody: View {
         VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
             if let payload = DecisionPayload(inspection) {
                 if payload.retained {
-                    note(String(localized: "An exact snapshot is unavailable. This is the retained decision ledger."))
+                    note(String(localized: "The exact question was not kept. This is the summary Omnesis recorded."))
                 }
                 if payload.redacted {
                     note(
-                        String(
-                            // swiftlint:disable:next line_length
-                            localized: "Source context was redacted from the recorded request; it is not an exact replay of the model input."
-                        )
+                        String(localized: "Personal details were left out of this record, so it is not word for word what was asked.")
                     )
                 }
                 request(payload)
                 response(payload)
                 if let failure = payload.failure {
-                    heading(String(localized: "Recorded failure"))
+                    heading(String(localized: "What went wrong"))
                     text(failure)
                 }
             } else if inspection.input?.availability == "oversized" {
-                note(String(localized: "The recorded request or result exceeds the inspection limit."))
+                note(String(localized: "This record is too long to show here."))
             } else {
-                note(String(localized: "The exact request and result are unavailable; they have not been reconstructed."))
+                note(String(localized: "The question and answer were not kept."))
             }
         }
         .scaledFont(size: 12)
@@ -168,9 +126,9 @@ struct MergeDecisionBody: View {
     @ViewBuilder
     private func request(_ payload: DecisionPayload) -> some View {
         if payload.hasRequest {
-            heading(String(localized: "Request sent"))
+            heading(String(localized: "What was asked"))
             if !payload.state.isEmpty {
-                subheading(String(localized: "State"))
+                subheading(String(localized: "What it was shown"))
                 fields(payload.state)
             }
             ForEach(payload.questions, id: \.id) { question in
@@ -179,14 +137,14 @@ struct MergeDecisionBody: View {
                 fields(question.criteria)
             }
         } else {
-            note(String(localized: "No model request is retained for this judgement."))
+            note(String(localized: "The question was not kept."))
         }
     }
 
     @ViewBuilder
     private func response(_ payload: DecisionPayload) -> some View {
         if payload.hasResponse {
-            heading(String(localized: "Answer received"))
+            heading(String(localized: "The answer"))
             if let model = payload.answeredBy { note(String(localized: "answered by \(model)")) }
             ForEach(payload.answers, id: \.id) { answer in
                 subheading(summary(answer))
@@ -194,7 +152,7 @@ struct MergeDecisionBody: View {
                 ForEach(answer.probabilities, id: \.key) { probabilityRow($0) }
             }
         } else {
-            note(String(localized: "No model answer is retained for this judgement."))
+            note(String(localized: "The answer was not kept."))
         }
     }
 
@@ -256,51 +214,33 @@ struct MergeDecisionBody: View {
     }
 }
 
-/// What the assistant and the judge said about one pair of a cluster.
+/// What Omnesis makes of a suggested pair, in a sentence, with the numbers behind it one tap away.
 @available(iOS 17.0, *)
 struct MergeOpinionRow: View {
     let opinion: MergeOpinion
-    /// Off in a cluster of one pair, whose names the card already shows.
+    /// Off for a suggestion of one pair, whose names the rows above already show.
     let showPair: Bool
+    @State private var open = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+        VStack(alignment: .leading, spacing: 2) {
             if showPair {
-                Text([opinion.firstName, opinion.secondName].joined(separator: " · "))
-                    .scaledFont(size: 12, weight: .semibold)
-                    .foregroundStyle(Theme.textPrimary)
+                Text(String(localized: "\(opinion.firstName) and \(opinion.secondName)"))
+                    .font(.footnote)
+                    .foregroundStyle(Theme.textSecondary)
             }
-            if let verdict = opinion.verdict {
-                HStack(spacing: 6) {
-                    Text(String(localized: "assistant: \(verdictText(verdict))"))
-                        .scaledFont(size: 12, weight: .medium)
-                        .foregroundStyle(Theme.textSecondary)
-                    if opinion.needsOperator {
-                        Text(String(localized: "your call"))
-                            .scaledFont(size: 11, weight: .semibold)
-                            .foregroundStyle(Theme.warning)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(Theme.warning.opacity(0.14))
-                            .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.small))
-                    }
-                }
-            }
+            Text(opinion.sentence).foregroundStyle(Theme.textPrimary)
             if let reason = opinion.reason {
-                Text(reason)
-                    .scaledFont(size: 12)
-                    .foregroundStyle(Theme.textPrimary)
-                    .fixedSize(horizontal: false, vertical: true)
+                Text(reason).foregroundStyle(Theme.textSecondary)
             }
-            if let judgement = opinion.judgement { MergeJudgementCard(judgement: judgement) }
         }
-        .padding(Theme.Spacing.md)
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    /// A "merge" still listed here was held back for the owner.
-    private func verdictText(_ verdict: String) -> String {
-        verdict == "merge" ? String(localized: "merge (blocked — needs review)") : verdict
+        .font(.subheadline)
+        .fixedSize(horizontal: false, vertical: true)
+        if let judgement = opinion.judgement {
+            GroupedDetails(title: String(localized: "Details"), identifier: "merge.judgement", isOpen: $open) {
+                MergeJudgementDetails(judgement: judgement)
+            }
+        }
     }
 }
 #endif

@@ -42,12 +42,12 @@ struct SelfCandidateBanner: View {
                 }
                 HStack(spacing: Theme.Spacing.md) {
                     Spacer(minLength: 0)
-                    Button(String(localized: "Dismiss"), action: model.dismiss)
+                    Button(model.savedEmail == nil ? String(localized: "Not me") : String(localized: "Dismiss"), action: model.dismiss)
                         .foregroundStyle(Theme.textSecondary)
                         .frame(minHeight: Theme.tapTarget)
                         .accessibilityIdentifier("people.self.dismiss")
                     if model.savedEmail == nil {
-                        Button(model.saving ? String(localized: "Saving…") : String(localized: "Set as me"), action: onAccept)
+                        Button(model.saving ? String(localized: "Saving…") : String(localized: "Yes, that’s me"), action: onAccept)
                             .buttonStyle(.borderedProminent)
                             .tint(Theme.accent)
                             .frame(minHeight: Theme.tapTarget)
@@ -68,8 +68,8 @@ struct SelfCandidateBanner: View {
 
     private func message(_ email: String) -> String {
         model.savedEmail == nil
-            ? String(localized: "Is \(email) you? Setting it lets your own messages attribute to you and makes from:me work.")
-            : String(localized: "✓ Saved \(email) as you.")
+            ? String(localized: "Is \(email) you? Then Omnesis can tell which messages are yours, and searching for from:me finds them.")
+            : String(localized: "Saved. \(email) is you.")
     }
 }
 

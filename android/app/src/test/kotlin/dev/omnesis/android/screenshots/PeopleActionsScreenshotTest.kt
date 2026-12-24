@@ -48,6 +48,7 @@ import dev.omnesis.android.ui.people.PersonMergePickerBody
 import dev.omnesis.android.ui.people.PersonMergeState
 import dev.omnesis.android.ui.people.SelfCandidateBanner
 import dev.omnesis.android.ui.people.SelfCandidateState
+import dev.omnesis.android.ui.people.SuggestionAnswer
 import kotlinx.serialization.json.Json
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -225,6 +226,19 @@ class PeopleActionsScreenshotTest {
     }
 
     @Test
+    fun merged_person() = capture("merged_person") {
+        MergeRulesContent(Loadable.Content(identities), {}, {}, iconFor = iconFor, initiallyOpen = "maya")
+    }
+
+    @Test
+    fun merged_person_undo_refused() = capture("merged_person_undo_refused") {
+        MergeRulesContent(
+            Loadable.Content(identities), {}, {}, iconFor = iconFor, initiallyOpen = "maya",
+            undo = MergeUndoState(error = GatewayException.Forbidden()),
+        )
+    }
+
+    @Test
     fun merge_rules_undo_failed() = capture("merge_rules_undo_failed") {
         MergeRulesContent(
             Loadable.Content(identities), {}, {}, iconFor = iconFor,
@@ -242,7 +256,31 @@ class PeopleActionsScreenshotTest {
     )
 
     @Test
-    fun merge_candidates_with_opinions() = capture("merge_candidates_opinions") {
+    fun merge_candidates_answered() = capture("merge_candidates_answered") {
+        MergeCandidatesContent(
+            state = Loadable.Content(
+                MergeCandidatesResponse(
+                    items = listOf(candidate("david", "David Lin", null, null)),
+                    counts = MergeCandidateCounts(pending = 1),
+                ),
+            ),
+            onBack = {}, onRetry = {}, iconFor = iconFor,
+            initialAnswers = mapOf(
+                "maya" to SuggestionAnswer.Settled(0, "Merged 2 people. You can undo this in Merged people."),
+                "david" to SuggestionAnswer.Refused("The gateway took too long to answer. Try again."),
+            ),
+        )
+    }
+
+    @Test
+    @Config(fontScale = 1.6f)
+    fun merge_candidates_large_text() = capture("merge_candidates_large_text") { Opinions() }
+
+    @Test
+    fun merge_candidates_with_opinions() = capture("merge_candidates_opinions") { Opinions() }
+
+    @Composable
+    private fun Opinions() {
         MergeCandidatesContent(
             state = Loadable.Content(
                 MergeCandidatesResponse(

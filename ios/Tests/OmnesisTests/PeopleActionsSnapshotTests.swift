@@ -147,25 +147,30 @@ extension PreviewSnapshotTests {
         let json = "[\(group("maya", "Maya Reeves", judgement)),\(group("jamie", "Jamie Lopez", ""))]"
         let identities = try JSONDecoder().decode([MergeRuleGroup].self, from: Data(json.utf8)).map(MergeIdentity.init)
         func list(selected: Set<String> = [], undoError: String? = nil) -> some View {
-            page("Merge rules") {
-                MergeRulesList(
+            page("Merged people") {
+                MergedPeopleList(
                     identities: identities,
                     query: .constant(""),
                     filter: .constant(.all),
-                    undoError: undoError,
-                    selected: selected
+                    selected: selected,
+                    undoError: undoError
                 )
             }
         }
-        snapshot(list(selected: [identities[0].id]), name: "29s-merge-rules-selected", size: CGSize(width: 393, height: 1100))
-        snapshot(list(undoError: "Failed to undo merge: This device isn’t allowed to do that."), name: "29t-merge-rules-undo-failed")
+        snapshot(list(selected: [identities[0].id]), name: "29s-merge-rules-selected")
+        snapshot(list(undoError: "This device isn’t allowed to do that."), name: "29t-merge-rules-undo-failed")
+        snapshot(
+            page("Merged person") { MergedPersonView(identity: identities[0], failure: "This device isn’t allowed to do that.") },
+            name: "29u-merged-person"
+        )
     }
 
-    func testMergeCandidateOpinions() {
-        func side(_ id: String, _ name: String, _ type: String, _ alias: String) -> [MergeRulePerson] {
-            [MergeRulePerson(id: id, canonicalName: name, aliases: [MergeRuleSide(aliasType: type, alias: alias)])]
-        }
-        let items = [
+    private static func side(_ id: String, _ name: String, _ type: String, _ alias: String) -> [MergeRulePerson] {
+        [MergeRulePerson(id: id, canonicalName: name, aliases: [MergeRuleSide(aliasType: type, alias: alias)])]
+    }
+
+    private static let suggestions = MergeCandidatesPage(
+        items: [
             MergeCandidate(
                 id: "c1", clusterId: "c1",
                 resolvedSideA: side("p1", "Maya Reeves", "email", "maya.reeves@example.com"),
@@ -180,14 +185,45 @@ extension PreviewSnapshotTests {
                 resolvedSideB: side("p4", "J. Lopez", "email", "j.lopez@example.org"),
                 judgement: MergeJudgement(id: "d2", lane: "merge-held", score: 0.71, threshold: 0.9, enforced: true)
             ),
-        ]
-        snapshot(page("Merge candidates") {
+        ],
+        counts: MergeCandidateCounts(pending: 2, accepted: 0, denied: 0)
+    )
+
+    private func candidates(
+        settled: [SettledSuggestion] = [],
+        failures: [String: String] = [:],
+        status: MergeCandidateStatus = .pending
+    )
+        -> some View {
+        page("Possible duplicates") {
             MergeCandidatesList(
-                page: MergeCandidatesPage(items: items, counts: MergeCandidateCounts(pending: 2, accepted: 0, denied: 0)),
-                status: .constant(.pending),
-                query: .constant("")
+                page: Self.suggestions,
+                status: .constant(status),
+                query: .constant(""),
+                settled: settled,
+                failures: failures
             )
-        }, name: "30s-merge-candidates-opinions", size: CGSize(width: 393, height: 1300))
+        }
+    }
+
+    func testMergeCandidateOpinions() {
+        snapshot(candidates(), name: "30s-merge-candidates-opinions", size: CGSize(width: 393, height: 1100))
+        snapshot(candidates(status: .denied), name: "30v-merge-candidates-dismissed")
+        snapshot(
+            candidates().environment(\.dynamicTypeSize, .accessibility2),
+            name: "30w-merge-candidates-large-text", size: CGSize(width: 393, height: 1500)
+        )
+        snapshot(candidates().preferredColorScheme(.light), name: "30x-merge-candidates-light", size: CGSize(width: 393, height: 1100))
+    }
+
+    func testMergeCandidateOutcomesStandWhereTheSuggestionStood() {
+        snapshot(
+            candidates(
+                settled: [SettledSuggestion(id: "c1", position: 0, text: "Merged 2 people. You can undo this in Merged people.")],
+                failures: ["c2": "This device isn’t allowed to do that."]
+            ),
+            name: "30u-merge-candidates-outcomes"
+        )
     }
 
     func testMergeDecision() throws {
@@ -202,7 +238,7 @@ extension PreviewSnapshotTests {
             "explanation":"Both were invited to the same rehearsal.","probabilities":{"0":0.06,"1":0.94}}}}}}
         """)
         snapshot(panel {
-            MergeJudgementCard(judgement: Self.judged)
+            MergeJudgementDetails(judgement: Self.judged)
             MergeDecisionBody(inspection: whole)
             Divider()
             MergeDecisionBody(inspection: MergeDecisionInspection())

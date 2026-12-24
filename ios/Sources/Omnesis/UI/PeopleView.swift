@@ -9,8 +9,7 @@ import SwiftUI
 /// the top, followed by everyone else in interaction-score-recent
 /// order. Search box filters server-side. Tap a row to push
 /// `PersonDetailView`. Two count buttons at the top of the list open the
-/// merge-candidate review queue and the merge rules, labelled with live counts
-/// from `GET /people/stats`.
+/// possible duplicates and the people already merged.
 @available(iOS 17.0, *)
 struct PeopleView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -154,26 +153,16 @@ struct PeopleView: View {
             .padding(.bottom, Theme.Spacing.sm)
     }
 
-    /// Two side-by-side count buttons that jump to the merge-candidate
-    /// review queue and the merge rules. Counts come from
+    /// Two side-by-side count buttons that open the possible
+    /// duplicates and the merged people. Counts come from
     /// `GET /people/stats`; the buttons scroll with the list above "YOU".
     private func mergeShortcuts(_ stats: PeopleStats) -> some View {
         let layout = dynamicTypeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(spacing: Theme.Spacing.sm))
             : AnyLayout(HStackLayout(spacing: Theme.Spacing.md))
         return layout {
-            MergeShortcutPill(
-                count: stats.pendingMergeCandidates,
-                noun: "merge candidate",
-                systemImage: "person.2.badge.gearshape",
-                action: { showCandidates = true }
-            )
-            MergeShortcutPill(
-                count: stats.mergeRules,
-                noun: "merge rule",
-                systemImage: "arrow.triangle.merge",
-                action: { showRules = true }
-            )
+            MergeShortcutPill.duplicates(stats.pendingMergeCandidates) { showCandidates = true }
+            MergeShortcutPill.merges(stats.mergeRules) { showRules = true }
         }
         .padding(.horizontal, Theme.Spacing.lg)
         .padding(.top, Theme.Spacing.sm)
@@ -352,7 +341,7 @@ struct PersonRow: View {
             }
             VStack(alignment: .trailing, spacing: 2) {
                 documentCount
-                Text("docs")
+                Text(person.documentCount == 1 ? "doc" : "docs")
                     .scaledFont(size: 10)
                     .foregroundStyle(Theme.textMuted)
             }
@@ -374,7 +363,7 @@ struct PersonRow: View {
                     if let ids = person.sourceIds, !ids.isEmpty {
                         PersonSourceStrip(sourceIds: ids, store: store)
                     }
-                    (Text("\(person.documentCount)").monospacedDigit() + Text(" docs"))
+                    (Text("\(person.documentCount)").monospacedDigit() + Text(person.documentCount == 1 ? " doc" : " docs"))
                         .scaledFont(size: 13, weight: .semibold)
                         .foregroundStyle(Theme.textSecondary)
                 }
@@ -384,14 +373,14 @@ struct PersonRow: View {
     }
 
     private var name: some View {
-        Text(person.canonicalName.isEmpty ? "(no name)" : person.canonicalName)
+        Text(person.canonicalName.isEmpty ? String(localized: "No name") : person.canonicalName)
             .scaledFont(size: 14, weight: .semibold)
             .foregroundStyle(Theme.textPrimary)
     }
 
     @ViewBuilder private var selfTag: some View {
         if person.isSelf {
-            Text("(self)")
+            Text(String(localized: "You"))
                 .scaledFont(size: 11, weight: .medium)
                 .foregroundStyle(Theme.success)
                 .fixedSize()
@@ -411,7 +400,7 @@ struct PersonRow: View {
             : AnyLayout(HStackLayout(spacing: 6))
         return layout {
             if person.aliasCount > 0 {
-                Text("\(person.aliasCount) aliases")
+                Text(person.aliasCount == 1 ? String(localized: "1 alias") : String(localized: "\(person.aliasCount) aliases"))
                     .scaledFont(size: 11)
                     .foregroundStyle(Theme.textMuted)
             }
@@ -507,14 +496,12 @@ struct PersonAvatar: View {
 
 // MARK: - Merge shortcut pill
 
-/// One of the two count buttons at the top of the People list. Shows the
-/// count large with the unit noun beneath (e.g. "133" / "merge candidates")
-/// and a trailing chevron; the whole card is tappable. Pluralizes the noun
-/// on the count.
+/// One of the two count buttons at the top of the People list: how many possible duplicates there are to look at, or
+/// how many merges have been made. The whole card is tappable.
 @available(iOS 17.0, *)
 struct MergeShortcutPill: View {
     let count: Int
-    let noun: String
+    let label: String
     let systemImage: String
     let action: () -> Void
 
@@ -557,8 +544,22 @@ struct MergeShortcutPill: View {
         .accessibilityLabel("\(count) \(label)")
     }
 
-    private var label: String {
-        "\(noun)\(count == 1 ? "" : "s")"
+    static func duplicates(_ count: Int, action: @escaping () -> Void) -> MergeShortcutPill {
+        MergeShortcutPill(
+            count: count,
+            label: count == 1 ? String(localized: "possible duplicate") : String(localized: "possible duplicates"),
+            systemImage: "person.2.badge.gearshape",
+            action: action
+        )
+    }
+
+    static func merges(_ count: Int, action: @escaping () -> Void) -> MergeShortcutPill {
+        MergeShortcutPill(
+            count: count,
+            label: count == 1 ? String(localized: "merge") : String(localized: "merges"),
+            systemImage: "arrow.triangle.merge",
+            action: action
+        )
     }
 }
 
@@ -621,18 +622,8 @@ struct MergeShortcutPill: View {
     /// scale down rather than overflow the chevron.
     func row(candidates: Int, rules: Int) -> some View {
         HStack(spacing: Theme.Spacing.md) {
-            MergeShortcutPill(
-                count: candidates,
-                noun: "merge candidate",
-                systemImage: "person.2.badge.gearshape",
-                action: {}
-            )
-            MergeShortcutPill(
-                count: rules,
-                noun: "merge rule",
-                systemImage: "arrow.triangle.merge",
-                action: {}
-            )
+            MergeShortcutPill.duplicates(candidates) {}
+            MergeShortcutPill.merges(rules) {}
         }
     }
     return VStack(spacing: Theme.Spacing.md) {
@@ -660,18 +651,8 @@ struct PeoplePreviewWrapper: View {
             ScrollView {
                 LazyVStack(spacing: 0) {
                     HStack(spacing: Theme.Spacing.md) {
-                        MergeShortcutPill(
-                            count: 133,
-                            noun: "merge candidate",
-                            systemImage: "person.2.badge.gearshape",
-                            action: {}
-                        )
-                        MergeShortcutPill(
-                            count: 415,
-                            noun: "merge rule",
-                            systemImage: "arrow.triangle.merge",
-                            action: {}
-                        )
+                        MergeShortcutPill.duplicates(133) {}
+                        MergeShortcutPill.merges(415) {}
                     }
                     .padding(.horizontal, Theme.Spacing.lg)
                     .padding(.top, Theme.Spacing.sm)

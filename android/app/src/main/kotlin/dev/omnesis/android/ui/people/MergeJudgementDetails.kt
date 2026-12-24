@@ -5,22 +5,15 @@ package dev.omnesis.android.ui.people
 
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ExpandLess
-import androidx.compose.material.icons.outlined.ExpandMore
-import androidx.compose.material.icons.outlined.Balance
-import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -38,7 +31,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.omnesis.android.R
 import dev.omnesis.android.designsystem.components.OmSpinner
-import dev.omnesis.android.designsystem.theme.OmRadius
 import dev.omnesis.android.designsystem.theme.OmSpacing
 import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.transport.GatewayException
@@ -56,23 +48,17 @@ import kotlinx.serialization.json.doubleOrNull
 
 // MARK: - What the judge decided
 
-internal enum class JudgementTone { POSITIVE, NEUTRAL, WARNING }
-
 /** How one lane of the merge judge reads: a short label, and what happened because of it. */
-internal enum class JudgementOutcome(
-    @StringRes val label: Int,
-    @StringRes val sentence: Int,
-    val tone: JudgementTone,
-) {
-    MERGED(R.string.judge_merge_label, R.string.judge_merge_sentence, JudgementTone.POSITIVE),
-    WOULD_MERGE(R.string.judge_merge_shadow_label, R.string.judge_shadow_sentence, JudgementTone.NEUTRAL),
-    DISMISSED(R.string.judge_distinct_label, R.string.judge_distinct_sentence, JudgementTone.NEUTRAL),
-    WOULD_DISMISS(R.string.judge_distinct_shadow_label, R.string.judge_shadow_sentence, JudgementTone.NEUTRAL),
-    UNSURE(R.string.judge_unsure_label, R.string.judge_unsure_sentence, JudgementTone.WARNING),
-    WOULD_BE_UNSURE(R.string.judge_unsure_label, R.string.judge_shadow_sentence, JudgementTone.NEUTRAL),
-    MERGE_HELD(R.string.judge_merge_held_label, R.string.judge_merge_held_sentence, JudgementTone.WARNING),
-    DISTINCT_HELD(R.string.judge_distinct_held_label, R.string.judge_distinct_held_sentence, JudgementTone.WARNING),
-    UNAVAILABLE(R.string.judge_unavailable_label, R.string.judge_unavailable_sentence, JudgementTone.WARNING),
+internal enum class JudgementOutcome(@StringRes val label: Int, @StringRes val sentence: Int) {
+    MERGED(R.string.judge_merge_label, R.string.judge_merge_sentence),
+    WOULD_MERGE(R.string.judge_merge_label, R.string.judge_shadow_sentence),
+    DISMISSED(R.string.judge_distinct_label, R.string.judge_distinct_sentence),
+    WOULD_DISMISS(R.string.judge_distinct_label, R.string.judge_shadow_sentence),
+    UNSURE(R.string.judge_unsure_label, R.string.judge_unsure_sentence),
+    WOULD_BE_UNSURE(R.string.judge_unsure_label, R.string.judge_shadow_sentence),
+    MERGE_HELD(R.string.judge_merge_held_label, R.string.judge_merge_held_sentence),
+    DISTINCT_HELD(R.string.judge_distinct_held_label, R.string.judge_distinct_held_sentence),
+    UNAVAILABLE(R.string.judge_unavailable_label, R.string.judge_unavailable_sentence),
 }
 
 /** Null for a lane this build does not know, which shows the gateway's own word instead. */
@@ -201,78 +187,29 @@ private fun JsonElement.proseOrNull(): String? = when (this) {
 
 // MARK: - UI
 
-/**
- * One merge-judge decision: what it concluded, its score against the threshold, and on
- * demand the request it was sent and the answer it gave.
- */
+/** What the automatic check made of a pair, with its score, the question it was asked and the answer it gave. */
 @Composable
-internal fun MergeJudgementCard(
-    judgement: MergeJudgement,
-    loadDecision: suspend (String) -> MergeDecisionInspection,
-    modifier: Modifier = Modifier,
-) {
+internal fun MergeJudgementDetails(judgement: MergeJudgement, loadDecision: suspend (String) -> MergeDecisionInspection) {
     val c = OmTheme.colors
     val outcome = judgementOutcome(judgement)
-    val tint = when (outcome?.tone) {
-        JudgementTone.POSITIVE -> c.success
-        JudgementTone.WARNING -> c.warning
-        else -> c.textSecondary
-    }
-    var open by remember(judgement.id) { mutableStateOf(false) }
-    Column(
-        modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(OmRadius.medium))
-            .background(c.bgPrimary)
-            .border(1.dp, c.borderLight, RoundedCornerShape(OmRadius.medium))
-            .padding(OmSpacing.sm),
-        verticalArrangement = Arrangement.spacedBy(OmSpacing.xs),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Icon(Icons.Outlined.Balance, contentDescription = null, tint = c.textMuted, modifier = Modifier.size(14.dp))
-            Text(stringResource(R.string.judge_title), fontSize = 11.sp, color = c.textMuted)
-            Text(
-                outcome?.let { stringResource(it.label) } ?: judgement.verdict ?: judgement.lane.orEmpty(),
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = tint,
-            )
-        }
-        judgementScoreLine(judgement)?.let {
-            Text(it, fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = c.textMuted)
-        }
-        outcome?.let { Text(stringResource(it.sentence), fontSize = 12.sp, color = c.textSecondary) }
-        Row(
-            Modifier.fillMaxWidth().clickable { open = !open }.padding(vertical = OmSpacing.xs),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(OmSpacing.xs),
-        ) {
-            Text(
-                stringResource(R.string.judge_payload_summary),
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Medium,
-                color = c.accent,
-            )
-            Icon(
-                if (open) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
-                contentDescription = null,
-                tint = c.accent,
-                modifier = Modifier.size(16.dp),
-            )
-        }
-        if (open) DecisionLoader(judgement.id, loadDecision)
+    Column(verticalArrangement = Arrangement.spacedBy(OmSpacing.sm)) {
+        Text(
+            stringResource(R.string.judge_title, outcome?.let { stringResource(it.label) } ?: judgement.verdict ?: judgement.lane.orEmpty()),
+            style = MaterialTheme.typography.bodyMedium,
+            color = c.textPrimary,
+        )
+        outcome?.let { Text(stringResource(it.sentence), style = MaterialTheme.typography.bodyMedium, color = c.textSecondary) }
+        judgementScoreLine(judgement)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = c.textSecondary) }
+        DecisionLoader(judgement.id, loadDecision)
     }
 }
 
 @Composable
 private fun judgementScoreLine(judgement: MergeJudgement): String? {
-    val score = judgement.score ?: return null
     val number = NumberFormat.getNumberInstance().apply { minimumFractionDigits = 2; maximumFractionDigits = 2 }
-    val threshold = judgement.threshold
-        ?: return "${stringResource(R.string.judge_score)} ${number.format(score)}"
-    val sign = if (score >= threshold) "≥" else "<"
-    return "${stringResource(R.string.judge_score)} ${number.format(score)} $sign " +
-        "${stringResource(R.string.judge_threshold)} ${number.format(threshold)}"
+    val score = judgement.score?.let(number::format) ?: return null
+    return judgement.threshold?.let { stringResource(R.string.judge_score_needs, score, number.format(it)) }
+        ?: stringResource(R.string.judge_score_only, score)
 }
 
 private sealed interface DecisionLoad {
