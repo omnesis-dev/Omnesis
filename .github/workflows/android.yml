@@ -252,11 +252,10 @@ jobs:
       - name: Keep this job off production Omnesis services
         id: production-network
         run: $GITHUB_WORKSPACE/scripts/ci/production-network.sh isolate
-      - name: Set up JDK 17
-        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with:
-          distribution: temurin
-          java-version: "17"
+      # The runner image's own Temurin 17: setup-java does not find it on macOS
+      # and would need Adoptium's API on every run. Checked below.
+      - name: Use the preinstalled JDK 17
+        run: echo "JAVA_HOME=$JAVA_HOME_17_arm64" >> "$GITHUB_ENV"
 
       # Gradle's dependency and wrapper caches. A change to any Gradle build file
       # (a release bumps the app version in one) makes a new key, so restore the
