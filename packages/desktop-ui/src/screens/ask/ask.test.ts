@@ -529,6 +529,25 @@ describe("the sources of an answer", () => {
     expect(kinds("page")).toHaveLength(2);
   });
 
+  it("show the picture of a cited document that has one", async () => {
+    const preview = { url: "/documents/late/preview", width: 300, height: 200 };
+    library.on("POST", "/documents/bulk", { docs: { late: { preview }, early: {} } });
+    library.on("GET", "/documents/late/preview", null);
+    await begin();
+    await say("In May.");
+    cite("late", { ts: Date.UTC(2025, 9, 2, 8) });
+    cite("early", {});
+    await finish();
+    expect(kinds("image").map((node) => node.props)).toMatchObject([
+      { asset: expect.stringContaining("/documents/late/preview"), aspectRatio: 1.5 },
+    ]);
+    const asked = library.to("POST", "/documents/bulk").map(({ body }) => body);
+    expect(asked.flatMap((body) => (body as { ids: string[] }).ids).sort()).toEqual([
+      "early",
+      "late",
+    ]);
+  });
+
   it("copies an answer and says so", async () => {
     await begin();
     await say("In **May**.");

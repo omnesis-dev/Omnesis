@@ -708,6 +708,18 @@ const modelAssignCommand = defineCommand({
       `${c.green}✔${c.reset} Assigned ${role} = ${assignment ?? (followsAgent ? "(Agent model)" : "(disabled)")}`,
     );
 
+    if (role === "image-embedder" && assignment !== null) {
+      const status = await gatewayFetch("/status");
+      const { imageSearch } = (status.ok ? await status.json() : {}) as {
+        imageSearch?: { recipient?: string };
+      };
+      if (imageSearch?.recipient) {
+        console.log(
+          `Omnesis sends the small copy of every image it keeps, and the words you search for, to ${imageSearch.recipient}. Originals are not sent. To stop: omnesis model assign image-embedder disabled`,
+        );
+      }
+    }
+
     if (role === "embedder" && assignment !== null && swapMode === "hard") {
       // The config change above already kicked off a graceful swap; the hard
       // cutover request supersedes it (gateway newest-wins / bounded-to-two),

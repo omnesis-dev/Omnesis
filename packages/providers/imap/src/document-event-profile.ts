@@ -17,12 +17,13 @@ import type { DocumentEventProfile } from "@omnesis/source-sdk";
 
 export const imapDocumentEventProfile: DocumentEventProfile = {
   // One document per message, plus one child document per attachment whose
-  // text was successfully extracted.
+  // text was successfully extracted and per picture that holds none.
   documentTypes: ["email", "attachment"],
   // `From` becomes the sender; `To`, `Cc` and `Bcc` become recipients; email
   // addresses or phone numbers found in the body become mentions. An
   // attachment document inherits the sender and recipients of its message
-  // and takes its mentions from its own extracted text.
+  // and takes its mentions from its own extracted text; on a picture without
+  // text the recipients are mentions.
   personRoles: ["sender", "recipient", "mentioned"],
   metadataFields: [
     {

@@ -222,7 +222,13 @@ struct SettingsView: View {
                     await store.refreshSources()
                 }
                 .sheet(isPresented: departurePresented) {
-                    SourceDepartureConfirmation(sourceName: departure.sourceId.map(pushHealthLabel(for:)) ?? "Source") {
+                    SourceDepartureConfirmation(
+                        sourceName: departure.sourceId.map(pushHealthLabel(for:)) ?? "Source",
+                        note: departure.sourceId == PhotosSetupStep.sourceId ? Self.smallCopiesDepartureNote(
+                            isOn: store.photoCopies.isOn,
+                            mayHaveCopies: store.photoCopies.mayHaveCopies
+                        ) : nil
+                    ) {
                         guard departure.confirm() != nil, let action = pendingDepartureAction else { return }
                         pendingDepartureAction = nil
                         Task { await action() }
@@ -514,7 +520,13 @@ extension SettingsView {
     }
 
     @ViewBuilder
-    private func sourceInformation(copy: PhoneSetupCopy, explanation: String, health: Bool = false) -> some View {
+    private func sourceInformation(
+        copy: PhoneSetupCopy,
+        explanation: String,
+        health: Bool = false,
+        departure: String = Self.localDepartureFooter
+    )
+        -> some View {
         if let ledger = copy.ledger {
             Section("What's sent") {
                 PhoneSetupLedgerView(ledger: ledger, style: .plain)
@@ -527,7 +539,7 @@ extension SettingsView {
                 .foregroundStyle(Theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
             if health { healthBackgroundHint }
-            Text(Self.localDepartureFooter)
+            Text(departure)
                 .font(.footnote)
                 .foregroundStyle(Theme.textMuted)
                 .fixedSize(horizontal: false, vertical: true)
@@ -610,7 +622,21 @@ extension SettingsView {
             Text("Settings")
         }
         .listRowBackground(Theme.bgSecondary)
-        sourceInformation(copy: PhotosSetupStep.copy, explanation: Self.photosFooterText)
+        PhotoCopiesSettingsSection()
+        sourceInformation(
+            copy: store.photoCopies.isOn ? PhotosSetupStep.copySendingSmallCopies : PhotosSetupStep.copy,
+            explanation: Self.photosFooterText,
+            departure: Self.photosDepartureFooter
+        )
+    }
+
+    /// What leaving Photos means for the copies the gateway may hold.
+    static func smallCopiesDepartureNote(isOn: Bool, mayHaveCopies: Bool) -> String? {
+        if isOn {
+            return String(localized: "This includes small copies. To delete them, first turn off “Find photos by what they show”.")
+        }
+        guard mayHaveCopies else { return nil }
+        return String(localized: "This includes small copies. To delete them, first use “Delete small copies”.")
     }
 
     private var departurePresented: Binding<Bool> {
@@ -630,14 +656,18 @@ extension SettingsView {
     }
 
     private static let photosFooterText =
-        "Screenshots and photos are OCR'd and analyzed entirely on-device — only extracted text "
-            + "and metadata are sent to your gateway, never images. Geotagged photos are "
+        "Screenshots and photos are OCR'd and analyzed entirely on-device. The extracted text "
+            + "and metadata are sent to your gateway, and a small copy of each photo only while "
+            + "“Find photos by what they show” is on. Originals are never sent. Geotagged photos are "
             + "reverse-geocoded to a place name, which may use your phone's location service. "
             + "New photos process quickly; the full library backfill happens gradually in "
             + "priority order (screenshots, then recent, then the rest)."
 
     private static let localDepartureFooter =
         "Turning this off stops this iPhone from contributing. You will review what happens to its data before confirming."
+
+    private static let photosDepartureFooter =
+        "Turning Photos off stops this iPhone from contributing. You will review what happens to its data before confirming."
 
     private static let appleHealthFooterText =
         "Disabled categories are skipped even if iOS still has access to them."
@@ -1222,6 +1252,8 @@ struct SourceDepartureConfirmation: View {
     @Environment(\.dismiss) private var dismiss
     var sourceName: String
     var wholeSource = false
+    /// What this source adds to the explanation.
+    var note: String?
     var onConfirm: () -> Void
 
     var body: some View {
@@ -1232,6 +1264,7 @@ struct SourceDepartureConfirmation: View {
                     Text(wholeSource
                         ? LocalSourceDepartureRequest.wholeSourceExplanation
                         : LocalSourceDepartureRequest.explanation)
+                    if let note { Text(note) }
                     Text(LocalSourceDepartureRequest.deletionLimits)
                         .font(.footnote).foregroundStyle(.secondary)
                     Button(wholeSource ? "Remove entire source" : "Stop contributing", role: .destructive) {

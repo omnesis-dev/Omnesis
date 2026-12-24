@@ -3,6 +3,10 @@
 
 package dev.omnesis.android.feature.photos
 
+import dev.omnesis.android.transport.dto.ImageSearchStatus
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
+
 /**
  * Seam through which the photos feature (settings UI, the sync worker, the
  * media-observer job) reaches the live gateway session without depending on
@@ -15,4 +19,10 @@ interface PhotosSessionProvider {
 
     /** The active pairing's gateway-assigned device id, or null while unpaired. */
     fun deviceId(): String?
+
+    /** Whether, and how far, the gateway can find pictures by what they show; null when it cannot say or takes no copies. */
+    val imageSearch: Flow<ImageSearchStatus?> get() = flowOf(null)
+
+    /** Read [imageSearch] again. False when the gateway could not be asked, which leaves the last value. */
+    suspend fun refreshImageSearch(): Boolean = true
 }

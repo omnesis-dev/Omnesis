@@ -25,6 +25,7 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Error
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Numbers
 import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material.icons.filled.Shield
@@ -50,6 +51,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import dev.omnesis.android.transport.dto.ImageSearchStatus
 import kotlinx.coroutines.delay
 import androidx.compose.material.icons.outlined.WarningAmber
 import dev.omnesis.android.designsystem.components.LoadingStyle
@@ -131,6 +133,7 @@ fun ModelsScreen(
     val behaviorError by vm.behaviorError.collectAsStateWithLifecycle()
     val behaviorStatus by vm.behaviorStatus.collectAsStateWithLifecycle()
     val behaviorEpoch by vm.behaviorEpoch.collectAsStateWithLifecycle()
+    val imageSearch by vm.imageSearch.collectAsStateWithLifecycle()
     val decision by decisionVm.state.collectAsStateWithLifecycle()
     LaunchedEffect(decisionVm) { decisionVm.changes.collect { vm.refresh() } }
     val decisionActions = remember(decisionVm, vm) {
@@ -171,6 +174,7 @@ fun ModelsScreen(
         onDismissNotice = vm::dismissNotice,
         decision = decision,
         decisionActions = decisionActions,
+        imageSearch = imageSearch,
     ) }
 }
 
@@ -211,6 +215,7 @@ fun ModelsContent(
     onDismissNotice: () -> Unit = {},
     decision: DecisionUiState = DecisionUiState(),
     decisionActions: DecisionActions = DecisionActions(),
+    imageSearch: ImageSearchStatus? = null,
 ) {
     val c = OmTheme.colors
     var decisionOpen by remember { mutableStateOf(false) }
@@ -282,6 +287,7 @@ fun ModelsContent(
             behaviorError = behaviorError,
             behaviorStatus = behaviorStatus,
             behaviorEpoch = behaviorEpoch,
+            imageSearch = imageSearch,
             onDismiss = onClosePicker,
         )
     }
@@ -524,6 +530,7 @@ private fun ModelPickerSheet(
     behaviorError: String? = null,
     behaviorStatus: String? = null,
     behaviorEpoch: Int = 0,
+    imageSearch: ImageSearchStatus? = null,
     onDismiss: () -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -550,6 +557,7 @@ private fun ModelPickerSheet(
             behaviorError = behaviorError,
             behaviorStatus = behaviorStatus,
             behaviorEpoch = behaviorEpoch,
+            imageSearch = imageSearch,
         )
     }
 }
@@ -585,6 +593,7 @@ fun ModelPickerContent(
     behaviorError: String? = null,
     behaviorStatus: String? = null,
     behaviorEpoch: Int = 0,
+    imageSearch: ImageSearchStatus? = null,
     previewSelectedBackend: String? = null,
     previewSearch: String = "",
 ) {
@@ -599,11 +608,17 @@ fun ModelPickerContent(
     var uninstallConfirm by remember { mutableStateOf<ModelManagement.LocalModelRow?>(null) }
     // The add-backend sheet (the picker's add affordance opens it over pane 1).
     var showAddSheet by remember { mutableStateOf(false) }
-    val pickAndReturn: (ModelManagement.PickerOption) -> Unit = { option ->
+    // A model that would receive the small copies elsewhere, waiting for a yes.
+    var remoteImageModel by remember { mutableStateOf<ModelManagement.PickerOption?>(null) }
+    val applyAndReturn: (ModelManagement.PickerOption) -> Unit = { option ->
         selectedBackend = null
         search = ""
         customModel = ""
         onPick(option)
+    }
+    val pickAndReturn: (ModelManagement.PickerOption) -> Unit = { option ->
+        if (cap.role == IMAGE_EMBEDDER_ROLE && imageCopiesRecipient(option, overview) != null) remoteImageModel = option
+        else applyAndReturn(option)
     }
 
     Column(
@@ -619,6 +634,7 @@ fun ModelPickerContent(
         modelSourceLabel(cap, overview)?.let {
             Text(it, style = MaterialTheme.typography.labelMedium, color = c.accent)
         }
+        if (cap.role == IMAGE_EMBEDDER_ROLE && imageSearch != null) ImageSearchProgress(imageSearch)
         val behavior = overview.modelSettings[cap.role]
         val assignedDisplay = overview.assignmentDisplays[cap.role]
         val assignment = overview.inference.assignments[cap.role]
@@ -696,6 +712,14 @@ fun ModelPickerContent(
                 onRemoveRequest = { uninstallConfirm = it },
             )
         }
+    }
+
+    remoteImageModel?.let { option ->
+        RemoteImageModelDialog(
+            recipient = imageCopiesRecipient(option, overview) ?: option.label,
+            onConfirm = { remoteImageModel = null; applyAndReturn(option) },
+            onDismiss = { remoteImageModel = null },
+        )
     }
 
     uninstallConfirm?.let { row ->
@@ -1310,6 +1334,7 @@ object ModelCapabilityIcon {
         "shield-check" -> Icons.Default.Shield
         "mic" -> Icons.Default.Mic
         "scan-text" -> Icons.Default.DocumentScanner
+        "image" -> Icons.Default.Image
         else -> Icons.Default.SmartToy
     }
 }

@@ -28,6 +28,7 @@ import {
 } from "../lib/graph-timeline.js";
 import { sourceIcon, sourceAccentColor, isOpenableExternalUrl } from "../lib/format.js";
 import { FileTypeIcon } from "../lib/file-type-icons.js";
+import { PreviewThumbnail } from "./document-preview.js";
 import { formatDate as formatLocaleDate, formatTime as formatLocaleTime } from "../lib/locale-format.js";
 
 // Doc types that warrant a file-type icon (mirrors the rule in
@@ -117,11 +118,14 @@ function buildAuthorColorMap(annotations) {
  * filter and show every relation in every direction; the
  * document-detail Timeline tab uses that mode.
  *
+ * `previews` (`{ [docId]: preview }`) shows a cited document's kept picture
+ * above its quotes; a document absent from it keeps its text-only row.
+ *
  * `hideRelations` (default false) overrides the filter and hides
  * the entire related section. Kept for old call sites that haven't
  * migrated to `visibleDocIds`.
  */
-export function TimelineColumn({ events, annotations, hideRelations, visibleDocIds }) {
+export function TimelineColumn({ events, annotations, hideRelations, visibleDocIds, previews }) {
   if (!events || events.length === 0) {
     return html`
       <aside class="graph-debug-timeline">
@@ -181,6 +185,7 @@ export function TimelineColumn({ events, annotations, hideRelations, visibleDocI
                   hideRelations=${hideRelations}
                   visibleDocIds=${visibleDocIds}
                   authorColorMap=${authorColorMap}
+                  previews=${previews}
                 />`,
           );
         })()}
@@ -225,7 +230,7 @@ function formatDateHeader(iso) {
  * its quotes + note hang off the matching parent doc row or
  * attachment row.
  */
-function TimelineBundle({ event, nextAccent, annotations, hideRelations, visibleDocIds, authorColorMap }) {
+function TimelineBundle({ event, nextAccent, annotations, hideRelations, visibleDocIds, authorColorMap, previews }) {
   const attachments = event.attachments ?? [];
   const containsSeed =
     event.kind === "seed" || attachments.some((a) => a.kind === "seed");
@@ -253,6 +258,7 @@ function TimelineBundle({ event, nextAccent, annotations, hideRelations, visible
           hideRelations=${hideRelations}
           visibleDocIds=${visibleDocIds}
           authorColorMap=${authorColorMap}
+          previews=${previews}
         />
         ${attachments.map(
           (a) => html`
@@ -267,6 +273,7 @@ function TimelineBundle({ event, nextAccent, annotations, hideRelations, visible
                 hideRelations=${hideRelations}
                 visibleDocIds=${visibleDocIds}
                 authorColorMap=${authorColorMap}
+                previews=${previews}
               />
             </div>
           `,
@@ -281,7 +288,7 @@ function TimelineBundle({ event, nextAccent, annotations, hideRelations, visible
  * level or nested attachment). `isAttachment` switches in the
  * paperclip prefix + tighter filename formatting.
  */
-function EventBody({ event, isAttachment, annotations, hideRelations, visibleDocIds, authorColorMap }) {
+function EventBody({ event, isAttachment, annotations, hideRelations, visibleDocIds, authorColorMap, previews }) {
   // A record-only event (a bound DuckDB row with no co-described
   // document) has no `doc` to head the row — render the record body
   // instead. Records never nest as attachments, so this only fires at
@@ -400,6 +407,11 @@ function EventBody({ event, isAttachment, annotations, hideRelations, visibleDoc
     ${event.record && !isAttachment
       ? html`<${RecordKeyFields} keyFields=${event.record.keyFields} />`
       : null}
+    <${PreviewThumbnail}
+      preview=${previews?.[doc.documentId]}
+      alt=${t("content.docPreview.alt", { title: doc.title || t("content.docPreview.thisDocument") })}
+      className="timeline-preview"
+    />
     ${docAnnotations ? html`<${DocAnnotationBlock} annotations=${docAnnotations} isConversation=${CONVERSATION_DOC_TYPES.has(doc.documentType)} authorColorMap=${authorColorMap} />` : null}
   `;
 }

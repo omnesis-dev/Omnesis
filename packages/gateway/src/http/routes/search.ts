@@ -100,6 +100,7 @@ export function mountSearchRoutes(app: RouteApp, deps: SearchRoutesDeps): void {
           query: result.query,
           durationMs: result.durationMs,
           candidates: result.totalCandidates,
+          ...(result.note ? { note: result.note } : {}),
           results: result.results,
         });
       },

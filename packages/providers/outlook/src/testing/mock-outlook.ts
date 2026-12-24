@@ -112,6 +112,7 @@ export function createOutlookEmailSource(
     dataCutoff?: string;
     attachmentConfig?: import("@omnesis/core").AttachmentExtractionConfig;
     extractAttachment?: import("@omnesis/core").AttachmentExtractFn;
+    pictures?: import("@omnesis/source-sdk").SourcePictures;
   },
 ): OutlookEmailSource {
   const accountId = opts?.accountId ?? "test@outlook.com";
@@ -125,6 +126,7 @@ export function createOutlookEmailSource(
     {
       attachmentConfig: opts?.attachmentConfig,
       extractAttachment: opts?.extractAttachment,
+      pictures: opts?.pictures,
     },
   );
   // Inject mock graph client

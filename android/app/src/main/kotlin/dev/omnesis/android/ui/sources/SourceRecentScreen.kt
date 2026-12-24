@@ -75,6 +75,7 @@ import dev.omnesis.android.ui.common.isReloading
 import dev.omnesis.android.ui.common.CursorPagingState
 import dev.omnesis.android.ui.common.ListPagingFooter
 import dev.omnesis.android.ui.common.PullToRefresh
+import dev.omnesis.android.ui.document.DocumentPictureThumbnail
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -327,6 +328,7 @@ private fun RecentDocRow(
                     Text(it, fontSize = 12.sp, color = c.textSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }
+            DocumentPictureThumbnail(doc.preview, Modifier.padding(top = 2.dp))
             // Per-row privacy delete. The IconButton consumes the tap,
             // so it never triggers the row's navigate-on-click. Read-only
             // generated documents get a Manage-notes action instead.

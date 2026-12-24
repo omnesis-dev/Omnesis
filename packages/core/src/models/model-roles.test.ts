@@ -15,6 +15,28 @@ const GENERATIVE_ROLES = [
 ];
 
 describe("classifyModelRoles", () => {
+  it("offers a model that embeds pictures and text for image search too", () => {
+    for (const id of [
+      "Qwen/Qwen3-VL-Embedding-2B",
+      "jinaai/jina-embeddings-v4",
+      "embed-v4.0",
+      "gemini-embedding-2",
+    ]) {
+      expect(classifyModelRoles(id), id).toEqual(["embedder", "image-embedder"]);
+    }
+  });
+
+  it("offers a model with no text-search use for image search only", () => {
+    for (const id of [
+      "google/siglip2-base-patch16-384",
+      "openai/clip-vit-large-patch14",
+      "jina-clip-v2",
+      "voyage-multimodal-3.5",
+    ]) {
+      expect(classifyModelRoles(id), id).toEqual(["image-embedder"]);
+    }
+  });
+
   it("classifies embedding models as embedder only", () => {
     for (const id of [
       "text-embedding-3-small",

@@ -54,7 +54,9 @@ describe("rendered", () => {
     act(() => render(h(DocumentPreview, { preview: PREVIEW, title: "Invented page" }), host));
     const img = host.querySelector("img.doc-preview-image");
     expect(img?.getAttribute("src")).toBe(PREVIEW.url);
-    expect(img?.getAttribute("width")).toBe("1280");
+    // 1280 x 800, no taller than 480.
+    expect(img?.getAttribute("width")).toBe("768");
+    expect(img?.getAttribute("height")).toBe("480");
     expect(img?.getAttribute("alt")).toBe("Preview of Invented page");
     expect(host.querySelector(".doc-preview-caption")?.textContent).toMatch(/^Preview captured /);
   });

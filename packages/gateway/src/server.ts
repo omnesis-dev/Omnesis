@@ -180,6 +180,7 @@ import { registerWebPreviewAdmission } from "./sources/web/preview-admission.js"
 import { DocumentPreviewService } from "./previews/service.js";
 import { cascadeDeletedDocuments } from "./document-deletion-cascade.js";
 import { createDeclaredPreviewAdmission } from "./previews/declared-admission.js";
+import { mountImageSearchRoutes } from "./http/routes/admin/image-search.js";
 import { mountDocumentPreviewRoutes } from "./http/routes/document-previews.js";
 import { getOwnedWebDomains } from "./owned-web-domains.js";
 import { mountWatchV2Routes } from "./http/routes/watch.js";
@@ -267,6 +268,7 @@ import type { SqlQueryRunner } from "./sql-query-runner.js";
 import type { TlsLifecyclePort } from "./http/routes/admin/internals.js";
 import type { AgentCertificateTrust } from "./tls-lifecycle/agent-trust.js";
 import type { DocumentPreviewStore } from "./previews/store.js";
+import type { ImageSearchService } from "./image-search/service.js";
 import type { PushPlan } from "@omnesis/core/push";
 import type Database from "better-sqlite3";
 import type { BootstrapSettingsView } from "./brain/bootstrap-status.js";
@@ -361,6 +363,8 @@ export function createServer(
      * neither accepted nor served, and documents carry no `preview`.
      */
     previewStore?: DocumentPreviewStore;
+    /** Image search over the preview store; absent with it. */
+    imageSearch?: ImageSearchService;
     /**
      * Optional background-jobs registry.
      */
@@ -1797,6 +1801,7 @@ export function createServer(
     getBriefsStatus: opts?.getBriefsStatus,
     getWatchCompilerStatus: opts?.getWatchCompilerStatus,
     getDictationStatus: opts?.getDictationStatus,
+    ...(opts?.imageSearch ? { imageSearch: opts.imageSearch } : {}),
     getWatchCaptureStatus: () => watchRouting.status(),
     getCaptureStatus: () => captureRouting.status(),
     getNoteAgentStatus: opts?.getNoteAgentStatus,
@@ -2241,10 +2246,15 @@ export function createServer(
         gatePush: (sourceIds, auth) => sourceService.gatePush(sourceIds, auth),
         cursorRowFor: (sourceId, auth) => sourceService.cursorRowFor(sourceId, auth),
         streamFor: (sourceId, auth) => sourceService.streamFor(sourceId, auth),
+        assertHosts: (sourceId, auth) => sourceService.sourceAccountAuthority(sourceId, auth)(),
         assertDiskSpace: () => documentService.assertDiskSpace(),
         declared: createDeclaredPreviewAdmission({ db, descriptors: collectorDescriptors }),
       })
     : undefined;
+
+  // Before the document core, whose `/documents/:id` would take `/documents/previews`.
+  mountDocumentPreviewRoutes(app, previewService);
+  if (opts?.imageSearch) mountImageSearchRoutes(app, opts.imageSearch);
 
   // Documents core (CRUD, count/stats/recent, list/ids/exists).
   mountDocumentCoreRoutes(app, {
@@ -2271,7 +2281,6 @@ export function createServer(
   mountWebCapturePolicyRoutes(app, webCapturePolicy);
 
   if (previewService) registerWebPreviewAdmission(previewService, webCapturePolicy);
-  mountDocumentPreviewRoutes(app, previewService);
 
   // Developer annotations (OMNESIS_DEV_MODE): the operator → engineer
   // data-quality feedback channel. Each handler 404s unless dev mode is on.

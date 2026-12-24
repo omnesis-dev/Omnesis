@@ -6,7 +6,8 @@
  * (source manager, sync engine and command channel), and a Maildir tree on
  * disk that the test changes the way a mail tool mirroring a Gmail account
  * would — new deliveries, labels added and removed, a star, archiving,
- * deletion, an unreadable folder, a collector restart and a resync.
+ * deletion, an unreadable folder, a collector restart and a resync — and
+ * pictures attached to a message, whose small copies reach the gateway.
  *
  * The source is added the way the portal adds it: the gateway asks the
  * collector to name the account for a folder, then to add it.
@@ -24,6 +25,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Database from "better-sqlite3";
+import sharp from "sharp";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { GatewayWsClient, HttpGatewayClient } from "@omnesis/gateway-client";
 import maildirDefinition from "@omnesis/provider-maildir";
@@ -36,6 +38,7 @@ import {
 } from "@omnesis/provider-maildir/testing";
 import { SourceType } from "@omnesis/types";
 import { canDenyFixtureReads, setFixtureMode } from "@omnesis/source-sdk/testing";
+import { createAttachmentExtractor } from "../attachments/extract.js";
 import { extractDescriptors } from "../source-descriptors.js";
 import { SourceManager } from "../source-manager.js";
 import { createSourceWsHandlers } from "../source-ws-handlers.js";
@@ -256,6 +259,7 @@ describe("real Maildir source through a real collector", () => {
         definitions: [maildirDefinition],
         descriptors: extractDescriptors(maildirDefinition),
         configDir: collectorConfigDir,
+        extractAttachment: createAttachmentExtractor(),
       },
     );
     const ws = new GatewayWsClient(harness.gatewayUrl, deviceToken, { capabilities: CAPABILITIES });
@@ -603,6 +607,86 @@ describe("real Maildir source through a real collector", () => {
     const rebuilt = indexState();
     expect(rebuilt.generation).not.toBe(generation);
     expect(rebuilt.emitted.length).toBe(before.length);
+  }, 60_000);
+
+  test("an attached picture is a document with a small copy; a logo is not", async () => {
+    const account = join(scratch, "Mail", "pictures");
+    createMailbox(join(account, "INBOX"));
+    // Noise: a flat colour would compress to the size of an icon.
+    const photo = await sharp({
+      create: {
+        width: 1600,
+        height: 1200,
+        channels: 3,
+        background: "#7aa0c4",
+        noise: { type: "gaussian", mean: 128, sigma: 40 },
+      },
+    })
+      .withExif({ IFD0: { Artist: "Fictional Maya Reeves" } })
+      .jpeg({ quality: 90 })
+      .toBuffer();
+    const logo = await sharp({
+      create: { width: 64, height: 64, channels: 3, background: "#224466" },
+    })
+      .png()
+      .toBuffer();
+    deliverMessage(
+      join(account, "INBOX"),
+      "1772600000.1.host",
+      mail("harbour", "Weekend by the harbour", {
+        attachments: [
+          { filename: "harbour.jpg", mimeType: "image/jpeg", content: photo },
+          { filename: "logo.png", mimeType: "image/png", content: logo },
+        ],
+      }),
+      { flags: "S" },
+    );
+
+    const pictures = await addSource(account);
+    await syncAndWait(false, pictures);
+
+    interface Listed {
+      id: string;
+      title: string;
+      preview?: { url: string; width: number; height: number };
+    }
+    const listed = async () => {
+      const db = new Database(harness.getDbPath(), { readonly: true });
+      try {
+        const ids = db
+          .prepare<[string], { id: string }>("SELECT id FROM documents WHERE source_id = ?")
+          .all(pictures)
+          .map((row) => row.id);
+        const { docs } = await admin<{ docs: Record<string, Listed> }>("/documents/bulk", {
+          method: "POST",
+          body: JSON.stringify({ ids, summary: true }),
+        });
+        return Object.values(docs);
+      } finally {
+        db.close();
+      }
+    };
+    await waitForCondition(
+      async () => (await listed()).some((doc) => doc.preview !== undefined),
+      30_000,
+      "the picture's small copy reached the gateway",
+    );
+    const documents = await listed();
+    expect(documents.map((doc) => doc.title).sort()).toEqual([
+      "Weekend by the harbour",
+      "harbour.jpg",
+    ]);
+    const picture = documents.find((doc) => doc.title === "harbour.jpg")!;
+    expect(picture.preview).toMatchObject({ width: 768, height: 576 });
+
+    const served = await fetch(`${harness.gatewayUrl}${picture.preview!.url}`, {
+      headers: { Authorization: `Bearer ${harness.bootstrapToken}` },
+    });
+    const copy = Buffer.from(await served.arrayBuffer());
+    expect(copy.length).toBeLessThanOrEqual(512 * 1024);
+    const kept = await sharp(copy).metadata();
+    expect([kept.format, kept.width, kept.height]).toEqual(["jpeg", 768, 576]);
+    expect(kept.exif).toBeUndefined();
   }, 60_000);
 
   test("a Thunderbird account kept file per message is indexed and follows stars and deletions", async () => {

@@ -1,0 +1,319 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import { execFileSync } from "node:child_process";
+import { writeFileSync } from "node:fs";
+import sharp from "sharp";
+import { afterEach, describe, expect, test } from "vitest";
+import {
+  MAX_COPY_BYTES,
+  PictureBusyError,
+  PictureRenderer,
+  PictureTimeoutError,
+  sniffPicture,
+  type PictureRendering,
+  type PictureToolRunner,
+} from "./picture-renderer.js";
+
+const NOW = "2026-03-04T08:12:00.000Z";
+const RED = { r: 220, g: 20, b: 20 };
+const BLUE = { r: 20, g: 20, b: 220 };
+
+/** A picture whose left half is red and right half blue. */
+function halves(width: number, height: number) {
+  return sharp({ create: { width, height, channels: 3, background: BLUE } }).composite([
+    {
+      input: {
+        create: { width: Math.floor(width / 2), height, channels: 3, background: RED },
+      },
+      left: 0,
+      top: 0,
+    },
+  ]);
+}
+
+function renderer(options: ConstructorParameters<typeof PictureRenderer>[0] = {}) {
+  return new PictureRenderer({ now: () => new Date(NOW), ...options });
+}
+
+function copyOf(rendering: PictureRendering) {
+  if (rendering.kind !== "decoded" || !rendering.copy) {
+    throw new Error(`no copy: ${rendering.kind}`);
+  }
+  return rendering.copy;
+}
+
+async function pixel(bytes: Uint8Array, left: number, top: number) {
+  const { data } = await sharp(bytes)
+    .extract({ left, top, width: 1, height: 1 })
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  return { r: data[0]!, g: data[1]!, b: data[2]! };
+}
+
+/** An ISO media header naming one image of this size, and nothing decodable. */
+function heicHeader(width: number, height: number): Buffer {
+  const ftyp = Buffer.alloc(24);
+  ftyp.writeUInt32BE(24, 0);
+  ftyp.write("ftypheic", 4, "latin1");
+  const ispe = Buffer.alloc(20);
+  ispe.writeUInt32BE(20, 0);
+  ispe.write("ispe", 4, "latin1");
+  ispe.writeUInt32BE(width, 12);
+  ispe.writeUInt32BE(height, 16);
+  return Buffer.concat([ftyp, ispe]);
+}
+
+describe("PictureRenderer", () => {
+  test("a large picture becomes a JPEG no longer than 768 pixels, keeping its shape", async () => {
+    const png = await halves(2000, 1000).png().toBuffer();
+    const rendering = await renderer().render(png);
+    expect(rendering).toMatchObject({
+      kind: "decoded",
+      shape: { width: 2000, height: 1000, animated: false },
+      copy: { contentType: "image/jpeg", width: 768, height: 384, capturedAt: NOW },
+    });
+    const copy = copyOf(rendering);
+    expect(await sharp(copy.bytes).metadata()).toMatchObject({
+      format: "jpeg",
+      width: 768,
+      height: 384,
+    });
+    expect(copy.bytes.byteLength).toBeLessThanOrEqual(MAX_COPY_BYTES);
+  });
+
+  test("a small picture keeps its size", async () => {
+    const jpeg = await halves(320, 240).jpeg().toBuffer();
+    expect(copyOf(await renderer().render(jpeg))).toMatchObject({ width: 320, height: 240 });
+  });
+
+  test("the camera's location and every other tag are gone, and the picture is upright", async () => {
+    // Stored lying on its side: orientation 6 is shown turned a quarter clockwise.
+    const jpeg = await halves(1200, 800)
+      .withExif({
+        IFD0: { Make: "Example Camera", Artist: "maya@example.com" },
+        IFD3: {
+          GPSLatitudeRef: "N",
+          GPSLatitude: "10/1 20/1 30/1",
+          GPSLongitudeRef: "E",
+          GPSLongitude: "40/1 50/1 0/1",
+        },
+      })
+      .withMetadata({ orientation: 6 })
+      .jpeg()
+      .toBuffer();
+    const before = await sharp(jpeg).metadata();
+    expect(before.orientation).toBe(6);
+    expect(before.exif?.includes("Example Camera")).toBe(true);
+    // The GPS directory's tag, 0x8825, in either byte order.
+    const hasGps = (exif: Buffer | undefined) =>
+      exif !== undefined &&
+      (exif.includes(Buffer.from([0x88, 0x25])) || exif.includes(Buffer.from([0x25, 0x88])));
+    expect(hasGps(before.exif)).toBe(true);
+
+    const rendering = await renderer().render(jpeg);
+    const copy = copyOf(rendering);
+    expect(rendering).toMatchObject({ shape: { width: 800, height: 1200 } });
+    expect(copy).toMatchObject({ width: 512, height: 768 });
+    const after = await sharp(copy.bytes).metadata();
+    expect(after.exif).toBeUndefined();
+    expect(after.xmp).toBeUndefined();
+    expect(after.iptc).toBeUndefined();
+    expect(after.orientation).toBeUndefined();
+    expect(Buffer.from(copy.bytes).includes("Exif")).toBe(false);
+    expect(Buffer.from(copy.bytes).includes("Example Camera")).toBe(false);
+    // The stored left half, red, is the top once turned.
+    expect((await pixel(copy.bytes, 256, 100)).r).toBeGreaterThan(180);
+    expect((await pixel(copy.bytes, 256, 660)).b).toBeGreaterThan(180);
+  });
+
+  test("transparency becomes white", async () => {
+    const png = await sharp({
+      create: { width: 300, height: 300, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } },
+    })
+      .png()
+      .toBuffer();
+    const copy = copyOf(await renderer().render(png));
+    expect(await pixel(copy.bytes, 10, 10)).toEqual({ r: 255, g: 255, b: 255 });
+  });
+
+  test("an animated picture is told apart, and one still frame is not", async () => {
+    const frame = await halves(300, 300).png().toBuffer();
+    const other = await sharp({
+      create: { width: 300, height: 300, channels: 3, background: RED },
+    })
+      .png()
+      .toBuffer();
+    const animated = await sharp([frame, other], { join: { animated: true } })
+      .gif()
+      .toBuffer();
+    expect(await renderer().render(animated)).toMatchObject({
+      shape: { width: 300, height: 300, animated: true },
+    });
+    expect(await renderer().render(await sharp(frame).gif().toBuffer())).toMatchObject({
+      shape: { animated: false },
+    });
+  });
+
+  test("a declined picture is measured and nothing more", async () => {
+    const png = await halves(150, 80).png().toBuffer();
+    const seen: unknown[] = [];
+    const rendering = await renderer().render(png, (shape) => {
+      seen.push(shape);
+      return false;
+    });
+    expect(seen).toEqual([{ width: 150, height: 80, animated: false }]);
+    expect(rendering).toMatchObject({ kind: "decoded", copy: null });
+  });
+
+  test("bytes that are not a picture, or are cut short, are undecodable", async () => {
+    expect(
+      await renderer().render(Buffer.from("<svg xmlns='http://www.w3.org/2000/svg'/>")),
+    ).toEqual({ kind: "undecodable" });
+    expect(await renderer().render(new Uint8Array())).toEqual({ kind: "undecodable" });
+    const png = await halves(900, 900).png({ compressionLevel: 0 }).toBuffer();
+    expect(await renderer().render(png.subarray(0, 4000))).toEqual({ kind: "undecodable" });
+  });
+
+  test("a picture declaring too many pixels is refused from its header", async () => {
+    const bomb = await sharp({
+      create: { width: 9000, height: 9000, channels: 3, background: RED },
+      limitInputPixels: false,
+    })
+      .png()
+      .toBuffer();
+    // About a megabyte that would unpack to a quarter of a gigabyte.
+    expect(bomb.byteLength).toBeLessThan(2 * 1024 * 1024);
+    const started = Date.now();
+    expect(await renderer().render(bomb, () => true)).toEqual({ kind: "undecodable" });
+    expect(Date.now() - started).toBeLessThan(5_000);
+  });
+
+  test("without the image library there are no copies, and it is asked for once", async () => {
+    let loads = 0;
+    const bare = renderer({
+      loadSharp: () => {
+        loads++;
+        return Promise.reject(new Error("no prebuilt binary for this platform"));
+      },
+    });
+    const png = await halves(300, 300).png().toBuffer();
+    expect(await bare.render(png)).toEqual({ kind: "unavailable" });
+    expect(await bare.render(png)).toEqual({ kind: "unavailable" });
+    expect(loads).toBe(1);
+  });
+
+  test("pictures that wait their turn are bounded by size, and make room as they go", async () => {
+    const png = await halves(300, 200).png().toBuffer();
+    const made = renderer({ maxWaitingBytes: 2 * png.byteLength });
+    const settled = await Promise.allSettled(Array.from({ length: 6 }, () => made.render(png)));
+    // Two decode, two wait, and the others are turned away unread.
+    expect(settled.map((one) => one.status)).toEqual([
+      ...Array.from({ length: 4 }, () => "fulfilled"),
+      "rejected",
+      "rejected",
+    ]);
+    expect((settled[5] as PromiseRejectedResult).reason).toBeInstanceOf(PictureBusyError);
+    expect((await Promise.all([1, 2, 3, 4].map(() => made.render(png)))).length).toBe(4);
+  });
+
+  test("at most two pictures are decoded at once", async () => {
+    let running = 0;
+    let most = 0;
+    const jpeg = await halves(300, 300).jpeg().toBuffer();
+    const slow: PictureToolRunner = async (_command, args) => {
+      running++;
+      most = Math.max(most, running);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      running--;
+      writeFileSync(args.at(-1)!, jpeg);
+    };
+    const busy = renderer({ platform: "linux", runTool: slow });
+    const all = await Promise.all(
+      Array.from({ length: 6 }, () => busy.render(heicHeader(300, 300))),
+    );
+    expect(all.every((rendering) => rendering.kind === "decoded")).toBe(true);
+    expect(most).toBe(2);
+  });
+});
+
+describe("PictureRenderer — HEIC", () => {
+  const saved = process.env.OMNESIS_HEIF_CONVERT_BIN;
+  afterEach(() => {
+    if (saved === undefined) delete process.env.OMNESIS_HEIF_CONVERT_BIN;
+    else process.env.OMNESIS_HEIF_CONVERT_BIN = saved;
+  });
+
+  test("is converted by the platform's tool, then made small like any other", async () => {
+    delete process.env.OMNESIS_HEIF_CONVERT_BIN;
+    const jpeg = await halves(1600, 1200).jpeg().toBuffer();
+    const calls: { command: string; args: string[] }[] = [];
+    const runTool: PictureToolRunner = async (command, args) => {
+      calls.push({ command, args });
+      const output = args.at(-1)!;
+      // Several images in one file: libheif numbers what it writes.
+      writeFileSync(command === "sips" ? output : output.replace(/\.jpg$/, "-1.jpg"), jpeg);
+    };
+    for (const platform of ["darwin", "linux"] as const) {
+      const rendering = await renderer({ platform, runTool }).render(heicHeader(1600, 1200));
+      expect(copyOf(rendering)).toMatchObject({ width: 768, height: 576 });
+    }
+    expect(calls.map((call) => call.command)).toEqual(["sips", "heif-convert"]);
+  });
+
+  test("has no copy where the tool is missing, which is not the picture's fault", async () => {
+    let runs = 0;
+    const without = renderer({
+      platform: "linux",
+      runTool: () => {
+        runs++;
+        return Promise.reject(Object.assign(new Error("spawn ENOENT"), { code: "ENOENT" }));
+      },
+    });
+    expect(await without.render(heicHeader(800, 600))).toEqual({ kind: "unavailable" });
+    expect(await without.render(heicHeader(800, 600))).toEqual({ kind: "unavailable" });
+    expect(runs).toBe(1);
+  });
+
+  test("is undecodable when the tool cannot read it, or it declares too many pixels", async () => {
+    let runs = 0;
+    const failing = renderer({
+      platform: "linux",
+      runTool: () => {
+        runs++;
+        return Promise.reject(new Error("invalid input"));
+      },
+    });
+    expect(await failing.render(heicHeader(800, 600))).toEqual({ kind: "undecodable" });
+    expect(await failing.render(heicHeader(40_000, 40_000))).toEqual({ kind: "undecodable" });
+    expect(runs).toBe(1);
+  });
+
+  test("a tool that ran out of time is worth another try", async () => {
+    const slow = renderer({
+      platform: "linux",
+      runTool: () => Promise.reject(new PictureTimeoutError("too slow")),
+    });
+    await expect(slow.render(heicHeader(800, 600))).rejects.toThrow(PictureTimeoutError);
+  });
+
+  const hasTool = (() => {
+    try {
+      execFileSync("heif-convert", ["--version"], { stdio: "ignore" });
+      return true;
+    } catch {
+      return false;
+    }
+  })();
+
+  // The same container around AV1, which the tool also reads: sharp can write
+  // that one, and nothing here writes HEVC.
+  test.skipIf(!hasTool)("goes through the installed libheif tool", async () => {
+    const file = await halves(1000, 600).avif().toBuffer();
+    file.write("heic", 8, "latin1");
+    expect(sniffPicture(file)).toBe("heic");
+    const copy = copyOf(await renderer({ platform: "linux" }).render(file));
+    expect(copy).toMatchObject({ width: 768, height: 461 });
+    expect((await pixel(copy.bytes, 100, 200)).r).toBeGreaterThan(150);
+  });
+});

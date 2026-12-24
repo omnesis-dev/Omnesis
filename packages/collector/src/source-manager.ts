@@ -32,6 +32,8 @@ import {
   sourceConfigFingerprint,
   SourceConfigReconciler,
 } from "./source-config-reconciler.js";
+import { removePictureLedger } from "./previews/picture-desk.js";
+import { accountStateDir, pictureLedgerPath } from "./source-host-builder.js";
 import { newSourceConfigRefusal, setupSources as runSetupSources } from "./source-instantiator.js";
 import type { SourceSetupFailure } from "./source-instantiator.js";
 import type { SourceConfig, AttachmentExtractFn, AudioTranscribeFn } from "@omnesis/core";
@@ -1247,6 +1249,9 @@ export class SourceManager {
 
         if (!anotherEnabledKeyAddresses(this.config.sources, status.sourceId, key)) {
           await this.engine.unregisterSource(status.sourceId);
+          // Before the account's directory is deleted below: its record of
+          // the source's pictures is open there.
+          this.engine.previews?.forget(status.sourceId);
           log.info(`Source removed: ${key} (source ${status.sourceId})`);
         }
       }
@@ -1272,6 +1277,20 @@ export class SourceManager {
       //    which missed every cross-source case.
       const { sourceType, accountId } = parseSourceKey(key);
       const descriptor = this._descriptors.find((d) => d.id === sourceType);
+      if (
+        descriptor?.documentPreviews &&
+        !anotherEnabledKeyAddresses(this.config.sources, SourceId(key), key)
+      ) {
+        // A source that was switched off is not registered, so nothing above
+        // reached its record of pictures.
+        this.engine.previews?.forget(key);
+        const stateDir = accountStateDir({
+          providerBaseId: descriptor.provider.id,
+          accountId: String(accountId),
+          configDir: this.getConfigDir(),
+        });
+        removePictureLedger(pictureLedgerPath(stateDir, sourceType));
+      }
       if (descriptor?.cleanupCredentials) {
         const providerId = descriptor.provider.id;
         const siblingStillUses = Object.keys(this.config.sources ?? {}).some((otherKey) => {

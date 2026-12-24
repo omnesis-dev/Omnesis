@@ -28,5 +28,9 @@ object PhotosSyncModule {
             override fun coordinator(): PhotosSyncCoordinator? = sessionManager.session?.photos
 
             override fun deviceId(): String? = sessionManager.session?.pairing?.deviceId
+
+            override val imageSearch = sessionManager.imageSearch
+
+            override suspend fun refreshImageSearch(): Boolean = sessionManager.refreshStatus()
         }
 }

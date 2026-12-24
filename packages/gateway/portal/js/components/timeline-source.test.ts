@@ -84,4 +84,14 @@ describe("timeline source action", () => {
     }), host);
     expect(host.querySelector(".graph-debug-event-source")).toBeNull();
   });
+
+  test("shows a cited document's kept picture, and nothing for one without", () => {
+    const events = ["doc-photo", "doc-example"].map((documentId) => ({
+      eventId: documentId, at: "2026-06-05T10:00:00Z", kind: "document", doc: { ...documentRef, documentId }, people: [],
+    }));
+    render(h(TimelineColumn, { events, previews: { "doc-photo": { url: "/documents/doc-photo/preview", width: 768, height: 512 } } }), host);
+    const pictures = [...host.querySelectorAll("img.timeline-preview")];
+    expect(pictures.map((picture) => picture.getAttribute("src"))).toEqual(["/documents/doc-photo/preview"]);
+    expect(pictures[0].getAttribute("alt")).toBe("Preview of Project outline");
+  });
 });

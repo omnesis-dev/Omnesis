@@ -33,6 +33,20 @@ const log = createLogger("indexer:db");
  */
 export const EMBEDDING_DIM = 768;
 
+/**
+ * Stored as the relevance of a document its source marked low-signal, unless
+ * the source scored it. Below the 0–1 range sources use, so search can tell
+ * it from a score.
+ */
+export const LOW_SIGNAL_RELEVANCE = -1;
+
+export function indexedRelevance(metadata: {
+  relevanceScore?: number;
+  lowSignal?: boolean;
+}): number | undefined {
+  return metadata.relevanceScore ?? (metadata.lowSignal ? LOW_SIGNAL_RELEVANCE : undefined);
+}
+
 export interface IndexedDocumentRow {
   document_id: string;
   content_hash: string;

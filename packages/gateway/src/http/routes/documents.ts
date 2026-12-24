@@ -871,6 +871,9 @@ export function mountDocumentCoreRoutes(app: RouteApp, deps: DocumentRoutesDeps)
       if (isKnowledgeDocumentReadable(db, row.id as string, row.source_id as string))
         docs[row.id as string] = row;
     }
+    for (const [id, preview] of previews?.refsFor(Object.keys(docs)) ?? []) {
+      docs[id]!.preview = preview;
+    }
     return c.json({ docs });
   });
 }

@@ -10,8 +10,9 @@ public let photosHostedSourceContract = HostedSourceContract(sourceType: "photos
 
 /// `OmnesisSource` implementation for the on-device Photos & Screenshots
 /// source. Push-only, documents-only (`tableName: nil` on every
-/// `SyncResult` — no analytics table): OCR + on-device analysis, never
-/// image bytes, ever leave the device.
+/// `SyncResult` — no analytics table). It sends what OCR and on-device
+/// analysis find in a photo, never the photo. The small copies an owner can
+/// turn on travel separately, through `PhotoCopyUploader`.
 ///
 /// Every `sync(cursor:)` call does two things, unconditionally:
 ///
@@ -52,6 +53,7 @@ public struct PhotosSource: OmnesisSource {
     private let library: any PhotoLibraryReading
     private let assetIndex: AnalyzedAssetStore
     private let gateway: GatewayClient
+    private let copies: PhotoCopyStore?
     private let accessEpoch: Int
     private let pageLimit: Int
     private let recentlyAddedLimit: Int
@@ -75,10 +77,12 @@ public struct PhotosSource: OmnesisSource {
     /// limit has passed, so the first photos reach the gateway within seconds
     /// and an interrupted pass loses at most that much work. A page always
     /// analyses at least one photo, so every page moves the walk forward.
+    /// `copies` is the record of small copies, which a replayed stream forgets.
     public init(
         library: any PhotoLibraryReading,
         assetIndex: AnalyzedAssetStore,
         gateway: GatewayClient,
+        copies: PhotoCopyStore? = nil,
         accessEpoch: Int = 0,
         pageLimit: Int = 50,
         recentlyAddedLimit: Int = 200,
@@ -92,6 +96,7 @@ public struct PhotosSource: OmnesisSource {
         self.library = library
         self.assetIndex = assetIndex
         self.gateway = gateway
+        self.copies = copies
         self.accessEpoch = accessEpoch
         self.pageLimit = pageLimit
         self.recentlyAddedLimit = recentlyAddedLimit
@@ -174,6 +179,9 @@ public struct PhotosSource: OmnesisSource {
 
         if cursor == nil {
             try await assetIndex.resetDeliveryAcknowledgments()
+            // The gateway may hold none of the copies of a stream it wants
+            // from the start. Not being able to say so costs only a copy.
+            try? await copies?.forgetAll()
         }
         let acknowledgmentId = await acknowledgments.begin()
         let pageStarted = now()

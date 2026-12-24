@@ -43,7 +43,8 @@ export * from "./execution-mode.js";
 export * from "./auth-session.js";
 export type * from "./broker-spec.js";
 export * from "./state-runtime.js";
-export type * from "./source-host.js";
+export * from "./source-host.js";
+export * from "./read-attachment.js";
 export * as config from "./config-schema.js";
 export {
   formatConfigIssues,

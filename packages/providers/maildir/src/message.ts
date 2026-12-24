@@ -40,6 +40,8 @@ export interface ParsedAttachment {
   mimeType: string;
   size: number;
   content: Uint8Array;
+  /** The part's `Content-ID`, which the HTML names it by when it shows it. */
+  contentId?: string;
 }
 
 export interface ParsedMessage {
@@ -331,6 +333,7 @@ function collectAttachments(email: Email): ParsedAttachment[] {
       mimeType,
       size: content.byteLength,
       content: mimeType === "text/plain" ? asUtf8Text(content) : content,
+      ...(attachment.contentId ? { contentId: attachment.contentId } : {}),
     });
   }
   return out;

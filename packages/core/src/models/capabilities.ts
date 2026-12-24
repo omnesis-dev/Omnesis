@@ -20,6 +20,35 @@ export interface EmbedCapability {
   dispose(): Promise<void>;
 }
 
+/** One picture handed to an {@link ImageEmbedCapability}. */
+export interface EmbeddableImage {
+  bytes: Uint8Array;
+  mimeType: string;
+}
+
+/**
+ * Embeds pictures and the words people look for them with into one vector
+ * space, so a query's nearest pictures are the ones that show it. Independent
+ * of {@link EmbedCapability}: its vectors live in their own index and are only
+ * ever compared with each other.
+ */
+export interface ImageEmbedCapability {
+  readonly modelId: string;
+  /** One unit-length vector for the picture; throws {@link ImageUnreadableError} for one the model refuses. */
+  embedImage(image: EmbeddableImage, opts?: { signal?: AbortSignal }): Promise<Float32Array>;
+  /** The unit-length vector of a search's words. */
+  embedQuery(query: string, opts?: { signal?: AbortSignal }): Promise<Float32Array>;
+  dispose(): Promise<void>;
+}
+
+/** The model answered that it cannot read this picture; asking again gets the same answer. */
+export class ImageUnreadableError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ImageUnreadableError";
+  }
+}
+
 /**
  * Single-shot text completion — prompt in, text out. The generic contract for
  * the non-conversational model calls Omnesis makes internally: the entailment
@@ -232,6 +261,7 @@ export interface EntailCapability {
 
 export type CapabilityRole =
   | "embedder"
+  | "image-embedder"
   | "agent"
   | "privacy-reviewer"
   | "transcriber"
@@ -245,6 +275,7 @@ export type CapabilityRole =
 
 export const CAPABILITY_ROLES = [
   "embedder",
+  "image-embedder",
   "agent",
   "privacy-reviewer",
   "transcriber",
@@ -343,6 +374,14 @@ export const CAPABILITY_METADATA: Readonly<Record<CapabilityRole, CapabilityMeta
     description:
       "Turns your documents into vectors so search can find things by meaning, not just exact words.",
     icon: "binary",
+    section: "core",
+  },
+  "image-embedder": {
+    role: "image-embedder",
+    title: "Image search",
+    description:
+      "Finds photos and picture attachments by what they show. Reads the small copies your gateway keeps, with a model that understands both pictures and words. Text search works the same with or without it.",
+    icon: "image",
     section: "core",
   },
   // Interactive cognition: reasoning over the corpus in response to a person,

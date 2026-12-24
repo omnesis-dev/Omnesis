@@ -1924,4 +1924,40 @@
     <string name="add_source_scope_missing">Dieses Telefon darf keine Quellen verwalten.</string>
     <string name="add_source_empty_body">Fügen Sie hier Ihre erste Quelle hinzu.</string>
     <string name="add_source_use_different_creds">Zugangsdaten ändern</string>
+    <string name="document_picture_matched">Per Bild gefunden</string>
+    <string name="document_picture_of">Bild von %1$s</string>
+    <string name="document_picture_enlarge">Bild vergrößern</string>
+    <string name="document_picture_close">Schließen</string>
+    <string name="image_search_unavailable">Die Bildsuche funktioniert gerade nicht.</string>
+    <string name="image_search_remote">Ihr Gateway sendet die kleinen Kopien an %1$s, um sie durchsuchbar zu machen.</string>
+    <string name="image_search_previous_model">Bis dies abgeschlossen ist, verwenden Suchen weiterhin das vorherige Modell.</string>
+    <string name="image_search_remote_recipient">Ihr Gateway sendet die kleinen Kopien an %1$s, wo %2$s läuft.</string>
+    <string name="image_search_no_copies">Noch keine kleinen Kopien. Neue Bilder erhalten beim Synchronisieren eine; synchronisieren Sie eine Quelle neu, um ältere einzubeziehen.</string>
+    <string name="image_search_bytes">Die kleinen Kopien belegen %1$s auf Ihrem Gateway.</string>
+    <string name="image_search_confirm_title">Kleine Kopien Ihrer Bilder an %1$s senden?</string>
+    <string name="image_search_confirm_body">%1$s erhält die kleine Kopie jedes Bildes, das Omnesis aufbewahrt, einschließlich Handyfotos, Bildern aus Nachrichten, E-Mails und Dateien sowie Screenshots von Webseiten, und die Wörter, nach denen Sie suchen. Originale werden nicht gesendet.</string>
+    <string name="image_search_confirm_action">Kopien senden und verwenden</string>
+    <plurals name="image_search_indexing">
+        <item quantity="one">%1$s von %2$s Bild aus allen Quellen auf Ihrem Gateway durchsuchbar</item>
+        <item quantity="other">%1$s von %2$s Bildern aus allen Quellen auf Ihrem Gateway durchsuchbar</item>
+    </plurals>
+    <plurals name="image_search_ready">
+        <item quantity="one">%1$s Bild aus allen Quellen auf Ihrem Gateway durchsuchbar</item>
+        <item quantity="other">%1$s Bilder aus allen Quellen auf Ihrem Gateway durchsuchbar</item>
+    </plurals>
+    <plurals name="image_search_kept">
+        <item quantity="one">%1$s kleine Kopie aufbewahrt. Wählen Sie ein Modell, um sie zu durchsuchen.</item>
+        <item quantity="other">%1$s kleine Kopien aufbewahrt. Wählen Sie ein Modell, um sie zu durchsuchen.</item>
+    </plurals>
+    <plurals name="image_search_failed">
+        <item quantity="one">Das Modell konnte %1$s Bild nicht lesen.</item>
+        <item quantity="other">Das Modell konnte %1$s Bilder nicht lesen.</item>
+    </plurals>
+    <plurals name="search_pictures_match">
+        <item quantity="one">%1$s Bild passt</item>
+        <item quantity="other">%1$s Bilder passen</item>
+    </plurals>
+    <string name="search_pictures_show_only">Nur Bilder anzeigen</string>
+    <string name="search_pictures_only">Es werden nur Bilder angezeigt</string>
+    <string name="search_pictures_show_all">Alle Ergebnisse anzeigen</string>
 </resources>

@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- Copyright (c) 2026 Adrien Conrath -->
+<resources>
+    <string name="photos_copies_title">写っているもので写真を探す</string>
+    <string name="photos_copies_explained">各写真の小さなコピーをgatewayに保存し、写っているものを検索できるようにします。元の写真はこのスマートフォンに残ります。</string>
+    <string name="photos_copies_remote">gatewayは小さなコピーを%1$sに送信して、検索できるようにします。</string>
+    <string name="photos_copies_no_model">小さなコピーを保存しています。検索するには、設定の「モデル」で画像検索モデルを選択してください。</string>
+    <string name="photos_copies_unavailable">現在、画像検索は動作していません。</string>
+    <string name="photos_copies_delete_title">小さなコピーも削除しますか？</string>
+    <string name="photos_copies_delete">コピーを削除</string>
+    <string name="photos_copies_keep">コピーを残す</string>
+    <string name="photos_copies_cancel">キャンセル</string>
+    <string name="photos_copies_deleting">小さなコピーを削除しています</string>
+    <string name="photos_how_it_works">スクリーンショットと写真はこのスマートフォン上で解析され、抽出したテキストとメタデータがgatewayに送信されます。画像の小さなコピーが送信されるのは「写っているもので写真を探す」がオンの間だけです。元の写真はこのスマートフォンに残ります。地名にはスマートフォンの位置情報サービスが使われることがあります。ライブラリはスクリーンショット、最近の写真、残りの順に少しずつ処理されます。</string>
+    <string name="photos_copies_remote_recipient">gatewayは小さなコピーを%1$sに送信します。そこで%2$sが動作しています。</string>
+    <string name="photos_copies_cost">コピーは1枚約60 KBです。既存の写真はWi-Fiで送信され、数時間から数日かかることがあります。</string>
+    <string name="photos_copies_no_model_yet">gatewayには画像検索モデルがまだありません。「モデル」で選択してください。</string>
+    <string name="photos_copies_unsupported">このgatewayは画像を検索できません。小さなコピーを使うにはgatewayをアップデートしてください。</string>
+    <string name="photos_copies_delete_body">新しい写真はコピーされなくなります。コピーを削除すると、写真はテキストでは見つかりますが、写っているものでは見つからなくなります。残しておけば、引き続き検索できます。</string>
+    <string name="photos_copies_delete_now">小さなコピーを削除</string>
+    <string name="photos_copies_delete_now_title">小さなコピーを削除しますか？</string>
+    <string name="photos_copies_delete_now_body">写真はテキストでは見つかりますが、写っているものでは見つからなくなります。</string>
+    <string name="photos_copies_deletion_pending">gatewayに接続でき次第、小さなコピーを削除します。</string>
+    <string name="photos_copies_stop_note">これには小さなコピーも含まれます。削除するには、先に「写っているもので写真を探す」をオフにしてください。</string>
+    <string name="photos_copies_stop_note_off">これには小さなコピーも含まれます。削除するには、先に「小さなコピーを削除」を使用してください。</string>
+    <string name="photos_copies_wait_wifi">残りは、このスマートフォンがWi-Fiに接続されているときに送信されます。</string>
+    <string name="photos_copies_wait_storage">gatewayの空き容量が不足しています。空きができると送信を再開します。</string>
+    <string name="photos_copies_wait_busy">gatewayが混み合っています。まもなく送信を再開します。</string>
+    <string name="photos_copies_wait_unreachable">gatewayに接続できません。</string>
+    <string name="photos_copies_wait_not_kept">gatewayは写真の小さなコピーを保存しない設定になっています。</string>
+    <string name="photos_copies_older_on_wifi">以前の写真はWi-Fi接続時に送信されます。</string>
+    <string name="photos_how_it_works_without_copies">スクリーンショットと写真はこのスマートフォン上で解析され、抽出したテキストとメタデータがgatewayに送信されます。元の写真はこのスマートフォンに残ります。地名にはスマートフォンの位置情報サービスが使われることがあります。ライブラリはスクリーンショット、最近の写真、残りの順に少しずつ処理されます。</string>
+    <plurals name="photos_copies_sent">
+        <item quantity="other">このスマートフォンから小さなコピーを%1$s/%2$s枚送信しました</item>
+    </plurals>
+    <plurals name="photos_copies_indexing">
+        <item quantity="other">gateway上で、すべてのソースの画像を検索できます（%1$s/%2$s枚）</item>
+    </plurals>
+    <plurals name="photos_copies_ready">
+        <item quantity="other">gateway上で、すべてのソースの画像%1$s枚を検索できます</item>
+    </plurals>
+</resources>

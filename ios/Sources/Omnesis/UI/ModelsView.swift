@@ -101,6 +101,7 @@ struct ModelsView: View {
             ModelsContent(
                 overview: overview,
                 system: system,
+                imageSearch: store.statusSnapshot?.imageSearch,
                 onAssign: { role, option in try await assign(role: role, option: option) },
                 onClear: { role in try await clear(role: role) },
                 onSaveBehavior: { role, assignment, values, expectedValues in
@@ -274,6 +275,7 @@ struct ModelsView: View {
         }) else { return }
         guard !Task.isCancelled, store.admin === client else { return }
         overview = fresh
+        if store.statusSnapshot?.imageSearch?.state == .indexing { await store.refreshGatewayStats() }
     }
 }
 
@@ -287,6 +289,8 @@ struct ModelsContent: View {
     let overview: ModelsOverview
     /// Host capacity snapshot for the local-model fit badge (nil = no badge).
     var system: SystemInfo?
+    /// How far image search has got (nil from a gateway without it).
+    var imageSearch: ImageSearchStatus?
     /// Assign a model to a role; returns the banner text or throws.
     var onAssign: (String, ModelManagement.PickerOption) async throws -> String = { _, _ in "" }
     /// Clear a role; returns the banner text or throws.
@@ -353,6 +357,7 @@ struct ModelsContent: View {
                         cap: cap,
                         overview: overview,
                         system: system,
+                        imageSearch: cap.role == ImageSearchProgressCard.role ? imageSearch : nil,
                         currentlyConfigured: cap.defaultsToAgent
                             ? !cap.followsAgent(in: overview)
                             : ModelManagement.isConfigured(overview.inference.assignments[cap.role]),
@@ -432,7 +437,9 @@ struct ModelsContent: View {
                 || overview.inference.health?.warnings.contains { $0.role == cap.role } == true
                 ? .warn : ModelManagement.state(overview.inference.assignments[cap.role]),
             reason: overview.inference.assignments[cap.role]?.reason,
-            behaviorSummary: ModelManagement.capabilitySummary(cap, overview: overview),
+            behaviorSummary: cap.role == ImageSearchProgressCard.role
+                ? imageSearch.flatMap { $0.state == .indexing || $0.state == .ready ? $0.summary : nil }
+                : ModelManagement.capabilitySummary(cap, overview: overview),
             onTap: DecisionModelSetup.isConfigurable(cap, in: overview) ? { pickerRole = cap } : nil,
             disabled: busy
         )
@@ -631,6 +638,7 @@ struct ModelPickerSheet: View {
     let overview: ModelsOverview
     /// Host capacity snapshot for the local-model fit badge (nil = no badge).
     var system: SystemInfo?
+    var imageSearch: ImageSearchStatus?
     let currentlyConfigured: Bool
     var busy = false
     var onPick: (ModelManagement.PickerOption) -> Void = { _ in }
@@ -658,11 +666,15 @@ struct ModelPickerSheet: View {
     @State private var showAddSheet = false
     /// Catalog id pending an uninstall confirm (drives the confirmation dialog).
     @State private var uninstallConfirm: ModelManagement.LocalModelRow?
+    /// A model outside the gateway's machine, waiting for the owner to agree
+    /// to send it the small copies.
+    @State private var remoteImageOption: ModelManagement.PickerOption?
 
     init(
         cap: CapabilityMeta,
         overview: ModelsOverview,
         system: SystemInfo? = nil,
+        imageSearch: ImageSearchStatus? = nil,
         currentlyConfigured: Bool,
         busy: Bool = false,
         onPick: @escaping (ModelManagement.PickerOption) -> Void = { _ in },
@@ -677,6 +689,7 @@ struct ModelPickerSheet: View {
         self.cap = cap
         self.overview = overview
         self.system = system
+        self.imageSearch = imageSearch
         self.currentlyConfigured = currentlyConfigured
         self.busy = busy
         self.onPick = onPick
@@ -697,6 +710,7 @@ struct ModelPickerSheet: View {
         cap: CapabilityMeta,
         overview: ModelsOverview,
         system: SystemInfo? = nil,
+        imageSearch: ImageSearchStatus? = nil,
         currentlyConfigured: Bool,
         previewSelectedBackend: String?,
         previewSearch: String = "",
@@ -705,6 +719,7 @@ struct ModelPickerSheet: View {
         self.cap = cap
         self.overview = overview
         self.system = system
+        self.imageSearch = imageSearch
         self.currentlyConfigured = currentlyConfigured
         self._selectedBackend = State(initialValue: previewSelectedBackend)
         self._search = State(initialValue: previewSearch)
@@ -772,6 +787,11 @@ struct ModelPickerSheet: View {
                 })
                 .omnesisColorScheme()
             }
+            .modifier(RemoteImageModelConfirmation(
+                option: $remoteImageOption,
+                recipient: { ModelManagement.imageCopiesRecipient($0, overview: overview) ?? $0.detail },
+                onConfirm: { apply($0) }
+            ))
             .task(id: cap.role) {
                 // Previews/snapshots seed `recent` directly; only fetch when empty.
                 // Keyed on the role so a re-presentation for another capability
@@ -791,6 +811,8 @@ struct ModelPickerSheet: View {
                 Text([cap.modelChoiceLabel(in: overview), cap.description].compactMap { $0 }.joined(separator: "\n"))
                     .scaledFont(size: 13)
                     .foregroundStyle(Theme.textSecondary)
+
+                if let imageSearch { ImageSearchProgressCard(status: imageSearch) }
 
                 if let behavior = ModelManagement.assignedBehavior(role: cap.role, overview: overview) {
                     AssignedModelBehaviorCard(
@@ -1208,6 +1230,15 @@ struct ModelPickerSheet: View {
     }
 
     private func pickAndReturn(_ option: ModelManagement.PickerOption) {
+        if cap.role == ImageSearchProgressCard.role,
+           ModelManagement.imageCopiesRecipient(option, overview: overview) != nil {
+            remoteImageOption = option
+            return
+        }
+        apply(option)
+    }
+
+    private func apply(_ option: ModelManagement.PickerOption) {
         selectedBackend = nil
         search = ""
         customModel = ""
@@ -1241,6 +1272,7 @@ enum ModelCapabilityIcon {
         case "binary": "number.square"
         case "bot": "bubble.left.and.text.bubble.right"
         case "shield-check": "checkmark.shield"
+        case "image": "photo"
         case "mic": "mic"
         case "scan-text": "doc.text.viewfinder"
         case "scan-search": "magnifyingglass"

@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- Copyright (c) 2026 Adrien Conrath -->
+<resources>
+    <string name="photos_copies_title">Находить фото по тому, что на них изображено</string>
+    <string name="photos_copies_explained">Хранит маленькую копию каждого фото на вашем gateway, чтобы вы могли искать по его содержимому. Оригиналы остаются на этом телефоне.</string>
+    <string name="photos_copies_remote">Ваш gateway отправляет маленькие копии в %1$s, чтобы их можно было искать.</string>
+    <string name="photos_copies_no_model">Маленькие копии сохраняются. Чтобы искать по ним, выберите модель поиска по изображениям в разделе «Настройки», «Модели».</string>
+    <string name="photos_copies_unavailable">Поиск по изображениям сейчас не работает.</string>
+    <string name="photos_copies_delete_title">Удалить и маленькие копии?</string>
+    <string name="photos_copies_delete">Удалить копии</string>
+    <string name="photos_copies_keep">Оставить копии</string>
+    <string name="photos_copies_cancel">Отмена</string>
+    <string name="photos_copies_deleting">Удаление маленьких копий</string>
+    <string name="photos_how_it_works">Снимки экрана и фото анализируются на этом телефоне, а извлечённый текст и метаданные отправляются на ваш gateway. Маленькие копии изображений отправляются туда, только пока включена функция «Находить фото по тому, что на них изображено». Оригиналы остаются на этом телефоне. Для названий мест может использоваться служба геолокации телефона. Медиатека обрабатывается постепенно: снимки экрана, недавние фото, затем остальное.</string>
+    <string name="photos_copies_remote_recipient">Ваш gateway отправляет маленькие копии на %1$s, где работает %2$s.</string>
+    <string name="photos_copies_cost">Каждая копия занимает около 60 КБ. Уже имеющиеся фото отправляются по Wi-Fi, это может занять часы или дни.</string>
+    <string name="photos_copies_no_model_yet">На вашем gateway пока нет модели поиска по изображениям. Выберите её в разделе «Модели».</string>
+    <string name="photos_copies_unsupported">Этот gateway не умеет искать по изображениям. Обновите его, чтобы использовать маленькие копии.</string>
+    <string name="photos_copies_delete_body">Новые фото больше не будут копироваться. Если удалить копии, фото можно будет найти по тексту, но не по тому, что на них изображено. Если оставить их, поиск по ним продолжит работать.</string>
+    <string name="photos_copies_delete_now">Удалить маленькие копии</string>
+    <string name="photos_copies_delete_now_title">Удалить маленькие копии?</string>
+    <string name="photos_copies_delete_now_body">Фото можно будет найти по тексту, но не по тому, что на них изображено.</string>
+    <string name="photos_copies_deletion_pending">Маленькие копии будут удалены, как только ваш gateway станет доступен.</string>
+    <string name="photos_copies_stop_note">Это относится и к маленьким копиям. Чтобы удалить их, сначала выключите «Находить фото по тому, что на них изображено».</string>
+    <string name="photos_copies_stop_note_off">Это относится и к маленьким копиям. Чтобы удалить их, сначала нажмите «Удалить маленькие копии».</string>
+    <string name="photos_copies_wait_wifi">Остальные будут отправлены, когда этот телефон подключится к Wi-Fi.</string>
+    <string name="photos_copies_wait_storage">На вашем gateway мало места. Отправка продолжится, когда место появится.</string>
+    <string name="photos_copies_wait_busy">Ваш gateway занят. Отправка скоро продолжится.</string>
+    <string name="photos_copies_wait_unreachable">Ваш gateway недоступен.</string>
+    <string name="photos_copies_wait_not_kept">Ваш gateway настроен не хранить маленькие копии фото.</string>
+    <string name="photos_copies_older_on_wifi">Более старые фото отправляются по Wi-Fi.</string>
+    <string name="photos_how_it_works_without_copies">Снимки экрана и фото анализируются на этом телефоне, а извлечённый текст и метаданные отправляются на ваш gateway. Оригиналы остаются на этом телефоне. Для названий мест может использоваться служба геолокации телефона. Медиатека обрабатывается постепенно: снимки экрана, недавние фото, затем остальное.</string>
+    <plurals name="photos_copies_sent">
+        <item quantity="one">Маленьких копий отправлено с этого телефона: %1$s из %2$s</item>
+        <item quantity="few">Маленьких копий отправлено с этого телефона: %1$s из %2$s</item>
+        <item quantity="many">Маленьких копий отправлено с этого телефона: %1$s из %2$s</item>
+        <item quantity="other">Маленьких копий отправлено с этого телефона: %1$s из %2$s</item>
+    </plurals>
+    <plurals name="photos_copies_indexing">
+        <item quantity="one">Изображений доступно для поиска на вашем gateway из всех источников: %1$s из %2$s</item>
+        <item quantity="few">Изображений доступно для поиска на вашем gateway из всех источников: %1$s из %2$s</item>
+        <item quantity="many">Изображений доступно для поиска на вашем gateway из всех источников: %1$s из %2$s</item>
+        <item quantity="other">Изображений доступно для поиска на вашем gateway из всех источников: %1$s из %2$s</item>
+    </plurals>
+    <plurals name="photos_copies_ready">
+        <item quantity="one">Изображений доступно для поиска на вашем gateway из всех источников: %1$s</item>
+        <item quantity="few">Изображений доступно для поиска на вашем gateway из всех источников: %1$s</item>
+        <item quantity="many">Изображений доступно для поиска на вашем gateway из всех источников: %1$s</item>
+        <item quantity="other">Изображений доступно для поиска на вашем gateway из всех источников: %1$s</item>
+    </plurals>
+</resources>

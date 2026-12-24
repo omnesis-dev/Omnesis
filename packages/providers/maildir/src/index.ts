@@ -67,9 +67,10 @@ export default defineSource({
   },
   unitName: "emails",
   readsAttachments: true,
+  documentPreviews: true,
   icon: maildirIcon,
   contract: {
-    outputRevision: 2,
+    outputRevision: 3,
     // The host resolves the stored cursor against this before `sync` runs.
     state: maildirStateSpec,
     apiVersion: 2,
@@ -190,6 +191,7 @@ export default defineSource({
       dataCutoff,
       attachmentConfig,
       extractAttachment: host?.extractAttachment,
+      pictures: host?.pictures,
     });
     return {
       accountDisplayName,

@@ -646,6 +646,7 @@ async function setupSourceDefinition(
         providerId: String(providerId),
         previewOutbox: ctx.engine?.previews,
         declaresPreviews: sourceSavesPreviews(def.documentPreviews, sourceConfig),
+        declaresPictures: def.documentPreviews === true,
       });
       const options: CreateOptions = {
         accountId,
@@ -1000,6 +1001,7 @@ async function setupProviderDefinition(
                   providerId: String(providerId),
                   previewOutbox: ctx.engine?.previews,
                   declaresPreviews: sourceSavesPreviews(sourceDef.documentPreviews, sourceConfig),
+                  declaresPictures: sourceDef.documentPreviews === true,
                 }),
               },
               context,

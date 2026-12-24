@@ -172,6 +172,7 @@ export default defineProvider<GoogleContext>({
       unitName: "emails",
       catalogRank: 10,
       readsAttachments: true,
+      documentPreviews: true,
       urlPatterns: [{ regex: "mail\\.google\\.com/mail/.*#[^/]*/([a-f0-9]+)$" }],
       // Gmail's web app — already ingested here, so the browser-capture
       // source skips it rather than double-capturing the inbox UI.
@@ -255,6 +256,7 @@ export default defineProvider<GoogleContext>({
         const source = new GmailSource(authFor(ctx, "gmail"), accountId, dataCutoff, {
           attachmentConfig,
           extractAttachment: host?.extractAttachment,
+          pictures: host?.pictures,
           isTranscriptionVocabularyEnabled: host?.isTranscriptionVocabularyEnabled,
           indexDrafts: settings?.indexDrafts !== false,
           checkExistingExternalIds: host?.checkExistingExternalIds,
@@ -325,6 +327,7 @@ export default defineProvider<GoogleContext>({
       unitName: "files",
       catalogRank: 70,
       readsAttachments: true,
+      documentPreviews: true,
       urlPatterns: [
         { regex: "docs\\.google\\.com/(?:document|spreadsheets|presentation)/d/([^/]+)" },
         { regex: "drive\\.google\\.com/file/d/([^/]+)" },
@@ -380,6 +383,7 @@ export default defineProvider<GoogleContext>({
         const source = new GoogleDriveSource(authFor(ctx, "drive"), accountId, dataCutoff, {
           attachmentConfig,
           extractAttachment: host?.extractAttachment,
+          pictures: host?.pictures,
           now: host ? () => host.now().getTime() : undefined,
         });
         return withFilterLists(

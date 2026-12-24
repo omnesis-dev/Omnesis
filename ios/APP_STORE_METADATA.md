@@ -47,7 +47,9 @@ You stay in control:
 • The app contains no advertising, analytics, or tracking SDKs.
 • Mobile connections require HTTPS.
 • Health access is read-only and category-by-category.
-• Photos remain on your device; only extracted text and metadata are sent.
+• Original photos remain on your device; extracted text and metadata are sent.
+  Small copies go to your gateway only if you turn on "Find photos by what they
+  show".
 • Phone sources are off until you enable them and can be disabled at any time.
 • Cloud inference is off by default. If your gateway operator enables it, the
   selected provider processes the inputs needed for that model role.

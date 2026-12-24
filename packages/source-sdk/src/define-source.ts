@@ -810,7 +810,9 @@ export interface SourceDefinition<
    * PDF. A source that declares it is lent `host.previews`, through which it
    * offers each preview after the document is written; the gateway keeps
    * previews only from a collector whose descriptors declare this for the
-   * source's type. Defaults to false.
+   * source's type. A source that finds pictures attached to its items hands
+   * them to `host.pictures` instead, which makes and offers the copy. Defaults
+   * to false.
    */
   documentPreviews?: boolean;
   /**

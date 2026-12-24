@@ -514,7 +514,7 @@ extension PhoneSetupPageLayout where Header == EmptyView {
             PhoneSetupFlowLayout {
                 PhoneSetupChip(text: "Text found in the image", style: .sent)
                 PhoneSetupChip(text: "Scene labels", style: .sent)
-                PhoneSetupChip(text: "The photos themselves", style: .kept)
+                PhoneSetupChip(text: "Your original photos", style: .kept)
                 PhoneSetupChip(text: "Sleep", style: .option(isOn: true), tint: PhoneSetupTint(hex: 0xFF2D55))
                 PhoneSetupChip(text: "Mood", style: .option(isOn: false))
             }

@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { describe, test, expect, beforeEach, vi } from "vitest";
+import { fakePictures } from "@omnesis/source-sdk/testing";
 import { getSourceCutoffDate, resolveAttachmentConfig } from "@omnesis/core";
 import { SourceId, ProviderId, SyncError } from "@omnesis/types";
 import { GoogleDriveSource, isRejectedPageTokenError } from "./drive.js";
@@ -11,6 +12,7 @@ import {
   makeDriveFile,
   mockDriveFilesList,
 } from "./testing/mock-google.js";
+import type { SourcePictures } from "@omnesis/source-sdk";
 
 describe("GoogleDriveSource", () => {
   let source: GoogleDriveSource;
@@ -585,10 +587,12 @@ describe("GoogleDriveSource", () => {
   describe("binary file extraction", () => {
     function createSourceWithExtractor(
       extractAttachment: import("@omnesis/core").AttachmentExtractFn,
+      pictures?: SourcePictures,
     ) {
       return createDriveSource(drive, {
         attachmentConfig: resolveAttachmentConfig(undefined, { defaultEnabled: true }),
         extractAttachment,
+        pictures,
       });
     }
 
@@ -680,6 +684,39 @@ describe("GoogleDriveSource", () => {
 
       expect(result.documents).toHaveLength(0);
       expect(extractAttachment).toHaveBeenCalledOnce();
+    });
+
+    test("a picture without text is indexed by name when the host keeps small copies", async () => {
+      const img = makeDriveFile({
+        id: "img-garden",
+        mimeType: "image/png",
+        name: "garden plan.png",
+        size: "90000",
+      });
+      drive.files.get = vi.fn(() => Promise.resolve({ data: new Uint8Array([1, 2, 3]).buffer }));
+      for (const read of [{ noText: true as const }, { noExtractor: true as const }, null]) {
+        mockDriveFilesList(drive, [img]);
+        const extract = () => Promise.resolve(read && { text: "", truncated: false, ...read });
+        const pictures = fakePictures();
+        const result = await createSourceWithExtractor(extract, pictures).sync(null);
+
+        expect(result.documents.map((d) => d.externalId)).toEqual(["img-garden"]);
+        expect(result.documents[0]!.content).toContain("garden plan.png");
+        expect(result.documents[0]!.metadata.lowSignal).toBe(true);
+        expect(pictures.considered).toEqual([
+          expect.objectContaining({
+            externalId: "img-garden",
+            read: read && "noText" in read ? "no-text" : "failed",
+          }),
+        ]);
+
+        mockDriveFilesList(drive, [img]);
+        const turnedDown = await createSourceWithExtractor(
+          extract,
+          fakePictures(() => false),
+        ).sync(null);
+        expect(turnedDown.documents).toEqual([]);
+      }
     });
 
     test("propagates scanned-PDF OCR provenance (ocrPageCount) into extra", async () => {

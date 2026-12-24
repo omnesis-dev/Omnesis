@@ -18,6 +18,9 @@ struct DesktopChatSourcesView: View {
     @Environment(AskNavigation.self) private var navigation
     /// Closes sources the person opened; docked sources have none, as on the portal.
     let close: (() -> Void)?
+    /// The small pictures of the cited documents that have one, and the documents already looked up.
+    @State private var pictures: [String: DocumentPreview] = [:]
+    @State private var asked: Set<String> = []
 
     var body: some View {
         let events = AgentTimelineBuilder.buildUnifiedTimeline(
@@ -44,7 +47,8 @@ struct DesktopChatSourcesView: View {
                 } else {
                     AskTimeline(
                         events: events, annotations: engine.trailAnnotations, accent: accent, open: open,
-                        openSource: { store.openURL($0) }
+                        openSource: { store.openURL($0) },
+                        pictures: pictures, context: store.apiContext
                     )
                         .padding(.top, close == nil ? DesktopDesignTokens.Space.regular : 0)
                         .padding(.leading, DesktopDesignTokens.Space.small)
@@ -52,7 +56,29 @@ struct DesktopChatSourcesView: View {
                         .padding(.bottom, DesktopDesignTokens.Space.regular)
                 }
             }
-        }.background(DesktopTheme.canvas)
+        }
+        .background(DesktopTheme.canvas)
+        // Not tied to the view's task: a citation that arrives while a lookup runs must not cancel it.
+        .onChange(of: Set(events.compactMap(\.doc?.documentId)), initial: true) { _, documentIds in
+            store.apiContext?.run { context in await lookUp(documentIds, in: context) }
+        }
+    }
+
+    /// Asks once for the pictures of the documents not seen before. The sources read well without them,
+    /// so a lookup that failed is only repeated when the citations next change.
+    private func lookUp(_ documentIds: Set<String>, in context: DesktopAPIContext) async {
+        let missing = documentIds.subtracting(asked)
+        guard !missing.isEmpty else { return }
+        asked.formUnion(missing)
+        do {
+            let found = try await context.perform { api in
+                try await SearchClient(baseURL: api.connection.url, token: api.connection.token, session: api.session)
+                    .documentPreviews(ids: missing.sorted())
+            }
+            pictures.merge(found) { _, new in new }
+        } catch {
+            asked.subtract(missing)
+        }
     }
 
     private func accent(_ sourceId: String?) -> Color {
@@ -81,6 +107,9 @@ struct AskTimeline: View {
     let open: (AgentTrailEvent) -> Void
     /// Opens a cited document in the app it came from.
     var openSource: (URL) -> Void = { NSWorkspace.shared.open($0) }
+    /// The small pictures of the listed documents that have one.
+    var pictures: [String: DocumentPreview] = [:]
+    var context: DesktopAPIContext?
 
     private enum Row: Identifiable {
         case day(String?, accent: Color, next: Color)
@@ -137,6 +166,8 @@ struct AskTimeline: View {
                         AskTimelineCard(
                             event: event,
                             annotations: event.doc.flatMap { annotations.byDoc[$0.documentId] },
+                            picture: event.doc.flatMap { pictures[$0.documentId] },
+                            context: context,
                             authorColors: authors,
                             open: { open(event) },
                             openSource: openSource
@@ -201,6 +232,8 @@ private struct AskTimelineRail: View {
 private struct AskTimelineCard: View {
     let event: AgentTrailEvent
     let annotations: AgentDocAnnotations?
+    let picture: DocumentPreview?
+    let context: DesktopAPIContext?
     let authorColors: [String: Color]
     let open: () -> Void
     let openSource: (URL) -> Void
@@ -237,6 +270,15 @@ private struct AskTimelineCard: View {
             if !meta.isEmpty {
                 Text(meta.joined(separator: " · ")).font(.system(size: 11)).foregroundStyle(DesktopTheme.tertiary)
             }
+            if let picture {
+                let size = Self.pictureSize(picture)
+                DesktopPreview(preview: picture, context: context, size: size) { image in
+                    image.resizable().scaledToFill().frame(width: size.width, height: size.height)
+                } fallback: { EmptyView() }
+                    .clipShape(RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.control))
+                    .accessibilityLabel("Preview of \(titleText)")
+                    .padding(.top, 2)
+            }
             if let fields = event.record?.keyFields, !fields.isEmpty {
                 VStack(alignment: .leading, spacing: 2) {
                     ForEach(Array(fields.enumerated()), id: \.offset) { _, field in
@@ -264,6 +306,15 @@ private struct AskTimelineCard: View {
         .padding(.horizontal, 8).padding(.vertical, 6)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(DesktopTheme.surface, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+    }
+
+    /// The picture at its own shape, no larger than a card of the narrowest sources column.
+    private static func pictureSize(_ picture: DocumentPreview) -> CGSize {
+        let bounds = CGSize(width: 200, height: 140)
+        guard picture.width > 0, picture.height > 0 else { return bounds }
+        let width = CGFloat(picture.width), height = CGFloat(picture.height)
+        let scale = min(bounds.width / width, bounds.height / height)
+        return CGSize(width: width * scale, height: height * scale)
     }
 
     private var title: some View {

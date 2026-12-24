@@ -1107,6 +1107,9 @@ public final class AppStore {
     private var photoLibraryObserver: PhotoLibraryObserver?
     @ObservationIgnored
     private var photosAssetIndex: AnalyzedAssetStore?
+    /// Small copies of photos for image search, sent beside the sync.
+    @ObservationIgnored
+    private(set) lazy var photoCopies = makePhotoCopies()
     #endif
     #if canImport(UserNotifications)
     @ObservationIgnored
@@ -1271,6 +1274,7 @@ public final class AppStore {
         syncCoord.setOnError { [weak self] msg in self?.lastError = msg }
         syncCoord.setOnLifecycleApplied { [weak self] event, generation in
             await self?.handleLifecycleEvent(event, generation: generation)
+            self?.resumePhotoCopies(after: event)
         }
         syncCoord.setOnPhotosBackfillRequested { [weak self] in
             await self?.runPhotosBackfillTask()
@@ -1289,6 +1293,9 @@ public final class AppStore {
         }
         adminCoord.setOnConnected { [weak self] in
             await self?.reconcileLocalSourceMembership()
+            #if canImport(Photos)
+            self?.photoCopies.resume()
+            #endif
         }
         // A gateway-driven "Sync now" for an iOS-hosted source lands here and
         // is answered by the same collector the in-app button drives.
@@ -2289,7 +2296,7 @@ public final class AppStore {
     public func disablePhotos() async {
         // Nothing still turning the source on may host it again.
         localSourceActivator.abandon(PhotosSetupStep.sourceId)
-        uninstallPhotoLibraryObserver()
+        stopPhotosRuntime()
         guard pairingCoord.pairing != nil else {
             photosSettings.disable()
             photosEnabled = false
@@ -2319,10 +2326,11 @@ public final class AppStore {
         #endif
     }
 
-    /// Install the foreground `PHPhotoLibraryChangeObserver` if Photos is
-    /// enabled and the collector core exists. Safe to call multiple
-    /// times — a fresh observer replaces any previous one.
-    private func installPhotoLibraryObserverIfNeeded() {
+    /// Install the foreground `PHPhotoLibraryChangeObserver`, and start
+    /// sending small copies, if Photos is enabled and the collector core
+    /// exists. Safe to call multiple times — a fresh observer replaces any
+    /// previous one.
+    private func startPhotosRuntimeIfNeeded() {
         #if canImport(Photos)
         guard photosEnabled, syncCoord.core != nil else { return }
         photoLibraryObserver?.uninstall()
@@ -2344,13 +2352,17 @@ public final class AppStore {
         })
         observer.install()
         photoLibraryObserver = observer
+        if let pairing = pairingCoord.pairing, let photosAssetIndex {
+            startPhotoCopies(pairing: pairing, assetIndex: photosAssetIndex)
+        }
         #endif
     }
 
-    private func uninstallPhotoLibraryObserver() {
+    private func stopPhotosRuntime() {
         #if canImport(Photos)
         photoLibraryObserver?.uninstall()
         photoLibraryObserver = nil
+        photoCopies.stop()
         #endif
     }
 
@@ -2362,6 +2374,7 @@ public final class AppStore {
         #if canImport(Photos)
         guard photosEnabled else { return }
         await syncCoord.syncOne(sourceId: "photos:local")
+        await photoCopies.resumeAndWait()
         let now = Date()
         let due = photosSettings.lastReconcileAt.map { now.timeIntervalSince($0) >= 24 * 60 * 60 } ?? true
         guard due else { return }
@@ -2762,7 +2775,7 @@ public final class AppStore {
             backgroundDelivery = nil
             #endif
             #if canImport(Photos)
-            uninstallPhotoLibraryObserver()
+            stopPhotosRuntime()
             photosSource = nil
             photosAssetIndex = nil
             #endif
@@ -2849,12 +2862,13 @@ public final class AppStore {
                 library: PHPhotoLibraryReader(),
                 assetIndex: assetIndex,
                 gateway: GatewayClient(baseURL: pairing.url, token: pairing.token),
+                copies: photoCopies.store,
                 accessEpoch: photosSettings.accessEpoch
             )
             photosSource = source
             sources.append(source)
         } else {
-            uninstallPhotoLibraryObserver()
+            stopPhotosRuntime()
             photosSource = nil
             photosAssetIndex = nil
         }
@@ -2862,7 +2876,7 @@ public final class AppStore {
         await syncCoord.rebuildCollector(pairing: pairing, sources: sources)
         #if canImport(Photos)
         if photosEnabled {
-            installPhotoLibraryObserverIfNeeded()
+            startPhotosRuntimeIfNeeded()
         }
         #endif
     }
@@ -3121,7 +3135,7 @@ public final class AppStore {
             coreLocationVisitsSettings.enabled = false
             coreLocationVisitsEnabled = false
         case "photos:local":
-            uninstallPhotoLibraryObserver()
+            stopPhotosRuntime()
             photosSettings.disable()
             photosEnabled = false
         default:

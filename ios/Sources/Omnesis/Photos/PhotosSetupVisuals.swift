@@ -21,7 +21,7 @@ extension PhotosSetupStep: PhoneSetupStepVisuals {
     }
 }
 
-/// A photo that stays behind a lock while only what was read from it crosses
+/// A photo whose original stays behind a lock while what was read from it crosses
 /// to the gateway. The example is invented.
 struct PhotosSetupIllustration: View {
     private let tint = PhoneSetupTint(hex: PhotosSetupStep.copy.tint)
@@ -42,7 +42,7 @@ struct PhotosSetupIllustration: View {
         }
         .phoneSetupCard(padding: 12)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("The photo stays on this iPhone. Only the text, labels, date and place found in it are sent.")
+        .accessibilityLabel("The original photo stays on this iPhone. The text, labels, date and place found in it are sent.")
     }
 
     private var photo: some View {

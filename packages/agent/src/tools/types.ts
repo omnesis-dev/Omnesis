@@ -72,6 +72,8 @@ export interface SearchPortResult {
   query: string;
   durationMs: number;
   totalCandidates?: number;
+  /** What the model needs to know to read these results, when anything. */
+  note?: string;
   results: ReadonlyArray<DocRef>;
 }
 

@@ -24,6 +24,13 @@ public struct PhotosSettings: Sendable {
         public static let lastReconcileAt = "omnesis.photos.lastReconcileAt"
         public static let accessState = "omnesis.photos.accessState"
         public static let accessEpoch = "omnesis.photos.accessEpoch"
+        /// The owner turned on "Find photos by what they show": a small copy
+        /// of each photo goes to the gateway. Off unless they did.
+        public static let copiesEnabled = "omnesis.photos.copiesEnabled"
+        /// The owner asked for the small copies to be deleted, and the
+        /// gateway has not confirmed it yet.
+        public static let copiesDeletionPending = "omnesis.photos.copiesDeletionPending"
+        public static let copiesMayExist = "omnesis.photos.copiesMayExist"
     }
 
     private let defaults: KeyValueDefaults
@@ -79,6 +86,24 @@ public struct PhotosSettings: Sendable {
         nonmutating set { defaults.set(newValue, forKey: Keys.accessEpoch) }
     }
 
+    public var copiesEnabled: Bool {
+        get { (defaults.object(forKey: Keys.copiesEnabled) as? Bool) ?? false }
+        nonmutating set { defaults.set(newValue, forKey: Keys.copiesEnabled) }
+    }
+
+    public var copiesDeletionPending: Bool {
+        get { (defaults.object(forKey: Keys.copiesDeletionPending) as? Bool) ?? false }
+        nonmutating set { defaults.set(newValue, forKey: Keys.copiesDeletionPending) }
+    }
+
+    /// Copies were sent, or may have been, and the gateway has not confirmed
+    /// deleting them since. Outlives turning copies or Photos off, so what is
+    /// left on the gateway can still be deleted.
+    public var copiesMayExist: Bool {
+        get { (defaults.object(forKey: Keys.copiesMayExist) as? Bool) ?? false }
+        nonmutating set { defaults.set(newValue, forKey: Keys.copiesMayExist) }
+    }
+
     /// Persist one observed authorization transition. Returning true means a
     /// previously scoped/inaccessible library became complete and the source
     /// must replay its full baseline under the new epoch.
@@ -116,8 +141,11 @@ public struct PhotosSettings: Sendable {
         }
     }
 
+    /// Turning Photos off takes back the consent to send small copies too, so
+    /// turning it on again never resumes them unasked.
     public func disable() {
         enabled = false
+        copiesEnabled = false
     }
 
     /// Wipe pairing-scoped settings, for a pairing that names another
@@ -132,6 +160,9 @@ public struct PhotosSettings: Sendable {
         defaults.removeObject(forKey: Keys.enabledAt)
         defaults.removeObject(forKey: Keys.lastReconcileAt)
         defaults.removeObject(forKey: Keys.accessState)
+        defaults.removeObject(forKey: Keys.copiesEnabled)
+        defaults.removeObject(forKey: Keys.copiesDeletionPending)
+        defaults.removeObject(forKey: Keys.copiesMayExist)
     }
 }
 

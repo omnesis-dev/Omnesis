@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { describe, test, expect, beforeEach, vi } from "vitest";
+import { fakePictures } from "@omnesis/source-sdk/testing";
 import { SourceId, ProviderId, SyncError } from "@omnesis/types";
 import { resolveAttachmentConfig } from "@omnesis/core";
 import { OneDriveSource } from "./onedrive.js";
@@ -14,6 +15,7 @@ import {
   type OneDriveCursor,
 } from "./onedrive-types.js";
 import type { AttachmentExtractFn } from "@omnesis/core";
+import type { SourcePictures } from "@omnesis/source-sdk";
 
 // ── Test helpers ──────────────────────────────────────────────────────
 
@@ -66,6 +68,7 @@ function createSource(
   opts: {
     dataCutoff?: string;
     extractAttachment?: AttachmentExtractFn;
+    pictures?: SourcePictures;
     /** Override the default allow-list (e.g. drop images to assert a skip). */
     attachmentTypes?: string[];
     attachmentMaxSizeBytes?: number;
@@ -87,6 +90,7 @@ function createSource(
         { defaultEnabled: true },
       ),
       extractAttachment: opts.extractAttachment,
+      pictures: opts.pictures,
     },
   );
   Object.defineProperty(source, "graph", { value: graph, writable: true, configurable: true });
@@ -1096,6 +1100,43 @@ describe("OneDriveSource — content extraction", () => {
 
     expect(result.documents).toHaveLength(0);
     expect(extractAttachment).toHaveBeenCalledOnce();
+  });
+
+  test("a picture without text is indexed by name when the host keeps small copies", async () => {
+    const page = {
+      value: [
+        makeFile("img-plan", {
+          name: "garden plan.png",
+          file: { mimeType: "image/png" },
+          size: 90_000,
+        }),
+      ],
+      "@odata.deltaLink": "delta-1",
+    } as DriveDeltaResponse;
+    for (const read of [{ noText: true as const }, { noExtractor: true as const }, null]) {
+      const extractAttachment = () =>
+        Promise.resolve(read && { text: "", truncated: false, ...read });
+      const pictures = fakePictures();
+      graph.get.mockResolvedValueOnce(page);
+      graph.getBytes.mockResolvedValue(new Uint8Array([9, 9, 9]));
+      const result = await createSource(graph, { extractAttachment, pictures }).sync(null);
+      expect(result.documents.map((d) => d.externalId)).toEqual(["img-plan"]);
+      expect(result.documents[0]!.content).toContain("garden plan.png");
+      expect(result.documents[0]!.metadata.lowSignal).toBe(true);
+      expect(pictures.considered).toEqual([
+        expect.objectContaining({
+          externalId: "img-plan",
+          read: read && "noText" in read ? "no-text" : "failed",
+        }),
+      ]);
+
+      graph.get.mockResolvedValueOnce(page);
+      const turnedDown = await createSource(graph, {
+        extractAttachment,
+        pictures: fakePictures(() => false),
+      }).sync(null);
+      expect(turnedDown.documents).toEqual([]);
+    }
   });
 
   test("skips an image when the allow-list excludes it", async () => {

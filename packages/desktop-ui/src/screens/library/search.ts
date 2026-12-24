@@ -12,27 +12,34 @@ import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import { firstSource } from "../first-source.js";
 import { openDocument, showSettings } from "../links.js";
 import { suggestions, syntaxNote, topics } from "./search-guide.js";
-import { snippetSpans } from "./snippet.js";
+import { repeatsTitle, snippetSpans } from "./snippet.js";
 import { SourcePicker } from "./source-picker.js";
 import type { App } from "../../app/app.js";
 import type { Span } from "../../protocol/shapes.js";
 
 const PAGE = 30;
 const MOST = 210;
+/** The part of the results read at a glance. */
+const TOP = 10;
 const READINESS_MS = 4000;
 
 const searchResult = z.looseObject({
   documentId: z.string(),
   sourceId: z.string(),
+  documentType: z.string().nullish(),
   title: z.string().nullish(),
   sourceCreatedAt: z.string().nullish(),
   author: z.string().nullish(),
   chunkText: z.string().nullish(),
   preview: previewRef.nullish(),
+  /** Found by what the picture shows. */
+  imageMatch: z.boolean().nullish(),
 });
 const stage = z.looseObject({ status: z.string().nullish(), candidates: z.number().nullish() });
 const searchAnswer = z.looseObject({
   results: z.array(searchResult),
+  /** How many items a picture matched; absent from a library that does not count them. */
+  imageMatches: z.number().nullish(),
   notices: z.array(z.looseObject({ level: z.string(), message: z.string() })).nullish(),
   timing: z.looseObject({ totalMs: z.number().nullish() }).nullish(),
   stages: z.record(z.string(), stage).nullish(),
@@ -58,6 +65,8 @@ interface Shown {
   /** The whole request, so more of the same results can be asked for. */
   readonly text: string;
   readonly answer: SearchAnswer;
+  /** Only what a picture matched. */
+  readonly imagesOnly: boolean;
   /** The library had no more than it returned. */
   readonly complete: boolean;
 }
@@ -108,14 +117,26 @@ export class SearchScreen extends Screen {
     return [this.#query.trim(), ...filters].filter(Boolean).join(" ");
   }
 
-  async #request(text: string, limit: number, signal: AbortSignal): Promise<SearchAnswer> {
+  async #request(
+    text: string,
+    limit: number,
+    imagesOnly: boolean,
+    signal: AbortSignal,
+  ): Promise<SearchAnswer> {
     return this.#app.library.api.json("POST", "/search", searchAnswer, {
-      body: { text, limit, verbose: this.#diagnostics, timeZone: this.#app.hello.timeZone },
+      body: {
+        text,
+        limit,
+        verbose: this.#diagnostics,
+        timeZone: this.#app.hello.timeZone,
+        ...(imagesOnly ? { imagesOnly } : {}),
+      },
       signal,
     });
   }
 
-  async #search(): Promise<void> {
+  /** Everything that matches, unless `imagesOnly` keeps what a picture matched. */
+  async #search(imagesOnly = false): Promise<void> {
     const text = this.#text;
     if (!text) return;
     this.#searching?.abort();
@@ -126,9 +147,9 @@ export class SearchScreen extends Screen {
     const query = this.#query.trim();
     this.changed();
     try {
-      const answer = await this.#request(text, PAGE, request.signal);
+      const answer = await this.#request(text, PAGE, imagesOnly, request.signal);
       if (this.disposed || this.#searching !== request) return;
-      this.#shown = { query, text, answer, complete: answer.results.length < PAGE };
+      this.#shown = { query, text, answer, imagesOnly, complete: answer.results.length < PAGE };
       this.#pictures.load(answer.results.map((result) => result.preview));
       const count = answer.results.length;
       this.#app.run(this.#app.call("announce", { text: this.#countLabel(count) }));
@@ -152,7 +173,7 @@ export class SearchScreen extends Screen {
     this.#searching = request;
     this.changed();
     try {
-      const answer = await this.#request(shown.text, limit, request.signal);
+      const answer = await this.#request(shown.text, limit, shown.imagesOnly, request.signal);
       if (this.disposed || this.#searching !== request) return;
       const known = new Set(shown.answer.results.map((result) => result.documentId));
       const added = answer.results.filter((result) => !known.has(result.documentId));
@@ -194,7 +215,7 @@ export class SearchScreen extends Screen {
   #changeSources(change: () => void): void {
     const active = this.#shown || this.#searching || this.#failure || !this.#query.trim();
     change();
-    if (active && this.#text) void this.#search();
+    if (active && this.#text) void this.#search(this.#shown?.imagesOnly);
     else if (!this.#text) this.#reset();
     this.changed();
   }
@@ -446,11 +467,13 @@ export class SearchScreen extends Screen {
               onActivate: () => this.#clearSources(),
             }),
         ),
+        this.#pictureMatches(shown),
         notices.length > 0 && this.#syntax(),
         this.#diagnosticsRow(shown.answer),
       ];
     }
     return [
+      this.#pictureMatches(shown),
       ui.group(
         {
           key: "results",
@@ -479,6 +502,29 @@ export class SearchScreen extends Screen {
     ];
   }
 
+  /** Pictures the top of the list leaves out, and the way to see only those. */
+  #pictureMatches({ answer, imagesOnly }: Shown): Children {
+    const count = answer.imageMatches ?? 0;
+    const top = answer.results.slice(0, TOP).filter((result) => result.imageMatch).length;
+    if (!imagesOnly && count <= top) return null;
+    const matches =
+      count === 1 ? "1 picture matches" : `${this.#app.formats.number(count)} pictures match`;
+    return ui.group(
+      { key: "pictures" },
+      ui.row({
+        name: "search-pictures",
+        title: imagesOnly ? "Showing only pictures" : matches,
+        icon: { symbol: "image" },
+        trailing: ui.button({
+          name: "search-pictures-toggle",
+          title: imagesOnly ? "Show All Results" : "Show Only Pictures",
+          disabled: this.#searching !== undefined,
+          onActivate: () => void this.#search(!imagesOnly),
+        }),
+      }),
+    );
+  }
+
   #nothingAdvice(shown: Shown, filtered: boolean): string {
     if (/(?:^|\s)(?:from|to|with|by):me\b/i.test(shown.query) && shown.answer.notices?.length) {
       return "Omnesis doesn’t know which person is you yet. Tell it in People.";
@@ -491,7 +537,7 @@ export class SearchScreen extends Screen {
   #result(result: SearchAnswer["results"][number], query: string): UiNode {
     const { name, icon } = sourceIdentity(this.#app, result.sourceId);
     const { preview } = result;
-    const snippet = snippetSpans(result.chunkText ?? "", query);
+    const snippet = repeatsTitle(result) ? [] : snippetSpans(result.chunkText ?? "", query);
     const subtitle: Span[] = [
       { text: [name, result.author].filter(Boolean).join(" · "), tone: "secondary" },
       ...(snippet.length > 0 ? [{ text: "\n" }, ...snippet] : []),
@@ -503,6 +549,7 @@ export class SearchScreen extends Screen {
       maxLines: 3,
       icon,
       value: friendlyDate(this.#app.formats, result.sourceCreatedAt),
+      ...(result.imageMatch ? { badge: "Matched by image" } : {}),
       onActivate: () => openDocument(this.#app, result.documentId),
       trailing:
         preview &&
@@ -510,10 +557,8 @@ export class SearchScreen extends Screen {
         ui.image({
           asset: this.#pictures.asset(preview),
           description: `Preview of ${result.title || "this item"}`,
-          ...(preview.width && preview.height
-            ? { aspectRatio: preview.width / preview.height }
-            : {}),
-          maxHeight: 64,
+          aspectRatio: 4 / 3,
+          maxHeight: result.imageMatch ? 84 : 64,
           rounded: true,
         }),
     });
@@ -545,6 +590,7 @@ export class SearchScreen extends Screen {
       typeof answer.timing?.totalMs === "number" && `${formats.number(answer.timing.totalMs)} ms`,
       matches("bm25", "keyword matches"),
       matches("vector", "semantic matches"),
+      matches("image", "image matches"),
       answer.models?.embedding,
     ].filter(Boolean);
     return parts.length > 0 ? parts.join(" · ") : "No diagnostics were returned.";

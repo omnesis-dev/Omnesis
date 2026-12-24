@@ -20,6 +20,7 @@ import {
   settleMultipartOutcomes,
   syncPage,
   tooLargeFileCount,
+  readAttachmentWithPicture,
 } from "@omnesis/source-sdk";
 import { SourceId, ProviderId, isTransientSyncError, renderTextParts } from "@omnesis/types";
 import {
@@ -51,7 +52,12 @@ import type {
   AttachmentExtractFn,
   ExtractionResult,
 } from "@omnesis/core";
-import type { MultipartFileOutcome, MultipartRecord, SyncResult } from "@omnesis/source-sdk";
+import type {
+  MultipartFileOutcome,
+  MultipartRecord,
+  SyncResult,
+  SourcePictures,
+} from "@omnesis/source-sdk";
 import type {
   SourceId as SourceIdType,
   ProviderId as ProviderIdType,
@@ -164,6 +170,7 @@ export class OneDriveSource {
   private dataCutoff?: Date;
   private attachmentConfig: AttachmentExtractionConfig;
   private extractAttachment?: AttachmentExtractFn;
+  private pictures?: SourcePictures;
   private readonly pageDocumentBytes: number;
 
   constructor(
@@ -178,6 +185,7 @@ export class OneDriveSource {
     this.providerId = ProviderId(providerId);
     this.attachmentConfig = opts?.attachmentConfig ?? resolveAttachmentConfig();
     this.extractAttachment = opts?.extractAttachment;
+    this.pictures = opts?.pictures;
     this.pageDocumentBytes = opts?.pageDocumentBytes ?? DEFAULT_PAGE_DOCUMENT_BYTES;
     if (dataCutoff) {
       this.dataCutoff = new Date(dataCutoff);
@@ -825,8 +833,10 @@ export class OneDriveSource {
     // dropping the file forever.
     const extracted = await this.extractContent(item, mimeType);
     if (extracted === "too-large") return { kind: "too-large", fileId };
-    if (extracted === null || extracted.noText) return { kind: "none", fileId };
-    const textContent = extracted.text;
+    // A picture worth keeping is a document of its heading alone.
+    const pictureOnly = extracted === "picture";
+    if (extracted === null || (!pictureOnly && extracted.noText)) return { kind: "none", fileId };
+    const textContent = pictureOnly ? "" : extracted.text;
 
     const path = folderPath(item);
     const headerLines = [
@@ -868,7 +878,7 @@ export class OneDriveSource {
         title: partTitle(part, parts),
         content,
         contentHash: computeContentHash(content),
-        ...(part === 1 ? { extractedContentHash } : {}),
+        ...(part === 1 && !pictureOnly ? { extractedContentHash } : {}),
         ...(continuation ? { continuation } : {}),
         metadata: {
           // webUrl → sourceUrl is the same URL Outlook `referenceAttachment`
@@ -877,17 +887,18 @@ export class OneDriveSource {
           sourceUrl: item.webUrl ?? undefined,
           tags: [],
           documentType: "file" as const,
+          ...(pictureOnly ? { lowSignal: true } : {}),
           people: people.length > 0 ? people : undefined,
           extra: {
             // Extractor-emitted extras first (e.g. `ocr`/`ocrPageCount`)
             // so OneDrive carries the same provenance as Drive; own keys override.
-            ...(extracted.extra ?? {}),
+            ...(pictureOnly ? {} : extracted.extra),
             mimeType,
             folderPath: path,
             shared: !!item.shared,
             fileSize: item.size,
-            ...(extracted.pages !== undefined ? { pages: extracted.pages } : {}),
-            ...(extracted.truncated ? { truncated: true } : {}),
+            ...(!pictureOnly && extracted.pages !== undefined ? { pages: extracted.pages } : {}),
+            ...(!pictureOnly && extracted.truncated ? { truncated: true } : {}),
           },
         },
         sourceCreatedAt: item.createdDateTime ?? new Date().toISOString(),
@@ -949,10 +960,11 @@ export class OneDriveSource {
     return this.attachmentConfig.allowedTypes.includes(mimeType);
   }
 
+  /** The file's text; `"picture"` for one that held none and is still worth a document. */
   private async extractContent(
     item: DriveItem,
     mimeType: string,
-  ): Promise<ExtractionResult | "too-large" | null> {
+  ): Promise<ExtractionResult | "too-large" | "picture" | null> {
     const contentPath = `/me/drive/items/${item.id}/content`;
     try {
       if (isTextMimeType(mimeType)) {
@@ -977,9 +989,16 @@ export class OneDriveSource {
           );
           return null;
         }
-        return this.extractAttachment(bytes, mimeType, {
-          maxTextLength: this.attachmentConfig.maxTextLength,
-        });
+        const { result, describe } = await readAttachmentWithPicture(
+          { extractAttachment: this.extractAttachment, pictures: this.pictures },
+          {
+            externalId: item.id,
+            data: bytes,
+            mimeType,
+            maxTextLength: this.attachmentConfig.maxTextLength,
+          },
+        );
+        return describe ? "picture" : result;
       }
 
       return null;

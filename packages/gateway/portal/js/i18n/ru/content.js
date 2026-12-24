@@ -1469,5 +1469,12 @@ export const content = {
   "content.document.parts.label": "Части этого документа",
   "content.document.parts.position": "Часть {part} из {parts}",
   "content.document.parts.previous": "Предыдущая часть",
-  "content.document.parts.next": "Следующая часть"
+  "content.document.parts.next": "Следующая часть",
+  "content.resultCard.imageMatch": "Найдено по изображению",
+  "content.score.image": "Изображение: #{rank}",
+  "content.search.picturesMatch": { one: "Подходит {count} изображение", few: "Подходят {count} изображения", many: "Подходит {count} изображений", other: "Подходят {count} изображения" },
+  "content.search.picturesShowOnly": "Показать только изображения",
+  "content.search.picturesOnly": "Показаны только изображения",
+  "content.search.picturesShowAll": "Показать все результаты",
+  "content.score.imageStrength": "Сила совпадения: {strength}",
 };

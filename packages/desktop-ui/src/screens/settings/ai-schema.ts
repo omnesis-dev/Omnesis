@@ -116,6 +116,8 @@ const capability = z.looseObject({
   backendFamily: z.string().nullish(),
   /** The work whose model does this one too, until the owner chooses another. */
   fallbackRole: z.string().nullish(),
+  /** The only services to offer for this work, in place of the general ones. */
+  providers: z.array(preset).nullish(),
 });
 export type Capability = z.infer<typeof capability>;
 

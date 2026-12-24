@@ -37,6 +37,17 @@ import type { CapabilityRole } from "./capabilities.js";
 const EMBED_RE = /embed|\bbge\b|\bgte\b|\be5\b|\bstella\b|\bm2-bert\b|\buae\b/i;
 
 /**
+ * Embedding families that place pictures and words in one vector space. Those
+ * whose vectors also serve text retrieval (Qwen3-VL-Embedding, jina v4/v5,
+ * Cohere v4, Gemini Embedding 2) are offered as text embedders too. The CLIP
+ * family is not, because its text side holds only a caption's worth of words,
+ * nor is Voyage multimodal, which has no text-embedding route.
+ */
+const IMAGE_SEARCH_ONLY_RE = /\bclip\b|siglip|jina-clip|\bmetaclip|voyage-multimodal/i;
+const MULTIMODAL_EMBED_RE =
+  /\bvl-embed|multimodal-?embed|jina-embeddings-v[45]|embed-(?:v-?)?4|embed-v4|gemini-embedding-2|\bgme-|vlm2vec|colqwen|\bmm-?embed/i;
+
+/**
  * Speech-to-text families. Whisper is the dominant name; `voxtral` (Mistral),
  * `scribe` (ElevenLabs), `parakeet` and `canary` (NVIDIA) are the hosted and
  * server-side families whose ids carry none of the generic tokens; the rest
@@ -113,6 +124,9 @@ export function classifyModelRoles(modelId: string): CapabilityRole[] {
   if (TRANSCRIBE_RE.test(modelId)) return ["transcriber"];
   if (OCR_RE.test(modelId)) return ["ocr"];
   if (NON_SUGGESTABLE_RE.test(modelId)) return [];
+  if (IMAGE_SEARCH_ONLY_RE.test(modelId)) return ["image-embedder"];
+  if (MULTIMODAL_EMBED_RE.test(modelId) && EMBED_RE.test(modelId))
+    return ["embedder", "image-embedder"];
   if (EMBED_RE.test(modelId)) return ["embedder"];
   return [
     "agent",

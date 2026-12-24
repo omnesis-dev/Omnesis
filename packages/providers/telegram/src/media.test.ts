@@ -11,6 +11,7 @@
 
 import { documentItemsProblem } from "@omnesis/types";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { fakePictures } from "@omnesis/source-sdk/testing";
 import {
   AUDIO_UNREADABLE,
   AudioUnreadableError,
@@ -337,6 +338,76 @@ describe("attachments", () => {
     expect([...latestDocs(later.pages).values()].map((d) => d.content)).toContain(
       "ship on the fifth",
     );
+  });
+});
+
+describe("pictures no text was read from", () => {
+  const noText: AttachmentExtractFn = () =>
+    Promise.resolve({ text: "", truncated: false, noText: true });
+  const children = (pages: SyncResult<TelegramSyncCursor>[]) =>
+    [...latestDocs(pages).values()].filter((d) => d.metadata.documentType === "attachment");
+
+  it("become documents saying what they are, on the first sync and on later ones", async () => {
+    const pictures = fakePictures();
+    const r = await mediaRig(
+      [from(1, T0, photo("p1"))],
+      { p1: "first", p2: "second" },
+      { extractAttachment: noText, pictures },
+    );
+    const boot = await syncAll(r.source, null);
+    const [child] = children(boot.pages);
+    expect(child!.content).toMatch(/^Photo sent by Jamie Lopez on 2026-03-10 at \d\d:\d\d/u);
+    expect(child!.sourceCreatedAt).toBe(new Date(T0 * 1000).toISOString());
+    expect(pictures.considered).toEqual([
+      expect.objectContaining({ externalId: child!.externalId, read: "no-text" }),
+    ]);
+
+    r.sim.pushNew(CHAT.id, { date: T0 + 600, media: photo("p2", 65) });
+    const later = await syncAll(r.source, boot.cursor);
+    // The day is written again whole, so the first picture's document is in it too.
+    expect(children(later.pages).map((d) => d.externalId)).toContain(child!.externalId);
+    expect(children(later.pages)).toHaveLength(2);
+    expect(downloads(r)).toBe(2);
+  });
+
+  it("have a document with no OCR configured, which later text replaces in place", async () => {
+    let extract: AttachmentExtractFn = () =>
+      Promise.resolve({ text: "", truncated: false, noExtractor: true });
+    const r = await mediaRig(
+      [from(1, T0, photo("p1"))],
+      { p1: "Platform 4" },
+      { extractAttachment: (...args) => extract(...args), pictures: fakePictures() },
+    );
+    const boot = await syncAll(r.source, null);
+    const [described] = children(boot.pages);
+    expect(described!.content).toMatch(/^Photo sent by /u);
+
+    extract = echoExtractor();
+    advance(3600);
+    const later = await syncAll(r.source, boot.cursor);
+    expect(children(later.pages)).toEqual([
+      expect.objectContaining({
+        externalId: described!.externalId,
+        content: "OCR Platform 4",
+      }),
+    ]);
+  });
+
+  it("stay markers when the host turns them down or keeps no small copies", async () => {
+    for (const pictures of [fakePictures(() => false), undefined]) {
+      const r = await mediaRig(
+        [from(1, T0, photo("p1"))],
+        { p1: "unreadable" },
+        { extractAttachment: noText, pictures },
+      );
+      const boot = await syncAll(r.source, null);
+      expect(children(boot.pages)).toEqual([]);
+      const [marker] = dayDoc(boot.pages).metadata.extra!.attachments as Record<string, unknown>[];
+      expect(marker).toMatchObject({ extracted: false, reason: "no-text" });
+      expect(marker!.attachmentId).toBeUndefined();
+      await r.dispose();
+      rig = undefined;
+    }
   });
 });
 

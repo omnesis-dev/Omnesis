@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { describe, expect, it, vi } from "vitest";
+import { fakePictures } from "@omnesis/source-sdk/testing";
 import {
   computeContentHash,
   ATTACHMENT_PART_CHARS,
@@ -25,6 +26,8 @@ import type {
   ImapMessage,
   ImapEmailCursor,
 } from "./source.js";
+import type { AttachmentExtractFn } from "@omnesis/core";
+import type { SourcePictures } from "@omnesis/source-sdk";
 import type { DocumentInput } from "@omnesis/types";
 
 class FakeImapClient implements ImapClient {
@@ -1329,6 +1332,85 @@ describe("ImapEmailSource", () => {
     expect(infos[0]).toMatchObject({ extracted: false, reason: "no-text" });
     // Still named: the enumeration is a superset of what exists.
     expect(result.presentExternalIds?.some((id) => id.includes("/att/"))).toBe(true);
+  });
+
+  describe("pictures no text was read from", () => {
+    const mailWithPicture = (uid: number) => {
+      const mail = message(uid, "2026-08-02T09:00:00.000Z", `Photo ${uid}`, "See photo.");
+      mail.attachments = [
+        { part: "2", filename: "photo.png", mimeType: "image/png", size: 90_000 },
+      ];
+      return mail;
+    };
+    function pictureSource(extractAttachment: AttachmentExtractFn, pictures?: SourcePictures) {
+      const messages = [mailWithPicture(1)];
+      const state = { uidValidity: "41", uidNext: 2 };
+      const client = new FakeImapClient(
+        [{ path: "INBOX", flags: new Set() }],
+        { INBOX: state },
+        { INBOX: messages },
+      );
+      client.attachmentData["1:2"] = new Uint8Array([1, 2, 3]);
+      client.attachmentData["2:2"] = new Uint8Array([4, 5, 6]);
+      const source = new ImapEmailSource(
+        "imap:a@example.com",
+        "imap:a@example.com",
+        () => client,
+        undefined,
+        {
+          attachmentConfig: resolveAttachmentConfig(undefined, { defaultEnabled: true }),
+          extractAttachment,
+          pictures,
+        },
+      );
+      const deliver = () => {
+        messages.push(mailWithPicture(2));
+        state.uidNext = 3;
+      };
+      return { source, deliver };
+    }
+    const noText = () => Promise.resolve({ text: "", truncated: false, noText: true as const });
+    const noExtractor = () =>
+      Promise.resolve({ text: "", truncated: false, noExtractor: true as const });
+
+    it.each([
+      ["OCR found none", noText, "no-text", "no-text"],
+      ["no OCR is configured", noExtractor, "failed", "extraction-failed"],
+      ["the read failed", () => Promise.resolve(null), "failed", "extraction-failed"],
+    ])("become documents saying what they are when %s", async (_name, extract, read, reason) => {
+      const pictures = fakePictures();
+      const { source, deliver } = pictureSource(extract, pictures);
+      const first = await source.sync(null);
+      const [email, child] = first.documents;
+      expect(first.documents).toHaveLength(2);
+      expect(child!.externalId.startsWith(`${email!.externalId}/att/`)).toBe(true);
+      expect(child!.content).toMatch(/^Picture attached to "Photo 1"/u);
+      expect(first.presentExternalIds).toContain(child!.externalId);
+      expect(email!.metadata.extra?.attachments).toEqual([
+        expect.objectContaining({ extracted: false, reason, attachmentId: expect.any(String) }),
+      ]);
+      expect(pictures.considered).toEqual([
+        expect.objectContaining({ externalId: child!.externalId, read }),
+      ]);
+
+      deliver();
+      const second = await source.sync(first.cursor);
+      expect(second.documents.map((d) => d.title)).toEqual(["Photo 2", "photo.png"]);
+      expect(second.presentExternalIds).toContain(child!.externalId);
+    });
+
+    it("stay markers when the host turns them down or keeps no small copies", async () => {
+      for (const pictures of [fakePictures(() => false), undefined]) {
+        const { source } = pictureSource(noText, pictures);
+        const result = await source.sync(null);
+        expect(result.documents).toHaveLength(1);
+        const [marker] = result.documents[0]!.metadata.extra?.attachments as Array<
+          Record<string, unknown>
+        >;
+        expect(marker).toMatchObject({ extracted: false, reason: "no-text" });
+        expect(marker!.attachmentId).toBeUndefined();
+      }
+    });
   });
 
   it("stays on the cheap snapshot path when extraction is off despite an extractor", async () => {

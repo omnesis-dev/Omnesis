@@ -84,6 +84,7 @@ import dev.omnesis.android.feature.appusage.ui.AppUsageSettingsSection
 import dev.omnesis.android.feature.health.ui.HealthSettingsSection
 import dev.omnesis.android.feature.photos.ui.PhotosSettingsSection
 import dev.omnesis.android.pairing.PairingTlsMode
+import dev.omnesis.android.setup.ui.LocalOpenModels
 import dev.omnesis.android.setup.ui.LocalOpenPhoneSetupStep
 import dev.omnesis.android.transport.PermissionHealthEntry
 import dev.omnesis.android.transport.PushHealth
@@ -155,7 +156,7 @@ fun SettingsScreen(
         vm.refreshPermissions()
     }
     // A source card's "Set up" opens the phone setup flow on that source's page.
-    CompositionLocalProvider(LocalOpenPhoneSetupStep provides onOpenPhoneSetupStep) {
+    CompositionLocalProvider(LocalOpenPhoneSetupStep provides onOpenPhoneSetupStep, LocalOpenModels provides onOpenModels) {
         SettingsContent(
             gateway = gateway,
             connection = connection,

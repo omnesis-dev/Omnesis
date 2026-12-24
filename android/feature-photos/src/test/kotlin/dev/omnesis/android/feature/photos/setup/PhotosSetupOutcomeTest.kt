@@ -6,6 +6,7 @@ package dev.omnesis.android.feature.photos.setup
 import dev.omnesis.android.feature.photos.PhotosAccess
 import dev.omnesis.android.setup.flow.SetupOutcome
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -30,6 +31,24 @@ class PhotosSetupOutcomeTest {
         assertTrue(PhotosSetupCopy.disclosure!!.contains("including while the app is closed"))
         assertNotNull(PhotosSetupCopy.limitedBody)
         assertEquals("Add more photos", PhotosSetupCopy.limitedActionLabel)
-        assertEquals(listOf("The photos themselves"), PhotosSetupCopy.ledger!!.stays)
+        assertEquals(listOf("The original photos"), PhotosSetupCopy.ledger!!.stays)
+    }
+
+    @Test
+    fun whatIsSentNamesSmallCopiesOnlyWhereTheyAreOffered() {
+        val smallCopy = "A small copy of each photo"
+        assertTrue(PhotosSetupCopy.ledger!!.sent.none { it.contains("cop", ignoreCase = true) })
+
+        val oldGateway = photosWhatsSent(offered = false, on = false)
+        assertFalse(oldGateway.disclosure!!.contains("cop", ignoreCase = true))
+        assertFalse(smallCopy in oldGateway.ledger!!.sent)
+
+        val off = photosWhatsSent(offered = true, on = false)
+        assertTrue(off.disclosure!!.contains("sent only if you turn on"))
+        assertFalse(smallCopy in off.ledger!!.sent)
+
+        val on = photosWhatsSent(offered = true, on = true)
+        assertTrue(on.disclosure!!.contains("are sent while"))
+        assertEquals(smallCopy, on.ledger!!.sent.last())
     }
 }

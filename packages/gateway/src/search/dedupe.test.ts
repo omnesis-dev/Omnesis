@@ -66,6 +66,23 @@ describe("dedupeByContentHash", () => {
     expect(deduped[2].score).toBe(0.5);
   });
 
+  test("keeps pictures that read the same and were each found by what they show", () => {
+    const db = newDb();
+    for (const id of ["one", "two", "text"]) setIndexedDocument(db, id, "H1", 1);
+    const results = [
+      { ...makeResult("one", 0.9), imageMatch: true as const },
+      { ...makeResult("two", 0.8), imageMatch: true as const },
+      makeResult("text", 0.7),
+      makeResult("again", 0.6),
+    ];
+    setIndexedDocument(db, "again", "H1", 1);
+    expect(dedupeByContentHash(db, results, 10).map((r) => r.documentId)).toEqual([
+      "one",
+      "two",
+      "text",
+    ]);
+  });
+
   test("respects limit after dedupe", () => {
     const db = newDb();
     setIndexedDocument(db, "doc-1", "H1", 1);

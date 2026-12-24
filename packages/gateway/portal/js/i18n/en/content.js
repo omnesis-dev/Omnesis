@@ -1432,4 +1432,11 @@ export const content = {
   "content.document.parts.position": "Part {part} of {parts}",
   "content.document.parts.previous": "Previous part",
   "content.document.parts.next": "Next part",
+  "content.resultCard.imageMatch": "Matched by image",
+  "content.score.image": "Image: #{rank}",
+  "content.search.picturesMatch": { one: "{count} picture matches", other: "{count} pictures match" },
+  "content.search.picturesShowOnly": "Show only pictures",
+  "content.search.picturesOnly": "Showing only pictures",
+  "content.search.picturesShowAll": "Show all results",
+  "content.score.imageStrength": "Match strength: {strength}",
 };

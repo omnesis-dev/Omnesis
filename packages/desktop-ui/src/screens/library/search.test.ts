@@ -38,6 +38,13 @@ async function open() {
   return harness;
 }
 
+async function searchFor(query: string) {
+  const { ui } = await open();
+  await ui.act("library-search-input", "change", query);
+  await ui.act("library-search-submit");
+  return ui;
+}
+
 const texts = (): string[] =>
   library.to("POST", "/search").map((request) => (request.body as { text: string }).text);
 
@@ -222,7 +229,7 @@ describe("search", () => {
       "/search",
       answer([result("a")], {
         timing: { totalMs: 1774 },
-        stages: { bm25: { candidates: 4 }, vector: { candidates: 50 } },
+        stages: { bm25: { candidates: 4 }, vector: { candidates: 50 }, image: { candidates: 9 } },
         models: { embedding: "example-embed" },
       }),
     );
@@ -231,13 +238,17 @@ describe("search", () => {
     expect(ui.text()).not.toContain("1,774");
     await ui.act("library-search-diagnostics", "change", true);
     expect(ui.get("library-search-diagnostics").props.subtitle).toBe(
-      "1,774 ms · 4 keyword matches · 50 semantic matches · example-embed",
+      "1,774 ms · 4 keyword matches · 50 semantic matches · 9 image matches · example-embed",
     );
   });
 
   it("shows the pictures of results that have one", async () => {
     const preview = { url: "/documents/a/preview", width: 300, height: 200 };
-    library.on("POST", "/search", answer([result("a", { preview }), result("b")]));
+    library.on(
+      "POST",
+      "/search",
+      answer([result("a", { preview, imageMatch: true }), result("b")]),
+    );
     library.on("GET", "/documents/a/preview", () => ({
       mime: "image/png",
       data: Buffer.from("picture"),
@@ -247,8 +258,53 @@ describe("search", () => {
     await ui.act("library-search-input", "submit", "budget");
     const pictures = ui.all().filter((node) => node.kind === "image");
     expect(pictures.map((node) => node.props)).toMatchObject([
-      { asset: expect.stringContaining("preview"), aspectRatio: 1.5 },
+      { asset: expect.stringContaining("preview"), aspectRatio: 4 / 3 },
     ]);
+    expect(ui.get("search-document-a").props.badge).toBe("Matched by image");
+    expect(ui.get("search-document-b").props.badge).toBeUndefined();
+  });
+
+  it("offers the pictures the top of the results leaves out, and shows only those", async () => {
+    const results = Array.from({ length: 12 }, (_, i) => result(`p${i}`, { imageMatch: i < 3 }));
+    library.on("POST", "/search", answer(results, { imageMatches: 18 }));
+    const ui = await searchFor("red car");
+    expect(ui.get("search-pictures").props.title).toBe("18 pictures match");
+    await ui.act("search-pictures-toggle");
+    expect(library.to("POST", "/search").at(-1)!.body).toMatchObject({
+      text: "red car",
+      imagesOnly: true,
+    });
+    expect(ui.get("search-pictures").props.title).toBe("Showing only pictures");
+    await ui.act("search-pictures-toggle");
+    expect(library.to("POST", "/search").at(-1)!.body).not.toHaveProperty("imagesOnly");
+  });
+
+  it.each([3, undefined])(
+    "says nothing of pictures already at the top (%s counted)",
+    async (imageMatches) => {
+      const results = ["a", "b", "c"].map((id) => result(id, { imageMatch: true }));
+      library.on("POST", "/search", answer(results, { imageMatches }));
+      expect((await searchFor("red car")).find("search-pictures")).toBeUndefined();
+    },
+  );
+
+  it("leaves out text that only repeats the title", async () => {
+    const photo = { documentType: "photo", title: "IMG_0042.HEIC" };
+    library.on(
+      "POST",
+      "/search",
+      answer([
+        result("bare", { ...photo, chunkText: "Photo IMG_0042.HEIC" }),
+        result("telling", { ...photo, chunkText: "Photo IMG_0042.HEIC in Lisbon" }),
+      ]),
+    );
+    const ui = await searchFor("lisbon");
+    const text = (id: string) =>
+      (ui.get(`search-document-${id}`).props.subtitleSpans as { text: string }[])
+        .map((span) => span.text)
+        .join("");
+    expect(text("bare")).not.toContain("IMG_0042");
+    expect(text("telling")).toContain("in Lisbon");
   });
 
   it("says that only exact words work while the library starts", async () => {

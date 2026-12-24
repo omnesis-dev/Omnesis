@@ -27,7 +27,7 @@ import {
 import { normalizeMessage as normalizeOutlookMessage } from "./outlook-normalizer.js";
 import { bodyBackfillSync as runBodyBackfillSync } from "./outlook-body-backfill.js";
 import type { AttachmentExtractionConfig, AttachmentExtractFn } from "@omnesis/core";
-import type { SyncProgress, SyncResult } from "@omnesis/source-sdk";
+import type { SyncProgress, SyncResult, SourcePictures } from "@omnesis/source-sdk";
 import type {
   SourceId as SourceIdType,
   ProviderId as ProviderIdType,
@@ -69,6 +69,7 @@ export class OutlookEmailSource {
   private dataCutoff?: Date;
   private attachmentConfig: AttachmentExtractionConfig;
   private extractAttachment?: AttachmentExtractFn;
+  private pictures?: SourcePictures;
 
   constructor(
     getAccessToken: GraphAccessToken,
@@ -82,6 +83,7 @@ export class OutlookEmailSource {
     this.providerId = ProviderId(providerId);
     this.attachmentConfig = opts?.attachmentConfig ?? resolveAttachmentConfig();
     this.extractAttachment = opts?.extractAttachment;
+    this.pictures = opts?.pictures;
     if (dataCutoff) {
       this.dataCutoff = new Date(dataCutoff);
       log.info(`Data cutoff: ${dataCutoff}`);
@@ -551,6 +553,7 @@ export class OutlookEmailSource {
       sourceId: this.id,
       attachmentConfig: this.attachmentConfig,
       extractAttachment: this.extractAttachment,
+      pictures: this.pictures,
       graph: this.graph,
     });
   }

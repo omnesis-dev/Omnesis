@@ -37,7 +37,13 @@ import { folderTag, tooLargeError, walkMaildir } from "./layout.js";
 import { MAX_MESSAGE_BYTES, parseMessageFile, scanMessage } from "./message.js";
 import { emittedDocumentIds, normalizeMessage } from "./normalizer.js";
 import type { AttachmentExtractionConfig, AttachmentExtractFn } from "@omnesis/core";
-import type { SyncCursor, SyncOptions, SyncProgress, SyncResult } from "@omnesis/source-sdk";
+import type {
+  SyncCursor,
+  SyncOptions,
+  SyncProgress,
+  SyncResult,
+  SourcePictures,
+} from "@omnesis/source-sdk";
 import type { DocumentInput, SyncIssue } from "@omnesis/types";
 import type { EmittedAttachment, EmittedRow, FileRow } from "./index-store.js";
 import type { MaildirWalk, WalkLimits } from "./layout.js";
@@ -113,6 +119,8 @@ export interface MaildirSourceOptions {
   dataCutoff?: string;
   attachmentConfig: AttachmentExtractionConfig;
   extractAttachment?: AttachmentExtractFn;
+  /** Where pictures are handed for their small copies; see `SourcePictures`. */
+  pictures?: SourcePictures;
   limits?: Partial<MaildirLimits>;
   now?: () => number;
 }
@@ -206,6 +214,7 @@ export class MaildirSource {
       providerId: this.providerId,
       attachmentConfig: options.attachmentConfig,
       extractAttachment: options.extractAttachment,
+      pictures: options.pictures,
     };
     this.now = options.now ?? Date.now;
   }

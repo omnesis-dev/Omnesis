@@ -23,6 +23,7 @@ import { Loading } from "../components/loading.js";
 import { ConfirmModal } from "../components/confirm-modal.js";
 import { cursorPageBoundaryState, LoadMore } from "../components/load-more.js";
 import { PeopleBubbles } from "../components/people-bubbles.js";
+import { PreviewThumbnail } from "../components/document-preview.js";
 import { TabBar } from "../components/tab-bar.js";
 import { sourceIcon, sourceLabel, timeAgo } from "../lib/format.js";
 import { t, tRich } from "../lib/i18n.js";
@@ -817,6 +818,7 @@ function PersonDetail({ id }) {
                       ${doc.source_created_at ? ` \u00B7 ${timeAgo(doc.source_created_at)}` : ""}
                     </span>
                   </div>
+                  <${PreviewThumbnail} preview=${doc.preview} className="people-doc-thumb" />
                   ${summary && summary.people?.length > 0 && html`
                     <${PeopleBubbles}
                       people=${summary.people}

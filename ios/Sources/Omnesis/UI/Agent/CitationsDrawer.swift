@@ -482,6 +482,7 @@ struct CitationsDrawer: View {
             // indicator instead.
             .padding(.bottom, Theme.Spacing.lg + 34)
         }
+        .citedDocumentPreviews(for: visibleDocIds)
         .coordinateSpace(name: Self.scrollSpace)
         .scrollDisabled(dragMode == .horizontalClose)
         // Soft fade at the top and bottom edges of the timeline

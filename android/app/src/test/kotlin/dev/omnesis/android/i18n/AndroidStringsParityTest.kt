@@ -88,6 +88,11 @@ class AndroidStringsParityTest {
     }
 
     @Test
+    fun photosTranslationParity() {
+        translations.forEach { assertLocaleParity("feature-photos", it, "strings_photos.xml") }
+    }
+
+    @Test
     fun debugTranslationParity() {
         translations.forEach { assertLocaleParity("app", it, "strings_debug.xml") }
     }

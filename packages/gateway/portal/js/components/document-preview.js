@@ -23,18 +23,25 @@ export function previewSrc(preview) {
   return /^\/documents\/[^/?#]+\/preview$/.test(url) ? url : null;
 }
 
+/** The tallest a document's picture is shown; `.doc-preview-image` holds it to the same height. */
+const TALLEST = 480;
+
+/** A whole, positive number of pixels, or undefined. */
+const pixels = (value) => (Number.isInteger(value) && value > 0 ? value : undefined);
+
 export function DocumentPreview({ preview, title }) {
   const src = previewSrc(preview);
   if (!src) return null;
-  const width = Number.isInteger(preview.width) && preview.width > 0 ? preview.width : undefined;
-  const height = Number.isInteger(preview.height) && preview.height > 0 ? preview.height : undefined;
+  const height = pixels(preview.height);
+  const scale = height ? Math.min(1, TALLEST / height) : 1;
+  const width = pixels(Math.round(preview.width * scale));
   return html`
     <figure class="doc-preview">
       <img
         class="doc-preview-image"
         src=${src}
         width=${width}
-        height=${height}
+        height=${height && Math.round(height * scale)}
         alt=${t("content.docPreview.alt", { title: title || t("content.docPreview.thisDocument") })}
         loading="lazy"
         decoding="async"

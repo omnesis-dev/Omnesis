@@ -8,8 +8,10 @@ import {
   aiServices,
   backendOf,
   isOnHost,
+  knownPresets,
   serverAddressProblem,
   serverNameProblem,
+  serviceOf,
   type AiService,
 } from "./ai-choices.js";
 import { CapabilityScreen } from "./ai-capability.js";
@@ -212,7 +214,11 @@ class KeyScreen extends Screen {
 
   get #service(): AiService | undefined {
     const { overview, credentials } = this.#ai;
-    return overview && aiServices(overview, credentials).find(({ id }) => id === this.#id);
+    return (
+      overview &&
+      (aiServices(overview, credentials).find(({ id }) => id === this.#id) ??
+        serviceOf(this.#id, overview))
+    );
   }
 
   get #credential(): ModelCredential | undefined {
@@ -225,7 +231,8 @@ class KeyScreen extends Screen {
   }
 
   get #preset(): Preset | undefined {
-    return this.#ai.overview?.presets.find(({ id }) => `preset-${id}` === this.#id);
+    const { overview } = this.#ai;
+    return overview && knownPresets(overview).find(({ id }) => `preset-${id}` === this.#id);
   }
 
   get #backend(): string | undefined {
@@ -483,7 +490,7 @@ function matches(pattern: string, value: string): boolean {
 }
 
 /** A server of the owner's own. */
-class ServerScreen extends Screen {
+export class ServerScreen extends Screen {
   readonly #app: App;
   readonly #ai: AiSettings;
   readonly #done: Connected;
@@ -494,11 +501,19 @@ class ServerScreen extends Screen {
   #errors: { name?: string | undefined; address?: string | undefined; key?: string | undefined } =
     {};
 
-  constructor(app: App, ai: AiSettings, done: Connected) {
+  constructor(
+    app: App,
+    ai: AiSettings,
+    done: Connected,
+    /** What the owner most likely types, to change where it differs. */
+    { name = "", address = "" } = {},
+  ) {
     super();
     this.#app = app;
     this.#ai = ai;
     this.#done = done;
+    this.#name = name;
+    this.#address = address;
     this.own(() => this.#secret.clear());
   }
 

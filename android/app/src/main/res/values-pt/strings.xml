@@ -1924,4 +1924,40 @@
     <string name="add_source_scope_missing">Este telefone não tem permissão para gerenciar fontes.</string>
     <string name="add_source_empty_body">Adicione aqui sua primeira fonte.</string>
     <string name="add_source_use_different_creds">Alterar as credenciais</string>
+    <string name="document_picture_matched">Encontrado pela imagem</string>
+    <string name="document_picture_of">Imagem de %1$s</string>
+    <string name="document_picture_enlarge">Ampliar a imagem</string>
+    <string name="document_picture_close">Fechar</string>
+    <string name="image_search_unavailable">A busca de imagens não está funcionando no momento.</string>
+    <string name="image_search_remote">Seu gateway envia as cópias pequenas para %1$s para que possam ser buscadas.</string>
+    <string name="image_search_previous_model">Até terminar, as buscas continuam usando o modelo anterior.</string>
+    <string name="image_search_remote_recipient">Seu gateway envia as cópias pequenas para %1$s, que executa %2$s.</string>
+    <string name="image_search_no_copies">Ainda não há cópias pequenas. As novas imagens recebem uma ao sincronizar; ressincronize uma fonte para incluir as antigas.</string>
+    <string name="image_search_bytes">As cópias pequenas ocupam %1$s no seu gateway.</string>
+    <string name="image_search_confirm_title">Enviar cópias pequenas das suas imagens para %1$s?</string>
+    <string name="image_search_confirm_body">%1$s receberá a cópia pequena de cada imagem que o Omnesis mantém, incluindo fotos do celular, imagens de mensagens, e-mails e arquivos e capturas de páginas da web, além das palavras que você busca. Os originais não são enviados.</string>
+    <string name="image_search_confirm_action">Enviar cópias e usar</string>
+    <plurals name="image_search_indexing">
+        <item quantity="one">%1$s de %2$s imagem pesquisável no seu gateway, de todas as fontes</item>
+        <item quantity="other">%1$s de %2$s imagens pesquisáveis no seu gateway, de todas as fontes</item>
+    </plurals>
+    <plurals name="image_search_ready">
+        <item quantity="one">%1$s imagem pesquisável no seu gateway, de todas as fontes</item>
+        <item quantity="other">%1$s imagens pesquisáveis no seu gateway, de todas as fontes</item>
+    </plurals>
+    <plurals name="image_search_kept">
+        <item quantity="one">%1$s cópia pequena mantida. Escolha um modelo para buscá-la.</item>
+        <item quantity="other">%1$s cópias pequenas mantidas. Escolha um modelo para buscá-las.</item>
+    </plurals>
+    <plurals name="image_search_failed">
+        <item quantity="one">O modelo não conseguiu ler %1$s imagem.</item>
+        <item quantity="other">O modelo não conseguiu ler %1$s imagens.</item>
+    </plurals>
+    <plurals name="search_pictures_match">
+        <item quantity="one">%1$s imagem corresponde</item>
+        <item quantity="other">%1$s imagens correspondem</item>
+    </plurals>
+    <string name="search_pictures_show_only">Mostrar só imagens</string>
+    <string name="search_pictures_only">Mostrando só imagens</string>
+    <string name="search_pictures_show_all">Mostrar todos os resultados</string>
 </resources>

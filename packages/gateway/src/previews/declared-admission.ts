@@ -2,7 +2,10 @@
 // Copyright (c) 2026 Adrien Conrath
 
 /**
- * Previews a collector's source declares it makes.
+ * Previews admitted for a source with no registration of its own.
+ *
+ * A phone sends the previews of the documents it pushes, so an upload from a
+ * phone is admitted when that phone hosts the source.
  *
  * A source that makes preview images for its documents says so in its
  * descriptor (`documentPreviews`), and the collector hosting it reports its
@@ -14,13 +17,14 @@
  * Until that collector's descriptors have arrived the answer is `pending`,
  * which the upload route turns into a retriable 503: the collector asks
  * again shortly rather than giving up on a preview it is entitled to. An
- * upload with no device behind it, from a device that is not a collector, or
- * for a source the gateway does not know, is `not-declared`.
+ * upload with no device behind it, from any other device, or for a source the
+ * gateway does not know, is `not-declared`.
  *
  * Only reads, each one an indexed row: nothing here touches the writer.
  */
 
-import type { DeviceId } from "@omnesis/types";
+import { trySourceId, type DeviceId } from "@omnesis/types";
+import { getSource, isSourceMember } from "../data/repositories/SourceRepository.js";
 import type Database from "better-sqlite3";
 import type { CollectorDescriptorCache } from "../http/services/CollectorDescriptorCache.js";
 
@@ -39,17 +43,21 @@ export function createDeclaredPreviewAdmission(deps: {
   return {
     async check(sourceId, deviceId) {
       if (!deviceId) return "not-declared";
-      const type = deps.db
-        .prepare<[string], { type: string }>("SELECT type FROM sources WHERE id = ?")
-        .get(sourceId)?.type;
-      if (!type) return "not-declared";
+      const id = trySourceId(sourceId);
+      const source = id ? getSource(deps.db, id) : null;
+      if (!source) return "not-declared";
       const kind = deps.db
         .prepare<[string], { kind: string }>("SELECT kind FROM devices WHERE id = ?")
         .get(deviceId)?.kind;
+      if (kind === "ios" || kind === "android") {
+        return source.deviceId === deviceId || isSourceMember(deps.db, source.id, deviceId)
+          ? "accepted"
+          : "not-declared";
+      }
       if (kind !== "collector") return "not-declared";
       const descriptors = await deps.descriptors.descriptorsFor(deviceId);
       if (!descriptors) return "pending";
-      return descriptors.some((d) => d.id === type && d.documentPreviews === true)
+      return descriptors.some((d) => d.id === source.type && d.documentPreviews === true)
         ? "accepted"
         : "not-declared";
     },

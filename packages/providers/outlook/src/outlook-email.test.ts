@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { describe, test, expect, beforeEach, vi } from "vitest";
+import { fakePictures } from "@omnesis/source-sdk/testing";
 import { deriveAttachmentStableId } from "@omnesis/core";
 import { SourceId, ProviderId, SyncError } from "@omnesis/types";
 import { OutlookEmailSource } from "./outlook-email.js";
@@ -11,6 +12,8 @@ import {
   makeOutlookMessage,
   makeMailFolder,
 } from "./testing/mock-outlook.js";
+import type { AttachmentExtractFn } from "@omnesis/core";
+import type { SourcePictures } from "@omnesis/source-sdk";
 
 describe("OutlookEmailSource", () => {
   let graph: ReturnType<typeof createMockGraph>;
@@ -1678,6 +1681,84 @@ describe("OutlookEmailSource", () => {
           reason: "no-text",
         }),
       );
+    });
+
+    describe("pictures no text was read from", () => {
+      const imageId = deriveAttachmentStableId("image.png", 3000, "image/png");
+      const noText = () => Promise.resolve({ text: "", truncated: false, noText: true as const });
+      const noExtractor = () =>
+        Promise.resolve({ text: "", truncated: false, noExtractor: true as const });
+      function pictureSource(
+        extractAttachment: AttachmentExtractFn,
+        pictures?: SourcePictures,
+        graphOverride?: ReturnType<typeof createMockGraph>,
+      ) {
+        return createOutlookEmailSource(graphOverride ?? setupGraphWithAttachments().graph, {
+          attachmentConfig: {
+            enabled: true,
+            maxSizeBytes: 25_000_000,
+            allowedTypes: ["image/png"],
+            maxTextLength: 500_000,
+          },
+          extractAttachment,
+          pictures,
+        });
+      }
+
+      test.each([
+        ["OCR found none", noText, "no-text", "no-text"],
+        ["no OCR is configured", noExtractor, "failed", "extraction-failed"],
+        ["the read failed", () => Promise.resolve(null), "failed", "extraction-failed"],
+      ])("become documents saying what they are when %s", async (_name, extract, read, reason) => {
+        const pictures = fakePictures();
+        const source = pictureSource(extract, pictures);
+        const first = await source.sync(null);
+
+        expect(first.documents.map((d) => d.externalId)).toEqual(["msg-1", `msg-1/att/${imageId}`]);
+        expect(first.documents[1]!.content).toMatch(/^Picture attached to ".+" sent by /u);
+        expect(first.documents[0]!.metadata.extra?.attachments).toContainEqual(
+          expect.objectContaining({
+            filename: "image.png",
+            extracted: false,
+            reason,
+            attachmentId: imageId,
+          }),
+        );
+        expect(pictures.considered).toEqual([
+          expect.objectContaining({ externalId: `msg-1/att/${imageId}`, read }),
+        ]);
+      });
+
+      test("of a message that arrives later become documents too", async () => {
+        const { graph: g } = setupGraphWithAttachments();
+        const source = pictureSource(noText, fakePictures(), g);
+        const first = await source.sync(null);
+        const bootstrapGet = g.get;
+        g.get = vi.fn((url: string) =>
+          url === "delta-link"
+            ? Promise.resolve({
+                value: [makeOutlookMessage("msg-2", { hasAttachments: true })],
+                "@odata.deltaLink": "delta-link-2",
+              })
+            : bootstrapGet(url),
+        );
+        const second = await source.sync(first.cursor);
+        expect(second.documents.map((d) => d.externalId)).toEqual([
+          "msg-2",
+          `msg-2/att/${imageId}`,
+        ]);
+      });
+
+      test("stay markers when the host turns them down or keeps no small copies", async () => {
+        for (const pictures of [fakePictures(() => false), undefined]) {
+          const result = await pictureSource(noText, pictures).sync(null);
+          expect(result.documents).toHaveLength(1);
+          const markers = result.documents[0]!.metadata.extra?.attachments as any[];
+          const marker = markers.find((m) => m.filename === "image.png");
+          expect(marker).toMatchObject({ extracted: false, reason: "no-text" });
+          expect(marker.attachmentId).toBeUndefined();
+        }
+      });
     });
 
     test("referenceAttachment surfaces as link metadata, not a child doc", async () => {

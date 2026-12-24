@@ -24,6 +24,7 @@ import {
   readWithinBudget,
   settleMultipartOutcomes,
   tooLargeFileCount,
+  readAttachmentWithPicture,
 } from "@omnesis/source-sdk";
 import { SourceId, ProviderId, isTransientSyncError, renderTextParts } from "@omnesis/types";
 import {
@@ -55,6 +56,7 @@ import type {
   SyncCursor,
   SyncResult,
   SyncOptions,
+  SourcePictures,
 } from "@omnesis/source-sdk";
 import type { DocumentInput, FilterListItem, PersonMention, SyncIssue } from "@omnesis/types";
 
@@ -257,6 +259,8 @@ function friendlyTypeName(mimeType: string): string {
 export interface GoogleDriveSourceOptions {
   attachmentConfig?: AttachmentExtractionConfig;
   extractAttachment?: AttachmentExtractFn;
+  /** Where pictures are handed for their small copies; see `SourcePictures`. */
+  pictures?: SourcePictures;
   now?: () => number;
   /**
    * The most encoded bytes of documents one sync page carries; a listing page
@@ -278,6 +282,7 @@ export class GoogleDriveSource {
   private dataCutoff?: Date;
   private attachmentConfig: AttachmentExtractionConfig;
   private extractAttachment?: AttachmentExtractFn;
+  private pictures?: SourcePictures;
   private readonly now: () => number;
   private readonly pageDocumentBytes: number;
   private membershipRun?: { id: string; budget: GoogleMembershipBudget };
@@ -293,6 +298,7 @@ export class GoogleDriveSource {
     this.providerId = ProviderId(accountId ? `google:${accountId}` : "google");
     this.attachmentConfig = opts?.attachmentConfig ?? resolveAttachmentConfig();
     this.extractAttachment = opts?.extractAttachment;
+    this.pictures = opts?.pictures;
     this.now = opts?.now ?? Date.now;
     this.pageDocumentBytes = opts?.pageDocumentBytes ?? DEFAULT_PAGE_DOCUMENT_BYTES;
     if (dataCutoff) {
@@ -749,8 +755,10 @@ export class GoogleDriveSource {
     // rather than silently dropping the file forever.
     const extracted = await this.extractContent(fileId, mimeType, file.size ?? null);
     if (extracted === "too-large") return { kind: "too-large", fileId };
-    if (extracted === null || extracted.noText) return { kind: "none", fileId };
-    const textContent = extracted.text;
+    // A picture worth keeping is a document of its heading alone.
+    const pictureOnly = extracted === "picture";
+    if (extracted === null || (!pictureOnly && extracted.noText)) return { kind: "none", fileId };
+    const textContent = pictureOnly ? "" : extracted.text;
 
     const headerLines = [
       `**Type:** ${friendlyTypeName(mimeType)}`,
@@ -832,12 +840,13 @@ export class GoogleDriveSource {
       title: partTitle(part, parts),
       content,
       contentHash: computeContentHash(content),
-      ...(part === 1 ? { extractedContentHash } : {}),
+      ...(part === 1 && !pictureOnly ? { extractedContentHash } : {}),
       ...(continuation ? { continuation } : {}),
       metadata: {
         sourceUrl: file.webViewLink ?? undefined,
         tags: [],
         documentType: "file" as const,
+        ...(pictureOnly ? { lowSignal: true } : {}),
         // Mentions come from the share of the text this document carries,
         // never from the heading above it.
         people: peopleOf(content.slice(headerOf(part, parts).length)),
@@ -846,7 +855,7 @@ export class GoogleDriveSource {
           // scanned/image-only page was OCR'd) so Drive carries the same
           // provenance as attachment docs from Gmail/Outlook; Drive's own keys
           // below override on collision.
-          ...(extracted.extra ?? {}),
+          ...(pictureOnly ? {} : extracted.extra),
           mimeType,
           // The folders the file sits in directly, by id; the names and the
           // folders above them are in the account's published folder list.
@@ -869,8 +878,8 @@ export class GoogleDriveSource {
             ? { lastModifyingUserIsMe: file.lastModifyingUser.me }
             : {}),
           fileSize: file.size ? parseInt(file.size, 10) : undefined,
-          ...(extracted.pages !== undefined ? { pages: extracted.pages } : {}),
-          ...(extracted.truncated ? { truncated: true } : {}),
+          ...(!pictureOnly && extracted.pages !== undefined ? { pages: extracted.pages } : {}),
+          ...(!pictureOnly && extracted.truncated ? { truncated: true } : {}),
         },
       },
       sourceCreatedAt: file.createdTime ?? new Date().toISOString(),
@@ -890,11 +899,12 @@ export class GoogleDriveSource {
     return this.attachmentConfig.allowedTypes.includes(mimeType);
   }
 
+  /** The file's text; `"picture"` for one that held none and is still worth a document. */
   private async extractContent(
     fileId: string,
     mimeType: string,
     fileSize: string | null,
-  ): Promise<ExtractionResult | "too-large" | null> {
+  ): Promise<ExtractionResult | "too-large" | "picture" | null> {
     try {
       const exportMimeType = DRIVE_EXPORT_MAP[mimeType];
       if (exportMimeType) {
@@ -941,10 +951,16 @@ export class GoogleDriveSource {
           );
           return null;
         }
-        const result = await this.extractAttachment(bytes, mimeType, {
-          maxTextLength: this.attachmentConfig.maxTextLength,
-        });
-        return result;
+        const { result, describe } = await readAttachmentWithPicture(
+          { extractAttachment: this.extractAttachment, pictures: this.pictures },
+          {
+            externalId: fileId,
+            data: bytes,
+            mimeType,
+            maxTextLength: this.attachmentConfig.maxTextLength,
+          },
+        );
+        return describe ? "picture" : result;
       }
 
       return null;

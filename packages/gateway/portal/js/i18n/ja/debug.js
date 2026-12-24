@@ -669,5 +669,6 @@ export const debug = {
   "debug.cognition.ledgerRun": "実行 ",
   "debug.cognition.loadMoreLedgerEntries": "台帳の項目をさらに読み込む",
   "debug.cognition.filterAllKinds": "すべての種類",
-  "debug.cognition.provenanceNotRecorded": "記録なし — 実行の紐づけが導入される前のものです({runId})"
+  "debug.cognition.provenanceNotRecorded": "記録なし — 実行の紐づけが導入される前のものです({runId})",
+  "debug.pipeline.stageImage": "画像",
 };

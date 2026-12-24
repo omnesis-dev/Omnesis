@@ -76,6 +76,9 @@ data class StatusSnapshot(
     val tailscaleEmbedWire: JsonElement? = null,
     /** The program that runs this gateway and what it depends on. Absent when nobody manages it. */
     val managed: ManagedInstallation? = null,
+    /** Searching pictures by what they show. Absent on a gateway that keeps no small copies for it. */
+    @Serializable(with = ImageSearchStatusSerializer::class)
+    val imageSearch: ImageSearchStatus? = null,
 ) {
     /** The gateway runs its own Tailscale device and admits devices through it. Absent or unreadable is false. */
     val tailscaleEmbed: Boolean

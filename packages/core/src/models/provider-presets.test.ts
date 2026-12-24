@@ -4,6 +4,9 @@
 import { describe, it, expect } from "vitest";
 import {
   PROVIDER_PRESETS,
+  providerPresetView,
+  splitPresetViews,
+  providersOfferedFor,
   backendTranscriptionProtocol,
   fillDecisionPresetUrl,
   findPreset,
@@ -12,6 +15,24 @@ import {
 } from "./provider-presets.js";
 import { decisionUrlPlaceholders } from "./decision-api.js";
 import { PROVIDER_BRANDS } from "./provider-brands.js";
+
+describe("providersOfferedFor", () => {
+  it("names image search's own providers and leaves other roles to every general one", () => {
+    expect(providersOfferedFor("image-embedder")?.map(({ id }) => id)).toEqual([
+      "vllm",
+      "jina",
+      "voyage",
+    ]);
+    expect(providersOfferedFor("agent")).toBeUndefined();
+  });
+
+  it("keeps a provider offered for some roles only out of the general lists", () => {
+    const { presets, decisionProviders } = splitPresetViews(
+      PROVIDER_PRESETS.map((preset) => providerPresetView(preset)),
+    );
+    expect([...presets, ...decisionProviders].filter(({ offeredFor }) => offeredFor)).toEqual([]);
+  });
+});
 
 describe("PROVIDER_PRESETS", () => {
   it("contains at least one preset", () => {

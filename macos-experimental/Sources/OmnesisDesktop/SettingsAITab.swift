@@ -116,7 +116,7 @@ struct DesktopModelsView: View {
             }
         }
         .desktopPage(item: $route) { destination($0) }
-        .desktopSettingsKeepsCurrent(every: { model.hasDownloads ? .seconds(1) : .seconds(30) }, id: model.context?.id) {
+        .desktopSettingsKeepsCurrent(every: { model.refreshInterval }, id: model.context?.id) {
             if loadModels { await model.load() }
         }
         .onAppear { model.observe = { [weak store] in store?.observeModelOverview($0) } }
@@ -208,7 +208,8 @@ struct DesktopModelsView: View {
                 ForEach(DesktopAIRolePresentation.visible(overview)) { capability in
                     DesktopAICapabilityCard(
                         capability: capability, overview: overview, context: model.context,
-                        setup: model.setupLine(for: capability.role)
+                        setup: model.setupLine(for: capability.role),
+                        progress: capability.role == DesktopImageSearch.role ? model.imageSearch?.progress : nil
                     ) {
                         route = .capability(capability.role)
                     }
@@ -241,6 +242,7 @@ struct DesktopAIProviderPage: View {
         case .credential(let fileKey): DesktopAIKeyPage(provider: provider, target: .credential(fileKey), model: model)
         case .preset(let id): DesktopAIKeyPage(provider: provider, target: .preset(id), model: model)
         case .local: DesktopAILocalModelsPage(model: model, title: provider.name)
+        case .server(let preset): DesktopAIServerPage(provider: provider, preset: preset, model: model)
         case .more: DesktopAIMoreServicesPage(model: model)
         }
     }
@@ -291,6 +293,8 @@ struct DesktopAICapabilityCard: View {
     var context: DesktopAPIContext?
     /// The private model the library is setting up for this work on its own, while it is unassigned.
     var setup: (setup: DesktopLocalModelSetup, line: String)?
+    /// How far the work itself is, in place of what it does.
+    var progress: String?
     let action: () -> Void
     @State private var hovered = false
 
@@ -316,8 +320,8 @@ struct DesktopAICapabilityCard: View {
                 if let choice = capability.modelChoiceLabel(in: overview) {
                     Text(choice).font(DesktopDesignTokens.Typography.secondary.weight(.medium)).foregroundStyle(DesktopTheme.accent)
                 } else if !capability.defaultsToAgent || overview.modelSettings[capability.role]?.assignment == nil {
-                    Text(presentation.detail).font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
-                        .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                    Text(progress ?? presentation.detail).font(DesktopDesignTokens.Typography.secondary)
+                        .foregroundStyle(DesktopTheme.secondary).lineLimit(2).fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
                 Rectangle().fill(DesktopTheme.separator).frame(height: 1)
@@ -350,7 +354,8 @@ struct DesktopAICapabilityCard: View {
         .onHover { hovered = $0 }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(presentation.title), \(status.1)")
-        .accessibilityValue([capability.modelChoiceLabel(in: overview), accessibilityDetail].compactMap(\.self).joined(separator: " · "))
+        .accessibilityValue([capability.modelChoiceLabel(in: overview), progress, accessibilityDetail].compactMap(\.self)
+            .joined(separator: " · "))
         .accessibilityIdentifier("model-capability-" + capability.role)
     }
 

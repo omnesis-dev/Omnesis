@@ -51,7 +51,13 @@ import { MediaPass, mediaScopeOf, newMediaBudget, spentLane, type MediaBudget } 
 import { dayExternalId, normalizeDayParts } from "./normalizer.js";
 import { telegramStateSpec } from "./state.js";
 import type { DrainedDay, MediaScope, TelegramArchive } from "./message-store.js";
-import type { HistoryCoverage, SyncOptions, SyncResult, Unsubscribe } from "@omnesis/source-sdk";
+import type {
+  HistoryCoverage,
+  SourcePictures,
+  SyncOptions,
+  SyncResult,
+  Unsubscribe,
+} from "@omnesis/source-sdk";
 import type {
   DocumentInput,
   FilterListItem,
@@ -79,6 +85,8 @@ export interface TelegramMessagesSourceOptions {
   transcribeAudio?: AudioTranscribeFn;
   /** Text and OCR for photos and documents; without it no attachment is emitted. */
   extractAttachment?: AttachmentExtractFn;
+  /** Where pictures are handed for their small copies; without it none get one. */
+  pictures?: SourcePictures;
   attachmentConfig?: AttachmentExtractionConfig;
   /** Media downloads per page; tests raise it. */
   mediaAttemptsPerPage?: number;
@@ -152,6 +160,7 @@ export class TelegramMessagesSource {
         options.attachmentConfig ?? resolveAttachmentConfig(undefined, { defaultEnabled: true }),
       ...(options.transcribeAudio ? { transcribeAudio: options.transcribeAudio } : {}),
       ...(options.extractAttachment ? { extractAttachment: options.extractAttachment } : {}),
+      ...(options.pictures ? { pictures: options.pictures } : {}),
     };
     this.media = new MediaPass(mediaDeps);
     this.mediaScope = mediaScopeOf(mediaDeps, this.cutoffTs);

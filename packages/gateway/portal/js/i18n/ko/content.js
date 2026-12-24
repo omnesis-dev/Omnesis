@@ -1445,5 +1445,12 @@ export const content = {
   "content.document.parts.label": "이 문서의 부분",
   "content.document.parts.position": "{parts}개 중 {part}번째 부분",
   "content.document.parts.previous": "이전 부분",
-  "content.document.parts.next": "다음 부분"
+  "content.document.parts.next": "다음 부분",
+  "content.resultCard.imageMatch": "이미지로 일치",
+  "content.score.image": "이미지: #{rank}",
+  "content.search.picturesMatch": { other: "이미지 {count}개 일치" },
+  "content.search.picturesShowOnly": "이미지만 표시",
+  "content.search.picturesOnly": "이미지만 표시하는 중",
+  "content.search.picturesShowAll": "모든 결과 표시",
+  "content.score.imageStrength": "일치 강도: {strength}",
 };

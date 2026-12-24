@@ -2807,14 +2807,18 @@ final class PreviewSnapshotTests: XCTestCase {
         PreviewMocks.primeDocumentPreviewImages()
         let view = ScrollView {
             VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
-                DocumentPreviewBanner(preview: PreviewMocks.tallPagePreview)
-                DocumentPreviewBanner(preview: DocumentPreview(
-                    url: "/documents/not-primed/preview",
-                    contentType: "image/webp",
-                    width: 1600,
-                    height: 1000,
-                    capturedAt: PreviewMocks.webPagePreview.capturedAt
-                ))
+                DocumentPreviewBanner(preview: PreviewMocks.tallPagePreview, title: "Workshops", subject: .page)
+                DocumentPreviewBanner(
+                    preview: DocumentPreview(
+                        url: "/documents/not-primed/preview",
+                        contentType: "image/webp",
+                        width: 1600,
+                        height: 1000,
+                        capturedAt: PreviewMocks.webPagePreview.capturedAt
+                    ),
+                    title: "Workshops",
+                    subject: .page
+                )
             }
             .padding(Theme.Spacing.lg)
         }
@@ -2825,7 +2829,7 @@ final class PreviewSnapshotTests: XCTestCase {
 
     func testDocumentPreviewFullScreen() {
         PreviewMocks.primeDocumentPreviewImages()
-        let view = DocumentPreviewFullScreen(preview: PreviewMocks.webPagePreview)
+        let view = DocumentPreviewFullScreen(preview: PreviewMocks.webPagePreview, title: "Workshops")
             .environment(\.documentPreviewSource, PreviewMocks.documentPreviewSource)
             .environment(AppStore.preview())
         snapshot(view, name: "30r-document-preview-full-screen")

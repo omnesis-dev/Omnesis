@@ -545,8 +545,9 @@ Expires in 599s. Scopes: admin, read, push:claim, write:apple-health, write:acti
           establish that files have identical bytes, and a bounded trail can be incomplete. On
           iPhone, a document with a preview shows it: a thumbnail in search results and recent
           lists, and at the top of the document, where a tap shows it full size. Previews are the
-          screenshots browsers save of captured pages and the thumbnails a Mac makes of iMessage
-          photos, videos and PDFs. A document with attachments, such as a day of iMessage
+          screenshots browsers save of captured pages, the small copies of photos and picture
+          attachments, and the thumbnails a Mac makes of iMessage videos and PDFs. Android shows
+          them in the same places. A document with attachments, such as a day of iMessage
           conversation, lists them in a row of tiles under its details, each showing the file's
           thumbnail when it has one and an icon for its type otherwise; a tap opens the file where
           it lives, or its document in the app.
@@ -657,7 +658,8 @@ Expires in 599s. Scopes: admin, read, push:claim, write:apple-health, write:acti
           Some data never leaves the phone by any other route — there is no server to sync from. For
           these, the app reads the data on-device and pushes extracted text and typed rows to the
           gateway. For photos, that means OCR text and labels computed on the phone, plus captions
-          on supported iPhones — never the image itself.
+          on supported iPhones. The image stays on the phone unless you turn on
+          <a href="#photo-copies">Find photos by what they show</a>, which sends a small copy.
         </p>
         <p>
           Every source is off until you turn it on. After the first pairing, the app opens a short
@@ -739,6 +741,24 @@ Expires in 599s. Scopes: admin, read, push:claim, write:apple-health, write:acti
           Opening the iPhone or iPad app refreshes source names and icons. This leaves each source's
           sync position and last successful update unchanged, including when a resync is waiting for
           the phone to reconnect.
+        </p>
+        <h3 id="photo-copies">Finding photos by what they show</h3>
+        <p>
+          In the settings of the Photos source, on iPhone and Android,
+          <strong>Find photos by what they show</strong> sends your gateway a small copy of each
+          photo: a JPEG of at most 768 pixels on its longer side, without location or camera data,
+          usually 50 to 100 KB. It is off until you turn it on. With an
+          <a href="operating#image-search">image search model</a> assigned, the gateway makes the
+          copies searchable by what is in them; without one, they are shown beside results and wait.
+          The originals stay on the phone. If the assigned model runs on another service, the
+          setting says so, because that service receives the copies.
+        </p>
+        <p>
+          The phone sends copies of new photos as they are indexed and works through the older ones
+          newest first, a few at a time. Turning the setting off stops this and asks whether to
+          delete the copies already on the gateway. Your photos and their text stay searchable
+          either way. The setting needs a gateway that supports image search; with an older one it
+          is unavailable.
         </p>
         <p>
           On iOS, Limited Photos access indexes only the items selected in the system picker. A
@@ -882,7 +902,8 @@ Expires in 599s. Scopes: admin, read, push:claim, write:apple-health, write:acti
         <p>
           Photos from each phone are indexed separately, so an image that several devices can see
           through iCloud or another cloud service can appear several times, with different extracted
-          text. Only text and metadata are uploaded, never the image bytes.
+          text. Only text and metadata are uploaded, plus a small copy of each photo if you turned
+          on <a href="#photo-copies">Find photos by what they show</a>.
         </p>
         <p>
           Turning a source off in the app stops this phone's uploads and detaches the phone from the

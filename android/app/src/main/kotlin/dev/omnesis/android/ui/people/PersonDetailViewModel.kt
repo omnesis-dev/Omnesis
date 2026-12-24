@@ -12,6 +12,7 @@ import dev.omnesis.android.session.SessionManager
 import dev.omnesis.android.sources.SourceCatalog
 import dev.omnesis.android.transport.dto.Annotation
 import dev.omnesis.android.transport.dto.AnnotationsResponse
+import dev.omnesis.android.transport.dto.DocumentPreview
 import dev.omnesis.android.transport.dto.PersonDetail
 import dev.omnesis.android.transport.dto.PersonDocumentEntry
 import dev.omnesis.android.ui.common.Loadable
@@ -61,6 +62,8 @@ class PersonDetailViewModel @Inject constructor(
         val sourceId: String? = null,
         /** The instance's own name, which tells two accounts of one source apart. */
         val sourceInstanceLabel: String = sourceLabel,
+        /** The small picture kept for the document, when there is one. */
+        val preview: DocumentPreview? = null,
     )
 
     data class Content(
@@ -385,6 +388,7 @@ class PersonDetailViewModel @Inject constructor(
                     loaded = true,
                     sourceId = sourceId,
                     sourceInstanceLabel = catalog.label(sourceId),
+                    preview = doc.preview,
                 )
                 _state.value = Loadable.Content(current.copy(docs = loaded.toList()))
             }

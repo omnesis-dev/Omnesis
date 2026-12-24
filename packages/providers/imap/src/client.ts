@@ -562,6 +562,7 @@ function walkAttachmentParts(
         filename: rawFilename.slice(0, MAX_ATTACHMENT_FILENAME_CHARS),
         mimeType: structure.type.toLowerCase(),
         size: typeof structure.size === "number" ? structure.size : null,
+        ...(structure.id ? { contentId: structure.id } : {}),
       });
     }
   }

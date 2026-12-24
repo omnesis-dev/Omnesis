@@ -379,6 +379,7 @@ const EXPECTED_INVENTORY = [
   "/search/diversity/maxPerSourceInTopK [number]",
   "/search/diversity/topK [number]",
   "/search/embedderPrefixes/enabled [boolean]",
+  "/search/image/weight [number]",
   "/search/lexicalIndex/deltaMaxPostings [number]",
   "/search/parallelReads/enabled [boolean]",
   "/search/parallelReads/maxThreads [number]",

@@ -56,6 +56,31 @@ class PhotosSettingsTest {
     }
 
     @Test
+    fun `turning Photos off takes back the consent to small copies`() {
+        val store = InMemoryKeyValueStore()
+        val settings = PhotosSettings(store)
+        settings.photosEnabled = true
+        settings.turnOnCopies(Instant.EPOCH)
+        settings.copiesMayExist = true
+
+        settings.photosEnabled = false
+        settings.photosEnabled = true
+
+        assertFalse(settings.copiesEnabled)
+        assertFalse(PhotosSettings(store).copiesEnabled)
+        assertTrue("so they can still be deleted", settings.copiesMayExist)
+    }
+
+    @Test
+    fun `how far small copies have got survives relaunch`() {
+        val store = InMemoryKeyValueStore()
+        PhotosSettings(store).reportCopyProgress(PhotoCopyProgress(3, 9, PhotoCopyWait.WIFI))
+        assertEquals(PhotoCopyProgress(3, 9, PhotoCopyWait.WIFI), PhotosSettings(store).copyProgress.value)
+        PhotosSettings(store).reportCopyProgress(PhotoCopyProgress(9, 9))
+        assertEquals(PhotoCopyProgress(9, 9), PhotosSettings(store).copyProgress.value)
+    }
+
+    @Test
     fun `reset clears every setting`() {
         val settings = PhotosSettings(InMemoryKeyValueStore())
         settings.photosEnabled = true

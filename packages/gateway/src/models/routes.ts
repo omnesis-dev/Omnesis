@@ -152,6 +152,7 @@ interface RegisterOptions {
 
 const VERIFIABLE_ROLES = new Set<CapabilityRole>([
   "embedder",
+  "image-embedder",
   "agent",
   "privacy-reviewer",
   "background-agent",

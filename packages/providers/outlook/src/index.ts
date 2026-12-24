@@ -197,6 +197,7 @@ export default defineProvider<MicrosoftContext>({
       unitName: "emails",
       catalogRank: 100,
       readsAttachments: true,
+      documentPreviews: true,
       urlPatterns: [
         { regex: "outlook\\.live\\.com/mail/\\d+/id/([^/]+)" },
         { regex: "outlook\\.office365\\.com/mail/.*?/id/([^/]+)" },
@@ -237,7 +238,11 @@ export default defineProvider<MicrosoftContext>({
           sourceId,
           providerId,
           dataCutoff,
-          { attachmentConfig, extractAttachment: host?.extractAttachment },
+          {
+            attachmentConfig,
+            extractAttachment: host?.extractAttachment,
+            pictures: host?.pictures,
+          },
         );
         return withFilterLists(
           { sync: (cursor) => source.sync(validateOutlookEmailCursor(cursor)) },
@@ -251,6 +256,7 @@ export default defineProvider<MicrosoftContext>({
       description: "Files from your personal Microsoft OneDrive",
       unitName: "files",
       readsAttachments: true,
+      documentPreviews: true,
       urlPatterns: [
         // OneDrive personal web links, e.g.
         // https://onedrive.live.com/?id=<itemId>&cid=<driveId> and the
@@ -285,7 +291,7 @@ export default defineProvider<MicrosoftContext>({
         url: oneDriveIconUrl,
       },
       contract: {
-        outputRevision: 2,
+        outputRevision: 3,
         // The host resolves the stored cursor against this before `sync`
         // runs, so a value from a build that could not read it never reaches
         // `sync`.
@@ -305,7 +311,11 @@ export default defineProvider<MicrosoftContext>({
           sourceId,
           providerId,
           dataCutoff,
-          { attachmentConfig, extractAttachment: host?.extractAttachment },
+          {
+            attachmentConfig,
+            extractAttachment: host?.extractAttachment,
+            pictures: host?.pictures,
+          },
         );
         return { sync: (cursor) => source.sync(validateOneDriveCursor(cursor)) };
       },

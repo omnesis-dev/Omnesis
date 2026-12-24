@@ -104,6 +104,7 @@ import type {
   ExtractionResult,
 } from "@omnesis/core";
 import type {
+  PictureRenderFn,
   RenderedDocumentPreview,
   SourcePreviewSink,
   SyncCursor,
@@ -329,6 +330,8 @@ export interface AppleIMessageSourceOptions {
    * written without one meanwhile.
    */
   thumbnailsSwitchedOff?: boolean;
+  /** The host's small-copy maker (`host.renderPicture`), lent with `previews`. */
+  renderPicture?: PictureRenderFn;
   /** Makes one thumbnail; `renderIMessageThumbnail` unless a test supplies one. */
   renderPreview?: (filePath: string, mimeType: string) => Promise<RenderedDocumentPreview | null>;
   /**
@@ -453,11 +456,17 @@ export class AppleIMessageSource {
       () => provider.getContactsStores(),
       opts.phoneRegion,
     );
-    this.previews = opts.previews;
+    const { renderPicture } = opts;
+    const renderPreview =
+      opts.renderPreview ??
+      (renderPicture &&
+        ((filePath: string, mimeType: string) =>
+          renderIMessageThumbnail(filePath, mimeType, renderPicture)));
+    // Without a way to make a thumbnail there is nothing to offer.
+    this.previews = renderPreview && opts.previews;
+    this.renderPreview = renderPreview ?? (() => Promise.resolve(null));
     this.previewLedgerPath = opts.previewLedgerPath;
     this.thumbnailsSwitchedOff = opts.thumbnailsSwitchedOff === true && !opts.previews;
-    this.renderPreview =
-      opts.renderPreview ?? ((filePath, mimeType) => renderIMessageThumbnail(filePath, mimeType));
     this.verifiedMessagesPerRun = opts.verifiedMessagesPerRun ?? VERIFIED_MESSAGES_PER_RUN;
   }
 

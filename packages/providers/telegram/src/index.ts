@@ -167,6 +167,7 @@ export function buildTelegramProvider(
         description: "Sync your Telegram chats through your own Telegram API app (QR sign-in)",
         unitName: "messages",
         readsAttachments: true,
+        documentPreviews: true,
         conversational: true,
         contentRetention: "complete",
         defaultSyncInterval: "15m",
@@ -238,6 +239,7 @@ export function buildTelegramProvider(
             attachmentConfig: resolveAttachmentConfig(sourceConfig, { defaultEnabled: true }),
             ...(host?.transcribeAudio ? { transcribeAudio: host.transcribeAudio } : {}),
             ...(host?.extractAttachment ? { extractAttachment: host.extractAttachment } : {}),
+            ...(host?.pictures ? { pictures: host.pictures } : {}),
             takeout: true,
             walkLimits: {
               requestsPerPage: positiveInt(options?.historyRequestsPerPage, WALK_REQUESTS_PER_PAGE),

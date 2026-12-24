@@ -24,14 +24,21 @@
  * source's previews until the collector reconnects
  * ({@link PreviewOutbox.resumeAll}), since every further offer would get the
  * same answer.
+ *
+ * It also keeps each source's {@link PictureDesk}, which outlives the source
+ * object: a source rebuilt for a settings change goes on with the copies its
+ * predecessor had not yet sent.
  */
 
 import { createLogger, toErrorMessage } from "@omnesis/core";
+import { PictureDesk } from "./picture-desk.js";
+import { PictureRenderer } from "./picture-renderer.js";
 import type {
   DocumentPreviewOffer,
   DocumentPreviewOutcome,
   DocumentPreviewUploadResult,
   GatewayClient,
+  PictureRenderFn,
   SourcePreviewSink,
 } from "@omnesis/source-sdk";
 
@@ -53,10 +60,24 @@ export interface PreviewOutboxOptions {
   /** The wait before retry `n` (0-based), before the gateway's Retry-After is applied. */
   retryDelayMs?: (retry: number) => number;
   sleep?: (ms: number) => Promise<void>;
+  /** Makes the small copies of pictures, for every source. */
+  renderer?: Pick<PictureRenderer, "render">;
+}
+
+/** What a source's {@link PictureDesk} is bound to. */
+export interface PictureSource {
+  sourceId: string;
+  providerId: string;
+  ledgerPath: string;
+  /** Whether the owner's settings keep copies now. */
+  saving: boolean;
+  storedDocuments?: (externalIds: readonly string[]) => Promise<readonly string[]>;
 }
 
 /** The part of the outbox the sync runner drives. */
 export interface PreviewPageGate {
+  /** A sync is starting; `fromStart` when it has no cursor and reads everything. */
+  begin?(sourceId: string, sync: { fromStart: boolean }): void;
   release(sourceId: string): void;
   drop(sourceId: string): void;
 }
@@ -72,6 +93,8 @@ export class PreviewOutbox implements PreviewPageGate {
   private readonly staged = new Map<string, Job[]>();
   private readonly queue: Job[] = [];
   private readonly paused = new Set<string>();
+  private readonly desks = new Map<string, PictureDesk>();
+  private readonly renderer: Pick<PictureRenderer, "render">;
   private active = 0;
   private readonly concurrency: number;
   private readonly retries: number;
@@ -80,6 +103,7 @@ export class PreviewOutbox implements PreviewPageGate {
 
   constructor(private readonly options: PreviewOutboxOptions) {
     this.concurrency = Math.max(1, options.concurrency ?? DEFAULT_PREVIEW_CONCURRENCY);
+    this.renderer = options.renderer ?? new PictureRenderer();
     this.retries = Math.max(0, options.retries ?? DEFAULT_PREVIEW_UPLOAD_RETRIES);
     this.retryDelayMs =
       options.retryDelayMs ??
@@ -108,8 +132,46 @@ export class PreviewOutbox implements PreviewPageGate {
     };
   }
 
+  /** The source's pictures; the same desk for as long as the source is hosted here. */
+  picturesFor(source: PictureSource): PictureDesk {
+    const existing = this.desks.get(source.sourceId);
+    if (existing) {
+      existing.setSaving(source.saving);
+      return existing;
+    }
+    const desk = new PictureDesk({
+      sink: this.sinkFor(source),
+      renderer: this.renderer,
+      ledgerPath: source.ledgerPath,
+      saving: source.saving,
+      storedDocuments: source.storedDocuments,
+    });
+    this.desks.set(source.sourceId, desk);
+    return desk;
+  }
+
+  readonly renderPicture: PictureRenderFn = async (data) => {
+    const rendering = await this.renderer.render(data);
+    if (rendering.kind === "unavailable") {
+      throw new Error("nothing on this machine reads this kind of picture");
+    }
+    return rendering.kind === "decoded" ? rendering.copy : null;
+  };
+
+  /** The source was removed from this collector. */
+  forget(sourceId: string): void {
+    this.drop(sourceId);
+    this.desks.get(sourceId)?.forget();
+    this.desks.delete(sourceId);
+  }
+
+  begin(sourceId: string, sync: { fromStart: boolean }): void {
+    this.desks.get(sourceId)?.beginSync(sync.fromStart);
+  }
+
   /** The page carrying the source's staged offers was written: send them. */
   release(sourceId: string): void {
+    this.desks.get(sourceId)?.endPage();
     const jobs = this.staged.get(sourceId);
     if (!jobs) return;
     this.staged.delete(sourceId);
@@ -119,6 +181,7 @@ export class PreviewOutbox implements PreviewPageGate {
 
   /** The source's page was not written: its staged offers are deferred. */
   drop(sourceId: string): void {
+    this.desks.get(sourceId)?.endPage();
     const jobs = this.staged.get(sourceId);
     if (!jobs) return;
     this.staged.delete(sourceId);

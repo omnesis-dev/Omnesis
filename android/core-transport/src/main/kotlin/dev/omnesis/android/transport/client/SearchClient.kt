@@ -19,7 +19,10 @@ import dev.omnesis.android.transport.dto.DocumentNearDupes
 import dev.omnesis.android.transport.dto.DocumentPeople
 import dev.omnesis.android.transport.dto.DocumentPeopleBody
 import dev.omnesis.android.transport.dto.DocumentPeopleResponse
+import dev.omnesis.android.transport.dto.DocumentPreview
 import dev.omnesis.android.transport.dto.DocumentRefs
+import dev.omnesis.android.transport.dto.DocumentSummariesBody
+import dev.omnesis.android.transport.dto.DocumentSummariesResponse
 import dev.omnesis.android.transport.dto.MergeCandidate
 import dev.omnesis.android.transport.dto.MergeCandidatesResponse
 import dev.omnesis.android.transport.dto.MergeClusterBody
@@ -58,16 +61,24 @@ import kotlinx.coroutines.coroutineScope
 class SearchClient(private val http: GatewayHttp) {
     private val graphCapability = SearchGraphCapability()
 
+    private companion object {
+        const val BULK_LIMIT = 100
+    }
+
     suspend fun search(
         text: String,
         limit: Int? = null,
         verbose: Boolean = false,
         graphContext: Boolean = false,
+        imagesOnly: Boolean = false,
     ): SearchResponse {
         val available = graphContext && graphContextAvailable()
         return http.postJson(
             "search",
-            SearchBody(text, limit, verbose, includeGraphContext = true.takeIf { available }),
+            SearchBody(
+                text = text, limit = limit, verbose = verbose,
+                imagesOnly = true.takeIf { imagesOnly }, includeGraphContext = true.takeIf { available },
+            ),
         )
     }
 
@@ -108,6 +119,17 @@ class SearchClient(private val http: GatewayHttp) {
         } else {
             http.postJson<DocumentPeopleBody, DocumentPeopleResponse>("documents/people-bulk", DocumentPeopleBody(ids)).docs
         }
+
+    /**
+     * The small pictures kept for the documents in [ids], by document id
+     * (`POST /documents/bulk`, which takes [BULK_LIMIT] ids a call). A document
+     * without one, or that this device may not read, is left out.
+     */
+    suspend fun documentPreviews(ids: Collection<String>): Map<String, DocumentPreview> =
+        ids.distinct().chunked(BULK_LIMIT).flatMap { batch ->
+            http.postJson<DocumentSummariesBody, DocumentSummariesResponse>("documents/bulk", DocumentSummariesBody(batch))
+                .docs.mapNotNull { (id, doc) -> doc.preview?.let { id to it } }
+        }.toMap()
 
     suspend fun refs(id: String, limit: Int = 25): DocumentRefs = try {
         coroutineScope {
