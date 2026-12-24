@@ -59,12 +59,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -691,21 +689,6 @@ internal fun AboutSection(appVersion: AppVersionInfo, onOpenPrivacyPolicy: () ->
         ValueRow(stringResource(R.string.settings_about_wire_protocol), appVersion.wireProtocol.toString())
         LinkRow(stringResource(R.string.settings_about_privacy_policy), onClick = onOpenPrivacyPolicy)
     }
-}
-
-/**
- * Grey-caps section label (no horizontal rule — unlike the Models flat section). Uppercased,
- * 12sp semibold, 0.5sp tracking. Ports the iOS grouped-Form section header.
- */
-@Composable
-internal fun SectionLabel(text: String) {
-    Text(
-        text.uppercase(),
-        style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 0.5.sp),
-        fontWeight = FontWeight.SemiBold,
-        color = OmTheme.colors.textSecondary,
-        modifier = Modifier.padding(top = OmSpacing.sm, bottom = OmSpacing.xs),
-    )
 }
 
 /**

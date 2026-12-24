@@ -68,6 +68,9 @@ import dev.omnesis.android.ui.document.DocumentDetailScreen
 import dev.omnesis.android.ui.document.documentRoute
 import dev.omnesis.android.ui.models.BackendDetailScreen
 import dev.omnesis.android.ui.models.BackendsScreen
+import dev.omnesis.android.ui.models.ClaudeCodeScreen
+import dev.omnesis.android.ui.models.CodexScreen
+import dev.omnesis.android.ui.models.ProviderKeyScreen
 import dev.omnesis.android.ui.models.ModelsScreen
 import dev.omnesis.android.ui.notes.NotesHistoryScreen
 import dev.omnesis.android.ui.notes.PendingNotesSheet
@@ -1261,15 +1264,17 @@ fun HomeScaffold(
                 )
             }
             composable("models/backends") { backStackEntry ->
-                // Share one BackendsViewModel between the list and the detail by
-                // scoping it to the "models/backends" nav entry, so a verify
-                // verdict issued on the detail survives navigating back and forth
-                // (verify never mutates config — there's no reload, no staleness).
+                // The list and the pages it opens share one BackendsViewModel, scoped
+                // to the list's nav entry, so what a page found out is still there
+                // when it is opened again.
                 val parentEntry = remember(backStackEntry) { nav.getBackStackEntry("models/backends") }
                 BackendsScreen(
                     vm = hiltViewModel(parentEntry),
                     onBack = { nav.popBackStack() },
                     onOpenDetail = { nav.navigate("models/backends/${Uri.encode(it)}") },
+                    onOpenCodex = { nav.navigate("models/codex") },
+                    onOpenClaudeCode = { nav.navigate("models/claude-code") },
+                    onOpenProviderKey = { nav.navigate("models/provider-keys/${Uri.encode(it)}") },
                     onOpenSettings = { nav.returnToSettings() },
                 )
             }
@@ -1281,6 +1286,34 @@ fun HomeScaffold(
                 val parentEntry = remember(backStackEntry) { nav.getBackStackEntry("models/backends") }
                 BackendDetailScreen(
                     backendKey = key,
+                    vm = hiltViewModel(parentEntry),
+                    onBack = { nav.popBackStack() },
+                    onOpenSettings = { nav.returnToSettings() },
+                )
+            }
+            composable("models/codex") { backStackEntry ->
+                val parentEntry = remember(backStackEntry) { nav.getBackStackEntry("models/backends") }
+                CodexScreen(
+                    vm = hiltViewModel(parentEntry),
+                    onBack = { nav.popBackStack() },
+                    onOpenSettings = { nav.returnToSettings() },
+                )
+            }
+            composable("models/claude-code") { backStackEntry ->
+                val parentEntry = remember(backStackEntry) { nav.getBackStackEntry("models/backends") }
+                ClaudeCodeScreen(
+                    vm = hiltViewModel(parentEntry),
+                    onBack = { nav.popBackStack() },
+                    onOpenSettings = { nav.returnToSettings() },
+                )
+            }
+            composable(
+                route = "models/provider-keys/{key}",
+                arguments = listOf(navArgument("key") { type = NavType.StringType }),
+            ) { backStackEntry ->
+                val parentEntry = remember(backStackEntry) { nav.getBackStackEntry("models/backends") }
+                ProviderKeyScreen(
+                    fileKey = backStackEntry.arguments?.getString("key").orEmpty(),
                     vm = hiltViewModel(parentEntry),
                     onBack = { nav.popBackStack() },
                     onOpenSettings = { nav.returnToSettings() },
