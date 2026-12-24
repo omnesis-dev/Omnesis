@@ -91,7 +91,6 @@ function pool(options: Partial<ConstructorParameters<typeof RowReaderPool>[0]> =
       "./register-strip-types.mjs",
     ),
     indexDbPath: path,
-    backgroundWorkerNice: 0,
     maxThreads: 3,
     headroom: () => PLENTY,
     reserveBytes: 512 * MIB,

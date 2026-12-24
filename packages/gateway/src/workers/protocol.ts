@@ -441,8 +441,11 @@ export type IoInit = {
   gatewayDbPath: string;
   gatewayDbKeyHex?: string;
   heartbeatIntervalMs: number;
-  /** OS nice for this background compute thread (resolved on the main thread). */
-  backgroundWorkerNice: number;
+  /**
+   * OS nice for this thread, resolved on the main thread. Omitted for a worker
+   * that interactive reads go to first, which keeps the gateway's own priority.
+   */
+  backgroundWorkerNice?: number;
   /** Page-cache budget in bytes for the read handle (defaults to 64 MiB). */
   cacheSizeBytes?: number;
   /**

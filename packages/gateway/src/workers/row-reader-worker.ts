@@ -14,7 +14,6 @@ import { parentPort, workerData } from "node:worker_threads";
 
 import { workOnRowJob, type RowJob } from "../search/row-job.js";
 import { applySqliteKey } from "../sqlite-key.js";
-import { deprioritizeBackgroundWorker } from "./worker-priority.js";
 import type { MainToRowReader, RowReaderInit, RowReaderToMain } from "./row-reader-protocol.js";
 
 /** Room for the upper pages of the table; rows are not read twice here. */
@@ -23,8 +22,6 @@ const CACHE_KIB = 4 * 1024;
 if (!parentPort) throw new Error("row-reader-worker must be run as a Node worker_thread");
 const port = parentPort;
 const init = workerData as RowReaderInit;
-
-deprioritizeBackgroundWorker(init.backgroundWorkerNice, "row-reader");
 
 // The SQLite build every other handle on this file uses: two builds in one
 // process would drop each other's file locks.

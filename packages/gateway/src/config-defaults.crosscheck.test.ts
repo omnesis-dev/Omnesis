@@ -117,9 +117,14 @@ describe("CONFIG_DEFAULTS cross-check against live resolvers", () => {
     expect(configUnsetDescriptionAt(["gateway", "searchWorker", "concurrency"])).toContain(
       `up to ${SEARCH_POOL_MAX}.`,
     );
-    // ioReservedUserSlots is hand-copied between CONFIG_DEFAULTS and the runtime
-    // DEFAULTS (config can't import from gateway); pin the two together.
-    expect(defAt("/gateway/ioReservedUserSlots")).toBe(rt.ioReservedUserSlots);
+    // The reserved reads follow the io pool's size, so they too are described.
+    expect(defAt("/gateway/ioReservedUserSlots")).toBeUndefined();
+    expect(configUnsetDescriptionAt(["gateway", "ioReservedUserSlots"])).toBe(
+      "2 with at least 4 read workers, otherwise 1.",
+    );
+    const reserved = (ioConcurrency: number) =>
+      resolveRuntimeSettings({ gateway: { ioConcurrency } }).ioReservedUserSlots;
+    expect([2, 3, 4, 6].map(reserved)).toEqual([1, 1, 2, 2]);
     // Guards the "keep the two in sync" invariant between CONFIG_DEFAULTS's
     // backgroundWorkerNice and the gateway's DEFAULT_BACKGROUND_WORKER_NICE
     // (config can't import gateway, so only this cross-check enforces it), and

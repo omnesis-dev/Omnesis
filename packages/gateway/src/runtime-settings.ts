@@ -253,10 +253,6 @@ const DEFAULTS = {
   searchWorkerMaxInflight: undefined,
   searchWorkerCacheSizeBytes: 64 * 1024 * 1024,
   searchWorkerFilteredTimeoutMs: 30_000,
-  // Keep 1 of the io pool's workers free of background compute (see
-  // gateway.ioReservedUserSlots) so an interactive read always has a worker to
-  // land on without waiting for an in-flight background scan to drain.
-  ioReservedUserSlots: 1,
   admission: DEFAULT_ADMISSION,
   // Low-disk write guard. Below this many MB free on the DB volume,
   // ingestion is rejected with 507 and indexing cycles are skipped so the
@@ -463,6 +459,8 @@ export function resolveRuntimeSettings(config: OmnesisConfig | undefined): Resol
     memoryBytes: memoryBudget.bytes,
     cores: availableParallelism(),
   });
+  const ioConcurrency =
+    envIntPositive("OMNESIS_IO_CONCURRENCY") ?? config?.gateway?.ioConcurrency ?? pools.io;
   const timings = config?.gateway?.timings;
   // Slow-request keeps a back-compat env override
   // (`OMNESIS_SLOW_REQUEST_MS`) — env wants ms, the schema wants a
@@ -505,12 +503,13 @@ export function resolveRuntimeSettings(config: OmnesisConfig | undefined): Resol
       envIntPositive("OMNESIS_EMBED_CONCURRENCY") ??
       indexer?.embedConcurrency ??
       DEFAULTS.embedConcurrency,
-    ioConcurrency:
-      envIntPositive("OMNESIS_IO_CONCURRENCY") ?? config?.gateway?.ioConcurrency ?? pools.io,
+    ioConcurrency,
     readCacheSizeBytes: config?.gateway?.readHandle?.cacheSizeBytes ?? DEFAULTS.readCacheSizeBytes,
     ioReadCacheSizeBytes:
       config?.gateway?.readHandle?.ioCacheSizeBytes ?? DEFAULTS.ioReadCacheSizeBytes,
-    ioReservedUserSlots: config?.gateway?.ioReservedUserSlots ?? DEFAULTS.ioReservedUserSlots,
+    // A search reads its results on this pool, and an agent asks for several
+    // at a time, so a pool with workers to spare keeps two for such reads.
+    ioReservedUserSlots: config?.gateway?.ioReservedUserSlots ?? (ioConcurrency >= 4 ? 2 : 1),
     searchWorkerConcurrency:
       envIntNonNeg("OMNESIS_SEARCH_WORKER_CONCURRENCY") ??
       config?.gateway?.searchWorker?.concurrency ??

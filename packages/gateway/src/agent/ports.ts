@@ -70,6 +70,7 @@ import { mergeFilters } from "../search/filters.js";
 import { graphContextPolicy } from "../search/graph-context-policy.js";
 import { parseQuery, type ParsedFilterToken } from "../search/query-parser.js";
 import { withActivity } from "../observability/main-activity.js";
+import { runWithPriority } from "../priority.js";
 import { hydrateBrowserRecord } from "./record-browser-urls.js";
 import {
   KNOWLEDGE_READ_SOURCE_IDS,
@@ -86,6 +87,7 @@ import type {
   RecordReference,
 } from "@omnesis/core";
 import type { AnalyticsCatalogEntry } from "@omnesis/source-sdk";
+import type { Priority } from "../scheduler/index.js";
 import type { OneHopNeighbor } from "../domain/DocumentGraphService.js";
 import type { SourceId } from "@omnesis/types";
 import type {
@@ -138,6 +140,10 @@ function unitNameFor(
  * resolving that set reads the database, so the two arrive together: a port
  * that could hold a grant without the means to enforce it is refused at
  * construction rather than left to pass every hit.
+ *
+ * `priority` says who waits for the answers. It is named here, not taken from
+ * the caller: an agent's tool calls arrive through its process's message
+ * stream, which carries no request's context.
  */
 export function createGatewaySearchPort(
   pipeline: SearchPipeline,
@@ -145,6 +151,7 @@ export function createGatewaySearchPort(
   db?: Db,
   authorization?: CorpusAuthorization,
   knowledgeReads = true,
+  priority: Priority = "user",
 ): SearchPort {
   if (!knowledgeReads && !db) throw new Error("Knowledge read filtering needs the database");
   if (authorization && !db) {
@@ -174,58 +181,60 @@ export function createGatewaySearchPort(
         );
       }
       const currentConversationId = input.currentConversationId;
-      const response = await pipeline.search(
-        {
-          text: parsed?.text ?? input.query,
-          ...(input.literal ? { literal: true } : {}),
-          limit: input.limit,
-          ...(input.timeZone ? { timeZone: input.timeZone } : {}),
-          filters: requestedFilters
+      const response = await runWithPriority(priority, () =>
+        pipeline.search(
+          {
+            text: parsed?.text ?? input.query,
+            ...(input.literal ? { literal: true } : {}),
+            limit: input.limit,
+            ...(input.timeZone ? { timeZone: input.timeZone } : {}),
+            filters: requestedFilters
+              ? {
+                  sourceIds: requestedFilters.sourceIds,
+                  documentTypes: requestedFilters?.documentTypes,
+                  dateFrom: requestedFilters?.dateFrom,
+                  dateTo: requestedFilters?.dateTo,
+                }
+              : undefined,
+            // Cognitive projection: in experimental mode the agent's ordinary search
+            // reaches the understanding layer (open loops surface alongside docs,
+            // down-weighted). Agent search port only — the public /search route
+            // never sets this, so its behaviour is unchanged. The pipeline re-gates
+            // on experimental defensively.
+            cognitiveProjection:
+              !knowledgeReads || authorization?.restricted || !db
+                ? false
+                : labFeatureEnabled(db, "brain") && labFeatureEnabled(db, "tasks"),
+          },
+          permitted || authorization?.scopePolicies.length
             ? {
-                sourceIds: requestedFilters.sourceIds,
-                documentTypes: requestedFilters?.documentTypes,
-                dateFrom: requestedFilters?.dateFrom,
-                dateTo: requestedFilters?.dateTo,
+                ...(permitted ? { sourceIds: searchSourceIntersection(permitted) } : {}),
+                // A filtered search states its boundary as policies, so the
+                // knowledge sources are excluded by name; every other search
+                // already listed the sources it may read above.
+                ...(authorization?.scopePolicies.length
+                  ? {
+                      scopePolicies: authorization.scopePolicies,
+                      ...(!knowledgeReads ? { excludedSourceIds: KNOWLEDGE_READ_SOURCE_IDS } : {}),
+                    }
+                  : {}),
+                ...(!authorization?.restricted ? { graphContext: "unrestricted" as const } : {}),
               }
             : undefined,
-          // Cognitive projection: in experimental mode the agent's ordinary search
-          // reaches the understanding layer (open loops surface alongside docs,
-          // down-weighted). Agent search port only — the public /search route
-          // never sets this, so its behaviour is unchanged. The pipeline re-gates
-          // on experimental defensively.
-          cognitiveProjection:
-            !knowledgeReads || authorization?.restricted || !db
-              ? false
-              : labFeatureEnabled(db, "brain") && labFeatureEnabled(db, "tasks"),
-        },
-        permitted || authorization?.scopePolicies.length
-          ? {
-              ...(permitted ? { sourceIds: searchSourceIntersection(permitted) } : {}),
-              // A filtered search states its boundary as policies, so the
-              // knowledge sources are excluded by name; every other search
-              // already listed the sources it may read above.
-              ...(authorization?.scopePolicies.length
-                ? {
-                    scopePolicies: authorization.scopePolicies,
-                    ...(!knowledgeReads ? { excludedSourceIds: KNOWLEDGE_READ_SOURCE_IDS } : {}),
-                  }
-                : {}),
-              ...(!authorization?.restricted ? { graphContext: "unrestricted" as const } : {}),
-            }
-          : undefined,
-        {
-          agentContext: !authorization?.restricted,
-          ...(signal ? { signal } : {}),
-          excludeExternalDocuments: currentConversationId
-            ? [
-                {
-                  providerId: OMNESIS_CHAT_PROVIDER_ID,
-                  sourceId: OMNESIS_CHAT_SOURCE_ID,
-                  externalId: currentConversationId,
-                },
-              ]
-            : undefined,
-        },
+          {
+            agentContext: !authorization?.restricted,
+            ...(signal ? { signal } : {}),
+            excludeExternalDocuments: currentConversationId
+              ? [
+                  {
+                    providerId: OMNESIS_CHAT_PROVIDER_ID,
+                    sourceId: OMNESIS_CHAT_SOURCE_ID,
+                    externalId: currentConversationId,
+                  },
+                ]
+              : undefined,
+          },
+        ),
       );
       // The pipeline stops at its own checkpoints and withdraws a call still
       // waiting for a search worker, but a stage already running (the query
