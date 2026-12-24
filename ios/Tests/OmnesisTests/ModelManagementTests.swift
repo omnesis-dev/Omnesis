@@ -293,12 +293,12 @@ final class ModelManagementTests: XCTestCase {
         let loggedOut = CodexBackendStatus(configured: true, status: "unreachable", loggedIn: false, models: [])
         let loggedIn = CodexBackendStatus(configured: true, status: "ok", loggedIn: true, models: ["gpt-example-frontier"])
 
-        XCTAssertTrue(BackendsContent.shouldAutoPollCodexLogin(showSheet: true, flow: pending, status: loggedOut))
-        XCTAssertTrue(BackendsContent.shouldAutoPollCodexLogin(showSheet: true, flow: pending, status: nil))
-        XCTAssertFalse(BackendsContent.shouldAutoPollCodexLogin(showSheet: false, flow: pending, status: loggedOut))
-        XCTAssertFalse(BackendsContent.shouldAutoPollCodexLogin(showSheet: true, flow: complete, status: loggedOut))
-        XCTAssertFalse(BackendsContent.shouldAutoPollCodexLogin(showSheet: true, flow: nil, status: loggedOut))
-        XCTAssertFalse(BackendsContent.shouldAutoPollCodexLogin(showSheet: true, flow: pending, status: loggedIn))
+        XCTAssertTrue(CodexPage.shouldAutoPollLogin(onScreen: true, flow: pending, status: loggedOut))
+        XCTAssertTrue(CodexPage.shouldAutoPollLogin(onScreen: true, flow: pending, status: nil))
+        XCTAssertFalse(CodexPage.shouldAutoPollLogin(onScreen: false, flow: pending, status: loggedOut))
+        XCTAssertFalse(CodexPage.shouldAutoPollLogin(onScreen: true, flow: complete, status: loggedOut))
+        XCTAssertFalse(CodexPage.shouldAutoPollLogin(onScreen: true, flow: nil, status: loggedOut))
+        XCTAssertFalse(CodexPage.shouldAutoPollLogin(onScreen: true, flow: pending, status: loggedIn))
     }
 }
 
