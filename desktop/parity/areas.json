@@ -14,6 +14,7 @@
         "OmnesisDesktop/DesktopStatusMenuModel.swift",
         "OmnesisDesktop/DesktopStatusPopover.swift",
         "OmnesisDesktop/DesktopStore.swift",
+        "OmnesisDesktop/DesktopUpdateNotice.swift",
         "OmnesisDesktop/OmnesisDesktopApp.swift"
       ],
       "shared": ["packages/desktop-ui/src/app/", "packages/desktop-ui/src/screens/*"]
