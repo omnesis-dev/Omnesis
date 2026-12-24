@@ -102,6 +102,11 @@ const FORBIDDEN_TABLES = new Set([
   // Voice notes waiting on the transcriber hold the raw recordings; a clone
   // gets the notes' text, never the audio or the unfinished work.
   "voice_note_transcriptions",
+  // A clone can inherit the indexed text, never the originals, decryption
+  // keys, capture retries or pending enrichment and removal jobs.
+  "note_shares",
+  "note_share_items",
+  "note_share_removed",
   // A recorded conversation's ledger holds its chunks' audio and the queue's
   // unfinished work; a clone gets the finished transcripts as documents.
   // The moments marked in a recording, the conversations it was split into,
