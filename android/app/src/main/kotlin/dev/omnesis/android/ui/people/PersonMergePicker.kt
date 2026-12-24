@@ -48,7 +48,11 @@ import dev.omnesis.android.transport.dto.MergeRuleSide
 import dev.omnesis.android.transport.dto.PersonDetail
 import dev.omnesis.android.transport.dto.PersonSummary
 import dev.omnesis.android.transport.dto.displayName
+import dev.omnesis.android.ui.common.GroupedContent
 import dev.omnesis.android.ui.common.GroupedOutcome
+import dev.omnesis.android.ui.common.GroupedSearchField
+import dev.omnesis.android.ui.common.GroupedSection
+import dev.omnesis.android.ui.common.GroupedTextField
 import dev.omnesis.android.ui.common.PageHeader
 import dev.omnesis.android.ui.common.PickRow
 import dev.omnesis.android.ui.common.RowGroup
@@ -249,7 +253,7 @@ private fun PickerSearch(
     onSelect: (PersonSummary) -> Unit,
 ) {
     PageHeader(stringResource(R.string.person_merge_create), detail = stringResource(R.string.person_merge_who, person.displayName))
-    MergeSearchField(state.query, onQueryChange, stringResource(R.string.merge_search_people))
+    GroupedSearchField(state.query, stringResource(R.string.merge_search_people), onQueryChange)
     val error = state.error
     when {
         error != null -> GroupedOutcome(peopleActionError(error), failed = true)
@@ -305,7 +309,9 @@ private fun PickerChoices(
             Text(it, Modifier.padding(horizontal = OmSpacing.xs), style = MaterialTheme.typography.bodySmall, color = c.warning)
         }
     }
-    MergeTextField(value = state.reason, onValueChange = onReasonChange, placeholder = stringResource(R.string.person_merge_reason))
+    GroupedSection {
+        GroupedContent { GroupedTextField(stringResource(R.string.person_merge_reason), state.reason, onReasonChange, prose = true) }
+    }
     state.error?.let { GroupedOutcome(peopleActionError(it), failed = true) }
     Button(
         onClick = onCreate,

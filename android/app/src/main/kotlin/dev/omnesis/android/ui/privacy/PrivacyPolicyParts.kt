@@ -74,5 +74,13 @@ internal fun <T> PolicyChoice(options: List<Pair<T, Int>>, selected: T, onSelect
 /** One policy text, rendered, as the row of a group. */
 @Composable
 internal fun PrivacyPolicyText(text: String) = GroupedContent {
-    MarkdownText(markdown = text, style = MaterialTheme.typography.bodyMedium, color = OmTheme.colors.textSecondary)
+    MarkdownText(markdown = text, style = MaterialTheme.typography.bodyMedium, color = OmTheme.colors.textPrimary, fitTables = true)
+}
+
+/** [text] without its first heading where that only repeats [title], which the page already shows above it. */
+internal fun policyTextUnderTitle(text: String, title: String): String {
+    val body = text.trimStart()
+    val first = body.lineSequence().first()
+    val repeats = first.startsWith("# ") && first.removePrefix("# ").trim().equals(title.trim(), ignoreCase = true)
+    return if (repeats) body.removePrefix(first).trimStart() else text
 }

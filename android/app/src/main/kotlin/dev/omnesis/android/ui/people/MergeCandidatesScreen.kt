@@ -77,6 +77,7 @@ import dev.omnesis.android.transport.dto.MergeRuleSide
 import dev.omnesis.android.ui.common.CursorPagingState
 import dev.omnesis.android.ui.common.GatewayErrorView
 import dev.omnesis.android.ui.common.GroupedContent
+import dev.omnesis.android.ui.common.GroupedSearchField
 import dev.omnesis.android.ui.common.ListPagingFooter
 import dev.omnesis.android.ui.common.Loadable
 import dev.omnesis.android.ui.common.PullToRefresh
@@ -290,7 +291,7 @@ private fun MergeCandidatesList(
                 if (isPending) {
                     Text(stringResource(R.string.merge_candidates_hint), style = MaterialTheme.typography.bodyMedium, color = c.textSecondary)
                 }
-                MergeSearchField(query, onQueryChange, stringResource(R.string.merge_search_people))
+                GroupedSearchField(query, stringResource(R.string.merge_search_people), onQueryChange)
                 MergeSegmented(
                     options = MergeCandidateStatus.entries.map {
                         val count = if (it == MergeCandidateStatus.PENDING) page.counts.pending else page.counts.denied

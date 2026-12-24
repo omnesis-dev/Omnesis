@@ -11,14 +11,12 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.UnfoldMore
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -31,7 +29,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import dev.omnesis.android.R
 import dev.omnesis.android.designsystem.components.OmSpinner
@@ -44,6 +41,7 @@ import dev.omnesis.android.ui.common.GroupedContent
 import dev.omnesis.android.ui.common.GroupedOutcome
 import dev.omnesis.android.ui.common.GroupedPage
 import dev.omnesis.android.ui.common.GroupedRow
+import dev.omnesis.android.ui.common.GroupedTextField
 import dev.omnesis.android.ui.common.PickRow
 import dev.omnesis.android.ui.common.RowGroup
 
@@ -121,7 +119,7 @@ internal fun WatchHookEditor(
             ) {
                 row {
                     Column {
-                        AddressField(url, { url = it }, R.string.watch_address, "https://hooks.example.com/omnesis", !busy)
+                        AddressField(url, { url = it }, R.string.watch_address, "https://hooks.example.com/omnesis", !busy, showsLabel = false)
                         failure?.let { FieldFailure(it) }
                     }
                 }
@@ -191,29 +189,20 @@ private fun DestinationRow(option: WatchDestinationChoice, app: String, selected
 }
 
 @Composable
-private fun AddressField(value: String, onChange: (String) -> Unit, @StringRes label: Int, example: String, enabled: Boolean) = GroupedContent {
-    OutlinedTextField(
-        value = value,
-        onValueChange = onChange,
-        label = { Text(stringResource(label)) },
-        placeholder = { Text(example) },
-        enabled = enabled,
-        keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Uri),
-        modifier = Modifier.fillMaxWidth().testTag("watch-hook-address"),
-    )
-}
+private fun AddressField(value: String, onChange: (String) -> Unit, @StringRes label: Int, example: String, enabled: Boolean, showsLabel: Boolean = true) =
+    GroupedContent {
+        GroupedTextField(
+            stringResource(label), value, onChange,
+            placeholder = example, enabled = enabled, showsLabel = showsLabel, keyboardType = KeyboardType.Uri,
+            modifier = Modifier.testTag("watch-hook-address"),
+        )
+    }
 
 @Composable
 private fun TokenField(value: String, onChange: (String) -> Unit, enabled: Boolean) = GroupedContent {
-    OutlinedTextField(
-        value = value,
-        onValueChange = onChange,
-        label = { Text(stringResource(R.string.watch_api_token)) },
-        singleLine = true,
-        enabled = enabled,
-        visualTransformation = PasswordVisualTransformation(),
-        keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Password),
-        modifier = Modifier.fillMaxWidth().testTag("watch-hook-token"),
+    GroupedTextField(
+        stringResource(R.string.watch_api_token), value, onChange,
+        secret = true, enabled = enabled, modifier = Modifier.testTag("watch-hook-token"),
     )
 }
 

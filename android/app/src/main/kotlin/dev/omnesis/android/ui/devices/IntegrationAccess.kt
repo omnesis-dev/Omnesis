@@ -20,8 +20,8 @@ import dev.omnesis.android.ui.access.utf16Prefix
 import dev.omnesis.android.ui.common.GroupedContent
 import dev.omnesis.android.ui.common.GroupedRow
 import dev.omnesis.android.ui.common.GroupedSection
+import dev.omnesis.android.ui.common.GroupedTextField
 import dev.omnesis.android.ui.common.PickRow
-import dev.omnesis.android.ui.settings.gateway.Field
 
 internal const val INTEGRATION_KIND = "integration"
 
@@ -61,7 +61,11 @@ internal fun integrationRedeemCommands(gatewayUrl: String, pairingCode: String):
 internal fun IntegrationPairFields(request: DevicePairingRequest, overview: AccessOverview?, enabled: Boolean, change: (DevicePairingRequest) -> Unit) {
     GroupedSection {
         GroupedContent {
-            Field(request.name, { change(request.copy(name = utf16Prefix(it, MAX_ACCESS_NAME_LENGTH))) }, stringResource(R.string.access_pair_name), enabled = enabled)
+            GroupedTextField(
+                stringResource(R.string.access_pair_name), request.name,
+                { change(request.copy(name = utf16Prefix(it, MAX_ACCESS_NAME_LENGTH))) },
+                enabled = enabled, prose = true,
+            )
         }
     }
     GroupedSection(stringResource(R.string.access_connect_level_heading), stringResource(R.string.access_integration_explanation)) {

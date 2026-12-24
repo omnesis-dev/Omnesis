@@ -7,6 +7,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
@@ -18,6 +19,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -45,7 +47,6 @@ import dev.omnesis.android.ui.common.GroupedSection
 import dev.omnesis.android.ui.common.PageHeader
 import dev.omnesis.android.ui.settings.gateway.BarAction
 import dev.omnesis.android.ui.settings.gateway.Confirm
-import dev.omnesis.android.ui.settings.gateway.Field
 import dev.omnesis.android.ui.settings.gateway.GatewaySettingsScaffold
 import dev.omnesis.android.ui.settings.gateway.GroupedColumn
 import dev.omnesis.android.ui.settings.gateway.NoteRow
@@ -263,7 +264,13 @@ private fun PolicyNameDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(OmSpacing.md)) {
                 Text(note, color = c.textSecondary)
-                Field(name, { name = it }, label = stringResource(R.string.policy_name))
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text(stringResource(R.string.policy_name)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
         },
         confirmButton = { BarAction(confirm, PrivacyPolicyLimits.acceptsName(name)) { onConfirm(name) } },
@@ -283,5 +290,5 @@ private fun PrivacyPolicyPane(state: PrivacyPolicyUiState, actions: PrivacyPolic
     }
     state.error?.let { RefreshFailedGroup(it) }
     val header = state.policy?.familyVersion?.let { stringResource(R.string.policy_version, it) }
-    GroupedSection(header) { PrivacyPolicyText(state.policy?.policy.orEmpty()) }
+    GroupedSection(header) { PrivacyPolicyText(policyTextUnderTitle(state.policy?.policy.orEmpty(), state.displayName())) }
 }

@@ -17,11 +17,13 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.UnfoldMore
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -42,11 +44,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
@@ -54,6 +58,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import dev.omnesis.android.designsystem.theme.OmRadius
 import dev.omnesis.android.designsystem.theme.OmSpacing
 import dev.omnesis.android.designsystem.theme.OmTheme
 
@@ -146,41 +151,78 @@ internal fun GroupedTextField(
     placeholder: String? = null,
     secret: Boolean = false,
     lines: Int = 1,
+    /** Takes line breaks, and grows from [lines] with what is typed. */
+    multiline: Boolean = lines > 1,
     enabled: Boolean = true,
     problem: String? = null,
     /** False where the page already says what the value is. */
     showsLabel: Boolean = true,
     keyboardType: KeyboardType = KeyboardType.Text,
+    /** For something written as prose: the keyboard capitalises and corrects it. */
+    prose: Boolean = false,
+    monospace: Boolean = false,
     onSend: (() -> Unit)? = null,
 ) {
     val c = OmTheme.colors
+    val typed = MaterialTheme.typography.bodyLarge.let { if (monospace) it.copy(fontFamily = FontFamily.Monospace) else it }
     BasicTextField(
         value = value,
         onValueChange = onChange,
         enabled = enabled,
-        singleLine = lines == 1,
+        singleLine = !multiline,
         minLines = lines,
-        textStyle = MaterialTheme.typography.bodyLarge.copy(color = if (enabled) c.textPrimary else c.textMuted),
+        textStyle = typed.copy(color = if (enabled) c.textPrimary else c.textMuted),
         cursorBrush = SolidColor(c.accent),
         visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
         keyboardOptions = KeyboardOptions(
-            capitalization = KeyboardCapitalization.None,
-            autoCorrectEnabled = false,
+            capitalization = if (prose) KeyboardCapitalization.Sentences else KeyboardCapitalization.None,
+            autoCorrectEnabled = prose,
             keyboardType = if (secret) KeyboardType.Password else keyboardType,
             imeAction = if (onSend != null) ImeAction.Send else ImeAction.Default,
         ),
         keyboardActions = KeyboardActions(onSend = { onSend?.invoke() }),
-        modifier = modifier.fillMaxWidth().heightIn(min = 48.dp).semantics {
+        modifier = modifier.fillMaxWidth().semantics {
             contentDescription = label
             problem?.let { error(it) }
         },
     ) { field ->
         Column(verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically)) {
-            if (showsLabel) Text(label, style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+            if (showsLabel) Text(label, style = MaterialTheme.typography.bodySmall, color = if (problem == null) c.textSecondary else c.danger)
             Box {
                 if (value.isEmpty() && !placeholder.isNullOrEmpty()) {
-                    Text(placeholder, style = MaterialTheme.typography.bodyLarge, color = c.textMuted)
+                    Text(placeholder, style = typed, color = c.textMuted)
                 }
+                field()
+            }
+        }
+    }
+}
+
+/** Narrows the list under it. It stands on the page by itself, on the groups' own surface. */
+@Composable
+internal fun GroupedSearchField(query: String, label: String, onQuery: (String) -> Unit) {
+    val c = OmTheme.colors
+    BasicTextField(
+        value = query,
+        onValueChange = onQuery,
+        singleLine = true,
+        textStyle = MaterialTheme.typography.bodyLarge.copy(color = c.textPrimary),
+        cursorBrush = SolidColor(c.accent),
+        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false),
+        modifier = Modifier.fillMaxWidth().semantics { contentDescription = label },
+    ) { field ->
+        Row(
+            Modifier
+                .clip(RoundedCornerShape(OmRadius.large))
+                .background(c.bgSecondary)
+                .heightIn(min = 48.dp)
+                .padding(horizontal = OmSpacing.lg),
+            horizontalArrangement = Arrangement.spacedBy(OmSpacing.md),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Outlined.Search, contentDescription = null, tint = c.textMuted, modifier = Modifier.size(22.dp))
+            Box(Modifier.weight(1f)) {
+                if (query.isEmpty()) Text(label, style = MaterialTheme.typography.bodyLarge, color = c.textMuted)
                 field()
             }
         }

@@ -45,6 +45,7 @@ import dev.omnesis.android.ui.common.ActionRow
 import dev.omnesis.android.ui.common.GroupedContent
 import dev.omnesis.android.ui.common.GroupedRow
 import dev.omnesis.android.ui.common.GroupedSection
+import dev.omnesis.android.ui.common.GroupedTextField
 import dev.omnesis.android.ui.common.LinkRow
 import dev.omnesis.android.ui.common.ToggleRow
 import dev.omnesis.android.ui.common.ValueRow
@@ -254,26 +255,26 @@ internal fun SweepEditorContent(
         failure?.let { FailureNotice(it) }
         GroupedSection {
             GroupedContent {
-                Field(
+                GroupedTextField(
+                    stringResource(R.string.gateway_settings_name),
                     draft.name,
                     { onChange(draft.copy(name = it, id = if (draft.isNew && !typedId) SweepDraft.suggestedId(it) else draft.id)) },
-                    label = stringResource(R.string.gateway_settings_name),
+                    prose = true,
                 )
-                if (draft.isNew) {
-                    Field(
-                        draft.id,
-                        {
-                            typedId = true
-                            onChange(draft.copy(id = it))
-                        },
-                        label = stringResource(R.string.gateway_settings_id),
-                        keyboard = KeyboardType.Ascii,
-                        error = problem == SweepDraft.Problem.ID,
-                    )
-                    if (problem == SweepDraft.Problem.ID) {
-                        Note(stringResource(R.string.gateway_settings_id_must_be_lower_case_letters_digits), Tone.DANGER)
-                    }
-                }
+            }
+            if (draft.isNew) GroupedContent {
+                val wrong = if (problem == SweepDraft.Problem.ID) stringResource(R.string.gateway_settings_id_must_be_lower_case_letters_digits) else null
+                GroupedTextField(
+                    stringResource(R.string.gateway_settings_id),
+                    draft.id,
+                    {
+                        typedId = true
+                        onChange(draft.copy(id = it))
+                    },
+                    keyboardType = KeyboardType.Ascii,
+                    problem = wrong,
+                )
+                wrong?.let { Note(it, Tone.DANGER) }
             }
             ToggleRow(stringResource(R.string.gateway_settings_enabled), draft.enabled) { onChange(draft.copy(enabled = it)) }
         }
@@ -293,14 +294,17 @@ internal fun SweepEditorContent(
         }
         GroupedSection(stringResource(R.string.gateway_settings_what_to_look_for)) {
             GroupedContent {
-                Field(
+                val wrong = if (problem == SweepDraft.Problem.PROMPT) stringResource(R.string.gateway_settings_say_what_this_sweep_should_look_for) else null
+                GroupedTextField(
+                    stringResource(R.string.gateway_settings_what_to_look_for),
                     draft.steeringPrompt,
                     { onChange(draft.copy(steeringPrompt = it)) },
-                    singleLine = false,
-                    minLines = 8,
-                    error = problem == SweepDraft.Problem.PROMPT,
+                    showsLabel = false,
+                    prose = true,
+                    lines = 8,
+                    problem = wrong,
                 )
-                if (problem == SweepDraft.Problem.PROMPT) Note(stringResource(R.string.gateway_settings_say_what_this_sweep_should_look_for), Tone.DANGER)
+                wrong?.let { Note(it, Tone.DANGER) }
             }
         }
     }

@@ -25,7 +25,6 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -45,8 +44,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -68,7 +65,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -339,41 +335,6 @@ internal fun <T> ChoiceRow(
             }
         }
     }
-}
-
-@Composable
-internal fun Field(
-    value: String,
-    onChange: (String) -> Unit,
-    label: String? = null,
-    placeholder: String? = null,
-    modifier: Modifier = Modifier,
-    keyboard: KeyboardType = KeyboardType.Text,
-    monospace: Boolean = false,
-    singleLine: Boolean = true,
-    minLines: Int = 1,
-    enabled: Boolean = true,
-    error: Boolean = false,
-) {
-    val c = OmTheme.colors
-    OutlinedTextField(
-        value = value,
-        onValueChange = onChange,
-        modifier = modifier.fillMaxWidth(),
-        label = label?.let { { Text(it) } },
-        placeholder = placeholder?.let { { Text(it, color = c.textMuted) } },
-        singleLine = singleLine,
-        minLines = minLines,
-        enabled = enabled,
-        isError = error,
-        textStyle = MaterialTheme.typography.bodyMedium.let { if (monospace) it.copy(fontFamily = FontFamily.Monospace) else it },
-        keyboardOptions = KeyboardOptions(autoCorrectEnabled = !monospace && keyboard == KeyboardType.Text, keyboardType = keyboard),
-        colors = OutlinedTextFieldDefaults.colors(
-            focusedBorderColor = c.accent, unfocusedBorderColor = c.border, errorBorderColor = c.danger,
-            focusedTextColor = c.textPrimary, unfocusedTextColor = c.textPrimary, errorTextColor = c.textPrimary,
-            focusedLabelColor = c.accent, unfocusedLabelColor = c.textSecondary, errorLabelColor = c.danger, cursorColor = c.accent,
-        ),
-    )
 }
 
 /** A value to copy: an address, or a command for the gateway's computer. Android hides a [secret] in its clipboard preview. */

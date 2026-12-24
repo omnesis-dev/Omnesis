@@ -3,7 +3,6 @@
 
 package dev.omnesis.android.ui.privacy
 
-import androidx.compose.ui.semantics.liveRegion
 import androidx.activity.compose.BackHandler
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -14,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
@@ -27,8 +27,8 @@ import dev.omnesis.android.transport.dto.PrivacyPolicyTemplate
 import dev.omnesis.android.ui.common.ActionRow
 import dev.omnesis.android.ui.common.GroupedContent
 import dev.omnesis.android.ui.common.GroupedSection
+import dev.omnesis.android.ui.common.GroupedTextField
 import dev.omnesis.android.ui.common.PickRow
-import dev.omnesis.android.ui.settings.gateway.Field
 import dev.omnesis.android.ui.settings.gateway.GatewaySettingsPage
 import dev.omnesis.android.ui.settings.gateway.NoteRow
 import dev.omnesis.android.ui.settings.gateway.Tone
@@ -155,7 +155,10 @@ internal fun PrivacyPolicyCreateContent(
     ) {
         GroupedSection(stringResource(R.string.policy_name)) {
             GroupedContent {
-                Field(state.name, onName, enabled = !state.busy, modifier = Modifier.testTag("policy.name"), error = state.failure != null)
+                GroupedTextField(
+                    stringResource(R.string.policy_name), state.name, onName, Modifier.testTag("policy.name"),
+                    enabled = !state.busy, showsLabel = false, prose = true, problem = state.failure?.text(),
+                )
                 state.failure?.let {
                     Text(it.text(), style = MaterialTheme.typography.bodySmall, color = OmTheme.colors.danger, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                 }

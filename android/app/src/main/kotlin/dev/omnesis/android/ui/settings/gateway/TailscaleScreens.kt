@@ -30,6 +30,7 @@ import dev.omnesis.android.transport.settings.phase
 import dev.omnesis.android.ui.common.ActionRow
 import dev.omnesis.android.ui.common.GroupedContent
 import dev.omnesis.android.ui.common.GroupedSection
+import dev.omnesis.android.ui.common.GroupedTextField
 import dev.omnesis.android.ui.common.ToggleRow
 import dev.omnesis.android.ui.common.ValueRow
 
@@ -270,7 +271,11 @@ private fun Rename(device: TailscaleDevice, name: String, onChange: (String) -> 
     val long = typed.length > TAILSCALE_NAME_LIMIT
     GroupedContent {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OmSpacing.sm)) {
-            Field(name, onChange, modifier = Modifier.weight(1f), keyboard = KeyboardType.Ascii, error = long)
+            GroupedTextField(
+                stringResource(R.string.gateway_settings_device_name), name, onChange, Modifier.weight(1f),
+                showsLabel = false, keyboardType = KeyboardType.Ascii,
+                problem = if (long) stringResource(R.string.gateway_settings_use_63_characters_or_fewer) else null,
+            )
             TextButton(onClick = onSave, enabled = free && typed.isNotEmpty() && typed != device.deviceName && !long) { Text(stringResource(R.string.settings_save)) }
         }
         if (long) Note(stringResource(R.string.gateway_settings_use_63_characters_or_fewer), Tone.DANGER)

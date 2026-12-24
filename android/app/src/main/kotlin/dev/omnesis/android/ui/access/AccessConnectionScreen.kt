@@ -29,6 +29,7 @@ import dev.omnesis.android.ui.common.GroupedContent
 import dev.omnesis.android.ui.common.GroupedRow
 import dev.omnesis.android.ui.common.GroupedSection
 import dev.omnesis.android.ui.common.GroupedSwitch
+import dev.omnesis.android.ui.common.GroupedTextField
 import dev.omnesis.android.ui.common.PageHeader
 import dev.omnesis.android.ui.common.PickRow
 import dev.omnesis.android.ui.common.StatusLine
@@ -36,7 +37,6 @@ import dev.omnesis.android.ui.common.TimeFormat
 import dev.omnesis.android.ui.common.ValueRow
 import dev.omnesis.android.ui.settings.gateway.BarAction
 import dev.omnesis.android.ui.settings.gateway.CopyRow
-import dev.omnesis.android.ui.settings.gateway.Field
 import dev.omnesis.android.ui.settings.gateway.GatewaySettingsPage
 import dev.omnesis.android.ui.settings.gateway.NoteRow
 import dev.omnesis.android.ui.settings.gateway.SaveAction
@@ -199,7 +199,7 @@ internal fun AccessFieldRow(
     value: String, onChange: (String) -> Unit, label: String, placeholder: String? = null, keyboard: KeyboardType = KeyboardType.Text,
     enabled: Boolean = true, problem: String? = null,
 ) = GroupedContent {
-    Field(value, onChange, label, placeholder, keyboard = keyboard, enabled = enabled, error = problem != null)
+    GroupedTextField(label, value, onChange, placeholder = placeholder, enabled = enabled, problem = problem, keyboardType = keyboard)
     problem?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = OmTheme.colors.danger, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
 }
 

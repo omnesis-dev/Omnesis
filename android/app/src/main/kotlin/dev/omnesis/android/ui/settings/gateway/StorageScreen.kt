@@ -50,6 +50,7 @@ import dev.omnesis.android.ui.common.ActionRow
 import dev.omnesis.android.ui.common.GroupedContent
 import dev.omnesis.android.ui.common.GroupedRow
 import dev.omnesis.android.ui.common.GroupedSection
+import dev.omnesis.android.ui.common.GroupedTextField
 import dev.omnesis.android.ui.common.LinkRow
 import dev.omnesis.android.ui.common.ValueRow
 import java.text.NumberFormat
@@ -292,14 +293,15 @@ internal fun StorageLimitContent(
             footer = stringResource(R.string.gateway_settings_storage_pauses_at_limit) + " " + stringResource(R.string.gateway_settings_storage_limit_clear),
         ) {
             GroupedContent {
-                Field(
+                val wrong = if (problem) stringResource(R.string.gateway_settings_enter_a_positive_storage_limit_or_clear) else null
+                GroupedTextField(
+                    stringResource(R.string.gateway_settings_storage_limit_gb),
                     text,
                     { text = it },
-                    label = stringResource(R.string.gateway_settings_storage_limit_gb),
-                    keyboard = KeyboardType.Decimal,
-                    error = problem,
+                    keyboardType = KeyboardType.Decimal,
+                    problem = wrong,
                 )
-                if (problem) Note(stringResource(R.string.gateway_settings_enter_a_positive_storage_limit_or_clear), Tone.DANGER)
+                wrong?.let { Note(it, Tone.DANGER) }
             }
         }
     }

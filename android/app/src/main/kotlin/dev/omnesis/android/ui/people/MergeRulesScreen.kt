@@ -24,13 +24,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Person
-import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -53,15 +50,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -71,7 +65,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.omnesis.android.R
 import dev.omnesis.android.designsystem.components.LoadingView
 import dev.omnesis.android.designsystem.components.SourceIconModel
-import dev.omnesis.android.designsystem.theme.OmRadius
 import dev.omnesis.android.designsystem.theme.OmSpacing
 import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.designsystem.theme.OmnesisTheme
@@ -85,6 +78,7 @@ import dev.omnesis.android.ui.common.CursorPagingState
 import dev.omnesis.android.ui.common.GatewayErrorView
 import dev.omnesis.android.ui.common.GroupedContent
 import dev.omnesis.android.ui.common.GroupedPage
+import dev.omnesis.android.ui.common.GroupedSearchField
 import dev.omnesis.android.ui.common.ListPagingFooter
 import dev.omnesis.android.ui.common.Loadable
 import dev.omnesis.android.ui.common.PageHeader
@@ -270,7 +264,7 @@ private fun MergedPeopleList(
         item("controls") {
             Column(verticalArrangement = Arrangement.spacedBy(OmSpacing.md)) {
                 Text(stringResource(R.string.merge_rules_hint), style = MaterialTheme.typography.bodyMedium, color = c.textSecondary)
-                MergeSearchField(query, onQueryChange, stringResource(R.string.merge_search_people))
+                GroupedSearchField(query, stringResource(R.string.merge_search_people), onQueryChange)
                 MergeSegmented(
                     options = MergeTriggerFilter.entries.map { stringResource(it.label) },
                     selectedIndex = filter.ordinal,
@@ -612,54 +606,6 @@ data class MergeIdentity(
 }
 
 // --- Shared toolbar widgets ------------------------------------------------
-
-/** Search field of the merged people, possible duplicates and merge pages. */
-@Composable
-internal fun MergeSearchField(query: String, onQueryChange: (String) -> Unit, placeholder: String) =
-    MergeTextField(query, onQueryChange, placeholder) {
-        Icon(
-            Icons.Outlined.Search,
-            contentDescription = null,
-            tint = OmTheme.colors.textMuted,
-            modifier = Modifier.size(18.dp),
-        )
-    }
-
-@Composable
-internal fun MergeTextField(
-    value: String,
-    onValueChange: (String) -> Unit,
-    placeholder: String,
-    leading: (@Composable () -> Unit)? = null,
-) {
-    val c = OmTheme.colors
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(OmRadius.medium))
-            .background(c.bgTertiary)
-            .border(1.dp, c.border, RoundedCornerShape(OmRadius.medium))
-            .heightIn(min = 48.dp)
-            .padding(horizontal = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        leading?.invoke()
-        Box(Modifier.weight(1f)) {
-            if (value.isEmpty()) {
-                Text(placeholder, fontSize = 14.sp, color = c.textMuted)
-            }
-            BasicTextField(
-                value = value,
-                onValueChange = onValueChange,
-                textStyle = TextStyle(color = c.textPrimary, fontSize = 14.sp),
-                cursorBrush = SolidColor(c.accent),
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-    }
-}
 
 /** Segmented control matching the iOS native picker look (active segment = bgPrimary). */
 @OptIn(ExperimentalMaterial3Api::class)

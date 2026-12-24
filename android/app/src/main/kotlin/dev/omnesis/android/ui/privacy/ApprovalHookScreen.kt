@@ -3,7 +3,6 @@
 
 package dev.omnesis.android.ui.privacy
 
-import dev.omnesis.android.ui.common.joinedAbove
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -37,12 +36,13 @@ import dev.omnesis.android.ui.common.GatewayErrorView
 import dev.omnesis.android.ui.common.GroupedContent
 import dev.omnesis.android.ui.common.GroupedRow
 import dev.omnesis.android.ui.common.GroupedSection
+import dev.omnesis.android.ui.common.GroupedTextField
 import dev.omnesis.android.ui.common.PickRow
 import dev.omnesis.android.ui.common.StatusLine
 import dev.omnesis.android.ui.common.ToggleRow
+import dev.omnesis.android.ui.common.joinedAbove
 import dev.omnesis.android.ui.settings.gateway.Confirm
 import dev.omnesis.android.ui.settings.gateway.CopyRow
-import dev.omnesis.android.ui.settings.gateway.Field
 import dev.omnesis.android.ui.settings.gateway.GatewaySettingsPage
 import dev.omnesis.android.ui.settings.gateway.GatewaySettingsScaffold
 import dev.omnesis.android.ui.settings.gateway.NoteRow
@@ -187,7 +187,12 @@ private fun ColumnScope.HookForm(state: ApprovalHookUiState, settings: ApprovalH
     val form = state.form
     val enabled = !state.busy
     GroupedSection(stringResource(R.string.hook_service_address), stringResource(R.string.approval_hook_url_hint)) {
-        GroupedContent { Field(form.url, { actions.change(form.url(it)) }, placeholder = EXAMPLE_URL, keyboard = KeyboardType.Uri, enabled = enabled) }
+        GroupedContent { 
+            GroupedTextField(
+                stringResource(R.string.hook_service_address), form.url, { actions.change(form.url(it)) },
+                placeholder = EXAMPLE_URL, enabled = enabled, showsLabel = false, keyboardType = KeyboardType.Uri,
+            )
+        }
     }
     GroupedSection(stringResource(R.string.hook_checked_title)) {
         PickRow(stringResource(R.string.hook_signed), form.signed, enabled, stringResource(R.string.approval_hook_signed_hint)) { actions.change(form.signed(true)) }
@@ -195,7 +200,11 @@ private fun ColumnScope.HookForm(state: ApprovalHookUiState, settings: ApprovalH
     }
     if (form.signed) GroupedSection(stringResource(R.string.hook_public_key), stringResource(R.string.approval_hook_key_hint)) {
         GroupedContent {
-            Field(form.publicKey, { actions.change(form.publicKey(it)) }, keyboard = KeyboardType.Ascii, monospace = true, singleLine = false, minLines = 4, enabled = enabled)
+            GroupedTextField(
+                stringResource(R.string.hook_public_key), form.publicKey, { actions.change(form.publicKey(it)) },
+                placeholder = "-----BEGIN PUBLIC KEY-----", lines = 4, enabled = enabled, showsLabel = false,
+                keyboardType = KeyboardType.Ascii, monospace = true,
+            )
         }
     }
     GroupedSection(footer = stringResource(R.string.hook_saving_help).takeIf { settings.enabled }) {

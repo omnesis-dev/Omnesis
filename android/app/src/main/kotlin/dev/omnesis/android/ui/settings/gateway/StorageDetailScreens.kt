@@ -48,6 +48,7 @@ import dev.omnesis.android.transport.settings.visibleTrims
 import dev.omnesis.android.ui.common.ActionRow
 import dev.omnesis.android.ui.common.GroupedContent
 import dev.omnesis.android.ui.common.GroupedSection
+import dev.omnesis.android.ui.common.GroupedTextField
 import dev.omnesis.android.ui.common.LinkRow
 import dev.omnesis.android.ui.common.ToggleRow
 import dev.omnesis.android.ui.common.ValueRow
@@ -147,18 +148,19 @@ private fun Retention(current: Int?, busy: Boolean, onClear: () -> Unit, onRevie
         stringResource(R.string.gateway_settings_omnesis_will_automatically_remove_older),
     ) {
         GroupedContent {
-            Field(
+            val wrong = if (problem) stringResource(R.string.gateway_settings_enter_a_number_of_days_from_1_to, number(MAX_RETENTION_DAYS)) else null
+            GroupedTextField(
+                stringResource(R.string.gateway_settings_days_to_keep),
                 days,
                 {
                     days = it
                     problem = false
                 },
-                label = stringResource(R.string.gateway_settings_days_to_keep),
                 placeholder = stringResource(R.string.gateway_settings_keep_all_dates),
-                keyboard = KeyboardType.Number,
-                error = problem,
+                keyboardType = KeyboardType.Number,
+                problem = wrong,
             )
-            if (problem) Note(stringResource(R.string.gateway_settings_enter_a_number_of_days_from_1_to, number(MAX_RETENTION_DAYS)), Tone.DANGER)
+            wrong?.let { Note(it, Tone.DANGER) }
         }
         ActionRow(stringResource(R.string.gateway_settings_save_rolling_retention), enabled = !busy && days != saved) {
             val count = days.trim().toIntOrNull()?.takeIf { it in 1..MAX_RETENTION_DAYS }

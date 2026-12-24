@@ -23,6 +23,7 @@ import dev.omnesis.android.ui.common.ActionRow
 import dev.omnesis.android.ui.common.DisclosureRow
 import dev.omnesis.android.ui.common.GroupedContent
 import dev.omnesis.android.ui.common.GroupedSection
+import dev.omnesis.android.ui.common.GroupedTextField
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -99,7 +100,11 @@ internal fun StandingInstructionsContent(
                 if (limit == null) null else stringResource(R.string.gateway_settings_bytes, number(state.bytes), number(limit)),
             ) {
                 GroupedContent {
-                    Field(state.text, onType, monospace = true, singleLine = false, minLines = 12, error = state.overLimit)
+                    GroupedTextField(
+                        stringResource(R.string.gateway_settings_instructions_markdown), state.text, onType,
+                        showsLabel = false, monospace = true, lines = 12,
+                        problem = if (state.overLimit && limit != null) stringResource(R.string.gateway_settings_bytes, number(state.bytes), number(limit)) else null,
+                    )
                     if (state.saved && !state.dirty) Note(stringResource(R.string.gateway_settings_saved_the_next_agent_run_reads_it), Tone.SUCCESS)
                 }
                 if (state.dirty) ActionRow(stringResource(R.string.gateway_settings_discard_changes), enabled = !state.working) { discarding = true }

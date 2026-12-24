@@ -51,7 +51,7 @@ struct PrivacyPolicyPane: View {
     private var content: some View {
         if let policy = model.document {
             Section {
-                PrivacyPolicyText(text: policy.policy)
+                PrivacyPolicyText(text: PrivacyPolicyText.underTitle(policy.policy, title: privacyPolicyDisplayName(model.name)))
             } header: {
                 if let version = policy.familyVersion {
                     Text(String(localized: "Version \(version)"))
@@ -75,6 +75,16 @@ struct PrivacyPolicyPane: View {
 @available(iOS 17.0, *)
 struct PrivacyPolicyText: View {
     let text: String
+
+    /// `text` without its first heading where that only repeats `title`, which the page already shows above it.
+    static func underTitle(_ text: String, title: String) -> String {
+        let body = text.drop(while: \.isWhitespace)
+        let first = body.prefix { !$0.isNewline }
+        guard first.hasPrefix("# ") else { return text }
+        let heading = first.dropFirst(2).trimmingCharacters(in: .whitespaces)
+        guard heading.caseInsensitiveCompare(title.trimmingCharacters(in: .whitespaces)) == .orderedSame else { return text }
+        return String(body.dropFirst(first.count).drop(while: \.isWhitespace))
+    }
 
     var body: some View {
         MarkdownView(text: text)

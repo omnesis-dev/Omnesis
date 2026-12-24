@@ -25,6 +25,7 @@ import dev.omnesis.android.transport.settings.PhoneRoute
 import dev.omnesis.android.ui.common.ActionRow
 import dev.omnesis.android.ui.common.GroupedContent
 import dev.omnesis.android.ui.common.GroupedSection
+import dev.omnesis.android.ui.common.GroupedTextField
 import dev.omnesis.android.ui.common.PageHeader
 
 /** Where agents may reach the gateway's MCP server. */
@@ -141,14 +142,16 @@ internal fun OwnAddressContent(
             stringResource(R.string.gateway_settings_an_https_address_you_run_in_front_of),
         ) {
             GroupedContent {
-                Field(
+                GroupedTextField(
+                    stringResource(R.string.gateway_settings_the_address_you_publish_this_gateway_at),
                     address,
                     {
                         address = it
                         actions.forgetCheck()
                     },
                     placeholder = "https://omnesis.example.org",
-                    keyboard = KeyboardType.Uri,
+                    showsLabel = false,
+                    keyboardType = KeyboardType.Uri,
                 )
             }
             ActionRow(

@@ -56,7 +56,9 @@ import dev.omnesis.android.transport.settings.title
 import dev.omnesis.android.ui.common.ActionRow
 import dev.omnesis.android.ui.common.GroupedContent
 import dev.omnesis.android.ui.common.GroupedRow
+import dev.omnesis.android.ui.common.GroupedSearchField
 import dev.omnesis.android.ui.common.GroupedSection
+import dev.omnesis.android.ui.common.GroupedTextField
 import dev.omnesis.android.ui.common.ValueRow
 import javax.inject.Inject
 import kotlinx.coroutines.launch
@@ -157,8 +159,8 @@ internal fun ConfigurationContent(
     }
     GatewaySettingsPage(stringResource(R.string.gateway_settings_advanced_configuration), navigation.onBack, bottomBar = { SaveBar(state, actions.review) }) {
         Notices(state, actions.retry)
+        GroupedSearchField(search, stringResource(R.string.gateway_settings_name_description_or_config_path)) { search = it }
         GroupedSection {
-            GroupedContent { Field(search, { search = it }, placeholder = stringResource(R.string.gateway_settings_name_description_or_config_path)) }
             val all = stringResource(R.string.gateway_settings_all_settings)
             val set = stringResource(R.string.gateway_settings_set_in_config, number(draft.overrides(schema, emptyList())))
             ChoiceRow(stringResource(R.string.gateway_settings_show), listOf(false, true), setOnly, name = { if (it) set else all }, onSelect = { setOnly = it })
@@ -261,7 +263,7 @@ private fun NewEntry(taken: List<String>, onAdd: (String) -> Unit) = GroupedSect
     var key by remember { mutableStateOf("") }
     GroupedContent {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OmSpacing.sm)) {
-            Field(key, { key = it }, label = stringResource(R.string.gateway_settings_new_name), modifier = Modifier.weight(1f), keyboard = KeyboardType.Ascii)
+            GroupedTextField(stringResource(R.string.gateway_settings_new_name), key, { key = it }, Modifier.weight(1f), keyboardType = KeyboardType.Ascii)
             TextButton(
                 enabled = key.isNotBlank() && key.trim() !in taken,
                 onClick = {
@@ -371,19 +373,19 @@ private fun TextSetting(
     val list = node.kind == "stringArray"
     val fallback = configText(node.defaultValue)
     GroupedContent {
-        Field(
+        GroupedTextField(
+            label,
             text,
             { typed ->
                 onText(typed)
                 actions.edit { type(path, node, typed) }
             },
-            label = label,
             placeholder = if (fallback.isEmpty()) stringResource(R.string.gateway_settings_unset) else stringResource(R.string.gateway_settings_default_2, fallback),
             monospace = true,
-            singleLine = !list,
+            multiline = list,
             // The decimal keyboard has no minus sign.
-            keyboard = if (node.kind == "number" && (node.constraints?.min ?: -1.0) >= 0) KeyboardType.Decimal else KeyboardType.Ascii,
-            error = state.draft?.rejected?.containsKey(path) == true,
+            keyboardType = if (node.kind == "number" && (node.constraints?.min ?: -1.0) >= 0) KeyboardType.Decimal else KeyboardType.Ascii,
+            problem = state.draft?.rejected?.get(path)?.let { stringResource(R.string.gateway_settings_this_setting_does_not_take_that_value) },
         )
         if (list) Note(stringResource(R.string.gateway_settings_one_per_line))
     }

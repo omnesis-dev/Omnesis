@@ -4,7 +4,6 @@
 package dev.omnesis.android.ui.sources.add
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,19 +11,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Computer
 import androidx.compose.material.icons.outlined.PhoneAndroid
-import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -36,13 +30,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -53,7 +43,6 @@ import dev.omnesis.android.designsystem.components.LoadingStyle
 import dev.omnesis.android.designsystem.components.LoadingView
 import dev.omnesis.android.designsystem.components.SourceIcon
 import dev.omnesis.android.designsystem.components.SourceIconModel
-import dev.omnesis.android.designsystem.theme.OmRadius
 import dev.omnesis.android.designsystem.theme.OmSpacing
 import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.designsystem.theme.OmnesisTheme
@@ -61,6 +50,7 @@ import dev.omnesis.android.transport.sourcesetup.HostDevice
 import dev.omnesis.android.transport.sourcesetup.SourceOffer
 import dev.omnesis.android.ui.common.GatewayErrorView
 import dev.omnesis.android.ui.common.GroupedRow
+import dev.omnesis.android.ui.common.GroupedSearchField
 import dev.omnesis.android.ui.common.Loadable
 import dev.omnesis.android.ui.common.RowGroup
 import dev.omnesis.android.ui.devices.DevicesViewModel
@@ -140,7 +130,7 @@ internal fun AddSourceCatalogue(
             val catalogue = state.value
             val tiles = catalogue.tiles(filter)
             SourcePageColumn(Modifier) {
-                if (catalogue.offers.isNotEmpty()) FilterField(filter, onFilter)
+                if (catalogue.offers.isNotEmpty()) GroupedSearchField(filter, stringResource(R.string.add_source_filter), onFilter)
                 RowGroup {
                     link(
                         text(R.string.add_source_phone_sources_title),
@@ -165,37 +155,6 @@ internal fun AddSourceCatalogue(
                         tiles.forEach { tile -> row(hasIcon = true) { CatalogueRow(tile) { onPick(tile.offer) } } }
                     }
                 }
-            }
-        }
-    }
-}
-
-@Composable
-private fun FilterField(filter: String, onFilter: (String) -> Unit) {
-    val c = OmTheme.colors
-    val label = stringResource(R.string.add_source_filter)
-    BasicTextField(
-        value = filter,
-        onValueChange = onFilter,
-        singleLine = true,
-        textStyle = MaterialTheme.typography.bodyLarge.copy(color = c.textPrimary),
-        cursorBrush = SolidColor(c.accent),
-        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false),
-        modifier = Modifier.fillMaxWidth().semantics { contentDescription = label },
-    ) { field ->
-        Row(
-            Modifier
-                .clip(RoundedCornerShape(OmRadius.large))
-                .background(c.bgSecondary)
-                .heightIn(min = 48.dp)
-                .padding(horizontal = OmSpacing.lg),
-            horizontalArrangement = Arrangement.spacedBy(OmSpacing.md),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(Icons.Outlined.Search, contentDescription = null, tint = c.textMuted, modifier = Modifier.size(22.dp))
-            Box(Modifier.weight(1f)) {
-                if (filter.isEmpty()) Text(label, style = MaterialTheme.typography.bodyLarge, color = c.textMuted)
-                field()
             }
         }
     }
