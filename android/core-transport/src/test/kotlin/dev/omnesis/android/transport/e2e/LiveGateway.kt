@@ -3,6 +3,7 @@
 
 package dev.omnesis.android.transport.e2e
 
+import dev.omnesis.android.transport.client.AdminClient
 import dev.omnesis.android.transport.dto.OmnesisJson
 import dev.omnesis.android.transport.http.GatewayHttp
 import dev.omnesis.android.transport.http.StepUpConfirm
@@ -85,4 +86,12 @@ internal suspend fun <T> eventually(what: String, read: suspend () -> T, ready: 
         delay(250)
     }
     throw AssertionError("timed out waiting for $what; the last answer was ${read()}")
+}
+
+/** Removes a source and waits for its data to go: until then the gateway refuses to add it again. */
+internal suspend fun AdminClient.removeSourceCompletely(sourceId: String) {
+    removeSource(sourceId)
+    eventually("$sourceId to be removed", { sourceInventory() }) { inventory ->
+        inventory.pendingRemovals.none { it.id == sourceId }
+    }
 }

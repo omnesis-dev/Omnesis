@@ -21,8 +21,8 @@
  * `gateway.memoryLimitMb`, else the container's limit, else the host's memory).
  * The io and search pools reach their full sizes from 16 GB:
  *
- * - io: one worker per 2.5 GiB, between 2 and 6. Two is the floor because one
- *   slot is reserved for interactive reads (`gateway.ioReservedUserSlots`).
+ * - io: one worker per 2.5 GiB, between 2 and 6. Two is the floor because at
+ *   least one is reserved for interactive reads (`gateway.ioReservedUserSlots`).
  * - search: one worker per 5 GiB, between 1 and 3.
  * - cpu: half the cores less two, at least two, capped at one worker per
  *   4 GiB and at least one. The cpu pool is bursty background batch compute

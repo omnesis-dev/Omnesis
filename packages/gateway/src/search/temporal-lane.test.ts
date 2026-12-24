@@ -299,6 +299,38 @@ describe("temporalLaneCandidates", () => {
     expect(run(db, lane({ text: "Stellarsound receipt" }), { allowed: [] }).candidates).toEqual([]);
   });
 
+  it("ranks nothing when no chunk in the window has a type or source the search accepts", () => {
+    widen(db);
+    const asked: number[] = [];
+    const usearch = exactIndex(db, asked);
+    const request = lane({
+      text: "Stellarsound receipt",
+      vector: axis(1),
+      eventDocumentIds: ["event-booking"],
+    });
+    for (const filters of [
+      { documentTypes: ["knowledge"] },
+      { sourceIds: ["whatsapp:local"] },
+      { documentTypes: ["email"], sourceIds: ["whatsapp:local"] },
+    ]) {
+      expect(run(db, request, { filters, usearch }).candidates).toEqual([]);
+    }
+    // The last pair overlaps the window by type, so its lists were ranked.
+    expect(asked).toHaveLength(1);
+  });
+
+  it("finds an accepted document that is in the window only by event time", () => {
+    db.prepare(
+      "UPDATE chunks SET document_type = 'event' WHERE document_id = 'event-booking'",
+    ).run();
+    const { candidates } = run(
+      db,
+      lane({ text: "studio booking", eventDocumentIds: ["event-booking"] }),
+      { filters: { documentTypes: ["event"] } },
+    );
+    expect(candidates.map((c) => c.documentId)).toEqual(["event-booking"]);
+  });
+
   it("widens its ranked head when the filters reject most of it", () => {
     // Forty in-window chat chunks outrank the one permitted email on words.
     const chats: Doc[] = [];

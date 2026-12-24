@@ -35,7 +35,7 @@ final class GatewayLiveE2ESourceAdminTests: GatewayLiveE2ECase {
         XCTAssertEqual(outcome.deviceIds, [hall])
         let unread = try await admin.sourceWatermark(sourceId: id)
         XCTAssertNil(unread)
-        try await admin.removeSource(sourceId: id)
+        try await removeSourceCompletely(id)
     }
 
     func testASourceSaysHowFarItHasRead() async throws {
@@ -66,7 +66,7 @@ final class GatewayLiveE2ESourceAdminTests: GatewayLiveE2ECase {
         var last: HistoryImportEvent?
         try await admin.followHistoryImport(sourceId: id, flowId: slow.flowId) { last = $0 }
         guard case .failed = last else { return XCTFail("\(String(describing: last))") }
-        try await admin.removeSource(sourceId: id)
+        try await removeSourceCompletely(id)
     }
 
     func testWebCaptureIsPausedAndADomainLeftOut() async throws {

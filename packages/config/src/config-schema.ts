@@ -2042,7 +2042,7 @@ const gateway = z
       .int()
       .nonnegative()
       .describe(
-        "Read-worker slots kept free of background compute so an interactive read never waits behind an in-flight background scan. Clamped to ioConcurrency-1. Default 1; 0 disables.",
+        "Read-worker slots kept free of background compute so an interactive read never waits behind an in-flight background scan; these workers also keep the gateway's own OS priority. Clamped to ioConcurrency-1. Default: 2 with at least 4 read workers, otherwise 1; 0 disables.",
       )
       .optional(),
     /**
@@ -2141,8 +2141,8 @@ const gateway = z
       )
       .optional(),
     /**
-     * OS nice value for the background compute worker threads (cpu + io
-     * pools). Reniced DOWN so the kernel prefers the main event loop (real-time
+     * OS nice value for the background compute worker threads (the cpu
+     * pool, and the io workers not reserved for interactive reads). Reniced DOWN so the kernel prefers the main event loop (real-time
      * search + Briefs/Loops/Calendar reads), the writer, and the embedder under
      * core contention. Range -20..19 (higher = lower priority); Linux-only.
      * Default 10.

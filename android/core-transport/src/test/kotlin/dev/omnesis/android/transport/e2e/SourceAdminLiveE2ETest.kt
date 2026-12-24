@@ -63,7 +63,7 @@ class SourceAdminLiveE2ETest {
             setup.joinSource(id, live.fixture.hallDeviceId, mapOf("folder" to "/home/hall/$account"))
             block(id)
         } finally {
-            admin.removeSource(id)
+            admin.removeSourceCompletely(id)
         }
     }
 

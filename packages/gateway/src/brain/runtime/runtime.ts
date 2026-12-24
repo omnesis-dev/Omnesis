@@ -594,7 +594,14 @@ export async function createCognitionRuntime(
   ]);
 
   const basePorts: ToolPorts = {
-    search: ports.createGatewaySearchPort(deps.searchPipeline, deps.syncStatus, deps.db),
+    search: ports.createGatewaySearchPort(
+      deps.searchPipeline,
+      deps.syncStatus,
+      deps.db,
+      undefined,
+      true,
+      "background",
+    ),
     document: ports.createGatewayDocumentPort(deps.db, deps.syncStatus, {
       graphContext: deps.searchPipeline.agentSearchV2Enabled,
       requireCitationRead: true,

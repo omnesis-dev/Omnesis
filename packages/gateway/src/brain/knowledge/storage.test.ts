@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import Database from "better-sqlite3";
-import { beforeEach, afterEach, describe, it, expect } from "vitest";
+import { beforeEach, afterEach, describe, it, expect, vi } from "vitest";
 import { ANNOTATION_CONTEXT_VERIFIER } from "../annotation-verification.js";
 import { parseClaimMarkup } from "./claims.js";
 import {
@@ -24,6 +24,7 @@ import {
 } from "./storage.js";
 import { CONTEXTUAL_VERIFIER, knowledgeClaimContexts } from "./claim-context.js";
 import { MAX_LISTED_DEPENDENCY_CONFLICTS } from "./storage-validation.js";
+import { createKnowledgeWorkTables } from "./work-schema.js";
 import type { SaveKnowledgeNodeInput } from "./types.js";
 
 let db: Database.Database;
@@ -404,6 +405,31 @@ describe("source revisions and privacy", () => {
     );
     expect(repaired.node).toMatchObject({ revision: 3 });
     expect(getKnowledgeNode(db, "project")?.validity).not.toBe("stale");
+  });
+});
+
+describe("listing nodes", () => {
+  it("reads one kind through its index, and lists what a full listing does", () => {
+    createKnowledgeWorkTables(db);
+    for (const [id, kind] of [
+      ["a-root", "root"],
+      ["b-page", "wiki"],
+      ["c-page", "wiki"],
+    ] as const)
+      saveKnowledgeNode(db, input(id, { kind }), 10);
+    const all = listKnowledgeNodes(db);
+    expect(all).toHaveLength(3);
+    const prepare = vi.spyOn(db, "prepare");
+    expect(listKnowledgeNodes(db, { kind: "wiki" })).toEqual(
+      all.filter((node) => node.kind === "wiki"),
+    );
+    const sql = prepare.mock.calls[0]![0];
+    prepare.mockRestore();
+    const plan = db
+      .prepare<unknown[], { detail: string }>(`EXPLAIN QUERY PLAN ${sql}`)
+      .all("wiki", 0, "", 10)
+      .map((row) => row.detail);
+    expect(plan.join()).toContain("USING INDEX knowledge_nodes_kind_id (kind=? AND id>?)");
   });
 });
 
