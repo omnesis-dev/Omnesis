@@ -25,6 +25,7 @@ import dev.omnesis.android.designsystem.theme.OmnesisTheme
 import dev.omnesis.android.transport.dto.PersonSummary
 import dev.omnesis.android.transport.dto.RecordingParticipantDto
 import dev.omnesis.android.transport.dto.RecordingSpeakerDto
+import dev.omnesis.android.transport.dto.RecordingSuggestion
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -60,7 +61,6 @@ class RecordingSpeakersScreenshotTest {
             onRetry = {},
             onSetSelf = {},
             onChoosePerson = {},
-            onName = {},
             onClear = {},
         )
     }
@@ -96,6 +96,8 @@ class RecordingSpeakersScreenshotTest {
         load = RecordingSpeakersUiState.Load.Loaded,
         speakers = speakers,
         saving = setOf(4),
+        message = "The change could not be saved. Try again.",
+        messageAbout = 3,
     )
 
     private val loading = RecordingSpeakersUiState(load = RecordingSpeakersUiState.Load.Loading)
@@ -129,6 +131,11 @@ class RecordingSpeakersScreenshotTest {
     @Test fun error_light() = capture("recording_speakers_error_light", false) { content(failed) }
     @Test fun error_dark() = capture("recording_speakers_error_dark", true) { content(failed) }
 
+    private val suggested = listOf(
+        RecordingSuggestion("person:p-sarah", "person", "p-sarah", "Sarah Mendez", evidence = "Design sync"),
+        RecordingSuggestion("person:p-david", "person", "p-david", "David Lin", evidence = "Design sync"),
+    )
+
     private val picker = PersonPickerState(
         speaker = 3,
         query = "ja",
@@ -155,7 +162,7 @@ class RecordingSpeakersScreenshotTest {
                     .background(OmTheme.colors.bgSecondary),
             ) {
                 BottomSheetDefaults.DragHandle(Modifier.align(Alignment.CenterHorizontally))
-                PersonPickerContent(picker = state, onQueryChange = {}, onPick = {})
+                PersonPickerContent(picker = state, onQueryChange = {}, onPick = {}, onUseName = {}, suggestions = suggested)
             }
         }
     }
@@ -166,6 +173,9 @@ class RecordingSpeakersScreenshotTest {
     @Test fun searching_dark() = capture("recording_speakers_searching_dark", true) {
         sheet(picker.copy(results = emptyList(), searching = true))
     }
+
+    @Test fun picker_blank_light() = capture("recording_speakers_picker_blank_light", false) { sheet(picker.copy(query = "")) }
+    @Test fun picker_blank_dark() = capture("recording_speakers_picker_blank_dark", true) { sheet(picker.copy(query = "")) }
 
     @Test fun picker_light() = capture("recording_speakers_picker_light", false) { sheet(picker) }
     @Test fun picker_dark() = capture("recording_speakers_picker_dark", true) { sheet(picker) }

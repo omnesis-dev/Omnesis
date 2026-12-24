@@ -9,14 +9,11 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.RecordVoiceOver
-import androidx.compose.ui.draw.clip
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import dev.omnesis.android.designsystem.components.LoadingRows
-import dev.omnesis.android.designsystem.theme.OmRadius
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,7 +26,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CloudDone
@@ -156,7 +152,7 @@ fun RecordingContent(
     val c = OmTheme.colors
     LazyColumn(
         modifier = modifier.fillMaxSize().background(c.bgPrimary),
-        verticalArrangement = Arrangement.spacedBy(OmSpacing.md),
+        verticalArrangement = Arrangement.spacedBy(OmSpacing.xl),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(OmSpacing.lg),
     ) {
         val recording = state.recording
@@ -181,41 +177,35 @@ fun RecordingContent(
         }
         if (state.recent.isNotEmpty()) {
             item {
-                Text(
-                    "On this phone",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = c.textSecondary,
-                    modifier = Modifier.padding(top = OmSpacing.sm),
-                )
+                RecordingGroup("On this phone") {
+                    state.recent.forEach { recent -> row(IconSize) { RecentRow(recent, onDelete) } }
+                }
             }
-            items(state.recent, key = { it.id }) { recent -> RecentRow(recent, onDelete) }
         }
-        val gateway = state.gatewayRecent
-        if (gateway !is GatewayRecent.Hidden) {
-            item {
-                Text(
-                    "Recent recordings",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = c.textSecondary,
-                    modifier = Modifier.padding(top = OmSpacing.sm),
-                )
+        when (val gateway = state.gatewayRecent) {
+            GatewayRecent.Hidden -> Unit
+            is GatewayRecent.Loaded -> if (gateway.recordings.isNotEmpty()) {
+                item {
+                    RecordingGroup("Recent recordings") {
+                        gateway.recordings.forEach { recording -> row(IconSize) { GatewayRecordingRow(recording, onOpenRecording) } }
+                    }
+                }
+            } else {
+                item {
+                    GroupTitle("Recent recordings")
+                    QuietLine("No recordings on the gateway yet.", Modifier.padding(OmSpacing.xs))
+                }
             }
-            when (gateway) {
-                GatewayRecent.Loading -> item { LoadingRows(label = "Loading recent recordings…") }
-                GatewayRecent.Failed -> item {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        QuietLine("Recent recordings could not be loaded.", Modifier.weight(1f))
-                        TextButton(onClick = onRetryGatewayRecent) { Text("Retry") }
-                    }
+            GatewayRecent.Loading -> item {
+                GroupTitle("Recent recordings")
+                LoadingRows(label = "Loading recent recordings…")
+            }
+            GatewayRecent.Failed -> item {
+                GroupTitle("Recent recordings")
+                Row(Modifier.padding(horizontal = OmSpacing.xs), verticalAlignment = Alignment.CenterVertically) {
+                    QuietLine("Recent recordings could not be loaded.", Modifier.weight(1f))
+                    TextButton(onClick = onRetryGatewayRecent) { Text("Retry") }
                 }
-                is GatewayRecent.Loaded -> if (gateway.recordings.isEmpty()) {
-                    item { QuietLine("No recordings on the gateway yet.") }
-                } else {
-                    items(gateway.recordings, key = { "gateway-${it.id}" }) { recording ->
-                        GatewayRecordingRow(recording, onOpenRecording)
-                    }
-                }
-                GatewayRecent.Hidden -> Unit
             }
         }
     }
@@ -230,50 +220,47 @@ private fun QuietLine(text: String, modifier: Modifier = Modifier) {
 private fun GatewayRecordingRow(recording: GatewayRecording, onOpen: (GatewayRecording) -> Unit) {
     val c = OmTheme.colors
     val resources = LocalContext.current.resources
-    OmnesisCard(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(OmRadius.large)).clickable { onOpen(recording) }) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Outlined.RecordVoiceOver, contentDescription = null, tint = c.textSecondary, modifier = Modifier.size(20.dp))
-            Spacer(Modifier.width(OmSpacing.md))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    recording.title,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = c.textPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+    GroupRow(Modifier.clickable { onOpen(recording) }) {
+        Icon(Icons.Outlined.RecordVoiceOver, contentDescription = null, tint = c.textSecondary, modifier = Modifier.size(IconSize))
+        Column(Modifier.weight(1f)) {
+            Text(
+                recording.title,
+                style = MaterialTheme.typography.bodyMedium,
+                color = c.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                listOfNotNull(
+                    recording.when_,
+                    recording.durationMs.takeIf { it > 0 }?.let(resources::recordingLength),
+                    gatewayStateLine(recording.state),
+                ).joinToString(" · "),
+                style = MaterialTheme.typography.bodySmall,
+                color = c.textMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (recording.conversations > 0) {
+                QuietText(
+                    if (recording.conversations == 1) {
+                        stringResource(R.string.recording_one_conversation)
+                    } else {
+                        stringResource(R.string.recording_conversations, recording.conversations)
+                    },
                 )
-                Text(
-                    listOfNotNull(
-                        recording.when_,
-                        recording.durationMs.takeIf { it > 0 }?.let(resources::recordingLength),
-                        gatewayStateLine(recording.state),
-                    ).joinToString(" · "),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = c.textMuted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (recording.conversations > 0) {
-                    QuietText(
-                        if (recording.conversations == 1) {
-                            stringResource(R.string.recording_one_conversation)
-                        } else {
-                            stringResource(R.string.recording_conversations, recording.conversations)
-                        },
-                    )
-                }
-                if (recording.reviewRequired) QuietText(stringResource(R.string.recording_paused_after_restore), warning = true)
-                speakersLine(recording)?.let { line ->
-                    Text(
-                        line,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (recording.namedSpeakers < recording.speakers) c.accent else c.textSecondary,
-                        maxLines = 1,
-                    )
-                }
             }
-            Icon(Icons.Outlined.ChevronRight, contentDescription = null, tint = c.textMuted, modifier = Modifier.size(20.dp))
+            if (recording.reviewRequired) QuietText(stringResource(R.string.recording_paused_after_restore), warning = true)
+            speakersLine(recording)?.let { line ->
+                Text(
+                    line,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (recording.namedSpeakers < recording.speakers) c.accent else c.textSecondary,
+                    maxLines = 1,
+                )
+            }
         }
+        Icon(Icons.Outlined.ChevronRight, contentDescription = null, tint = c.textMuted, modifier = Modifier.size(20.dp))
     }
 }
 
@@ -462,34 +449,35 @@ private fun UnavailableCard(availability: RecordingAvailability.Availability) {
 @Composable
 private fun RecentRow(recent: RecentRecording, onDelete: (String) -> Unit) {
     val c = OmTheme.colors
-    OmnesisCard {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            val (icon, tint) = when (recent.status) {
-                is RecentRecording.Status.Uploading -> Icons.Outlined.CloudUpload to c.accent
-                RecentRecording.Status.Sent -> Icons.Outlined.CloudDone to c.success
-                is RecentRecording.Status.Refused -> Icons.Outlined.ErrorOutline to c.danger
-            }
-            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
-            Spacer(Modifier.width(OmSpacing.md))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    recent.title,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = c.textPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    "${recent.when_} · ${statusLine(recent.status)}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = c.textMuted,
-                    maxLines = if (recent.status is RecentRecording.Status.Refused) Int.MAX_VALUE else 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            IconButton(onClick = { onDelete(recent.id) }) {
-                Icon(Icons.Outlined.Delete, contentDescription = "Delete recording", tint = c.textMuted)
-            }
+    Row(
+        Modifier.fillMaxWidth().padding(start = OmSpacing.lg, end = OmSpacing.xs, top = OmSpacing.sm, bottom = OmSpacing.sm),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val (icon, tint) = when (recent.status) {
+            is RecentRecording.Status.Uploading -> Icons.Outlined.CloudUpload to c.accent
+            RecentRecording.Status.Sent -> Icons.Outlined.CloudDone to c.success
+            is RecentRecording.Status.Refused -> Icons.Outlined.ErrorOutline to c.danger
+        }
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(IconSize))
+        Spacer(Modifier.width(OmSpacing.md))
+        Column(Modifier.weight(1f)) {
+            Text(
+                recent.title,
+                style = MaterialTheme.typography.bodyMedium,
+                color = c.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                "${recent.when_} · ${statusLine(recent.status)}",
+                style = MaterialTheme.typography.bodySmall,
+                color = c.textMuted,
+                maxLines = if (recent.status is RecentRecording.Status.Refused) Int.MAX_VALUE else 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        IconButton(onClick = { onDelete(recent.id) }) {
+            Icon(Icons.Outlined.Delete, contentDescription = "Delete recording", tint = c.textMuted)
         }
     }
 }
