@@ -300,7 +300,7 @@ export class KnowledgeIntake {
             affectedRefs.length &&
             affectedRefs.every((dep) => {
               try {
-                return dep.inputVersion === this.context.deps.service.reference(dep.ref).revision;
+                return dep.inputVersion === this.context.deps.service.referenceRevision(dep.ref);
               } catch {
                 return false;
               }

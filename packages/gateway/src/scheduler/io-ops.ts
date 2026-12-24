@@ -539,14 +539,17 @@ const USER_IO_READS: ReadonlySet<string> = new Set([
   "io.sourceFilterOptionsPage",
   "io.documentFilterDetails",
   "io.documentAccessAudit",
+  "io.knowledgeRootContext",
+  "io.knowledgePageDirectory",
 ]);
 
 const COMPUTE_OP_DEFS: readonly IoOpDef[] = [
   // Every read port in `io-read-ports.ts`: the status cache's refresh, the
   // knowledge engine's planning window, batch recovery and payload capture,
   // and an analytics page's replica ledger reads.
-  // A filtered search's result check and the owner's filter screens are
-  // waited on by a person, so they run ahead of background reads.
+  // A filtered search's result check, the owner's filter screens and the
+  // maintained pages a new conversation opens with are waited on by a person,
+  // so they run ahead of background reads.
   ...ioReadOpNames({ ...IO_READS, ...STORAGE_INDEX_READS }).map((name): IoOpDef => ({
     name,
     priority: USER_IO_READS.has(name) ? "user" : "background",

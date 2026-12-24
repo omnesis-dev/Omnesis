@@ -97,7 +97,7 @@ export class WikiValueCheck {
             }
           },
           () => refs.map((ref) => ref.raw),
-          (ref) => this.service.reference(ref).revision,
+          (ref) => this.service.referenceRevision(ref),
         );
       }
       const context: WikiRecordContext | undefined =

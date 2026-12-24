@@ -2565,8 +2565,15 @@ test("a disconnected gateway the relay never drops is given up after a month, an
   await gone();
   // Recent, with no usable key to prove itself: it waits, and closing ends the asking.
   await waiting(Date.now());
+  const warned = vi.spyOn(console, "warn");
   manager.start();
-  await new Promise((resolve) => setTimeout(resolve, 30));
+  await vi.waitFor(
+    () =>
+      expect(warned).toHaveBeenCalledWith(
+        expect.stringContaining("has not dropped the disconnected gateway yet"),
+      ),
+    { timeout: 5000 },
+  );
   await manager.close();
   manager.start();
   await new Promise((resolve) => setTimeout(resolve, 30));
