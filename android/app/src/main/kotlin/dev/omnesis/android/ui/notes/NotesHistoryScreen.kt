@@ -52,6 +52,7 @@ import dev.omnesis.android.transport.dto.NoteEntryDto
 import dev.omnesis.android.ui.common.GatewayErrorView
 import dev.omnesis.android.ui.common.classifyGatewayError
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.delay
@@ -68,6 +69,7 @@ fun NotesHistoryScreen(
     /** Notes captured on this phone that the gateway has not accepted yet. */
     pendingNotes: List<PendingNote> = emptyList(),
     onOpenPendingNotes: () -> Unit = {},
+    onOpenDocument: (String) -> Unit = {},
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
     val lifecycle = LocalLifecycleOwner.current
@@ -84,7 +86,8 @@ fun NotesHistoryScreen(
     }
     BackHandler(state.selected != null) { vm.select(null) }
     NotesHistoryContent(state, onBack, onCapture, onOpenSettings, vm::select, { vm.refresh() }, vm::loadMore,
-        vm::edit, vm::delete, vm::undo, onOpenTask, captureLabel, onOpenConversation, pendingNotes, onOpenPendingNotes)
+        vm::edit, vm::delete, vm::undo, onOpenTask, captureLabel, onOpenConversation, pendingNotes, onOpenPendingNotes, onOpenDocument,
+        vm::refreshReferences)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -105,6 +108,8 @@ fun NotesHistoryContent(
     onOpenConversation: (String) -> Unit = {},
     pendingNotes: List<PendingNote> = emptyList(),
     onOpenPendingNotes: () -> Unit = {},
+    onOpenDocument: (String) -> Unit = {},
+    onRefreshReferences: suspend (String) -> Unit = {},
 ) {
     val c = OmTheme.colors
     val selected = state.selected
@@ -165,8 +170,18 @@ fun NotesHistoryContent(
                 state.error?.let { error -> item { TextButton(onClick = onRefresh) {
                     Text(classifyGatewayError(error) + " Retry", color = c.warning)
                 } } }
-                items(state.entries, key = { it.id }) { note ->
-                    NoteHistoryRow(note, onClick = { onSelect(note.id) })
+                noteDays(state.entries, hasMore = state.cursor != null).forEach { day ->
+                    item(key = "day:${day.day}") {
+                        NoteDayHeader(day, LocalDate.now(), state.references[day.day]?.documentId, onOpenDocument)
+                    }
+                    items(day.notes, key = { it.id }) { note ->
+                        NoteHistoryRow(note, onClick = { onSelect(note.id) })
+                    }
+                    state.references[day.day]?.takeIf { it.rows(state.showsBrain).isNotEmpty() }?.let { references ->
+                        item(key = "references:${day.day}") {
+                            NoteDayReferences(day.day, references, state.showsBrain, onRefreshReferences)
+                        }
+                    }
                 }
                 if (state.cursor != null) item {
                     Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {

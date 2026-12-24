@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { readFileSync } from "node:fs";
+import { basename } from "node:path";
 import { isEntryScript } from "../lib/is-entry-script.mjs";
 
 /** Verify each selected XCTest class independently, including intentional opt-in skips. */
@@ -35,7 +36,7 @@ export function verifyIOSE2EResults(report, suites) {
 }
 
 if (isEntryScript(import.meta.url)) {
-  const [reportPath, gatewaySource, captureSource, captureFixture] = process.argv.slice(2);
+  const [reportPath, captureSource, captureFixture, ...gatewaySources] = process.argv.slice(2);
   const names = (source) =>
     [...readFileSync(source, "utf8").matchAll(/^\s*func (test\w*)\s*\(/gm)].map(
       (match) => match[1],
@@ -49,7 +50,12 @@ if (isEntryScript(import.meta.url)) {
     if (error.code !== "ENOENT") throw error;
   }
   const messages = verifyIOSE2EResults(JSON.parse(readFileSync(reportPath, "utf8")), {
-    GatewayLiveE2ETests: { names: names(gatewaySource), result: "Passed" },
+    ...Object.fromEntries(
+      gatewaySources.map((source) => [
+        basename(source, ".swift"),
+        { names: names(source), result: "Passed" },
+      ]),
+    ),
     RealtimeAudioCaptureDeviceTests: {
       names: names(captureSource),
       result: captureEnabled ? "Passed" : "Skipped",

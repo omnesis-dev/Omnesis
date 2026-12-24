@@ -22,6 +22,8 @@ import SwiftUI
 struct SourcesView: View {
     @Environment(AppStore.self) private var store
     @Binding var menuOpen: Bool
+    @State private var isAdding = false
+    @State private var signingInAgain: SignInAgainGroup?
 
     init(menuOpen: Binding<Bool>) {
         self._menuOpen = menuOpen
@@ -37,7 +39,15 @@ struct SourcesView: View {
                     ToolbarItem(placement: .topBarLeading) {
                         MenuToolbarButton(isOpen: $menuOpen)
                     }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button { isAdding = true } label: { Image(systemName: "plus") }
+                            .accessibilityLabel(AddSourceCopy.title)
+                    }
                 }
+                .navigationDestination(isPresented: $isAdding) {
+                    AddSourceCatalogueView { isAdding = false }
+                }
+                .signInAgainSheet($signingInAgain)
                 .refreshable {
                     await store.refreshSources()
                     await store.refreshGatewayStats()
@@ -77,6 +87,12 @@ struct SourcesView: View {
                     OverviewCard(store: store)
                         .padding(.horizontal, Theme.Spacing.lg)
                         .padding(.top, Theme.Spacing.sm)
+
+                    let attention = store.sourceAttention
+                    if !attention.isEmpty {
+                        SourceAttentionSection(attention: attention, store: store, signingIn: $signingInAgain)
+                            .padding(.horizontal, Theme.Spacing.lg)
+                    }
 
                     ForEach(store.pendingSourceRemovals) { removal in
                         VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
@@ -210,10 +226,13 @@ struct SourcesView: View {
             Text("No sources yet")
                 .font(.headline)
                 .foregroundStyle(Theme.textPrimary)
-            Text("Add sources from the desktop CLI with `omnesis add`.")
+            Text(AddSourceCopy.emptyBody)
                 .font(.footnote)
                 .multilineTextAlignment(.center)
                 .foregroundStyle(Theme.textSecondary)
+            Button(AddSourceCopy.title) { isAdding = true }
+                .tint(Theme.accent)
+                .buttonStyle(.borderedProminent)
             Button("Refresh") {
                 Task {
                     await store.refreshSources()
@@ -593,13 +612,25 @@ struct SourceDetailView: View {
     @State private var showDebugSheet = false
     @State private var actionError: String?
     @State private var actionInFlight = false
+    /// Where the last sync or resync went, or what a move did.
+    @State private var actionNote: String?
+    @State private var hostChange: HostChange?
+    @State private var importing = false
+    @State private var admin: SourceAdminModel
+
+    /// `admin` fills what the devices and the source's type declare without a
+    /// request; previews and snapshots pass it.
+    init(sourceId: String, admin: SourceAdminModel? = nil) {
+        self.sourceId = sourceId
+        _admin = State(initialValue: admin ?? SourceAdminModel())
+    }
 
     var body: some View {
         ScrollView {
             if let source = store.sources.first(where: { $0.id == sourceId })
                 ?? (store.isInternalSource(sourceId) ? store.internalSourceRecord(for: sourceId) : nil) {
                 VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-                    header(source: source)
+                    SourceDetailHeader(source: source)
                     statusCard(source: source)
                     actionsCard(source: source)
 
@@ -609,6 +640,12 @@ struct SourceDetailView: View {
                                 + "Remove purges the entire source for all devices."
                         )
                         .font(.footnote).foregroundStyle(Theme.textSecondary)
+                    }
+                    if let actionNote {
+                        Text(actionNote)
+                            .font(.footnote)
+                            .foregroundStyle(Theme.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                     aboutCard(source: source)
 
@@ -639,32 +676,40 @@ struct SourceDetailView: View {
         }
         .sourceResyncConfirmation(
             isPresented: $showResyncConfirm,
-            offer: resyncOffer,
-            sourceName: sourceTitle(),
-            brainNote: sourceResyncBrainNote(status: store.statusSnapshot)
-        ) { mode in
-            Task { await run { try await store.resync(sourceId: sourceId, mode: mode) } }
+            prompt: SourceResyncPrompt(
+                offer: resyncOffer,
+                sourceName: sourceTitle(),
+                brainNote: sourceResyncBrainNote(status: store.statusSnapshot),
+                members: ResyncMembers(devices: adminOptions?.members ?? [], modes: adminOptions?.memberModes ?? [])
+            )
+        ) { mode, deviceId in
+            Task {
+                await run {
+                    let answer = try await store.resync(sourceId: sourceId, mode: mode, deviceId: deviceId)
+                    actionNote = answer.map { sourceActionNote($0, names: deviceNames) }
+                }
+            }
+        }
+        .sheet(item: $hostChange) { change in
+            if let adminOptions {
+                HostChangeSheet(change: change, sourceName: sourceTitle(), sourceId: sourceId, options: adminOptions) { device in
+                    Task { await run { try await changeHost(change, to: device) } }
+                }
+            }
+        }
+        .sheet(isPresented: $importing) {
+            if let spec = adminOptions?.historyImport {
+                historyImportSheet(spec)
+            }
+        }
+        .task(id: sourceId) {
+            guard let client = store.admin, !store.isInternalSource(sourceId) else { return }
+            await admin.load(sourceType: sourceType, client: client)
         }
         .sheet(isPresented: $showDebugSheet) {
             SourceDebugSheet(sourceId: sourceId)
         }
         .omnesisColorScheme()
-    }
-
-    private func header(source: SourceRecord) -> some View {
-        HStack(spacing: Theme.Spacing.md) {
-            SourceIconView(sourceId: source.id, store: store, size: 44)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(store.sourceLabel(forSourceId: source.id) ?? store.sourceDisplayName(forType: source.type))
-                    .font(.title3.bold())
-                    .foregroundStyle(Theme.textPrimary)
-                Text(source.accountId)
-                    .scaledFont(size: 12, design: .monospaced)
-                    .foregroundStyle(Theme.textSecondary)
-                    .lineLimit(1)
-            }
-            Spacer()
-        }
     }
 
     private func statusCard(source: SourceRecord) -> some View {
@@ -681,7 +726,7 @@ struct SourceDetailView: View {
                     .frame(height: 1)
                     .frame(maxWidth: .infinity)
                 OmnesisPill(
-                    text: stateLabel(state: raw),
+                    text: sourceStateLabel(raw),
                     colors: Theme.pillColor(forState: raw, paused: !source.enabled && !source.archived)
                 )
             }
@@ -689,10 +734,10 @@ struct SourceDetailView: View {
             VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
                 if let status {
                     if let ago = formatTimeAgo(status.lastSyncAt) {
-                        keyValueRow("Last sync", value: ago)
+                        SourceFactRow("Last sync", value: ago)
                     }
                     if let unit = status.unitName {
-                        keyValueRow("Unit", value: unit)
+                        SourceFactRow("Unit", value: unit)
                     }
                     if let progress = status.runningProgress {
                         SyncProgressLine(
@@ -725,14 +770,22 @@ struct SourceDetailView: View {
         VStack(spacing: 0) {
             if !store.isInternalSource(source.id) {
                 if !source.archived {
-                    actionButton(
-                        label: actionInFlight ? "Working…" : "Sync now",
-                        systemImage: "arrow.triangle.2.circlepath",
-                        color: Theme.accent
-                    ) {
-                        Task { await run { try await store.triggerSync(sourceId: source.id) } }
+                    if adminOptions?.canSync != false {
+                        actionButton(
+                            label: actionInFlight ? "Working…" : "Sync now",
+                            systemImage: "arrow.triangle.2.circlepath",
+                            color: source.enabled ? Theme.accent : Theme.textMuted
+                        ) {
+                            Task {
+                                await run {
+                                    let outcome = try await store.triggerSync(sourceId: source.id)
+                                    actionNote = sourceActionNote(.sync(outcome), names: deviceNames)
+                                }
+                            }
+                        }
+                        .disabled(!source.enabled)
+                        Divider().background(Theme.borderLight)
                     }
-                    Divider().background(Theme.borderLight)
                     actionButton(
                         label: source.enabled ? "Pause sync — keep data" : "Resume sync",
                         systemImage: source.enabled ? "pause.circle" : "play.circle",
@@ -745,6 +798,10 @@ struct SourceDetailView: View {
                         }
                     }
                     Divider().background(Theme.borderLight)
+                    SignInAgainRow(source: source)
+                }
+                if let adminOptions {
+                    adminRows(adminOptions)
                 }
                 SourceSettingsLink(source: source)
                 actionButton(
@@ -765,6 +822,7 @@ struct SourceDetailView: View {
                     }
                     Divider().background(Theme.borderLight)
                 }
+                if adminOptions?.historyImport != nil { importRow }
                 actionButton(
                     label: "Remove entire source",
                     systemImage: "trash",
@@ -777,10 +835,85 @@ struct SourceDetailView: View {
             NavigationLink {
                 SourceRecentDocumentsView(sourceId: source.id)
             } label: {
-                recentDocsRow
+                SourceNavigationRow("Recent items", systemImage: "doc.text.magnifyingglass", color: Theme.accent)
             }
             .buttonStyle(.plain)
         }
+    }
+
+    @ViewBuilder
+    private var importRow: some View {
+        actionButton(label: SourceAdminCopy.importMenu, systemImage: "clock.arrow.circlepath", color: Theme.textPrimary) {
+            admin.historyImport.reset()
+            importing = true
+        }
+        Divider().background(Theme.borderLight)
+    }
+
+    /// The source's devices and page capture, where its type has them.
+    @ViewBuilder
+    private func adminRows(_ options: SourceAdminOptions) -> some View {
+        ForEach(options.hostChanges) { change in
+            let row: (label: String, symbol: String) = switch change {
+            case .join: (SourceAdminCopy.joinMenu, "plus.circle")
+            case .detach: (SourceAdminCopy.detachMenu, "minus.circle")
+            case .move: (SourceAdminCopy.moveMenu, "arrow.left.arrow.right")
+            }
+            actionButton(label: row.label, systemImage: row.symbol, color: Theme.textPrimary) { hostChange = change }
+            Divider().background(Theme.borderLight)
+        }
+        if options.capturesPages {
+            NavigationLink {
+                WebCaptureSettingsScreen(sourceId: sourceId)
+            } label: {
+                SourceNavigationRow(SourceAdminCopy.captureMenu, systemImage: "globe", color: Theme.textPrimary)
+            }
+            .buttonStyle(.plain)
+            Divider().background(Theme.borderLight)
+        }
+    }
+
+    private var adminOptions: SourceAdminOptions? {
+        guard !store.isInternalSource(sourceId), let source = store.sources.first(where: { $0.id == sourceId }) else {
+            return nil
+        }
+        return SourceAdminOptions(
+            source: source,
+            descriptor: admin.descriptor,
+            devices: admin.devices,
+            thisDeviceId: store.pairing?.deviceId
+        )
+    }
+
+    private var sourceType: String {
+        store.sources.first { $0.id == sourceId }?.type ?? sourceTypeFromId(sourceId)
+    }
+
+    private var deviceNames: [String: String] {
+        store.deviceNamesById.merging(admin.deviceNames) { _, latest in latest }
+    }
+
+    private func changeHost(_ change: HostChange, to device: DeviceChoice) async throws {
+        guard let client = store.admin else { throw GatewayClient.Error.invalidResponse }
+        actionNote = try await admin.change(change, sourceId: sourceId, device: device, client: client)
+        await store.refreshSources()
+        await admin.load(sourceType: sourceType, client: client)
+    }
+
+    private func historyImportSheet(_ spec: HistoryImportSpec) -> some View {
+        HistoryImportSheet(
+            spec: spec,
+            device: adminOptions?.members.first?.name ?? SourceAdminCopy.theDevice,
+            phase: admin.historyImport.phase,
+            onStart: { values in
+                guard let client = store.admin else { return }
+                admin.historyImport.start(values, gateway: .init(sourceId: sourceId, client: client))
+            },
+            onCancelImport: {
+                guard let client = store.admin else { return }
+                Task { await admin.historyImport.cancel(gateway: .init(sourceId: sourceId, client: client)) }
+            }
+        )
     }
 
     private func actionButton(
@@ -814,31 +947,13 @@ struct SourceDetailView: View {
         .disabled(actionInFlight)
     }
 
-    private var recentDocsRow: some View {
-        HStack(spacing: Theme.Spacing.sm) {
-            Image(systemName: "doc.text.magnifyingglass")
-                .font(.system(size: 14))
-                .foregroundStyle(Theme.accent)
-                .frame(width: 20)
-            Text("Recent items")
-                .scaledFont(size: 14)
-                .foregroundStyle(Theme.textPrimary)
-            Spacer()
-            Image(systemName: "chevron.right")
-                .font(.system(size: 11))
-                .foregroundStyle(Theme.textMuted)
-        }
-        .padding(.horizontal, Theme.Spacing.md)
-        .padding(.vertical, 12)
-    }
-
     private func aboutCard(source: SourceRecord) -> some View {
         FlatSection("About") {
             VStack(alignment: .leading, spacing: 8) {
-                keyValueRow("Type", value: source.type, mono: true)
-                keyValueRow("Account", value: source.accountId, mono: true)
+                SourceFactRow("Type", value: source.type, mono: true)
+                SourceFactRow("Account", value: source.accountId, mono: true)
                 hostDevicesRow(source)
-                keyValueRow("Source ID", value: source.id, mono: true)
+                SourceFactRow("Source ID", value: source.id, mono: true)
             }
         }
     }
@@ -863,38 +978,24 @@ struct SourceDetailView: View {
                             .multilineTextAlignment(.trailing)
                             .lineLimit(2)
                     }
+                    if source.hostDeviceIds.count > 1, source.hosts(entry.id) {
+                        memberStateLine(source, deviceId: entry.id)
+                    }
                 }
             }
         }
     }
 
-    private func keyValueRow(_ key: String, value: String, mono: Bool = false) -> some View {
-        HStack(alignment: .top) {
-            Text(key)
-                .scaledFont(size: 12)
-                .foregroundStyle(Theme.textSecondary)
-            Spacer(minLength: 12)
-            Text(value)
-                .scaledFont(size: 12, design: mono ? .monospaced : nil)
-                .foregroundStyle(Theme.textPrimary)
-                .multilineTextAlignment(.trailing)
-                .lineLimit(2)
-        }
-    }
-
-    private func stateLabel(state: String) -> String {
-        switch state {
-        case "syncing": "syncing"
-        case "synced", "completed": "synced"
-        case "error": "error"
-        case "needs-auth": "needs auth"
-        case "auth-expiring": "expiring"
-        case "stale": "stale"
-        case "rate-limited": "rate limited"
-        case "paused": "paused"
-        case "idle": "idle"
-        default: state
-        }
+    private func memberStateLine(_ source: SourceRecord, deviceId: String) -> some View {
+        let state = SourceMemberState(
+            source: source,
+            status: store.syncStatusesBySource[source.id],
+            device: admin.devices.first { $0.id == deviceId },
+            deviceId: deviceId
+        )
+        return Text(state.label(ago: formatTimeAgo))
+            .scaledFont(size: 11)
+            .foregroundStyle(state.needsAttention ? Theme.danger : state == .syncing ? Theme.accent : Theme.textSecondary)
     }
 
     /// What Resync can do for this source on the paired gateway.
@@ -914,28 +1015,13 @@ struct SourceDetailView: View {
 
     private func run(_ action: @escaping () async throws -> Void) async {
         actionInFlight = true
+        actionNote = nil
         defer { actionInFlight = false }
         do {
             try await action()
             actionError = nil
         } catch let e {
-            actionError = describeError(e)
-        }
-    }
-
-    private func describeError(_ error: Error) -> String {
-        switch error {
-        case GatewayClient.Error.forbidden:
-            "Forbidden — this token lacks the required scope."
-        case GatewayClient.Error.unauthorized:
-            "Unauthorized — re-pair from Settings."
-        case GatewayClient.Error.serverError(let status, let body):
-            // The thrown body is the gateway's `{error, code}` envelope; the
-            // JSON is not what a reader needs, so it is unwrapped here as
-            // every other render site does.
-            "Gateway \(status): \(GatewayClient.errorMessage(from: body))"
-        default:
-            String(describing: error)
+            actionError = gatewayActionError(e)
         }
     }
 }
@@ -953,6 +1039,7 @@ struct SourceDebugSheet: View {
 
     let sourceId: String
     @State private var output: String?
+    @State private var coverage: SourceCoverageState?
     @State private var error: String?
     @State private var loading = true
 
@@ -960,6 +1047,9 @@ struct SourceDebugSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+                    if let coverage {
+                        SourceCoverageView(state: coverage)
+                    }
                     if loading {
                         LoadingSkeleton(style: .detail, count: 8, label: "Fetching debug info…")
                     } else if let error {
@@ -1002,10 +1092,15 @@ struct SourceDebugSheet: View {
         }
         loading = true
         do {
+            coverage = try await .read(admin.sourceWatermark(sourceId: sourceId))
+        } catch {
+            coverage = .unavailable(gatewayActionError(error))
+        }
+        do {
             let value = try await admin.sourceDebug(sourceId: sourceId)
             output = prettyPrint(value)
         } catch let e {
-            error = String(describing: e)
+            error = gatewayActionError(e)
         }
         loading = false
     }

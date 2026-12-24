@@ -1051,12 +1051,22 @@
           release or a newer one.
         </p>
         <p>
-          When the gateway's release notice reports a newer version, <strong>Update fleet</strong>
-          updates the gateway itself first, then the devices. The confirmation names the gateway's
-          version change and lists which devices will be updated and which you must handle
-          separately. The portal may be unreachable briefly while the gateway restarts, and picks
-          the progress up again when it is back; no device is sent anything until
-          <code>/health</code> reports the confirmed version.
+          In the phone apps, <strong>Settings → Gateway settings → Gateway update</strong> updates
+          the gateway itself. The app follows it through the restart, and says it is updated only
+          once the gateway answers with the new version.
+        </p>
+        <p>
+          When the gateway's release notice reports a newer version,
+          <strong>Update fleet</strong> updates the gateway itself first, then the devices. The
+          confirmation names the gateway's version change and lists which devices will be updated
+          and which you must handle separately. The portal may be unreachable briefly while the
+          gateway restarts, and picks the progress up again when it is back; no device is sent
+          anything until <code>/health</code> reports the confirmed version.
+        </p>
+        <p>
+          The phone apps offer <strong>Update device</strong> in a device's menu and
+          <strong>Update all</strong> under Configure Devices, with the same comparison,
+          confirmation and progress on each device's card.
         </p>
         <p>
           <strong>Update fleet</strong> works for source installs running as the standard user

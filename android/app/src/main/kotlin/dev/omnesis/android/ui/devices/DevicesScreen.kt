@@ -68,6 +68,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
@@ -99,7 +100,21 @@ import dev.omnesis.android.transport.dto.TokenRecord
 import dev.omnesis.android.ui.common.GatewayErrorView
 import dev.omnesis.android.ui.common.Loadable
 import dev.omnesis.android.ui.common.PullToRefresh
+import dev.omnesis.android.ui.access.IntegrationLevelDialog
+import dev.omnesis.android.ui.access.IntegrationLevelTarget
 import dev.omnesis.android.ui.common.TimeFormat
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import dev.omnesis.android.R
+import dev.omnesis.android.transport.dto.DeviceDoctorEntry
+import dev.omnesis.android.transport.dto.ManagedInstallation
+import kotlinx.coroutines.delay
+
+/** How often an update or a health check still under way is read again. */
+private const val CARE_POLL_MS = 3_000L
 
 /**
  * Device-management screen — Android counterpart of the iOS `DevicesView` and a
@@ -107,8 +122,9 @@ import dev.omnesis.android.ui.common.TimeFormat
  * its kind, live-connection state, and paired / activity times; expanding a row reveals
  * the credentials (tokens) minted for it. Reached from the Settings Gateway card.
  *
- * Beyond listing, this surface mutates: revoke a token, revoke a device, forget
- * a revoked device (each behind a confirm), and pair a new device (one-time code +
+ * Beyond listing, this surface mutates: update a device or check its health, take
+ * back a phone's relay access, revoke a token or a device, forget a revoked device
+ * (each destructive one behind a confirm), and pair a new device (one-time code +
  * generated QR). Credentials with custom scopes are issued from the CLI, so the
  * card only points there. Mutations follow the refresh-after-mutation +
  * last-action-wins notice pattern.
@@ -119,13 +135,14 @@ fun DevicesScreen(
     onOpenSettings: () -> Unit = {},
     focusedDeviceId: String? = null,
     vm: DevicesViewModel = hiltViewModel(),
+    care: DeviceCareViewModel = hiltViewModel(),
     tailscaleJoins: TailscaleJoinRequestsViewModel = hiltViewModel(),
 ) {
     BackHandler(onBack = onBack)
     val devices by vm.devices.collectAsStateWithLifecycle()
     val tokens by vm.tokens.collectAsStateWithLifecycle()
     val notice by vm.notice.collectAsStateWithLifecycle()
-    val pair by vm.pair.collectAsStateWithLifecycle()
+    val careState by care.state.collectAsStateWithLifecycle()
     val forget by vm.forget.collectAsStateWithLifecycle()
     var showApprovals by remember { mutableStateOf(false) }
     val approvalClient = vm.pairingApprovalClient()
@@ -136,19 +153,50 @@ fun DevicesScreen(
     val tailscaleEmbed by vm.tailscaleEmbed.collectAsStateWithLifecycle()
     LaunchedEffect(tailscaleJoins, tailscaleEmbed) { tailscaleJoins.refresh() }
     val tailscaleServed = joins.available == true
+    val ownerActions by vm.ownerActions.collectAsStateWithLifecycle()
+    val access by vm.access.collectAsStateWithLifecycle()
+    var integration by remember { mutableStateOf<IntegrationLevelTarget?>(null) }
+    val integrationAccess = if (!ownerActions) null else IntegrationAccess(access) { device ->
+        integration = IntegrationLevelTarget(device.id, device.name, device.accessLevelId, onlyRemoves = device.revoked)
+    }
+
+    LaunchedEffect(care) { care.refresh() }
+    // An update and a health check finish on the device, so what is outstanding is read again
+    // until it settles, while the screen is showing.
+    val updating = updatesOutstanding((devices as? Loadable.Content)?.value.orEmpty())
+    val checking = careState.health.orEmpty().values.any { it.outstanding }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(updating, checking, lifecycleOwner) {
+        if (!updating && !checking) return@LaunchedEffect
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                delay(CARE_POLL_MS)
+                if (updating) vm.refreshQuietly()
+                if (checking) care.refreshHealth()
+            }
+        }
+    }
+    val res = LocalContext.current.resources
 
     DevicesContent(
         devices = devices,
         thisDeviceId = thisDeviceId,
         tokens = tokens,
-        notice = notice,
+        notice = careState.notice?.let { n -> DevicesViewModel.Notice(n.ok, n.lines.joinToString("\n") { it.text(res) }, n.deviceId) } ?: notice,
+        care = careState,
+        careActions = DeviceCareActions(
+            onUpdate = { care.update(it, onChanged = vm::refreshQuietly) },
+            onRunHealth = care::runHealth,
+            onRevoke = { device, signIn -> care.revoke(device, signIn, onChanged = vm::load) },
+            onWithdrawRelay = { care.withdrawRelay(it, onChanged = vm::refreshQuietly) },
+        ),
+        ownerActions = ownerActions,
         onBack = onBack,
         onRetry = vm::load,
-        onRefresh = { vm.load(); tailscaleJoins.refresh() },
+        onRefresh = { vm.load(); care.refresh(); tailscaleJoins.refresh() },
         onExpand = vm::loadTokens,
-        onRevokeToken = vm::revokeToken,
-        onRevokeDevice = vm::revokeDevice,
-        onOpenForgetDevice = { vm.openForget(it) },
+        onRevokeToken = { tokenId, deviceId -> care.dismissNotice(); vm.revokeToken(tokenId, deviceId) },
+        onOpenForgetDevice = { care.dismissNotice(); vm.openForget(it) },
         forget = forget,
         sourceLabel = vm::sourceLabel,
         sourceIcon = vm::sourceIcon,
@@ -161,10 +209,13 @@ fun DevicesScreen(
         } else {
             null
         },
-        onDismissNotice = vm::dismissNotice,
+        onDismissNotice = { care.dismissNotice(); vm.dismissNotice() },
         onOpenSettings = onOpenSettings,
         focusedDeviceId = focusedDeviceId,
+        integrationAccess = integrationAccess,
     )
+
+    integration?.let { IntegrationLevelDialog(it, onClose = { integration = null }, onSaved = vm::load) }
 
     if (showApprovals && (approvalClient != null || tailscaleServed)) {
         DeviceApprovalsSheet(
@@ -177,6 +228,15 @@ fun DevicesScreen(
         )
     }
 
+    PairDeviceHost(vm)
+}
+
+/** The pair sheet, over whatever screen opened it on [vm]. */
+@Composable
+internal fun PairDeviceHost(vm: DevicesViewModel) {
+    val pair by vm.pair.collectAsStateWithLifecycle()
+    val ownerActions by vm.ownerActions.collectAsStateWithLifecycle()
+    val access by vm.access.collectAsStateWithLifecycle()
     pair?.let { state ->
         PairDeviceSheet(
             state = state,
@@ -184,6 +244,8 @@ fun DevicesScreen(
             onSelectAddress = vm::selectPairAddress,
             onDismiss = vm::closePair,
             repairTarget = state.repairTarget,
+            // A new integration's level is chosen in the sheet itself, so nothing is opened from here.
+            integrationAccess = if (ownerActions) IntegrationAccess(access) else null,
         )
     }
 }
@@ -195,12 +257,14 @@ fun DevicesContent(
     thisDeviceId: String? = null,
     tokens: Map<String, Loadable<List<TokenRecord>>>,
     notice: DevicesViewModel.Notice? = null,
+    care: DeviceCareUi = DeviceCareUi(),
+    careActions: DeviceCareActions = DeviceCareActions(),
+    ownerActions: Boolean = false,
     onBack: () -> Unit,
     onRetry: () -> Unit,
     onRefresh: () -> Unit = onRetry,
     onExpand: (String) -> Unit = {},
     onRevokeToken: (String, String) -> Unit = { _, _ -> },
-    onRevokeDevice: (DeviceRecord) -> Unit = {},
     onOpenForgetDevice: (DeviceRecord) -> Unit = {},
     forget: DevicesViewModel.ForgetState? = null,
     onForgetDevice: (DeviceForgetData) -> Unit = {},
@@ -214,10 +278,13 @@ fun DevicesContent(
     focusedDeviceId: String? = null,
     sourceLabel: (String) -> String = { it.substringBefore(":") },
     sourceIcon: (String) -> SourceIconModel = { SourceIconModel() },
+    integrationAccess: IntegrationAccess? = null,
 ) {
     val c = OmTheme.colors
     // Destructive-confirm targets (null = no dialog open).
     var revokeDeviceConfirm by remember { mutableStateOf<DeviceRecord?>(null) }
+    var updateConfirm by remember { mutableStateOf<List<DeviceRecord>?>(null) }
+    var withdrawConfirm by remember { mutableStateOf<DeviceRecord?>(null) }
     var revokeTokenConfirm by remember { mutableStateOf<Pair<String, String>?>(null) }
 
     Scaffold(
@@ -270,6 +337,10 @@ fun DevicesContent(
                                 thisDeviceId = thisDeviceId,
                                 tokens = tokens,
                                 notice = notice,
+                                care = care,
+                                onUpdate = { updateConfirm = it },
+                                onRunHealth = careActions.onRunHealth,
+                                onWithdrawRelay = { withdrawConfirm = it },
                                 onExpand = onExpand,
                                 onRevokeDevice = { revokeDeviceConfirm = it },
                                 onForgetDevice = onOpenForgetDevice,
@@ -278,6 +349,7 @@ fun DevicesContent(
                                 onDismissNotice = onDismissNotice,
                                 otherExpanded = otherExpanded,
                                 focusedDeviceId = focusedDeviceId,
+                                integrationAccess = integrationAccess,
                             )
                         }
                     }
@@ -287,12 +359,29 @@ fun DevicesContent(
     }
 
     revokeDeviceConfirm?.let { device ->
-        ConfirmDialog(
-            title = "Revoke device?",
-            body = "This revokes ${device.name} and all of its tokens. It must be re-paired to talk to the gateway again.",
-            confirmLabel = "Revoke",
-            onConfirm = { onRevokeDevice(device); revokeDeviceConfirm = null },
+        RevokeDeviceDialog(
+            device = device,
+            signIn = if (ownerActions) trustedSignIn(device.enrollment) else null,
+            onConfirm = { signIn -> careActions.onRevoke(device, signIn); revokeDeviceConfirm = null },
             onDismiss = { revokeDeviceConfirm = null },
+        )
+    }
+    val target = care.target
+    updateConfirm?.takeIf { target != null }?.let { chosen ->
+        UpdateDevicesDialog(
+            devices = chosen,
+            target = target.orEmpty(),
+            onConfirm = { careActions.onUpdate(chosen); updateConfirm = null },
+            onDismiss = { updateConfirm = null },
+        )
+    }
+    withdrawConfirm?.let { device ->
+        ConfirmDialog(
+            title = stringResource(R.string.device_care_withdraw_title, device.name),
+            body = stringResource(R.string.device_care_withdraw_body),
+            confirmLabel = stringResource(R.string.device_care_withdraw),
+            onConfirm = { careActions.onWithdrawRelay(device); withdrawConfirm = null },
+            onDismiss = { withdrawConfirm = null },
         )
     }
     forget?.let { state ->
@@ -433,10 +522,11 @@ private fun ConfirmDialog(
 @Composable
 private fun PairDeviceSheet(
     state: DevicesViewModel.PairState,
-    onPair: (String) -> Unit,
+    onPair: (DevicePairingRequest) -> Unit,
     onSelectAddress: (String) -> Unit,
     onDismiss: () -> Unit,
     repairTarget: DeviceRecord?,
+    integrationAccess: IntegrationAccess? = null,
 ) {
     val sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)
     androidx.compose.material3.ModalBottomSheet(
@@ -444,7 +534,7 @@ private fun PairDeviceSheet(
         sheetState = sheetState,
         containerColor = OmTheme.colors.bgPrimary,
     ) {
-        PairDeviceSheetContent(state, onPair, onSelectAddress, repairTarget)
+        PairDeviceSheetContent(state, onPair, onSelectAddress, repairTarget, integrationAccess)
     }
 }
 
@@ -452,9 +542,10 @@ private fun PairDeviceSheet(
 @Composable
 internal fun PairDeviceSheetContent(
     state: DevicesViewModel.PairState,
-    onPair: (String) -> Unit,
+    onPair: (DevicePairingRequest) -> Unit,
     onSelectAddress: (String) -> Unit,
     repairTarget: DeviceRecord?,
+    integrationAccess: IntegrationAccess? = null,
 ) {
     PairDeviceContent(
         pending = state.pending,
@@ -462,13 +553,16 @@ internal fun PairDeviceSheetContent(
         qrPayload = state.qrPayload,
         qrError = state.qrError,
         submitting = state.submitting,
-        error = state.error,
+        error = state.error ?: state.stepUpProblem?.let { stringResource(it) },
         onPair = onPair,
         repairTarget = repairTarget,
         addressPlan = state.addressPlan,
         planError = state.planError,
         selectedUrl = state.selectedUrl,
         onSelectAddress = onSelectAddress,
+        integrationAccess = integrationAccess,
+        gatewayUrl = state.gatewayUrl,
+        levelName = state.levelName,
     )
 }
 
@@ -478,6 +572,10 @@ private fun DevicesList(
     thisDeviceId: String?,
     tokens: Map<String, Loadable<List<TokenRecord>>>,
     notice: DevicesViewModel.Notice?,
+    care: DeviceCareUi,
+    onUpdate: (List<DeviceRecord>) -> Unit,
+    onRunHealth: (String?) -> Unit,
+    onWithdrawRelay: (DeviceRecord) -> Unit,
     onExpand: (String) -> Unit,
     onRevokeDevice: (DeviceRecord) -> Unit,
     onForgetDevice: (DeviceRecord) -> Unit,
@@ -486,6 +584,7 @@ private fun DevicesList(
     onDismissNotice: () -> Unit,
     otherExpanded: Boolean,
     focusedDeviceId: String?,
+    integrationAccess: IntegrationAccess?,
 ) {
     var showOther by remember { mutableStateOf(otherExpanded || focusedDeviceId != null) }
     val grouped = remember(devices, thisDeviceId) { DeviceGrouping.group(devices, thisDeviceId) }
@@ -495,12 +594,45 @@ private fun DevicesList(
         }
     }
 
+    val updatable = remember(devices, care.target) { updatableDevices(devices, care.target) }
+    val card: @Composable (DeviceRecord, Boolean) -> Unit = { device, isThis ->
+        DeviceCard(
+            device = device,
+            isThis = isThis,
+            tokens = tokens[device.id],
+            failure = notice?.takeIf { it.deviceId == device.id && !it.ok }?.text,
+            health = care.health?.get(device.id),
+            asking = care.asking,
+            managed = care.managed?.takeIf { it.keepsDevicePaired(device.id) },
+            onUpdate = if (device in updatable) ({ onUpdate(listOf(device)) }) else null,
+            onRunHealth = { onRunHealth(device.id) },
+            onWithdrawRelay = { onWithdrawRelay(device) },
+            onExpand = { onExpand(device.id) },
+            onRevokeDevice = { onRevokeDevice(device) },
+            onForgetDevice = { onForgetDevice(device) },
+            onRepairDevice = { onRepairDevice(device) },
+            onRevokeToken = { tokenId -> onRevokeToken(tokenId, device.id) },
+            integrationAccess = integrationAccess,
+        )
+    }
+
     LazyColumn(
         Modifier.fillMaxWidth(),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(OmSpacing.lg),
         verticalArrangement = Arrangement.spacedBy(OmSpacing.md),
     ) {
         item("stats") { DevicesStatsBar(devices) }
+        if (updatable.isNotEmpty() || care.health != null) {
+            item("fleet") {
+                FleetActions(
+                    updatable = updatable.size,
+                    healthOffered = care.health != null,
+                    asking = care.asking,
+                    onUpdateAll = { onUpdate(updatable) },
+                    onRunHealth = { onRunHealth(null) },
+                )
+            }
+        }
         // A notice about one device is rendered in that device's card instead:
         // the only affordance that can refuse — Forget, on a revoked device —
         // lives in a group the user had to scroll to and expand, so a banner
@@ -512,7 +644,7 @@ private fun DevicesList(
         grouped.thisDevice?.let { device ->
             item("h-this") { GroupHeader("This device", null) }
             item("c-${device.id}") {
-                DeviceCardItem(device, true, tokens[device.id], notice, onExpand, onRevokeDevice, onForgetDevice, onRepairDevice, onRevokeToken)
+                card(device, true)
             }
         }
 
@@ -523,7 +655,7 @@ private fun DevicesList(
             }
         } else {
             items(grouped.live, key = { "l-${it.id}" }) { device ->
-                DeviceCardItem(device, false, tokens[device.id], notice, onExpand, onRevokeDevice, onForgetDevice, onRepairDevice, onRevokeToken)
+                card(device, false)
             }
         }
 
@@ -533,7 +665,7 @@ private fun DevicesList(
             }
             if (showOther) {
                 items(grouped.other, key = { "o-${it.id}" }) { device ->
-                    DeviceCardItem(device, false, tokens[device.id], notice, onExpand, onRevokeDevice, onForgetDevice, onRepairDevice, onRevokeToken)
+                    card(device, false)
                 }
             }
         }
@@ -547,31 +679,6 @@ private fun DevicesList(
             )
         }
     }
-}
-
-@Composable
-private fun DeviceCardItem(
-    device: DeviceRecord,
-    isThis: Boolean,
-    tokens: Loadable<List<TokenRecord>>?,
-    notice: DevicesViewModel.Notice?,
-    onExpand: (String) -> Unit,
-    onRevokeDevice: (DeviceRecord) -> Unit,
-    onForgetDevice: (DeviceRecord) -> Unit,
-    onRepairDevice: (DeviceRecord) -> Unit,
-    onRevokeToken: (String, String) -> Unit,
-) {
-    DeviceCard(
-        device = device,
-        isThis = isThis,
-        tokens = tokens,
-        failure = notice?.takeIf { it.deviceId == device.id && !it.ok }?.text,
-        onExpand = { onExpand(device.id) },
-        onRevokeDevice = { onRevokeDevice(device) },
-        onForgetDevice = { onForgetDevice(device) },
-        onRepairDevice = { onRepairDevice(device) },
-        onRevokeToken = { tokenId -> onRevokeToken(tokenId, device.id) },
-    )
 }
 
 @Composable
@@ -717,6 +824,16 @@ fun DeviceCard(
      * list the card may be scrolled far below.
      */
     failure: String? = null,
+    /** The device's latest health check; null when the gateway has none to give. */
+    health: DeviceDoctorEntry? = null,
+    /** A health check is being asked for, so no other can be. */
+    asking: Boolean = false,
+    /** The program that depends on this device staying paired. */
+    managed: ManagedInstallation? = null,
+    /** Null when the gateway would not command this device to update. */
+    onUpdate: (() -> Unit)? = null,
+    onRunHealth: () -> Unit = {},
+    onWithdrawRelay: () -> Unit = {},
     onExpand: () -> Unit = {},
     onRevokeDevice: () -> Unit = {},
     onForgetDevice: () -> Unit = {},
@@ -725,10 +842,13 @@ fun DeviceCard(
     startExpanded: Boolean = false,
     /** The instant the card's relative times ("just now", "5m ago") are measured from. */
     now: Long = System.currentTimeMillis(),
+    /** Given where this phone may choose an integration's access level. */
+    integrationAccess: IntegrationAccess? = null,
 ) {
     val c = OmTheme.colors
     var expanded by remember { mutableStateOf(startExpanded) }
     val enrollment = device.enrollment
+    val notices = remember(device) { deviceNotices(device) }
 
     // Trigger the lazy token fetch the first time the row opens.
     LaunchedEffect(expanded) {
@@ -751,14 +871,20 @@ fun DeviceCard(
         DeviceHeader(
             device,
             expanded,
+            menu = DeviceActions.menu(device, isThis, canUpdate = onUpdate != null, keptPaired = managed != null),
             isThis = isThis,
+            onUpdate = { onUpdate?.invoke() },
             onRevokeDevice = onRevokeDevice,
             onForgetDevice = onForgetDevice,
             onRepairDevice = onRepairDevice,
-            )
+        )
         enrollment?.let(::deviceJoinLabel)?.let {
             Spacer(Modifier.height(OmSpacing.sm))
             DeviceJoinRow(it)
+        }
+        if (notices.isNotEmpty()) {
+            Spacer(Modifier.height(OmSpacing.sm))
+            DeviceNotices(notices, expanded, onUpdate)
         }
         failure?.let {
             Spacer(Modifier.height(OmSpacing.sm))
@@ -779,8 +905,29 @@ fun DeviceCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Spacer(Modifier.height(OmSpacing.sm))
-                TokenSection(tokens, now = now, onRevokeToken = onRevokeToken)
+                if (!device.revoked && device.versionState == "behind") {
+                    Spacer(Modifier.height(OmSpacing.sm))
+                    CardNote(stringResource(R.string.device_care_version_behind))
+                }
+                managed?.let {
+                    Spacer(Modifier.height(OmSpacing.sm))
+                    CardNote(managedReason(it).show())
+                }
+                health?.let {
+                    Spacer(Modifier.height(OmSpacing.md))
+                    DeviceHealth(it, asking = asking, now = now, onRun = onRunHealth)
+                }
+                if (device.isPhone) {
+                    Spacer(Modifier.height(OmSpacing.md))
+                    DeviceNotifications(device, now = now, onWithdraw = onWithdrawRelay)
+                }
+                Spacer(Modifier.height(OmSpacing.md))
+                // A revoked integration keeps its row only to be taken off its level.
+                if (integrationAccess != null && device.kind == INTEGRATION_KIND && (!device.revoked || device.accessLevelId != null)) {
+                    IntegrationLevelRow(device, integrationAccess)
+                    Spacer(Modifier.height(OmSpacing.md))
+                }
+                TokenSection(tokens, now = now, revocable = managed == null, onRevokeToken = onRevokeToken)
                 // The pointer sits under the loaded list, never beside the
                 // spinner or an error; a revoked device can take no new
                 // credential, so it gets no pointer at all.
@@ -794,10 +941,17 @@ fun DeviceCard(
 }
 
 @Composable
+private fun CardNote(text: String) {
+    Text(text, fontSize = 12.sp, lineHeight = 16.sp, color = OmTheme.colors.textSecondary)
+}
+
+@Composable
 private fun DeviceHeader(
     device: DeviceRecord,
     expanded: Boolean,
+    menu: List<DeviceMenuItem>,
     isThis: Boolean = false,
+    onUpdate: () -> Unit = {},
     onRevokeDevice: () -> Unit = {},
     onForgetDevice: () -> Unit = {},
     onRepairDevice: () -> Unit = {},
@@ -844,13 +998,18 @@ private fun DeviceHeader(
                         color = c.textMuted,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
                     )
+                }
+                if (!device.revoked && !device.version.isNullOrBlank()) {
+                    Text("· ${device.version}", fontSize = 11.sp, color = c.textMuted, maxLines = 1, modifier = Modifier.testTag("device.version"))
                 }
             }
             StatusLabel(device, isThis = isThis)
         }
-        DeviceMenu(DeviceActions.menu(device, isThis)) { action ->
+        DeviceMenu(menu) { action ->
             when (action) {
+                DeviceAction.Update -> onUpdate()
                 DeviceAction.Repair -> onRepairDevice()
                 DeviceAction.Revoke -> onRevokeDevice()
                 DeviceAction.Forget -> onForgetDevice()
@@ -910,7 +1069,7 @@ private fun DeviceMenu(items: List<DeviceMenuItem>, perform: (DeviceAction) -> U
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             for (item in items) {
                 DropdownMenuItem(
-                    text = { if (item.action.destructive) Text(item.action.title, color = c.danger) else Text(item.action.title) },
+                    text = { Text(item.action.title.show(), color = if (item.action.destructive) c.danger else Color.Unspecified) },
                     enabled = item.enabled,
                     onClick = { open = false; perform(item.action) },
                 )
@@ -974,7 +1133,7 @@ private fun MetaPair(label: String, value: String) {
 // --- Token section ---------------------------------------------------------
 
 @Composable
-private fun TokenSection(tokens: Loadable<List<TokenRecord>>?, now: Long, onRevokeToken: (String) -> Unit = {}) {
+private fun TokenSection(tokens: Loadable<List<TokenRecord>>?, now: Long, revocable: Boolean, onRevokeToken: (String) -> Unit) {
     val c = OmTheme.colors
     when (tokens) {
         null, Loadable.Loading -> LoadingRows(count = 2, label = "Loading tokens…")
@@ -995,7 +1154,7 @@ private fun TokenSection(tokens: Loadable<List<TokenRecord>>?, now: Long, onRevo
                         letterSpacing = 0.6.sp,
                         color = c.textMuted,
                     )
-                    tokens.value.forEach { TokenRow(it, now = now, onRevoke = { onRevokeToken(it.id) }) }
+                    tokens.value.forEach { TokenRow(it, now = now, revocable = revocable, onRevoke = { onRevokeToken(it.id) }) }
                 }
             }
         }
@@ -1021,7 +1180,7 @@ private fun CliCredentialsFootnote() {
 }
 
 @Composable
-private fun TokenRow(token: TokenRecord, now: Long, onRevoke: () -> Unit = {}) {
+private fun TokenRow(token: TokenRecord, now: Long, revocable: Boolean, onRevoke: () -> Unit) {
     val c = OmTheme.colors
     Column(
         Modifier
@@ -1047,8 +1206,8 @@ private fun TokenRow(token: TokenRecord, now: Long, onRevoke: () -> Unit = {}) {
                 "Revoke",
                 fontSize = 11.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = c.danger,
-                modifier = Modifier.clickable { onRevoke() }.padding(start = 6.dp),
+                color = if (revocable) c.danger else c.textMuted,
+                modifier = Modifier.clickable(enabled = revocable) { onRevoke() }.padding(start = 6.dp),
             )
         }
         if (token.scopes.isNotEmpty()) {

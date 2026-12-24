@@ -461,7 +461,9 @@ final class DesktopSourcesPageTests: XCTestCase {
         try await render("source-sign-in-elsewhere", host: "studio") { hosting in
             XCTAssertNoThrow(try DesktopAccessibilityDriver.element("source-auth-open", in: hosting))
             XCTAssertNoThrow(try DesktopAccessibilityDriver.element("source-auth-answer", in: hosting))
-            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Finish the sign-in here", in: hosting))
+            XCTAssertNoThrow(try DesktopAccessibilityDriver.element("source-auth-copy-link", in: hosting))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Finish this sign-in on", in: hosting))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Continue here anyway", in: hosting))
         }
     }
 

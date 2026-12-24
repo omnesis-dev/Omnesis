@@ -46,7 +46,16 @@ data class CloudRelayStatus(
      * know never fails the whole status; read it with [relaySignupAccess].
      */
     val signup: JsonElement? = null,
+    /** A connection that stopped before it finished, with the address it reserved still held. */
+    val unfinished: CloudRelayUnfinished? = null,
+    /** What happened to the account link elsewhere: `account-deleted` or `gateway-removed`. */
+    val notice: String? = null,
+    /** Present while a certificate problem holds every new device for approval. */
+    val incidentHold: JsonElement? = null,
 )
+
+@Serializable
+data class CloudRelayUnfinished(val error: String? = null)
 
 /**
  * Who may create an Omnesis account on the gateway's relay. Signing in to an account that exists
@@ -132,6 +141,10 @@ data class CloudRelayConnect(
     val expiresAt: JsonElement? = null,
     val error: String? = null,
     val verification: CloudRelayVerification? = null,
+    /** The owner chose to create an account and signed in with one that already existed. */
+    val existingAccount: Boolean? = null,
+    /** The invite sent with that choice is still good. */
+    val inviteUnused: Boolean? = null,
 )
 
 /** An independent security check before allocating a new gateway address. Expiry is epoch milliseconds. */
@@ -183,6 +196,7 @@ data class CloudRelayAbilities(
     val enable: Boolean? = null,
     val disable: Boolean? = null,
     val reconnect: Boolean? = null,
+    val startOver: Boolean? = null,
 )
 
 /**
@@ -197,7 +211,7 @@ fun relayEpochMillis(value: JsonElement?): Long? {
 }
 
 @Serializable
-internal data class CloudRelayConnectBody(val termsAccepted: Boolean, val intent: String)
+internal data class CloudRelayConnectBody(val termsAccepted: Boolean, val intent: String, val invite: String? = null)
 
 @Serializable
 internal class CloudRelayEmptyBody
@@ -210,11 +224,14 @@ interface CloudRelayManaging {
      */
     suspend fun cloudRelayStatus(signup: Boolean = false): CloudRelayStatus
 
-    /** Start connecting by sign-in. [intent] is `create` for a new account, `existing` otherwise. */
-    suspend fun connectCloudRelay(intent: String): CloudRelayStatus
+    /**
+     * Start connecting by sign-in. [intent] is `create` for a new account, `existing` otherwise.
+     * [invite] lets the relay create the account while new ones need an invitation.
+     */
+    suspend fun connectCloudRelay(intent: String, invite: String? = null): CloudRelayStatus
     suspend fun cancelCloudRelayConnect(): CloudRelayStatus
 
-    /** One of the bodiless operations: `enable`, `disable`, `reconnect` or `account/unlink`. */
+    /** One of the bodiless operations: `enable`, `disable`, `reconnect`, `start-over`, `connect/acknowledge` or `account/unlink`. */
     suspend fun cloudRelayOperation(operation: String): CloudRelayStatus
     suspend fun setCloudRelayEnrollmentPolicy(policy: String): CloudRelayStatus
 }

@@ -48,15 +48,20 @@ if [[ -d "$OMNESIS_CONFIG_DIR" ]]; then
   rm -rf "$OMNESIS_CONFIG_DIR"
 fi
 
-echo "→ Booting synth gateway on $URL (universe=$OMNESIS_SYNTH_UNIVERSE)…"
-"$ROOT/scripts/synth-gateway.sh" start >/dev/null
-
 cleanup() {
   echo "→ Stopping synth gateway…"
   "$ROOT/scripts/synth-gateway.sh" stop >/dev/null 2>&1 || true
+  "$ROOT/scripts/ci/native-live-fixture.sh" stop
   rm -f "$CONFIG_FILE"
 }
 trap cleanup EXIT INT TERM
+
+FIXTURE_DIR="$("$ROOT/scripts/ci/native-live-fixture.sh" start)"
+# shellcheck disable=SC1091
+source "$FIXTURE_DIR/fixture.env"
+
+echo "→ Booting synth gateway on $URL (universe=$OMNESIS_SYNTH_UNIVERSE)…"
+"$ROOT/scripts/synth-gateway.sh" start >/dev/null
 
 # Wait for /health.
 for _ in $(seq 1 40); do
@@ -136,6 +141,7 @@ fi
 
 # Pair a real owner phone; the helper writes its short-lived config owner-only.
 node "$ROOT/scripts/ci/native-e2e-pair.mjs" "$URL" "$OMNESIS_CONFIG_DIR/token" "$OMNESIS_CONFIG_DIR/tls/cert.pem" android "$CONFIG_FILE" "$FINGERPRINT"
+"$ROOT/scripts/ci/native-live-fixture.sh" seed "$URL" "$CONFIG_FILE"
 echo "→ Config written to $CONFIG_FILE (fingerprint=$FINGERPRINT)"
 
 echo "→ Running Android live-gateway E2E (host JVM, real TLS pinning)…"
@@ -166,6 +172,15 @@ PY
 }
 run_suite :core-transport dev.omnesis.android.transport.e2e.GatewayLiveE2ETest
 run_suite :core-transport dev.omnesis.android.transport.e2e.SourceSettingsLiveE2ETest
+run_suite :core-transport dev.omnesis.android.transport.e2e.PrivacyPoliciesLiveE2ETest
+run_suite :core-transport dev.omnesis.android.transport.e2e.WatchesLiveE2ETest
+run_suite :core-transport dev.omnesis.android.transport.e2e.RecordingsLiveE2ETest
+run_suite :core-transport dev.omnesis.android.transport.e2e.AccessLiveE2ETest
+run_suite :core-transport dev.omnesis.android.transport.e2e.GatewaySettingsLiveE2ETest
+run_suite :core-transport dev.omnesis.android.transport.e2e.FindingThingsLiveE2ETest
+run_suite :core-transport dev.omnesis.android.transport.e2e.AddSourceLiveE2ETest
+run_suite :core-transport dev.omnesis.android.transport.e2e.SourceAdminLiveE2ETest
+run_suite :core-transport dev.omnesis.android.transport.e2e.DebugLiveE2ETest
 run_suite :core-pairing dev.omnesis.android.pairing.e2e.DeviceEnrollmentLiveE2ETest
 
 echo "✓ Android live-gateway E2E complete."

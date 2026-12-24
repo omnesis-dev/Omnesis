@@ -29,7 +29,7 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>0.10.3</string>
+	<string>0.10.4</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>
@@ -63,7 +63,7 @@
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Omnesis Demo uses your location to record the places you spend time when Places is on, and to attach a location to a note you capture. Both are securely sent to your paired gateway.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Omnesis Demo uses the microphone when you dictate to the agent, a brief or Tell Omnesis. When gateway dictation is on, what you dictate to Tell Omnesis is also recorded and sent to your own Omnesis gateway to be transcribed.</string>
+	<string>Omnesis Demo uses the microphone when you dictate to the agent, a brief or Tell Omnesis. When gateway dictation is on, what you dictate to Tell Omnesis is also recorded and sent to your own Omnesis gateway to be transcribed. When you enrol a voice for Recordings, the passage read aloud is recorded and sent to your gateway too.</string>
 	<key>NSMotionUsageDescription</key>
 	<string>Omnesis Demo reads the motion-activity history you enable and securely sends it to your paired gateway for your private search and analytics.</string>
 	<key>NSPhotoLibraryUsageDescription</key>

@@ -358,7 +358,8 @@ extension PreviewMocks {
                         status: "active",
                         revokedAt: nil,
                         lastUsedAt: lastUsedAt,
-                        clientName: app
+                        clientName: app,
+                        createdAt: 1_771_424_400_000
                     )],
                     expiresAt: expiresAt,
                     revokedAt: nil,

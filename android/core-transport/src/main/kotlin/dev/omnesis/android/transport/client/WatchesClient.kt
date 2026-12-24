@@ -7,46 +7,52 @@ import dev.omnesis.android.transport.GatewayException
 import dev.omnesis.android.transport.dto.WatchAgentRequestDto
 import dev.omnesis.android.transport.dto.WatchAgentRequestsDto
 import dev.omnesis.android.transport.dto.WatchCompileDocumentDto
-import dev.omnesis.android.transport.dto.WatchDetailDto
-import dev.omnesis.android.transport.dto.WatchDisclosureDto
 import dev.omnesis.android.transport.dto.WatchFiringsDto
 import dev.omnesis.android.transport.dto.WatchListDto
 import dev.omnesis.android.transport.dto.WatchRecordDto
 import dev.omnesis.android.transport.dto.WatchAgentActivityPage
 import dev.omnesis.android.transport.dto.OmnesisJson
+import dev.omnesis.android.transport.dto.SaveWatchHookBody
+import dev.omnesis.android.transport.dto.SubscriptionFiringDetail
+import dev.omnesis.android.transport.dto.WatchCompileEntryDto
+import dev.omnesis.android.transport.dto.WatchCompileRecord
+import dev.omnesis.android.transport.dto.WatchHookDestination
 import dev.omnesis.android.transport.dto.WatchHookResponse
+import dev.omnesis.android.transport.dto.WatchHookSaved
+import dev.omnesis.android.transport.dto.WatchHookTest
+import dev.omnesis.android.transport.dto.WatchHookTestResponse
 import dev.omnesis.android.transport.dto.WatchInstructionsDecision
 import dev.omnesis.android.transport.dto.WatchInstructionsState
+import dev.omnesis.android.transport.dto.WatchPage
+import dev.omnesis.android.transport.dto.WatchPageResponse
 import dev.omnesis.android.transport.dto.WatchPendingDecisions
+import dev.omnesis.android.transport.dto.WatchRestampReport
+import dev.omnesis.android.transport.dto.WatchRouteTest
+import dev.omnesis.android.transport.dto.storedCompileTranscript
 import dev.omnesis.android.transport.dto.watchInstructionsState
 import dev.omnesis.android.transport.http.GatewayHttp
 import dev.omnesis.android.transport.http.GatewayStepUp
 import dev.omnesis.android.transport.http.JSON_MEDIA
 import dev.omnesis.android.transport.http.StepUpConfirm
 import dev.omnesis.android.transport.http.decodeBody
+import dev.omnesis.android.transport.http.deleteSegments
 import dev.omnesis.android.transport.http.getJson
 import dev.omnesis.android.transport.http.getPrivateJson
 import kotlinx.serialization.Serializable
+import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonNull
-import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.JsonObject
 
 /**
- * The watch runtime's read surface. Mirrors the iOS `WatchesClient`.
+ * The watch runtime's own surface. Mirrors the iOS `WatchesClient`.
  *
- * Admin-scoped: a watch's definition and its firings are the operator's own
- * view of what their index is being asked, which is not something a paired
- * integration is granted.
+ * Admin-scoped: a watch's definition and its firings are the operator's own view of what their
+ * index is being asked, which is not something a paired integration is granted.
  *
- * Reads, plus the owner's answers to what an agent asked for. A watch is
- * created by asking for one in conversation or from the CLI, and removed the
- * same way; a phone that could delete one from a list would be the easiest
- * place to do it by accident. The writes are the owner's answer to a change an
- * agent asked for to what its watch does when it fires, and to a Claude task an
- * agent supplied as its watch's destination, which wait for the owner wherever
- * they are.
+ * A watch is authored as a DSL document, by an agent or at a terminal, so nothing here writes one.
+ * What the owner does with a watch once it exists is here: hold it, let it go on, accept what
+ * changed under it, remove it, say where its firings go, and answer what its agent asked for.
  */
 class WatchesClient(private val http: GatewayHttp) {
 
@@ -66,35 +72,67 @@ class WatchesClient(private val http: GatewayHttp) {
         mapOf("limit" to limit.toString()),
     )
 
-    /**
-     * `GET /admin/watch/watches/:id` — the spec the runtime is actually
-     * running, pretty-printed.
-     *
-     * Only the `dsl` is returned. The surrounding record is the same status, note and
-     * disclosure the screen already shows in its own words, and printing it again as raw JSON
-     * buries the definition the reader opened this for.
-     *
-     * Rendered as text rather than parsed: the DSL is the runtime's contract,
-     * not the app's, and a phone that decoded it into a typed shape would have
-     * to be upgraded in step with every change to the language.
-     */
-    suspend fun definition(watchId: String): String {
-        val dsl = readWatch(watchId).watch.jsonObject["dsl"]
-            ?: throw IllegalStateException("the watch came back without its definition")
-        return PRETTY.encodeToString(JsonElement.serializer(), dsl)
-    }
+    /** `GET /admin/watch/watches/:id` — the watch as its own page shows it, with its definition. */
+    suspend fun page(watchId: String): WatchPage =
+        http.getPrivateJson<WatchPageResponse>(listOf("admin", "watch", "watches", watchId)).watch
 
     /**
-     * The record of what this watch may tell an integration, from the same single-watch read.
-     *
-     * Null when the watch discloses nothing — the operator asked for it themselves and nothing
-     * outside Omnesis hears when it fires.
+     * `POST …/:id/pause` or `…/resume`. Offered only where the gateway advertises
+     * `watchOwnerPause`; 409 for a watch Omnesis itself stopped.
      */
-    suspend fun disclosure(watchId: String): WatchDisclosureDto? {
-        val disclosure = readWatch(watchId).watch.jsonObject["disclosure"] ?: return null
-        if (disclosure is JsonNull) return null
-        return LENIENT.decodeFromJsonElement(WatchDisclosureDto.serializer(), disclosure)
+    suspend fun setPaused(watchId: String, paused: Boolean): WatchPage =
+        decodeBody<WatchPageResponse>(post(watchPath(watchId, if (paused) "pause" else "resume"))).watch
+
+    /** `DELETE …/:id` — remove the watch and everything the runtime holds for it. */
+    suspend fun remove(watchId: String) = http.deleteSegments(watchPath(watchId))
+
+    /**
+     * `POST …/:id/restamp` — accept what changed under one stopped watch and resume it. 400 carries
+     * the diagnostics when it no longer validates.
+     */
+    suspend fun restamp(watchId: String) {
+        post(watchPath(watchId, "restamp"))
     }
+
+    /** `POST /admin/watch/restamp` — the same for every stopped watch at once. */
+    suspend fun restampAll(): WatchRestampReport =
+        WatchRestampReport.from(decodeBody<JsonObject>(post(listOf("admin", "watch", "restamp"))))
+
+    /** `POST …/:id/route-test` — send a test firing down the route the app set. */
+    suspend fun testRoute(watchId: String): WatchRouteTest =
+        WatchRouteTest.from(
+            decodeBody<JsonObject>(post(watchPath(watchId, "route-test"))).envelope("test"),
+        )
+
+    /** `GET /admin/watch/compiles/:runId` — how an installed watch was compiled. */
+    suspend fun compileRecord(runId: String): WatchCompileRecord =
+        WatchCompileRecord.from(http.getPrivateJson(listOf("admin", "watch", "compiles", runId)))
+            ?: throw GatewayException.Decoding("the compile came back without its record")
+
+    /** One attempt's stored transcript, as the steps the compile page shows. */
+    suspend fun compileTranscript(runId: String, fileName: String): List<WatchCompileEntryDto> =
+        storedCompileTranscript(
+            http.getPrivateJson<JsonObject>(listOf("admin", "watch", "compiles", runId, "transcripts", fileName))
+                .envelope("transcript"),
+        )
+
+    /**
+     * `GET /admin/privacy/subscriptions/:id/firings/:firingId` — one firing in full. 404 when the
+     * record or the firing is gone.
+     */
+    suspend fun firing(subscriptionId: String, firingId: String): SubscriptionFiringDetail =
+        SubscriptionFiringDetail.from(
+            http.getPrivateJson<JsonObject>(
+                listOf("admin", "privacy", "subscriptions", subscriptionId, "firings", firingId),
+            ).envelope("firing"),
+        )
+
+    /**
+     * `DELETE /admin/privacy/subscriptions/:id` — delete an ended watch's record for good. 409
+     * while it is neither revoked nor expired.
+     */
+    suspend fun purgeRecord(subscriptionId: String) =
+        http.deleteSegments(listOf("admin", "privacy", "subscriptions", subscriptionId))
 
     /**
      * `GET /admin/watch/agents/activity` — what connected agents did with watches and what Omnesis
@@ -112,8 +150,38 @@ class WatchesClient(private val http: GatewayHttp) {
             },
         )
 
-    suspend fun hook(watchId: String): WatchHookResponse =
-        http.getPrivateJson(listOf("admin", "watch", "watches", watchId, "hook"))
+    /** `GET …/:id/hook` — the watch's own hook. 404 for a watch no connected app keeps. */
+    suspend fun hook(watchId: String): WatchHookResponse = http.getPrivateJson(watchPath(watchId, "hook"))
+
+    /**
+     * `PUT …/:id/hook` — send the watch's firings to [destination]. The gateway asks for the
+     * owner's passkey first; offered only where it takes owner actions from the app
+     * (`ownerActions`).
+     */
+    suspend fun saveHook(watchId: String, destination: WatchHookDestination, confirm: StepUpConfirm): WatchHookSaved {
+        val body = when (destination) {
+            is WatchHookDestination.Signed -> SaveWatchHookBody(destination)
+            is WatchHookDestination.ClaudeTask -> SaveWatchHookBody(destination)
+        }
+        return decodeBody(
+            sendConfirmed(watchPath(watchId, "hook"), confirm) {
+                put(OmnesisJson.encodeToString(SaveWatchHookBody.serializer(), body).toRequestBody(JSON_MEDIA))
+            },
+        )
+    }
+
+    /**
+     * `POST …/:id/hook/rotate` — a new signing secret, answered once. The old one keeps signing
+     * beside it for a day.
+     */
+    suspend fun rotateHookSecret(watchId: String, confirm: StepUpConfirm): WatchHookSaved =
+        decodeBody(
+            sendConfirmed(watchPath(watchId, "hook", "rotate"), confirm) { post("{}".toRequestBody(JSON_MEDIA)) },
+        )
+
+    /** `POST …/:id/hook/test` — one test through the hook itself, sent now. */
+    suspend fun testHook(watchId: String): WatchHookTest =
+        decodeBody<WatchHookTestResponse>(post(watchPath(watchId, "hook", "test"))).result
 
     /**
      * `GET /admin/watch/watches/:id/instructions` — what the watch says to do when it fires, and
@@ -171,11 +239,7 @@ class WatchesClient(private val http: GatewayHttp) {
      */
     suspend fun confirmTask(watchId: String, confirm: StepUpConfirm, askGrantId: String? = null) {
         val body = OmnesisJson.encodeToString(ConfirmTaskBody.serializer(), ConfirmTaskBody(askGrantId))
-        val request = http.newRequest(
-            http.urlForSegments(listOf("admin", "watch", "watches", watchId, "hook", "confirm")),
-        ).apply { GatewayStepUp.APP_HEADERS.forEach { (name, value) -> header(name, value) } }
-            .post(body.toRequestBody(JSON_MEDIA)).build()
-        GatewayStepUp(http, confirm).send(request)
+        sendConfirmed(watchPath(watchId, "hook", "confirm"), confirm) { post(body.toRequestBody(JSON_MEDIA)) }
     }
 
     /**
@@ -228,11 +292,25 @@ class WatchesClient(private val http: GatewayHttp) {
     @Serializable
     private data class ConfirmTaskBody(val askGrantId: String? = null)
 
-    private suspend fun readWatch(watchId: String): WatchDetailDto =
-        http.getPrivateJson(listOf("admin", "watch", "watches", watchId))
+    private fun watchPath(watchId: String, vararg tail: String): List<String> =
+        listOf("admin", "watch", "watches", watchId) + tail
 
-    private companion object {
-        val PRETTY = Json { prettyPrint = true }
-        val LENIENT = Json { ignoreUnknownKeys = true }
+    private suspend fun post(segments: List<String>): String =
+        http.execute(http.newRequest(http.urlForSegments(segments)).post("{}".toRequestBody(JSON_MEDIA)).build())
+
+    /** Sends a request the gateway may ask the owner's passkey for, saying this app can run that. */
+    private suspend fun sendConfirmed(
+        segments: List<String>,
+        confirm: StepUpConfirm,
+        method: Request.Builder.() -> Request.Builder,
+    ): String {
+        val request = http.newRequest(http.urlForSegments(segments))
+            .apply { GatewayStepUp.APP_HEADERS.forEach { (name, value) -> header(name, value) } }
+            .method()
+            .build()
+        return GatewayStepUp(http, confirm).send(request)
     }
+
+    private fun JsonObject.envelope(key: String): JsonObject =
+        this[key] as? JsonObject ?: throw GatewayException.Decoding("the answer came back without its $key")
 }

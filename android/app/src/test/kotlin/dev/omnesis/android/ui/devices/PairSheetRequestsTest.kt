@@ -74,7 +74,7 @@ class PairSheetRequestsTest {
         pair()
         val vm = DevicesViewModel(graph.sessionManager(), PairingPendingRequests())
         vm.openPair()
-        vm.pairDevice("ios")
+        vm.pairDevice(DevicePairingRequest("ios"))
         await { vm.pair.value?.qrPayload != null }
         assertTrue(asked("POST /admin/devices/pair-addresses"))
         assertEquals(

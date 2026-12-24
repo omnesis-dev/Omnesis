@@ -419,6 +419,17 @@ const areas = [
       /(?:build\.gradle|settings\.gradle|AndroidManifest|androidTest)/.test(p),
     bundles: ["android-build", "android-e2e"],
   },
+  {
+    // Both live lanes boot their gateway beside this fixture and pair through this helper.
+    test: (p) =>
+      p.startsWith("packages/collector/src/e2e/native-live-") ||
+      /^scripts\/ci\/native-(?:live-fixture\.sh|e2e-pair\.mjs)$/.test(p),
+    bundles: ["ios-e2e", "android-e2e"],
+  },
+  {
+    test: (p) => /^android\/.*\/transport\/e2e\//.test(p),
+    bundles: ["android-e2e"],
+  },
   { test: (p) => p.startsWith("extension/"), bundles: ["browser-capture"] },
   {
     test: (p) => p.startsWith("packages/gateway/portal/") || isGatewayHttpContract(p),

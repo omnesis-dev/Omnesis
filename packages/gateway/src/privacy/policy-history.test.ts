@@ -371,9 +371,15 @@ describe("privacy policy history", () => {
         familyVersion: version.familyVersion,
         action: version.action,
         originRevision: version.originRevision,
+        restoredFromVersion: version.restoredFromVersion,
       })),
     ).toEqual([
-      { familyVersion: 3, action: "restore", originRevision: fork.revision },
+      {
+        familyVersion: 3,
+        action: "restore",
+        originRevision: fork.revision,
+        restoredFromVersion: 1,
+      },
       { familyVersion: 2, action: "edit", originRevision: null },
       { familyVersion: 1, action: "fork", originRevision: initial.revision },
     ]);
@@ -383,6 +389,7 @@ describe("privacy policy history", () => {
     expect(privacyPolicyFamilyVersion(db, fork.familyId!, restored.familyVersion!)).toMatchObject({
       action: "restore",
       revertedFromGeneration: fork.generation,
+      restoredFromVersion: 1,
     });
   });
 

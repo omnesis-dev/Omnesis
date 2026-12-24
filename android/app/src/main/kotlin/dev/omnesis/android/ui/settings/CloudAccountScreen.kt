@@ -49,6 +49,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -91,6 +92,7 @@ import dev.omnesis.android.pairing.CLOUD_ACCOUNT_UNLINK_CONFIRM
 import dev.omnesis.android.pairing.CLOUD_ACCOUNT_UNLINK_TEXT
 import dev.omnesis.android.pairing.CLOUD_ACCOUNT_UNLINK_TITLE
 import dev.omnesis.android.pairing.cloudAccountHints
+import dev.omnesis.android.pairing.cloudAccountInvite
 import dev.omnesis.android.pairing.cloudAccountLine
 import dev.omnesis.android.pairing.cloudAccountLinked
 import dev.omnesis.android.pairing.cloudAccountProblemsTitle
@@ -115,7 +117,9 @@ import dev.omnesis.android.transport.dto.CloudRelayManaging
 import dev.omnesis.android.transport.dto.CloudRelayStatus
 import dev.omnesis.android.transport.dto.RelaySignupAccess
 import dev.omnesis.android.transport.dto.DeviceEnrollmentSettings
+import dev.omnesis.android.transport.settings.PhoneRoute
 import dev.omnesis.android.ui.common.GatewayErrorView
+import dev.omnesis.android.ui.settings.gateway.phoneRouteWarning
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -165,7 +169,11 @@ class CloudAccountViewModel @Inject constructor(
     }
 
     fun refresh() = act { controller.refresh(it) }
-    fun connect(intent: String) = act { controller.connect(it, intent) }
+    fun connect(intent: String, invite: String?) = act { controller.connect(it, intent, invite) }
+
+    /** Where this phone reaches the gateway, to warn before a change that ends it. */
+    val route: PhoneRoute get() = PhoneRoute(session.session?.pairing?.url)
+
     fun cancelConnect() = act { controller.cancelConnect(it) }
     fun run(operation: String) = act { controller.run(it, operation) }
     fun setPolicy(policy: String) = act { controller.setPolicy(it, policy) }
@@ -180,7 +188,7 @@ class CloudAccountViewModel @Inject constructor(
 /** What the screen can ask for. Defaults do nothing, for renders that only show a state. */
 data class CloudAccountActions(
     val retry: () -> Unit = {},
-    val connect: (intent: String) -> Unit = {},
+    val connect: (intent: String, invite: String?) -> Unit = { _, _ -> },
     val cancelConnect: () -> Unit = {},
     val run: (operation: String) -> Unit = {},
     val setPolicy: (String) -> Unit = {},
@@ -192,8 +200,7 @@ data class CloudAccountActions(
  * Settings → Omnesis account: the account link and remote access through the optional cloud
  * relay, with the portal page's states, wording and actions. One state headline, a box that
  * appears only when something is wrong, then three short sections: the account, remote access
- * and new devices. The portal's manual setup form is not here; a state only that form can
- * resolve points at the portal.
+ * and new devices. The gateway's other addresses are under Gateway settings, Connectivity.
  */
 @Composable
 fun CloudAccountScreen(onBack: () -> Unit, vm: CloudAccountViewModel = hiltViewModel()) {
@@ -214,6 +221,7 @@ fun CloudAccountScreen(onBack: () -> Unit, vm: CloudAccountViewModel = hiltViewM
     CloudAccountContent(
         state = state,
         onBack = onBack,
+        route = vm.route,
         actions = CloudAccountActions(
             retry = vm::refresh,
             connect = vm::connect,
@@ -240,6 +248,7 @@ fun CloudAccountContent(
     state: CloudAccountSettingsController.State,
     onBack: () -> Unit,
     actions: CloudAccountActions = CloudAccountActions(),
+    route: PhoneRoute = PhoneRoute(null),
     zone: TimeZone = TimeZone.getDefault(),
     now: () -> Long = System::currentTimeMillis,
 ) {
@@ -289,17 +298,23 @@ fun CloudAccountContent(
             val canAct = state.busy == null
             PhaseHero(status, phase, state, canAct, dates, actions)
             state.error?.let { Notice(it, c.danger, Modifier.testTag("cloudAccount.error")) }
+            accountNotice(status)?.let { Notice(it, c.accent, Modifier.testTag("cloudAccount.notice")) }
+            existingAccountNotice(status)?.let {
+                Notice(it, c.accent)
+                SecondaryButton(stringResource(R.string.gateway_settings_ok), enabled = canAct) { actions.run("connect/acknowledge") }
+            }
             val problems = cloudAccountProblems(status, phase, dates::date)
-            // A create the relay refused is said with the choice it leaves, not as something wrong.
-            if (problems.isNotEmpty() || (cloudAccountTroubled(problems, phase) && !cloudAccountChoosing(status, phase))) {
+            if (cloudAccountTroubled(status, problems, phase)) {
                 ProblemsBox(problems) { cloudAccountDiagnostics(status, phase, now()) }
             }
             if (phase.established) {
-                AccountSection(status, state.busy, canAct, actions)
-                RemoteAccessSection(status, state.busy, canAct, actions)
+                val usesRelay = route.uses(status.hostname)
+                AccountSection(status, state.busy, canAct, usesRelay, actions)
+                RemoteAccessSection(status, state.busy, canAct, usesRelay, actions)
                 // Devices sign in through a linked account, so without one the setting decides nothing.
                 status.deviceEnrollment?.takeIf { status.account?.linked == true }?.let {
                     NewDevicesSection(it, canAct, actions)
+                    SignInsSection(it, dates::date, actions.openPage)
                 }
             }
         }
@@ -318,6 +333,8 @@ private fun PhaseHero(
     val c = OmTheme.colors
     val busy = state.busy
     val connectError = status.connect?.error ?: status.enrollment?.error
+    // Trying an unfinished connection again brings back the choice of account.
+    var retrying by remember { mutableStateOf(false) }
     // Before a connect, and after the relay refused to create the account, the ways to connect.
     if (cloudAccountChoosing(status, phase)) {
         val signup = state.signup
@@ -354,13 +371,25 @@ private fun PhaseHero(
             lede = "Getting its address and certificate. This usually takes less than a minute.",
         )
         CloudAccountPhase.Linking -> Hero(c.accent, "Connecting to your Omnesis account…", "Almost done.", progress = true)
+        CloudAccountPhase.Unfinished -> Hero(c.warning, stringResource(R.string.gateway_settings_connecting_didnt_finish), unfinishedLede(status)) {
+            if (retrying) {
+                ConnectChoices(state, state.signup, canAct, actions)
+            } else {
+                PrimaryButton(stringResource(R.string.gateway_settings_try_again), enabled = canAct) { retrying = true }
+                SecondaryButton(
+                    if (busy == "start-over") stringResource(R.string.gateway_settings_starting_over) else stringResource(R.string.gateway_settings_start_over),
+                    enabled = canAct && status.can?.startOver == true,
+                    modifier = Modifier.testTag("cloudAccount.startOver"),
+                ) { actions.run("start-over") }
+            }
+        }
         CloudAccountPhase.Failed -> Hero(
             dot = c.danger,
             title = "Couldn't connect",
             lede = cloudAccountErrorText(connectError) ?: "The connection could not be set up. Nothing on this gateway changed.",
         ) {
             // Whoever got this far has an account or declined to make one, so a retry signs in.
-            PrimaryButton(if (busy == "connect") "Connecting…" else "Try again", enabled = canAct) { actions.connect("existing") }
+            PrimaryButton(if (busy == "connect") "Connecting…" else "Try again", enabled = canAct) { actions.connect("existing", null) }
         }
         CloudAccountPhase.Connected -> Hero(
             dot = c.success,
@@ -406,8 +435,8 @@ private fun PhaseHero(
 
 /**
  * The ways into a connect. Both start the same sign-in; the relay's page opens on the matching form.
- * Where the relay creates no account, or needs an invite the app has no field for, only signing in
- * to an existing account is offered here, with the reason.
+ * Where the relay creates no account, only signing in to an existing one is offered, with the
+ * reason; where it needs an invite, that is pasted first.
  */
 @Composable
 private fun ConnectChoices(
@@ -419,21 +448,31 @@ private fun ConnectChoices(
     val connecting = state.busy == "connect"
     val existing = if (connecting && state.connectIntent == "existing") "Connecting…" else "I already have one"
     if (cloudAccountOffersCreate(signup)) {
+        val invited = signup == RelaySignupAccess.InviteOnly
+        var invite by rememberSaveable { mutableStateOf("") }
+        // The last refusal is about the invite as it was sent, so editing it clears it.
+        var edited by remember { mutableStateOf(false) }
+        val token = if (invited) cloudAccountInvite(invite) else null
+        if (invited) {
+            val problem = inviteRefusal(state.signupRefusal ?: state.status?.connect?.error).takeIf { !edited }
+                ?: stringResource(R.string.gateway_settings_that_isnt_a_whole_invite_link_copy_all).takeIf { token == null && invite.isNotEmpty() }
+            InviteField(invite, problem, enabled = canAct) { invite = it; edited = true }
+        }
         PrimaryButton(
             if (connecting && state.connectIntent == "create") "Connecting…" else "Create an Omnesis account",
-            enabled = canAct,
+            enabled = canAct && (!invited || token != null),
             modifier = Modifier.testTag("cloudAccount.create"),
-        ) { actions.connect("create") }
-        SecondaryButton(existing, enabled = canAct, modifier = Modifier.testTag("cloudAccount.existing")) { actions.connect("existing") }
+        ) { edited = false; actions.connect("create", token) }
+        SecondaryButton(existing, enabled = canAct, modifier = Modifier.testTag("cloudAccount.existing")) { actions.connect("existing", null) }
         return
     }
     Text(
-        stringResource(if (signup == RelaySignupAccess.Closed) R.string.cloud_account_signup_closed else R.string.cloud_account_signup_invite_only),
+        stringResource(R.string.cloud_account_signup_closed),
         style = MaterialTheme.typography.bodyMedium,
         color = OmTheme.colors.textPrimary,
         modifier = Modifier.testTag("cloudAccount.signupNote"),
     )
-    PrimaryButton(existing, enabled = canAct, modifier = Modifier.testTag("cloudAccount.existing")) { actions.connect("existing") }
+    PrimaryButton(existing, enabled = canAct, modifier = Modifier.testTag("cloudAccount.existing")) { actions.connect("existing", null) }
 }
 
 /** Finishing the sign-in on another device: the relay's address and the code to enter there. */
@@ -518,7 +557,7 @@ private fun ProblemsBox(messages: List<String>, details: () -> String) {
 }
 
 @Composable
-private fun AccountSection(status: CloudRelayStatus, busy: String?, canAct: Boolean, actions: CloudAccountActions) {
+private fun AccountSection(status: CloudRelayStatus, busy: String?, canAct: Boolean, usesRelay: Boolean, actions: CloudAccountActions) {
     if (!cloudAccountShown(status)) return
     val omnesis = cloudAccountUsesAccount(status)
     val accountPage = cloudAccountPageUrl(status.config?.relayUrl)
@@ -536,14 +575,14 @@ private fun AccountSection(status: CloudRelayStatus, busy: String?, canAct: Bool
         }
         val operation = if (omnesis) "account/unlink" else "google/unlink"
         if (if (omnesis) status.account?.canUnlink == true else status.google?.canUnlink == true) {
-            Unlink(busy == operation, canAct) { actions.run(operation) }
+            Unlink(busy == operation, canAct, usesRelay) { actions.run(operation) }
         }
     }
 }
 
-/** Leaving the account is asked twice: it is the one change here that is not undone with a tap. */
+/** Leaving the account is asked twice: a tap does not undo it. */
 @Composable
-private fun Unlink(unlinking: Boolean, canAct: Boolean, onConfirm: () -> Unit) {
+private fun Unlink(unlinking: Boolean, canAct: Boolean, usesRelay: Boolean, onConfirm: () -> Unit) {
     val c = OmTheme.colors
     var asking by remember { mutableStateOf(false) }
     QuietButton(
@@ -557,7 +596,7 @@ private fun Unlink(unlinking: Boolean, canAct: Boolean, onConfirm: () -> Unit) {
         onDismissRequest = { asking = false },
         containerColor = c.bgSecondary,
         title = { Text(CLOUD_ACCOUNT_UNLINK_TITLE, color = c.textPrimary) },
-        text = { Text(CLOUD_ACCOUNT_UNLINK_TEXT, color = c.textSecondary) },
+        text = { Text(if (usesRelay) "$CLOUD_ACCOUNT_UNLINK_TEXT ${phoneRouteWarning()}" else CLOUD_ACCOUNT_UNLINK_TEXT, color = c.textSecondary) },
         confirmButton = {
             TextButton(onClick = { asking = false; onConfirm() }) { Text(CLOUD_ACCOUNT_UNLINK_CONFIRM, color = c.danger) }
         },
@@ -570,7 +609,7 @@ private fun Unlink(unlinking: Boolean, canAct: Boolean, onConfirm: () -> Unit) {
  * While remote access is off the headline's own button turns it back on.
  */
 @Composable
-private fun RemoteAccessSection(status: CloudRelayStatus, busy: String?, canAct: Boolean, actions: CloudAccountActions) {
+private fun RemoteAccessSection(status: CloudRelayStatus, busy: String?, canAct: Boolean, usesRelay: Boolean, actions: CloudAccountActions) {
     val c = OmTheme.colors
     val clipboard = LocalClipboardManager.current
     val enabled = status.enabled == true
@@ -594,9 +633,11 @@ private fun RemoteAccessSection(status: CloudRelayStatus, busy: String?, canAct:
             cloudAccountAddressState(status)?.let { Hint(it, Modifier.testTag("cloudAccount.addressState")) }
         }
         if (enabled) {
+            var asking by remember { mutableStateOf(false) }
+            if (asking) TurnOffRelayDialog(onDismiss = { asking = false }) { asking = false; actions.run("disable") }
             Spacer(Modifier.height(OmSpacing.sm))
             OutlinedButton(
-                onClick = { actions.run("disable") },
+                onClick = { if (usesRelay) asking = true else actions.run("disable") },
                 enabled = canAct && status.can?.disable == true,
                 modifier = Modifier.testTag("cloudAccount.turnOff"),
             ) {

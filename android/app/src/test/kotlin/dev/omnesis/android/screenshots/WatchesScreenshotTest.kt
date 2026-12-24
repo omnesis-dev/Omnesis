@@ -30,6 +30,8 @@ import dev.omnesis.android.transport.dto.WatchDisclosureDto
 import dev.omnesis.android.transport.dto.WatchFiringDeliveryDto
 import dev.omnesis.android.transport.dto.WatchFiringDocumentDto
 import dev.omnesis.android.transport.dto.WatchFiringDto
+import dev.omnesis.android.transport.dto.OmnesisJson
+import dev.omnesis.android.transport.dto.WatchPage
 import dev.omnesis.android.transport.dto.WatchRecordDto
 import dev.omnesis.android.transport.dto.WatchVerdictDto
 import dev.omnesis.android.ui.watches.WatchDetailContent
@@ -219,7 +221,6 @@ class WatchesScreenshotTest {
                     firings = firings(),
                 ),
                 onRetry = {},
-                onShowDefinition = {},
             )
         }
     }
@@ -231,7 +232,7 @@ class WatchesScreenshotTest {
                     loading = false,
                     watch = watches()[0],
                     firings = emptyList(),
-                    definition = """
+                    page = WatchPage(id = "w_invoice", definition = OmnesisJson.parseToJsonElement("""
                         {
                           "name": "an-invoice-arrived",
                           "nodes": [
@@ -242,10 +243,9 @@ class WatchesScreenshotTest {
                             }
                           ]
                         }
-                    """.trimIndent(),
+                    """)),
                 ),
                 onRetry = {},
-                onShowDefinition = {},
             )
         }
     }
@@ -265,7 +265,6 @@ class WatchesScreenshotTest {
                     disclosure = disclosure(),
                 ),
                 onRetry = {},
-                onShowDefinition = {},
             )
         }
     }
@@ -280,7 +279,6 @@ class WatchesScreenshotTest {
                     disclosure = disclosure(),
                 ),
                 onRetry = {},
-                onShowDefinition = {},
             )
         }
     }
@@ -296,7 +294,6 @@ class WatchesScreenshotTest {
                     disclosure = disclosure(status = "revoked", instruction = null),
                 ),
                 onRetry = {},
-                onShowDefinition = {},
             )
         }
     }
@@ -313,7 +310,6 @@ class WatchesScreenshotTest {
                     actionError = java.io.IOException("fictional gateway unavailable"),
                 ),
                 onRetry = {},
-                onShowDefinition = {},
             )
         }
     }
@@ -351,7 +347,6 @@ class WatchesScreenshotTest {
                     ),
                 ),
                 onRetry = {},
-                onShowDefinition = {},
             )
         }
     }
@@ -367,7 +362,6 @@ class WatchesScreenshotTest {
                     firings = emptyList(),
                 ),
                 onRetry = {},
-                onShowDefinition = {},
             )
         }
     }
@@ -399,7 +393,6 @@ class WatchesScreenshotTest {
                     disclosure = disclosure(),
                 ),
                 onRetry = {},
-                onShowDefinition = {},
                 instructionChange = instructionChange(),
             )
         }

@@ -58,7 +58,7 @@ fun encodeQr(payload: String, sizePx: Int = 480): ImageBitmap? = runCatching {
 
 /** A square QR view over [payload]; degrades to a note if encoding fails. */
 @Composable
-fun QrCodeView(payload: String, side: Int = 220) {
+fun QrCodeView(payload: String, side: Int = 220, description: String = "Pairing QR code") {
     val c = OmTheme.colors
     val bitmap = remember(payload) { encodeQr(payload) }
     if (bitmap != null) {
@@ -71,7 +71,7 @@ fun QrCodeView(payload: String, side: Int = 220) {
                 .clip(RoundedCornerShape(OmRadius.medium))
                 .background(Color.White)
                 .padding(OmSpacing.sm)
-                .semantics { contentDescription = "Pairing QR code" },
+                .semantics { contentDescription = description },
         )
     } else {
         Text(

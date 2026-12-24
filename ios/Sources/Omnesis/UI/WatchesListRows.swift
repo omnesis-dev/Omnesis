@@ -257,7 +257,11 @@ struct WatchesGroupHeader: View {
 /// needs the claim restated before a list of instants means anything.
 @available(iOS 17.0, *)
 struct WatchSummary: View {
-    let watch: WatchRecord
+    /// The listing's row, when this screen was reached with one.
+    var watch: WatchRecord?
+    /// The watch's own page once read. It says what the watch is doing now,
+    /// where the row says what it was doing when the list was read.
+    var page: WatchPage?
     /// Whether this watch has a disclosure. When it does, where its firings go
     /// is said once, in the section that also says what it was approved to send
     /// — stating it here as well would print one fact twice, under two different
@@ -266,33 +270,51 @@ struct WatchSummary: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if let request = watch.request {
+            if let request = page?.request ?? watch?.request {
                 Text(request)
                     .font(.body)
                     .foregroundStyle(Theme.textPrimary)
             }
-            if !disclosed {
+            if !disclosed, let watch {
                 Text(watchDeliverySentence(watch))
                     .font(.caption)
                     .foregroundStyle(Theme.textSecondary)
             }
-            Text(watch.name)
-                .font(.caption)
-                .foregroundStyle(Theme.textSecondary)
+            if let name = page?.name ?? watch?.name, !name.isEmpty {
+                Text(name)
+                    .font(.caption)
+                    .foregroundStyle(Theme.textSecondary)
+            }
             HStack(spacing: 8) {
-                if watchAwaitsApproval(watch) {
+                if awaitsApproval {
                     WatchStateChip.needsApproval
-                } else {
-                    WatchStateChip(status: watch.status)
+                } else if let status = page?.status ?? watch?.status, !status.isEmpty {
+                    WatchStateChip(status: status)
                 }
-                if let note = watch.note, !note.isEmpty {
-                    Text(note)
+                if let standing {
+                    Text(standing)
                         .font(.caption)
                         .foregroundStyle(Theme.textSecondary)
                 }
             }
+            if let addedAt = page?.addedAt {
+                Text(String(localized: "Added \(addedAt.formatted(date: .abbreviated, time: .omitted))"))
+                    .font(.caption)
+                    .foregroundStyle(Theme.textSecondary)
+            }
         }
         .padding(.vertical, 6)
+    }
+
+    private var awaitsApproval: Bool {
+        if let page { return page.disclosure?.status == "pending_approval" }
+        return watch.map(watchAwaitsApproval) ?? false
+    }
+
+    /// Who paused it, else why it stopped.
+    private var standing: String? {
+        guard let page else { return watch?.note.flatMap { $0.isEmpty ? nil : $0 } }
+        return watchPausedByLabel(page) ?? page.note.flatMap { $0.isEmpty ? nil : $0 }
     }
 }
 

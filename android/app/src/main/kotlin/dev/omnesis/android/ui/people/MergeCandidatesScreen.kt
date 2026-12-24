@@ -24,6 +24,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ExpandLess
@@ -55,6 +56,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -65,6 +67,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.omnesis.android.R
 import dev.omnesis.android.designsystem.components.LoadingStyle
 import dev.omnesis.android.designsystem.components.LoadingView
 import dev.omnesis.android.designsystem.components.OmSpinner
@@ -76,6 +79,7 @@ import dev.omnesis.android.designsystem.theme.OmnesisTheme
 import dev.omnesis.android.transport.dto.MergeCandidate
 import dev.omnesis.android.transport.dto.MergeCandidateCounts
 import dev.omnesis.android.transport.dto.MergeCandidatesResponse
+import dev.omnesis.android.transport.dto.MergeDecisionInspection
 import dev.omnesis.android.transport.dto.MergeRulePerson
 import dev.omnesis.android.transport.dto.MergeRuleSide
 import dev.omnesis.android.ui.common.GatewayErrorView
@@ -107,6 +111,7 @@ enum class MergeCandidateStatus(val label: String, val wire: String) {
 fun MergeCandidatesScreen(
     onBack: () -> Unit,
     onOpenSettings: () -> Unit = {},
+    onOpenPerson: (id: String, name: String?) -> Unit = { _, _ -> },
     vm: MergeCandidatesViewModel = hiltViewModel(),
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
@@ -128,6 +133,8 @@ fun MergeCandidatesScreen(
         onQueryChange = vm::onQueryChange,
         paging = paging,
         onLoadMore = vm::loadMore,
+        onOpenPerson = onOpenPerson,
+        loadDecision = vm::decision,
     )
 }
 
@@ -149,6 +156,8 @@ fun MergeCandidatesContent(
     onQueryChange: (String) -> Unit = {},
     paging: CursorPagingState = CursorPagingState(),
     onLoadMore: () -> Unit = {},
+    onOpenPerson: (id: String, name: String?) -> Unit = { _, _ -> },
+    loadDecision: suspend (String) -> MergeDecisionInspection = { MergeDecisionInspection() },
 ) {
     val c = OmTheme.colors
     Scaffold(
@@ -192,6 +201,8 @@ fun MergeCandidatesContent(
                             onQueryChange = onQueryChange,
                             paging = paging,
                             onLoadMore = onLoadMore,
+                            onOpenPerson = onOpenPerson,
+                            loadDecision = loadDecision,
                         )
                     }
                 }
@@ -214,6 +225,8 @@ private fun MergeCandidatesList(
     onQueryChange: (String) -> Unit,
     paging: CursorPagingState,
     onLoadMore: () -> Unit,
+    onOpenPerson: (id: String, name: String?) -> Unit,
+    loadDecision: suspend (String) -> MergeDecisionInspection,
 ) {
     val scope = rememberCoroutineScope()
     val isPending = status == MergeCandidateStatus.PENDING
@@ -334,6 +347,8 @@ private fun MergeCandidatesList(
                     },
                     onMerge = { runMerge(cluster) },
                     onDismiss = { runDismiss(cluster) },
+                    onOpenPerson = onOpenPerson,
+                    loadDecision = loadDecision,
                 )
             }
         }
@@ -400,6 +415,8 @@ private fun ClusterCard(
     onToggleCollapse: () -> Unit,
     onMerge: () -> Unit,
     onDismiss: () -> Unit,
+    onOpenPerson: (id: String, name: String?) -> Unit,
+    loadDecision: suspend (String) -> MergeDecisionInspection,
 ) {
     val c = OmTheme.colors
     val allChecked = checkedCount == cluster.members.size
@@ -467,7 +484,12 @@ private fun ClusterCard(
                     attrExpanded = attrExpanded,
                     onToggleAttrs = onToggleAttrs,
                     onToggle = { onToggle(member.id) },
+                    onOpen = { onOpenPerson(member.id, member.canonicalName) },
                 )
+            }
+            cluster.opinions.forEach { opinion ->
+                HorizontalDivider(color = c.borderLight)
+                MergeOpinionRow(opinion, showPair = cluster.members.size > 2, loadDecision = loadDecision)
             }
             if (isPending) {
                 Box(Modifier.padding(OmSpacing.md)) {
@@ -512,6 +534,7 @@ private fun MemberRow(
     attrExpanded: Set<String>,
     onToggleAttrs: (String) -> Unit,
     onToggle: () -> Unit,
+    onOpen: () -> Unit,
 ) {
     val c = OmTheme.colors
     val name = member.canonicalName.ifBlank { "(unnamed)" }
@@ -558,6 +581,14 @@ private fun MemberRow(
                     )
                 }
             }
+        }
+        IconButton(onClick = onOpen, modifier = Modifier.size(40.dp)) {
+            Icon(
+                Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                contentDescription = stringResource(R.string.merge_open_person, name),
+                tint = c.textMuted,
+                modifier = Modifier.size(18.dp),
+            )
         }
     }
 }
@@ -641,6 +672,8 @@ data class MergeCandidateCluster(
     val id: String,
     val members: List<MergeRulePerson>,
     val candidateIds: List<String>,
+    /** What the assistant and the merge judge made of the pairs, for those either has looked at. */
+    val opinions: List<MergeOpinion> = emptyList(),
 ) {
     /** A name-like member's name for the card title; falls back to any member. */
     val title: String
@@ -655,6 +688,7 @@ data class MergeCandidateCluster(
             val memberOrder = mutableMapOf<String, MutableList<String>>()
             val members = mutableMapOf<String, MutableMap<String, MergeRulePerson>>()
             val candidateIds = mutableMapOf<String, MutableList<String>>()
+            val opinions = mutableMapOf<String, MutableList<MergeOpinion>>()
             for (cand in candidates) {
                 val cid = cand.clusterId ?: cand.id
                 if (cid !in members) {
@@ -664,6 +698,7 @@ data class MergeCandidateCluster(
                     candidateIds[cid] = mutableListOf()
                 }
                 candidateIds[cid]!!.add(cand.id)
+                mergeOpinion(cand)?.let { opinions.getOrPut(cid) { mutableListOf() }.add(it) }
                 for (p in cand.resolvedSideA + cand.resolvedSideB) {
                     if (p.id !in members[cid]!!) {
                         memberOrder[cid]!!.add(p.id)
@@ -676,6 +711,7 @@ data class MergeCandidateCluster(
                     id = cid,
                     members = memberOrder[cid]!!.mapNotNull { members[cid]!![it] },
                     candidateIds = candidateIds[cid]!!,
+                    opinions = opinions[cid].orEmpty(),
                 )
                 // In the pending queue a single-identity cluster has nothing to
                 // merge (both sides resolved to the same person, e.g. already

@@ -7,11 +7,9 @@ import SwiftUI
 /// The Watches tab: what each watch is for, whether it is running, and what it
 /// has said.
 ///
-/// Read-only, and that is the design rather than a first cut. A watch is
-/// authored as an exact DSL document and installed at a terminal; the phone is
-/// where you find out what one has been doing. Those are different jobs, and
-/// putting a graph editor on a phone for a language whose value is its
-/// precision would serve neither.
+/// Nothing here writes a watch: an agent asks for one, or the owner installs an
+/// exact DSL document at a terminal. What a watch does once it exists — pause,
+/// resume, re-stamp, remove, where its firings go — is on its own page.
 ///
 /// It exists because a notification needs somewhere to land. A watch that
 /// interrupts someone and then offers nowhere to look is a dead end, and the
@@ -28,6 +26,9 @@ struct WatchesView: View {
     @State private var loading = true
     @State private var loadError: Error?
     @State private var path: [WatchesRoute] = []
+    @State private var restamp = WatchesRestampState()
+    /// The ended requests the owner put away on this phone, newest last.
+    @AppStorage("watches.dismissedRequests") private var dismissedRequests = ""
     @Binding var menuOpen: Bool
 
     init(menuOpen: Binding<Bool>) {
@@ -35,7 +36,12 @@ struct WatchesView: View {
     }
 
     private var sections: WatchesListSections {
-        watchesListSections(watches: watches, pendingApprovals: pendingApprovals, requests: requests)
+        watchesListSections(
+            watches: watches,
+            pendingApprovals: pendingApprovals,
+            requests: requests,
+            dismissed: Set(dismissedRequests.split(separator: "\n").map(String.init))
+        )
     }
 
     var body: some View {
@@ -45,7 +51,11 @@ struct WatchesView: View {
                 loading: loading,
                 loadError: loadError,
                 onSelect: select,
-                onRetry: { Task { await load() } }
+                onRetry: { Task { await load() } },
+                compilerMissing: store.statusSnapshot?.watchCompilerAssigned == false,
+                restamp: restamp,
+                onRestampAll: { Task { await restampAll() } },
+                onDismissRequest: dismiss
             )
             .navigationTitle("Watches")
             .navigationBarTitleDisplayMode(.inline)
@@ -95,6 +105,26 @@ struct WatchesView: View {
         case .document(let route):
             DocumentDetailView(documentId: route.documentId, presetTitle: route.title, focusItemId: route.itemId)
         }
+    }
+
+    private func dismiss(_ request: WatchAgentRequest) {
+        // Bounded: the gateway itself stops listing a request after a while.
+        dismissedRequests = (dismissedRequests.split(separator: "\n").map(String.init) + [request.id])
+            .suffix(100).joined(separator: "\n")
+    }
+
+    /// Accept what changed under every watch Omnesis stopped, and resume them.
+    private func restampAll() async {
+        guard !restamp.running, let client = store.watches else { return }
+        restamp = WatchesRestampState(running: true)
+        do {
+            restamp = try await WatchesRestampState(outcome: watchRestampSummary(client.restampAllWatches()))
+        } catch {
+            restamp = WatchesRestampState(
+                failure: watchActionFailure(error, fallback: String(localized: "The watches could not be re-stamped."))
+            )
+        }
+        await load()
     }
 
     private func select(_ selection: WatchesListSelection) {
@@ -275,10 +305,23 @@ struct WatchesListContent: View {
     let loadError: Error?
     let onSelect: (WatchesListSelection) -> Void
     let onRetry: () -> Void
+    /// No model is assigned to turn requests into watches.
+    var compilerMissing = false
+    var restamp = WatchesRestampState()
+    var onRestampAll: () -> Void = {}
+    var onDismissRequest: (WatchAgentRequest) -> Void = { _ in }
     /// Fixed for snapshots; the live list counts compiles up on its own.
     var now: Date?
 
     var body: some View {
+        VStack(spacing: 0) {
+            if compilerMissing { WatchCompilerMissingNotice() }
+            list
+        }
+        .background(Theme.bgPrimary.ignoresSafeArea())
+    }
+
+    private var list: some View {
         Group {
             if let loadError, sections.isEmpty {
                 GatewayErrorView(context: "load watches", error: loadError, onRetry: onRetry)
@@ -288,6 +331,12 @@ struct WatchesListContent: View {
                 WatchesEmptyState()
             } else {
                 List {
+                    if sections.driftedCount > 0 || restamp.hasOutcome {
+                        Section {
+                            WatchesDriftNotice(count: sections.driftedCount, state: restamp, onRestampAll: onRestampAll)
+                        }
+                        .listRowBackground(Theme.bgPrimary)
+                    }
                     if !sections.needsApproval.isEmpty {
                         Section {
                             ForEach(sections.needsApproval) { item in
@@ -324,6 +373,12 @@ struct WatchesListContent: View {
                                 row { WatchNotCompiledRow(request: request) } action: {
                                     onSelect(.compiling(request))
                                 }
+                                .swipeActions(edge: .trailing) {
+                                    Button("Dismiss") { onDismissRequest(request) }
+                                }
+                                .contextMenu {
+                                    Button("Dismiss request", systemImage: "xmark") { onDismissRequest(request) }
+                                }
                             }
                         } header: {
                             WatchesGroupHeader(
@@ -332,12 +387,21 @@ struct WatchesListContent: View {
                             )
                         }
                     }
+                    if !sections.past.isEmpty {
+                        Section {
+                            ForEach(sections.past) { watch in
+                                row { WatchRow(watch: watch) } action: { onSelect(.watch(watch.id)) }
+                            }
+                        } header: {
+                            WatchesGroupHeader(title: String(localized: "Past"), count: sections.past.count)
+                        }
+                    }
                 }
                 .listStyle(.plain)
                 .scrollContentBackground(.hidden)
             }
         }
-        .background(Theme.bgPrimary.ignoresSafeArea())
+        .frame(maxHeight: .infinity)
     }
 
     @ViewBuilder

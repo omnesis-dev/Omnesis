@@ -135,7 +135,7 @@ jobs:
       # them, which is also named so a rename cannot drop it silently; a plain
       # Kotlin/JVM module has only a `test` task, so each one is named.
       # This lane compiles both app flavours in parallel in one Kotlin daemon, which runs out of
-      # heap now and then at the 2g it inherits from gradle.properties.
+      # heap at the 3g gradle.properties gives a build that compiles one.
       - name: lane [android-jvm]
         run: |
           $GITHUB_WORKSPACE/scripts/ci/gradlew.sh \
@@ -145,7 +145,7 @@ jobs:
             :wear:testDebugUnitTest \
             :core-wear-protocol:test \
             :wear-core:test \
-            -Pkotlin.daemon.jvmargs=-Xmx3g \
+            -Pkotlin.daemon.jvmargs=-Xmx5g \
             --no-daemon --max-workers=2
 
       - name: Upload Android JVM failure reports

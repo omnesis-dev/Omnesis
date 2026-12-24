@@ -1,0 +1,103 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+@testable import Omnesis
+import SwiftUI
+import XCTest
+
+/// Managing a source that already exists: its devices, a resync of one of
+/// them, its history import, and page capture.
+extension PreviewSnapshotTests {
+    private func sourceDetail(_ source: SourceRecord) -> some View {
+        let devices = SourceAdminPreviewData.devices
+        return NavigationStack {
+            SourceDetailView(
+                sourceId: source.id,
+                admin: SourceAdminModel(devices: devices, descriptor: SourceAdminPreviewData.descriptor)
+            )
+        }
+        .environment(AppStore.preview(
+            sources: [source],
+            statusesBySource: [source.id: SourceAdminPreviewData.status],
+            deviceNames: Dictionary(uniqueKeysWithValues: devices.map { ($0.id, $0.name) }),
+            sourceLabelByType: ["notes": "Notes"]
+        ))
+    }
+
+    func testSourceAdminDetail() {
+        snapshot(sourceDetail(SourceAdminPreviewData.partitioned), name: "source-admin-shared")
+        snapshot(sourceDetail(SourceAdminPreviewData.exclusive), name: "source-admin-one-device")
+    }
+
+    func testSourceHostChanges() {
+        func sheet(_ change: HostChange, _ options: SourceAdminOptions, _ picked: String?) -> some View {
+            HostChangeSheet(
+                change: change,
+                sourceName: "Notes",
+                sourceId: "notes:local",
+                options: options,
+                picked: picked,
+                onConfirm: { _ in }
+            )
+        }
+        let size = CGSize(width: 393, height: 460)
+        let shared = SourceAdminPreviewData.partitionedOptions
+        snapshot(sheet(.join, shared, nil), name: "source-host-join", size: size)
+        snapshot(sheet(.detach, shared, "dev_travel"), name: "source-host-detach", size: size)
+        snapshot(sheet(.move, SourceAdminPreviewData.exclusiveOptions, "dev_home"), name: "source-host-move", size: size)
+    }
+
+    func testSourceResyncOneDevice() {
+        let options = SourceAdminPreviewData.partitionedOptions
+        let sheet = SourceResyncSheet(
+            sourceName: "Notes",
+            modes: SourceResyncMode.allCases,
+            brainNote: false,
+            members: ResyncMembers(devices: options.members, modes: options.memberModes),
+            initialMode: .fromScratch,
+            initialDeviceId: "dev_travel",
+            onConfirm: { _, _ in }
+        )
+        snapshot(sheet, name: "source-resync-one-device", size: CGSize(width: 393, height: 680))
+    }
+
+    func testSourceHistoryImport() {
+        let size = CGSize(width: 393, height: 620)
+        let half = HistoryImportProgress(phase: "Reading messages", processed: 1240, total: 5200)
+        let done = HistoryImportSummary(imported: 4100, merged: 1080, skipped: 20)
+        snapshot(
+            HistoryImportSheet.preview(.form, values: ["kind": "folder", "path": "/Users/maya/Backups/phone"]),
+            name: "source-import-form",
+            size: size
+        )
+        snapshot(HistoryImportSheet.preview(.running(half, cancelling: false)), name: "source-import-running", size: size)
+        snapshot(HistoryImportSheet.preview(.done(done)), name: "source-import-done", size: size)
+        snapshot(HistoryImportSheet.preview(.failed("The folder holds no backup.")), name: "source-import-failed", size: size)
+    }
+
+    func testPageCapture() {
+        func screen(_ policy: WebCapturePolicy, note: String? = nil, error: String? = nil) -> some View {
+            NavigationStack {
+                WebCaptureSettingsScreen(
+                    sourceId: "web:local", editor: WebCaptureEditor(policy: policy, note: note, error: error)
+                )
+            }
+            .environment(AppStore.preview())
+        }
+        let excluded = ["bank.example.com", "health.example.org"]
+        snapshot(
+            screen(
+                .init(excludedDomains: excluded, screenshots: .init(enabled: true, available: true)),
+                note: SourceAdminCopy.captureExcludedPurged(domain: "bank.example.com", count: 12)
+            ),
+            name: "page-capture"
+        )
+        snapshot(
+            screen(
+                .init(pause: .init(until: nil), screenshots: .init(enabled: false, available: false)),
+                error: "Pair a browser before changing its capture settings"
+            ),
+            name: "page-capture-paused"
+        )
+    }
+}

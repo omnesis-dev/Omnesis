@@ -10,6 +10,9 @@ import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import dev.omnesis.android.feature.recording.ChunkSpeechScanner
+import dev.omnesis.android.feature.recording.MediaRecordingOutput
+import dev.omnesis.android.feature.recording.MediaVoiceClipRecorder
+import dev.omnesis.android.feature.recording.RecordingAudioOutput
 import dev.omnesis.android.feature.recording.RecordingAvailabilityMemory
 import dev.omnesis.android.feature.recording.RecordingController
 import dev.omnesis.android.feature.recording.RecordingFiles
@@ -19,6 +22,7 @@ import dev.omnesis.android.feature.recording.RecordingSessionProvider
 import dev.omnesis.android.feature.recording.RecordingUploadScheduler
 import dev.omnesis.android.feature.recording.SileroSpeechDetector
 import dev.omnesis.android.feature.recording.SqliteRecordingOutbox
+import dev.omnesis.android.feature.recording.VoiceClipRecorder
 import java.io.File
 import javax.inject.Singleton
 
@@ -46,6 +50,12 @@ object RecordingModule {
         RecordingAvailabilityMemory(
             context.getSharedPreferences(RecordingAvailabilityMemory.PREFS_NAME, Context.MODE_PRIVATE),
         )
+
+    @Provides
+    fun provideRecordingAudioOutput(@ApplicationContext context: Context): RecordingAudioOutput = MediaRecordingOutput(context)
+
+    @Provides
+    fun provideVoiceClipRecorder(@ApplicationContext context: Context): VoiceClipRecorder = MediaVoiceClipRecorder(context)
 
     @Provides
     @Singleton

@@ -163,12 +163,15 @@ struct MergeCandidateCluster: Identifiable {
     let id: String
     let members: [MergeRulePerson]
     let candidateIds: [String]
+    /// What the assistant and the merge judge said about the pairs, where they said anything.
+    let opinions: [MergeOpinion]
 
     static func build(from candidates: [MergeCandidate], dropSingletons: Bool = true) -> [MergeCandidateCluster] {
         struct Acc {
             var memberOrder: [String] = []
             var members: [String: MergeRulePerson] = [:]
             var candidateIds: [String] = []
+            var opinions: [MergeOpinion] = []
         }
         var order: [String] = []
         var byCluster: [String: Acc] = [:]
@@ -179,6 +182,7 @@ struct MergeCandidateCluster: Identifiable {
                 order.append(cid)
             }
             byCluster[cid]?.candidateIds.append(cand.id)
+            if let opinion = MergeOpinion(cand) { byCluster[cid]?.opinions.append(opinion) }
             for person in cand.resolvedSideA + cand.resolvedSideB where byCluster[cid]?.members[person.id] == nil {
                 byCluster[cid]?.memberOrder.append(person.id)
                 byCluster[cid]?.members[person.id] = person
@@ -194,7 +198,7 @@ struct MergeCandidateCluster: Identifiable {
             // so they keep the collapsed singletons.
             if dropSingletons, members.count < 2 { return nil }
             guard !members.isEmpty else { return nil }
-            return MergeCandidateCluster(id: cid, members: members, candidateIds: acc.candidateIds)
+            return MergeCandidateCluster(id: cid, members: members, candidateIds: acc.candidateIds, opinions: acc.opinions)
         }
     }
 
@@ -474,6 +478,10 @@ struct MergeCandidatesList: View {
                         if index > 0 { Divider().overlay(Theme.borderLight) }
                         memberRow(cluster, member)
                     }
+                    ForEach(cluster.opinions) { opinion in
+                        Divider().overlay(Theme.borderLight)
+                        MergeOpinionRow(opinion: opinion, showPair: cluster.candidateIds.count > 1)
+                    }
                 }
                 if isPending {
                     actionRow(cluster, checkedCount: checkedCount, isBusy: isBusy)
@@ -533,6 +541,17 @@ struct MergeCandidatesList: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            NavigationLink {
+                PersonDetailView(personId: member.id, presetName: member.canonicalName)
+            } label: {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Theme.textMuted)
+                    .frame(width: 32, height: 32)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(String(localized: "Open \(member.canonicalName)"))
         }
         .padding(Theme.Spacing.md)
     }

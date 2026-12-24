@@ -15,8 +15,9 @@ import SwiftUI
 /// and encodes the chosen one (`POST /admin/devices/pair-qr`), so every client
 /// shares the versioned trust policy and the same choice of addresses.
 ///
-/// The form asks for the device kind only: the gateway grants the kind's
-/// canonical scopes. A narrower or custom grant is minted from the CLI.
+/// The form asks for the device kind, and for an integration its name and
+/// access level: the gateway grants the kind's canonical scopes. A narrower or
+/// custom grant is minted from the CLI.
 @available(iOS 17.0, *)
 struct PairDeviceView: View {
     @Environment(AppStore.self) private var store
@@ -31,7 +32,7 @@ struct PairDeviceView: View {
 
     enum Phase: Equatable {
         case form
-        case paired(PendingPairing, kind: String)
+        case paired(PendingPairing, kind: String, levelName: String?)
     }
 
     var body: some View {
@@ -55,25 +56,39 @@ struct PairDeviceView: View {
         case .form:
             if let repairTarget {
                 RepairDeviceForm(device: repairTarget) {
-                    try await pair(kind: repairTarget.kind)
+                    try await pair(.init(kind: repairTarget.kind))
                 }
             } else {
-                PairDeviceForm { kind in
-                    try await pair(kind: kind)
+                PairDeviceForm(ownerActions: store.takesOwnerActions) { request in
+                    try await pair(request)
                 }
             }
-        case .paired(let pending, let kind):
-            PairingResultView(pending: pending, kind: kind, client: store.admin, repairDeviceName: repairTarget?.name)
+        case .paired(let pending, let kind, let levelName):
+            PairingResultView(
+                pending: pending,
+                kind: kind,
+                client: store.admin,
+                repairDeviceName: repairTarget?.name,
+                gatewayURL: store.admin?.baseURL.absoluteString,
+                levelName: levelName
+            )
         }
     }
 
-    private func pair(kind: String) async throws {
+    private func pair(_ request: DevicePairingRequest) async throws {
         guard let client = store.admin else { throw URLError(.cannotConnectToHost) }
         let pending = try await client.createPairing(
-            kind: kind,
-            repairDeviceId: repairTarget?.id
+            kind: request.kind,
+            repairDeviceId: repairTarget?.id,
+            name: request.integrationName,
+            accessLevelId: request.integrationLevel?.id,
+            stepUp: StepUpSystemBrowser.confirm
         )
-        withAnimation { phase = .paired(pending, kind: kind) }
+        // A repaired integration comes back on the level it kept.
+        let kept = if let levelId = repairTarget?.accessLevelId {
+            await (try? store.access?.overview())?.levels.first { $0.id == levelId }?.name
+        } else { String?.none }
+        withAnimation { phase = .paired(pending, kind: request.kind, levelName: request.integrationLevel?.name ?? kept) }
     }
 }
 
@@ -88,13 +103,13 @@ struct RepairDeviceForm: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
-                Text(
-                    "This code is bound to \(device.name). Re-pairing keeps its device identity, "
-                        + "sources, memberships, cursors, and existing data."
-                )
-                .font(.footnote)
-                .foregroundStyle(Theme.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
+                Text(device.kind == DevicePairingRequest.integrationKind
+                    ? "This code is bound to \(device.name). Re-pairing keeps its device identity and its access level."
+                    : "This code is bound to \(device.name). Re-pairing keeps its device identity, "
+                    + "sources, memberships, cursors, and existing data.")
+                    .font(.footnote)
+                    .foregroundStyle(Theme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
 
                 if let error {
                     Text(error)
@@ -128,28 +143,42 @@ struct RepairDeviceForm: View {
         do {
             try await onRepair()
         } catch {
-            self.error = "Repair failed: \(deviceGatewayMessage(error))"
+            self.error = devicePairingFailure(error, during: "Repair")
         }
     }
 }
 
 // MARK: - Pair form (pure)
 
-/// Pure pairing form: a kind picker and the generate action. The gateway owns
-/// the grant for each kind, and the paired device names itself.
+/// Pure pairing form: a kind picker and the generate action, with an integration's name and access level between
+/// them. The gateway owns the grant for each kind, and every other device names itself.
 @available(iOS 17.0, *)
 struct PairDeviceForm: View {
+    /// Whether this phone may put an integration on an access level.
+    private let ownerActions: Bool
+    private let previewLevels: [AccessLevelSummary]
     /// Returns on success; throws to surface the error banner.
-    var onPair: (String) async throws -> Void = { _ in }
-
-    @State private var kind = "ios"
+    private let onPair: (DevicePairingRequest) async throws -> Void
+    @State private var request: DevicePairingRequest
     @State private var submitting = false
     @State private var error: String?
+
+    init(
+        ownerActions: Bool = false,
+        previewLevels: [AccessLevelSummary] = [],
+        request: DevicePairingRequest = .init(kind: "ios"),
+        onPair: @escaping (DevicePairingRequest) async throws -> Void = { _ in }
+    ) {
+        self.ownerActions = ownerActions
+        self.previewLevels = previewLevels
+        self.onPair = onPair
+        _request = State(initialValue: request)
+    }
 
     /// Device kinds offered when pairing — generic gateway concept (matches the
     /// portal's `DEVICE_KINDS` / `KIND_LABELS`).
     private var kinds: [String] {
-        DeviceKindMeta.pairKinds
+        DeviceKindMeta.pairKinds(ownerActions: ownerActions)
     }
 
     var body: some View {
@@ -164,7 +193,7 @@ struct PairDeviceForm: View {
                 .fixedSize(horizontal: false, vertical: true)
 
                 field("Kind") {
-                    Picker("Kind", selection: $kind) {
+                    Picker("Kind", selection: $request.kind) {
                         ForEach(kinds, id: \.self) { kind in
                             Text(DeviceKindMeta.label(kind)).tag(kind)
                         }
@@ -172,6 +201,9 @@ struct PairDeviceForm: View {
                     .pickerStyle(.menu)
                     .tint(Theme.accent)
                     .disabled(submitting)
+                }
+                if request.kind == DevicePairingRequest.integrationKind {
+                    IntegrationPairFields(request: $request, previewLevels: previewLevels).disabled(submitting)
                 }
 
                 if let error {
@@ -193,7 +225,7 @@ struct PairDeviceForm: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(Theme.accent)
-                .disabled(submitting)
+                .disabled(submitting || !request.isReady)
             }
             .padding(Theme.Spacing.lg)
         }
@@ -214,9 +246,9 @@ struct PairDeviceForm: View {
         error = nil
         defer { submitting = false }
         do {
-            try await onPair(kind)
+            try await onPair(request)
         } catch {
-            self.error = "Pairing failed: \(deviceGatewayMessage(error))"
+            self.error = devicePairingFailure(error, during: "Pairing")
         }
     }
 }
@@ -229,10 +261,14 @@ struct PairDeviceForm: View {
 struct PairingResultView: View {
     let pending: PendingPairing
     /// The kind the code was minted for — gates whether we show a scannable QR
-    /// (mobile apps) or code-exchange instructions (CLI/portal/collector).
+    /// (mobile apps) or code-exchange instructions (everything else).
     let kind: String
     let client: (any PairingAddressProviding)?
     let repairDeviceName: String?
+    /// The address this phone reaches the gateway at, for an integration's commands.
+    let gatewayURL: String?
+    /// The access level an integration answers under.
+    let levelName: String?
 
     @State private var model: PairingAddressModel
     @State private var alternativesOpen: Bool
@@ -246,6 +282,8 @@ struct PairingResultView: View {
         kind: String,
         client: (any PairingAddressProviding)? = nil,
         repairDeviceName: String? = nil,
+        gatewayURL: String? = nil,
+        levelName: String? = nil,
         plan: PairingAddressPlan? = nil,
         initialPayload: String? = nil,
         expanded: Bool = false
@@ -254,6 +292,8 @@ struct PairingResultView: View {
         self.kind = kind
         self.client = client
         self.repairDeviceName = repairDeviceName
+        self.gatewayURL = gatewayURL
+        self.levelName = levelName
         _model = State(initialValue: PairingAddressModel(
             pairingCode: pending.pairingCode,
             encodesQr: DeviceKindMeta.usesQr(kind),
@@ -264,9 +304,8 @@ struct PairingResultView: View {
         _manualOpen = State(initialValue: expanded)
     }
 
-    /// Only a phone or an agent is told which address to use.
     private var choosesAddress: Bool {
-        DeviceKindMeta.usesQr(kind) || kind == "agent"
+        pairingChoosesAddress(kind)
     }
 
     private var noun: String {
@@ -330,8 +369,8 @@ struct PairingResultView: View {
     }
 
     /// For non-app kinds there is no QR to scan. Agent integrations have their
-    /// own one-shot installer commands; other kinds retain the generic exchange
-    /// guidance.
+    /// own one-shot installer commands, and the other kinds the steps for the
+    /// chosen address; without one, only the generic exchange guidance.
     @ViewBuilder
     private func codeInstructions(gatewayURL: String?) -> some View {
         if kind == "agent" {
@@ -350,6 +389,15 @@ struct PairingResultView: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+        } else if kind == DevicePairingRequest.integrationKind, let address = self.gatewayURL {
+            IntegrationRedeemSteps(
+                gatewayURL: address,
+                pairingCode: pending.pairingCode,
+                levelName: levelName,
+                repaired: repairDeviceName != nil
+            )
+        } else if let gatewayURL {
+            PairingStepsView(pending: pending, kind: kind, gatewayURL: gatewayURL)
         } else {
             Text(
                 "On the new device, exchange this code for a token — e.g. run "
@@ -642,12 +690,12 @@ struct ExpiryCountdown: View {
 }
 
 @available(iOS 17.0, *)
-private func pairingResultPreview(_ plan: PairingAddressPlan, kind: String = "ios", expanded: Bool = false) -> some View {
+func pairingResultPreview(_ plan: PairingAddressPlan, kind: String = "ios", expanded: Bool = false) -> some View {
     PairingResultView(
-        pending: PreviewMocks.pendingPairing,
+        pending: kind == "browser" ? DeviceCarePreviewData.browserPairing : PreviewMocks.pendingPairing,
         kind: kind,
         plan: plan,
-        initialPayload: kind == "agent" ? nil : PreviewMocks.pairingQrPayload,
+        initialPayload: DeviceKindMeta.usesQr(kind) ? PreviewMocks.pairingQrPayload : nil,
         expanded: expanded
     )
     .background(Theme.bgPrimary.ignoresSafeArea())
@@ -682,6 +730,16 @@ private func pairingResultPreview(_ plan: PairingAddressPlan, kind: String = "io
 @available(iOS 17.0, *)
 #Preview("Pair — agent result") {
     pairingResultPreview(PreviewMocks.pairingAddressPlanAgent, kind: "agent", expanded: true)
+}
+
+@available(iOS 17.0, *)
+#Preview("Pair — collector result") {
+    pairingResultPreview(PreviewMocks.pairingAddressPlanAgent, kind: "collector")
+}
+
+@available(iOS 17.0, *)
+#Preview("Pair — browser result") {
+    pairingResultPreview(PreviewMocks.pairingAddressPlanAgent, kind: "browser")
 }
 #endif
 #endif

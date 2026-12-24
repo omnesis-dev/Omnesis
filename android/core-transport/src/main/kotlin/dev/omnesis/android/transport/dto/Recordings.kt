@@ -86,7 +86,9 @@ data class RecordingChunkAckDto(val seq: Int, val status: String)
  * ```ts
  * interface RecordingSummary {
  *   id: string; title: string; startedAt: string; state: RecordingState;
- *   speakers: number; namedSpeakers: number;
+ *   durationMs: number; speakers: number; namedSpeakers: number;
+ *   conversations: { … }[];     // an all-day recording's, once split
+ *   reviewRequired?: boolean;   // waiting for the review of a restored backup
  * }
  * ```
  */
@@ -102,6 +104,11 @@ data class RecordingSummaryDto(
     val speakers: Int = 0,
     /** Speakers the owner said who they are. */
     val namedSpeakers: Int = 0,
+    /** 0 from a gateway that does not say. */
+    val durationMs: Long = 0,
+    /** Only counted in a list; [RecordingDetail] reads them. */
+    val conversations: List<JsonObject> = emptyList(),
+    val reviewRequired: Boolean = false,
 )
 
 @Serializable
@@ -115,6 +122,9 @@ data class RecordingsListResponse(val recordings: List<RecordingSummaryDto> = em
  * interface RecordingSpeakerView {
  *   speaker: number;          // 1-based, in order of first appearance
  *   isSelf: boolean;
+ *   selfMatched?: boolean;    // the owner's enrolled voice was recognised
+ *   voiceMatched?: boolean;   // another enrolled voice was recognised
+ *   conversation?: number;    // the conversation it spoke in, in a split recording
  *   personId: string | null;  // the mapped person
  *   name: string | null;      // the person's name or the given name; null when unnamed
  *   talkMs: number;
@@ -130,6 +140,9 @@ data class RecordingSpeakerDto(
     val name: String? = null,
     val talkMs: Long = 0,
     val samples: List<String> = emptyList(),
+    val selfMatched: Boolean = false,
+    val voiceMatched: Boolean = false,
+    val conversation: Int? = null,
 ) {
     /** Whether the owner said who this speaker is. */
     val mapped: Boolean get() = isSelf || personId != null || name != null

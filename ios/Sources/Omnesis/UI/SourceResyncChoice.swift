@@ -90,7 +90,6 @@ struct SourceResyncOption: Equatable, Identifiable {
 }
 
 enum SourceResyncCopy {
-    static let cancel = "Cancel"
     static let footnote = "In place never deletes, so it does not clear duplicate or stray records. "
         + "From scratch is the tool for that."
 
@@ -110,14 +109,22 @@ enum SourceResyncCopy {
 
     /// The sheet's entry for `mode`. `brainNote` says whether the gateway
     /// runs the Brain, so that from scratch says what it does to what the
-    /// Brain built.
-    static func option(_ mode: SourceResyncMode, sourceName: String, brainNote: Bool) -> SourceResyncOption {
+    /// Brain built. `device` names the one device resynced, when it is not
+    /// the whole source.
+    static func option(
+        _ mode: SourceResyncMode,
+        sourceName: String,
+        brainNote: Bool,
+        device: String? = nil
+    )
+        -> SourceResyncOption {
         switch mode {
         case .inPlace:
             SourceResyncOption(
                 mode: mode,
                 title: "In place",
-                body: "Reads \(sourceName) again and updates what is already here. Your records keep their place, "
+                body: device.map { SourceAdminCopy.memberInPlace(device: $0, label: sourceName) }
+                    ?? "Reads \(sourceName) again and updates what is already here. Your records keep their place, "
                     + "anything you deleted stays deleted, and search keeps working meanwhile.",
                 note: nil
             )
@@ -125,7 +132,8 @@ enum SourceResyncCopy {
             SourceResyncOption(
                 mode: mode,
                 title: "From scratch",
-                body: "Deletes everything indexed from \(sourceName), then imports it again. Search for this source "
+                body: device.map { SourceAdminCopy.memberFromScratch(device: $0, label: sourceName) }
+                    ?? "Deletes everything indexed from \(sourceName), then imports it again. Search for this source "
                     + "is empty until it finishes, and items you had deleted one by one come back.",
                 note: brainNote
                     ? "What the Brain built from \(sourceName) will point at records that no longer exist."

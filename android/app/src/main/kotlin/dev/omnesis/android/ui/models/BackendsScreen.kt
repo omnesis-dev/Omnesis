@@ -72,6 +72,7 @@ import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.transport.dto.BackendConfig
 import dev.omnesis.android.transport.dto.BackendDecisionStatus
 import dev.omnesis.android.transport.dto.BackendStatus
+import dev.omnesis.android.transport.dto.ClaudeCodeBackendStatus
 import dev.omnesis.android.transport.dto.CodexBackendStatus
 import dev.omnesis.android.transport.dto.CodexLoginFlow
 import dev.omnesis.android.transport.dto.CodexModelStatus
@@ -141,6 +142,9 @@ fun BackendsScreen(
         onCodexCheckLogin = vm::checkCodexLogin,
         onCodexCancelLogin = vm::cancelCodexLogin,
         onCodexRemove = vm::removeCodex,
+        codexRuntime = { CodexRuntimeCard(onChanged = vm::load) },
+        onRefreshClaudeCode = vm::refreshClaudeCode,
+        onRefreshAnthropic = vm::refreshAnthropic,
         onSetCredentials = vm::setCredentials,
         onClearCredentials = vm::clearCredentials,
         onDismissNotice = vm::dismissNotice,
@@ -168,6 +172,9 @@ fun BackendsContent(
     onCodexCheckLogin: () -> Unit = {},
     onCodexCancelLogin: () -> Unit = {},
     onCodexRemove: () -> Unit = {},
+    codexRuntime: @Composable () -> Unit = {},
+    onRefreshClaudeCode: () -> Unit = {},
+    onRefreshAnthropic: () -> Unit = {},
     onSetCredentials: (String, Map<String, String>) -> Unit = { _, _ -> },
     onClearCredentials: (String) -> Unit = {},
     onDismissNotice: () -> Unit = {},
@@ -210,6 +217,7 @@ fun BackendsContent(
                 is Loadable.Content -> BackendsList(
                     backends = ModelManagement.httpBackends(state.value),
                     codex = state.value.inference.codex,
+                    claudeCode = state.value.inference.claudeCode,
                     credentials = credentials,
                     notice = notice,
                     busy = busy,
@@ -221,6 +229,9 @@ fun BackendsContent(
                     onCodexManage = { showCodexSheet = true },
                     onCodexRefresh = onCodexRefresh,
                     onCodexRemoveTap = { removeCodexConfirm = true },
+                    codexRuntime = codexRuntime,
+                    onRefreshClaudeCode = onRefreshClaudeCode,
+                    onRefreshAnthropic = onRefreshAnthropic,
                     onSetCredentialTap = { editingCredential = it },
                     onClearCredentialTap = { clearCredentialConfirm = it },
                     onDismissNotice = onDismissNotice,
@@ -343,6 +354,7 @@ fun BackendsContent(
 private fun BackendsList(
     backends: List<ModelManagement.BackendRow>,
     codex: CodexBackendStatus?,
+    claudeCode: ClaudeCodeBackendStatus?,
     credentials: List<ModelCredentialEntry>,
     notice: BackendsViewModel.Notice?,
     busy: Boolean,
@@ -354,6 +366,9 @@ private fun BackendsList(
     onCodexManage: () -> Unit,
     onCodexRefresh: () -> Unit,
     onCodexRemoveTap: () -> Unit,
+    codexRuntime: @Composable () -> Unit,
+    onRefreshClaudeCode: () -> Unit,
+    onRefreshAnthropic: () -> Unit,
     onSetCredentialTap: (ModelCredentialEntry) -> Unit,
     onClearCredentialTap: (ModelCredentialEntry) -> Unit,
     onDismissNotice: () -> Unit,
@@ -388,14 +403,21 @@ private fun BackendsList(
 
         if (codex?.configured == true) {
             FlatSection(title = "Codex") {
-                CodexRowCard(
-                    status = codex,
-                    busy = busy,
-                    onManage = onCodexManage,
-                    onRefresh = onCodexRefresh,
-                    onRemove = onCodexRemoveTap,
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(OmSpacing.sm)) {
+                    CodexRowCard(
+                        status = codex,
+                        busy = busy,
+                        onManage = onCodexManage,
+                        onRefresh = onCodexRefresh,
+                        onRemove = onCodexRemoveTap,
+                    )
+                    codexRuntime()
+                }
             }
+        }
+
+        if (claudeCode != null) {
+            FlatSection(title = "Claude Code") { ClaudeCodeCard(claudeCode, busy, onRefreshClaudeCode) }
         }
 
         FlatSection(title = "Backends") {
@@ -427,6 +449,7 @@ private fun BackendsList(
                             onSet = { onSetCredentialTap(entry) },
                             onClear = { onClearCredentialTap(entry) },
                         )
+                        if (entry.configured && entry.providerType == "anthropic") AnthropicCatalogRow(busy, onRefreshAnthropic)
                     }
                 }
             }
@@ -824,6 +847,7 @@ fun BackendDetailScreen(
         onBack = onBack,
         onVerify = { vm.verify(it, force = false) },
         onReVerify = { vm.verify(it, force = true) },
+        proof = { EnclaveProofCard(backendKey) },
     ) }
 }
 
@@ -837,6 +861,8 @@ fun BackendDetailContent(
     onBack: () -> Unit = {},
     onVerify: (ModelManagement.VerifyTarget) -> Unit = {},
     onReVerify: (ModelManagement.VerifyTarget) -> Unit = {},
+    /** Shown for a confidential backend: what the gateway checked about its enclave. */
+    proof: @Composable () -> Unit = {},
 ) {
     val c = OmTheme.colors
     Scaffold(
@@ -874,6 +900,7 @@ fun BackendDetailContent(
                     verticalArrangement = Arrangement.spacedBy(OmSpacing.md),
                 ) {
                     BackendDetailHeader(row)
+                    if (row.status.isConfidential) proof()
                     if (targets.isEmpty()) {
                         BackendDetailEmptyVerify(decisionOnly = row.decisionOnly)
                     } else {

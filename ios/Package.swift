@@ -59,11 +59,24 @@ let package = Package(
                 // Renders SwiftUI views to PNGs — needs UIKit (iOS only).
                 "PreviewSnapshotTests.swift",
                 "AccessSnapshotTests.swift",
+                "AgentAccessSnapshotTests.swift",
+                "GatewaySettingsSnapshotTests.swift",
                 "WatchReviewSnapshotTests.swift",
+                "WatchPageSnapshotTests.swift",
+                "RecordingsSnapshotTests.swift",
+                "SourceAdminSnapshotTests.swift",
+                "DeviceCareSnapshotTests.swift",
+                "AddSourceSnapshotTests.swift",
                 "DocumentItemsSnapshotTests.swift",
                 "SourceFilterCompatibilitySnapshotTests.swift",
+                "PeopleActionsSnapshotTests.swift",
+                "FindingThingsSnapshotTests.swift",
                 "PrivacyHeldAnswerSnapshotTests.swift",
+                "PrivacyPolicySnapshotTests.swift",
                 "TaskWidgetSnapshotTests.swift",
+                "DebugSnapshotTests.swift",
+                // Exercises DebugSection, declared beside its SwiftUI list.
+                "DebugSectionTests.swift",
                 "TaskFanControllerTests.swift",
                 // Exercises MarkdownCache and real clipboard controls through UIKit.
                 "MarkdownCacheTests.swift",
@@ -81,8 +94,18 @@ let package = Package(
                 "SearchBreadcrumbInteractionTests.swift",
                 // Hosts the Timeline drawer's UIKit blur in a window.
                 "CitationsDrawerScrimTests.swift",
-                // Drives the transport clients against a spawned live gateway.
+                // Drive the transport clients against a spawned live gateway.
                 "GatewayLiveE2ETests.swift",
+                "GatewayLiveE2ECase.swift",
+                "GatewayLiveE2EAccessTests.swift",
+                "GatewayLiveE2EAddSourceTests.swift",
+                "GatewayLiveE2EDebugTests.swift",
+                "GatewayLiveE2EFindingTests.swift",
+                "GatewayLiveE2EPoliciesTests.swift",
+                "GatewayLiveE2ERecordingsTests.swift",
+                "GatewayLiveE2ESettingsTests.swift",
+                "GatewayLiveE2ESourceAdminTests.swift",
+                "GatewayLiveE2EWatchesTests.swift",
                 // Opt-in microphone capture needs a hosted iOS audio session.
                 "RealtimeAudioCaptureDeviceTests.swift",
             ],

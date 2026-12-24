@@ -1,5 +1,5 @@
 {
-  "total": 436,
+  "total": 430,
   "files": {
     "ios/Sources/Omnesis/ActivitySegments/MovementSetupVisuals.swift": 3,
     "ios/Sources/Omnesis/DevAnnotations/DevAnnotationCapture.swift": 1,
@@ -46,7 +46,7 @@
     "ios/Sources/Omnesis/UI/DirectAuditView.swift": 6,
     "ios/Sources/Omnesis/UI/DirectToolCards.swift": 2,
     "ios/Sources/Omnesis/UI/DocumentDetailView.swift": 2,
-    "ios/Sources/Omnesis/UI/DocumentInspectorSheet.swift": 13,
+    "ios/Sources/Omnesis/UI/DocumentInspectorSheet.swift": 12,
     "ios/Sources/Omnesis/UI/DocumentPreviewViews.swift": 2,
     "ios/Sources/Omnesis/UI/ForgetDeviceConfirmation.swift": 5,
     "ios/Sources/Omnesis/UI/LabView.swift": 3,
@@ -65,7 +65,7 @@
     "ios/Sources/Omnesis/UI/PairingAccountEntryView.swift": 1,
     "ios/Sources/Omnesis/UI/PairingView.swift": 18,
     "ios/Sources/Omnesis/UI/PeopleView.swift": 9,
-    "ios/Sources/Omnesis/UI/PersonDetailView.swift": 7,
+    "ios/Sources/Omnesis/UI/PersonDetailView.swift": 4,
     "ios/Sources/Omnesis/UI/PersonMergeUI.swift": 6,
     "ios/Sources/Omnesis/UI/PhoneSetup/PhoneSetupSettingsRows.swift": 2,
     "ios/Sources/Omnesis/UI/PhoneSetup/PhoneSetupStepPage.swift": 2,
@@ -86,7 +86,7 @@
     "ios/Sources/Omnesis/UI/PushHealthBanner.swift": 3,
     "ios/Sources/Omnesis/UI/QRCodeImage.swift": 1,
     "ios/Sources/Omnesis/UI/SafariCaptureSettingsSection.swift": 4,
-    "ios/Sources/Omnesis/UI/SearchView.swift": 11,
+    "ios/Sources/Omnesis/UI/SearchView.swift": 9,
     "ios/Sources/Omnesis/UI/SettingsNavigation.swift": 2,
     "ios/Sources/Omnesis/UI/SettingsView.swift": 13,
     "ios/Sources/Omnesis/UI/SourceNoticesView.swift": 2,

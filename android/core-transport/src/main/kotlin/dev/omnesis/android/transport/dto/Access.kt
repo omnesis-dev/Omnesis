@@ -10,8 +10,10 @@ import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
 import kotlinx.serialization.descriptors.SerialDescriptor
 import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.put
 
@@ -273,6 +275,8 @@ data class AccessCredentialSummary(
     val lastUsedAt: Long? = null,
     /** The name the signed-in app reported for itself; null from a gateway that does not send it. */
     val clientName: String? = null,
+    /** When it signed in; null from a gateway that does not send it. */
+    val createdAt: Long? = null,
 )
 
 @Serializable
@@ -331,6 +335,8 @@ data class AccessOverview(
     /** The live access levels; empty from a gateway that has none or predates them. */
     val levels: List<AccessLevelSummary> = emptyList(),
     val sourceFilters: SourceFiltersAvailability? = null,
+    /** Where agents sign in. Null from a gateway that has no such address, or sends one this app cannot read. */
+    val oauth: AccessOAuthAddresses? = null,
 )
 
 @Serializable
@@ -343,6 +349,7 @@ private data class AccessOverviewWire(
     val pendingRequests: List<AccessPendingRequest>? = null,
     val levels: List<AccessLevelSummary>? = null,
     val sourceFilters: SourceFiltersAvailability? = null,
+    val oauth: JsonElement? = null,
 )
 
 object AccessOverviewSerializer : KSerializer<AccessOverview> {
@@ -358,6 +365,8 @@ object AccessOverviewSerializer : KSerializer<AccessOverview> {
             pendingRequests = wire.pendingRequests.orEmpty(),
             levels = wire.levels.orEmpty(),
             sourceFilters = wire.sourceFilters,
+            // The addresses only feed the connect guide, so one that cannot be read never fails the overview.
+            oauth = wire.oauth?.let { runCatching { OmnesisJson.decodeFromJsonElement<AccessOAuthAddresses>(it) }.getOrNull() },
         )
     }
 
@@ -372,6 +381,7 @@ object AccessOverviewSerializer : KSerializer<AccessOverview> {
                 pendingRequests = value.pendingRequests,
                 levels = value.levels,
                 sourceFilters = value.sourceFilters,
+                oauth = value.oauth?.let { OmnesisJson.encodeToJsonElement(it) },
             ),
         )
     }

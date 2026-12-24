@@ -886,6 +886,16 @@ class AdminClientTest {
     }
 
     @Test
+    fun a_browsers_code_carries_the_gateways_words_on_its_certificate() = runTest {
+        server.enqueue(MockResponse().setBody("""{"pairingCode":"7K3M-9QX2","expiresAt":99999,"browserCertificate":{"status":"trusted","title":null,"message":null,"names":[]}}"""))
+        server.enqueue(MockResponse().setBody("""{"pairingCode":"7K3M-9QX2","expiresAt":99999}"""))
+        val verdict = client().createPairing("browser").browserCertificate
+        assertEquals("trusted", verdict?.status)
+        assertNull(verdict?.title)
+        assertNull(client().createPairing("browser").browserCertificate)
+    }
+
+    @Test
     fun create_repair_pairing_binds_existing_device() = runTest {
         server.enqueue(MockResponse().setBody("""{"pairingCode":"7K3M-9QX2","expiresAt":99999}"""))
         client().createPairing("android", "device_existing")

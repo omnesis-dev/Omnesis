@@ -56,6 +56,8 @@ final class AdminCoordinator {
     /// override. Populated from `/source-meta` alongside the icon maps.
     private(set) var sourceLabelByType: [String: String] = [:]
     private(set) var sourceLabelById: [String: String] = [:]
+    /// The provider behind each source type, as its descriptor names it.
+    private(set) var sourceProviderByType: [String: SerializedDescriptor.Provider] = [:]
     /// Per-source brand colors declared by the provider package — bg
     /// for dark-mode surface fills, accent for chrome. Populated from
     /// `/source-meta` alongside icons and labels. Consumed by the
@@ -108,6 +110,7 @@ final class AdminCoordinator {
     private(set) var adminClient: AdminClient?
     private(set) var searchClient: SearchClient?
     private(set) var watchesClient: WatchesClient?
+    private(set) var recordingsClient: RecordingsClient?
     @ObservationIgnored
     private(set) var tasksClient: TasksClient?
     @ObservationIgnored
@@ -246,7 +249,7 @@ final class AdminCoordinator {
         adminClient
     }
 
-    /// The read-only Watch V2 window, for the Watches tab.
+    /// The Watch V2 client, for the Watches tab.
     var watches: WatchesClient? {
         watchesClient
     }
@@ -345,6 +348,7 @@ final class AdminCoordinator {
         adminClient = admin
         searchClient = SearchClient(baseURL: pairing.url, token: pairing.token)
         watchesClient = WatchesClient(baseURL: pairing.url, token: pairing.token)
+        recordingsClient = RecordingsClient(baseURL: pairing.url, token: pairing.token)
         tasksClient = TasksClient(baseURL: pairing.url, token: pairing.token)
         privacyClient = PrivacyClient(baseURL: pairing.url, token: pairing.token)
         accessClient = AccessClient(baseURL: pairing.url, token: pairing.token)
@@ -410,6 +414,7 @@ final class AdminCoordinator {
         statusSnapshot = nil
         indexStats = nil
         watchesClient = nil
+        recordingsClient = nil
         tasksClient = nil
         privacyClient = nil
         accessClient = nil
@@ -518,10 +523,11 @@ final class AdminCoordinator {
         if isInternalSource(sourceId) { throw GatewayClient.Error.internalSource }
     }
 
-    func triggerSync(sourceId: String) async throws {
+    @discardableResult
+    func triggerSync(sourceId: String) async throws -> SourceSyncOutcome {
         try requireMutable(sourceId)
         guard let admin = adminClient else { throw GatewayClient.Error.invalidResponse }
-        try await admin.syncSource(sourceId: sourceId)
+        return try await admin.syncSource(sourceId: sourceId)
     }
 
     func setEnabled(sourceId: String, enabled: Bool) async throws {
@@ -542,12 +548,16 @@ final class AdminCoordinator {
     }
 
     /// Resync the source in `mode`, through the requests its gateway
-    /// understands (`sourceResyncSteps`).
-    func resync(sourceId: String, mode: SourceResyncMode) async throws {
+    /// understands (`sourceResyncSteps`), or only what `deviceId` sent.
+    @discardableResult
+    func resync(sourceId: String, mode: SourceResyncMode, deviceId: String? = nil) async throws -> SourceActionAnswer? {
         try requireMutable(sourceId)
         guard let admin = adminClient else { throw GatewayClient.Error.invalidResponse }
+        if let deviceId {
+            return try await .resync(admin.resyncSourceMember(sourceId: sourceId, deviceId: deviceId, mode: mode))
+        }
         let offer = SourceResyncOffer(resyncModes: sources.first { $0.id == sourceId }?.resyncModes)
-        try await admin.runResync(sourceResyncSteps(offer: offer, mode: mode), sourceId: sourceId)
+        return try await admin.runResync(sourceResyncSteps(offer: offer, mode: mode), sourceId: sourceId)
     }
 
     /// Drop a single source from the local caches. Used by AppStore
@@ -594,9 +604,11 @@ final class AdminCoordinator {
         var descriptorAccentByType: [String: String] = [:]
         var unitByType: [String: String] = [:]
         var experimentalTypes: Set<String> = []
+        var providerByType: [String: SerializedDescriptor.Provider] = [:]
         do {
             for d in try await admin.listDescriptors() {
                 if d.experimental == true { experimentalTypes.insert(d.typeId) }
+                providerByType[d.typeId] = d.provider
                 if let unit = d.unitName, !unit.isEmpty { unitByType[d.typeId] = unit }
                 if !d.name.isEmpty { descriptorLabelByType[d.typeId] = d.name }
                 if let art = d.icon?.imageDataUri ?? d.icon?.url, !art.isEmpty {
@@ -609,6 +621,7 @@ final class AdminCoordinator {
             }
             sourceUnitNameByType = unitByType
             experimentalSourceTypes = experimentalTypes
+            sourceProviderByType = providerByType
         } catch {
             // Best-effort: the descriptor route needs an online collector, so
             // it is the rung most likely to be missing. Losing it leaves the
@@ -1149,7 +1162,10 @@ final class AdminCoordinator {
                 from: existing,
                 state: canonical,
                 errorMessage: broadcast.errorMessage
-            )
+            ),
+            providerId: existing?.providerId,
+            // The steps belong to the failure they were sent with.
+            remediation: canonical == "error" ? existing?.remediation : nil
         )
     }
 }

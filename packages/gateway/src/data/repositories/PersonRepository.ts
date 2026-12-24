@@ -786,11 +786,15 @@ export function searchPeople(
   }
 
   // A complete email names an identity. Substring/fuzzy matches can turn
-  // extraction artifacts into apparent aliases of the requested person.
+  // extraction artifacts into apparent aliases of the requested person. An
+  // identity merged into another keeps its addresses, so each one leads to the
+  // person it was merged into.
   if (/^[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+$/.test(query.trim()) && hasValidEmailTld(query.trim())) {
     return run(
-      `AND p.id IN (SELECT person_id FROM person_aliases
-      WHERE alias_type = 'email' AND (LOWER(alias) = @emailRaw OR LOWER(alias) = @emailNormalized))`,
+      `AND p.id IN (SELECT COALESCE(holder.merged_into, holder.id)
+        FROM person_aliases pa JOIN people holder ON holder.id = pa.person_id
+       WHERE pa.alias_type = 'email'
+         AND (LOWER(pa.alias) = @emailRaw OR LOWER(pa.alias) = @emailNormalized))`,
       matchRankSql(),
       limit,
     );

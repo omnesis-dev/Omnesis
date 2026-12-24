@@ -31,7 +31,7 @@ class DeviceJoinPresentationTest {
         val expected = listOf(DeviceMenuItem(DeviceAction.Repair), DeviceMenuItem(DeviceAction.Revoke))
         assertEquals(expected, DeviceActions.menu(phone, isThis = false))
         assertEquals(expected, DeviceActions.menu(joined, isThis = false))
-        assertEquals(listOf("Repair device", "Revoke device"), expected.map { it.action.title })
+        assertEquals(listOf(DeviceAction.Repair, DeviceAction.Revoke), expected.map { it.action })
         // This phone and a connected device cannot be repaired; a portal session never is.
         assertEquals(listOf(DeviceMenuItem(DeviceAction.Repair, enabled = false), DeviceMenuItem(DeviceAction.Revoke)), DeviceActions.menu(phone, isThis = true))
         assertEquals(false, DeviceActions.menu(phone.copy(online = true), isThis = false).first().enabled)

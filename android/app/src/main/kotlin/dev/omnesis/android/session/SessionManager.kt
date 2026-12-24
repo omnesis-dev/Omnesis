@@ -45,11 +45,13 @@ import dev.omnesis.android.transport.client.AgentClient
 import dev.omnesis.android.transport.client.AgentEventSource
 import dev.omnesis.android.transport.client.AnalyticsClient
 import dev.omnesis.android.transport.client.DocumentsClient
+import dev.omnesis.android.transport.client.GatewaySettingsClient
 import dev.omnesis.android.transport.client.GatewayClient
 import dev.omnesis.android.transport.client.NotesClient
 import dev.omnesis.android.transport.client.NotificationsClient
 import dev.omnesis.android.transport.client.SearchClient
 import dev.omnesis.android.transport.client.TasksClient
+import dev.omnesis.android.transport.client.PrivacyPolicyClient
 import dev.omnesis.android.transport.client.WatchesClient
 import dev.omnesis.android.transport.dto.ClaimedNotificationDelivery
 import dev.omnesis.android.transport.dto.NoteAgentStatusDto
@@ -257,10 +259,13 @@ class SessionManager @Inject constructor(
         val privacySignals: dev.omnesis.android.transport.client.PrivacySignalEventSource,
         val watchCompileEvents: dev.omnesis.android.transport.client.WatchCompileEventSource,
         val privacyLiveAnswerEvents: dev.omnesis.android.transport.client.PrivacyLiveAnswerEventSource,
+        val historyImportEvents: dev.omnesis.android.transport.client.HistoryImportEventSource,
         val agent: AgentClient,
         val notes: NotesClient,
         val recordings: RecordingsClient,
         val watches: WatchesClient,
+        val policies: PrivacyPolicyClient,
+        val gatewaySettings: GatewaySettingsClient,
         val tasks: TasksClient,
         val socket: DeviceSocket,
         val analytics: AnalyticsClient,
@@ -396,6 +401,14 @@ class SessionManager @Inject constructor(
      */
     private val _watchTaskConfirm = MutableStateFlow(false)
     val watchTaskConfirm: StateFlow<Boolean> = _watchTaskConfirm.asStateFlow()
+
+    /** The gateway lets the owner pause and resume a watch (`watchOwnerPause` on `/status`). */
+    private val _watchOwnerPauseAvailable = MutableStateFlow(false)
+    val watchOwnerPauseAvailable: StateFlow<Boolean> = _watchOwnerPauseAvailable.asStateFlow()
+
+    /** The gateway says no model can turn a request into a watch. */
+    private val _watchCompilerMissing = MutableStateFlow(false)
+    val watchCompilerMissing: StateFlow<Boolean> = _watchCompilerMissing.asStateFlow()
 
     /**
      * Whether the gateway's status says it follows a compiling watch request live; null until a
@@ -656,6 +669,8 @@ class SessionManager @Inject constructor(
         _watchApprovalStepUp.value = false
         _watchInstructionsDecide.value = null
         _watchTaskConfirm.value = false
+        _watchOwnerPauseAvailable.value = false
+        _watchCompilerMissing.value = false
         _watchCompileTranscript.value = null
         _tasksAvailable.value = false
         _taskNoteCaptureAvailable.value = false
@@ -758,10 +773,13 @@ class SessionManager @Inject constructor(
                 pairing.url,
                 pairing.token,
             ),
+            historyImportEvents = dev.omnesis.android.transport.client.HistoryImportEventSource(streaming, pairing.url, pairing.token),
             agent = agent,
             notes = NotesClient(http),
             recordings = RecordingsClient(http),
             watches = WatchesClient(http),
+            policies = PrivacyPolicyClient(http),
+            gatewaySettings = GatewaySettingsClient(http),
             tasks = TasksClient(http),
             socket = socket,
             analytics = analytics,
@@ -1052,6 +1070,8 @@ class SessionManager @Inject constructor(
         _watchApprovalStepUp.value = status.watchApprovalStepUp
         _watchInstructionsDecide.value = status.watchInstructionsDecide
         _watchTaskConfirm.value = status.watchTaskConfirm
+        _watchOwnerPauseAvailable.value = status.watchOwnerPause
+        _watchCompilerMissing.value = status.watchCompiler?.modelAssigned == false
         _watchCompileTranscript.value = status.watchCompileTranscript
         val tasksWereAvailable = _tasksAvailable.value
         _tasksAvailable.value = status.tasksAvailable

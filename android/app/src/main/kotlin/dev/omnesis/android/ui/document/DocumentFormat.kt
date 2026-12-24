@@ -9,11 +9,13 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.doubleOrNull
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlin.math.roundToInt
 
 /**
  * Document-display formatting helpers ported from the iOS `DocumentRowHelpers` and the
@@ -76,6 +78,14 @@ private fun flattenJson(obj: JsonObject, prefix: String, into: MutableList<Pair<
         }
     }
 }
+
+/** How relevant the gateway rates the document, as a whole percentage; null when it is not rated. */
+fun DocumentDetail.relevancePercent(): Int? =
+    ((metadata as? JsonObject)?.get("relevanceScore") as? JsonPrimitive)?.doubleOrNull?.let { (it * 100).roundToInt() }
+
+/** The device this copy came from, on a source several devices share. */
+val DocumentDetail.deviceLabel: String?
+    get() = streamId?.takeIf { it.isNotBlank() }?.let { deviceName?.takeIf(String::isNotBlank) ?: it }
 
 /** True for file-like docs whose meta line shows a file-type pill instead of a type label. */
 fun isFileLike(documentType: String?): Boolean =

@@ -145,6 +145,9 @@ fun mergeSyncStatus(
         staleHint = broadcast.staleHint ?: existing?.staleHint,
         notices = carriedNotices(existing, broadcast, canonical),
         members = members,
+        providerId = existing?.providerId,
+        // A fix describes the failure it came with; a source that is no longer failing has none.
+        remediation = existing?.remediation?.takeIf { canonical == "error" },
     )
 }
 

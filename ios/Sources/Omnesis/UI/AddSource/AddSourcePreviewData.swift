@@ -1,0 +1,322 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+#if DEBUG && canImport(SwiftUI) && canImport(UIKit)
+import SwiftUI
+
+/// Invented sources and sign-ins for the previews and snapshots of adding one.
+@MainActor
+enum AddSourcePreviewData {
+    static let studio = SourceOffer.Host(id: "dev-studio", name: "Studio desktop")
+    static let laptop = SourceOffer.Host(id: "dev-laptop", name: "Travel laptop")
+
+    static let mail = offer("example-mail", "Example Mail", "Messages, attachments and labels from Example Mail.") {
+        $0.hasAuthFlow = true
+        $0.acceptsAuthCode = true
+        $0.credentials = credentials
+    }
+
+    static let notes = offer("example-notes", "Example Notes", "Notes kept in a folder of Markdown files.") {
+        $0.authType = "local"
+        $0.params = [
+            SourceFormField(
+                name: "path",
+                label: "Notes folder",
+                type: "path",
+                isMemberScoped: true,
+                required: true,
+                placeholder: "~/Notes"
+            ),
+            SourceFormField(
+                name: "layout",
+                label: "Layout",
+                type: "select",
+                options: [.init(value: "flat", label: "One folder"), .init(value: "tree", label: "Nested folders")]
+            ),
+        ]
+        $0.settings = [
+            SourceSettingField(name: "ignore", kind: "list", label: "Folders to leave out", help: "One per line.", elementKind: "string"),
+        ]
+        $0.frameworkSettings = [
+            SourceSettingField(name: "syncInterval", kind: "number", label: "Minutes between syncs", owner: "omnesis"),
+        ]
+    }
+
+    static let catalogue = SourceCatalogue(
+        offers: [
+            mail, notes,
+            offer("example-tasks", "Example Tasks", "Projects, lists and completed tasks.") { $0.singleInstance = true },
+            offer("example-bank", "Example Bank", "Accounts and transactions.") { $0.experimental = true },
+            offer("example-chat", "Example Chat", "Conversations from a linked phone.") {
+                $0.singleInstance = true
+                $0.multiDeviceMode = "handoff"
+                $0.hosts = [studio]
+            },
+        ],
+        sources: [
+            source("example-mail:maya@example.com"), source("example-mail:team@example.org"),
+            source("example-tasks:local"), source("example-chat:local", mode: "handoff"),
+        ],
+        devices: [
+            HostDevice(
+                id: studio.id,
+                name: studio.name,
+                kind: "collector",
+                online: true,
+                hostableSourceTypes: ["example-chat"],
+                appliesSettings: true
+            ),
+            HostDevice(
+                id: laptop.id,
+                name: laptop.name,
+                kind: "collector",
+                online: true,
+                hostableSourceTypes: ["example-chat"]
+            ),
+        ]
+    )
+
+    static let credentials = SourceCredentialsSpec(
+        fileKey: "example-app",
+        required: true,
+        fields: [
+            .init(name: "clientId", label: "Client ID", placeholder: "example-client"),
+            .init(name: "clientSecret", label: "Client secret", secret: true),
+        ],
+        wizard: .init(
+            intro: "Example Mail needs an app of your own before anyone can sign in. You create it **once**.",
+            why: "The app belongs to you, so nobody else can read what it is allowed to.",
+            estMinutes: 5,
+            steps: [
+                .init(
+                    title: "Create the app",
+                    body: "Open the developer page, choose **New app** and add this address:\n\n`https://gateway.example.org/auth/callback`",
+                    url: "https://developer.example.com/apps"
+                ),
+                .init(title: "Copy its credentials", body: "They are on the app's **Keys** tab."),
+            ]
+        )
+    )
+
+    static let ask = CredentialsAsk(providerName: "Example Mail", spec: credentials, deviceName: studio.name)
+
+    static let loopbackPage = SignInStep.page(.init(
+        url: "https://accounts.example.com/authorize?client_id=example",
+        title: "Sign in to Example Mail",
+        instructions: "Choose the account to read, then allow access.",
+        acceptsPaste: true,
+        finishesOnCollector: true
+    ))
+
+    static let page = SignInStep.page(.init(
+        url: "https://accounts.example.com/authorize?client_id=example",
+        title: "Sign in to Example Mail",
+        instructions: "Choose the account to read, then allow access.",
+        acceptsPaste: false,
+        finishesOnCollector: false
+    ))
+
+    static let scan = SignInStep.scan(.init(
+        data: "example-pairing-payload-0001",
+        title: "Link this computer",
+        instructions: "In Example Chat, open **Linked devices**."
+    ))
+
+    static let fields: SignInStep = {
+        var challenge = SignInChallenge(kind: "fields", title: "Connect your server")
+        challenge.instructions = "Use an app password, not the one you sign in with."
+        challenge.fields = [
+            SourceFormField(name: "server", label: "Server", required: true, placeholder: "mail.example.com"),
+            SourceFormField(name: "password", label: "App password", type: "secret", required: true),
+        ]
+        return .fields(.init(id: "question-1", challenge: challenge))
+    }()
+
+    static let code: SignInStep = {
+        var challenge = SignInChallenge(kind: "code", title: "Enter the code")
+        challenge.instructions = "Example Chat sent six digits to +1 (555) 010-0142."
+        return .code(.init(id: "question-2", challenge: challenge))
+    }()
+
+    static let report = AddSourceReport(
+        lines: [
+            .init(title: AddSourceCopy.addedTitle("Example Mail (maya@example.com)"), detail: AddSourceCopy.addedTail),
+            .init(
+                title: AddSourceCopy.refusedTitle("example-mail:team@example.org"),
+                detail: AddSourceCopy.refusedExclusive("Travel laptop"),
+                isRefusal: true
+            ),
+        ],
+        notices: [.init(title: "History is partial", detail: "Example Mail only supplied the last two years.")],
+        accessEndsAt: "2030-01-01T00:00:00.000Z"
+    )
+
+    static let lapsed = SignInAgainGroup(
+        providerType: "example-mail",
+        accountId: "maya@example.com",
+        deviceId: studio.id,
+        sourceIds: ["example-mail:maya@example.com"],
+        sourceType: "example-mail"
+    )
+
+    static let attention: SourceAttention = {
+        var attention = SourceAttention()
+        attention.lapsed = [lapsed]
+        var expiring = lapsed
+        expiring.providerType = "example-bank"
+        expiring.accountId = "household"
+        expiring.isExpiring = true
+        expiring.expiresAt = SourceMoment.date("2030-03-01")
+        attention.expiring = [expiring]
+        attention.remediations = [RemediationGroup(
+            deviceId: studio.id,
+            remediation: SourceRemediation(
+                summary: "Allow access to files",
+                steps: ["Open **System Settings**.", "Choose **Privacy & Security**, then **Full Disk Access**."],
+                executable: "/usr/local/bin/example-collector",
+                restartRequired: true
+            ),
+            sourceIds: ["example-notes:local"]
+        )]
+        return attention
+    }()
+
+    static func flow(
+        _ offer: SourceOffer,
+        _ stage: AddSourceFlow.Stage,
+        form: AddSourceForm? = nil,
+        step: SignInStep? = nil
+    )
+        -> AddSourceFlow {
+        let gateway = ScriptedAddSourceGateway(catalogue: catalogue)
+        return AddSourceFlow(
+            offer: offer,
+            gateway: gateway,
+            showing: stage,
+            device: studio,
+            form: form,
+            signIn: step.map { SourceSignIn(gateway: gateway, showing: $0) }
+        )
+    }
+
+    /// The notes form, filled in and turned down by the computer.
+    static var notesForm: AddSourceForm {
+        var form = AddSourceForm(adding: notes, on: catalogue.devices.first)
+        form.values = ["path": "~/Missing", "layout": "flat"]
+        form.problems = ["path": "There is no such folder on this computer."]
+        return form
+    }
+
+    static func again(_ stage: SignInAgainFlow.Stage, step: SignInStep? = nil) -> SignInAgainFlow {
+        let gateway = ScriptedAddSourceGateway(catalogue: catalogue)
+        return SignInAgainFlow(
+            group: lapsed,
+            deviceName: studio.name,
+            offer: mail,
+            gateway: gateway,
+            showing: stage,
+            signIn: step.map { SourceSignIn(gateway: gateway, showing: $0) }
+        )
+    }
+
+    static let store = AppStore.preview(deviceNames: [studio.id: studio.name, laptop.id: laptop.name])
+
+    private static func offer(
+        _ id: String,
+        _ name: String,
+        _ summary: String,
+        _ change: (inout SourceOffer) -> Void
+    )
+        -> SourceOffer {
+        var offer = SourceOffer(id: id, name: name, summary: summary, provider: .init(id: id, name: name))
+        offer.hosts = [studio, laptop]
+        change(&offer)
+        return offer
+    }
+
+    private static func source(_ id: String, mode: String = "exclusive") -> ListedSource {
+        ListedSource(
+            id: id,
+            type: sourceTypeOf(id),
+            accountId: sourceAccountOf(id),
+            deviceId: studio.id,
+            multiDeviceMode: mode
+        )
+    }
+}
+
+/// One stage of adding a source, inside the navigation it is pushed on.
+struct AddSourceStagePreview: View {
+    let flow: AddSourceFlow
+
+    var body: some View {
+        NavigationStack { AddSourceFlowView(flow: flow) {} }
+            .environment(AddSourcePreviewData.store)
+            .omnesisColorScheme()
+    }
+}
+
+struct AddSourceCataloguePreview: View {
+    @State var filter = ""
+    var catalogue = AddSourcePreviewData.catalogue
+
+    var body: some View {
+        NavigationStack {
+            AddSourceCatalogueList(catalogue: catalogue, filter: $filter, phoneSources: {}, onPick: { _ in })
+                .background(Theme.bgPrimary.ignoresSafeArea())
+                .navigationTitle(AddSourceCopy.title)
+                .navigationBarTitleDisplayMode(.inline)
+        }
+        .environment(AddSourcePreviewData.store)
+        .omnesisColorScheme()
+    }
+}
+
+struct SourceAttentionPreview: View {
+    var body: some View {
+        ScrollView {
+            SourceAttentionSection(attention: AddSourcePreviewData.attention, store: AddSourcePreviewData.store, signingIn: .constant(nil))
+                .padding(Theme.Spacing.lg)
+        }
+        .background(Theme.bgPrimary.ignoresSafeArea())
+        .environment(AddSourcePreviewData.store)
+        .omnesisColorScheme()
+    }
+}
+
+#Preview("Catalogue") { AddSourceCataloguePreview() }
+#Preview("No collector") { AddSourceCataloguePreview(catalogue: SourceCatalogue()) }
+#Preview("Pick a computer") {
+    AddSourceStagePreview(flow: AddSourcePreviewData.flow(
+        AddSourcePreviewData.mail, .pickComputer([AddSourcePreviewData.studio, AddSourcePreviewData.laptop])
+    ))
+}
+
+#Preview("Form") {
+    AddSourceStagePreview(flow: AddSourcePreviewData.flow(
+        AddSourcePreviewData.notes, .form, form: AddSourcePreviewData.notesForm
+    ))
+}
+
+#Preview("Finish on the computer") {
+    AddSourceStagePreview(flow: AddSourcePreviewData.flow(
+        AddSourcePreviewData.mail, .signIn, step: AddSourcePreviewData.loopbackPage
+    ))
+}
+
+#Preview("Credentials") {
+    AddSourceStagePreview(flow: AddSourcePreviewData.flow(AddSourcePreviewData.mail, .credentials(AddSourcePreviewData.ask)))
+}
+
+#Preview("Report") {
+    AddSourceStagePreview(flow: AddSourcePreviewData.flow(AddSourcePreviewData.mail, .done(AddSourcePreviewData.report)))
+}
+
+#Preview("Sign in again") {
+    SignInAgainView(
+        flow: AddSourcePreviewData.again(.signIn, step: AddSourcePreviewData.page), sourceNames: ["Example Mail"]
+    ).environment(AddSourcePreviewData.store)
+}
+
+#Preview("Needs attention") { SourceAttentionPreview() }
+#endif
