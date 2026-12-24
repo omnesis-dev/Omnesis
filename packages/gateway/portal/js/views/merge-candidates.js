@@ -245,7 +245,7 @@ export function MergeCandidatesView() {
     const hidden = attrs.length - shown.length;
     const busy = busyIds.has(cl.id);
     return html`
-      <div class=${`mc-member ${checked ? "" : "unchecked"}`} key=${m.id}>
+      <div class="mc-member" key=${m.id}>
         ${isPending
           ? html`<button
               class=${`mc-check ${checked ? "checked" : ""}`}

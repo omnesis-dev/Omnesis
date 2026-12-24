@@ -13743,7 +13743,6 @@ div.source-activity-popover-link:hover {
   white-space: nowrap;
 }
 .mc-member-title:hover { text-decoration: underline; }
-.mc-member.unchecked .mc-member-title { color: var(--text-muted); }
 
 .mc-attr-line {
   display: flex;
