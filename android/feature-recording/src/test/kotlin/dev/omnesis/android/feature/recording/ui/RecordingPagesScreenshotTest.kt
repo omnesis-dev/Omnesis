@@ -114,7 +114,7 @@ class RecordingPagesScreenshotTest {
     @Composable
     private fun page(state: RecordingSpeakersUiState, page: RecordingPageUiState, playback: RecordingPlayback = RecordingPlayback()) =
         RecordingSpeakersContent(
-            state = state, onRetry = {}, onSetSelf = {}, onChoosePerson = {}, onClear = {},
+            state = state, onRetry = {}, onChoosePerson = {},
             page = page, playback = playback,
         )
 

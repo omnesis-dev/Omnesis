@@ -76,7 +76,8 @@
     <string name="recording_voice_yours">내 목소리</string>
     <string name="recording_voice_yours_intro">목소리를 등록하면 새 녹음마다 나와 비슷한 목소리의 화자에게 내 이름이 붙습니다. 이 gateway에는 목소리 요약만 보관되며 오디오는 보관되지 않습니다.</string>
     <string name="recording_voice_yours_stale">다시 등록하세요: 목소리가 다른 음성 모델로 등록되어 있어 사용되지 않습니다.</string>
-    <string name="recording_voice_yours_enrolled">%1$s에 여기에서 %2$s 분량의 음성으로 등록했습니다. 새 녹음마다 나와 비슷한 목소리의 화자에게 내 이름이 붙습니다.</string>
+    <string name="recording_voice_yours_enrolled">%1$s에 여기에서 %2$s 분량의 음성으로 등록했습니다.</string>
+    <string name="recording_voice_yours_note">새 녹음마다 나와 비슷한 목소리의 화자에게 내 이름이 붙습니다.</string>
     <string name="recording_voice_enrol_yours">내 목소리 등록</string>
     <string name="recording_voice_enrol_again">다시 등록</string>
     <string name="recording_voice_delete_mine">내 목소리 삭제</string>

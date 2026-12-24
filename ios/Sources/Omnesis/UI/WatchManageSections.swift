@@ -50,8 +50,7 @@ struct WatchPageHeader: View {
     let controls: WatchPageControls
 
     var body: some View {
-        let words = watchPageTitle(watch: watch, page: page)
-        PageHeader(title: words.title, detail: words.request) {
+        PageHeader(title: watchPageTitle(watch: watch, page: page).title) {
             VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: Theme.Spacing.md) {
@@ -102,7 +101,8 @@ struct WatchPageHeader: View {
         let wrong = current == "active" ? watchVerdictWords(watch?.verdict) : nil
         let reach = disclosed ? nil : watch.map(watchDeliverySentence)
         let added = page?.addedAt.map { String(localized: "Added \($0.formatted(date: .abbreviated, time: .omitted))") }
-        let origin = [watch.map(watchAskedBy), added].compactMap(\.self).joined(separator: " · ")
+        let label = watchPageTitle(watch: watch, page: page).label
+        let origin = [label, watch.map(watchAskedBy), added].compactMap(\.self).joined(separator: " · ")
         return [why, wrong, reach, origin.isEmpty ? nil : origin].compactMap(\.self)
     }
 

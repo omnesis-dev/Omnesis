@@ -76,7 +76,8 @@
     <string name="recording_voice_yours">你的声音</string>
     <string name="recording_voice_yours_intro">录入你的声音后，每段新录音中声音像你的说话人都会被标记为你。此 gateway 只保留你声音的摘要，从不保留音频。</string>
     <string name="recording_voice_yours_stale">请重新录入：你的声音是用另一个声音模型录入的，因此未被使用。</string>
-    <string name="recording_voice_yours_enrolled">于 %1$s 在此录入，基于 %2$s 的语音。之后每段新录音中，声音像你的说话人都会被标记为你。</string>
+    <string name="recording_voice_yours_enrolled">于 %1$s 在此录入，基于 %2$s 的语音。</string>
+    <string name="recording_voice_yours_note">之后每段新录音中，声音像你的说话人都会被标记为你。</string>
     <string name="recording_voice_enrol_yours">录入你的声音</string>
     <string name="recording_voice_enrol_again">重新录入</string>
     <string name="recording_voice_delete_mine">删除我的声音</string>

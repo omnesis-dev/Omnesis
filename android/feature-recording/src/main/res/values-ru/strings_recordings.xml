@@ -76,7 +76,8 @@
     <string name="recording_voice_yours">Ваш голос</string>
     <string name="recording_voice_yours_intro">Зарегистрируйте свой голос, и говорящий с похожим на ваш голосом будет в каждой новой записи назван вами. На этом gateway хранится только сводка о вашем голосе, но не аудио.</string>
     <string name="recording_voice_yours_stale">Зарегистрируйте заново: ваш голос был зарегистрирован другой голосовой моделью, поэтому не используется.</string>
-    <string name="recording_voice_yours_enrolled">Зарегистрирован здесь %1$s по %2$s речи. Говорящий с похожим на ваш голосом называется в каждой новой записи вами.</string>
+    <string name="recording_voice_yours_enrolled">Зарегистрирован здесь %1$s по %2$s речи.</string>
+    <string name="recording_voice_yours_note">Говорящий с похожим на ваш голосом называется в каждой новой записи вами.</string>
     <string name="recording_voice_enrol_yours">Зарегистрировать свой голос</string>
     <string name="recording_voice_enrol_again">Зарегистрировать заново</string>
     <string name="recording_voice_delete_mine">Удалить мой голос</string>

@@ -76,7 +76,8 @@
     <string name="recording_voice_yours">Sua voz</string>
     <string name="recording_voice_yours_intro">Cadastre sua voz e o falante com voz parecida com a sua será identificado como você em cada nova gravação. Apenas um resumo da sua voz é guardado neste gateway, nunca o áudio.</string>
     <string name="recording_voice_yours_stale">Cadastre novamente: sua voz foi cadastrada com outro modelo de voz, então não é usada.</string>
-    <string name="recording_voice_yours_enrolled">Cadastrada aqui em %1$s a partir de %2$s de fala. O falante com voz parecida com a sua é identificado como você em cada nova gravação.</string>
+    <string name="recording_voice_yours_enrolled">Cadastrada aqui em %1$s a partir de %2$s de fala.</string>
+    <string name="recording_voice_yours_note">O falante com voz parecida com a sua é identificado como você em cada nova gravação.</string>
     <string name="recording_voice_enrol_yours">Cadastrar sua voz</string>
     <string name="recording_voice_enrol_again">Cadastrar novamente</string>
     <string name="recording_voice_delete_mine">Excluir minha voz</string>

@@ -34,12 +34,15 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CenterAlignedTopAppBar
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -52,6 +55,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -447,6 +454,42 @@ private fun UnavailableCard(availability: RecordingAvailability.Availability) {
 }
 
 @Composable
+private fun RecentRowMenu(title: String, onDelete: () -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    var confirming by rememberSaveable { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { open = true }) {
+            Icon(
+                Icons.Outlined.MoreVert,
+                contentDescription = "${stringResource(R.string.recording_more_actions)}: $title",
+                tint = OmTheme.colors.textMuted,
+            )
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.recording_delete), color = OmTheme.colors.danger) },
+                leadingIcon = { Icon(Icons.Outlined.Delete, contentDescription = null, tint = OmTheme.colors.danger) },
+                onClick = {
+                    open = false
+                    confirming = true
+                },
+            )
+        }
+    }
+    if (confirming) {
+        RecordingDeleteDialog(
+            title = stringResource(R.string.recording_delete_title),
+            message = stringResource(R.string.recording_delete_message),
+            onDismiss = { confirming = false },
+            onDelete = {
+                confirming = false
+                onDelete()
+            },
+        )
+    }
+}
+
+@Composable
 private fun RecentRow(recent: RecentRecording, onDelete: (String) -> Unit) {
     val c = OmTheme.colors
     Row(
@@ -476,9 +519,7 @@ private fun RecentRow(recent: RecentRecording, onDelete: (String) -> Unit) {
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        IconButton(onClick = { onDelete(recent.id) }) {
-            Icon(Icons.Outlined.Delete, contentDescription = "Delete recording", tint = c.textMuted)
-        }
+        RecentRowMenu(recent.title) { onDelete(recent.id) }
     }
 }
 

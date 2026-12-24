@@ -4,7 +4,13 @@
 package dev.omnesis.android.feature.recording.ui
 
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -49,21 +55,24 @@ class RecordingSpeakersUiTest {
         compose.setContent {
             MaterialTheme {
                 RecordingSpeakersContent(
-                    state = state, onRetry = {}, onSetSelf = { asked += "self $it" }, onChoosePerson = { asked += "choose $it" },
-                    onClear = { asked += "clear $it" }, onRemovePresent = { asked += "remove $it" }, page = page,
+                    state = state, onRetry = {}, onChoosePerson = { asked += "choose $it" }, onRemovePresent = { asked += "remove $it" }, page = page,
                 )
             }
         }
     }
 
-    @Test fun aSpeakerIsChosenChangedAndUnnamedFromItsRow() {
+    @Test fun aSpeakerOpensFromItsWholeRow() {
         page(state, "transcribed")
-        compose.onNodeWithText("Change…").performScrollTo().performClick()
-        compose.onNodeWithText("Remove name").performScrollTo().performClick()
-        compose.onNodeWithText("Choose who…").performScrollTo().performClick()
+        speaker(1).assertHasClickAction().assert(opens("Change…")).performScrollTo().performClick()
+        speaker(2).assertHasClickAction().assert(opens("Choose who…")).performScrollTo().performClick()
         compose.onNodeWithContentDescription("Remove Ines").performScrollTo().performClick()
-        assertEquals(listOf("choose 1", "clear 1", "choose 2", "remove name:ines"), asked)
+        assertEquals(listOf("choose 1", "choose 2", "remove name:ines"), asked)
     }
+
+    private fun speaker(number: Int) = compose.onNodeWithTag("recording-speaker-$number")
+
+    private fun opens(label: String) =
+        SemanticsMatcher("opens with $label") { it.config.getOrNull(SemanticsActions.OnClick)?.label == label }
 
     @Test fun thePageNamesNobodyTheCalendarOnlySuggests() {
         page(state, "transcribed")
@@ -83,15 +92,17 @@ class RecordingSpeakersUiTest {
     @Test fun aRefusedChangeIsToldOnItsOwnSpeaker() {
         page(state.copy(message = "The change could not be saved. Try again.", messageAbout = 2, saving = setOf(1)), "transcribed")
         compose.onNodeWithText("The change could not be saved. Try again.").performScrollTo().assertExists()
-        compose.onNodeWithText("Remove name").assertIsNotEnabled()
+        speaker(1).assertIsNotEnabled()
+        speaker(2).assertIsEnabled()
     }
 
-    private fun picker(query: String) = compose.setContent {
+    private fun picker(query: String, speaker: RecordingSpeakerDto? = null) = compose.setContent {
         MaterialTheme {
             PersonPickerContent(
                 PersonPickerState(2, query = query, searching = false),
                 onQueryChange = {}, onPick = {}, onUseName = { asked += "name $it" },
                 suggestions = listOf(sarah), onPickSuggestion = { asked += "take ${it.name}" }, onDismissSuggestion = { asked += "dismiss ${it.name}" },
+                speaker = speaker, onThisIsMe = { asked += "self" }, onRemoveName = { asked += "clear" },
             )
         }
     }
@@ -101,6 +112,25 @@ class RecordingSpeakersUiTest {
         compose.onNodeWithText("Sarah Mendez").performClick()
         compose.onNodeWithContentDescription("Dismiss Sarah Mendez").performClick()
         assertEquals(listOf("take Sarah Mendez", "dismiss Sarah Mendez"), asked)
+    }
+
+    @Test fun aNamedVoiceCanBeTheOwnersOrLoseItsName() {
+        picker("", RecordingSpeakerDto(1, personId = "p1", name = "David Lin"))
+        compose.onNodeWithText("This is me").performClick()
+        compose.onNodeWithText("Remove name").performClick()
+        assertEquals(listOf("self", "clear"), asked)
+    }
+
+    @Test fun theOwnersOwnVoiceOnlyLosesItsName() {
+        picker("", RecordingSpeakerDto(1, isSelf = true))
+        compose.onNodeWithText("This is me").assertDoesNotExist()
+        compose.onNodeWithText("Remove name").assertExists()
+    }
+
+    @Test fun anUnnamedVoiceHasNoNameToRemove() {
+        picker("", RecordingSpeakerDto(2))
+        compose.onNodeWithText("This is me").assertExists()
+        compose.onNodeWithText("Remove name").assertDoesNotExist()
     }
 
     @Test fun aTypedNameCanBeUsedAsItIs() {

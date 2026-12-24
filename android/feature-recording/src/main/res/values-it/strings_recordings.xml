@@ -76,7 +76,8 @@
     <string name="recording_voice_yours">La tua voce</string>
     <string name="recording_voice_yours_intro">Registra la tua voce e il parlante che suona come te verrà indicato come te in ogni nuova registrazione. Su questo gateway viene salvato solo un profilo sintetico della tua voce, mai l\'audio.</string>
     <string name="recording_voice_yours_stale">Registra di nuovo: la tua voce è stata registrata con un altro modello vocale, quindi non viene usata.</string>
-    <string name="recording_voice_yours_enrolled">Registrata qui il %1$s da %2$s di parlato. Il parlante che suona come te viene indicato come te in ogni nuova registrazione.</string>
+    <string name="recording_voice_yours_enrolled">Registrata qui il %1$s da %2$s di parlato.</string>
+    <string name="recording_voice_yours_note">Il parlante che suona come te viene indicato come te in ogni nuova registrazione.</string>
     <string name="recording_voice_enrol_yours">Registra la tua voce</string>
     <string name="recording_voice_enrol_again">Registra di nuovo</string>
     <string name="recording_voice_delete_mine">Elimina la mia voce</string>

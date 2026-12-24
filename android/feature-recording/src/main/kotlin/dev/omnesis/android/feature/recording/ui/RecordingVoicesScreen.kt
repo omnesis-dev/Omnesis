@@ -145,7 +145,7 @@ fun RecordingVoicesScreen(onBack: () -> Unit, vm: RecordingVoicesViewModel = hil
         ModalBottomSheet(
             onDismissRequest = vm::closePicker,
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            containerColor = OmTheme.colors.bgSecondary,
+            containerColor = OmTheme.colors.bgPrimary,
         ) {
             PersonPickerContent(picker, onQueryChange = vm::onPickerQuery, onPick = vm::choosePerson, onUseName = vm::chooseName)
         }
@@ -234,23 +234,24 @@ private fun MyVoice(
     val delete = stringResource(R.string.recording_voice_delete_mine)
     RecordingGroup(
         stringResource(R.string.recording_voice_yours),
-        note = stringResource(R.string.recording_voice_elsewhere).takeIf { state.elsewhere.isNotEmpty() },
+        note = listOfNotNull(
+            stringResource(if (profile == null) R.string.recording_voice_yours_intro else R.string.recording_voice_yours_note),
+            stringResource(R.string.recording_voice_elsewhere).takeIf { state.elsewhere.isNotEmpty() },
+        ).joinToString("\n\n"),
     ) {
-        row {
-            GroupContent {
-                Text(
-                    when {
-                        profile == null -> stringResource(R.string.recording_voice_yours_intro)
-                        !profile.current -> stringResource(R.string.recording_voice_yours_stale)
-                        else -> stringResource(
-                            R.string.recording_voice_yours_enrolled,
-                            recordingDay(profile.enrolledAt),
-                            resources.recordingLength(profile.speechMs),
-                        )
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = if (profile?.current == false) OmTheme.colors.warning else OmTheme.colors.textSecondary,
-                )
+        profile?.let {
+            row {
+                GroupContent {
+                    Text(
+                        if (it.current) {
+                            stringResource(R.string.recording_voice_yours_enrolled, recordingDay(it.enrolledAt), resources.recordingLength(it.speechMs))
+                        } else {
+                            stringResource(R.string.recording_voice_yours_stale)
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (it.current) OmTheme.colors.textPrimary else OmTheme.colors.warning,
+                    )
+                }
             }
         }
         action(enrol, Icons.Outlined.Mic, Modifier.testTag("recording-voices-enrol-mine"), status.ready && !state.busy) {

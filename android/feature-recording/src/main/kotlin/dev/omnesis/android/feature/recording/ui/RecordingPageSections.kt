@@ -139,19 +139,25 @@ private fun TitleSuggestion(
     conversation: RecordingConversation?,
     page: RecordingPageUiState,
     actions: RecordingPageActions,
-) = Column(Modifier.fillMaxWidth().padding(start = OmSpacing.lg, end = OmSpacing.lg, top = OmSpacing.md)) {
-    Text(
-        stringResource(R.string.recording_calendar_title, suggestion.title.orEmpty()),
-        style = MaterialTheme.typography.bodyMedium,
-        color = OmTheme.colors.textPrimary,
-    )
-    Row(Modifier.offset(x = -OmSpacing.md)) {
-        TextButton(onClick = { actions.onUseTitle(suggestion, conversation?.number) }, enabled = !page.busy) {
-            Text(stringResource(R.string.recording_use_title))
-        }
-        TextButton(onClick = { actions.onDismissSuggestion(suggestion) }, enabled = !page.busy) {
-            Text(stringResource(R.string.recording_dismiss), color = OmTheme.colors.textSecondary)
-        }
+) = Row(
+    Modifier.fillMaxWidth().padding(start = OmSpacing.lg, end = OmSpacing.xs, top = OmSpacing.md),
+    verticalAlignment = Alignment.CenterVertically,
+) {
+    Column(Modifier.weight(1f)) {
+        Text(
+            stringResource(R.string.recording_calendar_title, suggestion.title.orEmpty()),
+            style = MaterialTheme.typography.bodyMedium,
+            color = OmTheme.colors.textSecondary,
+        )
+        // The negative offset lines the label up with the text above while keeping the full touch target.
+        TextButton(
+            onClick = { actions.onUseTitle(suggestion, conversation?.number) },
+            enabled = !page.busy,
+            modifier = Modifier.offset(x = -OmSpacing.md),
+        ) { Text(stringResource(R.string.recording_use_title)) }
+    }
+    IconButton(onClick = { actions.onDismissSuggestion(suggestion) }, enabled = !page.busy) {
+        Icon(Icons.Outlined.Close, contentDescription = stringResource(R.string.recording_dismiss), tint = OmTheme.colors.textMuted)
     }
 }
 

@@ -76,7 +76,8 @@
     <string name="recording_voice_yours">あなたの声</string>
     <string name="recording_voice_yours_intro">声を登録すると、新しい録音であなたに似た声の話者があなたとして名付けられます。このgatewayに保存されるのは声の要約だけで、音声は保存されません。</string>
     <string name="recording_voice_yours_stale">再登録: あなたの声は別の音声モデルで登録されているため、使用されていません。</string>
-    <string name="recording_voice_yours_enrolled">%1$sにここで%2$sの発話から登録しました。新しい録音では、あなたに似た声の話者があなたとして名付けられます。</string>
+    <string name="recording_voice_yours_enrolled">%1$sにここで%2$sの発話から登録しました。</string>
+    <string name="recording_voice_yours_note">新しい録音では、あなたに似た声の話者があなたとして名付けられます。</string>
     <string name="recording_voice_enrol_yours">自分の声を登録</string>
     <string name="recording_voice_enrol_again">再登録</string>
     <string name="recording_voice_delete_mine">自分の声を削除</string>

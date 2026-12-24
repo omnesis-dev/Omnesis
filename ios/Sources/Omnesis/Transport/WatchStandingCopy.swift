@@ -99,16 +99,16 @@ func watchRowFacts(_ watch: WatchRecord) -> String {
     return "\(firings) · \(watchDeliveryLabel(watch))"
 }
 
-/// The name a watch goes by on its own page. A watch without a short name is
-/// known by the request it was written for.
-func watchPageTitle(watch: WatchRecord?, page: WatchPage?) -> (title: String, request: String?) {
+/// What a watch's own page is headed with: the request it was written for, in full, and the short name the list may
+/// know it by when that says something else.
+func watchPageTitle(watch: WatchRecord?, page: WatchPage?) -> (title: String, label: String?) {
     func words(_ text: String?) -> String? {
         let trimmed = text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return trimmed.isEmpty ? nil : trimmed
     }
-    let request = words(page?.request) ?? words(watch?.request)
-    if let label = words(page?.label) ?? words(watch?.label) { return (label, request == label ? nil : request) }
-    return (request ?? words(page?.name) ?? words(watch?.name) ?? String(localized: "Watch"), nil)
+    let label = words(page?.label) ?? words(watch?.label)
+    if let request = words(page?.request) ?? words(watch?.request) { return (request, label == request ? nil : label) }
+    return (label ?? words(page?.name) ?? words(watch?.name) ?? String(localized: "Watch"), nil)
 }
 
 /// What a firing is about, for its line in the ledger: the words it matched,

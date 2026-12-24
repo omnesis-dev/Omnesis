@@ -59,9 +59,7 @@ class RecordingSpeakersScreenshotTest {
         RecordingSpeakersContent(
             state = state,
             onRetry = {},
-            onSetSelf = {},
             onChoosePerson = {},
-            onClear = {},
         )
     }
 
@@ -159,10 +157,13 @@ class RecordingSpeakersScreenshotTest {
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
-                    .background(OmTheme.colors.bgSecondary),
+                    .background(OmTheme.colors.bgPrimary),
             ) {
                 BottomSheetDefaults.DragHandle(Modifier.align(Alignment.CenterHorizontally))
-                PersonPickerContent(picker = state, onQueryChange = {}, onPick = {}, onUseName = {}, suggestions = suggested)
+                PersonPickerContent(
+                    picker = state, onQueryChange = {}, onPick = {}, onUseName = {}, suggestions = suggested,
+                    speaker = speakers.first { it.speaker == state.speaker },
+                )
             }
         }
     }
@@ -179,4 +180,9 @@ class RecordingSpeakersScreenshotTest {
 
     @Test fun picker_light() = capture("recording_speakers_picker_light", false) { sheet(picker) }
     @Test fun picker_dark() = capture("recording_speakers_picker_dark", true) { sheet(picker) }
+
+    private val named = picker.copy(speaker = 2, query = "")
+
+    @Test fun picker_named_light() = capture("recording_speakers_picker_named_light", false) { sheet(named) }
+    @Test fun picker_named_dark() = capture("recording_speakers_picker_named_dark", true) { sheet(named) }
 }

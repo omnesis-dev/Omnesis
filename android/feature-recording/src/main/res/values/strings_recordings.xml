@@ -76,7 +76,8 @@
     <string name="recording_voice_yours">Your voice</string>
     <string name="recording_voice_yours_intro">Enrol your voice and the speaker who sounds like you is named as you in each new recording. Only a summary of your voice is kept on this gateway, never the audio.</string>
     <string name="recording_voice_yours_stale">Enrol again: your voice was enrolled with another voice model, so it is not used.</string>
-    <string name="recording_voice_yours_enrolled">Enrolled here %1$s from %2$s of speech. The speaker who sounds like you is named as you in each new recording.</string>
+    <string name="recording_voice_yours_enrolled">Enrolled here %1$s from %2$s of speech.</string>
+    <string name="recording_voice_yours_note">The speaker who sounds like you is named as you in each new recording.</string>
     <string name="recording_voice_enrol_yours">Enrol your voice</string>
     <string name="recording_voice_enrol_again">Enrol again</string>
     <string name="recording_voice_delete_mine">Delete my voice</string>

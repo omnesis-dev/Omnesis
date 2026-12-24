@@ -80,7 +80,7 @@ internal fun WatchPageHeader(
     val status = page?.status ?: watch?.status.orEmpty()
     val stop = page?.let { watchStop(it.status, it.stoppedCause, it.note) }
         ?: watch?.let { watchStop(it.status, it.stoppedCause, it.note) }
-    PageHeader(words.title, detail = words.request) {
+    PageHeader(words.title) {
         Column(verticalArrangement = Arrangement.spacedBy(OmSpacing.xs)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f)) {
@@ -109,7 +109,7 @@ internal fun WatchPageHeader(
                 resources.watchStopSentence(stop).takeUnless { stop == WatchStop.Drifted && page != null },
                 if (status == "active") resources.watchVerdictWords(watch?.verdict) else null,
                 if (disclosed) null else watch?.let { resources.watchDeliverySentence(it) },
-                listOfNotNull(watch?.let { resources.watchAskedBy(it) }, added).joinToString(" · ").ifEmpty { null },
+                listOfNotNull(words.label, watch?.let { resources.watchAskedBy(it) }, added).joinToString(" · ").ifEmpty { null },
             ).forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = c.textSecondary) }
         }
     }

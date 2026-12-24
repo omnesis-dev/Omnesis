@@ -76,7 +76,8 @@
     <string name="recording_voice_yours">Ihre Stimme</string>
     <string name="recording_voice_yours_intro">Registrieren Sie Ihre Stimme, dann wird der Sprecher, der wie Sie klingt, in jeder neuen Aufnahme als Sie benannt. Auf diesem gateway bleibt nur eine Zusammenfassung Ihrer Stimme, nie das Audio.</string>
     <string name="recording_voice_yours_stale">Erneut registrieren: Ihre Stimme wurde mit einem anderen Stimmmodell registriert und wird daher nicht verwendet.</string>
-    <string name="recording_voice_yours_enrolled">Hier am %1$s aus %2$s Sprache registriert. Wer wie Sie klingt, wird in jeder neuen Aufnahme als Sie benannt.</string>
+    <string name="recording_voice_yours_enrolled">Hier am %1$s aus %2$s Sprache registriert.</string>
+    <string name="recording_voice_yours_note">Wer wie Sie klingt, wird in jeder neuen Aufnahme als Sie benannt.</string>
     <string name="recording_voice_enrol_yours">Ihre Stimme registrieren</string>
     <string name="recording_voice_enrol_again">Erneut registrieren</string>
     <string name="recording_voice_delete_mine">Meine Stimme löschen</string>

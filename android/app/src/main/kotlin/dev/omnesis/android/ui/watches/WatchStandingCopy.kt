@@ -102,15 +102,15 @@ internal fun Resources.watchAttention(watch: WatchRecordDto): String? =
 internal fun Resources.watchRowFacts(watch: WatchRecordDto): String =
     getQuantityString(R.plurals.watch_firings, watch.firings, watch.firings) + " · " + watchDeliveryLabel(watch)
 
-/** The name a watch goes by on its own page, and its request when that says more. */
-internal data class WatchPageTitle(val title: String, val request: String?)
+/** The request a watch was written for, in full, and the short name the list may know it by when that says something else. */
+internal data class WatchPageTitle(val title: String, val label: String?)
 
 internal fun Resources.watchPageTitle(watch: WatchRecordDto?, page: WatchPage?): WatchPageTitle {
     fun words(text: String?): String? = text?.trim()?.takeIf { it.isNotEmpty() }
-    val request = words(page?.request) ?: words(watch?.request)
     val label = words(page?.label) ?: words(watch?.label)
-    if (label != null) return WatchPageTitle(label, request.takeIf { it != label })
-    return WatchPageTitle(request ?: words(page?.name) ?: words(watch?.name) ?: getString(R.string.watch_title), null)
+    val request = words(page?.request) ?: words(watch?.request)
+    if (request != null) return WatchPageTitle(request, label.takeIf { it != request })
+    return WatchPageTitle(label ?: words(page?.name) ?: words(watch?.name) ?: getString(R.string.watch_title), null)
 }
 
 /** What a firing is about, for its line in the ledger: the words it matched, else the document. */
