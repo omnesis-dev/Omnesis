@@ -163,9 +163,10 @@ fun MarkdownText(
  * SQL-card approach). The header row is emphasised; rows are separated by hairlines.
  */
 @Composable
-private fun MarkdownTable(table: MdBlock.Table, baseStyle: TextStyle, color: Color, inline: (String) -> AnnotatedString, copyableCode: Boolean, fit: Boolean) {
+private fun MarkdownTable(table: MdBlock.Table, textStyle: TextStyle, color: Color, inline: (String) -> AnnotatedString, copyableCode: Boolean, fit: Boolean) {
     val cols = maxOf(table.headers.size, table.rows.maxOfOrNull { it.size } ?: 0).coerceAtLeast(1)
     val fits = fit && cols <= MAX_FITTED_COLUMNS && LocalDensity.current.fontScale <= MAX_FITTED_FONT_SCALE
+    val baseStyle = if (fits) MaterialTheme.typography.bodySmall else textStyle
     val border = MaterialTheme.colorScheme.outlineVariant
     Column(
         Modifier
@@ -190,7 +191,7 @@ private fun TableRowView(cells: List<String>, cols: Int, style: TextStyle, color
                 copyableCode = copyableCode,
                 style = style,
                 color = color,
-                modifier = (if (fits) Modifier.weight(1f) else Modifier.width(TableCellWidth)).padding(horizontal = 8.dp, vertical = 6.dp),
+                modifier = (if (fits) Modifier.weight(if (c == 0) FITTED_FIRST_COLUMN else 1f) else Modifier.width(TableCellWidth)).padding(horizontal = if (fits) 6.dp else 8.dp, vertical = 6.dp),
             )
         }
     }
@@ -201,6 +202,9 @@ internal fun markdownTableCell(text: String, literal: Boolean, inline: (String) 
 
 private val TableCellWidth: Dp = 124.dp
 private const val MAX_FITTED_COLUMNS = 4
+
+/** The first column names the row, so it takes more of the width than the others. */
+private const val FITTED_FIRST_COLUMN = 1.4f
 private const val MAX_FITTED_FONT_SCALE = 1.15f
 
 @Composable

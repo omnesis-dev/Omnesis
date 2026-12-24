@@ -87,7 +87,7 @@ struct PrivacyPolicyText: View {
     }
 
     var body: some View {
-        MarkdownView(text: text)
+        MarkdownView(text: text, fitsTables: true)
             .padding(.vertical, Theme.Spacing.xs)
             .frame(maxWidth: .infinity, alignment: .leading)
             .fixedSize(horizontal: false, vertical: true)

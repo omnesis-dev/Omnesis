@@ -37,6 +37,9 @@ struct MarkdownView: View {
     var allowsTextSelection = true
     /// Prints the address of every link and image after its text, for text nobody has vouched for.
     var showsDestinations = false
+    /// Shares the width between the columns of a small table instead of letting it scroll sideways, for a text
+    /// whose every column matters. Larger text sizes still scroll, so that no word is cut in two.
+    var fitsTables = false
 
     @State private var cache = MarkdownCache()
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -129,11 +132,13 @@ struct MarkdownView: View {
                 codeBlock(raw, closed: closed)
             }
         case .table(let headers, let rows):
+            let fits = fitsTables && dynamicTypeSize <= .xLarge
             MarkdownTable(
                 headers: headers,
                 rows: rows,
-                bodyFont: resolvedBodyFont,
+                bodyFont: fits ? .footnote : resolvedBodyFont,
                 cache: cache,
+                fits: fits,
                 showsDestinations: showsDestinations,
                 copyValues: copyValues,
                 copyFont: scaledCopyFont
