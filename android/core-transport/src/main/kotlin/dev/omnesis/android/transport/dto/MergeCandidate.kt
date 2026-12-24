@@ -19,6 +19,8 @@ data class MergeCandidate(
     val id: String,
     /** Connected-component id; pairs sharing it are one cluster decision. */
     val clusterId: String? = null,
+    /** `pending`, `accepted` or `denied`. */
+    val status: String? = null,
     val resolvedSideA: List<MergeRulePerson> = emptyList(),
     val resolvedSideB: List<MergeRulePerson> = emptyList(),
     val adjudicationVerdict: String? = null,

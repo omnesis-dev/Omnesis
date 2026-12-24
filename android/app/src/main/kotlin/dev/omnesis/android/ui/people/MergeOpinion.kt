@@ -29,13 +29,14 @@ enum class MergeStance(@StringRes val sentence: Int) {
 
 /**
  * Null when nothing has looked at the pair. The judgement's lane is its answer, and a held or unknown lane settled
- * nothing; its verdict only says whether the model replied. An assistant and a judgement that disagree leave the pair
- * unsure. The cases every client agrees on are in `wire-fixtures/merge-suggestions.json`.
+ * nothing; its verdict only says whether the model replied. A merge the assistant decided takes the pair out of the
+ * pending ones, so one that is still there was refused and settled nothing. An assistant and a judgement that disagree
+ * leave the pair unsure. The cases every client agrees on are in `wire-fixtures/merge-suggestions.json`.
  */
 internal fun mergeStance(candidate: MergeCandidate): MergeStance? {
     val assistant = when (candidate.adjudicationVerdict) {
         null, "" -> null
-        "merge" -> MergeStance.SAME
+        "merge" -> if (candidate.status in setOf("accepted", "denied")) MergeStance.SAME else MergeStance.UNSURE
         "distinct" -> MergeStance.DIFFERENT
         else -> MergeStance.UNSURE
     }

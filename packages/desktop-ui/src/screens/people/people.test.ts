@@ -571,11 +571,10 @@ describe("possible duplicates", () => {
     clusterId: "k1",
     resolvedSideA: [side("p1", "Maya Reeves", "maya@example.com")],
     resolvedSideB: [side("p2", "maya@example.org", "maya@example.org")],
-    adjudicationVerdict: "merge",
-    adjudicationReason: "Same signature.",
-    needsOperator: true,
+    status: "pending",
+    judgement: { lane: "merge", verdict: "pass", score: 3.1, threshold: 3 },
   };
-  const bare = { ...candidate, adjudicationVerdict: null, adjudicationReason: null };
+  const bare = { ...candidate, judgement: null };
   const second = { ...candidate, id: "c2", resolvedSideB: [side("p3", "M. R.", "+15550100123")] };
   const answer = (items: unknown[]) => ({
     ...page(items),
@@ -608,7 +607,7 @@ describe("possible duplicates", () => {
     expect(ui.get("merge-candidate-k1").props.title).toBe("Maya Reeves");
     expect(ui.get("merge-candidate-opinion-c1").props).toMatchObject({
       title: "Omnesis thinks this is the same person.",
-      subtitle: "Maya Reeves and maya@example.org · Same signature.",
+      subtitle: "Maya Reeves and maya@example.org",
     });
     await ui.act("merge-candidate-include-k1-p3", "change", false);
     expect(ui.get("merge-candidate-merge-k1").props.title).toBe("Merge 2");
@@ -691,6 +690,20 @@ describe("possible duplicates", () => {
     await ui.act("merge-candidate-technical-c1", "toggle", true);
     expect(ui.text()).toContain("2.50");
     expect(ui.text()).toContain("example-judge");
+  });
+
+  it("leaves a merge that was refused to the owner, and says why it was wanted", async () => {
+    const refused = {
+      ...candidate,
+      adjudicationVerdict: "merge",
+      adjudicationReason: "Same signature.",
+    };
+    library.on("GET", "/people/merge-candidates", answer([refused]));
+    const { ui } = await review();
+    const { title, subtitle } = ui.get("merge-candidate-opinion-c1").props;
+    expect(title).toBe("Omnesis isn’t sure and leaves this to you.");
+    expect(subtitle).toContain("Same signature.");
+    expect(ui.get("merge-candidate-include-k1-p1").props.value).toBe(false);
   });
 
   it("says nothing about a pair nobody looked at", async () => {

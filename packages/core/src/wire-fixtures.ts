@@ -331,6 +331,7 @@ export const AGENT_TOOL_CARD_FIXTURES: readonly WireFixture[] = [
 
 /** What each candidate of a suggestion case carries beside its two people. */
 interface MergeOpinionSample {
+  readonly status?: "pending" | "accepted" | "denied";
   readonly verdict?: string;
   readonly lane?: string;
   readonly enforced?: boolean;
@@ -353,9 +354,10 @@ function mergeSuggestionCase(
     name,
     startsTicked,
     stances,
-    items: opinions.map(({ verdict, lane, enforced = false }, index) => ({
+    items: opinions.map(({ status = "pending", verdict, lane, enforced = false }, index) => ({
       id: `candidate-${index}`,
       clusterId: "group",
+      status,
       resolvedSideA: [person(0)],
       resolvedSideB: [person(index + 1)],
       adjudicationVerdict: verdict ?? null,
@@ -381,8 +383,10 @@ function mergeSuggestionCase(
  * How possible duplicates read and start. Each case is the `items` of one group
  * as `GET /people/merge-candidates` serves them, whether everyone in the group
  * starts ticked or nobody does, and what each candidate's one sentence says:
- * `same`, `different`, `unsure`, `unchecked`, or null for no sentence. Every
- * client works both out itself, so every client runs these cases.
+ * `same`, `different`, `unsure`, `unchecked`, or null for no sentence. A merge
+ * the assistant decided takes its pair out of the pending ones, so one that is
+ * still pending was refused and leaves the pair unsure. Every client works all
+ * of this out itself, so every client runs these cases.
  */
 export const MERGE_SUGGESTION_FIXTURES: readonly WireFixture[] = [
   {
@@ -397,8 +401,36 @@ export const MERGE_SUGGESTION_FIXTURES: readonly WireFixture[] = [
         ["same"],
         [{ lane: "merge", enforced: true }],
       ),
-      mergeSuggestionCase("the assistant says merge", true, ["same"], [{ verdict: "merge" }]),
-      mergeSuggestionCase("both say merge", true, ["same"], [{ verdict: "merge", lane: "merge" }]),
+      mergeSuggestionCase(
+        "the assistant's merge was refused",
+        false,
+        ["unsure"],
+        [{ verdict: "merge" }],
+      ),
+      mergeSuggestionCase(
+        "the assistant's merge was refused and the check says merge",
+        false,
+        ["unsure"],
+        [{ verdict: "merge", lane: "merge" }],
+      ),
+      mergeSuggestionCase(
+        "the assistant's merge was made",
+        true,
+        ["same"],
+        [{ status: "accepted", verdict: "merge" }],
+      ),
+      mergeSuggestionCase(
+        "the assistant's merge was made and the check says merge",
+        true,
+        ["same"],
+        [{ status: "accepted", verdict: "merge", lane: "merge" }],
+      ),
+      mergeSuggestionCase(
+        "the assistant says merge of a dismissed pair",
+        true,
+        ["same"],
+        [{ status: "denied", verdict: "merge" }],
+      ),
       mergeSuggestionCase("the check is unsure", false, ["unsure"], [{ lane: "unsure" }]),
       mergeSuggestionCase("the check says different", false, ["different"], [{ lane: "distinct" }]),
       mergeSuggestionCase(
@@ -428,10 +460,10 @@ export const MERGE_SUGGESTION_FIXTURES: readonly WireFixture[] = [
         [{ verdict: "distinct" }],
       ),
       mergeSuggestionCase(
-        "the assistant says merge and the check is unsure",
+        "the assistant's merge was made and the check is unsure",
         false,
         ["unsure"],
-        [{ verdict: "merge", lane: "unsure" }],
+        [{ status: "accepted", verdict: "merge", lane: "unsure" }],
       ),
       mergeSuggestionCase(
         "the assistant is unsure and the check says merge",
@@ -440,10 +472,10 @@ export const MERGE_SUGGESTION_FIXTURES: readonly WireFixture[] = [
         [{ verdict: "unsure", lane: "merge" }],
       ),
       mergeSuggestionCase(
-        "the assistant says merge and the check could not run",
+        "the assistant's merge was made and the check could not run",
         false,
         ["unsure"],
-        [{ verdict: "merge", lane: "unavailable" }],
+        [{ status: "accepted", verdict: "merge", lane: "unavailable" }],
       ),
       mergeSuggestionCase(
         "one pair says merge and the other has no opinion",
@@ -456,6 +488,12 @@ export const MERGE_SUGGESTION_FIXTURES: readonly WireFixture[] = [
         false,
         ["same", "unsure"],
         [{ lane: "merge" }, { lane: "unsure" }],
+      ),
+      mergeSuggestionCase(
+        "one pair says merge and the assistant's merge of the other was refused",
+        false,
+        ["same", "unsure"],
+        [{ lane: "merge" }, { verdict: "merge" }],
       ),
       mergeSuggestionCase(
         "one pair has no opinion and the other says different",

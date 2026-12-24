@@ -22,12 +22,20 @@ export type Stance = "same" | "different" | "unsure" | "unchecked";
 
 /** What the assistant and the automatic check said about one pair. */
 export interface Opinions {
+  readonly status?: string | null | undefined;
   readonly adjudicationVerdict?: string | null | undefined;
   readonly judgement?: Judgement | null | undefined;
 }
 
-const fromVerdict = (verdict: string): Stance =>
-  verdict === "merge" ? "same" : verdict === "distinct" ? "different" : "unsure";
+/**
+ * A merge the assistant decided takes the pair out of the pending ones, so one
+ * that is still there was refused and settled nothing.
+ */
+const fromVerdict = (verdict: string, status: string | null | undefined): Stance => {
+  if (verdict === "distinct") return "different";
+  const answered = status === "accepted" || status === "denied";
+  return verdict === "merge" && answered ? "same" : "unsure";
+};
 
 /** The check's lane is its answer; its `verdict` only says whether the model replied. */
 const fromLane = (lane: string | null | undefined): Stance => {
@@ -44,8 +52,12 @@ const fromLane = (lane: string | null | undefined): Stance => {
 };
 
 /** Undefined when nothing has looked at the pair. An assistant and a check that disagree leave it unsure. */
-export function stanceOf({ adjudicationVerdict, judgement: check }: Opinions): Stance | undefined {
-  const assistant = adjudicationVerdict ? fromVerdict(adjudicationVerdict) : undefined;
+export function stanceOf({
+  status,
+  adjudicationVerdict,
+  judgement: check,
+}: Opinions): Stance | undefined {
+  const assistant = adjudicationVerdict ? fromVerdict(adjudicationVerdict, status) : undefined;
   const checked = check ? fromLane(check.lane) : undefined;
   if (assistant && checked && assistant !== checked) return "unsure";
   return assistant ?? checked;

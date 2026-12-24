@@ -67,7 +67,8 @@ struct DesktopMergeSuggestion: Decodable, Equatable {
 
     /// What Omnesis makes of the pair, or nil when nothing has looked at it.
     var stance: MergeStance? {
-        MergeStance(verdict: adjudicationVerdict, judged: judgement != nil, lane: judgement?.lane)
+        MergeStance(verdict: adjudicationVerdict, status: candidate.status, judged: judgement != nil,
+                    lane: judgement?.lane)
     }
 
     /// Why the assistant thinks so, unless its reason is the automatic check's own, made of scores.

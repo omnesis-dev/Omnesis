@@ -9,6 +9,7 @@
       {
         "id": "candidate-0",
         "clusterId": "group",
+        "status": "pending",
         "resolvedSideA": [
           {
             "id": "person-0",
@@ -53,6 +54,7 @@
       {
         "id": "candidate-0",
         "clusterId": "group",
+        "status": "pending",
         "resolvedSideA": [
           {
             "id": "person-0",
@@ -105,6 +107,7 @@
       {
         "id": "candidate-0",
         "clusterId": "group",
+        "status": "pending",
         "resolvedSideA": [
           {
             "id": "person-0",
@@ -148,15 +151,16 @@
     ]
   },
   {
-    "name": "the assistant says merge",
-    "startsTicked": true,
+    "name": "the assistant's merge was refused",
+    "startsTicked": false,
     "stances": [
-      "same"
+      "unsure"
     ],
     "items": [
       {
         "id": "candidate-0",
         "clusterId": "group",
+        "status": "pending",
         "resolvedSideA": [
           {
             "id": "person-0",
@@ -192,15 +196,16 @@
     ]
   },
   {
-    "name": "both say merge",
-    "startsTicked": true,
+    "name": "the assistant's merge was refused and the check says merge",
+    "startsTicked": false,
     "stances": [
-      "same"
+      "unsure"
     ],
     "items": [
       {
         "id": "candidate-0",
         "clusterId": "group",
+        "status": "pending",
         "resolvedSideA": [
           {
             "id": "person-0",
@@ -244,6 +249,149 @@
     ]
   },
   {
+    "name": "the assistant's merge was made",
+    "startsTicked": true,
+    "stances": [
+      "same"
+    ],
+    "items": [
+      {
+        "id": "candidate-0",
+        "clusterId": "group",
+        "status": "accepted",
+        "resolvedSideA": [
+          {
+            "id": "person-0",
+            "canonicalName": "Maya Reeves 0",
+            "aliases": [
+              {
+                "aliasType": "email",
+                "alias": "maya.reeves0@example.com"
+              }
+            ],
+            "sourceIds": []
+          }
+        ],
+        "resolvedSideB": [
+          {
+            "id": "person-1",
+            "canonicalName": "Maya Reeves 1",
+            "aliases": [
+              {
+                "aliasType": "email",
+                "alias": "maya.reeves1@example.com"
+              }
+            ],
+            "sourceIds": []
+          }
+        ],
+        "adjudicationVerdict": "merge",
+        "adjudicationReason": "They share a first name and a project.",
+        "adjudicatedAt": "2026-10-02T09:00:00.000Z",
+        "needsOperator": false,
+        "judgement": null
+      }
+    ]
+  },
+  {
+    "name": "the assistant's merge was made and the check says merge",
+    "startsTicked": true,
+    "stances": [
+      "same"
+    ],
+    "items": [
+      {
+        "id": "candidate-0",
+        "clusterId": "group",
+        "status": "accepted",
+        "resolvedSideA": [
+          {
+            "id": "person-0",
+            "canonicalName": "Maya Reeves 0",
+            "aliases": [
+              {
+                "aliasType": "email",
+                "alias": "maya.reeves0@example.com"
+              }
+            ],
+            "sourceIds": []
+          }
+        ],
+        "resolvedSideB": [
+          {
+            "id": "person-1",
+            "canonicalName": "Maya Reeves 1",
+            "aliases": [
+              {
+                "aliasType": "email",
+                "alias": "maya.reeves1@example.com"
+              }
+            ],
+            "sourceIds": []
+          }
+        ],
+        "adjudicationVerdict": "merge",
+        "adjudicationReason": "They share a first name and a project.",
+        "adjudicatedAt": "2026-10-02T09:00:00.000Z",
+        "needsOperator": false,
+        "judgement": {
+          "id": "decision-0",
+          "lane": "merge",
+          "verdict": "pass",
+          "score": 2,
+          "threshold": 3,
+          "enforced": false,
+          "createdAt": 1790845200000
+        }
+      }
+    ]
+  },
+  {
+    "name": "the assistant says merge of a dismissed pair",
+    "startsTicked": true,
+    "stances": [
+      "same"
+    ],
+    "items": [
+      {
+        "id": "candidate-0",
+        "clusterId": "group",
+        "status": "denied",
+        "resolvedSideA": [
+          {
+            "id": "person-0",
+            "canonicalName": "Maya Reeves 0",
+            "aliases": [
+              {
+                "aliasType": "email",
+                "alias": "maya.reeves0@example.com"
+              }
+            ],
+            "sourceIds": []
+          }
+        ],
+        "resolvedSideB": [
+          {
+            "id": "person-1",
+            "canonicalName": "Maya Reeves 1",
+            "aliases": [
+              {
+                "aliasType": "email",
+                "alias": "maya.reeves1@example.com"
+              }
+            ],
+            "sourceIds": []
+          }
+        ],
+        "adjudicationVerdict": "merge",
+        "adjudicationReason": "They share a first name and a project.",
+        "adjudicatedAt": "2026-10-02T09:00:00.000Z",
+        "needsOperator": false,
+        "judgement": null
+      }
+    ]
+  },
+  {
     "name": "the check is unsure",
     "startsTicked": false,
     "stances": [
@@ -253,6 +401,7 @@
       {
         "id": "candidate-0",
         "clusterId": "group",
+        "status": "pending",
         "resolvedSideA": [
           {
             "id": "person-0",
@@ -305,6 +454,7 @@
       {
         "id": "candidate-0",
         "clusterId": "group",
+        "status": "pending",
         "resolvedSideA": [
           {
             "id": "person-0",
@@ -357,6 +507,7 @@
       {
         "id": "candidate-0",
         "clusterId": "group",
+        "status": "pending",
         "resolvedSideA": [
           {
             "id": "person-0",
@@ -409,6 +560,7 @@
       {
         "id": "candidate-0",
         "clusterId": "group",
+        "status": "pending",
         "resolvedSideA": [
           {
             "id": "person-0",
@@ -461,6 +613,7 @@
       {
         "id": "candidate-0",
         "clusterId": "group",
+        "status": "pending",
         "resolvedSideA": [
           {
             "id": "person-0",
@@ -513,6 +666,7 @@
       {
         "id": "candidate-0",
         "clusterId": "group",
+        "status": "pending",
         "resolvedSideA": [
           {
             "id": "person-0",
@@ -565,6 +719,7 @@
       {
         "id": "candidate-0",
         "clusterId": "group",
+        "status": "pending",
         "resolvedSideA": [
           {
             "id": "person-0",
@@ -609,6 +764,7 @@
       {
         "id": "candidate-0",
         "clusterId": "group",
+        "status": "pending",
         "resolvedSideA": [
           {
             "id": "person-0",
@@ -644,7 +800,7 @@
     ]
   },
   {
-    "name": "the assistant says merge and the check is unsure",
+    "name": "the assistant's merge was made and the check is unsure",
     "startsTicked": false,
     "stances": [
       "unsure"
@@ -653,6 +809,7 @@
       {
         "id": "candidate-0",
         "clusterId": "group",
+        "status": "accepted",
         "resolvedSideA": [
           {
             "id": "person-0",
@@ -705,6 +862,7 @@
       {
         "id": "candidate-0",
         "clusterId": "group",
+        "status": "pending",
         "resolvedSideA": [
           {
             "id": "person-0",
@@ -748,7 +906,7 @@
     ]
   },
   {
-    "name": "the assistant says merge and the check could not run",
+    "name": "the assistant's merge was made and the check could not run",
     "startsTicked": false,
     "stances": [
       "unsure"
@@ -757,6 +915,7 @@
       {
         "id": "candidate-0",
         "clusterId": "group",
+        "status": "accepted",
         "resolvedSideA": [
           {
             "id": "person-0",
@@ -810,6 +969,7 @@
       {
         "id": "candidate-0",
         "clusterId": "group",
+        "status": "pending",
         "resolvedSideA": [
           {
             "id": "person-0",
@@ -853,6 +1013,7 @@
       {
         "id": "candidate-1",
         "clusterId": "group",
+        "status": "pending",
         "resolvedSideA": [
           {
             "id": "person-0",
@@ -898,6 +1059,7 @@
       {
         "id": "candidate-0",
         "clusterId": "group",
+        "status": "pending",
         "resolvedSideA": [
           {
             "id": "person-0",
@@ -941,6 +1103,7 @@
       {
         "id": "candidate-1",
         "clusterId": "group",
+        "status": "pending",
         "resolvedSideA": [
           {
             "id": "person-0",
@@ -984,6 +1147,96 @@
     ]
   },
   {
+    "name": "one pair says merge and the assistant's merge of the other was refused",
+    "startsTicked": false,
+    "stances": [
+      "same",
+      "unsure"
+    ],
+    "items": [
+      {
+        "id": "candidate-0",
+        "clusterId": "group",
+        "status": "pending",
+        "resolvedSideA": [
+          {
+            "id": "person-0",
+            "canonicalName": "Maya Reeves 0",
+            "aliases": [
+              {
+                "aliasType": "email",
+                "alias": "maya.reeves0@example.com"
+              }
+            ],
+            "sourceIds": []
+          }
+        ],
+        "resolvedSideB": [
+          {
+            "id": "person-1",
+            "canonicalName": "Maya Reeves 1",
+            "aliases": [
+              {
+                "aliasType": "email",
+                "alias": "maya.reeves1@example.com"
+              }
+            ],
+            "sourceIds": []
+          }
+        ],
+        "adjudicationVerdict": null,
+        "adjudicationReason": null,
+        "adjudicatedAt": null,
+        "needsOperator": false,
+        "judgement": {
+          "id": "decision-0",
+          "lane": "merge",
+          "verdict": "pass",
+          "score": 2,
+          "threshold": 3,
+          "enforced": false,
+          "createdAt": 1790845200000
+        }
+      },
+      {
+        "id": "candidate-1",
+        "clusterId": "group",
+        "status": "pending",
+        "resolvedSideA": [
+          {
+            "id": "person-0",
+            "canonicalName": "Maya Reeves 0",
+            "aliases": [
+              {
+                "aliasType": "email",
+                "alias": "maya.reeves0@example.com"
+              }
+            ],
+            "sourceIds": []
+          }
+        ],
+        "resolvedSideB": [
+          {
+            "id": "person-2",
+            "canonicalName": "Maya Reeves 2",
+            "aliases": [
+              {
+                "aliasType": "email",
+                "alias": "maya.reeves2@example.com"
+              }
+            ],
+            "sourceIds": []
+          }
+        ],
+        "adjudicationVerdict": "merge",
+        "adjudicationReason": "They share a first name and a project.",
+        "adjudicatedAt": "2026-10-02T09:00:00.000Z",
+        "needsOperator": false,
+        "judgement": null
+      }
+    ]
+  },
+  {
     "name": "one pair has no opinion and the other says different",
     "startsTicked": false,
     "stances": [
@@ -994,6 +1247,7 @@
       {
         "id": "candidate-0",
         "clusterId": "group",
+        "status": "pending",
         "resolvedSideA": [
           {
             "id": "person-0",
@@ -1029,6 +1283,7 @@
       {
         "id": "candidate-1",
         "clusterId": "group",
+        "status": "pending",
         "resolvedSideA": [
           {
             "id": "person-0",

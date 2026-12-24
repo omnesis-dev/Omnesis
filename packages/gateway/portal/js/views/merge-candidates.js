@@ -54,6 +54,7 @@ function buildClusters(items) {
     }
     cl.candidates.push({
       id: it.id,
+      status: it.status,
       adjudicationVerdict: it.adjudicationVerdict ?? null,
       adjudicationReason: it.adjudicationReason ?? null,
       adjudicatedAt: it.adjudicatedAt ?? null,

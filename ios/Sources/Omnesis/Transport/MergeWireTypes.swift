@@ -186,6 +186,8 @@ public struct MergeCandidateCounts: Decodable, Hashable, Sendable {
 public struct MergeCandidate: Decodable, Identifiable, Hashable, Sendable {
     public let id: String
     public let clusterId: String?
+    /// `pending`, `accepted` or `denied`.
+    public let status: String?
     public let resolvedSideA: [MergeRulePerson]
     public let resolvedSideB: [MergeRulePerson]
     public let adjudicationVerdict: String?
@@ -197,6 +199,7 @@ public struct MergeCandidate: Decodable, Identifiable, Hashable, Sendable {
     public init(
         id: String,
         clusterId: String? = nil,
+        status: String? = nil,
         resolvedSideA: [MergeRulePerson] = [],
         resolvedSideB: [MergeRulePerson] = [],
         adjudicationVerdict: String? = nil,
@@ -206,6 +209,7 @@ public struct MergeCandidate: Decodable, Identifiable, Hashable, Sendable {
     ) {
         self.id = id
         self.clusterId = clusterId
+        self.status = status
         self.resolvedSideA = resolvedSideA
         self.resolvedSideB = resolvedSideB
         self.adjudicationVerdict = adjudicationVerdict
@@ -215,7 +219,7 @@ public struct MergeCandidate: Decodable, Identifiable, Hashable, Sendable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, clusterId, resolvedSideA, resolvedSideB
+        case id, clusterId, status, resolvedSideA, resolvedSideB
         case adjudicationVerdict, adjudicationReason, adjudicatedAt, judgement
     }
 
@@ -226,6 +230,7 @@ public struct MergeCandidate: Decodable, Identifiable, Hashable, Sendable {
         resolvedSideA = try container.decodeIfPresent([MergeRulePerson].self, forKey: .resolvedSideA) ?? []
         resolvedSideB = try container.decodeIfPresent([MergeRulePerson].self, forKey: .resolvedSideB) ?? []
         // An opinion is extra to the pair: one this build cannot read is left out.
+        status = try? container.decodeIfPresent(String.self, forKey: .status)
         adjudicationVerdict = try? container.decodeIfPresent(String.self, forKey: .adjudicationVerdict)
         adjudicationReason = try? container.decodeIfPresent(String.self, forKey: .adjudicationReason)
         adjudicatedAt = try? container.decodeIfPresent(String.self, forKey: .adjudicatedAt)

@@ -9,15 +9,23 @@
 
 /** What an automatic check's lane says. A held or unknown lane settled nothing. */
 const LANE_STANCE = { merge: "same", distinct: "different", unavailable: "unchecked" };
-const VERDICT_STANCE = { merge: "same", distinct: "different" };
+
+/**
+ * What the assistant's verdict says. A merge it decided takes the pair out of
+ * the pending ones, so one that is still there was refused and settled nothing.
+ */
+function verdictStance(verdict, status) {
+  if (verdict === "distinct") return "different";
+  return verdict === "merge" && ["accepted", "denied"].includes(status) ? "same" : "unsure";
+}
 
 /**
  * `same`, `different`, `unsure`, `unchecked`, or null when nothing has looked at
  * the pair. The judgement's lane is its answer; its `verdict` only says whether
  * the model replied. The assistant and the check that disagree leave it unsure.
  */
-export function mergeStance({ adjudicationVerdict, judgement }) {
-  const assistant = adjudicationVerdict ? VERDICT_STANCE[adjudicationVerdict] ?? "unsure" : null;
+export function mergeStance({ status, adjudicationVerdict, judgement }) {
+  const assistant = adjudicationVerdict ? verdictStance(adjudicationVerdict, status) : null;
   const check = judgement ? LANE_STANCE[judgement.lane] ?? "unsure" : null;
   if (assistant && check && assistant !== check) return "unsure";
   return assistant ?? check;

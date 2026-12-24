@@ -10,16 +10,18 @@ public enum MergeStance: String, Sendable {
 
     /// Nil when nothing has looked at the pair. The judgement's lane is its answer; its verdict only says whether the
     /// model replied. An assistant and a judgement that disagree leave the pair unsure.
-    public init?(verdict: String?, judged: Bool, lane: String?) {
-        let assistant = verdict.flatMap { $0.isEmpty ? nil : Self(verdict: $0) }
+    public init?(verdict: String?, status: String?, judged: Bool, lane: String?) {
+        let assistant = verdict.flatMap { $0.isEmpty ? nil : Self(verdict: $0, status: status) }
         let check = judged ? Self(lane: lane) : nil
         guard let either = assistant ?? check else { return nil }
         self = either == (check ?? either) ? either : .unsure
     }
 
-    private init(verdict: String) {
+    /// A merge the assistant decided takes the pair out of the pending ones, so one that is still there was refused and
+    /// settled nothing.
+    private init(verdict: String, status: String?) {
         switch verdict {
-        case "merge": self = .same
+        case "merge": self = status == "accepted" || status == "denied" ? .same : .unsure
         case "distinct": self = .different
         default: self = .unsure
         }
@@ -52,7 +54,7 @@ public enum MergeStance: String, Sendable {
 
 extension MergeCandidate {
     public var stance: MergeStance? {
-        MergeStance(verdict: adjudicationVerdict, judged: judgement != nil, lane: judgement?.lane)
+        MergeStance(verdict: adjudicationVerdict, status: status, judged: judgement != nil, lane: judgement?.lane)
     }
 }
 

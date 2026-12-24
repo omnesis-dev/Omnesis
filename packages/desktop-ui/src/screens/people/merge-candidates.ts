@@ -40,6 +40,7 @@ type MergePerson = z.infer<typeof mergePerson>;
 const suggestion = z.looseObject({
   id: z.string(),
   clusterId: z.string().nullish(),
+  status: z.string().nullish(),
   resolvedSideA: z.array(mergePerson).nullish(),
   resolvedSideB: z.array(mergePerson).nullish(),
   adjudicationVerdict: z.string().nullish(),
