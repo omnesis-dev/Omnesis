@@ -58,5 +58,38 @@ export function matchesQuery(descriptor: SourceDescriptor, query: string): boole
   );
 }
 
-export const alreadyAdded = (sources: readonly SourceRow[], type: string): number =>
-  sources.filter((source) => source.type === type && source.archived !== true).length;
+/** The sources of one kind there are, without those kept only as history. */
+export const addedOf = (sources: readonly SourceRow[], type: string): SourceRow[] =>
+  sources.filter((source) => source.type === type && source.archived !== true);
+
+/** What connecting a kind that is there already once more adds. */
+export type NextSetup = "account" | "device";
+
+export const nextSetupTitles: { readonly [N in NextSetup]: string } = {
+  account: "Add another account",
+  device: "Set up on another device",
+};
+
+/**
+ * What another setup of this kind would add, or nothing. `joinable` are the devices that can start
+ * collecting the source there is, which its page offers by name.
+ */
+export function nextSetup(
+  app: App,
+  type: string,
+  joinable: readonly string[] = [],
+): NextSetup | undefined {
+  const descriptor = app.library.descriptors.get(type);
+  if (!descriptor) return undefined;
+  if (hasGuide(descriptor)) return "device";
+  if (descriptor.pushBased === true) return undefined;
+  if (descriptor.singleInstance !== true) return "account";
+  const taken = new Set([
+    ...joinable,
+    ...addedOf(app.library.sources ?? [], type).flatMap(({ deviceId, members }) => [
+      deviceId,
+      ...(members ?? []),
+    ]),
+  ]);
+  return descriptor.devices?.some(({ id }) => !taken.has(id)) ? "device" : undefined;
+}
