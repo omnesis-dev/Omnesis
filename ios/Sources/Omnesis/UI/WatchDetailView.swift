@@ -3,7 +3,6 @@
 
 #if canImport(SwiftUI) && canImport(UIKit)
 import SwiftUI
-import UIKit
 
 /// One watch: what it has said, most recent first.
 ///
@@ -51,6 +50,19 @@ struct WatchDetailView: View {
     @State private var revoking = false
     @State private var actionError: Error?
     @State private var instructionChange = WatchInstructionChangeController()
+    @State private var page: WatchPage?
+    @State private var controller: WatchPageController
+    @State private var destination: WatchPageDestination?
+    @Environment(\.dismiss) private var dismiss
+
+    init(watchId: String, name: String, watch: WatchRecord?, firingSeq: Int?, onReviewRequest: (() -> Void)? = nil) {
+        self.watchId = watchId
+        self.name = name
+        self.watch = watch
+        self.firingSeq = firingSeq
+        self.onReviewRequest = onReviewRequest
+        _controller = State(initialValue: WatchPageController(watchId: watchId))
+    }
 
     var body: some View {
         WatchDetailContent(
@@ -89,13 +101,32 @@ struct WatchDetailView: View {
             taskOptions: taskOptions,
             taskActions: store.statusSnapshot?.capabilities.supportsWatchTaskConfirm == true ? taskActions : nil,
             askGrantId: $askGrantId,
-            onTaskAction: { action in Task { await answerTask(action) } }
+            onTaskAction: { action in Task { await answerTask(action) } },
+            page: page,
+            controls: WatchPageControls(
+                busy: controller.busy,
+                lastAction: controller.lastAction,
+                notice: controller.notice,
+                failure: controller.failure,
+                canPause: store.statusSnapshot?.capabilities.supportsWatchOwnerPause == true,
+                onSetPaused: { paused in act { await controller.setPaused(paused, client: $0) != nil } },
+                onRestamp: { act { await controller.restamp(client: $0) } },
+                onOpen: { destination = $0 }
+            )
         )
         .navigationTitle(name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(Theme.bgPrimary, for: .navigationBar)
         .background(Theme.bgPrimary.ignoresSafeArea())
         .refreshable { await load() }
+        .toolbar {
+            if let page {
+                ToolbarItem(placement: .topBarTrailing) {
+                    WatchPageMenu(page: page, busy: controller.busy != nil, onRemove: remove, onPurge: purge)
+                }
+            }
+        }
+        .navigationDestination(item: $destination, destination: destinationView)
         .sheet(isPresented: $showingAudit) {
             NavigationStack {
                 PrivacyActivityPane(
@@ -145,6 +176,45 @@ struct WatchDetailView: View {
         }
     }
 
+    @ViewBuilder
+    private func destinationView(_ destination: WatchPageDestination) -> some View {
+        switch destination {
+        case .delivery:
+            if let page { WatchDeliveryView(page: page, controller: controller) { await load() } }
+        case .history:
+            if let page { WatchHistoryView(page: page) }
+        case .firing(let rowId):
+            if let row = mergeWatchFirings(caught: firings, sent: egress).first(where: { $0.id == rowId }) {
+                WatchFiringView(row: row, page: page)
+            }
+        }
+    }
+
+    /// Runs one of the owner's actions, then reads the watch again whatever
+    /// came of it: a lost answer does not say the gateway did nothing.
+    private func act(_ action: @escaping (WatchesClient) async -> Bool) {
+        guard let client = store.watches else { return }
+        Task {
+            _ = await action(client)
+            // Moves the list and this page alike.
+            store.notificationRouter.approvalAvailable()
+        }
+    }
+
+    private func remove() {
+        guard let client = store.watches else { return }
+        Task {
+            guard await controller.remove(client: client) else { return await load() }
+            store.notificationRouter.approvalAvailable()
+            dismiss()
+        }
+    }
+
+    private func purge() {
+        guard let subscriptionId = page?.disclosure?.subscriptionId else { return }
+        act { await controller.purge(subscriptionId: subscriptionId, client: $0) }
+    }
+
     /// Read the definition once, the first time it is opened.
     ///
     /// A failure clears the latch so a retry is possible by closing and
@@ -179,7 +249,7 @@ struct WatchDetailView: View {
         defer { if generation == loadGeneration { loading = false } }
         do {
             async let history = client.listFirings(watchId: watchId)
-            let review = try await client.watchReview(watchId: watchId)
+            let review = try await client.watchPage(watchId: watchId)
             let options = try await client.waitingTaskOptions(watchId: watchId, review: review)
             guard generation == loadGeneration, store.watches === client else { return }
             if options?.hook?.id != taskOptions?.hook?.id || options?.hook?.askGrantId != taskOptions?.hook?.askGrantId ||
@@ -188,6 +258,7 @@ struct WatchDetailView: View {
             }
             taskOptions = options
             disclosure = review.disclosure
+            page = review
             let rows = try await history
             guard generation == loadGeneration, store.watches === client else { return }
             firings = rows
@@ -322,6 +393,9 @@ struct WatchDetailContent: View {
     var taskActions: PrivacyWatchTaskActionsState?
     var askGrantId: Binding<String?> = .constant(nil)
     var onTaskAction: (PrivacyWatchTaskAction) -> Void = { _ in }
+    /// The watch as its own page reads it. Nil until read.
+    var page: WatchPage?
+    var controls = WatchPageControls()
 
     var body: some View {
         Group {
@@ -362,10 +436,11 @@ struct WatchDetailContent: View {
                             }
                             .listRowBackground(Theme.bgPrimary)
                         }
-                        if let watch {
-                            Section { WatchSummary(watch: watch, disclosed: disclosed) }
+                        if watch != nil || page != nil {
+                            Section { WatchSummary(watch: watch, page: page, disclosed: disclosed) }
                                 .listRowBackground(Theme.bgPrimary)
                         }
+                        if let page { WatchManageSections(page: page, controls: controls) }
                         // Outside the block above on purpose: a notification tap
                         // can land before the listing does, and what a watch is
                         // allowed to say is the last thing that should wait on a
@@ -387,7 +462,7 @@ struct WatchDetailContent: View {
                                 onRevoke: onRevoke
                             )
                         }
-                        if watch != nil {
+                        if watch != nil || page != nil {
                             Section {
                                 WatchDefinitionDisclosure(
                                     definition: definition,
@@ -427,7 +502,7 @@ struct WatchDetailContent: View {
                                     // optionals would make every row that
                                     // caught nothing the notified one.
                                     let notified = firingSeq != nil && row.caught?.seq == firingSeq
-                                    WatchFiringRowView(row: row, fromNotification: notified)
+                                    firingRow(row, notified: notified)
                                         .listRowBackground(
                                             notified ? Theme.accent.opacity(0.12) : Theme.bgPrimary
                                         )
@@ -459,6 +534,27 @@ struct WatchDetailContent: View {
         .background(Theme.bgPrimary.ignoresSafeArea())
     }
 
+    /// A line of the ledger, which opens the firing once the page is live.
+    private func firingRow(_ row: WatchFiringRow, notified: Bool) -> some View {
+        Button { controls.onOpen(.firing(row.id)) } label: {
+            HStack(spacing: Theme.Spacing.sm) {
+                WatchFiringRowView(
+                    row: row,
+                    fromNotification: notified,
+                    app: watchAppName(agent: page?.externalAgent, disclosure: disclosure),
+                    route: page?.delivery?.route
+                )
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Theme.textMuted)
+                    .accessibilityHidden(true)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
     /// Every firing, newest first, holding whichever of its two halves this
     /// install has: what the runtime caught, and what the record actually sent.
     private var rows: [WatchFiringRow] {
@@ -481,281 +577,4 @@ struct WatchDetailContent: View {
         proxy.scrollTo(row.id, anchor: .center)
     }
 }
-
-/// The watch as it is actually stored.
-///
-/// Collapsed, and not fetched until opened: the definition is by far the
-/// largest field a watch has, and this screen is about what the watch has said.
-/// It is here for the moment a watch is not doing what you expected and you
-/// want to see what it actually says — or to send it to someone who can.
-@available(iOS 17.0, *)
-private struct WatchDefinitionDisclosure: View {
-    let definition: String?
-    let loading: Bool
-    let error: Error?
-    let onOpen: () -> Void
-    /// Previews and snapshots cannot tap, so they say what state to render.
-    var initiallyExpanded = false
-
-    @State private var expanded = false
-
-    var body: some View {
-        DisclosureGroup("Definition", isExpanded: $expanded) {
-            if loading {
-                LoadingSkeleton(style: .detail).padding(.vertical, 4)
-            } else if let error {
-                Text(GatewayErrorView.classify(error).detail(for: "load the definition"))
-                    .font(.caption)
-                    .foregroundStyle(Theme.textSecondary)
-            } else if let definition {
-                VStack(alignment: .leading, spacing: 8) {
-                    // Horizontal scroll rather than wrapping: the shape of a
-                    // definition is how it is read, and a wrapped brace tree is
-                    // not the same document.
-                    ScrollView(.horizontal, showsIndicators: true) {
-                        Text(definition)
-                            .font(.system(.caption, design: .monospaced))
-                            .foregroundStyle(Theme.textPrimary)
-                            .textSelection(.enabled)
-                    }
-                    .menuRevealExcluded()
-                    Button {
-                        UIPasteboard.general.string = definition
-                    } label: {
-                        Label("Copy", systemImage: "doc.on.doc")
-                            .font(.caption)
-                    }
-                    .buttonStyle(.borderless)
-                }
-                .padding(.vertical, 4)
-            }
-        }
-        .font(.subheadline)
-        .foregroundStyle(Theme.textPrimary)
-        .onChange(of: expanded) { _, isOpen in
-            if isOpen { onOpen() }
-        }
-        .onAppear { if initiallyExpanded { expanded = true } }
-    }
-}
-
-// MARK: - Previews
-
-#if DEBUG
-
-@available(iOS 17.0, *)
-#Preview("WatchDetail — firings") {
-    NavigationStack {
-        WatchDetailContent(
-            watch: PreviewMocks.watches[0],
-            firings: PreviewMocks.watchFirings,
-            firingSeq: nil,
-            loading: false,
-            loadError: nil,
-            onRetry: {}
-        )
-        .navigationTitle("listing-unanswered")
-        .navigationBarTitleDisplayMode(.inline)
-    }
-    .preferredColorScheme(.dark)
-}
-
-@available(iOS 17.0, *)
-#Preview("WatchDetail — from a notification") {
-    // Where a tap lands: the newest line, marked as the one that spoke.
-    NavigationStack {
-        WatchDetailContent(
-            watch: PreviewMocks.watches[0],
-            firings: PreviewMocks.watchFirings,
-            firingSeq: PreviewMocks.watchFirings.last?.seq,
-            loading: false,
-            loadError: nil,
-            onRetry: {}
-        )
-        .navigationTitle("listing-unanswered")
-        .navigationBarTitleDisplayMode(.inline)
-    }
-    .preferredColorScheme(.dark)
-}
-
-@available(iOS 17.0, *)
-#Preview("WatchDetail — from an older notification") {
-    // A tap that came late, on a banner other firings have since buried. The
-    // marked line is the oldest one, not the top of the list.
-    NavigationStack {
-        WatchDetailContent(
-            watch: PreviewMocks.watches[0],
-            firings: PreviewMocks.watchFirings,
-            firingSeq: PreviewMocks.watchFirings.first?.seq,
-            loading: false,
-            loadError: nil,
-            onRetry: {}
-        )
-        .navigationTitle("listing-unanswered")
-        .navigationBarTitleDisplayMode(.inline)
-    }
-    .preferredColorScheme(.dark)
-}
-
-@available(iOS 17.0, *)
-#Preview("WatchDetail — notified firing not on this page") {
-    // A key this app could not place: the ledger renders, nothing is marked.
-    NavigationStack {
-        WatchDetailContent(
-            watch: PreviewMocks.watches[0],
-            firings: PreviewMocks.watchFirings,
-            firingSeq: 1,
-            loading: false,
-            loadError: nil,
-            onRetry: {}
-        )
-        .navigationTitle("listing-unanswered")
-        .navigationBarTitleDisplayMode(.inline)
-    }
-    .preferredColorScheme(.dark)
-}
-
-@available(iOS 17.0, *)
-#Preview("WatchDetail — what it sent is unreadable") {
-    // A failed read of one half must not be reported as the other half being
-    // empty: the ledger the runtime did return still renders beside the error.
-    NavigationStack {
-        WatchDetailContent(
-            watch: PreviewMocks.watches[4],
-            firings: PreviewMocks.watchFirings,
-            firingSeq: nil,
-            loading: false,
-            loadError: nil,
-            onRetry: {},
-            disclosure: PreviewMocks.watchDisclosure,
-            disclosed: true,
-            egressError: URLError(.cannotConnectToHost),
-            onRevoke: {}
-        )
-        .navigationTitle("invoice-due")
-        .navigationBarTitleDisplayMode(.inline)
-    }
-    .preferredColorScheme(.dark)
-}
-
-@available(iOS 17.0, *)
-#Preview("WatchDetail — still reading what it sent") {
-    NavigationStack {
-        WatchDetailContent(
-            watch: PreviewMocks.watches[4],
-            firings: [],
-            firingSeq: nil,
-            loading: false,
-            loadError: nil,
-            onRetry: {},
-            disclosure: PreviewMocks.watchDisclosure,
-            disclosed: true,
-            egressLoading: true,
-            onRevoke: {}
-        )
-        .navigationTitle("invoice-due")
-        .navigationBarTitleDisplayMode(.inline)
-    }
-    .preferredColorScheme(.dark)
-}
-
-@available(iOS 17.0, *)
-#Preview("WatchDetail — nothing yet") {
-    NavigationStack {
-        WatchDetailContent(
-            watch: PreviewMocks.watches[1],
-            firings: [],
-            firingSeq: nil,
-            loading: false,
-            loadError: nil,
-            onRetry: {}
-        )
-        .navigationTitle("large-payment")
-        .navigationBarTitleDisplayMode(.inline)
-    }
-    .preferredColorScheme(.dark)
-}
-
-// MARK: - Definition previews
-
-/// A definition in the shape the runtime stores, for the previews below.
-/// Invented — nothing here comes from an indexed corpus.
-@available(iOS 17.0, *)
-private let previewDefinition = """
-{
-  "watch" : {
-    "firing_policy" : "stays_active",
-    "name" : "an-invoice-arrived",
-    "nodes" : [
-      {
-        "filter" : {
-          "documentType" : "email",
-          "event" : [ "created" ],
-          "source" : "gmail"
-        },
-        "id" : "invoice_email",
-        "judge" : {
-          "proposition" : "The message is an invoice asking for payment"
-        },
-        "type" : "source.document_event"
-      }
-    ]
-  }
-}
-"""
-
-@available(iOS 17.0, *)
-#Preview("WatchDetail — definition open") {
-    NavigationStack {
-        WatchDetailContent(
-            watch: PreviewMocks.watches[0],
-            firings: PreviewMocks.watchFirings,
-            firingSeq: nil,
-            loading: false,
-            loadError: nil,
-            onRetry: {},
-            definition: previewDefinition
-        )
-        .navigationTitle("listing-unanswered")
-        .navigationBarTitleDisplayMode(.inline)
-    }
-    .preferredColorScheme(.dark)
-}
-
-@available(iOS 17.0, *)
-#Preview("WatchDetail — definition loading") {
-    NavigationStack {
-        WatchDetailContent(
-            watch: PreviewMocks.watches[0],
-            firings: [],
-            firingSeq: nil,
-            loading: false,
-            loadError: nil,
-            onRetry: {},
-            definitionLoading: true
-        )
-        .navigationTitle("listing-unanswered")
-        .navigationBarTitleDisplayMode(.inline)
-    }
-    .preferredColorScheme(.dark)
-}
-
-@available(iOS 17.0, *)
-#Preview("WatchDetail — definition unreadable") {
-    NavigationStack {
-        WatchDetailContent(
-            watch: PreviewMocks.watches[0],
-            firings: [],
-            firingSeq: nil,
-            loading: false,
-            loadError: nil,
-            onRetry: {},
-            definitionError: URLError(.cannotConnectToHost)
-        )
-        .navigationTitle("listing-unanswered")
-        .navigationBarTitleDisplayMode(.inline)
-    }
-    .preferredColorScheme(.dark)
-}
-#endif
 #endif

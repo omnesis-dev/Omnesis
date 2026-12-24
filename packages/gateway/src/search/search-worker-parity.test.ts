@@ -19,6 +19,7 @@ import { randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { resolveWorkerEntry } from "@omnesis/core";
 import { afterAll, afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import {
   createIndexDatabase,
@@ -29,6 +30,7 @@ import {
   upsertChunks,
 } from "../indexer/db.js";
 import { UsearchReadRegistry } from "../indexer/usearch-read-registry.js";
+import { RowReaderPool } from "../workers/row-reader-pool.js";
 import { SearchWorkerPool } from "../workers/search-pool.js";
 import { SearchPipeline } from "./pipeline.js";
 import { runCandidateGen, type CandidateGenRequest } from "./candidate-gen.js";
@@ -153,6 +155,7 @@ describe("SearchPipeline candidate-gen gate", () => {
         isReady: true,
         inflightCount: 0,
         maxInflightBeforeFallback: 2,
+        expectSearch: () => {},
         candidateGen: async () => {
           calls += 1;
           return marker;
@@ -181,6 +184,7 @@ describe("SearchPipeline candidate-gen gate", () => {
         isReady: true,
         inflightCount: 0,
         maxInflightBeforeFallback: 2,
+        expectSearch: () => {},
         candidateGen: async () => {
           throw new Error("worker crashed");
         },
@@ -203,6 +207,7 @@ describe("SearchPipeline candidate-gen gate", () => {
         isReady: true,
         inflightCount: 5, // >= maxInflightBeforeFallback
         maxInflightBeforeFallback: 2,
+        expectSearch: () => {},
         candidateGen: async () => {
           calls += 1;
           throw new Error("must not be called when saturated");
@@ -222,6 +227,7 @@ describe("SearchPipeline candidate-gen gate", () => {
         isReady: true,
         inflightCount: 64,
         maxInflightBeforeFallback: Number.POSITIVE_INFINITY,
+        expectSearch: () => {},
         candidateGen: async () => {
           calls += 1;
           return {
@@ -260,6 +266,7 @@ describe("SearchPipeline candidate-gen gate", () => {
         isReady: true,
         inflightCount: 0,
         maxInflightBeforeFallback: 2,
+        expectSearch: () => {},
         candidateGen: (req) => Promise.resolve(runCandidateGen({ indexDb: db }, req)),
         temporalIntent: () => {
           calls += 1;
@@ -281,6 +288,7 @@ describe("SearchPipeline candidate-gen gate", () => {
         isStarting: true,
         inflightCount: 0,
         maxInflightBeforeFallback: 2,
+        expectSearch: () => {},
         candidateGen: (req) => Promise.resolve(runCandidateGen({ indexDb: db }, req)),
         temporalIntent: (text, options) => {
           asked.push(text);
@@ -300,6 +308,7 @@ describe("SearchPipeline candidate-gen gate", () => {
         isReady: true,
         inflightCount: 0,
         maxInflightBeforeFallback: 2,
+        expectSearch: () => {},
         candidateGen: (_req, signal) => {
           seen = signal;
           return new Promise((_resolve, reject) =>
@@ -330,6 +339,7 @@ describe("SearchPipeline candidate-gen gate", () => {
         isReady: true,
         inflightCount: 0,
         maxInflightBeforeFallback: 2,
+        expectSearch: () => {},
         candidateGen: () => {
           // The caller gives up, then the worker running the call dies.
           controller.abort(reason);
@@ -357,6 +367,7 @@ describe("SearchPipeline candidate-gen gate", () => {
         isReady: true,
         inflightCount: 0,
         maxInflightBeforeFallback: 2,
+        expectSearch: () => {},
         candidateGen: (req) => {
           candidateGenCalls += 1;
           return Promise.resolve(runCandidateGen({ indexDb: db }, req));
@@ -391,6 +402,7 @@ describe("SearchPipeline candidate-gen gate", () => {
         isReady: true,
         inflightCount: 2,
         maxInflightBeforeFallback: 2,
+        expectSearch: () => {},
         candidateGen: async () => {
           throw new Error("must not be called while saturated");
         },
@@ -411,6 +423,7 @@ describe("SearchPipeline candidate-gen gate", () => {
         isReady: true,
         inflightCount: 0,
         maxInflightBeforeFallback: 2,
+        expectSearch: () => {},
         candidateGen: async () => {
           calls += 1;
           throw new Error("must not be called once aborted");
@@ -448,6 +461,7 @@ describe("SearchPipeline candidate-gen gate", () => {
         isReady: false,
         inflightCount: 0,
         maxInflightBeforeFallback: 2,
+        expectSearch: () => {},
         candidateGen: async () => {
           calls += 1;
           throw new Error("must not be called when not ready");
@@ -466,6 +480,7 @@ function fakePool(shape: {
   isReady: boolean;
   inflightCount: number;
   maxInflightBeforeFallback: number;
+  expectSearch: SearchWorkerPool["expectSearch"];
   candidateGen: SearchWorkerPool["candidateGen"];
   temporalIntent?: SearchWorkerPool["temporalIntent"];
   isStarting?: boolean;
@@ -475,6 +490,7 @@ function fakePool(shape: {
     isDisposed: false,
     inflightCount: shape.inflightCount,
     maxInflightBeforeFallback: shape.maxInflightBeforeFallback,
+    expectSearch: () => {},
     candidateGen: shape.candidateGen,
     isStarting: shape.isStarting ?? false,
     temporalIntent:
@@ -649,6 +665,8 @@ describe("search worker — real thread parity", () => {
     // the same function over the same on-disk data, only a different thread.
     expect(remote.results).toEqual(local.results);
     expect(remote.results.length).toBeGreaterThan(0);
+    expect(local.timing.queueMs).toBeUndefined();
+    expect(remote.timing.queueMs).toBeGreaterThanOrEqual(0);
     // The content-hash map survives structured-clone with its values intact.
     expect({ ...remote.contentHashByDoc }).toEqual({ ...local.contentHashByDoc });
     expect(remote.vectorDegraded).toBe(local.vectorDegraded);
@@ -786,6 +804,44 @@ describe("search worker — real thread parity", () => {
       );
       expect(viaMemory.results.map((r) => r.documentId).sort()).toEqual(expected);
     }
+  });
+
+  test("a pool with row readers answers like the in-process search and closes them", async () => {
+    const rowReaders = new RowReaderPool({
+      entry: resolveWorkerEntry(
+        "../workers/row-reader-worker.ts",
+        import.meta.url,
+        "../workers/register-strip-types.mjs",
+      ),
+      indexDbPath: dbPath,
+      backgroundWorkerNice: 0,
+      maxThreads: 2,
+      cores: 2,
+      headroom: () => Number.MAX_SAFE_INTEGER,
+      reserveBytes: 0,
+    });
+    const reading = new SearchWorkerPool({
+      indexDbPath: dbPath,
+      configDir,
+      concurrency: 2,
+      workerUrl: WORKER_URL,
+      workerExecArgv: ["--import", LOADER_URL],
+      rowReaders,
+    });
+    try {
+      await reading.start();
+      expect(rowReaders.size).toBe(0);
+      reading.expectSearch();
+      expect(rowReaders.size).toBe(2);
+      const req = noEmbedderRequest();
+      const local = runCandidateGen({ indexDb: inProcDb }, req);
+      for (let i = 0; i < 4; i++) {
+        expect((await reading.candidateGen(req)).results).toEqual(local.results);
+      }
+    } finally {
+      await reading.dispose();
+    }
+    expect(rowReaders.size).toBe(0);
   });
 
   test("saturation gate on the real pool exposes a truthful inflight count", async () => {

@@ -120,6 +120,11 @@ final class DesktopSourcesPageTests: XCTestCase {
         XCTAssertEqual(access.problem, .access(deviceId: "d1"))
         let signIn = try XCTUnwrap(status(#"{"sourceId":"s","deviceId":"d1","state":"needs-auth"}"#))
         XCTAssertEqual(signIn.problem, .signIn(deviceId: "d1"))
+        let legacy = #"{"sourceId":"s","deviceId":"d1","state":"error","errorMessage":"Unlinked. Run 'omnesis sources reauth demo:a' to reconnect."}"#
+        XCTAssertEqual(try status(legacy)?.problem, .signIn(deviceId: "d1"))
+        XCTAssertEqual(try decode(DesktopSourceHealth.self, legacy).displayError, "Sign in again to resume collection.")
+        XCTAssertNil(try status(legacy.replacingOccurrences(of: "d1", with: "unknown"))?.problem)
+        XCTAssertEqual(try status(legacy.replacingOccurrences(of: "reauth", with: "resync"))?.problem, .failed)
         XCTAssertEqual(try status(#"{"sourceId":"s","state":"error"}"#)?.problem, .failed)
         let syncing = try XCTUnwrap(status(#"{"sourceId":"s","state":"syncing","progress":{"percentComplete":25}}"#))
         XCTAssertEqual(syncing.kind, .working)
@@ -456,7 +461,9 @@ final class DesktopSourcesPageTests: XCTestCase {
         try await render("source-sign-in-elsewhere", host: "studio") { hosting in
             XCTAssertNoThrow(try DesktopAccessibilityDriver.element("source-auth-open", in: hosting))
             XCTAssertNoThrow(try DesktopAccessibilityDriver.element("source-auth-answer", in: hosting))
-            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Finish the sign-in here", in: hosting))
+            XCTAssertNoThrow(try DesktopAccessibilityDriver.element("source-auth-copy-link", in: hosting))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Finish this sign-in on", in: hosting))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Continue here anyway", in: hosting))
         }
     }
 
@@ -532,6 +539,45 @@ final class DesktopSourcesPageTests: XCTestCase {
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Backup folder", in: hosting))
             XCTAssertFalse(try DesktopAccessibilityDriver.contains("Export file", in: hosting))
             XCTAssertFalse(try DesktopAccessibilityDriver.element("history-import-start", in: hosting).isAccessibilityEnabled())
+        }
+    }
+
+    func testSharedFullDiskAccessKeepsSeparateChecksAndOneAction() async throws {
+        let descriptors = SourceRenderFixtures.descriptorsJSON().replacingOccurrences(
+            of: #""unitName":"notes""#,
+            with: #""unitName":"notes","permissionRequirements":\#(SourceRenderFixtures.fullDiskAccess)"#
+        )
+        let library = try SourceRenderFixtures.library(permission: "unavailable", routes: [
+            "/admin/sources/descriptors": #"{"deviceId":"local","items":\#(descriptors)}"#,
+        ])
+        defer { library.close() }
+        let store = await store(library.api)
+        await store.refreshPrerequisiteMetadata()
+        let targets = store.requiredAccessTargets.filter { ["messages", "notes"].contains($0.descriptorId) }
+        XCTAssertEqual(targets.count, 2)
+        store.collectionAccess.configure(targets: targets, api: library.api, context: store.permissionContext)
+        for flow in store.collectionAccess.flows.values {
+            await flow.check(api: library.api)
+            XCTAssertEqual(flow.shownState, .checking)
+        }
+        for denied in [false, true] {
+            if denied {
+                for flow in store.collectionAccess.flows.values {
+                    flow.observeDenial(scopeDigest: String(repeating: "a", count: 64), checkedAt: "2030-01-01T12:00:00Z")
+                }
+            }
+            try await DesktopSnapshotRenderer.render(
+                NavigationStack { DesktopAccessCoach() }.environment(store),
+                name: denied ? "access-group-denied" : "access-group-starting",
+                size: CGSize(width: 960, height: 480)
+            ) { hosting in
+                let buttons = try DesktopAccessibilityDriver.elements(in: hosting).filter {
+                    $0.accessibilityRole() == .button && $0.accessibilityIdentifier() == "collection-access-settings"
+                }
+                XCTAssertEqual(buttons.count, denied ? 1 : 0)
+                XCTAssertTrue(try DesktopAccessibilityDriver.contains(denied ? "Full Disk Access" : "Checking access", in: hosting))
+            }
+            XCTAssertFalse(store.collectionAccess.ready)
         }
     }
 

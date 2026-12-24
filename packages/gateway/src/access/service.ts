@@ -76,7 +76,7 @@ export class AccessService {
     private readonly summaryReads?: Partial<AccessSummaryReads>,
   ) {}
 
-  isNativeAccessEditorDevice(deviceId: string): boolean {
+  isOwnerPhone(deviceId: string): boolean {
     return !!this.reader
       .prepare(
         "SELECT 1 FROM devices WHERE id=? AND revoked_at IS NULL AND kind IN ('ios','android')",

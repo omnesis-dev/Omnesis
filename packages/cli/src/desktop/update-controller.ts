@@ -65,7 +65,8 @@ export type DesktopUpdateCommand =
 /**
  * `application-replaced`: the app in Applications has a different, same-version or newer runtime,
  * and `updateApplyCurrent` moves the library to it. `application-older`: it is older, which an
- * update never does, so nothing is offered.
+ * update never does, so nothing is offered. `application-relaunch`: an installer replaced the files
+ * of this open app with `currentVersion`, which takes over once the app is opened again.
  */
 export interface DesktopUpdateResult {
   kind: "desktopUpdate";
@@ -74,6 +75,7 @@ export interface DesktopUpdateResult {
     | "available"
     | "application-replaced"
     | "application-older"
+    | "application-relaunch"
     | DesktopUpdateState["phase"];
   currentVersion: string;
   targetVersion?: string;
@@ -81,6 +83,8 @@ export interface DesktopUpdateResult {
   confirmationId?: string;
   recovery?: ReturnType<typeof desktopUpdateRecovery>;
   codeCleanup?: DesktopCodeCleanupSummary;
+  /** A downloaded installer for the app to open, where installers replace the application. */
+  installerPath?: string;
 }
 /** Steps the app names while one update action runs from start to finish. */
 export type DesktopUpdateStage =

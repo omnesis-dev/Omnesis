@@ -1050,7 +1050,12 @@ the Brew command. The directory needs this run's enabled `desktop-release.json`
 and both `desktop/<arch>` directories with installer and manifest. With only
 the current host's archive, use
 `node scripts/distribution/verify-packages.mjs --input archives` for an
-isolated offline install and setup previews. The Brew option `--test-local-tap`
+isolated offline install and setup previews. Add `--runtime-cli /path/to/omnesis`
+to pair the extracted archive with the npm package in both directions. For
+each fresh npm home the check allows three minutes to verify and unpack the
+archive on first launch. It then removes the archive setting and checks
+`--version` again under the same 90-second limit as the other CLI commands.
+The Brew option `--test-local-tap`
 uses a file URL for a single host's test. Never publish that output.
 
 ### Promote the Homebrew tap

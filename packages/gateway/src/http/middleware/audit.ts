@@ -3,6 +3,7 @@
 
 import { createLogger } from "@omnesis/core";
 import { tokenIdLogPrefix } from "../audit-format.js";
+import { routeTemplate } from "../route-template.js";
 import { clientIp } from "../routes/admin/internals.js";
 import type { GatewayAuditSettings } from "@omnesis/config";
 import type { MiddlewareHandler } from "hono";
@@ -23,7 +24,7 @@ const log = createLogger("gateway:http").child("audit");
  * Off by default and cheap when off: it bails before computing anything when
  * `audit.enabled` is not set. When on, it emits exactly one INFO line per
  * request with the token prefix, device prefix, method, route TEMPLATE
- * (`c.req.routePath`, not the concrete path — avoids leaking ids/PII), status,
+ * (`routeTemplate`, not the concrete path — avoids leaking ids/PII), status,
  * client IP, and elapsed ms. It never logs the raw token, query string, or
  * request body. Unauthenticated requests are skipped unless
  * `includeUnauthenticated` is set (then logged as `tok=anon dev=none`).
@@ -43,7 +44,7 @@ export function auditMiddleware(
 
     const tookMs = Date.now() - startMs;
     const dev = auth?.deviceId ? auth.deviceId.slice(0, 8) : "none";
-    const route = c.req.routePath;
+    const route = routeTemplate(c);
     const reqId = c.get("requestId") ?? "?";
 
     log.info(

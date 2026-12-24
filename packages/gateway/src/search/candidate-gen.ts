@@ -41,9 +41,10 @@ import { rrfFuse, singleStageFuse } from "./fusion.js";
 import { hydrateChunkText } from "./hydrate-chunks.js";
 import { applyBoostPass } from "./stages/boost-stage.js";
 import { diversityIsEnabled, diversityReorder } from "./stages/diversity-stage.js";
-import { hnswSearchCandidates } from "./vector-hnsw.js";
+import { hnswSearchCandidates, type VectorSearchCost } from "./vector-hnsw.js";
 import { boundedExactVectorCandidates } from "./vector-bounded-exact.js";
 import { temporalLaneCandidates, type TemporalLaneRequest } from "./temporal-lane.js";
+import type { RowReaders } from "./row-job.js";
 import type { VectorReadSource } from "../indexer/usearch-index.js";
 import type { ResolvedDiversityConfig, ResolvedSearchSettings } from "./search-config.js";
 import type {
@@ -85,6 +86,8 @@ export interface CandidateGenResources {
   usearchRead?: VectorReadSource;
   /** In-memory BM25 ranker; when absent (or unable to serve a query) FTS5 ranks. */
   lexicalRanker?: LexicalRanker;
+  /** Shares row reads with the row reader threads; absent, this thread reads every row. */
+  rowReaders?: RowReaders;
 }
 
 /**
@@ -157,6 +160,8 @@ export interface CandidateGenResult {
   stageReports: StageReports;
   /** Timings the caller merges into the response (SQL-only for vector). */
   timing: {
+    /** Wait for a free search worker, when one ran this. */
+    queueMs?: number;
     bm25Ms?: number;
     bm25Candidates?: number;
     vectorMs?: number;
@@ -234,6 +239,7 @@ function runScopedCandidateGen(
         prefixLastToken: req.prefixLastToken,
         wordsOnly: req.wordsOnly,
         ranker: res.lexicalRanker,
+        readers: res.rowReaders,
       },
     );
     const bm25Candidates = candidates;
@@ -360,6 +366,7 @@ function runVector(
   let candidates: SearchCandidate[];
   let engine = "hnsw";
   let activeModelId: string | null;
+  const cost: VectorSearchCost = { graphMs: 0, rowsMs: 0, rowReaders: 0 };
   try {
     // Follow the active generation BEFORE comparing model identities. If the
     // pointer just flipped, checking the old handle first would report a model
@@ -405,6 +412,8 @@ function runVector(
           documentIds: req.allowedDocumentIds,
           hnswOverFetch,
           alwaysOverFetch,
+          readers: res.rowReaders,
+          cost,
           ...(req.scopeAuthorization
             ? {
                 expectedModelId: req.queryModelId ?? activeModelId,
@@ -447,6 +456,14 @@ function runVector(
     embedMs: req.embedMs,
     sqlMs,
     engine,
+    // An exact search reads outside the path these describe.
+    ...(cost.graphMs > 0
+      ? {
+          graphMs: Math.round(cost.graphMs),
+          rowsMs: Math.round(cost.rowsMs),
+          rowReaders: cost.rowReaders,
+        }
+      : {}),
   };
   log.info(
     `Vector: ${candidates.length} candidates in ${durationMs}ms ` +
@@ -474,6 +491,7 @@ function runTemporal(
     {
       commonTokenThreshold: req.commonTokenThreshold,
       ranker: res.lexicalRanker,
+      readers: res.rowReaders,
       ...(req.scopeAuthorization
         ? {
             expectedModelId,

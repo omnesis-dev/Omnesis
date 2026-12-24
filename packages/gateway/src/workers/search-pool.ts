@@ -75,6 +75,7 @@ import type { LexicalIndexData } from "../search/lexical-index-data.js";
 import type { LexicalIndexAlert } from "../search/lexical-index.js";
 import type { CandidateGenRequest, CandidateGenResult } from "../search/candidate-gen.js";
 import type { TemporalIntent, TemporalIntentOptions } from "../search/temporal-intent.js";
+import type { RowReaderPool } from "./row-reader-pool.js";
 import type { MainToSearch, SearchInit, SearchToMain } from "./search-protocol.js";
 
 const log = createLogger("gateway:search-pool");
@@ -121,6 +122,8 @@ export interface SearchWorkerPoolOptions {
   onLexicalIndexAlert?: (alert: LexicalIndexAlert, worker: number) => void;
   /** Each worker's lexical delta cap (see `SearchInit.lexicalDeltaMaxPostings`). */
   lexicalDeltaMaxPostings?: number;
+  /** Threads that share the workers' row reads. The pool tells them of searches and closes them. */
+  rowReaders?: RowReaderPool;
 }
 
 interface Pending {
@@ -218,13 +221,18 @@ export class SearchWorkerPool {
   private readonly opts: Required<
     Omit<
       SearchWorkerPoolOptions,
-      "indexDbKeyHex" | "cacheSizeBytes" | "onLexicalIndexAlert" | "lexicalDeltaMaxPostings"
+      | "indexDbKeyHex"
+      | "cacheSizeBytes"
+      | "onLexicalIndexAlert"
+      | "lexicalDeltaMaxPostings"
+      | "rowReaders"
     >
   > & {
     indexDbKeyHex: string | undefined;
     cacheSizeBytes: number | undefined;
     onLexicalIndexAlert: SearchWorkerPoolOptions["onLexicalIndexAlert"];
     lexicalDeltaMaxPostings: number | undefined;
+    rowReaders: RowReaderPool | undefined;
   };
 
   constructor(opts: SearchWorkerPoolOptions) {
@@ -254,6 +262,7 @@ export class SearchWorkerPool {
       filteredTimeoutMs: opts.filteredTimeoutMs ?? 30_000,
       onLexicalIndexAlert: opts.onLexicalIndexAlert,
       lexicalDeltaMaxPostings: opts.lexicalDeltaMaxPostings,
+      rowReaders: opts.rowReaders,
     };
     this.readyPromise = new Promise<void>((resolve, reject) => {
       this.resolveReady = resolve;
@@ -328,6 +337,14 @@ export class SearchWorkerPool {
 
     log.info(`starting ${this.concurrency} search worker(s)`);
     await this.readyPromise;
+  }
+
+  /**
+   * A search has begun and will call {@link candidateGen} once its query is
+   * embedded, which is time enough for row readers to start.
+   */
+  expectSearch(): void {
+    if (!this.disposed) this.opts.rowReaders?.touch();
   }
 
   /**
@@ -540,6 +557,7 @@ export class SearchWorkerPool {
           );
         }),
       );
+      await this.opts.rowReaders?.close();
       const failure = outcomes.find((result) => result.status === "rejected");
       if (failure?.status === "rejected") throw failure.reason;
     } finally {
@@ -614,6 +632,7 @@ export class SearchWorkerPool {
       ...(this.opts.lexicalDeltaMaxPostings !== undefined
         ? { lexicalDeltaMaxPostings: this.opts.lexicalDeltaMaxPostings }
         : {}),
+      ...(this.opts.rowReaders ? { rowReaders: this.opts.rowReaders.link } : {}),
     };
     worker.postMessage(init);
     if (this.lexicalIndex) {

@@ -42,6 +42,7 @@ test("managed gateway scope requires exact opt-in and a usable absolute profile 
   expect(
     gatewayCredentialOptions(directory, {
       OMNESIS_DESKTOP_MANAGED: "1",
+      OMNESIS_SECRET_STORE: "macos-keychain",
       OMNESIS_SECRET_SERVICE: "invented-scope",
     }),
   ).toBeUndefined();
@@ -53,6 +54,7 @@ test("managed gateway scope requires exact opt-in and a usable absolute profile 
     expect(
       gatewayCredentialOptions(configDir, {
         OMNESIS_DESKTOP_MANAGED: "1",
+        OMNESIS_SECRET_STORE: "macos-keychain",
         OMNESIS_SECRET_SERVICE: "invented-scope",
       }),
     ).toBeUndefined();
@@ -61,6 +63,7 @@ test("managed gateway scope requires exact opt-in and a usable absolute profile 
     expect(() =>
       gatewayCredentialOptions(directory, {
         OMNESIS_DESKTOP_MANAGED: "1",
+        OMNESIS_SECRET_STORE: "macos-keychain",
         OMNESIS_SECRET_SERVICE: service,
       }),
     ).toThrow("scope is unavailable");
@@ -68,10 +71,21 @@ test("managed gateway scope requires exact opt-in and a usable absolute profile 
   expect(
     gatewayCredentialOptions(directory, {
       OMNESIS_DESKTOP_MANAGED: "1",
+      OMNESIS_SECRET_STORE: "macos-keychain",
       OMNESIS_CONFIG_DIR: "relative-ambient",
       OMNESIS_SECRET_SERVICE: "invented-scope",
     }),
   ).toEqual({ configDir: directory, service: "invented-scope", backend: "macos-keychain" });
+  const managed = (OMNESIS_SECRET_STORE?: string) =>
+    gatewayCredentialOptions(directory, {
+      OMNESIS_DESKTOP_MANAGED: "1",
+      OMNESIS_SECRET_SERVICE: "invented-scope",
+      OMNESIS_SECRET_STORE,
+    });
+  for (const backend of ["secret-service", "windows-credential-manager"])
+    expect(managed(backend)?.backend).toBe(backend);
+  for (const backend of [undefined, "auto", "file", "passphrase"])
+    expect(() => managed(backend)).toThrow("scope is unavailable");
 });
 
 test.skipIf(process.platform === "win32")(

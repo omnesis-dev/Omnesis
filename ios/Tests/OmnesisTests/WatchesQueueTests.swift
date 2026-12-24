@@ -130,8 +130,9 @@ final class WatchesQueueTests: XCTestCase {
         XCTAssertNil(sections.needsApproval[4].approvalId)
         XCTAssertEqual(sections.compiling.map(\.id), ["one", "two"])
         XCTAssertEqual(sections.notCompiled.map(\.id), ["refused"])
-        // A retired watch's waiting change is not offered.
-        XCTAssertEqual(Set(sections.watches.map(\.id)), ["w-running", "w-retired", "w-settled"])
+        // A retired watch is listed apart, and its waiting change is not offered.
+        XCTAssertEqual(Set(sections.watches.map(\.id)), ["w-running", "w-settled"])
+        XCTAssertEqual(sections.past.map(\.id), ["w-retired"])
         XCTAssertFalse(watchHasInstructionChange(retiredChange))
         XCTAssertTrue(watchHasInstructionChange(changed))
         XCTAssertEqual(pendingApprovalId(forWatch: "w-by-id", in: sections), "approval-b")

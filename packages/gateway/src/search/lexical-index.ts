@@ -260,7 +260,7 @@ export class LexicalIndex implements LexicalRanker {
     // stay corpus-wide, as FTS5's are under a filtered join.
     const keep =
       filter && this.data.attributes ? compileFilter(filter, this.data.attributes) : null;
-    let permitted: ReadonlySet<number> | undefined;
+    let permitted = filter?.rowids;
     if (filter?.authorizeRowids) {
       // Source/type/date attributes reject unrelated sources without SQL reads.
       // Only query-matched postings reach the permission resolver.

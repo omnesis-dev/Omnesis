@@ -19,7 +19,9 @@ import {
   mkdtempSync,
   readFileSync,
   readlinkSync,
+  realpathSync,
   rmSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -41,6 +43,18 @@ const requireFromCli = createRequire(join(repoRoot, "packages", "cli", "package.
 const { satisfies } = requireFromCli("semver");
 const sourceRange = JSON.parse(readFileSync(join(repoRoot, "package.json"), "utf8")).engines.node;
 const satisfiesSourceRange = (version) => satisfies(version, sourceRange);
+
+// Whether a path's resolved target and every directory above it are owned by
+// uid 0, as the host presents them to this process.
+function rootOwnedChain(path) {
+  if (!LINUX) return false;
+  let p = realpathSync(path);
+  for (;;) {
+    if (statSync(p).uid !== 0) return false;
+    if (p === "/") return true;
+    p = dirname(p);
+  }
+}
 
 let scratch;
 
@@ -610,28 +624,35 @@ describe("hardened-gateway.sh helpers", () => {
     );
   });
 
-  test.skipIf(!LINUX)(
-    "a path another account can change is named, and a root-owned one passes",
-    () => {
-      const open = join(scratch, "open-dir");
-      mkdirSync(open);
-      chmodSync(open, 0o777);
-      const envLink = join(scratch, "env-link");
-      symlinkSync("/usr/bin/env", envLink);
-      const res = sourced(`
-      env_path="$(readlink -f "${envLink}")"
-      if root_controlled "$env_path"; then echo "env:yes"; else echo "env:no:$UNSAFE_PATH"; fi
+  test.skipIf(!LINUX)("a path another account can change, or a link to one, is named", () => {
+    const open = join(scratch, "open-dir");
+    mkdirSync(open);
+    chmodSync(open, 0o777);
+    const envLink = join(scratch, "env-link");
+    symlinkSync("/usr/bin/env", envLink);
+    const res = sourced(`
       if root_controlled "${open}"; then echo "open:yes"; else echo "open:no:$UNSAFE_PATH"; fi
       if root_controlled "${envLink}"; then echo "link:yes"; else echo "link:no:$UNSAFE_PATH"; fi
     `);
-      expect(res.status, res.output).toBe(0);
-      expect(res.stdout).toContain(`open:no:${open}`);
-      // Like require_node, check the resolved executable: /usr/bin/env can
-      // itself be a symlink, whose mode is 777 even when its target is safe.
-      expect(res.stdout).toContain("env:yes");
-      expect(res.stdout).toContain(`link:no:${envLink}`);
-    },
-  );
+    expect(res.status, res.output).toBe(0);
+    expect(res.stdout).toContain(`open:no:${open}`);
+    expect(res.stdout).toContain(`link:no:${envLink}`);
+  });
+
+  // A positive case needs a path root really owns. Inside a user namespace
+  // (a systemd user service with ProtectSystem=, some sandboxes) the host's
+  // root-owned files appear owned by the overflow user, so no such path
+  // exists there and the case cannot be stated.
+  test.skipIf(!LINUX || !rootOwnedChain("/usr/bin/env"))("a root-owned path passes", () => {
+    const res = sourced(`
+      env_path="$(readlink -f /usr/bin/env)"
+      if root_controlled "$env_path"; then echo "env:yes"; else echo "env:no:$UNSAFE_PATH"; fi
+    `);
+    expect(res.status, res.output).toBe(0);
+    // Like require_node, check the resolved executable: /usr/bin/env can
+    // itself be a symlink, whose mode is 777 even when its target is safe.
+    expect(res.stdout).toContain("env:yes");
+  });
 
   test("an earlier dedicated gateway's unit gives up its port and passphrase path", () => {
     const unit = join(scratch, "legacy.service");

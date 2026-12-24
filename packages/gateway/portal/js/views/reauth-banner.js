@@ -267,6 +267,22 @@ function ReauthModal({ group, descriptors, descLoadError, providerName, onClose,
     return descriptors.find((d) => d.id === group.driverSourceType) ?? null;
   }, [descriptors, group.driverSourceType]);
 
+  // A sign-in that has to finish on the device's own machine names it. The
+  // source row carries only the owning device's name.
+  const [deviceName, setDeviceName] = useState(group.deviceName ?? null);
+  useEffect(() => {
+    if (group.deviceName) return undefined;
+    let cancelled = false;
+    listDevices()
+      .then((res) => {
+        if (!cancelled) setDeviceName((res.items || []).find((d) => d.id === group.deviceId)?.name ?? null);
+      })
+      .catch(() => {
+        // Without a name the sign-in describes the machine instead.
+      });
+    return () => { cancelled = true; };
+  }, [group.deviceId, group.deviceName]);
+
   const { authState, start, cancel, reset } = useAuthFlow({
     deviceId: group.deviceId,
     onAccount: async (accountId, accountIds) => {
@@ -376,7 +392,7 @@ function ReauthModal({ group, descriptors, descLoadError, providerName, onClose,
               : !descriptor
                 ? html`<${Loading} variant="detail" count=${2} label=${t("content.reauth.loading")} />`
               : phase === "auth"
-                ? html`<${AuthStep} descriptor=${descriptor} state=${authState} onCancel=${handleClose} />`
+                ? html`<${AuthStep} descriptor=${descriptor} state=${authState} collectorName=${deviceName} onCancel=${handleClose} />`
                 : phase === "finalizing"
                   ? html`<div class="add-source-loading">${t("content.reauth.refreshingSources")}</div>`
                   : phase === "done"

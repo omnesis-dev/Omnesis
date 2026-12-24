@@ -16,7 +16,7 @@
  * gateway that loop boots has no collector.
  */
 
-import { h, render } from "preact";
+import { h, render, type ComponentChild } from "preact";
 import { act } from "preact/test-utils";
 import { parseHTML } from "linkedom";
 import { describe, expect, it, vi } from "vitest";
@@ -25,37 +25,48 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("dompurify", () => ({ default: { sanitize: (value: string) => value } }));
 
 import {
+  AuthStep,
   ChallengeStep,
   // @ts-expect-error — sibling .js module, no .d.ts in the portal tree.
 } from "./auth-flow.js";
 
-async function renderChallenge(
+function renderChallenge(
   challenge: Record<string, unknown>,
   status?: string,
   opts?: { collectorName?: string; hostname?: string },
 ) {
+  return renderInPage(
+    h(ChallengeStep, {
+      flowId: "F",
+      challenge,
+      status,
+      collectorName: opts?.collectorName,
+      onCancel: () => {},
+    }),
+    opts?.hostname,
+  );
+}
+
+function renderAuthStep(descriptor: Record<string, unknown>, state: Record<string, unknown>) {
+  return renderInPage(
+    h(AuthStep, { descriptor, state, collectorName: "workshop-mini", onCancel: () => {} }),
+  );
+}
+
+async function renderInPage(node: ComponentChild, hostname = "gateway.example.org") {
   const originalDocument = globalThis.document;
   const originalWindow = globalThis.window;
   const parsed = parseHTML("<html><body><div id='host'></div></body></html>");
   // Whether this browser is on the machine the redirect lands on is read from
   // the address bar, so a test that cares has to say where it is standing.
   Object.defineProperty(parsed.window, "location", {
-    value: { hostname: opts?.hostname ?? "gateway.example.org" },
+    value: { hostname },
     configurable: true,
   });
   Object.assign(globalThis, { document: parsed.document, window: parsed.window });
   const host = parsed.document.querySelector("#host") as unknown as HTMLElement;
   await act(async () => {
-    render(
-      h(ChallengeStep, {
-        flowId: "F",
-        challenge,
-        status,
-        collectorName: opts?.collectorName,
-        onCancel: () => {},
-      }),
-      host,
-    );
+    render(node, host);
   });
   const text = host.textContent ?? "";
   const inputs = [...host.querySelectorAll("input")].map((i) => i.getAttribute("type"));
@@ -170,18 +181,20 @@ describe("a redirect challenge", () => {
     url: "https://example.org/authorize?client_id=x",
   };
 
-  it("warns that the redirect lands somewhere this browser is not, and names the machine", async () => {
+  it("hands the link to the machine the redirect lands on, and names it", async () => {
     const { text } = await renderChallenge(loopback, undefined, {
       collectorName: "workshop-mini",
       hostname: "gateway.example.org",
     });
-    expect(text).toContain("Complete sign-in on the collector's machine");
-    expect(text).toContain("workshop-mini");
+    expect(text).toContain("Finish this sign-in on workshop-mini");
+    expect(text).toContain("https://example.org/authorize?client_id=x");
+    expect(text).toContain("Copy link");
+    expect(text).toContain("Continue here anyway");
   });
 
   it("keeps quiet when this browser is on that machine", async () => {
     const { text } = await renderChallenge(loopback, undefined, { hostname: "localhost" });
-    expect(text).not.toContain("Complete sign-in on the collector's machine");
+    expect(text).not.toContain("Finish this sign-in");
   });
 
   it("does not warn when the host itself catches the redirect", async () => {
@@ -190,7 +203,7 @@ describe("a redirect challenge", () => {
       undefined,
       { hostname: "gateway.example.org" },
     );
-    expect(text).not.toContain("Complete sign-in on the collector's machine");
+    expect(text).not.toContain("Finish this sign-in");
   });
 
   it("offers a way to answer only when an answer is wanted", async () => {
@@ -198,7 +211,8 @@ describe("a redirect challenge", () => {
     // input here would be worse than none: the operator types into a flow
     // that is not listening, and it hangs until it expires.
     const shown = await renderChallenge({ ...loopback, expectsAnswer: false });
-    expect(shown.text).not.toContain("paste the redirect URL");
+    expect(shown.text).not.toContain("paste");
+    expect(shown.text).toContain("copy its address and open it in a browser on");
     expect(shown.inputs).toEqual([]);
 
     const asked = await renderChallenge({ ...loopback, expectsAnswer: true });
@@ -209,6 +223,39 @@ describe("a redirect challenge", () => {
   it("shows the URL either way", async () => {
     const shown = await renderChallenge({ ...loopback, expectsAnswer: false });
     expect(shown.links).toContain("https://example.org/authorize?client_id=x");
+  });
+});
+
+describe("a sign-in URL from a collector without typed challenges", () => {
+  const redirectUrl = (redirect: string) =>
+    `https://example.org/authorize?redirect_uri=${encodeURIComponent(redirect)}`;
+  const state = (redirect: string) => ({ flowId: "F", url: redirectUrl(redirect) });
+  const descriptor = { name: "Example", authType: "oauth2", provider: { name: "Example" } };
+
+  it("is handed to the collector's machine when it returns to loopback", async () => {
+    const { text, inputs } = await renderAuthStep(
+      { ...descriptor, acceptsAuthCode: true },
+      state("http://localhost:3000/oauth2callback"),
+    );
+    expect(text).toContain("Finish this sign-in on workshop-mini");
+    expect(inputs).toEqual(["text"]);
+  });
+
+  it("offers no paste field to a descriptor that takes no code", async () => {
+    const { text, inputs } = await renderAuthStep(
+      descriptor,
+      state("http://localhost:3000/oauth2callback"),
+    );
+    expect(text).toContain("Continue here anyway");
+    expect(inputs).toEqual([]);
+  });
+
+  it("opens anywhere when it returns to a public address", async () => {
+    const { text } = await renderAuthStep(
+      descriptor,
+      state("https://gateway.example.org/oauth/callback"),
+    );
+    expect(text).not.toContain("Finish this sign-in");
   });
 });
 

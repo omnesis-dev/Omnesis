@@ -21,6 +21,7 @@ import { withDocIdRestriction } from "./docid-filter.js";
 import { visibleChunkClause } from "./visible-chunks.js";
 import { createLogger } from "@omnesis/core";
 import type { SearchCandidate, SearchFilters } from "./types.js";
+import type { RowReaders } from "./row-job.js";
 import { analyze, type LexicalVersion } from "./lexical-versions.js";
 import { activeLexicalRules } from "../indexer/lexical-index-store.js";
 
@@ -258,6 +259,8 @@ export function filterCommonTokens(
 export interface LexicalFilter {
   /** Resolve permission for the matching posting head before any BM25 scores are accumulated. */
   authorizeRowids?: (rowids: readonly number[]) => ReadonlySet<number>;
+  /** The only chunks that may rank: those of a person filter's documents. */
+  rowids?: ReadonlySet<number>;
   sourceIds?: readonly string[];
   excludeSourceIds?: readonly string[];
   documentTypes?: readonly string[];
@@ -340,8 +343,9 @@ export interface Bm25SearchResult {
  * When filters reject so many ranked rows that fewer than `limit` survive, the
  * in-memory ranker re-ranks a wider window (it is cheap to ask again), up to
  * {@link RANK_FIRST_MAX_K}; FTS5 scores every match on each call, so after one
- * window it goes straight to the filter-first join. A person-filter document
- * set is always filter-first.
+ * window it goes straight to the widest. Only past that are all the matches
+ * joined before sorting. A person filter's documents restrict the ranking
+ * itself, by their chunks' rowids, which the `document_id` index gives alone.
  *
  * Both rankers see the query after the common-token filter, so they rank the
  * same words; with the in-memory ranker attached, the filter reads its corpus
@@ -379,6 +383,8 @@ export function bm25Search(
     wordsOnly?: boolean;
     /** In-memory ranker used in place of FTS5 ranking when it can serve the query. */
     ranker?: LexicalRanker;
+    /** Reads ahead of the ranked rows' join on several threads. */
+    readers?: RowReaders;
   },
 ): Bm25SearchResult {
   const docIds = opts?.documentIds;
@@ -391,7 +397,7 @@ export function bm25Search(
 
   const scoped = scopeSearchActive(db);
   const ranker = opts?.ranker;
-  if ((!docIds || scoped) && ranker) {
+  if (ranker) {
     const stats = threshold > 0 ? ranker.stats?.(db) : undefined;
     // A ranker that cannot follow the change log just now declines; FTS5 ranks.
     if (stats !== null) {
@@ -399,21 +405,29 @@ export function bm25Search(
         stats,
         prefixLastToken,
       });
-      const rows = rankWithRanker(
-        db,
-        ranker,
-        cut,
-        filter,
-        limit,
-        prefixLastToken,
-        scoped
-          ? {
-              ...buildLexicalFilter(filters),
-              authorizeRowids: scopedRowidAuthorizer(db, filters, docIds),
-            }
-          : buildLexicalFilter(filters),
-        opts?.wordsOnly,
-      );
+      const rank = (lexicalFilter: LexicalFilter | null) =>
+        rankWithRanker(
+          db,
+          ranker,
+          cut,
+          filter,
+          docIds,
+          limit,
+          prefixLastToken,
+          lexicalFilter,
+          opts?.wordsOnly,
+          opts?.readers,
+        );
+      const lexicalFilter = buildLexicalFilter(filters);
+      const rows = scoped
+        ? rank({
+            ...lexicalFilter,
+            authorizeRowids: scopedRowidAuthorizer(db, filters, docIds),
+          })
+        : docIds
+          ? // The documents' rowids and the rows read by them come from one snapshot.
+            withReadSnapshot(db, () => rank({ ...lexicalFilter, rowids: chunksOf(db, docIds) }))
+          : rank(lexicalFilter);
       if (rows) {
         return {
           candidates: rows.map(toCandidate),
@@ -441,10 +455,9 @@ export function bm25Search(
     const ftsQuery = toFts5Query(cut, prefixLastToken);
     if (!ftsQuery) return answer([]);
     try {
-      const rows =
-        docIds || scopeSearchActive(db)
-          ? filterFirst(db, ftsQuery, filter, docIds, limit)
-          : rankWithFts(db, ftsQuery, filter, limit);
+      const rows = scoped
+        ? filterFirst(db, ftsQuery, filter, docIds, limit)
+        : rankWithFts(db, ftsQuery, filter, docIds, limit, opts?.readers);
       return answer(rows.map(toCandidate));
     } catch (err) {
       // `toFts5Query` should prevent malformed MATCH input, but the
@@ -507,10 +520,12 @@ function rankWithRanker(
   ranker: LexicalRanker,
   query: string,
   filter: MetadataFilter,
+  docIds: readonly string[] | undefined,
   limit: number,
   prefixLastToken: boolean | undefined,
   lexicalFilter: LexicalFilter | null,
   wordsOnly?: boolean,
+  readers?: RowReaders,
 ): ScoredRow[] | null {
   for (let k = Math.max(RANK_FIRST_MIN_K, limit * 4); ; k *= RANK_FIRST_GROWTH) {
     const window = Math.min(k, RANK_FIRST_MAX_K);
@@ -529,7 +544,7 @@ function rankWithRanker(
       return null;
     }
     if (!ranked) return null;
-    const rows = joinRanked(db, ranked, filter, limit);
+    const rows = joinRanked(db, ranked, filter, limit, readers);
     // Enough rows survived, or the ranking was exhaustive (fewer than `window`
     // chunks match at all), so a wider window cannot add anything.
     if (rows.length === limit || ranked.length < window) return rows;
@@ -539,28 +554,55 @@ function rankWithRanker(
       // caller re-cuts it for FTS5.
       return withReadSnapshot(db, () =>
         activeLexicalRules(db)?.version === ranker.rules.version
-          ? filterFirst(db, toFts5Query(query, prefixLastToken), filter, undefined, limit)
+          ? filterFirst(db, toFts5Query(query, prefixLastToken), filter, docIds, limit)
           : null,
       );
     }
   }
 }
 
-/** FTS5 ranks one window; a filter that leaves too few rows falls back to filter-first. */
-function rankWithFts(db: Db, ftsQuery: string, filter: MetadataFilter, limit: number): ScoredRow[] {
-  const window = Math.min(Math.max(RANK_FIRST_MIN_K, limit * 4), RANK_FIRST_MAX_K);
+/** The rowids of these documents' chunks, read from the `document_id` index alone. */
+const CHUNKS_OF_DOCUMENTS =
+  "SELECT rowid FROM chunks WHERE document_id IN (SELECT value FROM json_each(?))";
+
+function chunksOf(db: Db, documentIds: readonly string[]): Set<number> {
+  return new Set(
+    db.prepare<[string], number>(CHUNKS_OF_DOCUMENTS).pluck().all(JSON.stringify(documentIds)),
+  );
+}
+
+/**
+ * Rank with FTS5, then read the best rows until `limit` pass the filters: from
+ * a narrow window first, then from the widest. The unary `+` keeps SQLite from
+ * handing the documents' rowids to FTS5 as an index constraint, which would
+ * rerun the MATCH once per rowid.
+ */
+function rankWithFts(
+  db: Db,
+  ftsQuery: string,
+  filter: MetadataFilter,
+  docIds: readonly string[] | undefined,
+  limit: number,
+  readers: RowReaders | undefined,
+): ScoredRow[] {
   // bm25() returns negative scores (lower = better match).
   // Weight: content=1.0, title=2.0 (title matches worth 2x).
-  const ranked = db
-    .prepare<[string, number], { rowid: number; s: number }>(
-      `SELECT rowid, bm25(chunks_fts, 1.0, 2.0) AS s
-       FROM chunks_fts WHERE chunks_fts MATCH ? ORDER BY s, rowid LIMIT ?`,
-    )
-    .all(ftsQuery, window)
-    .map((r) => ({ rowid: r.rowid, score: -r.s }));
-  const rows = joinRanked(db, ranked, filter, limit);
-  if (rows.length === limit || ranked.length < window) return rows;
-  return filterFirst(db, ftsQuery, filter, undefined, limit);
+  const rank = db.prepare<(string | number)[], { rowid: number; s: number }>(
+    `SELECT rowid, bm25(chunks_fts, 1.0, 2.0) AS s
+       FROM chunks_fts
+      WHERE chunks_fts MATCH ?${docIds ? ` AND +rowid IN (${CHUNKS_OF_DOCUMENTS})` : ""}
+      ORDER BY s, rowid LIMIT ?`,
+  );
+  const restriction = docIds ? [JSON.stringify(docIds)] : [];
+  for (const k of [Math.max(RANK_FIRST_MIN_K, limit * 4), RANK_FIRST_MAX_K]) {
+    const window = Math.min(k, RANK_FIRST_MAX_K);
+    const ranked = rank
+      .all(ftsQuery, ...restriction, window)
+      .map((r) => ({ rowid: r.rowid, score: -r.s }));
+    const rows = joinRanked(db, ranked, filter, limit, readers);
+    if (rows.length === limit || ranked.length < window) return rows;
+  }
+  return filterFirst(db, ftsQuery, filter, docIds, limit);
 }
 
 /**
@@ -573,36 +615,54 @@ export function joinRankedCandidates(
   ranked: readonly RankedChunk[],
   filters: SearchFilters,
   limit: number,
+  readers?: RowReaders,
 ): SearchCandidate[] {
-  return joinRanked(db, ranked, buildMetadataFilter(filters, "c"), limit).map(toCandidate);
+  return joinRanked(db, ranked, buildMetadataFilter(filters, "c"), limit, readers).map(toCandidate);
 }
 
-/** The ranked rowids' `chunks` rows that are visible and pass `filter`, best first, at most `limit`. */
+/** Ranked rows read first: more than most searches keep, so one read is usually enough. */
+const JOIN_BATCH = 64;
+
+/**
+ * The ranked rowids' `chunks` rows that are visible and pass `filter`, best
+ * first, at most `limit`. Rows are read in rank order, in batches that double,
+ * so most of those ranked after the last one kept are not read, and a filter
+ * that rejects nearly every row costs few statements.
+ */
 function joinRanked(
   db: Db,
   ranked: readonly RankedChunk[],
   filter: MetadataFilter,
   limit: number,
+  readers?: RowReaders,
 ): ScoredRow[] {
   if (ranked.length === 0) return [];
   return withDocIdRestriction(db, "c.document_id", undefined, ({ clause, params }) => {
-    const byRowid = new Map(
-      db
-        .prepare<(string | number)[], Omit<Bm25Row, "bm25_score">>(
-          `SELECT ${CHUNK_COLUMNS}
+    const read = db.prepare<(string | number)[], Omit<Bm25Row, "bm25_score">>(
+      `SELECT ${CHUNK_COLUMNS}
          FROM chunks c
          WHERE c.rowid IN (SELECT value FROM json_each(?))
            AND ${visibleChunkClause("c")}
            AND ${filter.clause}${clause}`,
-        )
-        .all(JSON.stringify(ranked.map((r) => r.rowid)), ...filter.params, ...params)
-        .map((row) => [row.rowid, row]),
     );
     const rows: ScoredRow[] = [];
-    for (const r of ranked) {
-      const row = byRowid.get(r.rowid);
-      if (row) rows.push({ ...row, score: r.score });
-      if (rows.length === limit) break;
+    let size = Math.max(limit, JOIN_BATCH);
+    for (let from = 0; from < ranked.length;) {
+      const batch = ranked.slice(from, from + size);
+      from += size;
+      size *= 2;
+      const rowids = batch.map((r) => r.rowid);
+      readers?.warm(db, rowids);
+      const byRowid = new Map(
+        read
+          .all(JSON.stringify(rowids), ...filter.params, ...params)
+          .map((row) => [row.rowid, row]),
+      );
+      for (const r of batch) {
+        const row = byRowid.get(r.rowid);
+        if (row) rows.push({ ...row, score: r.score });
+        if (rows.length === limit) return rows;
+      }
     }
     return rows;
   });

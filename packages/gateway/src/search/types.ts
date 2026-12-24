@@ -258,6 +258,11 @@ export interface SearchStageReport {
   embedMs?: number;
   /** ms spent in vector search and its SQLite reads (vector stage only). */
   sqlMs?: number;
+  /** ms the graph took, and ms its candidates' rows took (vector stage only). */
+  graphMs?: number;
+  rowsMs?: number;
+  /** Row reader threads that shared the candidates' rows (vector stage only). */
+  rowReaders?: number;
   /** Engine that ranked: "hnsw" or bounded "exact" for the vector stage; "memory" or "fts5" for BM25. */
   engine?: string;
   /**
@@ -360,6 +365,8 @@ export interface SearchResponse {
   };
   timing: {
     totalMs: number;
+    /** Wait for a free search worker before any stage ran. */
+    queueMs?: number;
     bm25Ms?: number;
     vectorMs?: number;
     bm25Candidates?: number;

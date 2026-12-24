@@ -341,7 +341,7 @@ public final class PrivacyClient: Sendable {
     /// guard a watch approval from it.
     static let appStepUpHeaders = ["X-Omnesis-App-Step-Up": "1"]
 
-    private func dispatch(
+    func dispatch(
         method: String,
         path: String,
         body: Data?,
@@ -387,7 +387,7 @@ public final class PrivacyClient: Sendable {
         }
     }
 
-    private func decodeOrThrow<T: Decodable>(_ type: T.Type, from data: Data) throws -> T {
+    func decodeOrThrow<T: Decodable>(_ type: T.Type, from data: Data) throws -> T {
         do {
             return try decoder.decode(type, from: data)
         } catch {

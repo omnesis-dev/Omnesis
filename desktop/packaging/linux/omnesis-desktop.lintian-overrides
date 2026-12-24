@@ -1,0 +1,43 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (c) 2026 Adrien Conrath
+#
+# The package carries Node.js and the npm libraries of Omnesis in `runtime`, as
+# their authors published them, so that a release runs the versions it was
+# tested with on every supported system. The background service recognizes its
+# installed code by a digest over that whole tree, so packaging changes nothing
+# in it.
+
+# Published binaries come with their static libraries, debug symbols and build paths.
+omnesis-desktop: custom-library-search-path *[usr/lib/omnesis-desktop/runtime/*]
+omnesis-desktop: embedded-library *[usr/lib/omnesis-desktop/runtime/*]
+omnesis-desktop: hardening-no-pie *[usr/lib/omnesis-desktop/runtime/*]
+omnesis-desktop: library-not-linked-against-libc *[usr/lib/omnesis-desktop/runtime/*]
+omnesis-desktop: shared-library-is-executable *[usr/lib/omnesis-desktop/runtime/*]
+omnesis-desktop: statically-linked-binary *[usr/lib/omnesis-desktop/runtime/*]
+omnesis-desktop: unstripped-binary-or-object *[usr/lib/omnesis-desktop/runtime/*]
+
+# Codex for x64 is linked statically in a form that is mistaken for a library.
+omnesis-desktop: shared-library-lacks-prerequisites *[usr/lib/omnesis-desktop/runtime/node_modules/@openai/codex-*]
+
+# Published packages come with their tests, demonstration pages, development
+# settings and original file modes. Omnesis neither opens nor serves these.
+omnesis-desktop: broken-zip *[usr/lib/omnesis-desktop/runtime/*]
+omnesis-desktop: embedded-javascript-library *[usr/lib/omnesis-desktop/runtime/*]
+omnesis-desktop: executable-not-elf-or-script *[usr/lib/omnesis-desktop/runtime/*]
+omnesis-desktop: package-contains-eslint-config-file *[usr/lib/omnesis-desktop/runtime/*]
+omnesis-desktop: package-contains-npm-ignore-file *[usr/lib/omnesis-desktop/runtime/*]
+omnesis-desktop: package-contains-vcs-control-file *[usr/lib/omnesis-desktop/runtime/*]
+omnesis-desktop: privacy-breach-generic *[usr/lib/omnesis-desktop/runtime/*]
+omnesis-desktop: script-not-executable *[usr/lib/omnesis-desktop/runtime/*]
+omnesis-desktop: unusual-interpreter *[usr/lib/omnesis-desktop/runtime/*]
+
+# Scripts run with the Node.js of this folder, which the runtime puts first on
+# PATH. The Python files belong to node-gyp, which nothing here starts.
+omnesis-desktop: missing-dep-for-interpreter *[usr/lib/omnesis-desktop/runtime/*]
+omnesis-desktop: python3-script-but-no-python3-dep *[usr/lib/omnesis-desktop/runtime/*]
+
+# .NET links its own zlib.
+omnesis-desktop: embedded-library zlib [usr/lib/omnesis-desktop/libSystem.IO.Compression.Native.so]
+
+# The package is distributed outside the Debian archive.
+omnesis-desktop: initial-upload-closes-no-bugs [usr/share/doc/omnesis-desktop/changelog.Debian.gz:1]

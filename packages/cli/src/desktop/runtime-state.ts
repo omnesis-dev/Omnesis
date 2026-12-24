@@ -8,6 +8,7 @@ import { z } from "zod";
 import { atomicWriteFile } from "@omnesis/core";
 import { withDesktopInstallLease } from "./bootstrap.js";
 import { assertDesktopMutationAllowed } from "./update-admission.js";
+import { ownerOnlyMode } from "./platform/private-path.js";
 import type { DesktopProfile } from "./environment.js";
 
 const runtimeSchema = z
@@ -22,7 +23,7 @@ export async function readDesktopRuntime(profile: DesktopProfile): Promise<Deskt
     if (
       !metadata.isFile() ||
       metadata.nlink !== 1 ||
-      (metadata.mode & 0o077) !== 0 ||
+      !ownerOnlyMode(metadata) ||
       metadata.size > 4096
     ) {
       throw new Error("The desktop runtime record is not a private regular file");

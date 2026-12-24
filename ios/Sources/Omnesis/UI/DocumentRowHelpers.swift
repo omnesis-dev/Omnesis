@@ -291,6 +291,8 @@ struct SourceIconView: View {
     }
 }
 
+#endif
+
 /// A trimmed string, or nil when it holds nothing but whitespace.
 ///
 /// Shared rather than file-scoped: a merge rule's canonical name and a
@@ -301,5 +303,3 @@ extension String {
         trimmingCharacters(in: .whitespaces).isEmpty ? nil : self
     }
 }
-
-#endif

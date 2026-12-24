@@ -73,6 +73,7 @@ export class AttachmentParser {
       ["--max-old-space-size=256", "--max-semi-space-size=8", ...args],
       {
         stdio: ["ignore", "ignore", "inherit", "ipc"],
+        windowsHide: true,
         serialization: "advanced",
         env: { ...process.env, OMNESIS_ATTACHMENT_PARSER_OWNER_PID: String(process.pid) },
       },

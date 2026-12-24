@@ -149,22 +149,32 @@ describe("validateJson", () => {
     });
   });
 
-  test.each(["application/json, application/json", "text/plain", "application/json, text/plain"])(
-    "reports an ambiguous or unsupported Content-Type when body validation fails: %s",
+  test("reports an unsupported Content-Type when body validation fails", async () => {
+    const response = await makeApp(z.object({ x: z.number() })).request("/echo", {
+      method: "POST",
+      headers: { "Content-Type": "text/plain" },
+      body: JSON.stringify({ x: 42 }),
+    });
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({
+      error: "Expected a single JSON Content-Type (application/json).",
+    });
+  });
+
+  test.each(["application/json, application/json", "application/json, text/plain"])(
+    "refuses an ambiguous Content-Type even when the schema accepts an empty body: %s",
     async (contentType) => {
-      const response = await makeApp(z.object({ x: z.number() })).request("/echo", {
+      const response = await makeApp(tlsRenewBody).request("/echo", {
         method: "POST",
         headers: { "Content-Type": contentType },
-        body: JSON.stringify({ x: 42 }),
+        body: JSON.stringify({ force: true }),
       });
       expect(response.status).toBe(400);
-      expect(await response.json()).toMatchObject({
-        error: "Expected a single JSON Content-Type (application/json).",
-      });
+      expect(await response.json()).toMatchObject({ error: "Invalid Content-Type" });
     },
   );
 
-  test.each([undefined, "text/plain", "application/json, application/json"])(
+  test.each([undefined, "text/plain"])(
     "preserves successful optional and defaulted bodies for Content-Type %s",
     async (contentType) => {
       const request = {

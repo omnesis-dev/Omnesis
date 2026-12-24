@@ -90,7 +90,7 @@ class WatchListTest {
         val sections = watchListSections(watches = listOf(retired), pendingApprovals = emptyList(), requests = emptyList())
 
         assertTrue(sections.needsApproval.isEmpty())
-        assertEquals(listOf("w-retired"), sections.watches.map { it.id })
+        assertEquals(listOf("w-retired"), sections.past.map { it.id })
         assertFalse(watchHasInstructionChange(retired))
         assertTrue(watchHasInstructionChange(watch("w-change", change = WatchInstructionsChangeRef(id = "change-2"))))
     }

@@ -24,6 +24,10 @@ public struct GatewayCapabilities: Decodable, Equatable, Sendable {
     public let watchApprovalStepUp: GatewayCapabilityRange?
     /// Creating and changing access levels from a paired phone.
     public let accessLevelEditing: GatewayCapabilityRange?
+    /// The owner decisions a portal session takes, taken by a paired phone: privacy policies,
+    /// moving or disconnecting a connected app, hooks, host agents and updating the gateway's
+    /// host. Absent on a gateway that takes them only in its portal.
+    public let ownerActions: GatewayCapabilityRange?
     /// The gateway takes an app's decision on a change an agent asked for to
     /// a watch's instructions. Absent where only its portal decides.
     public let watchInstructionsDecide: GatewayCapabilityRange?
@@ -35,6 +39,9 @@ public struct GatewayCapabilities: Decodable, Equatable, Sendable {
     /// compiles, with the compile's transcript live
     /// (`GET /admin/watch/watches/:id/compile[/events]`).
     public let watchCompileTranscript: GatewayCapabilityRange?
+    /// The owner pausing and resuming a watch from this app
+    /// (`POST /admin/watch/watches/:id/pause|resume`). Absent where Watches is off.
+    public let watchOwnerPause: GatewayCapabilityRange?
     /// Reading and changing one source's settings (`GET`/`PATCH /admin/sources/:id/settings`).
     public let sourceSettings: GatewayCapabilityRange?
 
@@ -49,9 +56,11 @@ public struct GatewayCapabilities: Decodable, Equatable, Sendable {
         appStepUp: GatewayCapabilityRange? = nil,
         watchApprovalStepUp: GatewayCapabilityRange? = nil,
         accessLevelEditing: GatewayCapabilityRange? = nil,
+        ownerActions: GatewayCapabilityRange? = nil,
         watchInstructionsDecide: GatewayCapabilityRange? = nil,
         watchTaskConfirm: GatewayCapabilityRange? = nil,
         watchCompileTranscript: GatewayCapabilityRange? = nil,
+        watchOwnerPause: GatewayCapabilityRange? = nil,
         sourceSettings: GatewayCapabilityRange? = nil
     ) {
         self.taskConversations = taskConversations
@@ -61,16 +70,18 @@ public struct GatewayCapabilities: Decodable, Equatable, Sendable {
         self.appStepUp = appStepUp
         self.watchApprovalStepUp = watchApprovalStepUp
         self.accessLevelEditing = accessLevelEditing
+        self.ownerActions = ownerActions
         self.watchInstructionsDecide = watchInstructionsDecide
         self.watchTaskConfirm = watchTaskConfirm
         self.watchCompileTranscript = watchCompileTranscript
+        self.watchOwnerPause = watchOwnerPause
         self.sourceSettings = sourceSettings
     }
 
     private enum CodingKeys: String, CodingKey {
         case taskConversations, taskNoteCapture, phoneWebCapture, deviceKeyBinding, appStepUp, watchApprovalStepUp
-        case accessLevelEditing
-        case watchInstructionsDecide, watchTaskConfirm, watchCompileTranscript
+        case accessLevelEditing, ownerActions
+        case watchInstructionsDecide, watchTaskConfirm, watchCompileTranscript, watchOwnerPause
         case sourceSettings
     }
 
@@ -84,6 +95,7 @@ public struct GatewayCapabilities: Decodable, Equatable, Sendable {
         appStepUp = try? container.decodeIfPresent(GatewayCapabilityRange.self, forKey: .appStepUp)
         watchApprovalStepUp = try? container.decodeIfPresent(GatewayCapabilityRange.self, forKey: .watchApprovalStepUp)
         accessLevelEditing = try? container.decodeIfPresent(GatewayCapabilityRange.self, forKey: .accessLevelEditing)
+        ownerActions = try? container.decodeIfPresent(GatewayCapabilityRange.self, forKey: .ownerActions)
         watchInstructionsDecide = try? container.decodeIfPresent(
             GatewayCapabilityRange.self,
             forKey: .watchInstructionsDecide
@@ -93,12 +105,18 @@ public struct GatewayCapabilities: Decodable, Equatable, Sendable {
             GatewayCapabilityRange.self,
             forKey: .watchCompileTranscript
         )
+        watchOwnerPause = try? container.decodeIfPresent(GatewayCapabilityRange.self, forKey: .watchOwnerPause)
         sourceSettings = try? container.decodeIfPresent(GatewayCapabilityRange.self, forKey: .sourceSettings)
     }
 
     /// Whether this gateway lets the app create and change access levels.
     public var supportsAccessLevelEditing: Bool {
         accessLevelEditing?.contains(1) ?? false
+    }
+
+    /// Whether this gateway takes the owner's decisions from the app, not only from its portal.
+    public var supportsOwnerActions: Bool {
+        ownerActions?.contains(1) ?? false
     }
 
     /// Whether the Safari extension may be given its web-only token here.
@@ -130,6 +148,11 @@ public struct GatewayCapabilities: Decodable, Equatable, Sendable {
     /// Whether this app may confirm or remove a Claude task waiting on a watch here.
     public var supportsWatchTaskConfirm: Bool {
         watchTaskConfirm?.contains(1) ?? false
+    }
+
+    /// Whether this app may pause and resume a watch here.
+    public var supportsWatchOwnerPause: Bool {
+        watchOwnerPause?.contains(1) ?? false
     }
 
     /// Whether this app can confirm a step-up on the gateway's own page.

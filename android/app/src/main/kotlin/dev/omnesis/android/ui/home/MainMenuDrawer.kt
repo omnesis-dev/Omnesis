@@ -30,6 +30,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
@@ -54,6 +55,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -64,25 +66,34 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.omnesis.android.R
 import dev.omnesis.android.designsystem.components.LoadingRows
 import dev.omnesis.android.designsystem.theme.OmSpacing
 import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.transport.dto.ConversationSummary
 import dev.omnesis.android.ui.agent.AgentActionErrorBanner
+import dev.omnesis.android.ui.agent.ConversationSearchState
 import dev.omnesis.android.ui.common.CursorPagingState
 import dev.omnesis.android.ui.common.ListPagingFooter
 import dev.omnesis.android.ui.common.PullToRefresh
@@ -112,6 +123,8 @@ fun MainMenuDrawer(
     conversationsPaging: CursorPagingState = CursorPagingState(),
     conversationsError: String? = null,
     conversationActionError: String? = null,
+    conversationSearch: ConversationSearchState = ConversationSearchState(),
+    onSearchConversations: (String) -> Unit = {},
     onNewConversation: () -> Unit,
     onNavigate: (String) -> Unit,
     onTellBrain: () -> Unit = {},
@@ -281,6 +294,11 @@ fun MainMenuDrawer(
 
             // --- conversations section header ---
             item { SectionHeader("Conversations") }
+            if (conversations.isNotEmpty() || conversationSearch.isActive) {
+                item("conversation-search") {
+                    ConversationSearchField(conversationSearch.query, onSearchConversations)
+                }
+            }
 
             conversationActionError?.let { message ->
                 item("conversation-action-error") {
@@ -293,18 +311,23 @@ fun MainMenuDrawer(
             }
 
             // --- conversations body ---
+            val shown = if (conversationSearch.isActive) conversationSearch.results else conversations
             when {
-                conversations.isEmpty() && conversationsLoading -> item { LoadingRows(Modifier.padding(16.dp)) }
-                conversations.isEmpty() && conversationsError != null -> item {
+                conversationSearch.isActive && shown.isEmpty() -> item("conversation-search-status") {
+                    ConversationSearchStatus(conversationSearch)
+                }
+                conversations.isEmpty() && !conversationSearch.isActive && conversationsLoading -> item { LoadingRows(Modifier.padding(16.dp)) }
+                shown.isEmpty() && conversationsError != null -> item {
                     ConversationLoadError(
                         message = conversationsError,
                         onRetry = onRefreshConversations,
                     )
                 }
-                conversations.isEmpty() -> item { ConvEmptyState() }
-                else -> items(conversations, key = { it.sessionId }) { c ->
+                shown.isEmpty() -> item { ConvEmptyState() }
+                else -> items(shown, key = { it.sessionId }) { c ->
                     ConversationDrawerRow(
                         title = c.title.ifBlank { "(untitled)" },
+                        snippet = c.match?.snippet?.takeIf { conversationSearch.isActive && it.isNotBlank() },
                         pinned = c.pinned,
                         unread = c.unread,
                         onClick = { onResumeConversation(c.sessionId) },
@@ -317,7 +340,7 @@ fun MainMenuDrawer(
                     )
                 }
             }
-            if (conversations.isNotEmpty() && conversationsError != null) {
+            if (!conversationSearch.isActive && conversations.isNotEmpty() && conversationsError != null) {
                 item("conversations-error") {
                     ConversationLoadError(
                         message = conversationsError,
@@ -325,15 +348,18 @@ fun MainMenuDrawer(
                     )
                 }
             }
-            item("conversations-paging") {
-                ListPagingFooter(
-                    listState = listState,
-                    boundaryKey = "conversations-paging",
-                    paging = conversationsPaging,
-                    loadAction = "more conversations",
-                    onLoadMore = onLoadMoreConversations,
-                    modifier = Modifier.padding(horizontal = 12.dp),
-                )
+            // The gateway answers a search with every match it has; only the plain list pages.
+            if (!conversationSearch.isActive) {
+                item("conversations-paging") {
+                    ListPagingFooter(
+                        listState = listState,
+                        boundaryKey = "conversations-paging",
+                        paging = conversationsPaging,
+                        loadAction = "more conversations",
+                        onLoadMore = onLoadMoreConversations,
+                        modifier = Modifier.padding(horizontal = 12.dp),
+                    )
+                }
             }
             }
         }
@@ -449,6 +475,85 @@ private fun MenuActionBar(
             }
         }
     }
+}
+
+@Composable
+private fun ConversationSearchField(query: String, onChange: (String) -> Unit) {
+    val colors = OmTheme.colors
+    val keyboard = LocalSoftwareKeyboardController.current
+    val placeholder = stringResource(R.string.conversations_search)
+    // The coordinator's copy arrives a beat after each key; the field keeps its own so fast typing
+    // never loses a character, and follows the coordinator when it clears the search.
+    var text by remember { mutableStateOf(query) }
+    LaunchedEffect(query) { if (query.isEmpty()) text = "" }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 6.dp)
+            .clip(CircleShape)
+            .background(colors.bgSecondary)
+            .heightIn(min = 44.dp)
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(Icons.Outlined.Search, contentDescription = null, tint = colors.textMuted, modifier = Modifier.size(16.dp))
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+            BasicTextField(
+                value = text,
+                onValueChange = {
+                    text = it
+                    onChange(it)
+                },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
+                textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.textPrimary),
+                cursorBrush = SolidColor(colors.accent),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("menu.conversations.search")
+                    .semantics { contentDescription = placeholder },
+            )
+            if (text.isEmpty()) {
+                Text(
+                    placeholder,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.textMuted,
+                    modifier = Modifier.clearAndSetSemantics {},
+                )
+            }
+        }
+        if (text.isNotEmpty()) {
+            IconButton(
+                onClick = {
+                    text = ""
+                    onChange("")
+                },
+                modifier = Modifier.size(32.dp),
+            ) {
+                Icon(
+                    Icons.Filled.Cancel,
+                    contentDescription = stringResource(R.string.conversations_search_clear),
+                    tint = colors.textMuted,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ConversationSearchStatus(search: ConversationSearchState) {
+    val colors = OmTheme.colors
+    Text(
+        search.error ?: stringResource(
+            if (search.searching) R.string.conversations_searching else R.string.conversations_no_match,
+        ),
+        style = MaterialTheme.typography.bodySmall,
+        color = if (search.error != null) colors.warning else colors.textSecondary,
+        modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+    )
 }
 
 @Composable
@@ -572,6 +677,8 @@ private fun MenuRow(
 @Composable
 private fun ConversationDrawerRow(
     title: String,
+    /** The passage a search matched; null outside a search. */
+    snippet: String?,
     pinned: Boolean,
     unread: Boolean,
     onClick: () -> Unit,
@@ -619,15 +726,25 @@ private fun ConversationDrawerRow(
                 )
                 Spacer(Modifier.width(6.dp))
             }
-            Text(
-                title,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = if (unread) FontWeight.SemiBold else null,
-                color = colors.textPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
+            Column(Modifier.weight(1f)) {
+                Text(
+                    title,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = if (unread) FontWeight.SemiBold else null,
+                    color = colors.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (snippet != null) {
+                    Text(
+                        snippet,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.textSecondary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
         }
         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
             DropdownMenuItem(

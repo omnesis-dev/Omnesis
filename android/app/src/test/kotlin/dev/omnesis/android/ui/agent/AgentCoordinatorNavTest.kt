@@ -144,6 +144,38 @@ class AgentCoordinatorNavTest {
         return predicate()
     }
 
+    private fun coordinatorSearching(answer: MockResponse) = coordinator().also {
+        server.dispatcher = routing(conversations = answer)
+        it.attachForTesting(client(), eventSource(), AgentCoordinator.UiState(hasClient = true))
+    }
+
+    @Test
+    fun conversation_search_asks_once_typing_pauses_and_blank_ends_it() {
+        val coord = coordinatorSearching(
+            MockResponse().setBody("""{"conversations":[{"id":"s1","title":"Garden plan","match":{"snippet":"tomatoes in May"}}]}"""),
+        )
+        coord.searchConversations("tom")
+        coord.searchConversations("tomatoes ")
+        assertTrue(coord.state.value.conversationSearch.searching)
+        assertTrue(await { !coord.state.value.conversationSearch.searching })
+        assertEquals(listOf("s1"), coord.state.value.conversationSearch.results.map { it.sessionId })
+        assertEquals("tomatoes ", coord.state.value.conversationSearch.query)
+        val asked = generateSequence { server.takeRequest(50, java.util.concurrent.TimeUnit.MILLISECONDS) }
+            .mapNotNull { it.requestUrl?.queryParameter("q") }.toList()
+        assertEquals(listOf("tomatoes"), asked)
+        coord.searchConversations("")
+        assertEquals(ConversationSearchState(), coord.state.value.conversationSearch)
+    }
+
+    @Test
+    fun a_failed_conversation_search_says_so_instead_of_finding_nothing() {
+        val coord = coordinatorSearching(MockResponse().setResponseCode(500))
+        coord.searchConversations("tomatoes")
+        assertTrue(await { coord.state.value.conversationSearch.error != null })
+        assertFalse(coord.state.value.conversationSearch.searching)
+        assertTrue(coord.state.value.conversationSearch.results.isEmpty())
+    }
+
     @Test
     fun ephemeral_gate_auto_flushes_when_no_card_is_composed() {
         val coord = coordinator()

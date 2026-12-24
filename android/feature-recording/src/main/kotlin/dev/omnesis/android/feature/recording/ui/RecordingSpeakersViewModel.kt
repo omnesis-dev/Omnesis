@@ -109,17 +109,20 @@ class RecordingSpeakersViewModel @Inject constructor(
     }
 
     fun setSelf(speaker: Int) =
-        change(speaker, SpeakerMapping.Self) { it.copy(isSelf = true, personId = null, name = null) }
+        change(speaker, SpeakerMapping.Self) { it.said(isSelf = true) }
 
     fun choosePerson(speaker: Int, person: PersonSummary) {
         closePicker()
+        setPerson(speaker, person.id, person.displayName)
+    }
+
+    /** Say a speaker, or someone present without a turn ([ALSO_PRESENT]), is this person. */
+    fun setPerson(speaker: Int, personId: String, name: String) {
         if (speaker == ALSO_PRESENT) {
-            addParticipant(NewParticipant.Person(person.id), person.displayName)
+            addParticipant(NewParticipant.Person(personId), name)
             return
         }
-        change(speaker, SpeakerMapping.Person(person.id)) {
-            it.copy(isSelf = false, personId = person.id, name = person.displayName)
-        }
+        change(speaker, SpeakerMapping.Person(personId)) { it.said(personId = personId, name = name) }
     }
 
     /** Give the speaker a name that is not one of the people Omnesis knows. */
@@ -130,11 +133,11 @@ class RecordingSpeakersViewModel @Inject constructor(
             addParticipant(NewParticipant.Name(name), name)
             return
         }
-        change(speaker, SpeakerMapping.Name(name)) { it.copy(isSelf = false, personId = null, name = name) }
+        change(speaker, SpeakerMapping.Name(name)) { it.said(name = name) }
     }
 
     fun clear(speaker: Int) =
-        change(speaker, SpeakerMapping.Clear) { it.copy(isSelf = false, personId = null, name = null) }
+        change(speaker, SpeakerMapping.Clear) { it.said() }
 
     /** Take someone off the people present without a turn. */
     fun removeParticipant(key: String) {
@@ -300,6 +303,9 @@ class RecordingSpeakersViewModel @Inject constructor(
     companion object {
         /** The picker or name target that adds someone present without a turn; speakers start at 1. */
         const val ALSO_PRESENT = 0
+
+        /** The picker target that chooses whose voice to enrol. */
+        const val NEW_VOICE = -1
         const val ARG_RECORDING_ID = "recordingId"
         const val ARG_TITLE = "title"
         const val SEARCH_DEBOUNCE_MS = 300L
@@ -308,6 +314,10 @@ class RecordingSpeakersViewModel @Inject constructor(
         private const val SAVE_FAILED = "The change could not be saved. Try again."
     }
 }
+
+/** The speaker as the owner says it is, no longer as the gateway recognised it. */
+private fun RecordingSpeakerDto.said(isSelf: Boolean = false, personId: String? = null, name: String? = null) =
+    copy(isSelf = isSelf, personId = personId, name = name, selfMatched = false, voiceMatched = false)
 
 /** A participant's name, or a stand-in for a person whose name the gateway does not know. */
 internal fun participantLabel(participant: RecordingParticipantDto): String =

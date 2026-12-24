@@ -58,6 +58,8 @@ data class StatusSnapshot(
     val dictation: DictationStatusDto? = null,
     /** The same Ask/Tell decision gate used by the Watch capture flow. */
     val watchCapture: WatchCaptureStatusDto? = null,
+    /** Whether a model can compile new watches. Absent while Watches is off, and on an older gateway. */
+    val watchCompiler: WatchCompilerStatusDto? = null,
     /**
      * Optional features a client must ask about before offering them, each named with the
      * protocol versions the gateway speaks (`{ min, max }`). Kept as raw JSON because the map
@@ -72,6 +74,8 @@ data class StatusSnapshot(
      */
     @SerialName("tailscaleEmbed")
     val tailscaleEmbedWire: JsonElement? = null,
+    /** The program that runs this gateway and what it depends on. Absent when nobody manages it. */
+    val managed: ManagedInstallation? = null,
 ) {
     /** The gateway runs its own Tailscale device and admits devices through it. Absent or unreadable is false. */
     val tailscaleEmbed: Boolean
@@ -94,6 +98,14 @@ data class StatusSnapshot(
     /** The gateway lets a paired phone create and change access levels. */
     val accessLevelEditing: Boolean
         get() = speaks("accessLevelEditing", 1)
+
+    /**
+     * The gateway takes from a paired phone the owner decisions its portal takes: privacy
+     * policies, moving or disconnecting a connected app, hooks, host agents and updating the
+     * gateway's host. Absent on a gateway that takes them only in its portal.
+     */
+    val ownerActions: Boolean
+        get() = speaks("ownerActions", 1)
 
     /**
      * The gateway takes a conversation recorded on the phone in chunks
@@ -140,6 +152,13 @@ data class StatusSnapshot(
      */
     val watchTaskConfirm: Boolean
         get() = speaks("watchTaskConfirm", 1)
+
+    /**
+     * The gateway lets the owner pause and resume a watch
+     * (`POST /admin/watch/watches/:id/pause` and `…/resume`).
+     */
+    val watchOwnerPause: Boolean
+        get() = speaks("watchOwnerPause", 1)
 
     /**
      * The gateway follows a connected app's watch request while it compiles
@@ -213,6 +232,10 @@ data class StatusSnapshot(
         val tableDisplayName: String? = null,
     )
 }
+
+/** Whether a model is assigned to turn requests into watches (`watchCompiler` on `GET /status`). */
+@Serializable
+data class WatchCompilerStatusDto(val modelAssigned: Boolean = true)
 
 /** `GET /whoami`. */
 @Serializable

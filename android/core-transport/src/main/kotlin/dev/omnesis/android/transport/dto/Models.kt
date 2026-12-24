@@ -215,6 +215,8 @@ data class InferenceOverview(
     val backends: Map<String, BackendStatus> = emptyMap(),
     /** Experimental Codex backend status; present only when the gateway exposes it. */
     val codex: CodexBackendStatus? = null,
+    /** Claude Code on the gateway's computer. Absent on older gateways. */
+    val claudeCode: ClaudeCodeBackendStatus? = null,
     val assignments: Map<String, ResolvedAssignment> = emptyMap(),
     val health: ModelHealth = ModelHealth(),
     /**

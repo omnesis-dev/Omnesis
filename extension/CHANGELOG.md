@@ -1,5 +1,13 @@
 # @omnesis/extension
 
+## 0.10.4
+
+### Patch Changes
+
+- @omnesis/core@0.10.4
+  - @omnesis/provider-web@0.10.4
+  - @omnesis/types@0.10.4
+
 ## 0.10.3
 
 ### Patch Changes

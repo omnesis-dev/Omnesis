@@ -493,6 +493,7 @@ describe("HttpTranscriber segments", () => {
     expect(parseVerboseSegments([{ start: "0", end: 1, text: "x" }])).toBeUndefined();
     expect(parseVerboseSegments([])).toEqual([]);
     expect(parseVerboseSegments([{ start: 0, end: 1, text: " " }])).toEqual([]);
+    expect(parseVerboseSegments([{ start: 0, end: 1, text: " [BLANK_AUDIO]" }])).toEqual([]);
     expect(parseVerboseSegments([{ start: 0.25, end: 1, text: " x " }])).toEqual([
       { startMs: 250, endMs: 1_000, text: "x" },
     ]);
@@ -566,6 +567,7 @@ describe("encodeMultipart", () => {
 describe("parseTranscriptText", () => {
   test("keeps a plain transcript as it is", () => {
     expect(parseTranscriptText("  hello there \n")).toEqual({ text: "hello there" });
+    expect(parseTranscriptText("hello there. [BLANK_AUDIO]")).toEqual({ text: "hello there." });
   });
 
   test("drops the language Qwen3-ASR writes ahead of the words and keeps it as a code", () => {

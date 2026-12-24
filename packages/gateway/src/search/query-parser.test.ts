@@ -6,14 +6,15 @@ import { literalQuery, parseQuery } from "./query-parser.js";
 
 describe("literalQuery", () => {
   test("reads no filter syntax from prose that parseQuery would", () => {
-    const prose = "Ticket #4821 moved   from:billing to: support after 2026-03-01, type:refund";
+    const prose =
+      "Ticket #refund4821 moved   from:billing to: support after 2026-03-01, type:refund";
     expect(Object.keys(parseQuery(prose).filters).sort()).toEqual([
       "documentTypes",
       "personFilters",
       "tags",
     ]);
     expect(literalQuery(prose)).toEqual({
-      text: "Ticket #4821 moved from:billing to: support after 2026-03-01, type:refund",
+      text: "Ticket #refund4821 moved from:billing to: support after 2026-03-01, type:refund",
       filters: {},
       notices: [],
       tokens: [],
@@ -138,6 +139,12 @@ describe("parseQuery", () => {
     const result = parseQuery("meeting #urgent #work");
     expect(result.text.trim()).toBe("meeting");
     expect(result.filters.tags).toEqual(["urgent", "work"]);
+  });
+
+  test("a number after # is text, not a tag nobody uses", () => {
+    const result = parseQuery("PR #4821 rollout #2026plan #work tag:2026");
+    expect(result.text.trim()).toBe("PR #4821 rollout");
+    expect(result.filters.tags).toEqual(["2026", "2026plan", "work"]);
   });
 
   test("handles multiple filters", () => {

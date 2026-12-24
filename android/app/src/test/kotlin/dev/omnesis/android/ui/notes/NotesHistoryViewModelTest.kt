@@ -8,6 +8,7 @@ import dev.omnesis.android.transport.dto.*
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -21,6 +22,7 @@ import org.junit.Test
 class NotesHistoryViewModelTest {
     private val note = NoteEntryDto("note-1", "2026-07-13", "2026-07-13T10:00:00Z", "2026-07-13T10:00:00Z",
         "Water the balcony plants", transcription = "pending", agent = NoteAgentDto("running"))
+    private val lab = MutableStateFlow(LabFlags())
     private inner class Gateway : NotesHistoryGateway {
         var entries = listOf(note)
         var failure: Throwable? = null
@@ -40,10 +42,17 @@ class NotesHistoryViewModelTest {
             dayReads++
             return entries.filter { it.day == day }
         }
+        var combined: suspend (String) -> String? = { null }
+        val combinedAsked = mutableListOf<String>()
+        var mentions = emptyList<NoteMomentDto>()
+        override suspend fun references(day: String): NotesProvenanceDto {
+            combinedAsked += day
+            return NotesProvenanceDto(combined(day), mentions)
+        }
         override suspend fun edit(id: String, text: String): NoteEntryDto {
             editGate?.await()
             failure?.let { throw it }
-            return note.copy(text = text, agent = editedAgent, transcription = null)
+            return note.copy(text = text, updatedAt = "2026-07-13T11:00:00Z", agent = editedAgent, transcription = null)
         }
         override suspend fun delete(id: String) { failure?.let { throw it } }
         override suspend fun undo(seq: Long) { failure?.let { throw it } }
@@ -51,9 +60,58 @@ class NotesHistoryViewModelTest {
     @Before fun setup() { Dispatchers.setMain(UnconfinedTestDispatcher()) }
     @After fun teardown() { Dispatchers.resetMain() }
 
+    @Test fun each_loaded_day_gets_the_link_the_gateway_has_for_it() = runTest {
+        val gateway = Gateway()
+        gateway.entries = listOf(note, note.copy(id = "note-2"), note.copy(id = "note-3", day = "2026-07-12"),
+            note.copy(id = "note-4", day = "2026-07-11"))
+        gateway.combined = { day ->
+            when (day) {
+                "2026-07-13" -> "doc-13"
+                "2026-07-12" -> throw java.io.IOException("offline")
+                else -> null
+            }
+        }
+        val vm = NotesHistoryViewModel(gateway, lab)
+        assertEquals(mapOf("2026-07-13" to "doc-13", "2026-07-11" to null), vm.state.value.references.mapValues { it.value.documentId })
+        assertEquals(listOf("2026-07-13", "2026-07-12", "2026-07-11"), gateway.combinedAsked)
+        gateway.combinedAsked.clear()
+        vm.refresh()
+        assertEquals("a known link is not asked for again", listOf("2026-07-12", "2026-07-11"), gateway.combinedAsked)
+    }
+
+    @Test fun a_gateway_without_combined_notes_is_asked_once_and_shows_the_notes() = runTest {
+        val gateway = Gateway()
+        gateway.entries = listOf(note, note.copy(id = "note-2", day = "2026-07-12"))
+        gateway.combined = { throw GatewayException.NotFound() }
+        val vm = NotesHistoryViewModel(gateway, lab)
+        assertEquals(listOf("2026-07-13"), gateway.combinedAsked)
+        assertTrue(vm.state.value.references.isEmpty())
+        assertEquals(2, vm.state.value.entries.size)
+        assertNull(vm.state.value.error)
+    }
+
+    @Test fun a_day_is_read_again_when_its_notes_change_and_while_its_list_is_open() = runTest {
+        val gateway = Gateway()
+        gateway.entries = listOf(note.copy(transcription = null), note.copy(id = "note-2", day = "2026-07-12"))
+        gateway.combined = { "doc-$it" }
+        val vm = NotesHistoryViewModel(gateway, lab)
+        gateway.combinedAsked.clear()
+        gateway.mentions = listOf(NoteMomentDto("m1", "Workshop"))
+        vm.select(note.id)
+        vm.edit("The workshop is on Sunday")
+        assertEquals("only the edited day", listOf("2026-07-13"), gateway.combinedAsked)
+        assertEquals(gateway.mentions, vm.state.value.references["2026-07-13"]?.mentions)
+        gateway.combined = { throw java.io.IOException("offline") }
+        vm.refreshReferences("2026-07-13")
+        assertEquals(gateway.mentions, vm.state.value.references["2026-07-13"]?.mentions)
+        assertFalse(vm.state.value.showsBrain)
+        lab.value = LabFlags(brain = true)
+        assertTrue(vm.state.value.showsBrain)
+    }
+
     @Test fun edit_uses_gateway_receipt_and_supersedes_pending_transcript() = runTest {
         val gateway = Gateway()
-        val vm = NotesHistoryViewModel(gateway)
+        val vm = NotesHistoryViewModel(gateway, lab)
         vm.select(note.id)
         vm.edit("Updated note")
         assertEquals("Updated note", vm.state.value.selected?.text)
@@ -66,7 +124,7 @@ class NotesHistoryViewModelTest {
         gateway.entries = listOf(note.copy(transcription = null,
             agent = NoteAgentDto("done", NoteReceiptDto("Added the workshop."))))
         gateway.editedAgent = NoteAgentDto("pending")
-        val vm = NotesHistoryViewModel(gateway)
+        val vm = NotesHistoryViewModel(gateway, lab)
         vm.select(note.id)
         vm.edit("Move the workshop to Sunday")
         assertEquals("pending", vm.state.value.selected?.agent?.state)
@@ -84,7 +142,7 @@ class NotesHistoryViewModelTest {
         gateway.entries = listOf(note.copy(transcription = null,
             agent = NoteAgentDto("done", NoteReceiptDto("Added the workshop."))))
         gateway.editedAgent = NoteAgentDto("pending")
-        val vm = NotesHistoryViewModel(gateway)
+        val vm = NotesHistoryViewModel(gateway, lab)
         vm.select(note.id)
         gateway.gate = CompletableDeferred()
         vm.refresh()
@@ -97,7 +155,7 @@ class NotesHistoryViewModelTest {
 
     @Test fun already_deleted_note_converges_without_error() = runTest {
         val gateway = Gateway()
-        val vm = NotesHistoryViewModel(gateway)
+        val vm = NotesHistoryViewModel(gateway, lab)
         gateway.failure = GatewayException.NotFound()
         vm.select(note.id)
         vm.delete()
@@ -107,7 +165,7 @@ class NotesHistoryViewModelTest {
 
     @Test fun already_deleted_note_closes_editor_on_edit() = runTest {
         val gateway = Gateway()
-        val vm = NotesHistoryViewModel(gateway)
+        val vm = NotesHistoryViewModel(gateway, lab)
         gateway.failure = GatewayException.NotFound()
         vm.select(note.id)
         vm.edit("Update")
@@ -117,7 +175,7 @@ class NotesHistoryViewModelTest {
 
     @Test fun stale_refresh_cannot_resurrect_deleted_note() = runTest {
         val gateway = Gateway()
-        val vm = NotesHistoryViewModel(gateway)
+        val vm = NotesHistoryViewModel(gateway, lab)
         gateway.gate = CompletableDeferred()
         vm.refresh()
         vm.select(note.id)
@@ -128,7 +186,7 @@ class NotesHistoryViewModelTest {
 
     @Test fun quiet_refresh_updates_pending_notes_without_resetting_selection() = runTest {
         val gateway = Gateway()
-        val vm = NotesHistoryViewModel(gateway)
+        val vm = NotesHistoryViewModel(gateway, lab)
         vm.select(note.id)
         gateway.entries = listOf(note.copy(text = "Gateway transcript", transcription = null,
             agent = NoteAgentDto("done", NoteReceiptDto("Remembered."))))
@@ -145,7 +203,7 @@ class NotesHistoryViewModelTest {
         val gateway = Gateway()
         val fresh = note.copy(transcription = null, agent = null, receivedAt = java.time.Instant.now().toString())
         gateway.entries = listOf(fresh)
-        val vm = NotesHistoryViewModel(gateway)
+        val vm = NotesHistoryViewModel(gateway, lab)
         assertTrue(noteNeedsRefresh(fresh))
         assertNull(noteStatus(fresh))
         gateway.entries = listOf(fresh.copy(agent = NoteAgentDto("done", NoteReceiptDto("Remembered."))))
@@ -165,7 +223,7 @@ class NotesHistoryViewModelTest {
     @Test fun selecting_settled_note_reads_current_day() = runTest {
         val gateway = Gateway()
         gateway.entries = listOf(note.copy(transcription = null, agent = null))
-        val vm = NotesHistoryViewModel(gateway)
+        val vm = NotesHistoryViewModel(gateway, lab)
         gateway.entries = listOf(note.copy(text = "Edited on another device", transcription = null, agent = null))
         vm.select(note.id)
         assertEquals("Edited on another device", vm.state.value.selected?.text)
@@ -173,7 +231,7 @@ class NotesHistoryViewModelTest {
     @Test fun selecting_during_edit_does_not_start_a_stale_day_read() = runTest {
         val gateway = Gateway()
         gateway.entries = listOf(note, note.copy(id = "note-2"))
-        val vm = NotesHistoryViewModel(gateway)
+        val vm = NotesHistoryViewModel(gateway, lab)
         vm.select(note.id)
         val before = gateway.dayReads
         gateway.editGate = CompletableDeferred()
@@ -188,7 +246,7 @@ class NotesHistoryViewModelTest {
         val gateway = Gateway()
         val settled = note.copy(transcription = null, agent = NoteAgentDto("done", NoteReceiptDto("Remembered.")))
         gateway.entries = listOf(settled)
-        val vm = NotesHistoryViewModel(gateway)
+        val vm = NotesHistoryViewModel(gateway, lab)
         assertTrue(vm.state.value.entries.none { noteNeedsRefresh(it) })
         val captured = settled.copy(id = "new-capture", text = "The rehearsal room key is in the desk drawer.")
         gateway.entries = listOf(captured, settled)
@@ -202,7 +260,7 @@ class NotesHistoryViewModelTest {
         gateway.entries = listOf(settled, older)
         gateway.headPage = NotesHistoryDto(listOf(settled), NotesPageInfoDto(hasMore = true, nextCursor = "old-cursor"))
         gateway.pages = mapOf("old-cursor" to NotesHistoryDto(listOf(older), NotesPageInfoDto()))
-        val vm = NotesHistoryViewModel(gateway)
+        val vm = NotesHistoryViewModel(gateway, lab)
         vm.loadMore()
         vm.select(older.id)
         val fresh = settled.copy(id = "fresh", capturedAt = "2026-07-14T10:00:00Z")

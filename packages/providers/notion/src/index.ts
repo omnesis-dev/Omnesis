@@ -181,6 +181,7 @@ export default defineProvider<NotionContext>({
       name: "Notion Pages",
       description: "Pages from your Notion workspace",
       unitName: "pages",
+      catalogRank: 80,
       urlPatterns: [{ regex: "notion\\.so/[^?#]*([a-f0-9]{32})(?:[?].*|)$", idGroup: 1 }],
       // Notion's web app — `notion.so` also covers `www.notion.so` and any
       // `*.notion.so` workspace subdomain via the subdomain-match rule. Pages

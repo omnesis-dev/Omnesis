@@ -2,10 +2,11 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { execFile, spawn } from "node:child_process";
-import { createReadStream } from "node:fs";
+import { constants, createReadStream } from "node:fs";
 import { createServer, type Server } from "node:http";
 import {
   chmod,
+  copyFile,
   mkdir,
   mkdtemp,
   readFile,
@@ -64,6 +65,53 @@ if (args[0] === 'find-generic-password') {
       !(fs.existsSync(noop)&&fs.readFileSync(noop,'utf8')===option('-s')))fs.rmSync(file, { force: true });
 }
 else process.exit(2);
+`;
+}
+
+/**
+ * The two Secret Service commands over the same private files. Items carry no lock of their own;
+ * the collection reports locked while the fixture's lock file exists.
+ */
+export function desktopSecretServiceFixtureProgram(
+  root: string,
+  tool: "secret-tool" | "busctl",
+  node: string = process.execPath,
+): string {
+  return `#!${node}
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const args = process.argv.slice(2);
+const locked = fs.existsSync(${JSON.stringify(join(root, "keychain-locked"))});
+const service = '/org/freedesktop/secrets', login = service + '/collection/login';
+const entry = words => {
+  if (words.length !== 4 || words[0] !== 'service' || !['account', 'username'].includes(words[2])) process.exit(2);
+  const key = crypto.createHash('sha256').update(JSON.stringify([words[1], words[3]])).digest('hex');
+  return path.join(${JSON.stringify(join(root, "keychain"))}, key);
+};
+if (${JSON.stringify(tool)} === 'busctl') {
+  const method = args.indexOf('GetAll'), search = args.indexOf('SearchItems');
+  if (method !== -1 && args[2] === 'org.freedesktop.secrets')
+    process.stdout.write(args[3] === login
+      ? 'a{sv} 1 "Locked" b ' + locked + String.fromCharCode(10)
+      : 'a{sv} 1 "Collections" ao 1 "' + login + '"' + String.fromCharCode(10));
+  else if (search !== -1) {
+    const found = fs.existsSync(entry(args.slice(search + 3)));
+    process.stdout.write((found ? 'aoao 1 "' + login + '/1" 0' : 'aoao 0 0') + String.fromCharCode(10));
+  } else process.exit(2);
+} else if (args[0] === 'lookup') {
+  const file = entry(args.slice(1));
+  if (locked || !fs.existsSync(file)) process.exit(1);
+  process.stdout.write(fs.readFileSync(file, 'utf8'));
+} else if (args[0] === 'store') {
+  if (locked || args[1] !== '--collection=login') process.exit(1);
+  const file = entry(args.slice(4)), temporary = file + '.' + process.pid;
+  fs.writeFileSync(temporary, fs.readFileSync(0, 'utf8').replace(/\\n$/u, ''), { mode: 0o600 });
+  fs.renameSync(temporary, file);
+} else if (args[0] === 'clear') {
+  if (locked) process.exit(1);
+  fs.rmSync(entry(args.slice(1)), { force: true });
+} else process.exit(2);
 `;
 }
 
@@ -140,11 +188,33 @@ export function desktopFixtureRetirementFailure(result: {
   );
 }
 
-/** Linux source harness: fixed fake OS credentials, real desktop/core/daemons; native macOS proof is separate. */
 /** A bridge interaction as the native app receives it. */
 export type FixtureInteraction = { id: string; kind: string; [key: string]: unknown };
 /** Kinds the app displays and never answers, matching the native store. */
 const DISPLAYED_INTERACTION_KINDS = new Set(["accountConnect", "ended"]);
+
+/**
+ * Whose rules the desktop runtime follows. "darwin" runs the source stand-ins for macOS, whose
+ * native proof is separate; "linux" is the production Linux path with its credential commands
+ * replaced by fakes.
+ */
+export type FixtureSystem = "darwin" | "linux";
+/** For a suite that runs once per system in a container of its own. */
+export const DEFAULT_SYSTEM: FixtureSystem =
+  process.env.OMNESIS_E2E_DESKTOP_SYSTEM === "linux" ? "linux" : "darwin";
+const PROFILE_VARIABLES = /^(?:OMNESIS_|XDG_)/u;
+
+/**
+ * Desktop processes look for commands beside their Node first. A system Node shares its folder
+ * with the real credential commands, which would then answer instead of the fixture's.
+ */
+async function privateNode(directory: string): Promise<string> {
+  await mkdir(directory, { mode: 0o700 });
+  const path = join(directory, "node");
+  await copyFile(process.execPath, path, constants.COPYFILE_FICLONE);
+  await chmod(path, 0o700);
+  return path;
+}
 
 /** Every fixture not yet closed: a failing request's other side often lives in another one. */
 const liveFixtures = new Set<DesktopRuntimeFixture>();
@@ -185,6 +255,7 @@ export function followAccountPages(
   };
 }
 
+/** Linux source harness: real desktop, core and daemons over private OS credentials. */
 export class DesktopRuntimeFixture {
   private constructor(
     readonly root: string,
@@ -192,7 +263,11 @@ export class DesktopRuntimeFixture {
     readonly relayUrl: string,
     private nodeExecutable: string,
     readonly profile: { configDir: string; instance: string; secretService: string },
+    readonly system: FixtureSystem,
   ) {}
+  get secretBackend() {
+    return this.system === "linux" ? "secret-service" : "macos-keychain";
+  }
   private ownedBridgeEntry: string | undefined;
   /** A copied fixture Node keeps its real executable path, including an actual packaged epoch. */
   async useOwnedNodeExecutable(path: string): Promise<void> {
@@ -225,23 +300,32 @@ export class DesktopRuntimeFixture {
   get home() {
     return join(this.root, "home");
   }
-  get environment(): NodeJS.ProcessEnv {
+  /** What decides the profile, and nothing else: the same for its selection and every process. */
+  private static systemEnvironment(root: string, system: FixtureSystem): NodeJS.ProcessEnv {
+    const home = join(root, "home");
     return {
       ...Object.fromEntries(
         Object.entries(process.env).filter(
           ([key]) =>
-            !key.startsWith("OMNESIS_") &&
+            !PROFILE_VARIABLES.test(key) &&
             key !== "NODE_OPTIONS" &&
             key !== "NODE_EXTRA_CA_CERTS" &&
             key !== "NODE_TLS_REJECT_UNAUTHORIZED",
         ),
       ),
-      HOME: this.home,
-      USERPROFILE: this.home,
-      PATH: join(this.root, "tools") + delimiter + (process.env.PATH ?? ""),
+      HOME: home,
+      USERPROFILE: home,
+      PATH: join(root, "tools") + delimiter + (process.env.PATH ?? ""),
+      OMNESIS_DESKTOP_TEST_PLATFORM: system,
+      ...(system === "linux" ? { XDG_RUNTIME_DIR: join(root, "run") } : {}),
+    };
+  }
+  get environment(): NodeJS.ProcessEnv {
+    return {
+      ...DesktopRuntimeFixture.systemEnvironment(this.root, this.system),
       OMNESIS_CONFIG_DIR: this.profile.configDir,
       OMNESIS_SECRET_SERVICE: this.profile.secretService,
-      OMNESIS_SECRET_STORE: "macos-keychain",
+      OMNESIS_SECRET_STORE: this.secretBackend,
       // The bridge's private log. The daemon, gateway and collector each log
       // beside it in their own file, as they do under the native app, so a
       // failure can show what they were doing; their output is discarded.
@@ -249,7 +333,9 @@ export class DesktopRuntimeFixture {
     };
   }
   get logDirectory() {
-    return join(this.home, "Library", "Logs", "Omnesis Desktop");
+    return this.system === "linux"
+      ? join(this.home, ".local", "state", "omnesis-desktop", "logs")
+      : join(this.home, "Library", "Logs", "Omnesis Desktop");
   }
   /** What this fixture's processes logged from `since` on, one section per file. */
   async logWindow(since: number): Promise<string> {
@@ -293,12 +379,14 @@ export class DesktopRuntimeFixture {
       relayUrl?: string;
       prepareInstall?: boolean;
       gatewayEnv?: NodeJS.ProcessEnv;
+      system?: FixtureSystem;
     } = {},
   ) {
     if (process.platform !== "linux")
       throw new Error(
         "The source desktop fixture requires Linux and its fake OS keyring; use the native macOS qualification separately",
       );
+    const system = options.system ?? DEFAULT_SYSTEM;
     const root = await realpath(await mkdtemp(join(tmpdir(), "omnesis-managed-desktop-e2e-")));
     const relay = createServer((request, response) => {
       response.setHeader("content-type", "application/json");
@@ -317,7 +405,9 @@ export class DesktopRuntimeFixture {
         ? await createDesktopNodeAdapter(join(root, "node-runtime"), {
             startupObservation: options.startupObservation,
           })
-        : process.execPath;
+        : system === "linux"
+          ? await privateNode(join(root, "node-runtime"))
+          : process.execPath;
       const selected = await execute(
         nodeExecutable,
         [
@@ -327,7 +417,11 @@ export class DesktopRuntimeFixture {
           "-e",
           `const {desktopProfile} = await import(${JSON.stringify(profileModule)}); process.stdout.write(JSON.stringify(desktopProfile(${JSON.stringify(join(root, "home"))})));`,
         ],
-        { timeout: 10_000 },
+        {
+          env: DesktopRuntimeFixture.systemEnvironment(root, system),
+          cwd: resolve("."),
+          timeout: 10_000,
+        },
       );
       const fixture = new DesktopRuntimeFixture(
         root,
@@ -335,6 +429,7 @@ export class DesktopRuntimeFixture {
         options.relayUrl ?? `http://127.0.0.1:${address.port}`,
         nodeExecutable,
         JSON.parse(selected.stdout),
+        system,
       );
       await mkdir(join(root, "tools"), { recursive: true });
       await mkdir(join(root, "keychain"));
@@ -343,6 +438,15 @@ export class DesktopRuntimeFixture {
       const security = desktopKeychainFixtureProgram(root, nodeExecutable);
       await writeFile(join(root, "tools/security"), security, { mode: 0o700 });
       await chmod(join(root, "tools/security"), 0o700);
+      if (system === "linux") {
+        await mkdir(join(root, "run"), { mode: 0o700 });
+        for (const tool of ["secret-tool", "busctl"] as const)
+          await writeFile(
+            join(root, "tools", tool),
+            desktopSecretServiceFixtureProgram(root, tool, nodeExecutable),
+            { mode: 0o700 },
+          );
+      }
       if (options.prepareInstall !== false)
         await fixture.script(`
       const { prepareDesktopInstall } = await import(${JSON.stringify(bootstrap)});
@@ -393,7 +497,7 @@ export class DesktopRuntimeFixture {
     return this.explained(() => this.runScript(body));
   }
   private async runScript(body: string): Promise<string> {
-    const program = `const profile = ${JSON.stringify(this.profile)}; ${body}`;
+    const program = `const profile = ${JSON.stringify(this.profile)}, secretBackend = ${JSON.stringify(this.secretBackend)}; ${body}`;
     const result = await execute(
       this.nodeExecutable,
       ["--import", "tsx", "--input-type=module", "-e", program],
@@ -653,11 +757,30 @@ export class DesktopRuntimeFixture {
       if (plan.available === true) {
         if (typeof plan.confirmationId !== "string")
           throw new Error("Fixture removal was not confirmed");
-        // This source-only fixture substitutes the OS authority adapter explicitly.
-        // It runs no vendor SDKs; actual native orphan/descriptor proof belongs to macOS tests.
-        const removal = new URL("../../../cli/src/desktop/removal.ts", import.meta.url).href;
-        const result = JSON.parse(
-          await this.script(`
+        if (this.system === "linux") await this.eraseWithProductionAuthority(plan.confirmationId);
+        else await this.eraseWithSourceAuthority(plan.confirmationId);
+      }
+      await rm(this.root, { recursive: true, force: true });
+    } finally {
+      liveFixtures.delete(this);
+      await new Promise<void>((done, reject) =>
+        this.relay.close((error) => (error ? reject(error) : done())),
+      );
+    }
+  }
+  private requireErased(result: { status?: unknown; data?: unknown; keyring?: unknown }): void {
+    if (result.status !== "retired" || result.data !== "erased" || result.keyring !== "cleared")
+      throw desktopFixtureRetirementFailure(result);
+  }
+  private async eraseWithProductionAuthority(confirmationId: string): Promise<void> {
+    this.requireErased(await this.command("remove", { confirmationId, eraseData: true }));
+  }
+  private async eraseWithSourceAuthority(confirmationId: string): Promise<void> {
+    // This source-only fixture substitutes the OS authority adapter explicitly.
+    // It runs no vendor SDKs; actual native orphan/descriptor proof belongs to macOS tests.
+    const removal = new URL("../../../cli/src/desktop/removal.ts", import.meta.url).href;
+    const result = JSON.parse(
+      await this.script(`
           const {readFile} = await import('node:fs/promises');
           const config=JSON.parse(await readFile(profile.configDir+'/omnesis.json','utf8'));
           for(const selected of Object.values(config.inference?.assignments??{})) {
@@ -668,7 +791,7 @@ export class DesktopRuntimeFixture {
           const {removeDesktopInstall,finishDesktopErase}=await import(${JSON.stringify(removal)});
           ${desktopFixturePurgeProgram(this.root)}
           const signal=new AbortController().signal;
-          const result=await removeDesktopInstall(profile,{eraseData:true,confirmationId:${JSON.stringify(plan.confirmationId)},signal},{
+          const result=await removeDesktopInstall(profile,{eraseData:true,confirmationId:${JSON.stringify(confirmationId)},signal},{
             purge:fixturePurge,
             executeErase:async(current,id,signal,operations)=>finishDesktopErase(current,id,signal,{
               ...operations,
@@ -680,16 +803,7 @@ export class DesktopRuntimeFixture {
           });
           process.stdout.write(JSON.stringify(result));
         `),
-        ) as { status?: unknown; data?: unknown; keyring?: unknown };
-        if (result.status !== "retired" || result.data !== "erased" || result.keyring !== "cleared")
-          throw desktopFixtureRetirementFailure(result);
-      }
-      await rm(this.root, { recursive: true, force: true });
-    } finally {
-      liveFixtures.delete(this);
-      await new Promise<void>((done, reject) =>
-        this.relay.close((error) => (error ? reject(error) : done())),
-      );
-    }
+    ) as { status?: unknown; data?: unknown; keyring?: unknown };
+    this.requireErased(result);
   }
 }

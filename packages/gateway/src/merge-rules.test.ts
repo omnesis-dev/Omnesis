@@ -456,6 +456,26 @@ describe("listMergeRules", () => {
     expect(matched[0].id).toBe(r.rule.id);
   });
 
+  test("touchesPersonId returns rules on the addresses of identities merged into the person", () => {
+    const seen = (email: string) =>
+      findOrCreatePerson(db, { role: "sender", emails: [email] }, "test", "2026-01-01")!;
+    const kept = seen("maya@example.com");
+    const absorbed = seen("maya@example.org");
+    const other = seen("jamie@example.com");
+    db.prepare("UPDATE people SET merged_into = ? WHERE id = ?").run(kept, absorbed);
+    const { rule } = createMergeRule(db, {
+      sideA: { aliasType: "email", alias: "maya@example.org" },
+      sideB: { aliasType: "email", alias: "maya@example.io" },
+      winnerSide: "a",
+    });
+
+    const touching = (id: string) =>
+      listMergeRules(db, { touchesPersonId: id }).map((found) => found.id);
+    expect(touching(kept)).toEqual([rule.id]);
+    expect(touching(absorbed)).toEqual([rule.id]);
+    expect(touching(other)).toEqual([]);
+  });
+
   test("keyset-pages touching rules by created time and id", () => {
     const aliceId = findOrCreatePerson(
       db,

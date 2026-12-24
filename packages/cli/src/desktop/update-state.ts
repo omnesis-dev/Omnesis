@@ -5,6 +5,8 @@ import { basename, dirname, join } from "node:path";
 import { assertNever } from "@omnesis/core";
 import { z } from "zod";
 import { gt, valid } from "semver";
+import { runningDesktopEpoch } from "./installed-runtime.js";
+import { desktopPlatform } from "./platform/index.js";
 import { readDesktopPrivateRecord, writeDesktopPrivateRecord } from "./private-record.js";
 import type { DesktopProfile } from "./environment.js";
 
@@ -81,7 +83,9 @@ export function desktopUpdateRecovery(state: DesktopUpdateState): "snapshot" | "
 export function desktopUpdateStatePath(profile: DesktopProfile): string {
   return join(`${profile.configDir}.bootstrap`, "update.json");
 }
+/** Names the code this process runs; null outside a packaged application. */
 export function desktopRuntimeEpoch(executable: string = process.execPath): string | null {
+  if (desktopPlatform.codeOwner === "installer") return runningDesktopEpoch();
   const epoch = basename(dirname(executable));
   return /^[a-f0-9]{64}$/.test(epoch) ? epoch : null;
 }

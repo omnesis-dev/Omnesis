@@ -304,10 +304,29 @@ struct SettingsView: View {
     }
 
     @ViewBuilder
+    private func modelsDestinationView(_ initialRole: String?) -> some View {
+        #if DEBUG
+        if destinationMode == .preview {
+            ModelsView(
+                previewOverview: ModelsPreviewData.overview(),
+                previewSystem: ModelsPreviewData.systemInfo(),
+                initialPickerRole: initialRole
+            )
+        } else {
+            ModelsView(initialPickerRole: initialRole)
+        }
+        #else
+        ModelsView(initialPickerRole: initialRole)
+        #endif
+    }
+
+    @ViewBuilder
+    // swiftlint:disable:next cyclomatic_complexity
     private func destinationView(_ destination: SettingsDestination) -> some View {
         switch destination {
         case .root: EmptyView()
         case .access: AccessHomeView()
+        case .debug: DebugHubView()
         case .permissions(let sourceId):
             SourcePermissionHealthView(focusedSourceId: sourceId)
         case .remotePermissions(let sourceId, let deviceId, let sourceName, let deviceName):
@@ -318,23 +337,10 @@ struct SettingsView: View {
                 deviceName: deviceName
             )
         case .models(let initialRole):
-            #if DEBUG
-            if destinationMode == .preview {
-                ModelsView(
-                    previewOverview: ModelsPreviewData.overview(),
-                    previewSystem: ModelsPreviewData.systemInfo(),
-                    initialPickerRole: initialRole
-                )
-            } else {
-                ModelsView(initialPickerRole: initialRole)
-            }
-            #else
-            ModelsView(initialPickerRole: initialRole)
-            #endif
+            modelsDestinationView(initialRole)
         case .devices:
             devicesDestinationView
-        case .lab:
-            labDestinationView
+        case .lab: labDestinationView
         case .notifications:
             notificationsDestinationView
         case .source(let source):
@@ -353,7 +359,8 @@ struct SettingsView: View {
             #else
             PrivacyPolicyScreen(familyId: familyId, name: name)
             #endif
-        case .omnesisAccount: OmnesisAccountView(model: omnesisAccount, client: store.admin)
+        case .recordingRestore: RecordingRestoreReviewView()
+        case .omnesisAccount, .gateway: GatewayDestinationView(destination: destination, account: omnesisAccount)
         }
     }
 
@@ -800,6 +807,7 @@ extension SettingsView {
             NavigationLink(value: SettingsDestination.models(initialRole: nil)) {
                 modelsSettingsLabel
             }
+            GatewaySettingsLink()
             if store.labAvailable {
                 NavigationLink(value: SettingsDestination.lab) {
                     Label("Omnesis Lab", systemImage: "flask")
@@ -819,6 +827,14 @@ extension SettingsView {
                 NavigationLink(value: SettingsDestination.access) {
                     Label("Access", systemImage: "person.badge.key")
                 }
+            }
+            if RecordingRestoreReviewModel.shared.isPaused {
+                NavigationLink(value: SettingsDestination.recordingRestore) {
+                    Label("Review restored recordings", systemImage: "pause.circle")
+                }
+            }
+            NavigationLink(value: SettingsDestination.debug) {
+                Label(DebugText.title, systemImage: "ladybug")
             }
             Button {
                 showAccessAuthorization = true

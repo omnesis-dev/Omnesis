@@ -208,8 +208,8 @@ GRADLE_EXTRA=""
 if [[ ${#TASKS[@]} -gt 0 ]]; then
   GRADLE_TASKS="${TASKS[*]}"
   # The Kotlin daemon heap the CI lanes give a build that compiles both app
-  # editions at once; the 2g from gradle.properties runs out now and then.
-  GRADLE_EXTRA="$GRADLE_EXTRA -Pkotlin.daemon.jvmargs=-Xmx3g"
+  # editions at once; the 3g from gradle.properties runs out.
+  GRADLE_EXTRA="$GRADLE_EXTRA -Pkotlin.daemon.jvmargs=-Xmx5g"
   [[ -n "$KEEP_GOING" ]] && GRADLE_EXTRA="$GRADLE_EXTRA --continue"
 elif [[ -n "$MODULE" ]]; then
   GRADLE_TASKS="$(unit_test_task "$MODULE")"

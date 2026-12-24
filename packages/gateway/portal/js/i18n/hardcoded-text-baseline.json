@@ -2,7 +2,6 @@
   "app.js": 4,
   "components/agent/parts.js": 6,
   "components/attachment-strip.js": 1,
-  "components/auth-flow.js": 2,
   "components/data-table.js": 1,
   "components/indexer-warming-card.js": 1,
   "components/relay-problems.js": 1,
@@ -15,7 +14,7 @@
   "views/add-source.js": 1,
   "views/agent.js": 3,
   "views/approval-hook.js": 46,
-  "views/audit/direct.js": 3,
+  "views/audit/direct.js": 2,
   "views/audit/shared.js": 1,
   "views/capture.js": 1,
   "views/cognition-bootstrap.js": 4,
@@ -39,6 +38,5 @@
   "views/watch-debug.js": 1,
   "views/watch-debug/history.js": 1,
   "views/watch-debug/pane.js": 1,
-  "views/watches/approval.js": 1,
-  "views/watches/installed.js": 11
+  "views/watches/approval.js": 1
 }

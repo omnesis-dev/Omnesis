@@ -476,7 +476,9 @@ final class DesktopSourceFlow {
                         "PATCH",
                         "admin/sources/\(pathPart(source.id))",
                         body: ["enabled": true]
-                    ) }
+                    ) } else if isRepair || (source.enabled && movingSource == nil && !moveAttemptedAccounts.contains(account)) {
+                        try await loadSignIn(account, current)
+                    }
                     if movingSource != nil || moveAttemptedAccounts.contains(account) { keptPausedAfterMove = !source.enabled }
                     continue
                 }
@@ -508,6 +510,16 @@ final class DesktopSourceFlow {
         try check(current)
         credentials = [:]
         complete = true
+    }
+
+    /// The collector keeps using the sign-in it had until it is told of the new one.
+    private func loadSignIn(_ account: String, _ current: Int) async throws {
+        guard auth?.state == "completed" else { return }
+        try check(current)
+        try await api.mutate("POST", "admin/sources/reauth-finalize", body: [
+            "deviceId": deviceId, "providerType": descriptor.provider?.id ?? descriptor.id,
+            "accountId": account, "sourceType": descriptor.id,
+        ])
     }
 
     func confirmMove() async {

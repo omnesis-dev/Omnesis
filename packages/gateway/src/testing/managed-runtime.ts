@@ -13,7 +13,11 @@ let configDir: string | undefined;
  * variable plus a configuration directory whose declaration owns the runtime, so
  * `runsInManagedRuntime` holds. The directory is shared by the test file and removed on exit.
  */
-export function managedRuntimeEnv(): { OMNESIS_DESKTOP_MANAGED: "1"; OMNESIS_CONFIG_DIR: string } {
+export function managedRuntimeEnv(): {
+  OMNESIS_DESKTOP_MANAGED: "1";
+  OMNESIS_SECRET_STORE: "macos-keychain";
+  OMNESIS_CONFIG_DIR: string;
+} {
   if (!configDir) {
     const dir = mkdtempSync(join(tmpdir(), "omnesis-managed-runtime-"));
     const declaration: ManagedInstallation = {
@@ -25,5 +29,9 @@ export function managedRuntimeEnv(): { OMNESIS_DESKTOP_MANAGED: "1"; OMNESIS_CON
     process.once("exit", () => rmSync(dir, { recursive: true, force: true }));
     configDir = dir;
   }
-  return { OMNESIS_DESKTOP_MANAGED: "1", OMNESIS_CONFIG_DIR: configDir };
+  return {
+    OMNESIS_DESKTOP_MANAGED: "1",
+    OMNESIS_SECRET_STORE: "macos-keychain",
+    OMNESIS_CONFIG_DIR: configDir,
+  };
 }

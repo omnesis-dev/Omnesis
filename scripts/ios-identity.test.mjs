@@ -1018,6 +1018,17 @@ describe.skipIf(process.platform === "win32")("iOS live gateway wrapper", () => 
       executable(join(bin, "xcodegen"), 'echo "project" >> "$TEST_CALLS"');
       executable(join(scripts, "ci/resolve-ios-packages.sh"), 'echo "packages" >> "$TEST_CALLS"');
       executable(
+        join(scripts, "ci/native-live-fixture.sh"),
+        `
+        echo "fixture:$1" >> "$TEST_CALLS"
+        if [[ "$1" == start ]]; then
+          mkdir -p "$OMNESIS_CONFIG_DIR-fixture"
+          : > "$OMNESIS_CONFIG_DIR-fixture/fixture.env"
+          echo "$OMNESIS_CONFIG_DIR-fixture"
+        fi
+      `,
+      );
+      executable(
         join(scripts, "synth-gateway.sh"),
         `
         echo "$1:$OMNESIS_SYNTH_READY_TIMEOUT" >> "$TEST_CALLS"
@@ -1110,8 +1121,10 @@ describe.skipIf(process.platform === "win32")("iOS live gateway wrapper", () => 
       "project",
       "packages",
       "discover:platform=iOS Simulator,id=00000000-0000-0000-0000-000000000017",
+      "fixture:start",
       "start:300",
       "stop:300",
+      "fixture:stop",
     ]);
     expect(result.stderr).toContain("SYNTH_GATEWAY_NOT_READY");
     expect(result.stderr).toContain("synthetic startup diagnostic");
@@ -1131,8 +1144,10 @@ describe.skipIf(process.platform === "win32")("iOS live gateway wrapper", () => 
       "project",
       "packages",
       "discover:platform=iOS Simulator,id=00000000-0000-0000-0000-000000000018",
+      "fixture:start",
       "start:300",
       "stop:300",
+      "fixture:stop",
     ]);
   });
 
@@ -1160,15 +1175,24 @@ describe.skipIf(process.platform === "win32")("iOS live gateway wrapper", () => 
     "project",
     "packages",
     discovered,
+    "fixture:start",
     "start:300",
     // The live tests use a genuinely paired owner phone.
     "pair:ios",
+    "fixture:seed",
   ];
 
   it("runs the live tests once and verifies their results", () => {
     const result = runWrapper({ xcodebuild: ["passed"] });
     expect(result.status, result.stderr).toBe(0);
-    expect(result.calls).toEqual([...beforeTests, "test:passed", "results", "verify", "stop:300"]);
+    expect(result.calls).toEqual([
+      ...beforeTests,
+      "test:passed",
+      "results",
+      "verify",
+      "stop:300",
+      "fixture:stop",
+    ]);
     expect(result.stdout).toContain("** TEST SUCCEEDED **");
   });
 
@@ -1183,6 +1207,7 @@ describe.skipIf(process.platform === "win32")("iOS live gateway wrapper", () => 
       "results",
       "verify",
       "stop:300",
+      "fixture:stop",
     ]);
     expect(result.stdout).toContain("Unable to find a device matching");
     expect(result.stderr).toContain("retrying once");
@@ -1197,19 +1222,26 @@ describe.skipIf(process.platform === "win32")("iOS live gateway wrapper", () => 
       discovered,
       "test:lost",
       "stop:300",
+      "fixture:stop",
     ]);
   });
 
   it("does not retry a test failure", () => {
     const result = runWrapper({ xcodebuild: ["failed", "passed"] });
     expect(result.status).toBe(65);
-    expect(result.calls).toEqual([...beforeTests, "test:failed", "stop:300"]);
+    expect(result.calls).toEqual([...beforeTests, "test:failed", "stop:300", "fixture:stop"]);
   });
 
   it("fails without a second test run when the destination does not come back", () => {
     const result = runWrapper({ xcodebuild: ["lost", "passed"], discoveryFailsAt: 2 });
     expect(result.status).toBe(71);
-    expect(result.calls).toEqual([...beforeTests, "test:lost", discovered, "stop:300"]);
+    expect(result.calls).toEqual([
+      ...beforeTests,
+      "test:lost",
+      discovered,
+      "stop:300",
+      "fixture:stop",
+    ]);
   });
 
   it("allows a cold macOS boot and uploads only failure logs after the live lane", () => {
@@ -1256,6 +1288,17 @@ function bootstrap(failedFeature = "") {
     );
     executable(join(bin, "xcodegen"), 'echo "project" >> "$TEST_CALLS"');
     executable(join(scripts, "ci/resolve-ios-packages.sh"), 'echo "packages" >> "$TEST_CALLS"');
+    executable(
+      join(scripts, "ci/native-live-fixture.sh"),
+      `
+      echo "fixture:$1" >> "$TEST_CALLS"
+      if [[ "$1" == start ]]; then
+        mkdir -p "$OMNESIS_CONFIG_DIR-fixture"
+        : > "$OMNESIS_CONFIG_DIR-fixture/fixture.env"
+        echo "$OMNESIS_CONFIG_DIR-fixture"
+      fi
+    `,
+    );
     executable(
       join(scripts, "synth-gateway.sh"),
       `
@@ -1323,13 +1366,16 @@ describe.skipIf(process.platform === "win32")("iOS live gateway Lab fixture", ()
       "project",
       "packages",
       "discovery",
+      "fixture:start",
       "start:experimental=1",
       "lab:tasks",
       "lab:watches",
       "people",
       "pair",
+      "fixture:seed",
       "xcodebuild",
       "stop",
+      "fixture:stop",
     ]);
   });
 
@@ -1340,7 +1386,7 @@ describe.skipIf(process.platform === "win32")("iOS live gateway Lab fixture", ()
       expect(result.status, result.stderr).toBe(22);
       expect(result.calls).toContain(`lab:${feature}`);
       expect(result.calls).not.toContain("xcodebuild");
-      expect(result.calls.at(-1)).toBe("stop");
+      expect(result.calls.slice(-2)).toEqual(["stop", "fixture:stop"]);
     },
   );
 });

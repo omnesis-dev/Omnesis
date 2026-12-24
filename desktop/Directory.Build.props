@@ -1,0 +1,26 @@
+<Project>
+  <PropertyGroup>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <AnalysisLevel>latest</AnalysisLevel>
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+    <InvariantGlobalization>false</InvariantGlobalization>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <!-- The product version. The packaging scripts pass it; a build during development reads it. -->
+    <Version Condition="'$(Version)' == ''">$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)../packages/cli/package.json')), '"version": "([^"]+)"').Groups[1].Value)</Version>
+    <Authors>Adrien Conrath</Authors>
+    <PackageLicenseExpression>AGPL-3.0-or-later</PackageLicenseExpression>
+  </PropertyGroup>
+  <!--
+    `-p:OmnesisAutomation=true` builds an application that tells the journey suite what it shows.
+    A release never sets it, and its output goes elsewhere so the two cannot be confused.
+  -->
+  <PropertyGroup Condition="'$(OmnesisAutomation)' == 'true'">
+    <DefineConstants>$(DefineConstants);AUTOMATION</DefineConstants>
+    <BaseIntermediateOutputPath>obj/automation/</BaseIntermediateOutputPath>
+    <BaseOutputPath>bin/automation/</BaseOutputPath>
+    <DefaultItemExcludes>$(DefaultItemExcludes);obj/**;bin/**</DefaultItemExcludes>
+  </PropertyGroup>
+</Project>

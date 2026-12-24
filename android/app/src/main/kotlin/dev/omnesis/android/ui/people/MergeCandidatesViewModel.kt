@@ -10,6 +10,7 @@ import dev.omnesis.android.designsystem.components.SourceIconModel
 import dev.omnesis.android.session.SessionManager
 import dev.omnesis.android.sources.SourceCatalog
 import dev.omnesis.android.transport.dto.MergeCandidatesResponse
+import dev.omnesis.android.transport.dto.MergeDecisionInspection
 import dev.omnesis.android.ui.common.CursorPagingState
 import dev.omnesis.android.ui.common.Loadable
 import dev.omnesis.android.ui.common.reloading
@@ -133,6 +134,8 @@ class MergeCandidatesViewModel @Inject constructor(
             )
         }
     }
+
+    suspend fun decision(id: String): MergeDecisionInspection = session.requireSession().search.mergeDecision(id)
 
     /** Merge the checked members of a cluster, then reload. Throws on failure. */
     suspend fun merge(personIds: List<String>): Int {

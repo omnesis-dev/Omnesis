@@ -51,5 +51,8 @@ class PairedFilterEditorGateway(private val session: SessionManager) : FilterEdi
     override suspend fun preview(policy: SourceFilter): FilterPreview = paired { owner.admin.filterPreview(policy) }
     override suspend fun unchecked(policy: SourceFilter, after: String?): FilterUncheckedRecords = paired { owner.admin.filterUnchecked(policy, after) }
     override suspend fun identifier(type: String, value: String): FilterIdentifierCheck = paired { owner.admin.checkFilterIdentifier(type, value) }
-    override suspend fun resync(sourceId: String) = paired { owner.admin.resyncSource(sourceId, ResyncMode.IN_PLACE) }
+    override suspend fun resync(sourceId: String) = paired {
+        owner.admin.resyncSource(sourceId, ResyncMode.IN_PLACE)
+        Unit
+    }
 }

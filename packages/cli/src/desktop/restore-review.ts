@@ -6,6 +6,7 @@ import { z } from "zod";
 import { CAPABILITY_ROLES, readSecretTextFile, type CapabilityRole } from "@omnesis/core";
 import { omnesisConfigSchema, type OmnesisConfig } from "@omnesis/config";
 import { pauseDesktopRestoreModels } from "./restore-models.js";
+import { desktopSecretBackend } from "./platform/index.js";
 import type { DesktopProfile } from "./environment.js";
 
 export const DESKTOP_RESTORE_REVIEW_FILE = "desktop-restore-review.json";
@@ -64,7 +65,7 @@ export async function readDesktopRestoreReview(
   const raw = await (dependencies.read ?? readSecretTextFile)(
     join(profile.configDir, DESKTOP_RESTORE_REVIEW_FILE),
     {
-      backend: "macos-keychain",
+      backend: desktopSecretBackend,
       service: profile.secretService,
       configDir: profile.configDir,
     },

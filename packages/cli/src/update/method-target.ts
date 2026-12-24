@@ -127,14 +127,32 @@ function releaseManifest(path: string, name: string) {
   return manifest.version;
 }
 
-export function launcherVersion(command: string, config: string, nodeBinDir: string) {
-  return execFileSync(command, ["--version"], {
-    cwd: homedir(),
-    encoding: "utf8",
-    timeout: 120000,
-    env: { ...process.env, PATH: nodeBinDir + ":" + SERVICE_BASE_PATH, OMNESIS_CONFIG_DIR: config },
-    stdio: ["ignore", "pipe", "inherit"],
-  }).trim();
+export function launcherVersion(
+  command: string,
+  config: string,
+  nodeBinDir: string,
+  timeout = 120_000,
+) {
+  try {
+    return execFileSync(command, ["--version"], {
+      cwd: homedir(),
+      encoding: "utf8",
+      timeout,
+      env: {
+        ...process.env,
+        PATH: nodeBinDir + ":" + SERVICE_BASE_PATH,
+        OMNESIS_CONFIG_DIR: config,
+      },
+      stdio: ["ignore", "pipe", "inherit"],
+    }).trim();
+  } catch (error) {
+    // The CLI reads a bare ETIMEDOUT as a gateway that does not answer.
+    if ((error as NodeJS.ErrnoException).code === "ETIMEDOUT")
+      refuseSwitch(
+        `${command} --version did not finish within ${timeout / 1000} seconds. Check that it runs, then retry.`,
+      );
+    throw error;
+  }
 }
 
 export function inspectTarget(

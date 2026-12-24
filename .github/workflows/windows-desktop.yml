@@ -1,0 +1,157 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (c) 2026 Adrien Conrath
+name: Windows desktop
+
+# Validates the experimental Windows application. Nothing here signs or publishes
+# an installer, and no release builds one.
+on:
+  workflow_call:
+    inputs:
+      target_sha:
+        description: Exact 40-character source commit
+        type: string
+        required: true
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: windows-desktop-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('{0}-{1}-{2}', github.event_name, github.run_id, inputs.target_sha || github.sha) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  # The application itself: its tests, then the journeys an owner makes, with a real pointer and
+  # keyboard on the runner's own desktop, against a library with invented records.
+  application:
+    name: application
+    runs-on: windows-2025
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_NOLOGO: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.target_sha || github.sha }}
+      - name: Keep tests off production services
+        id: production-network
+        shell: bash
+        run: $GITHUB_WORKSPACE/scripts/ci/production-network.sh isolate
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: npm
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: desktop/global.json
+      - name: Install dependencies
+        run: node scripts/ci/npm-ci.mjs --no-audit --no-fund
+      - name: Build the library's native modules
+        run: |
+          node scripts/ci/build-windows-sqlite.mjs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node scripts/ci/build-windows-usearch.mjs
+      - name: Test the application
+        # The .NET version is pinned in desktop/global.json, which only applies from that folder.
+        working-directory: desktop
+        run: dotnet test tests/Omnesis.Desktop.Shared.Tests
+      - name: Build the application the journeys drive
+        working-directory: desktop
+        run: dotnet build src/Omnesis.Desktop.WinUI -p:OmnesisAutomation=true
+      - name: Start a library with invented records
+        shell: bash
+        # A library refuses a folder that other accounts can write to, as they can the runner's own.
+        run: OMNESIS_CONFIG_DIR="$(cygpath -ml "$LOCALAPPDATA")/library" scripts/dev-instance.sh start
+      - name: Clear the desktop
+        # The runner's own console would cover the application.
+        run: (New-Object -ComObject Shell.Application).MinimizeAll()
+      - name: Keep Windows's own settings off the desktop
+        # A runner may start with a paging file Windows made up. Its settings then come up over the
+        # application at any time, first with a message about it.
+        run: |
+          $script = Join-Path $env:RUNNER_TEMP 'end-settings.ps1'
+          Set-Content $script @'
+          while ($true) {
+            Get-Process SystemProperties* | Stop-Process -Force
+            Start-Sleep -Milliseconds 500
+          }
+          '@
+          Start-Process pwsh -WindowStyle Hidden -ArgumentList '-NoProfile', '-File', $script
+      - name: Play the journeys
+        shell: bash
+        run: |
+          eval "$(OMNESIS_CONFIG_DIR="$(cygpath -ml "$LOCALAPPDATA")/library" scripts/dev-instance.sh info | grep '^export')"
+          node --import tsx packages/desktop-ui/journeys/local-windows.ts "$(cygpath -m "$RUNNER_TEMP")/journeys"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: ${{ !cancelled() }}
+        with:
+          name: windows-desktop-journeys
+          path: ${{ runner.temp }}/journeys
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Verify production network isolation
+        if: ${{ always() && steps.production-network.outcome == 'success' }}
+        shell: bash
+        run: $GITHUB_WORKSPACE/scripts/ci/production-network.sh verify
+
+  # Each installer is built where it is checked. The runtime inside both is x64.
+  installer:
+    name: installer (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            os: windows-11-arm
+          - arch: x64
+            os: windows-2025
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      ARCH: ${{ matrix.arch }}
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_NOLOGO: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.target_sha || github.sha }}
+      - name: Keep tests off production services
+        id: production-network
+        shell: bash
+        run: $GITHUB_WORKSPACE/scripts/ci/production-network.sh isolate
+      - name: Read pinned runtime version
+        id: runtime
+        run: |
+          $node = (Get-Content scripts/desktop/node-runtime.json -Raw | ConvertFrom-Json).version
+          "node=$node" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ steps.runtime.outputs.node }}
+          architecture: x64
+          cache: npm
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: desktop/global.json
+      - name: Install build dependencies
+        run: node scripts/ci/npm-ci.mjs --no-audit --no-fund
+      - name: Assemble the bundled runtime
+        run: node scripts/desktop/windows/prepare-runtime.mjs --out "$env:RUNNER_TEMP/runtime" --cache "$env:RUNNER_TEMP/cache"
+      - name: Publish the application
+        run: node scripts/desktop/windows/publish-shell.mjs --out "$env:RUNNER_TEMP/shell" --arch $env:ARCH
+      - name: Build the installer
+        run: node scripts/desktop/windows/package.mjs --runtime "$env:RUNNER_TEMP/runtime" --shell "$env:RUNNER_TEMP/shell" --out "$env:RUNNER_TEMP/installer" --cache "$env:RUNNER_TEMP/cache" --arch $env:ARCH
+      - name: Install, open, update and remove Omnesis
+        run: node scripts/desktop/windows/verify-installer.mjs --installer (Get-Item "$env:RUNNER_TEMP/installer/*.exe").FullName
+      - name: Show the installer's log
+        if: ${{ failure() }}
+        run: Get-Content "$env:RUNNER_TEMP/installer/*.log" -Tail 200 -ErrorAction SilentlyContinue
+      - name: Verify production network isolation
+        if: ${{ always() && steps.production-network.outcome == 'success' }}
+        shell: bash
+        run: $GITHUB_WORKSPACE/scripts/ci/production-network.sh verify

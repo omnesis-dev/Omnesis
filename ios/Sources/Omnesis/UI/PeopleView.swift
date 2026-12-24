@@ -9,8 +9,8 @@ import SwiftUI
 /// the top, followed by everyone else in interaction-score-recent
 /// order. Search box filters server-side. Tap a row to push
 /// `PersonDetailView`. Two count buttons at the top of the list open the
-/// merge-candidate review queue and the read-only merge-rules viewer,
-/// labelled with live counts from `GET /people/stats`.
+/// merge-candidate review queue and the merge rules, labelled with live counts
+/// from `GET /people/stats`.
 @available(iOS 17.0, *)
 struct PeopleView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -25,6 +25,7 @@ struct PeopleView: View {
     @State private var paging = CursorPagingState()
     @State private var showCandidates = false
     @State private var showRules = false
+    @State private var selfCandidate = SelfCandidateModel()
     @Binding var menuOpen: Bool
 
     init(menuOpen: Binding<Bool>) {
@@ -84,6 +85,11 @@ struct PeopleView: View {
         } else {
             ScrollView {
                 LazyVStack(spacing: 0) {
+                    if debouncedQuery.isEmpty {
+                        SelfCandidateBanner(model: selfCandidate) { Task { await acceptSelf() } }
+                            .padding(.horizontal, Theme.Spacing.lg)
+                            .padding(.top, Theme.Spacing.sm)
+                    }
                     if debouncedQuery.isEmpty, let stats {
                         mergeShortcuts(stats)
                     }
@@ -149,7 +155,7 @@ struct PeopleView: View {
     }
 
     /// Two side-by-side count buttons that jump to the merge-candidate
-    /// review queue and the read-only merge-rules viewer. Counts come from
+    /// review queue and the merge rules. Counts come from
     /// `GET /people/stats`; the buttons scroll with the list above "YOU".
     private func mergeShortcuts(_ stats: PeopleStats) -> some View {
         let layout = dynamicTypeSize.isAccessibilitySize
@@ -294,6 +300,14 @@ struct PeopleView: View {
     private func loadStats() async {
         guard let client = store.search else { return }
         stats = try? await client.peopleStats()
+        await selfCandidate.load { try await client.selfCandidate() }
+    }
+
+    private func acceptSelf() async {
+        guard let client = store.search else { return }
+        if await selfCandidate.accept({ try await client.setSelf(email: $0) }) {
+            await load(query: debouncedQuery)
+        }
     }
 }
 

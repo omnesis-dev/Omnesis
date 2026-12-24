@@ -14,6 +14,7 @@ import { tlsFiles, malformedDateCertificate } from "../test/support.js";
 import { expiredCertificate } from "../test/expired-certificate.js";
 import { ensureAcmeBootstrap } from "./acme-bootstrap.js";
 import * as privateInputs from "./private-inputs.js";
+import * as issuer from "./self-signed-certificate.js";
 
 vi.mock("node:fs/promises", async (original) => {
   const module = await original<typeof import("node:fs/promises")>();
@@ -53,34 +54,73 @@ test("Windows bootstrap refuses unsafe private key input before using its public
   }
 });
 
-test("managed Windows bootstrap refuses the unsupported private pipe before reading or replacing credentials", async () => {
+test.runIf(process.platform === "win32")(
+  "a managed bootstrap on Windows keeps its key and certificate",
+  async () => {
+    directory = await realpath(directory);
+    const certificateFile = join(directory, "public.pem");
+    const options = {
+      publicOrigin: "https://gateway.example.test",
+      certificateFile,
+      privateKeyFile: join(directory, "scoped.key"),
+      generatePrivateKey: true,
+      secretFileOptions: {
+        configDir: directory,
+        service: "fictional-managed-acme",
+        backend: "file" as const,
+      },
+      signal: new AbortController().signal,
+    };
+    await core.ensureInstallRootKey(options.secretFileOptions);
+    await ensureAcmeBootstrap(options);
+    const pem = await readFile(certificateFile, "utf8");
+    expect(new X509Certificate(pem).checkHost("gateway.example.test")).toBe("gateway.example.test");
+    // The key it was issued for is still the one on disk, so a second start keeps it.
+    await ensureAcmeBootstrap(options);
+    expect(await readFile(certificateFile, "utf8")).toBe(pem);
+  },
+);
+
+test("a managed Windows bootstrap issues its certificate without OpenSSL", async () => {
   directory = await realpath(directory);
-  const key = join(directory, "retained.key"),
-    certificateFile = join(directory, "not-created.pem");
-  const previous = "invented retained private material";
-  await writeFile(key, previous, { mode: 0o600 });
-  const read = vi.spyOn(core, "readWindowsPrivateFile"),
-    openssl = vi.spyOn(core, "runOpenSslWithPrivateInput");
-  await onWindowsBoundary(async () => {
-    await expect(
-      ensureAcmeBootstrap({
-        publicOrigin: "https://gateway.example.test",
-        certificateFile,
-        privateKeyFile: key,
-        generatePrivateKey: true,
-        secretFileOptions: {
-          configDir: directory,
-          service: "fictional-managed-acme",
-          backend: "file",
-        },
-        signal: new AbortController().signal,
-      }),
-    ).rejects.toThrow("supported private pipe adapter");
+  const certificateFile = join(directory, "public.pem");
+  const secretFileOptions = {
+    configDir: directory,
+    service: "fictional-managed-acme",
+    backend: "file" as const,
+  };
+  await core.ensureInstallRootKey(secretFileOptions);
+  const openssl = vi.spyOn(core, "runOpenSslWithPrivateInput");
+  const acquire = core.acquireGatewayLock;
+  const descriptor = Object.getOwnPropertyDescriptor(process, "platform")!;
+  // The key and the locks are this system's own; only the issuing between them is Windows'.
+  vi.spyOn(core, "acquireGatewayLock").mockImplementation(async (...args) => {
+    const lock = await acquire(...args);
+    if (args[0].endsWith(".acme-renewal"))
+      Object.defineProperty(process, "platform", { ...descriptor, value: "win32" });
+    return lock;
   });
-  expect(read).not.toHaveBeenCalled();
+  const issue = issuer.issueSelfSignedCertificate;
+  vi.spyOn(issuer, "issueSelfSignedCertificate").mockImplementation((options) => {
+    Object.defineProperty(process, "platform", descriptor);
+    return issue(options);
+  });
+  try {
+    await ensureAcmeBootstrap({
+      publicOrigin: "https://gateway.example.test",
+      certificateFile,
+      privateKeyFile: join(directory, "scoped.key"),
+      generatePrivateKey: true,
+      secretFileOptions,
+      signal: new AbortController().signal,
+    });
+  } finally {
+    Object.defineProperty(process, "platform", descriptor);
+  }
   expect(openssl).not.toHaveBeenCalled();
-  expect(await readFile(key, "utf8")).toBe(previous);
-  await expect(stat(certificateFile)).rejects.toMatchObject({ code: "ENOENT" });
+  const certificate = new X509Certificate(await readFile(certificateFile, "utf8"));
+  expect(certificate.checkHost("gateway.example.test")).toBe("gateway.example.test");
+  expect(certificate.verify(certificate.publicKey)).toBe(true);
 });
 
 test("uncertain certificate publication retains its staged evidence and renewal lock", async () => {

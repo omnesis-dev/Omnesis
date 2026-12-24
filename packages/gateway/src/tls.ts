@@ -22,6 +22,11 @@
  * disk under <configDir>/tls/, subsequent boots load from disk. ~80 LOC
  * total, no supply chain surface, no manual ASN.1.
  *
+ * Windows ships no `openssl`. The desktop app there issues the same certificate
+ * in process with `issueSelfSignedCertificate`: `node:crypto` makes the key and
+ * the signature, and the ASN.1 schemas that already read certificate chains
+ * write this one.
+ *
  * The program runs through `processLauncher()` and is awaited: generating an
  * RSA key takes tens to hundreds of milliseconds on a fast host and seconds on
  * a slow or contended one, and a synchronous spawn would hold the event loop
@@ -291,7 +296,27 @@ export async function generateSelfSigned(
         // Docker gateway is published on.
         ...parseTlsExtraNames(opts.extraNames),
       ]),
-    ].join(", ");
+    ];
+
+    if (process.platform === "win32" && runsInManagedRuntime()) {
+      opts.signal?.throwIfAborted();
+      const { issueSelfSignedCertificate } = await import("@omnesis/cloud-relay");
+      const { privateKey } = await promisify(generateKeyPair)("rsa", { modulusLength: 2048 });
+      const named = (kind: string) =>
+        sanList.filter((entry) => entry.startsWith(kind)).map((entry) => entry.slice(kind.length));
+      const cert = issueSelfSignedCertificate({
+        key: privateKey,
+        commonName: "Omnesis Gateway (auto-generated)",
+        dnsNames: named("DNS:"),
+        ipAddresses: named("IP:"),
+        days: 3650,
+      });
+      return {
+        cert,
+        key: privateKey.export({ type: "pkcs8", format: "pem" }).toString(),
+        fingerprintSha256: fingerprintFromCertPem(cert),
+      };
+    }
 
     // Minimal OpenSSL config with subjectAltName + the bits a modern
     // self-signed server cert needs (basicConstraints, keyUsage, extKeyUsage).
@@ -308,7 +333,7 @@ CN = Omnesis Gateway (auto-generated)
 basicConstraints = critical, CA:FALSE
 keyUsage = critical, digitalSignature, keyEncipherment
 extendedKeyUsage = serverAuth
-subjectAltName = ${sanList}
+subjectAltName = ${sanList.join(", ")}
 `.trim();
     writeFileSync(cnfPath, cnf);
 

@@ -69,6 +69,8 @@ jobs:
       embedder: ${{ steps.scope.outputs.embedder }}
       node_macos: ${{ steps.scope.outputs.node_macos }}
       desktop: ${{ steps.scope.outputs.desktop }}
+      linux_desktop: ${{ steps.scope.outputs.linux_desktop }}
+      windows_desktop: ${{ steps.scope.outputs.windows_desktop }}
       knip: ${{ steps.scope.outputs.knip }}
       apple: ${{ steps.scope.outputs.apple }}
       swift_lint: ${{ steps.scope.outputs.swift_lint }}
@@ -151,6 +153,20 @@ jobs:
     with:
       target_sha: ${{ github.sha }}
 
+  linux-desktop:
+    needs: scope
+    if: ${{ needs.scope.outputs.linux_desktop == 'true' }}
+    uses: ./.github/workflows/linux-desktop.yml
+    with:
+      target_sha: ${{ github.sha }}
+
+  windows-desktop:
+    needs: scope
+    if: ${{ needs.scope.outputs.windows_desktop == 'true' }}
+    uses: ./.github/workflows/windows-desktop.yml
+    with:
+      target_sha: ${{ github.sha }}
+
   android:
     needs: scope
     if: ${{ needs.scope.outputs.android == 'true' }}
@@ -224,6 +240,30 @@ jobs:
     with:
       target_sha: ${{ github.sha }}
 
+  # A change to one desktop application reaches the others, or says why not.
+  # Cheap and independent of the plan, so it runs every time.
+  desktop-parity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+
+      # The merge commit's first parent is the base branch.
+      - name: Compare the desktop applications
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && '--base HEAD^1 --exact' || '' }}
+        # shellcheck disable=SC2086 # Separate arguments, or none.
+        run: node scripts/desktop/check-parity.mjs $BASE
+
   # One result for the whole suite: green only when every lane succeeded. On a
   # lane whose scope switch is explicitly off may be skipped by design;
   # for any lane the scope selected, a skip is a failure.
@@ -236,6 +276,8 @@ jobs:
       - swift
       - ios
       - desktop
+      - linux-desktop
+      - windows-desktop
       - android
       - docker-smoke
       - install-smoke
@@ -246,6 +288,7 @@ jobs:
       - docker-security
       - docker-image
       - security-static
+      - desktop-parity
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -260,6 +303,8 @@ jobs:
               swift: "swift_lint",
               ios: "apple",
               desktop: "desktop",
+              "linux-desktop": "linux_desktop",
+              "windows-desktop": "windows_desktop",
               android: "android",
               "docker-smoke": "docker_smoke",
               "install-smoke": "install_smoke",

@@ -391,12 +391,13 @@ Gateway 1.4.0  <span class="t-dim">·</span>  <span class="t-dim">devices: 3 cur
           install or assign the model that restores semantic search.
         </p>
         <p>
-          The same report is in the portal under <strong>Debug → Health</strong>. A collector's own
+          The same report is in the portal under <strong>Debug → Health</strong>, and in the iPhone
+          and Android apps under <strong>Settings → Debug → Health</strong>. A collector's own
           report covers its configuration, source access, disk, process, keyring and service; run it
           from <strong>Settings → Devices</strong> by expanding the collector and choosing
           <strong>Run</strong> under <strong>Health</strong>, or
-          <strong>Run health checks</strong>
-          for every collector at once.
+          <strong>Run health checks</strong> for every collector at once. The phone apps show the
+          same per collector under Configure Devices.
         </p>
         <p>
           From a terminal, <code>omnesis doctor --device &lt;name&gt;</code> prints one collector's
@@ -482,6 +483,11 @@ Gateway 1.4.0  <span class="t-dim">·</span>  <span class="t-dim">devices: 3 cur
           timezone. An <strong>active</strong> status does not confirm that an entry is happening
           now.
         </p>
+        <p>
+          The iPhone and Android apps have the same calendar under
+          <strong>Settings → Debug → Calendar</strong>, by day, week or month, with the origin
+          filter and the upcoming deadlines. Times there use the phone's timezone.
+        </p>
 
         <h3 id="logs">Logs</h3>
         <p>
@@ -495,12 +501,13 @@ Gateway 1.4.0  <span class="t-dim">·</span>  <span class="t-dim">devices: 3 cur
 
         <h2 id="storage">Storage</h2>
         <p>
-          Open <strong>Settings → Storage</strong> in the portal to see the gateway's measured
-          files, the capacity of each disk it uses, and estimated usage by source. The on-disk
-          breakdown relates each store's file size to the data shown in source totals and the
-          remaining storage. Expand a database store to see its database file, write logs and other
-          files, including vector graph files for the search index. Write logs can retain copies of
-          recently changed database pages.
+          Open <strong>Settings → Storage</strong> in the portal, or
+          <strong>Settings → Gateway settings → Storage</strong> on a phone, to see the gateway's
+          measured files, the capacity of each disk it uses, and estimated usage by source. The
+          on-disk breakdown relates each store's file size to the data shown in source totals and
+          the remaining storage. Expand a database store to see its database file, write logs and
+          other files, including vector graph files for the search index. Write logs can retain
+          copies of recently changed database pages.
         </p>
         <p>
           <strong>Brain run logs</strong> are the Brain's execution transcripts;
@@ -644,12 +651,12 @@ omnesis storage cancel JOB_ID --yes</pre>
         <h2 id="installation-telemetry">Installation telemetry</h2>
         <p>
           Production gateways share a minimal daily installation census by default: gateway version,
-          verified public commit (or <code>custom</code>), operating-system family, CPU architecture
-          and an identifier derived from a local random secret that rotates every UTC calendar
-          month. The schema version and rotation month accompany the report. No personal content,
-          connected accounts, conversations or feature usage are included. Network failures never
-          affect the gateway. Test, synthetic and development gateways do not instantiate production
-          reporting.
+          verified public commit (or <code>custom</code>), operating-system family, CPU
+          architecture, installation method (such as npm, APT or Docker) and an identifier derived
+          from a local random secret that rotates every UTC calendar month. The schema version and
+          rotation month accompany the report. No personal content, connected accounts,
+          conversations or feature usage are included. Network failures never affect the gateway.
+          Test, synthetic and development gateways do not instantiate production reporting.
         </p>
         <p>
           The installer displays an informational notice before startup, without adding a prompt.
@@ -857,9 +864,11 @@ omnesis storage cancel JOB_ID --yes</pre>
           restart the collector after changing it.
         </p>
         <p>
-          The portal's <strong>Settings → Config</strong> tab lists every other key with its current
-          value and description. Two worth knowing: <code>gateway.pushWakeRetry</code> tunes how
-          long the gateway keeps retrying a failed phone wake (about an hour by default), and
+          The portal's <strong>Settings → Config</strong> tab, and
+          <strong>Settings → Gateway settings → Configuration</strong> on a phone, list every other
+          key with its current value and description. Two worth knowing:
+          <code>gateway.pushWakeRetry</code> tunes how long the gateway keeps retrying a failed
+          phone wake (about an hour by default), and
           <code>gateway.analyticsStreamRekeyMaxRows</code> (default <code>100000</code>) caps how
           large an analytics table may be when a source switches to per-device mode while the
           gateway runs; a larger table waits until you raise the limit and restart the gateway.
@@ -2070,8 +2079,8 @@ omnesis storage cancel JOB_ID --yes</pre>
 
         <h3 id="reauth">Source errors and sign-in</h3>
         <p>
-          The Sources page and <code>omnesis status</code> show each source's own fix for
-          authentication, permission and collector problems.
+          The Sources page, in the portal and the apps, and <code>omnesis status</code> show each
+          source's own fix for authentication, permission and collector problems.
           <code>omnesis sources debug &lt;id&gt;</code> shows a source's sync position and counts,
           <code>omnesis sources reauth &lt;provider&gt;:&lt;account&gt;</code> signs an account in
           again, and <code>omnesis sources resync &lt;id&gt;</code> reads a source again from the

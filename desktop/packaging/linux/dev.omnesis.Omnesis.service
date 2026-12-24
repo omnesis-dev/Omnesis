@@ -1,0 +1,3 @@
+[D-BUS Service]
+Name=dev.omnesis.Omnesis
+Exec=/usr/lib/omnesis-desktop/omnesis-desktop --gapplication-service

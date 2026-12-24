@@ -4,7 +4,7 @@
 import { ChildProcess } from "node:child_process";
 import { PassThrough } from "node:stream";
 import { join } from "node:path";
-import { ManagedDesktopNearbyCleanupError } from "@omnesis/core";
+import { GatewayLockHeldError, ManagedDesktopNearbyCleanupError } from "@omnesis/core";
 import { GatewayRequestRefused } from "@omnesis/cloud-relay";
 import { describe, expect, test, vi } from "vitest";
 import { DesktopNearbyHints } from "./nearby-hints.js";
@@ -130,6 +130,8 @@ function fixture(mode?: "home" | "joined", options: { collect?: false } = {}) {
       keyring: options.eraseData ? "cleared" : "retained",
     })),
     protected: vi.fn(async () => true),
+    keyringLocked: vi.fn(async () => false),
+    unlockKeyring: vi.fn(async () => {}),
     restartCollector: vi.fn(async () => ({
       kind: "desktopCollectorRestart" as const,
       status: "ready" as const,
@@ -191,6 +193,7 @@ function fixture(mode?: "home" | "joined", options: { collect?: false } = {}) {
       tokens.set(path, value);
       return { encrypted: true };
     }),
+    daemonListening: vi.fn(async () => true),
     stopDaemon: vi.fn(async () => true),
     startDaemon: vi.fn(async () => {
       calls.push("daemon");
@@ -242,6 +245,21 @@ function fixture(mode?: "home" | "joined", options: { collect?: false } = {}) {
       coordinator.handle({ version: 1, id: "remove", command: "remove", params }, context),
   };
 }
+
+test("newly installed code starts a running library, never one Omnesis was removed from", async () => {
+  const f = fixture("home");
+  const adoptInstalled = vi.fn(() => Promise.resolve("adopted" as const));
+  const coordinator = new DesktopCoordinator(f.profile, { ...f.deps, adoptInstalled });
+  const status = () =>
+    coordinator.handle({ version: 1, id: "adopt", command: "status" }, f.context);
+  f.setRetirement({ mode: "keep-data", phase: "complete" } as DesktopRetirement);
+  await status();
+  expect(adoptInstalled).toHaveBeenCalled();
+  expect(f.deps.startDaemon).not.toHaveBeenCalled();
+  f.setRetirement(null);
+  await status();
+  expect(f.deps.startDaemon).toHaveBeenCalled();
+});
 
 test("a command-line installation only changes first-run guidance and is never adopted", async () => {
   const first = fixture();
@@ -405,6 +423,19 @@ test("an unavailable or unprotected home never claims readiness", async () => {
   const state = await f.run("status");
   expect(state.phase).toBe("waiting");
   expect(JSON.stringify(state)).not.toContain("fictional-private-error");
+});
+
+test("a library behind a locked keyring says so until unlock opens it", async () => {
+  const f = fixture("home");
+  f.deps.protected.mockResolvedValue(false);
+  expect(await f.run("status")).not.toHaveProperty("locked");
+  f.deps.keyringLocked.mockResolvedValue(true);
+  expect(await f.run("status")).toMatchObject({ phase: "error", mode: "home", locked: true });
+  f.deps.unlockKeyring.mockImplementation(async () => {
+    f.deps.protected.mockResolvedValue(true);
+  });
+  expect(await f.run("unlock")).not.toHaveProperty("locked");
+  expect(f.deps.unlockKeyring.mock.lastCall).toContain("unlock");
 });
 
 test("linked home waits for local search readiness and respects explicit download retry", async () => {
@@ -653,6 +684,47 @@ test("turning collecting on signs the collector in before recording the choice",
   expect(order(f.deps.setCollecting)).toBeLessThan(order(f.deps.startDaemon));
 });
 
+test("reconnecting signs a revoked collector in again under the same key and restarts it", async () => {
+  const f = fixture("joined");
+  f.save("cli");
+  f.save("collector");
+  // The library refuses a revoked collector, so its service has already exited.
+  f.deps.stopDaemon.mockResolvedValue(false);
+  const collect = (params: object) =>
+    f.coordinator.handle({ version: 1, id: "c", command: "setCollecting", params }, f.context);
+  await collect({ collect: true });
+  expect(f.deps.enroll).not.toHaveBeenCalled();
+  expect(await collect({ collect: true, reconnect: true })).toMatchObject({
+    phase: "ready",
+    collecting: true,
+  });
+  expect(f.deps.enroll.mock.calls.map(([options]) => options.role)).toEqual(["collector"]);
+  expect(f.deps.enroll.mock.calls[0]![0].deviceKeyFile).toBe(
+    join(f.profile.configDir, "cloud-relay", "collector.key"),
+  );
+  expect(f.deps.stopDaemon).toHaveBeenCalledOnce();
+  expect(f.deps.startDaemon).toHaveBeenCalledOnce();
+});
+
+test("changing whether it collects stops a service that started in the meantime", async () => {
+  const f = fixture("joined");
+  f.save("cli");
+  f.save("collector");
+  f.deps.stopDaemon.mockResolvedValueOnce(false);
+  f.deps.setCollecting.mockRejectedValueOnce(
+    new GatewayLockHeldError(
+      { pid: 4242, processStart: null, hostname: "garden", startedAt: "2026-01-02T03:04:05.000Z" },
+      "/library/runtime-owner",
+    ),
+  );
+  const change = { version: 1, id: "off", command: "setCollecting", params: { collect: false } };
+  expect(await f.coordinator.handle(change as never, f.context)).toMatchObject({
+    collecting: false,
+  });
+  expect(f.deps.stopDaemon).toHaveBeenCalledTimes(2);
+  expect(f.deps.startDaemon).toHaveBeenCalledOnce();
+});
+
 test("a collector sign-in that fails leaves the Mac only using its library", async () => {
   const f = fixture("joined", { collect: false });
   f.save("cli");
@@ -807,9 +879,40 @@ test("stopping reports success only after owned daemon acknowledgement and close
   expect(f.transport.close).not.toHaveBeenCalled();
   expect(await f.run("stop")).toMatchObject({
     phase: "waiting",
-    message: expect.stringContaining("has stopped"),
+    mode: "joined",
+    stopped: true,
   });
   expect(f.transport.close).toHaveBeenCalledOnce();
+  // Later status checks neither connect to the library nor start collecting again.
+  f.deps.daemonListening.mockResolvedValue(false);
+  f.deps.verifyTransport.mockClear();
+  expect(await f.run("status")).toMatchObject({ stopped: true });
+  expect(f.deps.verifyTransport).not.toHaveBeenCalled();
+  expect(f.deps.startDaemon).not.toHaveBeenCalled();
+  expect(await f.run("connect")).toMatchObject({ phase: "ready", mode: "joined" });
+  expect(f.deps.startDaemon).toHaveBeenCalledOnce();
+});
+
+test("a stopped joined Mac still says what it does, and changes it only once it runs again", async () => {
+  const f = fixture("joined");
+  f.save("cli");
+  f.save("collector");
+  await f.run("status");
+  expect(await f.run("stop")).toMatchObject({ stopped: true, collecting: true });
+  // The library would never learn that this Mac no longer collects.
+  await expect(f.run("setCollecting", { collect: false })).rejects.toThrow("Start Omnesis");
+  expect(f.deps.setCollecting).not.toHaveBeenCalled();
+  expect(f.deps.startDaemon).not.toHaveBeenCalled();
+});
+
+test("opening the app starts a joined Mac's service that is not running, once", async () => {
+  const f = fixture("joined");
+  f.save("cli");
+  f.save("collector");
+  f.deps.daemonListening.mockResolvedValue(false);
+  expect(await f.run("status")).toMatchObject({ phase: "ready" });
+  await f.run("status");
+  expect(f.deps.startDaemon).toHaveBeenCalledOnce();
 });
 
 test("a home library the owner stopped stays stopped until they start it", async () => {
@@ -819,6 +922,7 @@ test("a home library the owner stopped stays stopped until they start it", async
   expect(await f.run("stop")).toEqual({
     phase: "waiting",
     mode: "home",
+    collecting: true,
     stopped: true,
     message: "Omnesis is stopped on this Mac.",
   });

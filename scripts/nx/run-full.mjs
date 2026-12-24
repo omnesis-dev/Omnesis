@@ -19,6 +19,7 @@ const commands = [
   ["npm", ["run", "typecheck:tests"]],
   ["npm", ["run", "validate-universes"]],
   ["npm", ["run", "parity:check"]],
+  ["npm", ["run", "desktop:parity"]],
   ["npm", ["run", "build", "--workspace", "@omnesis/extension"]],
   ["npm", ["run", "test"]],
   ["npm", ["run", "test:e2e:portal"]],

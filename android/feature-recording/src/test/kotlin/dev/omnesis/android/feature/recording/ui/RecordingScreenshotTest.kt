@@ -55,10 +55,10 @@ class RecordingScreenshotTest {
 
     private val gatewayRecent = GatewayRecent.Loaded(
         listOf(
-            GatewayRecording("g1", "Site walkthrough", "Tue 3 Mar, 10:15", "transcribing", speakers = 0, namedSpeakers = 0),
-            GatewayRecording("g2", "Quarterly planning", "Fri 27 Feb, 15:30", "done", speakers = 3, namedSpeakers = 2),
+            GatewayRecording("g1", "Site walkthrough", "Tue 3 Mar, 10:15", "transcribing", speakers = 0, namedSpeakers = 0, durationMs = 48_000, reviewRequired = true),
+            GatewayRecording("g2", "Quarterly planning", "Fri 27 Feb, 15:30", "done", speakers = 3, namedSpeakers = 2, durationMs = 2_520_000),
             GatewayRecording("g3", "Design sync", "Wed 25 Feb, 14:00", "done", speakers = 2, namedSpeakers = 2),
-            GatewayRecording("g4", "Conversation", "Mon 23 Feb, 08:45", "done", speakers = 0, namedSpeakers = 0),
+            GatewayRecording("g4", "Conversation", "Mon 23 Feb, 08:45", "done", speakers = 0, namedSpeakers = 0, durationMs = 14_700_000, conversations = 4),
         ),
     )
 

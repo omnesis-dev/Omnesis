@@ -74,6 +74,7 @@ test.skipIf(process.platform === "win32")(
   "managed credential readers refuse final and parent aliases",
   async () => {
     vi.stubEnv("OMNESIS_DESKTOP_MANAGED", "1");
+    vi.stubEnv("OMNESIS_SECRET_STORE", "macos-keychain");
     vi.stubEnv("OMNESIS_CONFIG_DIR", directory);
     const real = join(directory, "real");
     await mkdir(real, { mode: 0o700 });
@@ -151,6 +152,7 @@ test("session ciphertext is prepared before its final cancellation fence and nev
 
 test("managed private JSON refuses plaintext in its own profile and fixes an explicit exclusive scope", async () => {
   vi.stubEnv("OMNESIS_DESKTOP_MANAGED", "1");
+  vi.stubEnv("OMNESIS_SECRET_STORE", "macos-keychain");
   vi.stubEnv("OMNESIS_CONFIG_DIR", directory);
   vi.stubEnv("OMNESIS_SECRET_SERVICE", "fixture-explicit-scope");
   expect(gatewayCredentialOptions()).toEqual({

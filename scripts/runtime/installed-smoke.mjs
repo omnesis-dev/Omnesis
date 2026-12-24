@@ -27,6 +27,7 @@ import { parseArgs } from "node:util";
 const { values } = parseArgs({
   options: {
     cli: { type: "string" },
+    "npm-role": { type: "string" },
     "collector-cli": { type: "string" },
     "desktop-runtime": { type: "string" },
     version: { type: "string" },
@@ -34,8 +35,16 @@ const { values } = parseArgs({
 });
 assert(
   values.cli,
-  "Supply --cli /path/to/omnesis [--collector-cli /path/to/omnesis] [--desktop-runtime /path/to/runtime] [--version X.Y.Z]",
+  "Supply --cli /path/to/omnesis [--collector-cli /path/to/omnesis] [--npm-role gateway|collector] [--desktop-runtime /path/to/runtime] [--version X.Y.Z]",
 );
+const npmRole = values["npm-role"];
+if (npmRole !== undefined) {
+  assert(npmRole === "gateway" || npmRole === "collector", "Unknown npm role");
+  assert(
+    values.version && process.env.OMNESIS_RUNTIME_ARCHIVE,
+    "Supply the npm version and archive",
+  );
+}
 assert(process.getuid() !== 0, "Run the topology check as an unprivileged user");
 const listener = createServer();
 listener.listen(0, "127.0.0.1");
@@ -105,7 +114,8 @@ function host(role, executable) {
       "/sbin",
     ].join(":"),
     OMNESIS_CONFIG_DIR: config,
-    OMNESIS_RUNTIME_ARCHIVE: process.env.OMNESIS_RUNTIME_ARCHIVE,
+    OMNESIS_RUNTIME_ARCHIVE:
+      !npmRole || role === npmRole ? process.env.OMNESIS_RUNTIME_ARCHIVE : undefined,
     OMNESIS_TEST_HOST_ROOT: scratch,
     OMNESIS_GATEWAY_URL: url,
     OMNESIS_GATEWAY_PORT: String(port),
@@ -138,9 +148,14 @@ function host(role, executable) {
     child.once("close", () => children.delete(child));
     return child;
   }
-  async function invoke(command, args, expectConflict = false) {
+  async function invoke(command, args, mode = "command") {
+    const expectConflict = mode === "conflict";
+    const installing = mode === "install";
+    const started = performance.now();
     const child = start(args, true, command);
-    const timeout = setTimeout(() => kill(child, "SIGKILL"), 90_000);
+    // A cold npm invocation verifies and extracts the entire native archive.
+    // Time that separately and keep the command deadline for the installed CLI.
+    const timeout = setTimeout(() => kill(child, "SIGKILL"), installing ? 180_000 : 90_000);
     let out = "";
     let errorOutput = "";
     child.stderr.setEncoding("utf8").on("data", (chunk) => {
@@ -162,6 +177,10 @@ function host(role, executable) {
       return out.trim();
     } finally {
       clearTimeout(timeout);
+      if (args[0] === "--version")
+        process.stderr.write(
+          `${role} ${installing ? "npm install" : "--version"}: ${Math.round(performance.now() - started)}ms\n`,
+        );
     }
   }
   const run = (...args) => invoke(cli, args);
@@ -179,6 +198,10 @@ function host(role, executable) {
     config,
     home,
     run,
+    async installNpm() {
+      assert.equal(await invoke(cli, ["--version"], "install"), values.version);
+      delete env.OMNESIS_RUNTIME_ARCHIVE;
+    },
     conflict: (command, newRole) =>
       invoke(
         resolve(command),
@@ -192,7 +215,7 @@ function host(role, executable) {
           "--no-model",
           "--no-service",
         ],
-        true,
+        "conflict",
       ),
     json: async (...args) => {
       const output = await run(...args, "--json");
@@ -263,6 +286,7 @@ async function exercise() {
     } while (Date.now() < deadline);
     throw new Error(`Timed out waiting for ${description}`);
   }
+  if (npmRole) await (npmRole === "gateway" ? gateway : collector).installNpm();
   const version = values.version ?? (await gateway.run("--version"));
   assert.equal(await gateway.run("--version"), version);
   assert.equal(await collector.run("--version"), version);

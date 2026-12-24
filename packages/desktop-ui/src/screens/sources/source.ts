@@ -1,0 +1,434 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import { Screen } from "../../app/navigator.js";
+import { CountsMonitor, type MemberHealth, type SourceHealth } from "../../library/health.js";
+import { ui, type Children, type UiNode } from "../../runtime/element.js";
+import { policyOf, SourceActions } from "./actions.js";
+import {
+  problemKind,
+  progressFraction,
+  progressLabel,
+  reports,
+  sourceStatus,
+  spokenNotices,
+} from "./health.js";
+import { accountLabel, deviceInSentence, deviceName, sourceIcon, sourceName } from "./identity.js";
+import { chooseInMenu, joinSource } from "./menu.js";
+import { collectedBy, problemCard, problemGroups } from "./problems.js";
+import { RecentItems } from "./recent.js";
+import { SettingsEditor } from "./settings.js";
+import { SourceSetupScreen } from "./setup.js";
+import type { App } from "../../app/app.js";
+import type { SourceRow } from "../../library/library.js";
+import type { SourcePolicy } from "./policy.js";
+import type { MenuItem, Status, SymbolName, TextTone } from "../../protocol/shapes.js";
+
+const HEALTH_MS = 5_000;
+
+const tones: { readonly [K in Status["kind"]]?: TextTone } = {
+  ready: "success",
+  working: "accent",
+  info: "secondary",
+  off: "secondary",
+};
+
+const noticeKinds: Readonly<Record<string, Status["kind"]>> = {
+  error: "failed",
+  warning: "attention",
+};
+
+/** One source: what it needs, what it holds, its settings, its computers, and what to do with it. */
+export class SourceScreen extends Screen {
+  readonly #app: App;
+  readonly #id: string;
+  readonly #actions: SourceActions;
+  readonly #counts: CountsMonitor;
+  readonly #recent: RecentItems;
+  readonly #settings: SettingsEditor;
+  readonly #expanded = new Set<string>();
+  #last: SourceRow | undefined;
+  /** The command whose button shows that it is working. */
+  #doing: string | undefined;
+
+  constructor(app: App, id: string) {
+    super();
+    this.#app = app;
+    this.#id = id;
+    this.#actions = this.adopt(new SourceActions(app));
+    this.#counts = this.adopt(new CountsMonitor(app.library.api));
+    this.#recent = this.adopt(new RecentItems(app, id));
+    this.#settings = this.adopt(
+      new SettingsEditor(app, id, () => {
+        const source = this.#source();
+        return source !== undefined && policyOf(app, source).canReadAgain;
+      }),
+    );
+    this.every(HEALTH_MS, () => app.library.health.refresh());
+  }
+
+  /** Moving it or signing in again can change what its settings are. */
+  override shown(): void {
+    void this.#settings.load();
+  }
+
+  render(): UiNode {
+    const app = this.#app;
+    const source = this.#source();
+    if (source) this.#last = source;
+    const removing = app.library.removing.find(({ id }) => id === this.#id);
+    const known = source ?? removing ?? this.#last;
+    const status = source && !removing && this.#status(source);
+    const tone = status && tones[status.kind];
+    return ui.page(
+      {
+        name: "source-settings",
+        title: known ? sourceName(app, known) : "Source",
+        subtitle: source && accountLabel(app, source),
+        icon: known && sourceIcon(app, known),
+        width: "reading",
+        // The cards below already say what needs the owner.
+        actions:
+          tone && ui.badge({ name: "source-settings-status", text: status.label ?? "", tone }),
+        footer: source && !removing && this.#settings.footer(),
+      },
+      removing
+        ? ui.statusCard({
+            name: "source-settings-removing",
+            kind: "working",
+            title: `Removing ${sourceName(app, removing)}…`,
+            message:
+              "Omnesis is deleting what it collected. You can leave this page; removal continues.",
+          })
+        : source
+          ? this.#content(source)
+          : this.#absent(),
+    );
+  }
+
+  #source(): SourceRow | undefined {
+    return this.#app.library.sources?.find(({ id }) => id === this.#id);
+  }
+
+  #status(source: SourceRow): Status | undefined {
+    const app = this.#app;
+    const progress = this.#actions.progress(this.#id);
+    if (progress) return { kind: progress.busy ? "working" : "ready", label: progress.label };
+    const { historical } = policyOf(app, source);
+    return historical || !source.enabled
+      ? undefined
+      : sourceStatus(app, source, historical, app.library.health.get(this.#id));
+  }
+
+  #absent(): UiNode {
+    const { library, nav } = this.#app;
+    if (library.sources === undefined) {
+      return library.failure === undefined
+        ? ui.skeleton({ name: "source-settings-loading", shape: "rows", count: 5 })
+        : ui.statusCard({
+            name: "source-settings-error",
+            kind: "off",
+            title: "Can’t reach your library right now",
+            message: "Omnesis keeps trying and shows this source when it’s back.",
+          });
+    }
+    return ui.statusCard({
+      name: "source-settings-removed",
+      kind: "ready",
+      title: this.#last
+        ? `${sourceName(this.#app, this.#last)} is removed`
+        : "This source is no longer in your library",
+      message: "What Omnesis collected is deleted. Your originals are where they were.",
+      actions: ui.button({
+        name: "source-settings-done",
+        title: "Done",
+        style: "suggested",
+        isDefault: true,
+        onActivate: () => nav.leave(this),
+      }),
+    });
+  }
+
+  #content(source: SourceRow): Children {
+    const policy = policyOf(this.#app, source);
+    const health = this.#app.library.health.get(this.#id);
+    return [
+      this.#actions.failures.map(({ id, title, message }) =>
+        ui.statusCard({
+          name: "source-settings-action-error",
+          kind: "failed",
+          title,
+          message,
+          actions: ui.button({
+            name: "source-settings-action-retry",
+            title: "Try again",
+            onActivate: () => this.#actions.retry(id),
+          }),
+          onClose: () => this.#actions.dismiss(id),
+        }),
+      ),
+      this.#hero(source, policy),
+      this.#stats(source, policy, health),
+      this.#collection(source, policy, health),
+      this.#recent.render(),
+      source.hasSettings !== false && this.#settings.render(),
+      this.#devices(source, policy, health),
+      this.#manage(source, policy),
+    ];
+  }
+
+  #hero(source: SourceRow, policy: SourcePolicy): Children {
+    const app = this.#app;
+    const name = sourceName(app, source);
+    if (policy.historical) {
+      return ui.statusCard({
+        name: "source-settings-history-only",
+        kind: "off",
+        title: "History only",
+        message: `No computer collects ${name} any more. What it collected stays searchable.`,
+      });
+    }
+    if (!source.enabled) {
+      return ui.statusCard({
+        name: "source-settings-paused",
+        kind: "paused",
+        title: `${name} is paused`,
+        message: policy.canResume
+          ? "What it collected stays searchable."
+          : `What it collected stays searchable. Reconnect ${
+              policy.members[0] ? deviceInSentence(app, policy.members[0]) : "a computer"
+            } to resume it.`,
+        actions:
+          policy.canResume &&
+          this.#button(source, "resume", "Resume", "play", { style: "suggested" }),
+      });
+    }
+    return problemGroups(app, [source]).map((group, index) =>
+      problemCard(app, group, {
+        actions: this.#actions,
+        name: index === 0 ? "source-settings-problem" : `source-settings-problem-${index}`,
+        fixName: index === 0 ? "source-settings-fix" : `source-settings-fix-${index}`,
+        expanded: this.#expanded.has(group.id),
+        toggle: (open) => {
+          if (open) this.#expanded.add(group.id);
+          else this.#expanded.delete(group.id);
+          this.changed();
+        },
+      }),
+    );
+  }
+
+  #stats(source: SourceRow, policy: SourcePolicy, health: SourceHealth | undefined): UiNode {
+    const app = this.#app;
+    const kind = app.library.descriptors.get(source.type);
+    const count = this.#counts.items(source, kind?.primaryCount);
+    const unit = health?.unitName ?? kind?.unitName ?? "items";
+    const last =
+      health?.lastSyncAt ?? source.lastSyncedAt ?? this.#counts.latest(source.id) ?? undefined;
+    const facts: [string, string][] = [
+      [capitalized(unit), count === undefined ? "—" : app.formats.number(count)],
+      ["Last collected", last ? capitalized(app.formats.relative(last)) : "—"],
+      ["Collected on", collectedBy(app, source, policy.members)],
+    ];
+    return ui.grid(
+      { name: "source-settings-stats", minTileWidth: 150, maxColumns: 3 },
+      facts.map(([label, value]) =>
+        ui.card(
+          { key: label },
+          ui.text({ text: label, style: "caption", tone: "secondary" }),
+          ui.text({ text: value, style: "heading", maxLines: 1 }),
+        ),
+      ),
+    );
+  }
+
+  /** Collection under way on the one computer, and what each device without a problem wants to say. */
+  #collection(source: SourceRow, policy: SourcePolicy, health: SourceHealth | undefined): Children {
+    if (!health || !source.enabled || policy.historical) return null;
+    const app = this.#app;
+    const all = reports(health);
+    const [only] = all;
+    return [
+      all.length === 1 &&
+        only?.state === "syncing" &&
+        ui.progress({
+          name: "source-settings-progress",
+          label: progressLabel(app, only),
+          value: progressFraction(only),
+        }),
+      // The card about a device's problem already speaks for that device.
+      all
+        .filter((report) => problemKind(report) === undefined)
+        .flatMap((report) =>
+          spokenNotices(report).map(({ severity, title, detail, steps }, index) => {
+            const { deviceId } = report;
+            return ui.statusCard({
+              name: `source-settings-notice-${deviceId ?? source.deviceId}-${index}`,
+              kind: noticeKinds[severity] ?? "info",
+              title:
+                all.length > 1 && deviceId
+                  ? `On ${deviceInSentence(app, deviceId)}: ${title}`
+                  : title,
+              message: [detail, ...(steps ?? [])].filter(Boolean).join(" ") || undefined,
+            });
+          }),
+        ),
+    ];
+  }
+
+  #devices(
+    source: SourceRow,
+    policy: SourcePolicy,
+    health: SourceHealth | undefined,
+  ): UiNode | false {
+    const app = this.#app;
+    const { library, words } = app;
+    const { members, joinable, historical } = policy;
+    const targets =
+      source.multiDeviceMode === "exclusive" && !historical
+        ? (library.descriptors.get(source.type)?.devices ?? []).filter(
+            ({ id }) =>
+              id !== source.deviceId && library.devices?.some((device) => device.id === id),
+          )
+        : [];
+    // One device with nothing to change is already named above.
+    if (historical || (members.length === 1 && joinable.length + targets.length === 0)) {
+      return false;
+    }
+    const known = health ? reports(health) : [];
+    return ui.group(
+      { title: members.length > 1 ? "Devices" : "Device" },
+      members.length === 0 &&
+        ui.row({
+          name: "source-settings-no-computers",
+          title: "No device is collecting this source",
+        }),
+      members.map((id) => this.#member(source, policy, id, known)),
+      targets.map(({ id }) =>
+        ui.row({
+          name: `source-settings-move-${id}`,
+          icon: { symbol: "move" },
+          title: `Move to ${deviceInSentence(app, id)}…`,
+          onActivate: () =>
+            app.nav.push(
+              new SourceSetupScreen(app, source.type, { source, deviceId: id, purpose: "move" }),
+            ),
+        }),
+      ),
+      joinable.map((id) =>
+        ui.row({
+          name: `source-settings-join-${id}`,
+          icon: { symbol: "add" },
+          title: `Also collect on ${deviceInSentence(app, id)}`,
+          disabled: this.#actions.progress(source.id)?.busy,
+          onActivate: () => joinSource(app, this.#actions, source, id),
+        }),
+      ),
+      members.length === 0 &&
+        targets.length + joinable.length === 0 &&
+        ui.text({
+          tone: "secondary",
+          text: `Turn on a computer that collects it. ${words.ThisComputer} can’t.`,
+        }),
+    );
+  }
+
+  #member(
+    source: SourceRow,
+    policy: SourcePolicy,
+    id: string,
+    known: readonly MemberHealth[],
+  ): UiNode {
+    const app = this.#app;
+    const report = known.find(({ deviceId }) => deviceId === id);
+    const several = policy.members.length > 1;
+    const menu: (MenuItem | false)[] = [
+      several &&
+        policy.canReadAgain && { id: "again", title: "Read again there…", symbol: "history" },
+      policy.detachable.includes(id) && {
+        id: "detach",
+        title: "Stop collecting there…",
+        symbol: "disconnect",
+        destructive: true,
+      },
+    ];
+    const busy = this.#actions.progress(source.id)?.busy === true;
+    const items = menu
+      .filter((item): item is MenuItem => item !== false)
+      .map((item) => (busy ? { ...item, disabled: true } : item));
+    return ui.row({
+      name: several ? `source-settings-computer-${id}` : "source-settings-computer",
+      icon: { symbol: "computer" },
+      title: deviceName(app, id, source),
+      subtitle:
+        report?.state === "syncing"
+          ? progressLabel(app, report)
+          : several && report?.lastSyncAt
+            ? `Collected ${app.formats.relative(report.lastSyncAt)}`
+            : undefined,
+      status:
+        several && report
+          ? sourceStatus(app, source, false, { ...report, members: null })
+          : undefined,
+      menu: items.length > 0 ? items : undefined,
+      onMenu: (choice) =>
+        app.run(
+          choice === "detach"
+            ? this.#actions.detach(source, id)
+            : this.#actions.readAgain(source, id),
+        ),
+    });
+  }
+
+  #manage(source: SourceRow, policy: SourcePolicy): UiNode {
+    const history = this.#app.library.descriptors.get(source.type)?.historyImport;
+    const { enabled } = source;
+    return ui.group(
+      { title: "Manage" },
+      ui.stack(
+        { direction: "horizontal", gap: "normal", wrap: true },
+        policy.canSync && this.#button(source, "sync", "Collect now", "refresh"),
+        enabled && !policy.historical && this.#button(source, "pause", "Pause", "pause"),
+        policy.canReadAgain &&
+          this.#button(source, "read-again", "Read everything again…", "history"),
+        history &&
+          !policy.historical &&
+          this.#button(source, "history", `${history.label}…`, "download"),
+        this.#button(source, "remove", "Remove…", "delete", { style: "destructive" }),
+      ),
+    );
+  }
+
+  #button(
+    source: SourceRow,
+    command: keyof typeof commandNames,
+    title: string,
+    symbol: SymbolName,
+    extra: { style?: "suggested" | "destructive" } = {},
+  ): UiNode {
+    const busy = this.#actions.progress(source.id)?.busy === true;
+    return ui.button({
+      ...extra,
+      name: commandNames[command],
+      title,
+      symbol,
+      busy: busy && this.#doing === command,
+      disabled: busy,
+      onActivate: () => {
+        this.#doing = command;
+        chooseInMenu(this.#app, this.#actions, source, command);
+      },
+    });
+  }
+}
+
+const commandNames = {
+  sync: "source-settings-collect",
+  pause: "source-settings-pause",
+  resume: "source-settings-resume",
+  "read-again": "source-settings-read-again",
+  history: "source-settings-history",
+  remove: "source-settings-remove",
+};
+
+const capitalized = (text: string): string => text.slice(0, 1).toUpperCase() + text.slice(1);

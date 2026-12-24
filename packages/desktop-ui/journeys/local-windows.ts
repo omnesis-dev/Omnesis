@@ -1,0 +1,254 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+/**
+ * Plays the journeys on the Windows desktop this runs in, with the application built for automation
+ * from this checkout:
+ *   node --import tsx local-windows.ts <output folder> [journey…]
+ * The `library` journeys use the library that OMNESIS_GATEWAY_URL, OMNESIS_TOKEN and
+ * NODE_EXTRA_CA_CERTS name (scripts/dev-instance.sh info prints them) and are skipped without one.
+ */
+import { spawn, spawnSync, type SpawnOptions } from "node:child_process";
+import { lookup } from "node:dns/promises";
+import { once } from "node:events";
+import {
+  appendFileSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  openSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
+
+const AUTOMATION = "127.0.0.1:17899";
+const PRODUCTION = [
+  "omnesis.app",
+  "relay.omnesis.app",
+  "dns.omnesis.app",
+  "telemetry.omnesis.app",
+  "omnesis.dev",
+];
+
+const script = fileURLToPath(import.meta.url);
+const root = fileURLToPath(new URL("../../../", import.meta.url));
+/** The application as built for this checkout. An x64 Node.js cannot tell that its computer is ARM64. */
+const application = ["win-arm64", "win-x64"]
+  .map((runtime) =>
+    join(
+      root,
+      "desktop/src/Omnesis.Desktop.WinUI/bin/automation/Debug/net10.0-windows10.0.26100.0",
+      runtime,
+      "Omnesis.exe",
+    ),
+  )
+  .find((path) => existsSync(path));
+const tsx = import.meta.resolve("tsx");
+
+/** The command that runs this file again with other arguments. */
+const itself = (...rest: string[]): string[] => [
+  process.execPath,
+  "--import",
+  tsx,
+  script,
+  ...rest,
+];
+
+async function run(argv: string[], options: SpawnOptions): Promise<number> {
+  const [code] = (await once(spawn(argv[0]!, argv.slice(1), options), "exit")) as [number | null];
+  return code ?? 1;
+}
+
+const hosts = join(process.env.SystemRoot ?? "C:\\Windows", "System32/drivers/etc/hosts");
+const MARK = "# Omnesis journeys";
+
+/** Whether this computer is thrown away after the run, so its hosts file may be changed. */
+const disposable =
+  process.env.OMNESIS_JOURNEYS_DISPOSABLE === "1" ||
+  (process.env.GITHUB_ACTIONS === "true" && process.env.RUNNER_ENVIRONMENT === "github-hosted");
+
+/**
+ * Keeps Omnesis's own names on this computer while a journey runs a new library. A managed library
+ * drops inherited settings, so it cannot be pointed at another relay, and Windows has no network for
+ * one program alone. Meanwhile a check of DNS questions cannot see that such a name was asked for.
+ */
+async function keepNamesHere(): Promise<void> {
+  if (!disposable)
+    throw new Error(
+      "A journey on a new computer changes this computer's hosts file. Set OMNESIS_JOURNEYS_DISPOSABLE=1 only where the computer is thrown away afterwards.",
+    );
+  releaseNames();
+  appendFileSync(hosts, PRODUCTION.map((name) => `\r\n127.0.0.1 ${name} ${MARK}`).join(""));
+  spawnSync("ipconfig.exe", ["/flushdns"]);
+  for (const name of PRODUCTION) {
+    const found = await lookup(name, { all: true });
+    if (found.length === 0 || found.some(({ address }) => address !== "127.0.0.1"))
+      throw new Error(`${name} does not stay on this computer.`);
+  }
+}
+
+function releaseNames(): void {
+  const lines = readFileSync(hosts, "utf8").split("\r\n");
+  const kept = lines.filter((line) => !line.endsWith(MARK));
+  if (kept.length === lines.length) return;
+  writeFileSync(hosts, kept.join("\r\n"));
+  spawnSync("ipconfig.exe", ["/flushdns"]);
+}
+
+/** Ends what a new library of this checkout left in the background, and keeps it from starting at the next sign-in. */
+function endLibrary(): void {
+  const ended = spawnSync(
+    "powershell.exe",
+    [
+      "-NoProfile",
+      "-NonInteractive",
+      "-Command",
+      `$ErrorActionPreference = 'Stop'
+      function Find-Library {
+        @(Get-CimInstance Win32_Process -Filter "Name = 'node.exe'" | Where-Object {
+          $line = "$($_.CommandLine)".Replace('/', '\\')
+          $line.Contains($env:OMNESIS_JOURNEYS_CLI) -and $line -match ' desktop '
+        })
+      }
+      for ($turn = 0; $turn -lt 40; $turn++) {
+        $left = Find-Library
+        if ($left.Count -eq 0) { break }
+        $left | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+        Start-Sleep -Milliseconds 250
+      }
+      if ($left.Count) { exit 1 }
+      $run = Get-Item 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run' -ErrorAction SilentlyContinue
+      if ($run) {
+        foreach ($name in $run.GetValueNames()) {
+          if ("$($run.GetValue($name))".Contains($env:OMNESIS_JOURNEYS_CLI)) { Remove-ItemProperty $run.PSPath $name }
+        }
+      }`,
+    ],
+    {
+      stdio: "inherit",
+      env: { ...process.env, OMNESIS_JOURNEYS_CLI: join(root, "packages\\cli\\src\\index.ts") },
+    },
+  );
+  if (ended.status !== 0) throw new Error("The new library did not end.");
+}
+
+async function start(state: string, kind: string): Promise<void> {
+  if (!application) throw new Error("Build the application for automation first (README.md).");
+  if (kind === "fresh") await keepNamesHere();
+  const log = openSync(join(state, "application.log"), "w");
+  const child = spawn(application, [], {
+    detached: true,
+    stdio: ["ignore", log, log],
+    env: {
+      ...process.env,
+      OMNESIS_DESKTOP_AUTOMATION: AUTOMATION,
+      OMNESIS_DESKTOP_UI: JSON.stringify(itself("interface", state, kind)),
+    },
+  });
+  await once(child, "spawn");
+  writeFileSync(join(state, "pid"), String(child.pid));
+  child.unref();
+}
+
+/** The interface's process, with every folder of a new computer when the journey starts on one. */
+function runInterface(state: string, kind: string): Promise<number> {
+  const env = { ...process.env };
+  const pages = { library: "scripts/preview.ts", gallery: "scripts/gallery.ts" }[kind];
+  if (pages)
+    return run([process.execPath, "--import", tsx, pages], {
+      cwd: join(root, "packages/desktop-ui"),
+      stdio: "inherit",
+      env,
+    });
+  for (const name of ["OMNESIS_GATEWAY_URL", "OMNESIS_TOKEN"]) delete env[name];
+  const home = mkdtempSync(join(state, "home-"));
+  const local = join(home, "AppData/Local");
+  mkdirSync(local, { recursive: true });
+  return run([process.execPath, "--import", tsx, "packages/cli/src/index.ts", "desktop", "ui"], {
+    cwd: root,
+    stdio: "inherit",
+    env: { ...env, USERPROFILE: home, LOCALAPPDATA: local, APPDATA: join(home, "AppData/Roaming") },
+  });
+}
+
+function stop(state: string, output: string): void {
+  try {
+    const pid = join(state, "pid");
+    if (existsSync(pid)) {
+      // The application's interface and library are its children.
+      spawnSync("taskkill.exe", ["/T", "/F", "/PID", readFileSync(pid, "utf8")]);
+      rmSync(pid);
+      copyFileSync(join(state, "application.log"), join(output, "application.log"));
+    }
+    if (disposable) endLibrary();
+  } finally {
+    if (disposable) releaseNames();
+  }
+}
+
+async function play(output: string, chosen: string[]): Promise<number> {
+  // Windows can name the temporary folder in its short form (RUNNER~1), and a library accepts only the real one.
+  const state = mkdtempSync(join(realpathSync.native(tmpdir()), "omnesis-journeys-"));
+  const target = join(state, "target.json");
+  writeFileSync(
+    target,
+    JSON.stringify({
+      name: "this computer",
+      automation: AUTOMATION,
+      input: { type: "windows" },
+      start: {
+        fresh: itself("start", state, "fresh"),
+        gallery: itself("start", state, "gallery"),
+        ...(process.env.OMNESIS_GATEWAY_URL && { library: itself("start", state, "library") }),
+      },
+      stop: itself("stop", state),
+    }),
+  );
+  const runner = fileURLToPath(new URL("run.ts", import.meta.url));
+  try {
+    return await run(
+      [
+        process.execPath,
+        "--import",
+        tsx,
+        runner,
+        "--target",
+        target,
+        "--output",
+        output,
+        ...chosen,
+      ],
+      { stdio: "inherit" },
+    );
+  } finally {
+    stop(state, output);
+    // Windows keeps a program's files for a moment after it ended.
+    await delay(1_000);
+    await rm(state, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
+  }
+}
+
+const [action, ...rest] = process.argv.slice(2);
+switch (action) {
+  case undefined:
+    throw new Error("Name a folder for the pictures.");
+  case "start":
+    await start(rest[0]!, rest[1]!);
+    break;
+  case "interface":
+    process.exitCode = await runInterface(rest[0]!, rest[1]!);
+    break;
+  case "stop":
+    stop(rest[0]!, rest[1]!);
+    break;
+  default:
+    process.exitCode = await play(action, rest);
+}

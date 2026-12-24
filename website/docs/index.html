@@ -287,9 +287,10 @@
           <li>
             <strong>Installation telemetry.</strong> Production gateways share minimal daily
             statistics by default: version, verified public commit (or <code>custom</code>), OS, CPU
-            architecture and an identifier that rotates each UTC month. No personal content,
-            connected accounts or conversations are included. Disable it in Settings →
-            Configuration, with <code>omnesis config set /telemetry/enabled false</code>, or with
+            architecture, installation method (such as npm or Docker) and an identifier that rotates
+            each UTC month. No personal content, connected accounts or conversations are included.
+            Disable it in Settings → Configuration, with
+            <code>omnesis config set /telemetry/enabled false</code>, or with
             <code>OMNESIS_TELEMETRY=off</code> on the gateway. See
             <a href="operating#installation-telemetry">Installation telemetry</a>.
           </li>
@@ -508,7 +509,7 @@
           they are meant to be followed up: “next week”, “in October” or “within ten days” counts
           there, and “tomorrow” counts from the day you wrote the note in your own time zone. A
           document's page in the portal lists all of its dates under
-          <strong>Enriched by Omnesis</strong>, and
+          <strong>Enriched by Omnesis</strong>, the apps list them in the document's details, and
           <strong>Debug → Cognition → Timeline</strong> shows the time index itself: the dates
           sources record and the mentions above, by day, week or month, and the deadlines coming up.
         </p>
@@ -545,7 +546,7 @@
           resolves those mentions across sources, so an email address, a phone number and a
           contact-card name become one person. Email links contribute their decoded recipient
           addresses; message identifiers and message-link targets do not identify people. Ambiguous
-          cases appear as merge suggestions you confirm in the portal.
+          cases appear as merge suggestions you confirm in the portal or the apps.
         </p>
         <p>
           With a decision model assigned, the decision model can judge the suggestions instead. Set
@@ -566,8 +567,9 @@
           the 0–4 scale, and <code>individualsMergeAt</code> (0.8) and
           <code>individualsDismissAt</code> (0.1) for the probability that both sides are people. A
           merge needs both merge cut points; either dismissal cut point dismisses. Every verdict, in
-          either mode, appears on the suggestion or the merge rule it produced in the portal, with
-          the model's scores and, until activity retention clears it, the request it was sent.
+          either mode, appears on the suggestion or the merge rule it produced, in the portal and
+          the apps, with the model's scores and, until activity retention clears it, the request it
+          was sent.
         </p>
         <p>
           It also records references between documents (links, shared attachments, threads) in a
@@ -590,8 +592,9 @@
         </p>
         <p>
           You query them with plain SQL: <code>omnesis sql "..."</code> from the CLI, or
-          <strong>Debug → SQL</strong> in the portal. Queries are read-only; each runs in a
-          sandboxed connection with writes and external access disabled.
+          <strong>Debug → SQL</strong> in the portal and, under Settings, in the iPhone and Android
+          apps. Queries are read-only; each runs in a sandboxed connection with writes and external
+          access disabled.
         </p>
 
         <h2 id="the-agent">The agent</h2>

@@ -6,6 +6,7 @@ import { constants } from "node:fs";
 import { lstat, open, realpath } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { assertDesktopProfileGeneration } from "./generation.js";
+import { ownerOnlyMode, persistentIdentity, syncDirectory } from "./platform/private-path.js";
 import type { DesktopProfile } from "./environment.js";
 import type { RetentionFileIdentity } from "./snapshot-retention-record.js";
 
@@ -31,12 +32,12 @@ export async function snapshotDirectoryIdentity(path: string): Promise<Retention
   if (
     !metadata.isDirectory() ||
     metadata.isSymbolicLink() ||
-    (metadata.mode & 0o077n) !== 0n ||
+    !ownerOnlyMode(metadata) ||
     (process.getuid && metadata.uid !== BigInt(process.getuid())) ||
     (await realpath(path)) !== resolve(path)
   )
     throw new Error("A recovery snapshot folder must remain private, canonical and owned");
-  return { device: String(metadata.dev), inode: String(metadata.ino) };
+  return persistentIdentity(metadata);
 }
 function same(a: RetentionFileIdentity, b: RetentionFileIdentity): boolean {
   return a.device === b.device && a.inode === b.inode;
@@ -92,15 +93,7 @@ export async function writeDesktopSnapshotOwner(
   } finally {
     await file.close();
   }
-  const folder = await open(
-    path,
-    constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW,
-  );
-  try {
-    await folder.sync();
-  } finally {
-    await folder.close();
-  }
+  await syncDirectory(path);
 }
 export async function readDesktopSnapshotOwner(
   profile: DesktopProfile,
@@ -119,7 +112,7 @@ export async function readDesktopSnapshotOwner(
     if (
       !before.isFile() ||
       before.nlink !== 1n ||
-      (before.mode & 0o077n) !== 0n ||
+      !ownerOnlyMode(before) ||
       (process.getuid && before.uid !== BigInt(process.getuid())) ||
       before.size > 4096n
     )

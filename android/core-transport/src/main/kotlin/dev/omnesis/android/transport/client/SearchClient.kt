@@ -8,16 +8,23 @@ import dev.omnesis.android.transport.dto.Annotation
 import dev.omnesis.android.transport.dto.AnnotationDependent
 import dev.omnesis.android.transport.dto.AnnotationsResponse
 import dev.omnesis.android.transport.dto.AttachmentsResponse
+import dev.omnesis.android.transport.dto.CreateMergeRuleBody
 import dev.omnesis.android.transport.dto.DevAnnotationBody
 import dev.omnesis.android.transport.dto.DocumentAttachment
+import dev.omnesis.android.transport.dto.DocumentDate
+import dev.omnesis.android.transport.dto.DocumentDatesResponse
 import dev.omnesis.android.transport.dto.DocumentDetail
 import dev.omnesis.android.transport.dto.DocumentEventTrail
 import dev.omnesis.android.transport.dto.DocumentNearDupes
+import dev.omnesis.android.transport.dto.DocumentPeople
+import dev.omnesis.android.transport.dto.DocumentPeopleBody
+import dev.omnesis.android.transport.dto.DocumentPeopleResponse
 import dev.omnesis.android.transport.dto.DocumentRefs
 import dev.omnesis.android.transport.dto.MergeCandidate
 import dev.omnesis.android.transport.dto.MergeCandidatesResponse
 import dev.omnesis.android.transport.dto.MergeClusterBody
 import dev.omnesis.android.transport.dto.MergeClusterResult
+import dev.omnesis.android.transport.dto.MergeDecisionInspection
 import dev.omnesis.android.transport.dto.MergeRule
 import dev.omnesis.android.transport.dto.MergeRuleGroup
 import dev.omnesis.android.transport.dto.MergeRulesResponse
@@ -32,6 +39,10 @@ import dev.omnesis.android.transport.dto.RecentItemsResponse
 import dev.omnesis.android.transport.dto.SearchBody
 import dev.omnesis.android.transport.dto.SearchResponse
 import dev.omnesis.android.transport.dto.SearchReadiness
+import dev.omnesis.android.transport.dto.SelfCandidate
+import dev.omnesis.android.transport.dto.SelfCandidateResponse
+import dev.omnesis.android.transport.dto.SelfChoiceBody
+import dev.omnesis.android.transport.dto.SelfChoiceResult
 import kotlinx.coroutines.CancellationException
 import dev.omnesis.android.transport.http.GatewayHttp
 import dev.omnesis.android.transport.http.delete
@@ -39,6 +50,7 @@ import dev.omnesis.android.transport.http.getJson
 import dev.omnesis.android.transport.http.post
 import dev.omnesis.android.transport.http.postJson
 import dev.omnesis.android.transport.http.postJsonDiscarding
+import dev.omnesis.android.transport.http.putJson
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 
@@ -69,7 +81,7 @@ class SearchClient(private val http: GatewayHttp) {
         val (kept, generation) = graphCapability.read()
         if (kept != null) return kept
         return try {
-            http.getJson<SearchReadiness>("search/readiness").graphContextAvailable
+            readiness().graphContextAvailable
                 .also { graphCapability.store(it, generation) }
         } catch (error: CancellationException) {
             throw error
@@ -81,10 +93,21 @@ class SearchClient(private val http: GatewayHttp) {
         }
     }
 
+    /** `GET /search/readiness` — whether semantic search is up, as of now. */
+    suspend fun readiness(): SearchReadiness = http.getJson("search/readiness")
+
     suspend fun document(id: String): DocumentDetail = http.getJson("documents/$id")
 
     suspend fun people(id: String): List<PersonMention> =
         http.getJson<PeopleResponse>("documents/$id/people").people
+
+    /** `POST /documents/people-bulk` — documents with nobody on them may be left out. */
+    suspend fun documentPeople(ids: List<String>): Map<String, DocumentPeople> =
+        if (ids.isEmpty()) {
+            emptyMap()
+        } else {
+            http.postJson<DocumentPeopleBody, DocumentPeopleResponse>("documents/people-bulk", DocumentPeopleBody(ids)).docs
+        }
 
     suspend fun refs(id: String, limit: Int = 25): DocumentRefs = try {
         coroutineScope {
@@ -129,6 +152,9 @@ class SearchClient(private val http: GatewayHttp) {
                 cursor?.takeIf { it.isNotBlank() }?.let { put("cursor", it) }
             },
         )
+
+    suspend fun documentDates(id: String): List<DocumentDate> =
+        http.getJson<DocumentDatesResponse>("documents/$id/dates").dates
 
     suspend fun attachments(id: String): List<DocumentAttachment> =
         http.getJson<AttachmentsResponse>("documents/$id/attachments").attachments
@@ -261,13 +287,50 @@ class SearchClient(private val http: GatewayHttp) {
      * directional "loser → winner" identity merge. `resolve`+`details`+
      * `preMerge` request the pre-merge identities each side originally
      * carried, with their aliases and source-icon strips (mirrors the
-     * portal's merge-rules page). Read-only on mobile.
+     * portal's merge-rules page).
      */
     suspend fun mergeRules(): List<MergeRule> =
         http.getJson<MergeRulesResponse>(
             "people/merge-rules",
             mapOf("active" to "1", "resolve" to "1", "details" to "1", "preMerge" to "1"),
         ).rules
+
+    /** `GET /people/:id/merge-rules` — the active rules that touch this person, newest first. */
+    suspend fun personMergeRules(id: String, limit: Int = 100, cursor: String? = null): MergeRulesResponse =
+        http.getJson(
+            "people/$id/merge-rules",
+            buildMap {
+                put("resolve", "1")
+                put("limit", limit.toString())
+                cursor?.takeIf { it.isNotBlank() }?.let { put("cursor", it) }
+            },
+        )
+
+    /**
+     * `POST /people/merge-rules` — record that two aliases name one person. The
+     * identities join in a later pass, so the merge shows some seconds after this
+     * returns. Recording a rule that exists already changes nothing. Needs `admin` scope.
+     */
+    suspend fun createMergeRule(body: CreateMergeRuleBody) =
+        http.postJsonDiscarding("people/merge-rules", body)
+
+    /** `DELETE /people/merge-rules/:id` — drop one rule, or veto one the gateway detected itself. */
+    suspend fun deleteMergeRule(id: String) = http.delete("people/merge-rules/$id")
+
+    /** `DELETE /people/merge-rules/group/:groupId` — undo everything one cluster merge recorded. */
+    suspend fun deleteMergeRuleGroup(groupId: String) = http.delete("people/merge-rules/group/$groupId")
+
+    /** `GET /people/merge-judge/decisions/:id`. Gateways that keep no such record 404. */
+    suspend fun mergeDecision(id: String): MergeDecisionInspection =
+        http.getJson("people/merge-judge/decisions/$id")
+
+    /** `GET /admin/self/candidate` — the address to offer as the owner's own, when nobody is yet. */
+    suspend fun selfCandidate(): SelfCandidate? =
+        http.getJson<SelfCandidateResponse>("admin/self/candidate").candidate
+
+    /** `PUT /admin/self` — make the person known by [email] the owner. Older gateways 404. */
+    suspend fun setSelf(email: String): SelfChoiceResult =
+        http.putJson("admin/self", SelfChoiceBody(email))
 
     /** Whole-card page; the gateway never splits one surviving identity. */
     suspend fun mergeRuleGroups(

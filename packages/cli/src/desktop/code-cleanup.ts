@@ -15,6 +15,7 @@ import { desktopRestoreBlocked, readDesktopRestoreIntent } from "./restore-inten
 import { readDesktopActiveRuntime } from "./update-active.js";
 import { desktopRuntimeEpoch, readDesktopUpdateState } from "./update-state.js";
 import { verifyDesktopUpdateSnapshot } from "./update-snapshot.js";
+import { ownerOnlyMode } from "./platform/private-path.js";
 import type { DesktopUpdateResult } from "./update-controller.js";
 
 const execute = promisify(execFile);
@@ -322,7 +323,7 @@ async function privateDirectory(path: string): Promise<void> {
   if (
     !metadata.isDirectory() ||
     metadata.isSymbolicLink() ||
-    (metadata.mode & 0o077) !== 0 ||
+    !ownerOnlyMode(metadata) ||
     (process.getuid && metadata.uid !== process.getuid()) ||
     (await realpath(path)) !== path
   )
@@ -335,7 +336,7 @@ async function privateFile(path: string, limit: number, privateMode = true): Pro
     if (
       !info.isFile() ||
       info.nlink !== 1 ||
-      (privateMode && (info.mode & 0o077) !== 0) ||
+      (privateMode && !ownerOnlyMode(info)) ||
       (process.getuid && info.uid !== process.getuid()) ||
       info.size > limit
     )

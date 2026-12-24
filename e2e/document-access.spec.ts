@@ -129,7 +129,9 @@ test("a document shows its filter details and opens who can read it", async ({ p
   await page.getByRole("link", { name: "Who can read this?" }).click();
   await expect(page).toHaveURL(new RegExp(`/portal/doc/${documentId}/access$`));
   await expect(page.getByRole("heading", { name: "Who can read this?", level: 1 })).toBeVisible();
-  await expect(page.getByRole("status")).toContainText("Checking each access level…");
+  await expect(page.getByRole("main").getByRole("status")).toContainText(
+    "Checking each access level…",
+  );
   release();
   await expect(page.getByRole("heading", { name: "Research assistant" })).toBeVisible();
   // The account is named by the gateway's label, not by the raw id.

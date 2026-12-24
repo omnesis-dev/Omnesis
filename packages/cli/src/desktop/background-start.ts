@@ -7,11 +7,29 @@ import {
   resolveSubprocessEntry,
   spawnOwnedChildProcess,
 } from "@omnesis/core";
+import { desktopBackgroundService } from "./background-service.js";
+import { stopDesktopDaemon } from "./daemon-control.js";
 import { desktopComponentLog, desktopEnvironment, type DesktopProfile } from "./environment.js";
 import {
   desktopRestoreActivationArguments,
   type DesktopRestoreActivation,
 } from "./restore-start-arguments.js";
+
+/**
+ * Stops the daemon, or gives up its next attempt when it keeps failing and none runs now. Resolves
+ * to whether nothing runs any more, which only the native app can tell where it owns the daemon.
+ */
+export async function stopDesktopBackgroundDaemon(
+  profile: DesktopProfile,
+  signal: AbortSignal,
+  dependencies: { service?: typeof desktopBackgroundService; stop?: typeof stopDesktopDaemon } = {},
+): Promise<boolean> {
+  const service = await (dependencies.service ?? desktopBackgroundService)();
+  // Another keeper may be waiting for its next attempt while this daemon runs.
+  await service?.recall(profile);
+  if (await (dependencies.stop ?? stopDesktopDaemon)(profile, signal)) return true;
+  return (await service?.cancel(profile, signal)) ?? false;
+}
 
 /** Native managed failure is terminal; only the explicit source adapter may detach Node. */
 export async function startDesktopBackgroundDaemon(
@@ -19,12 +37,15 @@ export async function startDesktopBackgroundDaemon(
   activation?: DesktopRestoreActivation,
   signal?: AbortSignal,
   dependencies: {
+    service?: typeof desktopBackgroundService;
     invocation?: typeof managedDesktopBackgroundStartInvocation;
     owned?: typeof spawnOwnedChildProcess;
     sourceSpawn?: (command: string, args: string[], options: SpawnOptions) => ChildProcess;
   } = {},
 ): Promise<void> {
   signal?.throwIfAborted();
+  const service = await (dependencies.service ?? desktopBackgroundService)();
+  if (service) return service.start(profile, activation);
   const invocation = (dependencies.invocation ?? managedDesktopBackgroundStartInvocation)(
     profile,
     activation,

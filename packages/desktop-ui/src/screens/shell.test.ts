@@ -1,0 +1,383 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import { existsSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { openTestApp, type TestApplication } from "../testing/harness.js";
+import { readyState } from "../testing/library-stub.js";
+import { StubApprovals } from "../testing/approvals-stub.js";
+import { pass, stopClock } from "../testing/timers.js";
+import type { App, AppOptions } from "../app/app.js";
+import type { LifecycleState } from "../app/lifecycle.js";
+
+const THIS_COMPUTER = "collector-1";
+const source = (id: string, more: object = {}) => ({
+  id,
+  type: id,
+  accountId: "local",
+  enabled: true,
+  deviceId: THIS_COMPUTER,
+  members: [THIS_COMPUTER],
+  ...more,
+});
+
+let library: StubApprovals;
+let app: App;
+let ui: TestApplication;
+
+beforeEach(() => {
+  library = new StubApprovals();
+  library.on("GET", "/agent/conversations", { conversations: [] });
+  library.on("GET", "/status", { documents: { total: 1200 } });
+  library.on("GET", "/portal/source-meta.json", {
+    notes: { displayName: "Notes" },
+    mail: { displayName: "Mail" },
+  });
+  library.on("GET", "/admin/sources", { items: [source("notes"), source("mail")] });
+  library.on("GET", "/admin/devices", {
+    items: [{ id: THIS_COMPUTER, name: "Study", kind: "collector", online: true }],
+  });
+  library.on("GET", "/admin/sync/status", {
+    items: [
+      { sourceId: "notes", state: "synced" },
+      { sourceId: "mail", state: "synced" },
+    ],
+  });
+  library.on("POST", "/admin/sync-now", {});
+});
+
+afterEach(async () => {
+  await app.close();
+  library.restore();
+});
+
+async function open(hello = {}, options: AppOptions = {}): Promise<void> {
+  ({ app, ui } = await openTestApp(
+    {
+      ...readyState,
+      installationId: "home-1",
+      connection: { ...readyState.connection!, collectorDeviceId: THIS_COMPUTER },
+    },
+    hello,
+    options,
+  ));
+}
+
+const items = () => ui.get("tray").props.items as { id: string; title: string; disabled?: true }[];
+const item = (id: string) => items().find((entry) => entry.id === id);
+
+describe("the tray", () => {
+  it("is there only on a desktop that shows it", async () => {
+    await open();
+    expect(ui.find("tray")).toBeUndefined();
+  });
+
+  it("follows a desktop that starts and stops showing it", async () => {
+    await open();
+    const shows = async (value: boolean): Promise<void> => {
+      ui.runtime.receive({ type: "app", name: "tray", value });
+      await ui.settle();
+    };
+    await shows(true);
+    expect(item("status")).toBeDefined();
+    await shows(false);
+    expect(ui.find("tray")).toBeUndefined();
+    await shows(true);
+    expect(item("status")).toBeDefined();
+  });
+
+  it("says how collecting goes and asks every source for what is new", async () => {
+    await open({ hasTray: true });
+    expect(item("status")?.title).toBe("Last sync complete · 1,200 items");
+    await ui.act("tray", "choose", "sync");
+    expect(library.to("POST", "/admin/sync-now").map(({ body }) => body)).toEqual([
+      { sourceIds: ["notes", "mail"] },
+    ]);
+  });
+
+  it("names the source that needs the owner and leads to it", async () => {
+    library.on("GET", "/admin/sync/status", {
+      items: [
+        { sourceId: "notes", state: "synced" },
+        { sourceId: "mail", state: "needs-auth" },
+      ],
+    });
+    await open({ hasTray: true });
+    expect(ui.get("tray").props.status).toEqual({ kind: "attention" });
+    expect(item("status")?.title).toBe("Needs you: Mail");
+    await ui.act("tray", "choose", "status");
+    expect(app.nav.place).toBe("sources");
+    expect(ui.calls.at(-1)?.method).toBe("presentWindow");
+  });
+
+  it("pauses and resumes what this computer collects", async () => {
+    const rows = [source("notes"), source("mail", { members: [THIS_COMPUTER, "other"] })];
+    library.on("GET", "/admin/sources", () => ({ items: rows }));
+    library.on("PATCH", "/admin/sources/notes", ({ body }: { body: unknown }) => {
+      Object.assign(rows[0]!, body);
+    });
+    await open({ hasTray: true });
+    await ui.act("tray", "choose", "pause");
+    expect(rows.map(({ enabled }) => enabled)).toEqual([false, true]);
+    expect(item("pause")?.title).toMatch(/^Resume/);
+    await ui.act("tray", "choose", "pause");
+    expect(rows[0]!.enabled).toBe(true);
+  });
+
+  it("offers only what works while no library is open", async () => {
+    ({ app, ui } = await openTestApp({ phase: "welcome" }, { hasTray: true }));
+    expect(
+      items()
+        .filter(({ disabled }) => !disabled)
+        .map(({ id }) => id),
+    ).toEqual(["open", "settings", "quit"]);
+    await ui.act("tray", "choose", "quit");
+    expect(ui.calls.at(-1)?.method).toBe("quit");
+  });
+
+  it.each([
+    ["Stopped", { stopped: true }],
+    ["Not set up", { stopped: true, retired: true }],
+    ["Connecting…", {}],
+  ])("says %s when that is why no library is open", async (label, state) => {
+    ({ app, ui } = await openTestApp(
+      { phase: "waiting", mode: "home", ...state },
+      { hasTray: true },
+    ));
+    expect(items().find(({ id }) => id === "status")?.title).toBe(label);
+  });
+});
+
+describe("closing the window", () => {
+  const shown = async (value: boolean): Promise<void> => {
+    ui.runtime.receive({ type: "app", name: "visibility", value });
+    await ui.settle();
+  };
+  const told = () => ui.calls.filter(({ method }) => method === "notify");
+
+  it("says once that Omnesis goes on, and opens it again from there", async () => {
+    await open({ hasTray: true });
+    await shown(false);
+    expect(told()).toMatchObject([
+      { params: { notification: { title: "Omnesis is still running" } } },
+    ]);
+    ui.runtime.receive({ type: "app", name: "notification", value: "omnesis.closed" });
+    await ui.settle();
+    expect(ui.calls.at(-1)?.method).toBe("presentWindow");
+    await shown(true);
+    await shown(false);
+    expect(told()).toHaveLength(1);
+  });
+
+  it("names the tray icon only where the desktop shows one", async () => {
+    await open();
+    await shown(false);
+    expect(JSON.stringify(told())).not.toContain("tray");
+  });
+});
+
+describe("a connection that ends and comes back", () => {
+  const away = async (installationId = "home-1"): Promise<void> => {
+    const { connection: _, ...rest } = readyState;
+    app.session.accept({ ...rest, installationId: "home-1", phase: "waiting" });
+    await ui.settle();
+    app.session.accept({ ...readyState, installationId });
+    await ui.settle();
+  };
+
+  it("returns to the place, with the question that was being written", async () => {
+    await open();
+    await ui.act("chat-input", "change", "When is the race?");
+    app.show("sources");
+    await ui.settle();
+    await away();
+    expect(app.nav.place).toBe("sources");
+    app.show("ask");
+    await ui.settle();
+    expect(ui.get("chat-input").props.value).toBe("When is the race?");
+  });
+
+  it("starts afresh when another library opens", async () => {
+    await open();
+    await ui.act("chat-input", "change", "When is the race?");
+    app.show("sources");
+    await away("home-2");
+    expect(app.nav.place).toBe("ask");
+    expect(ui.get("chat-input").props.value).not.toBe("When is the race?");
+  });
+
+  it("answers a question that was open with its cancellation", async () => {
+    await open();
+    const agreed = app.nav.confirm({ title: "Delete it?", action: "Delete" });
+    await away();
+    await expect(agreed).resolves.toBe(false);
+  });
+
+  it("reads again when the owner asks", async () => {
+    await open();
+    const reads = library.to("GET", "/admin/sources").length;
+    ui.runtime.receive({ type: "app", name: "command", value: "refresh" });
+    await ui.settle();
+    expect(library.to("GET", "/admin/sources").length).toBeGreaterThan(reads);
+  });
+});
+
+describe("an application that opens itself again", () => {
+  let directory: string;
+  let handoverPath: string;
+  beforeEach(() => {
+    directory = mkdtempSync(join(tmpdir(), "omnesis-handover-"));
+    handoverPath = join(directory, "restart.json");
+  });
+  afterEach(() => rmSync(directory, { recursive: true, force: true }));
+
+  const write = async (): Promise<void> => {
+    await open({}, { handoverPath });
+    await ui.act("chat-input", "change", "When is the race?");
+    app.show("notes");
+    await ui.settle();
+    await ui.act("notes-composer", "change", "Buy new laces");
+    await ui.settle();
+  };
+
+  /** Asks to be opened again and is closed instead of answered. */
+  const leave = async (): Promise<void> => {
+    const leaving = app.updates.relaunch();
+    await ui.settle();
+    await app.close();
+    await leaving;
+  };
+
+  it("goes on in the same place with everything that was being written", async () => {
+    await write();
+    await leave();
+    expect(ui.calls.at(-1)?.method).toBe("relaunch");
+    if (process.platform !== "win32") expect(statSync(handoverPath).mode & 0o777).toBe(0o600);
+    await open({}, { handoverPath });
+    expect(existsSync(handoverPath)).toBe(false);
+    expect(app.nav.place).toBe("notes");
+    expect(ui.get("notes-composer").props.value).toBe("Buy new laces");
+    app.show("ask");
+    await ui.settle();
+    expect(ui.get("chat-input").props.value).toBe("When is the race?");
+  });
+
+  it("keeps nothing for another library", async () => {
+    await write();
+    await leave();
+    ({ app, ui } = await openTestApp(
+      { ...readyState, installationId: "home-2" },
+      {},
+      { handoverPath },
+    ));
+    expect(app.nav.place).toBe("ask");
+    expect(ui.get("chat-input").props.value).not.toBe("When is the race?");
+  });
+
+  it("keeps nothing on disk when it could not be opened again", async () => {
+    await write();
+    ui.results.set("relaunch", new Error("The new version is missing."));
+    await app.updates.relaunch();
+    expect(existsSync(handoverPath)).toBe(false);
+    expect(ui.get("notes-composer").props.value).toBe("Buy new laces");
+  });
+
+  it("starts normally from a damaged file", async () => {
+    writeFileSync(handoverPath, "{");
+    await open({}, { handoverPath });
+    expect(app.nav.place).toBe("ask");
+    expect(existsSync(handoverPath)).toBe(false);
+  });
+});
+
+describe("what waits for the owner", () => {
+  beforeEach(() => {
+    library.on("GET", "/portal/api/access/pending", {
+      pendingRequests: [
+        { id: "r1", clientName: "Example Assistant", expiresAt: Date.now() + 600_000 },
+      ],
+    });
+  });
+
+  it("is counted in the sidebar and named above the page", async () => {
+    await open();
+    expect(ui.get("sidebar-place-assistants").props.count).toBe(1);
+    expect(ui.get("sidebar-place-devices").props.count).toBeUndefined();
+    expect(ui.get("approval-strip").props.title).toContain("asking to connect");
+  });
+});
+
+describe("a question asked outside the window", () => {
+  it("waits for the library and is then asked once", async () => {
+    const opened = await openTestApp({ phase: "waiting" });
+    ({ app, ui } = opened);
+    ui.runtime.receive({ type: "app", name: "ask", value: "When is the workshop?" });
+    await ui.settle();
+    opened.lifecycle.state = readyState;
+    await app.session.command("status");
+    await ui.settle();
+    expect(app.nav.place).toBe("ask");
+    expect(ui.text()).toContain("When is the workshop?");
+  });
+
+  it("is only written, not sent, once its answer can no longer be expected", async () => {
+    stopClock();
+    const opened = await openTestApp({ phase: "welcome" });
+    ({ app, ui } = opened);
+    expect(ui.find("held-question-notice")).toBeUndefined();
+    ui.runtime.receive({ type: "app", name: "ask", value: "When is the workshop?" });
+    await ui.settle();
+    expect(ui.find("held-question-notice")).toBeDefined();
+    await pass(ui, 120_000);
+    expect(ui.find("held-question-notice")).toBeUndefined();
+    opened.lifecycle.state = readyState;
+    await app.session.command("status");
+    await ui.settle();
+    expect(ui.get("chat-input").props.value).toBe("When is the workshop?");
+    expect(library.to("POST", "/agent/sessions")).toHaveLength(0);
+  });
+});
+
+describe("a library that is already open", () => {
+  const start: LifecycleState = {
+    ...readyState,
+    installationId: "home-1",
+    connection: { url: "https://library.example.com", token: "first-start" },
+  };
+  const given = { ...start.connection!, token: "own", collectorDeviceId: THIS_COMPUTER };
+
+  beforeEach(() => {
+    library.on("GET", "/admin/sources", { items: [] });
+    library.on("GET", "/admin/source-descriptors", { items: [] });
+  });
+
+  it("keeps the page when the application is given its own credential", async () => {
+    const { lifecycle } = ({ app, ui } = await openTestApp(start));
+    app.show("sources");
+    await ui.settle();
+    await ui.act("add-source-empty");
+    const asked = library.to("GET", "/admin/source-descriptors").length;
+    const opened = app.library;
+    const { id } = ui.page;
+    lifecycle.state = { ...start, connection: given };
+    await app.session.command("status");
+    await ui.settle();
+    expect(app.library).toBe(opened);
+    expect(app.library.api.connection).toEqual(given);
+    expect(ui.page.id).toBe(id);
+    // The kinds of source are read again, because this computer may only now offer its own.
+    expect(library.to("GET", "/admin/source-descriptors").length).toBeGreaterThan(asked);
+  });
+
+  it("is replaced by one at another address", async () => {
+    const { lifecycle } = ({ app, ui } = await openTestApp(start));
+    const opened = app.library;
+    lifecycle.state = { ...start, connection: { ...given, url: "https://other.example.com" } };
+    await app.session.command("status");
+    await ui.settle();
+    expect(app.library).not.toBe(opened);
+    expect(opened.api.signal.aborted).toBe(true);
+  });
+});

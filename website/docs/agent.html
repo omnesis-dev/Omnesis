@@ -357,11 +357,11 @@
           recall what you discussed with it before.
         </p>
         <p>
-          On the portal, the search field above the conversation list finds past conversations by
-          their title or by words said in them, and shows the passage that matched under each title.
-          A conversation can be found by what was said in it a short while after its turn ends, once
-          the <code>omnesis-chat</code> source has indexed it; before that its title alone matches.
-          Clearing the field returns to the full list.
+          On the portal and in the apps, the search field above the conversation list finds past
+          conversations by their title or by words said in them, and shows the passage that matched
+          under each title. A conversation can be found by what was said in it a short while after
+          its turn ends, once the <code>omnesis-chat</code> source has indexed it; before that its
+          title alone matches. Clearing the field returns to the full list.
         </p>
         <p>
           Omnesis never compacts, summarizes, prunes, or silently truncates a conversation to fit a
@@ -600,11 +600,12 @@
           keep.
         </p>
         <p>
-          Edit it in the portal under <strong>Settings → OMNESIS.md</strong>. Where the keyring
-          requires secret files to be encrypted (after <code>omnesis keyring init</code> or
+          Edit it in the portal under <strong>Settings → OMNESIS.md</strong>, or in the phone apps
+          under <strong>Settings → Gateway settings → Standing instructions</strong>. Where the
+          keyring requires secret files to be encrypted (after <code>omnesis keyring init</code> or
           <code>omnesis secure</code>), the gateway stores the file as an encrypted envelope, so the
-          portal is the place to edit it; elsewhere it is plain Markdown that any editor can change.
-          A symbolic link in its place is still read but is not encrypted, and
+          portal and the apps are the places to edit it; elsewhere it is plain Markdown that any
+          editor can change. A symbolic link in its place is still read but is not encrypted, and
           <code>omnesis doctor</code> names it. The file on disk is the only copy, so whichever
           wrote last is what the agent reads. There is no version history;
           <a href="updating#backup">backups</a> include it.

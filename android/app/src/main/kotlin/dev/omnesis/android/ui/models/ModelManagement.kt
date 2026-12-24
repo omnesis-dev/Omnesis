@@ -162,6 +162,16 @@ object ModelManagement {
                 }
         }
 
+        overview.inference.claudeCode?.modelsFor(capabilityRole).orEmpty().forEach { model ->
+            out += PickerOption(
+                id = "claude-code/${model.id}",
+                providerId = "claude-code",
+                label = model.name ?: model.id,
+                detail = "Claude Code",
+                apply = Apply.Assign(value = "claude-code/${model.id}"),
+            )
+        }
+
         overview.inference.backends.toSortedMap()
             .filterValues {
                 it.type == "http" && it.hasOpenAiApi &&
@@ -256,6 +266,15 @@ object ModelManagement {
                 title = "Codex",
                 url = null,
                 optionCount = counts["codex"] ?: 0,
+                isHttp = false,
+            )
+        }
+        counts["claude-code"]?.takeIf { it > 0 }?.let { claudeCount ->
+            out += PickerBackend(
+                providerId = "claude-code",
+                title = "Claude Code",
+                url = null,
+                optionCount = claudeCount,
                 isHttp = false,
             )
         }
@@ -392,7 +411,7 @@ object ModelManagement {
      * backend can't take one of these keys. Mirrors RESERVED_BACKEND_NAMES in
      * the portal's model-config.js.
      */
-    val RESERVED_BACKEND_NAMES = setOf("local", "anthropic", "codex", "replay")
+    val RESERVED_BACKEND_NAMES = setOf("local", "anthropic", "codex", "claude-code", "replay")
 
     /**
      * Validate a proposed HTTP-backend name client-side, matching the portal's

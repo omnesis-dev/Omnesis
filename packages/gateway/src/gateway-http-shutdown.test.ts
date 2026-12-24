@@ -8,11 +8,11 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { connect } from "node:net";
-import { getRequestListener } from "@hono/node-server";
-import { createNodeWebSocket } from "@hono/node-ws";
+import { getRequestListener, upgradeWebSocket } from "@hono/node-server";
 import { Hono } from "hono";
 import { expect, test, vi } from "vitest";
 import { GatewayHttpShutdown } from "./gateway-http-shutdown.js";
+import { createUpgradeDispatcher } from "./http/websocket-upgrades.js";
 import { resolveTlsBundle } from "./tls.js";
 import type { AddressInfo } from "node:net";
 
@@ -146,11 +146,10 @@ test("rejects late Hono WebSocket upgrades on an already accepted connection", a
     await release.promise;
     return new Response("done");
   });
-  const { injectWebSocket, upgradeWebSocket, wss } = createNodeWebSocket({ app });
   const upgraded = vi.fn(() => ({}));
   app.get("/ws", upgradeWebSocket(upgraded));
   const server = createServer(getRequestListener(app.fetch));
-  injectWebSocket(server);
+  server.on("upgrade", createUpgradeDispatcher(app.fetch));
   shutdown.attach(server);
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
@@ -171,7 +170,6 @@ test("rejects late Hono WebSocket upgrades on an already accepted connection", a
   } finally {
     release.resolve();
     socket.destroy();
-    wss.close();
     server.closeAllConnections();
     server.close();
   }

@@ -8,22 +8,31 @@ public struct LabFlags: Decodable, Sendable {
     public let brain: Bool
     public let tasks: Bool
     public let watches: Bool
+    public let recordings: Bool
     public let realtimeCalling: Bool
 
-    public init(brain: Bool = false, tasks: Bool = false, watches: Bool = false, realtimeCalling: Bool = false) {
+    public init(
+        brain: Bool = false,
+        tasks: Bool = false,
+        watches: Bool = false,
+        recordings: Bool = false,
+        realtimeCalling: Bool = false
+    ) {
         self.brain = brain
         self.tasks = tasks
         self.watches = watches
+        self.recordings = recordings
         self.realtimeCalling = realtimeCalling
     }
 
-    private enum CodingKeys: String, CodingKey { case brain, tasks, watches, realtimeCalling }
+    private enum CodingKeys: String, CodingKey { case brain, tasks, watches, recordings, realtimeCalling }
 
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         brain = try values.decodeIfPresent(Bool.self, forKey: .brain) ?? false
         tasks = try values.decodeIfPresent(Bool.self, forKey: .tasks) ?? false
         watches = try values.decodeIfPresent(Bool.self, forKey: .watches) ?? false
+        recordings = try values.decodeIfPresent(Bool.self, forKey: .recordings) ?? false
         realtimeCalling = try values.decodeIfPresent(Bool.self, forKey: .realtimeCalling) ?? false
     }
 }
@@ -53,5 +62,11 @@ extension StatusSnapshot {
 
     public var watchesEnabled: Bool {
         lab?.watches ?? experimental
+    }
+
+    /// Unlike the others, off on a gateway that predates Lab: such a gateway
+    /// serves none of the recording routes this app reads.
+    public var recordingsEnabled: Bool {
+        lab?.recordings == true
     }
 }

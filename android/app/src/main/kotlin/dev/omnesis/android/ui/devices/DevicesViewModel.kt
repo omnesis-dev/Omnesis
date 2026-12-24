@@ -4,16 +4,21 @@
 package dev.omnesis.android.ui.devices
 
 import dev.omnesis.android.ui.common.stepUpRefusal
+import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dev.omnesis.android.access.PairingPendingRequests
 import dev.omnesis.android.transport.dto.GatewayPairingApprovalRequest
+import dev.omnesis.android.R
 import dev.omnesis.android.session.SessionManager
+import dev.omnesis.android.session.StepUpBrowser
 import dev.omnesis.android.sources.SourceCatalog
 import dev.omnesis.android.designsystem.components.SourceIconModel
 import dev.omnesis.android.transport.dto.GatewayPairingApproving
 import dev.omnesis.android.transport.GatewayException
+import dev.omnesis.android.transport.http.GatewayStepUpException
+import dev.omnesis.android.transport.dto.AccessOverview
 import dev.omnesis.android.transport.dto.DeviceForgetImpact
 import dev.omnesis.android.transport.dto.DeviceForgetData
 import dev.omnesis.android.transport.dto.DeviceRecord
@@ -46,8 +51,9 @@ internal class DevicesPairRequestGate {
 
 /**
  * Device-management view-model. Lists paired devices, fetches a device's tokens
- * lazily on row-expand, and drives the mutating surfaces: revoke a token, revoke
- * a device, forget a revoked device, and pair a new device (one-time code + QR).
+ * lazily on row-expand, and drives the mutating surfaces: revoke a token, forget a
+ * revoked device, and pair a new device (one-time code + QR). [DeviceCareViewModel]
+ * updates, checks and revokes devices.
  * Credentials with custom scopes are issued from the CLI, not from here. All
  * transport is admin-scoped (the `/admin` routes); paired apps hold admin scope.
  *
@@ -60,6 +66,7 @@ class DevicesViewModel @Inject constructor(
     private val session: SessionManager,
     private val pairingPendingRequests: PairingPendingRequests,
     private val catalog: SourceCatalog = SourceCatalog(),
+    private val stepUp: StepUpBrowser? = null,
 ) : ViewModel() {
 
     private val _devices = MutableStateFlow<Loadable<List<DeviceRecord>>>(Loadable.Loading)
@@ -123,7 +130,27 @@ class DevicesViewModel @Inject constructor(
         val qrPayload: String? = null,
         val qrError: String? = null,
         val repairTarget: DeviceRecord? = null,
+        /** Why the owner's passkey confirmation did not let the code be made. */
+        @StringRes val stepUpProblem: Int? = null,
+        /** The address this phone reaches the gateway at, for an integration's commands. */
+        val gatewayUrl: String? = null,
+        /** The access level the integration the code is for answers under. */
+        val levelName: String? = null,
     )
+
+    /** Whether the gateway takes the owner's decisions about sign-ins and access levels from this phone. */
+    val ownerActions = session.ownerActionsAvailable
+
+    /** The access levels an integration may be put on; null until they are read. */
+    private val _access = MutableStateFlow<AccessOverview?>(null)
+    val access = _access.asStateFlow()
+
+    private fun loadAccess() {
+        if (!ownerActions.value) return
+        viewModelScope.launch {
+            runCatching { session.requireSession().admin.accessOverview() }.onSuccess { overview -> _access.value = overview }
+        }
+    }
 
     init {
         load()
@@ -140,9 +167,19 @@ class DevicesViewModel @Inject constructor(
                     // Newest-paired first, matching the portal's createdAt-desc order.
                     onSuccess = { list ->
                         _devices.update { Loadable.Content(list.sortedByDescending { it.pairedAt }) }
+                        if (list.any { it.kind == INTEGRATION_KIND }) loadAccess()
                     },
                     onFailure = { e -> _devices.update { Loadable.Error(e) } },
                 )
+        }
+    }
+
+    /** Re-reads the list where it stands, for a change that is still on its way. A failed read changes nothing. */
+    fun refreshQuietly() {
+        viewModelScope.launch {
+            runCatching { session.requireSession().admin.devices() }.onSuccess { list ->
+                _devices.update { Loadable.Content(list.sortedByDescending { it.pairedAt }) }
+            }
         }
     }
 
@@ -198,22 +235,6 @@ class DevicesViewModel @Inject constructor(
                     },
                     onFailure = { e ->
                         _notice.update { Notice(false, failureText("Revoke failed", e), deviceId) }
-                    },
-                )
-        }
-    }
-
-    fun revokeDevice(device: DeviceRecord) {
-        _notice.update { null }
-        viewModelScope.launch {
-            runCatching { session.requireSession().admin.revokeDevice(device.id) }
-                .fold(
-                    onSuccess = {
-                        load()
-                        _notice.update { Notice(true, "Revoked ${device.name}.") }
-                    },
-                    onFailure = { e ->
-                        _notice.update { Notice(false, failureText("Revoke failed", e), device.id) }
                     },
                 )
         }
@@ -282,6 +303,7 @@ class DevicesViewModel @Inject constructor(
     fun openPair() {
         pairRequests.beginSheet()
         _pair.update { PairState() }
+        loadAccess()
     }
 
     fun openRepair(device: DeviceRecord) {
@@ -297,30 +319,47 @@ class DevicesViewModel @Inject constructor(
     }
 
     /** The gateway grants the kind's canonical scopes; no scope set is sent. */
-    fun pairDevice(kind: String) {
+    fun pairDevice(request: DevicePairingRequest) {
+        val kind = request.kind
         if (_pair.value?.submitting != false) return
         val generation = pairRequests.currentSheet()
         val repairTarget = _pair.value?.repairTarget
-        _pair.update { it?.copy(submitting = true, error = null) }
+        // A repaired integration comes back on the level it kept.
+        val levelName = request.integrationLevel?.name ?: repairTarget?.accessLevelId?.let { id -> _access.value?.levels?.firstOrNull { it.id == id }?.name }
+        _pair.update { it?.copy(submitting = true, error = null, stepUpProblem = null) }
         viewModelScope.launch {
             runCatching {
-                session.requireSession().admin.createPairing(kind, repairTarget?.id)
+                session.requireSession().admin.createPairing(
+                    kind, repairTarget?.id, request.integrationName, request.integrationLevel?.id, stepUp?.let { it::confirm },
+                )
             }
                 .fold(
                     onSuccess = { pending ->
                         if (!pairRequests.ownsSheet(generation)) return@fold
-                        _pair.update { it?.copy(submitting = false, pending = pending, kind = kind) }
+                        _pair.update { it?.copy(submitting = false, pending = pending, kind = kind, gatewayUrl = session.session?.pairing?.url, levelName = levelName) }
                         // Only a phone or an agent is told which address to use; a CLI, portal
                         // or collector pairs by exchanging the raw code.
                         if (pairingChoosesAddress(kind)) loadPairAddresses(generation)
                     },
                     onFailure = { e ->
                         if (!pairRequests.ownsSheet(generation)) return@fold
+                        if (e is GatewayStepUpException) {
+                            _pair.update { it?.copy(submitting = false, stepUpProblem = stepUpProblem(e)) }
+                            return@fold
+                        }
                         val action = if (repairTarget == null) "Pairing" else "Repair"
                         _pair.update { it?.copy(submitting = false, error = failureText("$action failed", e)) }
                     },
                 )
         }
+    }
+
+    /** Null when the owner closed the passkey page themselves. */
+    @StringRes
+    private fun stepUpProblem(error: GatewayStepUpException): Int? = when (error.reason) {
+        GatewayStepUpException.Reason.CANCELLED -> null
+        GatewayStepUpException.Reason.UNAVAILABLE -> R.string.access_step_up_unavailable
+        GatewayStepUpException.Reason.NOT_CONFIRMED, GatewayStepUpException.Reason.UNEXPECTED -> R.string.access_step_up_unfinished
     }
 
     /** One of the plan's usable addresses, for the QR or the agent commands. A refused or unknown address changes nothing. */

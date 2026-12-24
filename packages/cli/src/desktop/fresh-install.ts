@@ -8,7 +8,8 @@ import {
   atomicWriteFile,
   codexKeyringAccount,
   codexPaths,
-  confirmMacosKeychainEntriesAbsent,
+  CODEX_KEYRING_SERVICE,
+  confirmOsSecretEntriesAbsent,
   invalidateSecretFileKeyCache,
   OMNESIS_INSTALL_ROOT_KEY,
   secureMarkerStateKeyName,
@@ -29,6 +30,7 @@ import {
   readDesktopGeneration,
   type DesktopGeneration,
 } from "./generation.js";
+import { desktopSecretBackend, desktopText } from "./platform/index.js";
 import type { DesktopProfile } from "./environment.js";
 
 export interface DesktopFreshInstallPreview {
@@ -50,12 +52,12 @@ interface Dependencies {
 const defaults: Dependencies = {
   keysAbsent: async (profile, metadataGeneration) => {
     const options = {
-      backend: "macos-keychain" as const,
+      backend: desktopSecretBackend,
       service: profile.secretService,
       configDir: profile.configDir,
     };
     if (
-      !(await confirmMacosKeychainEntriesAbsent(
+      !(await confirmOsSecretEntriesAbsent(
         [
           OMNESIS_INSTALL_ROOT_KEY,
           secureMarkerStateKeyName("secret-files", profile.configDir),
@@ -66,14 +68,14 @@ const defaults: Dependencies = {
       ))
     )
       return false;
-    return confirmMacosKeychainEntriesAbsent(
+    return confirmOsSecretEntriesAbsent(
       [
         ...new Set([
           codexKeyringAccount(codexPaths(profile.configDir, profile.instance).home),
           codexKeyringAccount(codexPaths(profile.configDir).home),
         ]),
       ],
-      { ...options, service: "Codex Auth" },
+      { ...options, service: CODEX_KEYRING_SERVICE, layout: "keyring-crate" },
       metadataGeneration,
     );
   },
@@ -100,8 +102,9 @@ export class DesktopFreshInstallService {
       return {
         kind: "desktopFreshInstallPreview",
         available: false,
-        summary:
+        summary: desktopText(
           "Finish erasing this Mac's managed library and its saved keys before creating a new installation.",
+        ),
         relaunchRequired: true,
       };
     return this.exclusive(signal, async () => {
@@ -122,7 +125,7 @@ export class DesktopFreshInstallService {
         !(await this.#deps.keysAbsent(this.profile)) ||
         !(await this.#deps.keysAbsent(next, generation.generation))
       )
-        throw new Error("Finish Keychain cleanup before creating a new installation");
+        throw new Error(desktopText("Finish Keychain cleanup before creating a new installation"));
       signal.throwIfAborted();
       const id = randomBytes(32).toString("hex");
       this.#plan = { id, receipt: digest(current), generation, expires: Date.now() + 10 * 60_000 };
@@ -130,8 +133,9 @@ export class DesktopFreshInstallService {
         kind: "desktopFreshInstallPreview",
         available: true,
         confirmationId: id,
-        summary:
+        summary: desktopText(
           "Create a new empty Omnesis installation on this Mac. Its old library and saved keys have been erased. Existing backups and recovery files outside this app stay where you saved them.",
+        ),
         relaunchRequired: true,
       };
     });

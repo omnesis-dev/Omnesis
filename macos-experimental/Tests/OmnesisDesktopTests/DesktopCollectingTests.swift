@@ -79,6 +79,40 @@ final class DesktopCollectingTests: XCTestCase {
         }
     }
 
+    func testCollectingCannotChangeWhileOmnesisIsStoppedOrTheLibraryDoesNotAnswer() async throws {
+        let store = DesktopStore.preview()
+        for collecting in [true, false] {
+            store.state = try state(#"{"phase":"waiting","mode":"joined","collecting":\#(collecting),"stopped":true}"#)
+            try await DesktopSnapshotRenderer.render(
+                DesktopCollectingView().environment(store), name: "collecting-stopped-\(collecting)", size: Self.size
+            ) { view in
+                XCTAssertNotNil(try DesktopAccessibilityDriver.element("collecting-stopped", in: view))
+                XCTAssertTrue(try DesktopAccessibilityDriver.contains("Start Omnesis", in: view))
+                XCTAssertFalse(try DesktopAccessibilityDriver.contains("Stop Collecting…", in: view))
+                XCTAssertFalse(try DesktopAccessibilityDriver.contains("Collect from This Mac", in: view))
+            }
+        }
+        store.state = try state(#"{"phase":"waiting","mode":"joined","collecting":true}"#)
+        try await DesktopSnapshotRenderer.render(
+            DesktopCollectingView().environment(store), name: "collecting-not-connected", size: Self.size
+        ) { view in
+            XCTAssertNotNil(try DesktopAccessibilityDriver.element("collecting-on", in: view))
+            XCTAssertFalse(try DesktopAccessibilityDriver.contains("Stop Collecting…", in: view))
+        }
+    }
+
+    func testTheLibraryStatusSaysStoppedAndNotSetUp() throws {
+        let store = DesktopStore.preview()
+        for (json, label, kind) in [
+            (#"{"phase":"waiting","mode":"joined","stopped":true}"#, "Stopped", DesktopStatusKind.off),
+            (#"{"phase":"waiting","retired":true}"#, "Not set up", .off),
+            (#"{"phase":"waiting","mode":"joined"}"#, "Connecting…", .working),
+        ] {
+            store.state = try state(json)
+            XCTAssertEqual(DesktopLibraryStatus.of(store), .init(kind: kind, label: label))
+        }
+    }
+
     func testStoppingReviewsTheSourcesThisMacCollectsAndKeepsThemByDefault() async throws {
         let store = try joinedStore(collecting: true)
         XCTAssertEqual(DesktopCollectingModel().data, .keep, "Stopping keeps what this Mac collected unless the owner chooses otherwise")

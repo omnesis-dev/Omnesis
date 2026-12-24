@@ -141,6 +141,10 @@ export interface StatusRoutesDeps {
  * An app offers that confirmation only when this is advertised.
  * `accessLevelEditing`: a paired phone may create and change access levels
  * (`POST /admin/access/levels`, `PATCH` and `DELETE /admin/access/levels/:id`).
+ * `ownerActions`: a paired phone may take the owner decisions a portal session
+ * takes: privacy policies, a connection's or device's access level,
+ * disconnecting an app, connection and watch hooks, host agents, browser note
+ * and find approvals, and updating the gateway's own host.
  * `sourceSettings`: `GET`/`PATCH /admin/sources/:id/settings`, one source's
  * settings with what changing each does, and `settings` on
  * `POST /admin/sources/add`. A client offers a source's settings only when this
@@ -160,6 +164,7 @@ const GENERAL_CAPABILITIES = {
   deviceKeyBinding: { min: 1, max: 1 },
   appStepUp: { min: 1, max: 1 },
   accessLevelEditing: { min: 1, max: 1 },
+  ownerActions: { min: 1, max: 1 },
   sourceSettings: { min: 1, max: 1 },
   documentItems: { min: 1, max: 1 },
 } as const;

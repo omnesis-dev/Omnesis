@@ -42,7 +42,7 @@ class CloudAccountSettingsControllerTest {
             failure?.let { throw it }
             return CloudAccountFixtures.decode(body)
         }
-        override suspend fun connectCloudRelay(intent: String) = reply("connect:$intent")
+        override suspend fun connectCloudRelay(intent: String, invite: String?) = reply("connect:$intent")
         override suspend fun cancelCloudRelayConnect() = reply("connect/cancel")
         override suspend fun cloudRelayOperation(operation: String) = reply(operation)
         override suspend fun setCloudRelayEnrollmentPolicy(policy: String) = reply("enrollment:$policy")

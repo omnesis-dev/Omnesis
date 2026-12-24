@@ -5,6 +5,7 @@
       "entry": [
         "scripts/*.{ts,mts,mjs}",
         "scripts/release/*.mjs",
+        "scripts/desktop/windows/build-worker.mjs",
         "scripts/desktop/prepare-runtime.mjs",
         "scripts/desktop/assemble-app.mjs",
         "scripts/desktop/distribute.mjs",
@@ -99,6 +100,7 @@
         "src/**/*.test.ts",
         "src/**/fixtures/*.mjs",
         "src/e2e/brain-bench/codex-fixture.mjs",
+        "src/e2e/native-live-fixture.ts",
         "src/e2e/fixtures/transcript-publication-entry.ts",
         "src/e2e/fixtures/disk-space-entry.ts"
       ],
@@ -203,6 +205,16 @@
         "src/report/comparison.ts",
         "src/filters/annotate.ts",
         "src/**/*.test.ts"
+      ]
+    },
+    "packages/desktop-ui": {
+      "entry": [
+        "src/**/*.test.ts",
+        "scripts/generate-protocol.ts",
+        "scripts/gallery.ts",
+        "scripts/preview.ts",
+        "journeys/run.ts",
+        "journeys/*.test.ts"
       ]
     },
     "packages/watch": {

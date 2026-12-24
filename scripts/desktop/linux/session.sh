@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (c) 2026 Adrien Conrath
+
+# Runs a command in a desktop session of its own, on a computer without one: a virtual X display with
+# a window manager, a session bus, a notification service that shows nothing and an unlocked login
+# keyring in a throwaway home folder.
+#   session.sh <command…>
+set -euo pipefail
+
+state=$(mktemp -d)
+trap 'rm -rf "$state"' EXIT
+# The keyring must be the session's own, never the one of whoever runs this.
+export XDG_RUNTIME_DIR="$state/run" XDG_DATA_HOME="$state/data"
+mkdir -m 700 "$XDG_RUNTIME_DIR"
+mkdir -p -m 700 "$XDG_DATA_HOME/keyrings"
+printf '[keyring]\ndisplay-name=Login\nctime=0\nmtime=0\nlock-on-idle=false\nlock-after=false\n' \
+  >"$XDG_DATA_HOME/keyrings/login.keyring"
+printf login >"$XDG_DATA_HOME/keyrings/default"
+chmod 600 "$XDG_DATA_HOME"/keyrings/*
+
+# Notifications arrive as on a real desktop, but never cover what a test clicks.
+printf '[everything]\nskip_display = true\n' >"$state/dunstrc"
+
+export GDK_BACKEND=x11 GSK_RENDERER=cairo LIBGL_ALWAYS_SOFTWARE=1
+xvfb-run -a -s "-screen 0 1440x900x24 -nolisten tcp" \
+  dbus-run-session -- bash -c '
+    openbox >/dev/null 2>&1 &
+    dunst -conf "$0" >/dev/null 2>&1 &
+    "$@"' "$state/dunstrc" "$@"

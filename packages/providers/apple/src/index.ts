@@ -276,6 +276,7 @@ export default defineProvider<AppleContext>({
       name: "Apple Notes",
       description: "Notes from Apple Notes app",
       unitName: "notes",
+      catalogRank: 40,
       contract: {
         outputRevision: 1,
         // The host resolves the stored cursor against this before `sync`
@@ -403,6 +404,7 @@ export default defineProvider<AppleContext>({
       name: "Apple iMessage",
       description: "Messages from iMessage",
       unitName: "messages",
+      catalogRank: 20,
       readsAttachments: true,
       // Voice clips are transcribed inline into the conversation rather than
       // emitted as separate attachment child-docs. iMessage only — the other

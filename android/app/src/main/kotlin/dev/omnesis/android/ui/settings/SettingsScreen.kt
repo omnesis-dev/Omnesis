@@ -113,9 +113,11 @@ fun SettingsScreen(
     onRepair: () -> Unit = {},
     onOpenLab: () -> Unit = {},
     onOpenModels: () -> Unit = {},
+    onOpenDebug: () -> Unit = {},
     onOpenDevices: () -> Unit = {},
     onOpenPolicies: () -> Unit = {},
     onOpenOmnesisAccount: () -> Unit = {},
+    onOpenGatewaySettings: () -> Unit = {},
     onOpenAccessAuthorization: () -> Unit = {},
     onOpenAccessHome: () -> Unit = {},
     onOpenPhoneSetup: () -> Unit = {},
@@ -174,6 +176,7 @@ fun SettingsScreen(
             labAvailable = labAvailable,
             onOpenLab = onOpenLab,
             onOpenModels = onOpenModels,
+            onOpenDebug = onOpenDebug,
             modelsNeedAttention = modelHealth.needsAttention,
             onOpenDevices = onOpenDevices,
             onOpenPolicies = onOpenPolicies,
@@ -184,6 +187,7 @@ fun SettingsScreen(
             onSetTranscribeOnGateway = vm::setTranscribeOnGateway,
             omnesisAccountOffered = omnesisAccountOffered,
             onOpenOmnesisAccount = onOpenOmnesisAccount,
+            onOpenGatewaySettings = onOpenGatewaySettings,
             // Undelivered data from this phone's own sources. The section is drawn
             // here rather than by the banner so a healthy phone shows no chrome at
             // all — no heading over an empty card.
@@ -301,6 +305,7 @@ fun SettingsContent(
     labAvailable: Boolean = false,
     onOpenLab: () -> Unit = {},
     onOpenModels: () -> Unit = {},
+    onOpenDebug: () -> Unit = {},
     modelsNeedAttention: Boolean = false,
     onOpenDevices: () -> Unit = {},
     onOpenPolicies: () -> Unit = {},
@@ -314,6 +319,7 @@ fun SettingsContent(
     /** The gateway has Omnesis account settings; shows the row that opens them. */
     omnesisAccountOffered: Boolean = false,
     onOpenOmnesisAccount: () -> Unit = {},
+    onOpenGatewaySettings: () -> Unit = {},
     /**
      * Undelivered data from this phone's own sources. A slot rather than a set
      * of fields, so this screen carries no knowledge of what "undelivered" means.
@@ -386,6 +392,8 @@ fun SettingsContent(
                     RowDivider()
                     NavigationRow(stringResource(R.string.settings_nav_devices), onOpenDevices)
                     RowDivider()
+                    NavigationRow(stringResource(R.string.gateway_settings_gateway_settings), onOpenGatewaySettings)
+                    RowDivider()
                     // The rules an answer is judged by sit beside the grants that name them.
                     NavigationRow(stringResource(R.string.settings_nav_policies), onOpenPolicies)
                     RowDivider()
@@ -398,6 +406,8 @@ fun SettingsContent(
                         RowDivider()
                     }
                     NavigationRow(stringResource(R.string.settings_nav_mcp), onOpenAccessAuthorization)
+                    RowDivider()
+                    NavigationRow(stringResource(R.string.debug_title), onOpenDebug)
                     RowDivider()
                     ActionRow(stringResource(R.string.settings_action_repair), c.accent) { showRepairConfirm = true }
                     RowDivider()

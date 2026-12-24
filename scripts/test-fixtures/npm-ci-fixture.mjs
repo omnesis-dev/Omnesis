@@ -70,7 +70,9 @@ export function npmCiFixture(root, actions = ["ok"], { clean = false } = {}) {
     if(action==='whisper'||action==='both')fs.appendFileSync(path.join(logs,'debug.log'),['smart-whisper','smart-whisper/node_modules/node-addon-api'].map(name=>'3 verbose reify failed optional dependency '+path.join(process.cwd(),'node_modules',name)+'\\n').join(''));
     if(action==='fail')process.exit(1);
     if(action==='hang'){
-      const childScript='const fs=require("node:fs");process.on("SIGTERM",()=>{});fs.writeFileSync(process.argv[1],JSON.stringify({pid:process.pid,headers:process.argv[2]}));setInterval(()=>{},1000)';
+      // The ready marker is written beside its final name and renamed into place, so a test
+      // that sees the file always reads complete JSON.
+      const childScript='const fs=require("node:fs");process.on("SIGTERM",()=>{});const t=process.argv[1]+".tmp";fs.writeFileSync(t,JSON.stringify({pid:process.pid,headers:process.argv[2]}));fs.renameSync(t,process.argv[1]);setInterval(()=>{},1000)';
       require('node:child_process').spawn(process.execPath,['-e',childScript,${JSON.stringify(marker)},headers],{stdio:'inherit'});
       process.on('SIGTERM',()=>{});setInterval(()=>{},1000);
     }`,

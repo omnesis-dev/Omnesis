@@ -13,12 +13,13 @@ export const NODE_RUNTIME = JSON.parse(
 
 export function nodeArchiveSpec(architecture, platform = "darwin") {
   if (
-    !["darwin", "linux"].includes(platform) ||
+    !["darwin", "linux", "win32"].includes(platform) ||
     !Object.hasOwn(NODE_RUNTIME[platform], architecture)
   )
     throw new Error(`Unsupported runtime target: ${platform}-${architecture}`);
   const sha256 = NODE_RUNTIME[platform][architecture];
-  const filename = `node-v${NODE_RUNTIME.version}-${platform}-${architecture}.tar.gz`;
+  const [system, type] = platform === "win32" ? ["win", "zip"] : [platform, "tar.gz"];
+  const filename = `node-v${NODE_RUNTIME.version}-${system}-${architecture}.${type}`;
   return {
     filename,
     sha256,
@@ -56,6 +57,25 @@ export async function acquireNodeArchive(
   }
 }
 
+/** Where an unpacked archive holds its parts. */
+export function nodeDistribution(root, platform = "darwin") {
+  return platform === "win32"
+    ? { bin: root, node: join(root, "node.exe"), npm: join(root, "node_modules/npm") }
+    : {
+        bin: join(root, "bin"),
+        node: join(root, "bin/node"),
+        npm: join(root, "lib/node_modules/npm"),
+      };
+}
+
+/** The tar of Windows itself also reads zip archives; another one can come first on PATH. */
+function unpacker(platform) {
+  if (platform !== "win32") return { program: "tar", flags: "-xzf" };
+  const root = process.env.SystemRoot;
+  if (!root) throw new Error("The Windows directory is unknown");
+  return { program: join(root, "System32", "tar.exe"), flags: "-xf" };
+}
+
 /** Extraction follows checksum validation; untrusted archives are never expanded. */
 export async function extractNodeArchive(
   archive,
@@ -66,10 +86,11 @@ export async function extractNodeArchive(
 ) {
   const spec = nodeArchiveSpec(architecture, platform);
   if ((await hashFile(archive)) !== spec.sha256) throw new Error("Node archive checksum mismatch");
+  const { program, flags } = unpacker(platform);
   await mkdir(dirname(output), { recursive: true });
   await mkdir(output);
   try {
-    run("tar", ["-xzf", archive, "--strip-components=1", "-C", output], { stdio: "inherit" });
+    run(program, [flags, archive, "--strip-components=1", "-C", output], { stdio: "inherit" });
     return output;
   } catch (error) {
     await rm(output, { recursive: true, force: true });

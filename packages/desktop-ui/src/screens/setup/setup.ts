@@ -1,0 +1,967 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import { failureText, isPlain } from "../../app/failures.js";
+import { Screen } from "../../app/navigator.js";
+import {
+  needsPairingRepair,
+  termsUrl,
+  waitsForLocalLibrary,
+  type LibraryLocation,
+  type LifecycleState,
+} from "../../app/lifecycle.js";
+import { setupSteps, setupTitle, type AccountProgress } from "../../app/progress.js";
+import { ui, type Children, type UiNode } from "../../runtime/element.js";
+import {
+  relaunchButton,
+  removalScreen,
+  restoreScreen,
+  startFresh,
+  updatesScreen,
+} from "../lifecycle/index.js";
+import { interactionContent, interactionTitle } from "../interaction.js";
+import { signInCode } from "./sign-in-code.js";
+import type { App } from "../../app/app.js";
+
+type Step =
+  | "starting"
+  | "account"
+  | "question"
+  | "settingUp"
+  | "pending"
+  | "pairingRepair"
+  | "failure"
+  | "welcome"
+  | "home"
+  | "join"
+  | "signIn"
+  | "preparing"
+  | "waiting"
+  | "verifying"
+  | "error";
+
+/** How long a wait looks normal before the page explains it. */
+const PATIENCE_MS = 30_000;
+const RECONNECT_MS = 15_000;
+
+interface StepView {
+  /** Steps with the same key are one page whose words change. */
+  readonly key?: string;
+  readonly title: string;
+  readonly subtitle?: string | undefined;
+  readonly body: Children;
+  /** Replaces the buttons at the end of the page. */
+  readonly buttons?: Children;
+  /** A way out of setup, apart from its buttons. */
+  readonly leave?: UiNode | false;
+}
+
+/** First run and every state before the library opens: one decision for each page. */
+class SetupScreen extends Screen {
+  readonly #app: App;
+  #choosingHome = false;
+  #joining = false;
+  #home: "here" | "elsewhere" = "here";
+  #collect: boolean | undefined;
+  #intent: "create" | "existing" = "create";
+  #invitation = "";
+  /** The address of the terms the owner agreed to: other terms need their own agreement. */
+  #acceptedTerms: string | undefined;
+  #location: LibraryLocation | undefined;
+  #locationFailure: string | undefined;
+  #patienceKey = "";
+  #prolonged = false;
+  #patience: NodeJS.Timeout | undefined;
+  /** Starting over after an erase: under way, or refused. */
+  #fresh: "working" | "failed" | undefined;
+
+  constructor(app: App) {
+    super();
+    this.#app = app;
+    this.own(app.session.subscribe(() => this.#follow()));
+    this.own(() => clearTimeout(this.#patience));
+    // Nothing to press while the library is elsewhere and out of reach: keep looking.
+    this.every(RECONNECT_MS, async () => {
+      if (this.#step() === "waiting" && this.#looksElsewhere()) await app.session.retry("connect");
+    });
+    void this.#loadLocation();
+  }
+
+  render(): UiNode {
+    const step = this.#step();
+    const view = this.#view(step);
+    return ui.page(
+      { key: "setup", title: view.title, hidesTitle: true, width: "reading" },
+      ui.landing(
+        { key: view.key ?? step, name: `setup-${step}`, title: view.title, message: view.subtitle },
+        ui.stack(
+          { gap: "loose" },
+          view.body,
+          view.buttons && this.#buttons(view.buttons),
+          view.leave,
+          this.#app.holdsQuestion &&
+            ui.text({
+              name: "held-question-notice",
+              tone: "secondary",
+              align: "center",
+              text: "If setup finishes within two minutes, Omnesis will ask your question. After that, you choose when to send it.",
+            }),
+        ),
+      ),
+    );
+  }
+
+  /** The way to a backup, the recovery key or the removal while the library can't open. */
+  #settings(): UiNode {
+    return this.#buttons(
+      ui.button({
+        name: "setup-settings",
+        title: "Settings…",
+        style: "flat",
+        onActivate: () => this.#app.show("settings"),
+      }),
+    );
+  }
+
+  #buttons(children: Children): UiNode {
+    return ui.stack(
+      { direction: "horizontal", gap: "normal", justify: "center", wrap: true },
+      children,
+    );
+  }
+
+  #step(): Step {
+    const { state, account, interaction, setup, failure, busy } = this.#app.session;
+    if (account) return "account";
+    if (interaction) return "question";
+    if (setup) return "settingUp";
+    if (!state) return failure && !busy ? "failure" : "starting";
+    if (state.pending) return "pending";
+    if (needsPairingRepair(state))
+      return failure && failure !== state.message ? "failure" : "pairingRepair";
+    // On the first pages the choice stays readable and a failure sits above it.
+    const first = state.phase === "welcome" || state.phase === "chooseHome";
+    const saysWhy = first || state.phase === "error" || state.pendingSignIn;
+    if (failure && !saysWhy) return "failure";
+    if (this.#joining && first) return "join";
+    switch (state.phase) {
+      case "welcome":
+        return this.#choosingHome ? "home" : "welcome";
+      case "chooseHome":
+        return "home";
+      case "accountRequired":
+        return "signIn";
+      case "ready":
+        return "verifying";
+      case "preparing":
+      case "waiting":
+      case "error":
+        return state.phase;
+    }
+  }
+
+  #view(step: Step): StepView {
+    const { session, words } = this.#app;
+    const state = session.state;
+    switch (step) {
+      case "starting":
+        return this.#starting("Opening your library…");
+      case "account":
+        return this.#account(session.account!);
+      case "question":
+        return {
+          title: this.#questionTitle(),
+          body: interactionContent(session, session.interaction!),
+        };
+      case "settingUp":
+        return {
+          title: setupTitle(session.setup!, words),
+          subtitle: "Omnesis moves on by itself as each step finishes.",
+          body: ui.steps({
+            name: "setup-progress",
+            items: setupSteps(session.setup!, words, this.#prolonged),
+          }),
+        };
+      case "pending":
+        if (state?.pending === "relaunch")
+          return {
+            title: "Omnesis was updated",
+            subtitle:
+              "Your library is already running on the new version. Open Omnesis again to use it.",
+            body: this.#inlineFailure(),
+            buttons: relaunchButton(this.#app),
+          };
+        return state?.pending === "restore"
+          ? {
+              title: "Omnesis is finishing a restore",
+              subtitle: "Your library is safe. Finish the restore to keep collecting.",
+              body: this.#inlineFailure(),
+              buttons: this.#primary("pending-restore", "Review Restore", () =>
+                this.#app.nav.push(restoreScreen(this.#app)),
+              ),
+              leave: this.#settings(),
+            }
+          : {
+              title: "Omnesis is finishing an update",
+              subtitle: "Your library is safe. Review the update to keep collecting.",
+              body: this.#inlineFailure(),
+              buttons: this.#primary("pending-update", "Review Update", () =>
+                this.#app.nav.push(updatesScreen(this.#app)),
+              ),
+              leave: this.#settings(),
+            };
+      case "pairingRepair":
+        return {
+          title: `Reconnect ${words.thisComputer}`,
+          body: ui.statusCard({
+            name: "pairing-repair-explanation",
+            kind: "attention",
+            title: `Sign in again to reconnect ${words.thisComputer} to your library.`,
+          }),
+          buttons: this.#primary("pairing-repair-sign-in", "Sign In Again", () =>
+            session.command("connect", { intent: "existing" }),
+          ),
+          leave: this.#settings(),
+        };
+      case "failure":
+        return {
+          title: "Omnesis couldn’t start",
+          body: ui.statusCard({
+            name: "runtime-error",
+            kind: "failed",
+            title: session.failure ?? "Omnesis couldn’t finish this step.",
+          }),
+          buttons: this.#primary("runtime-error-retry", "Try Again", () =>
+            session.command("status"),
+          ),
+          leave: this.#settings(),
+        };
+      case "welcome":
+        return this.#welcome(state!);
+      case "home":
+        return this.#homeChoice(state!);
+      case "join":
+        return this.#join(state!);
+      case "signIn":
+        return this.#signIn(state!);
+      case "preparing":
+        return this.#preparing(state!);
+      case "waiting":
+        return this.#waiting(state!);
+      case "verifying":
+        return this.#starting("Checking that your library is protected…");
+      case "error":
+        return this.#error(state!);
+    }
+  }
+
+  /** Every step of an ordinary launch looks the same, so nothing jumps while they pass. */
+  #starting(label: string, note?: Children): StepView {
+    return {
+      key: "opening",
+      title: "Omnesis is starting…",
+      body: [ui.progress({ name: "starting-progress", label }), note],
+    };
+  }
+
+  #welcome(state: LifecycleState): StepView {
+    const { words } = this.#app;
+    const join = () => this.#change(() => (this.#joining = true));
+    const create = () => this.#change(() => (this.#choosingHome = true));
+    const existing = state.commandLineSetup === true;
+    return {
+      title: "Welcome to Omnesis",
+      subtitle: "Keep your information on one computer and use it across your devices.",
+      body: [
+        this.#inlineFailure(),
+        ui.group(
+          {},
+          ui.row({
+            title: "Ask in your own words",
+            subtitle: "Choose an AI service to answer questions about your library.",
+            icon: { symbol: "chat", badge: true },
+          }),
+          ui.row({
+            title: "Find anything",
+            subtitle: "Search your mail, messages and notes without setting up AI.",
+            icon: { symbol: "search", badge: true },
+          }),
+          ui.row({
+            title: "Private by design",
+            subtitle: "Your library stays on a computer you own.",
+            icon: { symbol: "lock", badge: true },
+          }),
+        ),
+        existing &&
+          ui.text({
+            name: "command-line-setup",
+            text: `${words.ThisComputer} has files from a command-line setup. Sign in to use your existing encrypted library. That setup stays in place.`,
+          }),
+      ],
+      buttons: existing
+        ? [
+            ui.button({
+              name: "create-library",
+              title: "Create a Separate Library",
+              style: "flat",
+              onActivate: create,
+            }),
+            this.#primary("find-library", "Sign In to Find My Library", join),
+          ]
+        : [
+            ui.button({
+              name: "find-library",
+              title: "I Already Have a Library",
+              style: "flat",
+              onActivate: join,
+            }),
+            this.#primary("create-library", "Create My First Library", create),
+          ],
+    };
+  }
+
+  #homeChoice(state: LifecycleState): StepView {
+    const { session, words } = this.#app;
+    const separate = state.separateLibrary === true || state.commandLineSetup === true;
+    const here = this.#home === "here";
+    const back = () => {
+      this.#change(() => {
+        this.#choosingHome = false;
+        this.#home = "here";
+        this.#intent = "create";
+      });
+      if (state.phase === "chooseHome") void session.command("dismissHomeChoice");
+    };
+    const signIn = () => {
+      this.#change(() => (this.#joining = true));
+      if (state.phase === "chooseHome") void session.command("dismissHomeChoice");
+    };
+    return {
+      title: "Where should your library live?",
+      subtitle: "Your library stays on the computer you choose. Your other devices connect to it.",
+      body: [
+        this.#inlineFailure(),
+        state.phase === "chooseHome" &&
+          state.message &&
+          ui.statusCard({
+            name: "home-not-found",
+            kind: "attention",
+            title: "Omnesis didn’t find a library on your account",
+            message: isPlain(state.message) ? state.message : undefined,
+          }),
+        separate &&
+          ui.statusCard({
+            name: "home-separate-warning",
+            kind: "attention",
+            title: "Create a separate library?",
+            message:
+              "This starts an empty library. It won’t move your existing data, sources or conversations.",
+          }),
+        ui.radioGroup({
+          name: "home-choice",
+          label: "Where your library lives",
+          value: this.#home,
+          options: [
+            {
+              value: "here",
+              title: words.ThisComputer,
+              detail:
+                "Choose a computer that stays awake and online. When it sleeps, your other devices can’t reach the library.",
+              icon: { symbol: "computer" },
+            },
+            {
+              value: "elsewhere",
+              title: "Another computer",
+              detail: "Set up Omnesis there first, then come back and sign in here.",
+              icon: { symbol: "network" },
+            },
+          ],
+          onChange: (value) =>
+            this.#change(() => (this.#home = value === "here" ? "here" : "elsewhere")),
+        }),
+        here
+          ? this.#locationRow()
+          : ui.text({
+              name: "home-elsewhere-guide",
+              text: "On the computer you leave on, set up your library and link it to your Omnesis account. Then sign in here.",
+            }),
+      ],
+      buttons: [
+        ui.button({ name: "onboarding-back", title: "Back", onActivate: back }),
+        here
+          ? this.#primary(
+              "use-this-computer",
+              separate ? "Create a Separate Library" : "Create Library",
+              () => session.command("prepare", { mode: "home" }),
+            )
+          : this.#primary("home-elsewhere-sign-in", "I’ve Set It Up. Sign In", signIn),
+      ],
+    };
+  }
+
+  #locationRow(): Children {
+    const { formats, words } = this.#app;
+    const location = this.#location;
+    if (this.#locationFailure) {
+      return ui.statusCard({
+        name: "library-location-failure",
+        kind: "attention",
+        title: this.#locationFailure,
+        actions: ui.button({
+          title: "Try Again",
+          onActivate: () => void this.#loadLocation(),
+        }),
+      });
+    }
+    if (!location) return ui.skeleton({ shape: "rows", count: 1 });
+    const free =
+      location.freeBytes === undefined
+        ? "Free space unavailable"
+        : `${formats.bytes(location.freeBytes)} free`;
+    return ui.group(
+      {},
+      ui.row({
+        name: "library-location",
+        title: "Library location",
+        subtitle: `${location.isDefault ? words.defaultLocation : location.path} · ${free}`,
+        icon: { symbol: "folder" },
+        trailing: !location.fixed && [
+          !location.isDefault &&
+            ui.button({
+              name: "library-default",
+              title: "Use Default",
+              style: "flat",
+              onActivate: () => void this.#setLocation(null),
+            }),
+          ui.button({
+            name: "library-choose-folder",
+            title: "Choose…",
+            onActivate: () => this.#app.run(this.#chooseFolder()),
+          }),
+        ],
+      }),
+    );
+  }
+
+  #join(state: LifecycleState): StepView {
+    const { session, words } = this.#app;
+    const collect = this.#collect ?? state.commandLineSetup !== true;
+    return {
+      title: `How will you use Omnesis on ${words.thisComputer}?`,
+      subtitle: `Your library stays on the computer that keeps it. ${words.ThisComputer} connects to it through your Omnesis account.`,
+      body: [
+        this.#inlineFailure(),
+        ui.radioGroup({
+          name: "join-choice",
+          label: "How you will use Omnesis here",
+          value: collect ? "collect" : "use",
+          options: [
+            {
+              value: "collect",
+              title: `Also collect from ${words.thisComputer}`,
+              detail: "Add its files and other sources to your library, and use your library here.",
+              icon: { symbol: "collection" },
+            },
+            {
+              value: "use",
+              title: "Just use Omnesis here",
+              detail:
+                "Ask and search here. Omnesis won’t collect from this computer or change what other installations collect.",
+              icon: { symbol: "search" },
+            },
+          ],
+          onChange: (value) => this.#change(() => (this.#collect = value === "collect")),
+        }),
+        ui.text({
+          tone: "secondary",
+          text: collect
+            ? `Two steps in your browser. First, approve library access. Then approve background collection, so ${words.thisComputer} can sync without administrator access.`
+            : "You can turn on collection later in Settings.",
+        }),
+        ui.text({
+          tone: "secondary",
+          style: "caption",
+          text: "The computer that keeps your library must be connected to the same Omnesis account.",
+        }),
+      ],
+      buttons: [
+        ui.button({
+          name: "onboarding-back",
+          title: "Back",
+          onActivate: () => this.#change(() => (this.#joining = false)),
+        }),
+        this.#primary("join-sign-in", "Sign In to Find Your Library", () => {
+          // A later report must not change the choice while the owner signs in.
+          this.#collect = collect;
+          return session.command("connect", { intent: "existing", collect });
+        }),
+      ],
+    };
+  }
+
+  #signIn(state: LifecycleState): StepView {
+    const { session, words } = this.#app;
+    const policy = state.signup?.policy;
+    const closed = policy === "closed";
+    const terms = termsUrl(state);
+    const accepted = terms !== undefined && this.#acceptedTerms === terms;
+    const create = !closed && this.#intent === "create";
+    const needsInvitation = create && policy !== "open";
+    const open = (url: string) => () => this.#app.run(this.#app.call("openUrl", { url }));
+    return {
+      title: closed
+        ? "Do you already have an Omnesis account?"
+        : create
+          ? "Create your Omnesis account"
+          : "Sign in to Omnesis",
+      subtitle: closed
+        ? undefined
+        : "Your account connects your devices. Your private library stays on the computer where you keep it.",
+      body: [
+        this.#inlineFailure(),
+        !terms &&
+          ui.statusCard({
+            name: "account-terms-unavailable",
+            kind: "attention",
+            title: "Can’t reach the internet",
+            message: `Omnesis continues as soon as ${words.thisComputer} is back online.`,
+          }),
+        !create &&
+          ui.text({
+            text: `This connects a new library on ${words.thisComputer}. It won’t move or merge any libraries you already use.`,
+          }),
+        closed &&
+          ui.text({
+            name: "account-signup-closed",
+            spans: [
+              { text: "Omnesis accounts are closed for now. Check " },
+              { text: "omnesis.dev", link: "https://omnesis.dev" },
+              {
+                text: ` for news on when they’ll reopen. If you already have an account, you can still connect ${words.thisComputer} to it.`,
+              },
+            ],
+            onLink: (url) => open(url)(),
+          }),
+        ui.group(
+          {},
+          needsInvitation &&
+            ui.textRow({
+              name: "invitation-code",
+              label: "Invitation",
+              placeholder: "Paste your invitation link or code",
+              value: this.#invitation,
+              // A copied link often carries a line break.
+              onChange: (value) => this.#change(() => (this.#invitation = value.trim())),
+            }),
+          ui.checkRow({
+            name: "account-terms",
+            title: "I agree to the terms for my secure address",
+            value: accepted,
+            disabled: !terms,
+            onChange: (value) =>
+              this.#change(() => (this.#acceptedTerms = value ? terms : undefined)),
+          }),
+          terms && ui.row({ title: "Read the terms", external: true, onActivate: open(terms) }),
+          ui.row({
+            title: "Privacy",
+            external: true,
+            onActivate: open("https://omnesis.dev/privacy"),
+          }),
+        ),
+        ui.text({
+          tone: "secondary",
+          style: "caption",
+          align: "center",
+          text: "Your browser opens for a secure sign-in. Omnesis moves on by itself when you’re done.",
+        }),
+      ],
+      buttons: [
+        !closed &&
+          ui.button({
+            name: "account-intent-switch",
+            title: create ? "I Already Have an Account" : "Create an Account",
+            style: "flat",
+            onActivate: () => this.#change(() => (this.#intent = create ? "existing" : "create")),
+          }),
+        this.#primary(
+          "connect-account",
+          closed ? "Connect My Account" : create ? "Create Account" : "Sign In",
+          () =>
+            session.command("connect", {
+              intent: create ? "create" : "existing",
+              termsAccepted: accepted,
+              ...(needsInvitation && this.#invitation ? { invite: this.#invitation } : {}),
+            }),
+          !accepted,
+        ),
+      ],
+      // A library waits behind this page, chosen by mistake or unlinked from its account.
+      leave: ui.stack(
+        { direction: "horizontal", justify: "center" },
+        ui.button({
+          name: "account-review-removal",
+          title: "Remove Omnesis…",
+          style: "flat",
+          disabled: session.busy,
+          onActivate: () => this.#app.nav.push(removalScreen(this.#app)),
+        }),
+      ),
+    };
+  }
+
+  #account(progress: AccountProgress): StepView {
+    const { session, words } = this.#app;
+    return {
+      title: this.#accountTitle(progress),
+      subtitle: this.#approvalExplanation(progress),
+      body: [
+        ui.steps({ name: "account-steps", items: progress.steps(words) }),
+        ui.text({ name: "account-step-detail", text: progress.detail(words) }),
+        signInCode(this.#app, progress),
+      ],
+      buttons: !progress.finished && [
+        ui.button({
+          name: "account-step-cancel",
+          title: "Cancel",
+          onActivate: () => session.cancelAccount(),
+        }),
+        progress.browserUrl &&
+          ui.button({
+            name: "account-step-reopen",
+            title: "Open the Page Again",
+            onActivate: () => session.reopenAccountPage(),
+          }),
+      ],
+    };
+  }
+
+  #accountTitle(progress: AccountProgress): string {
+    const { words } = this.#app;
+    if (progress.finished) return "You’re connected";
+    if (progress.role === "interactive") {
+      return this.#collect
+        ? "Step 1 of 2 · Approve library access"
+        : "Approve access to your library";
+    }
+    if (progress.role === "collector") {
+      return this.#collect
+        ? "Step 2 of 2 · Approve background collection"
+        : `Approve collection from ${words.thisComputer}`;
+    }
+    return progress.intent === "find"
+      ? "Sign in to find your library"
+      : "Connect your Omnesis account";
+  }
+
+  #approvalExplanation(progress: AccountProgress): string | undefined {
+    if (progress.finished || !this.#collect) return undefined;
+    if (progress.role === "interactive") {
+      return "This lets you search and manage your library. You’ll approve collection separately next.";
+    }
+    if (progress.role === "collector") {
+      return `Library access approved. Sign in once more so ${this.#app.words.thisComputer} can sync in the background without administrator access.`;
+    }
+    return undefined;
+  }
+
+  #questionTitle(): string {
+    const interaction = this.#app.session.interaction!;
+    if (interaction.kind === "compareCode" && this.#collect) {
+      if (interaction.role === "interactive") return "Step 1 of 2 · Check the library access code";
+      if (interaction.role === "collector") return "Step 2 of 2 · Check the collection code";
+    }
+    return interactionTitle(interaction);
+  }
+
+  #preparing(state: LifecycleState): StepView {
+    const { formats, words } = this.#app;
+    const { downloadedBytes: done, totalBytes: total } = state.searchModel ?? {};
+    const known = done !== undefined && total !== undefined && total > 0;
+    return {
+      title: "Preparing your library",
+      subtitle: `Omnesis is getting search ready on ${words.thisComputer}.`,
+      body: [
+        this.#connectedNote(),
+        ui.progress(
+          known
+            ? {
+                name: "search-download",
+                label: "Downloading search",
+                value: Math.min(1, done / total),
+                detail: `${formats.bytes(Math.min(done, total))} of ${formats.bytes(total)}`,
+              }
+            : { name: "search-download", label: "Getting ready…" },
+        ),
+        this.#prolonged &&
+          ui.text({
+            tone: "secondary",
+            text: "You can close this window. Omnesis keeps going.",
+          }),
+      ],
+    };
+  }
+
+  #waiting(state: LifecycleState): StepView {
+    const { session, words } = this.#app;
+    if (state.retirement?.mode === "erase-data" && state.retirement.phase === "complete") {
+      return this.#erased();
+    }
+    if (state.retired || state.stopped) {
+      const canReturn =
+        state.retirement?.mode === "keep-data" && state.retirement.phase === "complete";
+      return {
+        title: "Omnesis is stopped",
+        body: ui.statusCard({
+          name: state.retired ? "waiting-retired-summary" : "waiting-stopped-summary",
+          kind: "off",
+          title: `Omnesis is stopped on ${words.thisComputer}`,
+          message: state.retired
+            ? "It won’t open in the background. Your removal choice is kept."
+            : state.mode === "joined"
+              ? `Nothing is collected on ${words.thisComputer} until you start Omnesis again. Your library and its information are not affected.`
+              : "Your phone, the browser extension and your assistants can’t reach your library until you start it. Nothing collects meanwhile.",
+        }),
+        buttons: [
+          state.retired &&
+            ui.button({
+              name: "waiting-review-removal",
+              title: "Review Removal",
+              onActivate: () => this.#app.nav.push(removalScreen(this.#app)),
+            }),
+          (!state.retired || canReturn) &&
+            this.#primary(
+              "waiting-stopped-start",
+              state.retired ? "Set Up Omnesis Again" : "Start Omnesis",
+              () => session.command("connect"),
+            ),
+        ],
+        leave: !state.retired && this.#settings(),
+      };
+    }
+    if (state.pendingSignIn) {
+      return {
+        title: `Finish connecting ${words.thisComputer}`,
+        body: [
+          session.failure &&
+            ui.statusCard({
+              name: "library-sign-in-failure",
+              kind: "attention",
+              title: session.failure,
+              message:
+                "Make sure the computer that keeps your library is on and online, then continue.",
+            }),
+          ui.text({
+            text:
+              state.pendingSignIn === "collector"
+                ? `You’ve approved access to your library. Sign in once more to collect from ${words.thisComputer}.`
+                : `Sign in to finish connecting ${words.thisComputer} to your library.`,
+          }),
+        ],
+        buttons: this.#primary("resume-library-sign-in", "Continue Sign-in", () =>
+          session.command("connect", { intent: "existing" }),
+        ),
+      };
+    }
+    if (waitsForLocalLibrary(state)) {
+      const view = this.#starting(
+        `Starting your library on ${words.thisComputer}…`,
+        this.#prolonged &&
+          ui.statusCard({
+            name: "waiting-local-prolonged",
+            kind: "attention",
+            title: "Your library is taking longer to start",
+            message: "Omnesis keeps checking automatically. Your library is safe.",
+          }),
+      );
+      return { ...view, leave: this.#prolonged && this.#settings() };
+    }
+    return {
+      title: "Looking for your library",
+      body: ui.statusCard({
+        name: "waiting-disconnected-summary",
+        kind: "working",
+        title: "Waiting for the computer that keeps your library",
+        message: `Make sure it’s on and connected to the same Omnesis account. ${words.ThisComputer} connects by itself as soon as it finds it.`,
+      }),
+      buttons:
+        state.mode === undefined &&
+        ui.button({
+          name: "change-setup-choice",
+          title: "Change Setup Choice",
+          style: "flat",
+          onActivate: () => void session.command("status"),
+        }),
+      leave: state.mode !== undefined && this.#settings(),
+    };
+  }
+
+  /** Nothing is left here, also when the application was closed since the erase. */
+  #erased(): StepView {
+    const { words } = this.#app;
+    return {
+      title: "Ready to set up Omnesis",
+      subtitle: `Omnesis erased its local data and saved connections from ${words.thisComputer}. You can now create a library or connect to an existing one.`,
+      body:
+        this.#fresh === "failed" &&
+        ui.statusCard({
+          name: "reset-setup-failure",
+          kind: "failed",
+          title: "Omnesis couldn’t restart setup. Quit and reopen the app to continue.",
+        }),
+      buttons: this.#primary(
+        "reset-setup",
+        "Set Up Omnesis Again",
+        () => this.#startFresh(),
+        this.#fresh === "working",
+      ),
+    };
+  }
+
+  async #startFresh(): Promise<void> {
+    this.#change(() => (this.#fresh = "working"));
+    try {
+      await startFresh(this.#app);
+    } catch {
+      if (!this.disposed) this.#change(() => (this.#fresh = "failed"));
+    }
+  }
+
+  #error(state: LifecycleState): StepView {
+    const { session, words } = this.#app;
+    if (state.locked)
+      return {
+        title: `Unlock ${words.keyStore}`,
+        subtitle: "It holds the key to your library. Your library starts as soon as it’s unlocked.",
+        body: false,
+        leave: this.#settings(),
+        buttons: this.#primary("unlock-library", "Unlock", () => session.command("unlock")),
+      };
+    const search = state.searchModel?.state === "needs-download";
+    return {
+      title: search ? "Finish setting up search" : "Something needs your attention",
+      body: [
+        this.#connectedNote(),
+        ui.statusCard({
+          name: "onboarding-error-explanation",
+          kind: search ? "attention" : "failed",
+          title: search
+            ? "Search isn’t installed yet"
+            : failureText(state.message, "Omnesis couldn’t finish this step."),
+          message: search ? `Omnesis downloads it to ${words.thisComputer}.` : undefined,
+        }),
+      ],
+      buttons: search
+        ? this.#primary("onboarding-error-retry", "Install Search", () =>
+            session.command("prepare", { mode: "home" }),
+          )
+        : this.#primary("onboarding-error-retry", "Try Again", () => session.command("status")),
+      leave: this.#settings(),
+    };
+  }
+
+  #connectedNote(): Children {
+    const connected = this.#app.session.accountConnected;
+    return (
+      connected &&
+      ui.statusCard({
+        name: "account-connected",
+        kind: "ready",
+        title: "Connected to your Omnesis account",
+        message: connected.detail(this.#app.words),
+      })
+    );
+  }
+
+  #inlineFailure(): Children {
+    const { session } = this.#app;
+    return (
+      session.failure &&
+      ui.statusCard({
+        name: "runtime-error",
+        kind: "failed",
+        title: session.failure,
+        onClose: () => session.dismissFailure(),
+      })
+    );
+  }
+
+  /** The page's one main button, busy while the command it started runs. */
+  #primary(name: string, title: string, action: () => unknown, disabled = false): UiNode {
+    const busy = this.#app.session.busy;
+    return ui.button({
+      name,
+      title,
+      style: "suggested",
+      isDefault: true,
+      busy,
+      disabled: disabled || busy,
+      onActivate: () => void action(),
+    });
+  }
+
+  #looksElsewhere(): boolean {
+    const state = this.#app.session.state;
+    return (
+      state?.phase === "waiting" &&
+      !state.retired &&
+      !state.stopped &&
+      !state.pendingSignIn &&
+      !waitsForLocalLibrary(state)
+    );
+  }
+
+  #change(change: () => void): void {
+    change();
+    this.changed();
+  }
+
+  /** Keeps the choices of the first pages while they are open, and starts them again afterwards. */
+  #follow(): void {
+    const state = this.#app.session.state;
+    if (state && !["welcome", "chooseHome", "error"].includes(state.phase)) {
+      this.#choosingHome = false;
+      this.#joining = false;
+    }
+    if (state?.phase === "chooseHome" && !this.#joining) this.#intent = "existing";
+    const setup = this.#app.session.setup;
+    const key = `${this.#step()}:${setup?.step ?? ""}`;
+    if (key === this.#patienceKey) return;
+    this.#patienceKey = key;
+    this.#prolonged = false;
+    clearTimeout(this.#patience);
+    this.#patience = setTimeout(() => this.#change(() => (this.#prolonged = true)), PATIENCE_MS);
+  }
+
+  async #loadLocation(): Promise<void> {
+    try {
+      this.#location = await this.#app.session.lifecycle.location();
+      this.#locationFailure = undefined;
+    } catch {
+      this.#locationFailure = "Reconnect the disk where you set up your library.";
+    }
+    this.changed();
+  }
+
+  async #setLocation(folder: string | null): Promise<void> {
+    try {
+      this.#location = await this.#app.session.lifecycle.setLocation(folder);
+      this.changed();
+    } catch (error) {
+      await this.#app.nav.alert(
+        "Choose another folder",
+        `${error instanceof Error ? error.message : ""} Your library location hasn’t changed.`.trim(),
+        [{ id: "ok", title: "OK", style: "cancel" }],
+        "library-location-refused",
+      );
+    }
+  }
+
+  async #chooseFolder(): Promise<void> {
+    const [folder] = await this.#app.call("pickFolder", {
+      title: "Choose where to keep your library",
+    });
+    if (folder !== undefined) await this.#setLocation(folder);
+  }
+}
+
+export const setupScreen = (app: App): Screen => new SetupScreen(app);
