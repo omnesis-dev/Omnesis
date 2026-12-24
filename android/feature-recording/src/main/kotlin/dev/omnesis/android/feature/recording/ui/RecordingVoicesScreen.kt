@@ -254,12 +254,6 @@ private fun MyVoice(
                 }
             }
         }
-        action(enrol, Icons.Outlined.Mic, Modifier.testTag("recording-voices-enrol-mine"), status.ready && !state.busy) {
-            onEnrol(VoiceEnrolment.Mine)
-        }
-        if (profile != null) {
-            action(delete, Icons.Outlined.Delete, enabled = !state.busy, danger = true) { onDelete(VoiceDeletion.Mine) }
-        }
         state.elsewhere.forEach { other ->
             row {
                 val name = when {
@@ -280,6 +274,12 @@ private fun MyVoice(
                     current = other.current,
                 ) { DeleteIcon(name, enabled = !state.busy) { onDelete(VoiceDeletion.Elsewhere(other)) } }
             }
+        }
+        action(enrol, Icons.Outlined.Mic, Modifier.testTag("recording-voices-enrol-mine"), status.ready && !state.busy) {
+            onEnrol(VoiceEnrolment.Mine)
+        }
+        if (profile != null) {
+            action(delete, Icons.Outlined.Delete, enabled = !state.busy, danger = true) { onDelete(VoiceDeletion.Mine) }
         }
     }
 }
