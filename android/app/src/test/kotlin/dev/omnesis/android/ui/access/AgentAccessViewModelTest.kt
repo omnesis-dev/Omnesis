@@ -9,6 +9,7 @@ import dev.omnesis.android.transport.dto.AccessHostIdentity
 import dev.omnesis.android.transport.dto.AccessLevelTarget
 import dev.omnesis.android.transport.dto.OmnesisJson
 import dev.omnesis.android.transport.http.GatewayHttp
+import dev.omnesis.android.ui.common.OpenViewModels
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -38,6 +39,7 @@ import java.util.Collections
 class AgentAccessViewModelTest {
     private val fixtures = AgentAccessFixtures
     private lateinit var server: MockWebServer
+    private val models = OpenViewModels()
     private val sent = Collections.synchronizedList(mutableListOf<String>())
 
     /** What each route answers, by its method and path. A route that is missing answers 404, as an older gateway would. */
@@ -61,7 +63,7 @@ class AgentAccessViewModelTest {
     }
 
     @After fun tearDown() {
-        server.shutdown()
+        models.close(server::shutdown)
         Dispatchers.resetMain()
     }
 
@@ -77,7 +79,7 @@ class AgentAccessViewModelTest {
     private fun <T> Flow<T>.await(what: (T) -> Boolean): T = runBlocking { withTimeout(10_000) { first(what) } }
 
     private fun connection(hosts: AccessHostIdentity? = fixtures.hosts()): AccessConnectionViewModel =
-        AccessConnectionViewModel(gateway()).also { it.open("aurora", fixtures.overview, hosts) }
+        models.open(AccessConnectionViewModel(gateway())).also { it.open("aurora", fixtures.overview, hosts) }
 
     private fun AccessConnectionViewModel.settled() = state.await { it?.busy == false }!!
 
@@ -144,7 +146,7 @@ class AgentAccessViewModelTest {
     }
 
     @Test fun the_guide_reads_a_gateway_with_neither_relay_nor_tailscale() {
-        val vm = AgentConnectViewModel(gateway())
+        val vm = models.open(AgentConnectViewModel(gateway()))
         vm.open()
         val state = vm.state.await { it?.overview != null }!!
         assertEquals(AgentLocation.AWAY, state.location)
@@ -154,7 +156,7 @@ class AgentAccessViewModelTest {
 
     @Test fun the_guide_allows_the_home_network_then_offers_its_address() {
         answer("PATCH /admin/remote-access")
-        val vm = AgentConnectViewModel(gateway())
+        val vm = models.open(AgentConnectViewModel(gateway()))
         vm.open()
         vm.state.await { it?.overview != null }
         vm.choose(AgentLocation.HOME)
@@ -167,7 +169,7 @@ class AgentAccessViewModelTest {
     @Test fun an_agents_code_is_made_for_the_device_the_owner_chose() {
         answer("GET /admin/devices", """{"items":[{"id":"device-1","name":"Studio","kind":"agent","capabilities":{"agentIntegration":{"harness":"openclaw"}}}]}""")
         answer("POST /admin/devices/pair", """{"pairingCode":"FICTION-2486","expiresAt":1}""")
-        val vm = AgentConnectViewModel(gateway())
+        val vm = models.open(AgentConnectViewModel(gateway()))
         vm.open()
         vm.state.await { it?.overview != null }
         vm.openAgent("openclaw")
@@ -182,7 +184,7 @@ class AgentAccessViewModelTest {
 
     @Test fun an_integrations_level_that_changed_is_read_again() {
         answer("PUT /admin/access/devices/device-speaker/level", """{"error":"stale-revision"}""", 409)
-        val vm = IntegrationLevelViewModel(gateway())
+        val vm = models.open(IntegrationLevelViewModel(gateway()))
         vm.open(IntegrationLevelTarget("device-speaker", "Kitchen speaker", null))
         vm.state.await { it?.overview != null }
         vm.select("level-research")
