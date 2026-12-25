@@ -128,6 +128,23 @@ final class PhoneSetupCoordinatorTests: XCTestCase {
         XCTAssertNil(PhoneSetupProgressStore(defaults: defaults).progress(for: device))
     }
 
+    /// Only the screen that opened a run presents it, so Add a source's run is
+    /// never the one Settings listens for.
+    func testAddSourceEntryOpensOnChooseAndCanBeOpenedAgain() {
+        let setup = makeSetup(host: FakePhoneSetupHost())
+
+        for _ in 1 ... 2 {
+            setup.presentFromAddSource(deviceId: device)
+            XCTAssertEqual(setup.presentation, .addSource)
+            XCTAssertEqual(setup.flow.screen, .choose)
+            setup.presentationDidAppear()
+            setup.complete()
+            XCTAssertNil(setup.presentation)
+            setup.presentationDidEnd()
+            XCTAssertFalse(setup.isGateActive)
+        }
+    }
+
     // MARK: - Steps
 
     func testStepsFollowChooseOrderAndRecordEachOutcome() async {

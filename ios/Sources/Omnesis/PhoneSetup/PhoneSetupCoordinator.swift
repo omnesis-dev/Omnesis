@@ -26,6 +26,10 @@ public final class PhoneSetupCoordinator {
         /// One step, opened by turning its source on in Settings. Closes once
         /// the step is answered.
         case settingsStep
+        /// Opened from Add a source, opening on Choose. Named apart from
+        /// `settings` because each screen presents only the runs it opened, and
+        /// Settings can be over the Sources screen.
+        case addSource
     }
 
     public private(set) var presentation: Presentation?
@@ -159,10 +163,18 @@ public final class PhoneSetupCoordinator {
     }
 
     public func presentFromSettings(deviceId: String) {
-        guard presentation == nil else { return }
+        presentChoose(.settings, deviceId: deviceId)
+    }
+
+    public func presentFromAddSource(deviceId: String) {
+        presentChoose(.addSource, deviceId: deviceId)
+    }
+
+    private func presentChoose(_ presentation: Presentation, deviceId: String) {
+        guard self.presentation == nil else { return }
         self.deviceId = deviceId
         flow = PhoneSetupFlow(includesConnected: false)
-        present(.settings)
+        present(presentation)
     }
 
     /// Opens the page for one source that is off, as its Settings switch does.
@@ -176,7 +188,7 @@ public final class PhoneSetupCoordinator {
         present(.settingsStep)
     }
 
-    /// Records that a Settings run's cover is on screen.
+    /// Records that a run's cover is on screen.
     public func presentationDidAppear() {
         hasAppeared = true
         isWatchdogPending = false
@@ -191,7 +203,7 @@ public final class PhoneSetupCoordinator {
         scheduleWatchdog()
     }
 
-    /// Releases the presentation gate once a Settings run's cover has finished
+    /// Releases the presentation gate once a run's cover has finished
     /// dismissing, so work that waited behind it can present.
     public func presentationDidEnd() {
         guard presentation == nil else { return }
@@ -479,8 +491,7 @@ public final class PhoneSetupCoordinator {
         }
     }
 
-    /// A cover opened from Settings that has not appeared closes, so the next
-    /// switch can open another.
+    /// A cover that has not appeared closes, so the next tap can open another.
     private func presentationTimedOut(_ attempt: Int) {
         guard attempt == presentationAttempt, presentation != nil, !hasAppeared else { return }
         close()
