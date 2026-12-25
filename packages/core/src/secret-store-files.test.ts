@@ -26,6 +26,7 @@ import {
   verifyWindowsSecretFiles,
 } from "./secret-store-files.js";
 import { SecretPathUnreadableError } from "./security-files.js";
+import { readPairingTokenFile } from "./config.js";
 import {
   deleteSecretEntry,
   deleteSecretEntrySync,
@@ -122,6 +123,23 @@ describe("existing private secret files", () => {
       expect(native.removeSync).toHaveBeenCalledOnce();
     },
   );
+  test("a helper deadline invalidates even a missing-file diagnostic during pairing", async () => {
+    const failure = Object.assign(new Error("helper timed out"), {
+      code: "ENOENT",
+      failure: "timeout",
+    });
+    native.read.mockRejectedValue(failure);
+    native.readSync.mockImplementation(() => {
+      throw failure;
+    });
+    await expect(
+      onPlatform("win32", () => readPairingTokenFile("example", "collector-token")),
+    ).rejects.toMatchObject({ cause: failure });
+    expect(() => onPlatform("win32", () => readPrivateSecretTextSync("example.secret"))).toThrow(
+      SecretPathUnreadableError,
+    );
+  });
+
   test("Windows only treats native ENOENT as absent in async and sync reads", async () => {
     const error = Object.assign(new Error("Unsafe existing key"), { code: "EPRIVATE" });
     native.read.mockRejectedValue(error);

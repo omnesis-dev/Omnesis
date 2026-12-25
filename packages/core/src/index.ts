@@ -544,6 +544,7 @@ export {
   readTokenFile,
   resolveToken,
   readCollectorTokenFile,
+  readPairingTokenFile,
   writeCollectorTokenFile,
 } from "./config.js";
 

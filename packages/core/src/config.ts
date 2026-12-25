@@ -5,8 +5,13 @@ import { join } from "node:path";
 import { sourceSettingKeys, UNLIMITED_MAX_AGE } from "@omnesis/config";
 import { DEFAULT_CONFIG_DIR } from "./utils.js";
 import { createLogger } from "./logger.js";
-import { ensurePrivateDirSync } from "./security-files.js";
-import { readSecretTextFileSync, writeSecretTextFileSync } from "./secret-file.js";
+import { ensurePrivateDirSync, SecretPathUnreadableError } from "./security-files.js";
+import { privateReadFailed } from "./secret-store-files.js";
+import {
+  readSecretTextFile,
+  readSecretTextFileSync,
+  writeSecretTextFileSync,
+} from "./secret-file.js";
 import { ownedProcessCleanupReceipt } from "./owned-process-cleanup.js";
 import { parseSourceId } from "./ids.js";
 import type { SourceId, SourceType, AccountId } from "./ids.js";
@@ -281,6 +286,28 @@ export function getDataCutoffDate(config: { dataRetention?: DataRetentionConfig 
 // Token file helpers
 // ---------------------------------------------------------------------------
 
+function tokenReadFailure(error: unknown): null {
+  if (ownedProcessCleanupReceipt(error) !== undefined) throw error;
+  if (error instanceof SecretPathUnreadableError && privateReadFailed(error.cause)) throw error;
+  return null;
+}
+
+/**
+ * Use the async private reader during collector startup. On Windows a sibling
+ * can inherit the helper's output handles. Only the async launcher observes
+ * helper exit separately from pipe closure and can drain the output safely.
+ */
+export async function readPairingTokenFile(
+  configDir: string,
+  name: "collector-token" | "token",
+): Promise<string | null> {
+  try {
+    return (await readSecretTextFile(join(configDir, name), { configDir }))?.trim() || null;
+  } catch (error) {
+    return tokenReadFailure(error);
+  }
+}
+
 /**
  * Read the auto-generated token file at configDir/token.
  * Returns the trimmed token string or null if the file doesn't exist.
@@ -292,8 +319,7 @@ export function readTokenFile(configDir?: string): string | null {
     const content = (readSecretTextFileSync(tokenPath, { configDir: dir }) ?? "").trim();
     return content || null;
   } catch (error) {
-    if (ownedProcessCleanupReceipt(error) !== undefined) throw error;
-    return null;
+    return tokenReadFailure(error);
   }
 }
 
@@ -323,8 +349,7 @@ export function readCollectorTokenFile(configDir?: string): string | null {
     const content = (readSecretTextFileSync(tokenPath, { configDir: dir }) ?? "").trim();
     return content || null;
   } catch (error) {
-    if (ownedProcessCleanupReceipt(error) !== undefined) throw error;
-    return null;
+    return tokenReadFailure(error);
   }
 }
 

@@ -77,10 +77,14 @@ const holder = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], {
 });
 writeFileSync(process.env.HOLDER_PID_FILE, String(holder.pid));
 holder.unref();
-process.stdout.write(Buffer.alloc(200000, 65), () => {
-  if (process.env.HELPER_STAY === '1') setInterval(() => {}, 1000);
-  else process.exit(0);
-});
+if (process.env.HELPER_MISSING === '1') {
+  process.stderr.write('ENOENT:open:2\n', () => process.exit(1));
+} else {
+  process.stdout.write(Buffer.alloc(200000, 65), () => {
+    if (process.env.HELPER_STAY === '1') setInterval(() => {}, 1000);
+    else process.exit(0);
+  });
+}
 `;
 
 async function withPipeHolder<T>(
@@ -117,6 +121,20 @@ describe("owned process pipes held by another process", () => {
     expect(result.failure).toBeUndefined();
     expect(result.exitCode).toBe(0);
     expect(Buffer.from(result.stdout).equals(Buffer.alloc(200000, 65))).toBe(true);
+  }, 30_000);
+
+  it("drains the missing-file verdict even when a sibling retains stderr", async () => {
+    const result = await withPipeHolder(false, (env) =>
+      runWindowsOwnedProcess(
+        { command: process.execPath, args: ["-e", pipeHolderSource] },
+        Buffer.alloc(0),
+        { env: { ...env, HELPER_MISSING: "1" }, timeoutMs: 60_000 },
+      ),
+    );
+    expect(result.exitCode).toBe(1);
+    expect(result.stderr.trim()).toBe("ENOENT:open:2");
+    expect(result.failure).toBeUndefined();
+    expect(result).not.toHaveProperty("cleanupFailure");
   }, 30_000);
 
   it("settles at its deadline when the helper is still running", async () => {
