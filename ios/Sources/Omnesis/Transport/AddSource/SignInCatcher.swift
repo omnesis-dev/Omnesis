@@ -35,6 +35,8 @@ final class SignInCatcher: @unchecked Sendable {
     // Everything below is touched on `queue` only.
     private var listeners: [NWListener] = []
     private var connections: [ObjectIdentifier: NWConnection] = [:]
+    /// The connections that have not asked for anything yet.
+    private var silent: Set<ObjectIdentifier> = []
     private var isBack = false
 
     private init(plan: SignInCatchPlan, pages: Pages, onReturn: @escaping @Sendable (SignInReturn) -> Void) {
@@ -97,6 +99,10 @@ final class SignInCatcher: @unchecked Sendable {
     private func stop() {
         listeners.forEach { $0.cancel() }
         listeners = []
+        // A browser keeps the spare connections it opened, and would send the next
+        // sign-in's redirect down one of them, to be turned away as not being this one's.
+        silent.forEach { connections[$0]?.cancel() }
+        silent = []
     }
 
     // MARK: - Listening
@@ -141,6 +147,7 @@ final class SignInCatcher: @unchecked Sendable {
         guard connections.count < Self.maxConnections else { return connection.cancel() }
         let id = ObjectIdentifier(connection)
         connections[id] = connection
+        silent.insert(id)
         // The connection keeps the catcher until it is over, so a page being
         // sent outlives `close()`.
         connection.stateUpdateHandler = { [self] state in
@@ -148,6 +155,7 @@ final class SignInCatcher: @unchecked Sendable {
             case .failed: connection.cancel()
             case .cancelled:
                 connections[id] = nil
+                silent.remove(id)
                 connection.stateUpdateHandler = nil
             default: break
             }
@@ -159,6 +167,7 @@ final class SignInCatcher: @unchecked Sendable {
 
     private func receive(on connection: NWConnection, after head: Data) {
         connection.receive(minimumIncompleteLength: 1, maximumLength: Self.maxHeader) { [self] data, _, isOver, error in
+            silent.remove(ObjectIdentifier(connection))
             let head = head + (data ?? Data())
             // A browser that tries https first gives up at once and uses http.
             guard error == nil, head.count <= Self.maxHeader, head.first.map({ (0x41 ... 0x5A).contains($0) }) == true else {

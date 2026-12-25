@@ -112,6 +112,24 @@ final class SignInCatcherTests: XCTestCase {
         XCTAssertEqual(returns.all, Array(repeating: .refused(denied: true), count: 5))
     }
 
+    func testASpareConnectionEndsWithItsSignIn() async throws {
+        let plan = try plan()
+        let listening = await listen(plan)
+        let catcher = try XCTUnwrap(listening)
+        let spare = NWConnection(host: .ipv4(.loopback), port: NWEndpoint.Port(integerLiteral: plan.port), using: .tcp)
+        defer { spare.cancel() }
+        let hungUp = expectation(description: "the spare connection is closed")
+        let connected = expectation(description: "the spare connection is open")
+        spare.stateUpdateHandler = { if case .ready = $0 { connected.fulfill() } }
+        spare.start(queue: .global())
+        spare.receive(minimumIncompleteLength: 1, maximumLength: 1) { _, _, _, _ in hungUp.fulfill() }
+        await fulfillment(of: [connected], timeout: 5)
+        // Answered after the spare one was taken.
+        _ = await get("/favicon.ico", plan)
+        await catcher.close()
+        await fulfillment(of: [hungUp], timeout: 3)
+    }
+
     func testWhatIsNotPlainHttpIsHungUpOn() async throws {
         let plan = try plan()
         let listening = await listen(plan)
