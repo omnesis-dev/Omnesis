@@ -11,7 +11,6 @@ import dev.omnesis.android.signin.Phone.Companion.APP
 import dev.omnesis.android.signin.Phone.Companion.CHROME
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -62,7 +61,7 @@ class SignInReturnTest {
 
     private fun assertAdded() {
         phone.see("Example Files ($ACCOUNT) added.", Phone.LONG_MS)
-        assertFalse("the browser's page is still open", phone.isTabOpen)
+        phone.seeNoTab()
     }
 
     /** Asks the address the sign-in ends on for [target]; answers the status line. */
@@ -98,7 +97,7 @@ class SignInReturnTest {
         phone.tap(OPEN)
         phone.tapOnPage("Decline")
         phone.see("You declined the sign-in", Phone.LONG_MS)
-        assertFalse(phone.isTabOpen)
+        phone.seeNoTab()
         phone.shot("declined")
         phone.tap("Sign in again")
         phone.tap(OPEN)
@@ -163,11 +162,11 @@ class SignInReturnTest {
     @Test
     fun theAddressCanStillBePasted() {
         phone.tap(OPEN)
-        val address = phone.addressOf("Approve")
-        assertTrue(address.startsWith("http://localhost:$PORT/"))
+        phone.copyAddressOf("Approve")
         phone.device.pressBack()
         phone.tap("Didn’t come back by itself?")
-        phone.see(By.pkg(APP).clazz("android.widget.EditText")).text = address
+        phone.paste()
+        phone.see(By.pkg(APP).textStartsWith("http://localhost:$PORT/"))
         phone.shot("pasted")
         phone.tap("Submit code")
         assertAdded()
@@ -209,16 +208,17 @@ class SignInReturnTest {
         assertAdded()
     }
 
+    /** Android ends a freeze by itself when the browser holds on to the app; a sticky one is the worst case. */
     @Test
     fun anAppThatWasFrozenAnswersOnceItRunsAgain() {
         phone.tap(OPEN)
         phone.seeConsent()
-        phone.shell("am freeze $APP")
+        phone.shell("am freeze --sticky $APP")
         try {
             phone.tapOnPage("Approve")
             assertNull("the app was not frozen", phone.look(By.pkg(APP).textContains("Example Files"), 5_000))
         } finally {
-            phone.shell("am unfreeze $APP")
+            phone.shell("am unfreeze --sticky $APP")
         }
         assertAdded()
     }
@@ -235,7 +235,7 @@ class SignInReturnTest {
         phone.tap(OPEN)
         phone.tapOnPage("Approve")
         phone.see("Signed in to Files again.", Phone.LONG_MS)
-        assertFalse(phone.isTabOpen)
+        phone.seeNoTab()
         phone.shot("signed-in-again")
     }
 
