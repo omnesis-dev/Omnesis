@@ -81,8 +81,13 @@ export async function clearCodexAuthentication(options: {
   options.assertCleanup();
   // Codex's own logout empties the encrypted sign-in but keeps its key.
   if (store && codexEncryptsSignIn()) await removeSignIns(homes, store);
-  const accounts = homes.map((home) => codexKeyringEntry(home).account);
-  if (store && !(await confirmOsSecretEntriesAbsent(accounts, store)))
+  if (
+    store &&
+    !(await confirmOsSecretEntriesAbsent(
+      homes.map((home) => codexKeyringEntry(home).account),
+      store,
+    ))
+  )
     throw new Error(
       store.backend === "macos-keychain"
         ? "This app’s ChatGPT sign-in remains in Keychain. Unlock Keychain and retry sign-out."
