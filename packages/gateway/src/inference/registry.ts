@@ -1300,16 +1300,21 @@ export class InferenceRegistry {
       }
 
       if (role === "image-embedder") {
-        const { dialect, ...answer } = await detectDialect(model, post);
-        if (dialect) return ok("the model embedded a picture and a query");
-        const status = "status" in answer ? answer.status : 0;
+        const verdict = await detectDialect(model, post);
+        if (verdict.dialect) return ok("the model matched test pictures to their descriptions");
+        const { status, mismatched } = verdict;
+        if (mismatched) {
+          return fail(
+            "it embeds pictures and words here, but does not relate the two: test pictures did not match their descriptions. Check how the server runs it, or choose another model, such as Qwen3-VL-Embedding.",
+          );
+        }
         // A key, a quota or a server still starting says nothing about the model.
         return isBackendFault(status) && status !== 401 && status !== 403
           ? inconclusive(`HTTP ${status}`)
           : fail(
               status === 401 || status === 403
                 ? `HTTP ${status}: the backend refused the key`
-                : "it does not embed pictures here. Choose a model that embeds both pictures and text, such as Qwen3-VL-Embedding or SigLIP.",
+                : "it does not embed pictures here. Choose a model that embeds both pictures and text, such as Qwen3-VL-Embedding.",
             );
       }
 

@@ -8,12 +8,23 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DocumentPreviewStore } from "../previews/store.js";
 import { openEncryptedSqlite, type EncryptedSqliteDatabase } from "../sqlite-encryption.js";
+import { probeImage } from "./dialects.js";
 import { ImageIndex } from "./image-index.js";
 import { ImageSearchService, type ImageSearchDeps } from "./service.js";
 import type { ResolvedAssignment } from "@omnesis/core";
 import type { ImageIndexClient } from "./image-index-client.js";
 
 const SUBJECTS = ["kite", "harbour", "lemon"];
+
+/** The squares a model is checked with: the colour's name and the picture. */
+const SQUARES = (
+  [
+    ["red", [210, 30, 30]],
+    ["green", [30, 150, 50]],
+    ["blue", [30, 60, 210]],
+    ["yellow", [240, 210, 30]],
+  ] as const
+).map(([name, rgb]) => [name, Buffer.from(probeImage(rgb).bytes).toString("base64")] as const);
 
 /**
  * A model that knows three subjects. A picture's last byte names its subject;
@@ -50,19 +61,25 @@ class FakeModelServer {
       Response.json({ data: [{ embedding: this.extraDimension ? [...vector, 0] : vector }] });
     if (text !== undefined) return reply(wordVector(text));
     const data = image_url!.url;
-    if (data.startsWith("data:image/png")) return reply([0, 0, 0, 1]);
+    if (data.startsWith("data:image/png")) {
+      const square = SQUARES.findIndex(([, png]) => data.endsWith(png));
+      return reply([...SUBJECTS.map(() => 0), 1, ...SQUARES.map((_, i) => (i === square ? 1 : 0))]);
+    }
     const last = Buffer.from(data.split(",")[1]!, "base64").at(-1)!;
     await this.gate;
     this.pictures.push({ model, last });
     if (this.unreadable.has(last)) return new Response("", { status: 400 });
     if (this.crashesOn.has(last)) return new Response("", { status: 500 });
-    return reply(SUBJECTS.map((_, i) => (i === last % 10 ? 1 : 0)).concat(0));
+    return reply(SUBJECTS.map((_, i) => (i === last % 10 ? 1 : 0)).concat(0, 0, 0, 0, 0));
   }) as unknown as typeof fetch;
 }
 
 function wordVector(text: string): number[] {
   const wobble = (i: number) => (((text.length * (i + 3)) % 7) - 3) / 60;
-  return SUBJECTS.map((subject, i) => (text.includes(subject) ? 1 : wobble(i))).concat(1);
+  return SUBJECTS.map((subject, i) => (text.includes(subject) ? 1 : wobble(i))).concat(
+    1,
+    SQUARES.map(([name]) => (text === `a plain ${name} square` ? 1 : 0)),
+  );
 }
 
 function http(model: string): ResolvedAssignment {

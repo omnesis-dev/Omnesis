@@ -123,7 +123,9 @@ export class HttpImageEmbedder implements ImageEmbedCapability {
         throw isBackendFault(verdict.status)
           ? failureOf(verdict.status, this.modelId)
           : new ImageModelRefusal(
-              `${this.modelId} cannot read pictures here. Choose another image search model.`,
+              verdict.mismatched
+                ? `${this.modelId} does not relate pictures to words as this server runs it. Choose another image search model.`
+                : `${this.modelId} cannot read pictures here. Choose another image search model.`,
             );
       },
     );

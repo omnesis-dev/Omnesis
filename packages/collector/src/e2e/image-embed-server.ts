@@ -8,10 +8,20 @@
  */
 
 import { createServer } from "node:http";
+import { inflateSync } from "node:zlib";
 import type { AddressInfo } from "node:net";
 
 const SUBJECTS = ["lighthouse", "bicycle", "pancakes", "tractor"] as const;
 export type Subject = (typeof SUBJECTS)[number];
+
+/** Colours of the plain squares a gateway checks a model with, told apart by their first pixel. */
+const COLOURS = ["red", "green", "blue", "yellow"] as const;
+function colourOf(png: Buffer): string {
+  const at = png.indexOf("IDAT");
+  const pixels = inflateSync(png.subarray(at + 4, at + 4 + png.readUInt32BE(at - 4)));
+  const [r, g, b] = [pixels[1]! > 128, pixels[2]! > 128, pixels[3]! > 128];
+  return r && g && b ? "grey" : r ? (g ? "yellow" : "red") : g ? "green" : "blue";
+}
 
 /** A stand-in for a photo of `subject`: a JPEG signature, then the name. */
 export function pictureOf(subject: Subject, take = 1): Buffer {
@@ -41,6 +51,9 @@ export async function startImageEmbedServer(models: readonly string[]): Promise<
     const wobble = (i: number) => (isQuery ? (((text.length * (i + 3)) % 7) - 3) / 60 : 0);
     const values = SUBJECTS.map((subject, i) => (text.includes(subject) ? 1 : wobble(i)));
     values.push(isQuery ? 1 : 0.1);
+    values.push(
+      ...COLOURS.map((name) => (text === name || text.includes(`plain ${name}`) ? 1 : 0)),
+    );
     return models.indexOf(model) % 2 === 0 ? values : values.reverse();
   };
   const server = createServer((req, res) => {
@@ -76,8 +89,9 @@ export async function startImageEmbedServer(models: readonly string[]): Promise<
         answer(part.text ?? "");
         return;
       }
-      const seen = Buffer.from(part.image_url.url.split(",")[1]!, "base64").toString("latin1");
+      const bytes = Buffer.from(part.image_url.url.split(",")[1]!, "base64");
       const isPhoto = part.image_url.url.startsWith("data:image/jpeg");
+      const seen = isPhoto ? bytes.toString("latin1") : colourOf(bytes);
       if (isPhoto) pictures.push(model);
       void (isPhoto ? released : Promise.resolve()).then(() => answer(seen));
     });

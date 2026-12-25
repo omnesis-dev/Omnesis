@@ -1000,8 +1000,10 @@ omnesis storage cancel JOB_ID --yes</pre>
           It needs an HTTP backend that serves a model embedding both pictures and text. The gateway
           recognizes three request formats: vLLM's (<code>messages</code> on
           <code>/embeddings</code>), Jina's (picture objects in <code>input</code>) and Voyage's
-          (<code>/multimodalembeddings</code>). It checks the model with a small generated picture
-          when you assign it, and refuses one that cannot embed pictures.
+          (<code>/multimodalembeddings</code>). It checks the model with a few small generated
+          pictures when you assign it, and refuses one that cannot embed pictures, or whose vectors
+          for pictures and for words do not match. Some servers run a model without the padding or
+          template it needs, and then it answers but finds nothing: vLLM does so with SigLIP.
         </p>
         <p>
           On your own hardware, start a model such as Qwen3-VL-Embedding with vLLM, add its address
