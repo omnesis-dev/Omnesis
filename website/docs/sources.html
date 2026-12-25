@@ -1942,12 +1942,14 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
         <ul>
           <li>
             <strong>Your own Google Cloud project.</strong> As with Gmail and Calendar, you supply
-            an OAuth client of your own; the wizard walks through it. You can reuse the project
-            behind <a href="#google-oauth-client">Google's OAuth client</a>, but this source needs
-            the Data Portability API enabled, a billing account linked to the project (the API has
-            no charge), and the consent screen published to Production. It keeps its client ID and
-            secret separately from the Gmail ones, and is a separate connection: Google does not
-            allow this access to be combined with any other in one sign-in.
+            an OAuth client of your own; the wizard walks through it. Use a project of its own
+            rather than the one behind <a href="#google-oauth-client">Google's OAuth client</a>:
+            Google removes access for a whole project at once, so ending this connection there would
+            end Gmail and Calendar too. The project needs the Data Portability API enabled, a
+            billing account linked to the project (the API has no charge), and the consent screen
+            published to Production. It keeps its client ID and secret separately from the Gmail
+            ones, and is a separate connection: Google does not allow this access to be combined
+            with any other in one sign-in.
           </li>
           <li>
             <strong>Signing in.</strong> You enter the account's email address, because Google does
@@ -1961,6 +1963,14 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
             out. The source shows that date and a notice ahead of it, with a link to the page in
             your Google account where you can extend the access without signing in again. Once the
             date passes, the source asks you to sign in again; what it already imported stays.
+          </li>
+          <li>
+            <strong>Removing and adding again.</strong> Removing the source deletes its sign-in
+            here, but Google still counts the access as given and refuses to give it twice
+            ("Incremental auth is not allowed"). Before adding the same account again, remove the
+            app's access on your Google account's
+            <a href="https://myaccount.google.com/connections">connections page</a>. Any other
+            source using the same Google Cloud project then has to be signed in again too.
           </li>
           <li>
             <strong>Freshness.</strong> Google has no way to read any of this as it happens. Omnesis

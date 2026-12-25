@@ -34,6 +34,9 @@ const CALLBACK_PATH = "/oauth2callback";
 /** How long the loopback listener waits for the browser before giving up. */
 const AUTH_TIMEOUT_MS = 5 * 60 * 1000;
 /** A consent shorter than this is worth a word at connect time. */
+const REMOVAL_REACH =
+  "Google removes it for the whole Google Cloud project, so any other source using the same " +
+  "project has to be signed in again too.";
 const RENEWAL_POLL_MS = 15_000;
 const SHORT_CONSENT_MS = 60 * 24 * 60 * 60 * 1000;
 
@@ -411,7 +414,11 @@ export async function authenticateWith(
         `Sign in as ${accountId}. Leave ticked everything you want Omnesis to read, and ` +
         "under how long to give access choose **180 days**: with a single export Omnesis " +
         "could not keep the data up to date, and refuses the connection." +
-        (shared.length > 0 ? " Google lists only what this account does not share yet." : ""),
+        (shared.length > 0
+          ? " Google lists only what this account does not share yet."
+          : ' If Google answers "Incremental auth is not allowed", it still counts an earlier ' +
+            `connection: remove this app's access at ${renewalUrl(creds.clientId)}, then start ` +
+            `again. ${REMOVAL_REACH}`),
       url: authUrl,
     });
     // Only one of the two is awaited to completion; the other needs a reader.
@@ -477,18 +484,15 @@ export async function authenticateWith(
     throw accessCheckFailure(err);
   }
   if (repeatable.length === 0) {
-    // Handed back so the next sign-in starts from Google's screen rather than
-    // from a consent that is already spent. Losing this call costs nothing:
-    // the consent ends by itself. Google gives back every consent at once, so
-    // an account with others that work is left alone.
-    if (working.length === 0) await api.resetAuthorization().catch(() => {});
+    // Left for the owner to take back. Google ends access for a whole Cloud
+    // project at once, so doing it from here could disconnect other sources.
     throw new AuthFailure(
       "credential-rejected",
       "Google was given access for a single export, which cannot keep the data up to date.",
       {
         remedy:
-          "Start the connection again and, where Google asks how long to give access, " +
-          "choose 180 days.",
+          `Remove this app's access at ${renewalUrl(creds.clientId)}, then start again and choose ` +
+          `180 days where Google asks how long to give access. ${REMOVAL_REACH}`,
       },
     );
   }
