@@ -69,7 +69,7 @@ Name: "{autoprograms}\Omnesis"; Filename: "{app}\Omnesis.exe"; AppUserModelID: "
 Filename: "{app}\Omnesis.exe"; Description: "Open Omnesis"; Flags: nowait postinstall skipifsilent; Check: NothingWasOpen
 Filename: "{app}\Omnesis.exe"; Flags: nowait; Check: WindowWasOpen
 Filename: "{app}\Omnesis.exe"; Parameters: "--background"; Flags: nowait; Check: WindowWasHidden
-Filename: "{app}\runtime\omnesis.exe"; Parameters: "desktop system-start"; Flags: nowait runhidden; Check: OnlyLibraryRan
+Filename: "{app}\runtime\omnesis.exe"; Parameters: "desktop system-start"; WorkingDir: "{%USERPROFILE}"; Flags: nowait runhidden; Check: OnlyLibraryRan
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}\runtime"

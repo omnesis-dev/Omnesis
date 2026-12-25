@@ -27,6 +27,10 @@ internal static class Program
     [STAThread]
     private static int Main(string[] arguments)
     {
+        // The shortcut starts this program in its own folder, and every program it opens inherits that.
+        // Windows moves no folder that a running program works in, so the installer of an update, or a
+        // browser that stays open, would keep the update from replacing this version.
+        Environment.CurrentDirectory = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         WinRT.ComWrappersSupport.InitializeComWrappers();
         Native.SetCurrentProcessExplicitAppUserModelID(AppId);
         if (arguments.Contains(UnregisterArgument)) return Registration.Remove() ? 0 : 1;
