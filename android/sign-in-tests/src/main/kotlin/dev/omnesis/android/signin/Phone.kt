@@ -106,14 +106,33 @@ class Phone(private val gateway: JourneyGateway) {
         }
         tap(manual)
         see(By.pkg(APP).clazz("android.widget.EditText")).text = pairing.payload
-        tap("Pair from payload")
-        see(gateway.hostAndPort)
+        confirmPayload()
         tap("Pair")
         see("Connection verified", LONG_MS)
         tap("Choose what to add")
         tap("Skip for now")
         see(By.pkg(APP).desc("Menu"), LONG_MS)
     }
+
+    /** Opens the confirmation. The field grows with what is put in it, so a tap can land in the field instead of on the button. */
+    private fun confirmPayload() {
+        val deadline = System.currentTimeMillis() + LONG_MS
+        do {
+            check(System.currentTimeMillis() < deadline) { "the pairing was never there to confirm; on screen: ${texts()}" }
+            hideKeyboard()
+            tap("Pair from payload")
+        } while (look(By.pkg(APP).text("Confirm pairing"), 5_000) == null)
+    }
+
+    /** Puts the on-screen keyboard away. Without one, Back would leave the screen, so nothing is pressed. */
+    private fun hideKeyboard() {
+        if (!isKeyboardUp) return
+        device.pressBack()
+        val deadline = System.currentTimeMillis() + 5_000
+        while (isKeyboardUp && System.currentTimeMillis() < deadline) Thread.sleep(250)
+    }
+
+    private val isKeyboardUp: Boolean get() = "mInputShown=true" in shell("dumpsys input_method")
 
     fun open() {
         shell("am start -W -n $APP/dev.omnesis.android.MainActivity -a android.intent.action.MAIN -c android.intent.category.LAUNCHER")

@@ -101,6 +101,8 @@ run() {
     adb shell settings put global "$scale" 0
   done
   adb shell settings put global hide_error_dialogs 1
+  # A phone's keyboard comes up over the app; an emulator with a hardware one hides it.
+  adb shell settings put secure show_ime_with_hard_keyboard 1
   adb shell input keyevent KEYCODE_WAKEUP
   adb shell wm dismiss-keyguard || true
   # Chrome reads its command line only while it is the app being debugged. By itself it describes
