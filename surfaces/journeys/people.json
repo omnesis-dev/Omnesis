@@ -1,0 +1,58 @@
+{
+  "title": "People",
+  "where": {
+    "all": "yes"
+  },
+  "files": {
+    "portal": [
+      "views/people.js",
+      "lib/person-card.js",
+      "components/people-bubbles.js",
+      "components/member-picker-modal.js"
+    ],
+    "ios": [
+      "Omnesis/UI/People/",
+      "Omnesis/UI/PeopleView.swift",
+      "Omnesis/UI/PersonDetailView.swift",
+      "Omnesis/Transport/SearchClient+People.swift"
+    ],
+    "android": [
+      "ui/people/",
+      "/android/core-transport/src/main/kotlin/dev/omnesis/android/transport/dto/Person.kt",
+      "/android/core-transport/src/main/kotlin/dev/omnesis/android/transport/dto/SelfIdentity.kt"
+    ],
+    "macos": [
+      "OmnesisDesktop/DesktopPeople.swift",
+      "OmnesisDesktop/Person*.swift",
+      "OmnesisDesktop/DesktopOwnerQuestion.swift"
+    ],
+    "linux-windows": ["screens/people/", "screens/owner-question.ts", "library/owner*.ts"]
+  },
+  "journeys": {
+    "merging": {
+      "title": "Merging people, suggestions and rules",
+      "files": {
+        "portal": [
+          "views/merge-*.js",
+          "lib/merge-suggestion.js",
+          "components/merge-technical-details.js"
+        ],
+        "ios": [
+          "Omnesis/UI/People/Merge*.swift",
+          "Omnesis/UI/People/PersonMerge*.swift",
+          "Omnesis/UI/People/DecisionPayload.swift",
+          "Omnesis/UI/Merge*.swift",
+          "Omnesis/UI/PersonMergeUI.swift",
+          "Omnesis/Transport/Merge*.swift"
+        ],
+        "android": [
+          "ui/people/Merge*.kt",
+          "ui/people/PersonMerge*.kt",
+          "/android/core-transport/src/main/kotlin/dev/omnesis/android/transport/dto/Merge*.kt"
+        ],
+        "macos": ["OmnesisDesktop/Merge*.swift"],
+        "linux-windows": ["screens/people/merge-*.ts", "screens/people/judgement.ts"]
+      }
+    }
+  }
+}

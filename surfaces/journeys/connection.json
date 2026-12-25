@@ -1,0 +1,50 @@
+{
+  "title": "A desktop application's session with its library",
+  "where": {
+    "portal": "no: The portal is served by the library it shows.",
+    "phones": "no: Phones reach the library in their own way (plumbing).",
+    "desktop": "yes"
+  },
+  "files": {
+    "macos": [
+      "DesktopCore/BridgeCommandTracker.swift",
+      "DesktopCore/BridgeReplyWaiter.swift",
+      "DesktopCore/PortalSession.swift",
+      "DesktopCore/RuntimeProtocol.swift",
+      "OmnesisDesktop/DesktopAPI*.swift",
+      "OmnesisDesktop/DesktopDirectSession.swift",
+      "OmnesisDesktop/DesktopPortalSession.swift",
+      "OmnesisDesktop/DesktopSecurityHold.swift",
+      "OmnesisDesktop/RuntimeBridge.swift"
+    ],
+    "linux-windows": [
+      "library/",
+      "screens/assistants/security-hold.ts",
+      "/packages/cli/src/desktop/ui-lifecycle.ts"
+    ]
+  },
+  "journeys": {
+    "passkey": {
+      "title": "Confirming an action with a passkey",
+      "where": {
+        "all": "yes"
+      },
+      "files": {
+        "portal": [
+          "views/step-up.js",
+          "lib/step-up-sheet.js",
+          "lib/gateway-passkey.js",
+          "lib/admin-request.js"
+        ],
+        "ios": ["Omnesis/Transport/GatewayStepUp.swift", "Omnesis/Transport/StepUp*.swift"],
+        "android": [
+          "session/StepUpBrowser.kt",
+          "/android/core-transport/src/main/kotlin/dev/omnesis/android/transport/http/GatewayStepUp.kt",
+          "/android/core-pairing/src/main/kotlin/dev/omnesis/android/pairing/GatewayPasskey.kt"
+        ],
+        "macos": ["OmnesisDesktop/DesktopStepUp.swift"],
+        "linux-windows": ["library/step-up.ts", "screens/passkey.ts"]
+      }
+    }
+  }
+}

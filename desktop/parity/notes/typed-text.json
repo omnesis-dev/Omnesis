@@ -1,6 +1,0 @@
-{
-  "area": "renderers",
-  "changed": "winui",
-  "status": "settled",
-  "reason": "A WinUI TextBox raises TextChanged after it shows a key, so a patch answering an earlier key could overwrite a later one that was not reported yet. GTK emits an editable's changed signal while it inserts the key, on the thread that applies patches, so every key is reported before the next patch and the GTK fields need no change."
-}

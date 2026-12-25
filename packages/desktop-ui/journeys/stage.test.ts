@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import { createServer, type AddressInfo, type Server } from "node:net";
 import { createInterface } from "node:readline";
 import { tmpdir } from "node:os";
@@ -303,21 +303,41 @@ describe("the journey stage", () => {
 });
 
 describe("the journeys", () => {
-  it("have their own names and name areas of the parity map", async () => {
-    const map = JSON.parse(
-      await readFile(new URL("../../../desktop/parity/areas.json", import.meta.url), "utf8"),
-    ) as { areas: Record<string, unknown> };
+  interface Mapped {
+    readonly where?: Readonly<Record<string, string>>;
+    readonly journeys?: Readonly<Record<string, Mapped>>;
+  }
+  const readMap = async (): Promise<Map<string, Mapped>> => {
+    const folder = new URL("../../../surfaces/journeys/", import.meta.url);
+    const names = await readdir(folder);
+    return new Map(
+      await Promise.all(
+        names.map(async (name): Promise<[string, Mapped]> => [
+          name.replace(/\.json$/, ""),
+          JSON.parse(await readFile(new URL(name, folder), "utf8")) as Mapped,
+        ]),
+      ),
+    );
+  };
+
+  it("have their own names and name journeys of the map", async () => {
+    const map = await readMap();
+    const known = [...map].flatMap(([id, { journeys: inner }]) => [
+      id,
+      ...Object.keys(inner ?? {}).map((name) => `${id}/${name}`),
+    ]);
     expect(new Set(journeys.map(({ id }) => id)).size).toBe(journeys.length);
-    for (const journey of journeys)
-      for (const area of journey.areas) expect(Object.keys(map.areas)).toContain(area);
+    for (const journey of journeys) for (const area of journey.areas) expect(known).toContain(area);
   });
 
-  it("prove every area of the parity map", async () => {
-    const map = JSON.parse(
-      await readFile(new URL("../../../desktop/parity/areas.json", import.meta.url), "utf8"),
-    ) as { areas: Record<string, unknown> };
-    const proven = new Set(journeys.flatMap(({ areas }) => areas));
-    expect(Object.keys(map.areas).filter((area) => !proven.has(area))).toEqual([]);
+  it("prove every journey these applications have", async () => {
+    // Seen only when something outside the window happens, or not a page of its own.
+    const undriven = ["connection", "developer-notes", "notifications", "watches", "wording"];
+    const proven = new Set(journeys.flatMap(({ areas }) => areas.map((id) => id.split("/")[0])));
+    const here = [...(await readMap())].filter(([, { where = {} }]) =>
+      /^(yes|simpler)/.test(where["linux-windows"] ?? where["desktop"] ?? where["all"] ?? "no"),
+    );
+    expect(here.map(([id]) => id).filter((id) => !proven.has(id))).toEqual(undriven);
   });
 });
 

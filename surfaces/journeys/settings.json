@@ -1,0 +1,134 @@
+{
+  "title": "Settings",
+  "where": {
+    "all": "yes"
+  },
+  "files": {
+    "portal": ["views/settings.js", "lib/settings-tabs.js", "lib/theme.js"],
+    "ios": [
+      "Omnesis/UI/AboutSection.swift",
+      "Omnesis/UI/Appearance.swift",
+      "Omnesis/UI/Settings*.swift",
+      "Omnesis/UI/GatewaySettings/",
+      "Omnesis/Transport/GatewaySettings*.swift",
+      "Omnesis/Transport/AdminClient+GatewaySettings.swift"
+    ],
+    "android": [
+      "ui/settings/",
+      "/android/core-transport/src/main/kotlin/dev/omnesis/android/transport/settings/",
+      "/android/core-transport/src/main/kotlin/dev/omnesis/android/transport/client/GatewaySettingsClient.kt",
+      "/android/core-transport/src/main/kotlin/dev/omnesis/android/transport/dto/GatewaySettings.kt"
+    ],
+    "macos": ["OmnesisDesktop/Settings*.swift", "OmnesisDesktop/DesktopAppearance.swift"],
+    "linux-windows": ["screens/settings/"]
+  },
+  "journeys": {
+    "instructions": {
+      "title": "Standing instructions",
+      "files": {
+        "portal": ["views/omnesis-md.js"],
+        "ios": ["Omnesis/UI/GatewaySettings/StandingInstructions*.swift"],
+        "android": [
+          "ui/settings/gateway/StandingInstructionsScreen.kt",
+          "/android/core-transport/src/main/kotlin/dev/omnesis/android/transport/settings/StandingInstructionsEditor.kt"
+        ],
+        "macos": ["OmnesisDesktop/SettingsAIPages.swift"],
+        "linux-windows": ["screens/settings/instructions.ts"]
+      }
+    },
+    "storage": {
+      "title": "Storage and how long history is kept",
+      "files": {
+        "portal": ["views/storage*.js"],
+        "ios": [
+          "Omnesis/UI/GatewaySettings/Storage*.swift",
+          "Omnesis/UI/GatewaySettings/Statistics*.swift",
+          "Omnesis/Transport/StatusSnapshot+Storage.swift"
+        ],
+        "android": [
+          "ui/settings/gateway/Storage*.kt",
+          "ui/settings/gateway/StatisticsAndIndexScreens.kt",
+          "/android/core-transport/src/main/kotlin/dev/omnesis/android/transport/settings/StorageAccounting.kt"
+        ],
+        "macos": [
+          "DesktopCore/StoragePresentation.swift",
+          "OmnesisDesktop/StorageView.swift",
+          "OmnesisDesktop/DesktopRetentionPreview.swift"
+        ],
+        "linux-windows": ["screens/settings/storage*.ts"]
+      }
+    },
+    "updates": {
+      "title": "Updating the computers of the library",
+      "files": {
+        "portal": ["lib/release-update.js", "components/fleet-host-update.js"],
+        "ios": ["Omnesis/UI/GatewaySettings/HostUpdate*.swift"],
+        "android": [
+          "ui/settings/gateway/HostUpdateScreen.kt",
+          "/android/core-transport/src/main/kotlin/dev/omnesis/android/transport/settings/HostUpdateTracker.kt",
+          "/android/core-transport/src/main/kotlin/dev/omnesis/android/transport/dto/FleetUpdate.kt"
+        ]
+      },
+      "where": {
+        "desktop": "no: A desktop application updates itself and the library it runs (lifecycle/updates)."
+      }
+    },
+    "privacy": {
+      "title": "Using AI services outside the library's computer, and installation reports",
+      "where": {
+        "phones": "no: The phones explain what is reported; the choice is made in the portal or on the library's computer."
+      },
+      "files": {
+        "portal": ["components/telemetry.js"],
+        "macos": ["OmnesisDesktop/DesktopInstallationReporting.swift"],
+        "linux-windows": ["screens/settings/privacy.ts", "screens/settings/reports.ts"]
+      }
+    },
+    "configuration": {
+      "title": "Every configuration key",
+      "where": {
+        "phones": "simpler: The same settings one by one; the raw JSON and push credentials stay in the portal.",
+        "desktop": "no: A list of configuration keys is for technical owners, who have the portal."
+      },
+      "files": {
+        "portal": ["views/config*.js", "lib/json-editor.js", "components/json-code.js"],
+        "ios": ["Omnesis/UI/GatewaySettings/Config*.swift"],
+        "android": [
+          "ui/settings/gateway/ConfigurationScreen.kt",
+          "/android/core-transport/src/main/kotlin/dev/omnesis/android/transport/settings/Config*.kt"
+        ]
+      }
+    },
+    "sweeps": {
+      "title": "Background sweeps",
+      "where": {
+        "desktop": "no: Experimental, and the desktop applications leave experimental features out."
+      },
+      "files": {
+        "portal": ["views/sweeps.js"],
+        "ios": [
+          "Omnesis/UI/GatewaySettings/SweepsView.swift",
+          "Omnesis/Transport/SweepDraft.swift"
+        ],
+        "android": [
+          "ui/settings/gateway/SweepsScreen.kt",
+          "/android/core-transport/src/main/kotlin/dev/omnesis/android/transport/settings/SweepDraft.kt"
+        ]
+      }
+    },
+    "lab": {
+      "title": "Omnesis Lab",
+      "where": {
+        "desktop": "no: Experimental, and the desktop applications leave experimental features out."
+      },
+      "files": {
+        "portal": ["views/lab.js"],
+        "ios": ["Omnesis/UI/LabView.swift", "Omnesis/Transport/*Lab*.swift"],
+        "android": [
+          "ui/settings/LabScreen.kt",
+          "/android/core-transport/src/main/kotlin/dev/omnesis/android/transport/dto/Lab.kt"
+        ]
+      }
+    }
+  }
+}

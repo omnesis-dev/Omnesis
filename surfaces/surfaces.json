@@ -1,0 +1,43 @@
+{
+  "surfaces": {
+    "portal": {
+      "title": "web portal",
+      "root": "packages/gateway/portal/js/",
+      "files": ["*.js"]
+    },
+    "ios": { "title": "iPhone app", "root": "ios/Sources/", "files": ["*.swift"] },
+    "android": {
+      "title": "Android app",
+      "root": "android/app/src/main/kotlin/dev/omnesis/android/",
+      "within": "android/",
+      "files": ["*.kt"]
+    },
+    "macos": {
+      "title": "Mac app",
+      "root": "macos-experimental/Sources/",
+      "files": ["*.swift"]
+    },
+    "linux-windows": {
+      "title": "Linux and Windows apps",
+      "root": "packages/desktop-ui/src/",
+      "files": ["*.ts"]
+    },
+    "gtk": {
+      "title": "Linux drawing",
+      "root": "desktop/src/Omnesis.Desktop.Gtk/",
+      "files": ["*.cs"],
+      "drawing": true
+    },
+    "winui": {
+      "title": "Windows drawing",
+      "root": "desktop/src/Omnesis.Desktop.WinUI/",
+      "files": ["*.cs", "*.xaml"],
+      "drawing": true
+    }
+  },
+  "groups": {
+    "phones": ["ios", "android"],
+    "desktop": ["macos", "linux-windows"],
+    "all": ["portal", "ios", "android", "macos", "linux-windows"]
+  }
+}

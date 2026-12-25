@@ -1,0 +1,60 @@
+{
+  "title": "AI models and providers",
+  "where": {
+    "portal": "yes",
+    "phones": "yes",
+    "desktop": "simpler: Each job AI does is named in plain words with the model that does it. Decision models, model behaviour and other technical choices are in the portal."
+  },
+  "files": {
+    "portal": [
+      "views/models.js",
+      "views/model-*.js",
+      "views/decision-models.js",
+      "lib/backend-*.js",
+      "lib/capability-state.js",
+      "lib/cloud-inference.js",
+      "lib/decision-models.js",
+      "lib/model-format.js",
+      "components/backend-option-card.js",
+      "components/capability-icon.js",
+      "components/cloud-inference-consent.js",
+      "components/confidential-shield.js",
+      "components/model-health.js"
+    ],
+    "ios": [
+      "Omnesis/UI/AddBackendSheet.swift",
+      "Omnesis/UI/Backend*.swift",
+      "Omnesis/UI/ClaudeCodePage.swift",
+      "Omnesis/UI/Codex*.swift",
+      "Omnesis/UI/Confidential*.swift",
+      "Omnesis/UI/Decision*.swift",
+      "Omnesis/UI/EnclaveProofSection.swift",
+      "Omnesis/UI/Model*.swift",
+      "Omnesis/UI/NativeRuntimeViews.swift",
+      "Omnesis/UI/ProviderKeyPage.swift",
+      "Omnesis/Transport/AdminClient+Decision.swift",
+      "Omnesis/Transport/AdminClient+Logos.swift",
+      "Omnesis/Transport/Confidential*.swift",
+      "Omnesis/Transport/Decision*.swift",
+      "Omnesis/Transport/Model*.swift",
+      "Omnesis/Transport/NativeRuntimeStatus.swift",
+      "Omnesis/Transport/RecentModelsWireTypes.swift"
+    ],
+    "android": [
+      "ui/models/",
+      "/android/core-transport/src/main/kotlin/dev/omnesis/android/transport/dto/DecisionModels.kt",
+      "/android/core-transport/src/main/kotlin/dev/omnesis/android/transport/dto/Models.kt"
+    ],
+    "macos": [
+      "OmnesisDesktop/DesktopLocalModelSetup.swift",
+      "OmnesisDesktop/DesktopNativeRuntimes.swift",
+      "OmnesisDesktop/Model*.swift",
+      "OmnesisDesktop/SettingsAI*.swift"
+    ],
+    "linux-windows": [
+      "screens/settings/ai-*.ts",
+      "library/model-names.ts",
+      "library/provider-logo.ts"
+    ]
+  }
+}
