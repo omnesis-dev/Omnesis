@@ -1702,18 +1702,6 @@ export const getPrivacySubscription = (subscriptionId) =>
     `/admin/privacy/subscriptions/${encodeURIComponent(subscriptionId)}`,
   );
 
-export const revokePrivacySubscription = (subscriptionId) =>
-  privacyRequest(
-    "POST",
-    `/admin/privacy/subscriptions/${encodeURIComponent(subscriptionId)}/revoke`,
-  );
-
-export const purgePrivacySubscription = (subscriptionId) =>
-  privacyRequest(
-    "DELETE",
-    `/admin/privacy/subscriptions/${encodeURIComponent(subscriptionId)}`,
-  );
-
 export const listPrivacySubscriptionFirings = (
   subscriptionId,
   { limit = 50, cursor } = {},

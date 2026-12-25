@@ -4,8 +4,8 @@
 import { knowledgeOrganizationVersion } from "./organization-context.js";
 import { readKnowledgeOwner, type KnowledgeOwnerKind } from "./owner-adapters.js";
 import { assertKnowledgeRunFence, type KnowledgeRunFence } from "./run-fence.js";
-import { getKnowledgeNode } from "./storage-read.js";
-import { knowledgeHash, resolveKnowledgeReference } from "./storage-validation.js";
+import { getKnowledgeNodeContent } from "./storage-read.js";
+import { knowledgeHash, readKnowledgeReferenceRevision } from "./storage-validation.js";
 import { parseClaimReference } from "./references.js";
 import { KnowledgeStorageError } from "./types.js";
 import {
@@ -115,7 +115,7 @@ function citedDocumentIds(args: unknown): Set<string> {
 }
 function evidenceVersion(db: Database.Database, id: string): string | number | null {
   try {
-    return resolveKnowledgeReference(db, parseClaimReference(`source:${id}`)).revision;
+    return readKnowledgeReferenceRevision(db, parseClaimReference(`source:${id}`));
   } catch {
     return null;
   }
@@ -207,16 +207,16 @@ export function assertKnowledgeCanonicalFence(
         );
       let actual: string | number;
       if (ref.startsWith("node:"))
-        actual = getKnowledgeNode(db, ref.slice(5))?.revision ?? "missing";
+        actual = getKnowledgeNodeContent(db, ref.slice(5))?.revision ?? "missing";
       else if (ref.startsWith("organization:"))
         actual = knowledgeOrganizationVersion(db, ref.slice(13));
       else if (ref.startsWith("orientation:"))
-        actual = getKnowledgeNode(db, ref.slice(12))?.meaningRevision ?? "missing";
+        actual = getKnowledgeNodeContent(db, ref.slice(12))?.meaningRevision ?? "missing";
       else if (ref.startsWith("blocked_by:"))
-        actual = getKnowledgeNode(db, ref.slice(11))?.meaningRevision ?? "missing";
+        actual = getKnowledgeNodeContent(db, ref.slice(11))?.meaningRevision ?? "missing";
       else {
         try {
-          actual = resolveKnowledgeReference(db, parseClaimReference(ref)).revision;
+          actual = readKnowledgeReferenceRevision(db, parseClaimReference(ref));
         } catch {
           actual = "missing";
         }

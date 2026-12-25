@@ -91,7 +91,6 @@
     <string name="watch_failed_pause">Impossibile mettere in pausa il Watch.</string>
     <string name="watch_failed_resume">Impossibile riprendere il Watch.</string>
     <string name="watch_failed_remove">Impossibile rimuovere il Watch.</string>
-    <string name="watch_failed_purge">Impossibile eliminare il registro.</string>
     <string name="watch_failed_test">Impossibile inviare il test.</string>
     <string name="watch_failed_hook_load">Non è stato possibile caricare l\'hook del watch.</string>
     <string name="watch_failed_hook_save">Impossibile salvare l\'hook.</string>
@@ -119,11 +118,7 @@
     <string name="watch_more_actions">Altre azioni per questo monitoraggio</string>
     <string name="watch_remove">Rimuovi il monitoraggio</string>
     <string name="watch_remove_title">Rimuovere questo Watch?</string>
-    <string name="watch_remove_message">Smette di controllare e con lui spariscono tutte le attivazioni registrate. L\'operazione non può essere annullata.</string>
-    <string name="watch_purge">Elimina definitivamente questo registro</string>
-    <string name="watch_purge_title">Eliminare questo record definitivamente?</string>
-    <string name="watch_purge_message">Il Watch resta. Viene eliminata la registrazione di ciò che hai approvato e di ciò che ha inviato. L\'operazione non può essere annullata.</string>
-    <string name="watch_delete">Elimina</string>
+    <string name="watch_remove_message">Smette di controllare e nessuna app per cui lavorava può più chiedere cosa ha trovato. Le corrispondenze registrate vengono eliminate; ciò che è già stato condiviso resta nel registro. L’operazione non può essere annullata.</string>
     <string name="watch_cancel">Annulla</string>
     <string name="watches_drift_one">1 Watch ha bisogno del tuo OK per continuare</string>
     <string name="watches_drift_many">%1$d Watch hanno bisogno del tuo OK per continuare</string>
@@ -216,11 +211,6 @@
     <string name="watch_notifies_you">Ti avvisa</string>
     <string name="watch_recorded_only_detail">Questo Watch non avvisa nessuno.</string>
     <string name="watch_records_only">Registra soltanto</string>
-    <string name="watch_revoke">Revoca l\'accesso di questo Watch</string>
-    <string name="watch_revoke_confirm">Revoca</string>
-    <string name="watch_revoke_failed">Revoca non riuscita: %1$s</string>
-    <string name="watch_revoke_message">Il Watch resta, ma non attiva più l\'app. Ciò che ha già inviato viene conservato.</string>
-    <string name="watch_revoke_title">Revocare l\'accesso di questo Watch?</string>
     <string name="watch_secret_close_message">Non può essere mostrato di nuovo. Senza, il destinatario non può verificare le attivazioni.</string>
     <string name="watch_secret_close_title">Chiudere senza copiare il segreto?</string>
     <string name="watch_secret_copy">Copia segreto</string>

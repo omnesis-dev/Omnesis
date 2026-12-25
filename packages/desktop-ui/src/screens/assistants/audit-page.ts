@@ -6,7 +6,7 @@ import { Screen } from "../../app/navigator.js";
 import { item as waitingItem } from "../../library/approvals.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import { agentIcon, agentKind } from "./agents.js";
-import { openRequest, waitingGroup, type ShowsRequests } from "./approvals-page.js";
+import { openRequest, waitingGroup } from "./approvals-page.js";
 import { MOST_SESSIONS, readReviewerTrouble, type WatchReview } from "./audit.js";
 import { DirectSessionScreen } from "./audit-direct.js";
 import { ExchangeScreen } from "./audit-exchange.js";
@@ -42,8 +42,7 @@ const nothing: { readonly [K in AuditKind | "all"]: string } = {
 };
 
 /** What assistants asked, read and watched, and what became of it. */
-export class AuditScreen extends Screen implements ShowsRequests {
-  readonly showsRequests = "assistants";
+export class AuditScreen extends Screen {
   readonly #feed: AuditFeed;
   readonly #trouble = this.adopt(new Trouble("audit-failure"));
   #shownFailure: unknown;

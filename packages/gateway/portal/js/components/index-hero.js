@@ -1,9 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-// Indexer hero banner — health/state pill, totals, embedding model.
-// Shared between the (now-removed) standalone Index page's history and
-// the Sources view, where it sits above the per-source table.
+// The Sources page's header strip: indexing status and what the index holds.
 
 import { html } from "htm/preact";
 import { useEffect, useId, useRef } from "preact/hooks";
@@ -13,25 +11,6 @@ import { t, tRich } from "../lib/i18n.js";
 function fmtNumber(n) {
   if (n == null) return "—";
   return n.toLocaleString();
-}
-
-function fmtDateShort(iso) {
-  if (!iso) return "—";
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "—";
-  const mm = String(d.getMonth() + 1).padStart(2, "0");
-  const dd = String(d.getDate()).padStart(2, "0");
-  const yy = String(d.getFullYear()).slice(2);
-  return `${mm}/${dd}/${yy}`;
-}
-
-function fmtTimeAgo(iso) {
-  if (!iso) return "—";
-  const ms = Date.now() - new Date(iso).getTime();
-  if (ms < 60_000) return t("content.indexHero.secondsAgo", { n: Math.floor(ms / 1000) });
-  if (ms < 3_600_000) return t("content.indexHero.minutesAgo", { n: Math.floor(ms / 60_000) });
-  if (ms < 86_400_000) return t("content.indexHero.hoursAgo", { n: Math.floor(ms / 3_600_000) });
-  return fmtDateShort(iso);
 }
 
 function fmtBytes(n) {
@@ -170,11 +149,11 @@ function useIndexerEta(totalIndexed, totalDocs) {
 }
 
 /**
- * Compact overview card for the Sources page. Folds indexer health + source
- * fleet stats into a single dense strip:
+ * Compact overview card for the Sources page: the indexing status, then what
+ * the gateway holds, on one line. Syncing and failing sources are counted only
+ * while there are some.
  *
- *   [● UP TO DATE · 100%]   23 sources · 8 syncing · 265k docs · 418k chunks · 2.8 GB
- *                           Last indexed 5m ago · Embedding model: …
+ *   [● Up to date 100%]   23 sources · 8 syncing · 265,310 documents · 2.8 GB on disk
  *
  * If the embedder is missing, falls back to the same `IndexerWarmingCard`
  * the Search page uses, so the user gets one consistent banner with a
@@ -211,7 +190,6 @@ export function OverviewBar({ stats, summary }) {
   const totalIndexed = stats.totalIndexed ?? 0;
   const totalIndexErrors = stats.totalIndexErrors ?? 0;
   const totalDocs = stats.totalGatewayDocs ?? summary?.totalDocs ?? 0;
-  const totalChunks = stats.totalChunks ?? 0;
   // A document is "done" once the indexer has reached a terminal state for it:
   // indexed, or terminally errored (e.g. an un-embeddable chunk). Fold the
   // errored docs into the completion count so the bar reaches 100% once the
@@ -270,28 +248,8 @@ export function OverviewBar({ stats, summary }) {
         <span class="overview-stat">
           ${tRich("content.indexHero.statDocs", { count: html`<strong>${fmtNumber(totalDocs)}</strong>` })}${indexedOrErrored < totalDocs ? html` <span class="overview-stat-sub">${t("content.indexHero.statIndexedSub", { count: fmtNumber(totalIndexed) })}</span>` : ""}
         </span>
-        <span class="overview-stat">
-          ${tRich("content.indexHero.statChunks", { count: html`<strong>${fmtNumber(totalChunks)}</strong>` })}
-        </span>
-        ${stats.totalDegraded > 0 && html`
-          <span
-            class="overview-stat overview-stat-muted"
-            title=${t("content.indexHero.degradedTitle")}
-          >
-            ${tRich("content.indexHero.statDegraded", { count: html`<strong>${fmtNumber(stats.totalDegraded)}</strong>` })}${(stats.totalTruncatedChunks > 0 || stats.totalDroppedChunks > 0) ? html` <span class="overview-stat-sub">${t("content.indexHero.statDegradedSub", { truncated: fmtNumber(stats.totalTruncatedChunks), dropped: fmtNumber(stats.totalDroppedChunks) })}</span>` : ""}
-          </span>
-        `}
         <${DiskUsageStat} readout=${diskUsageReadout(summary)} />
-        <span class="overview-stat overview-stat-muted">
-          ${tRich("content.indexHero.lastIndexed", { when: html`<strong>${fmtTimeAgo(stats.watermark)}</strong>` })}
-        </span>
       </div>
-      ${stats.model && html`
-        <div class="overview-model">
-          <span class="overview-model-label">${t("content.indexHero.embeddingModel")}</span>
-          <code class="overview-model-path">${stats.model.name}</code>
-        </div>
-      `}
     </div>
   `;
 }

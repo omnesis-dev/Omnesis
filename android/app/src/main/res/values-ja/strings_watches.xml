@@ -91,7 +91,6 @@
     <string name="watch_failed_pause">Watchを一時停止できませんでした。</string>
     <string name="watch_failed_resume">Watchを再開できませんでした。</string>
     <string name="watch_failed_remove">Watchを削除できませんでした。</string>
-    <string name="watch_failed_purge">記録を削除できませんでした。</string>
     <string name="watch_failed_test">テストを送信できませんでした。</string>
     <string name="watch_failed_hook_load">Watchのフックを読み込めませんでした。</string>
     <string name="watch_failed_hook_save">フックを保存できませんでした。</string>
@@ -119,11 +118,7 @@
     <string name="watch_more_actions">このWatchのその他の操作</string>
     <string name="watch_remove">Watchを削除</string>
     <string name="watch_remove_title">このWatchを削除しますか?</string>
-    <string name="watch_remove_message">監視を停止し、記録された発火もすべて削除されます。この操作は取り消せません。</string>
-    <string name="watch_purge">この記録を完全に削除</string>
-    <string name="watch_purge_title">この記録を完全に削除しますか?</string>
-    <string name="watch_purge_message">Watchは残ります。削除されるのは、あなたが承認した内容と送信した内容の記録です。この操作は取り消せません。</string>
-    <string name="watch_delete">削除</string>
+    <string name="watch_remove_message">監視を停止し、利用していたアプリは見つかった内容について問い合わせできなくなります。記録された一致は削除されますが、すでに共有された内容の記録は残ります。この操作は取り消せません。</string>
     <string name="watch_cancel">キャンセル</string>
     <string name="watches_drift_one">1件のWatchを続けるには確認が必要です</string>
     <string name="watches_drift_many">%1$d件のWatchを続けるには確認が必要です</string>
@@ -216,11 +211,6 @@
     <string name="watch_notifies_you">あなたに通知</string>
     <string name="watch_recorded_only_detail">このWatchは誰にも通知しません。</string>
     <string name="watch_records_only">記録のみ</string>
-    <string name="watch_revoke">このWatchのアクセス権を取り消す</string>
-    <string name="watch_revoke_confirm">取り消す</string>
-    <string name="watch_revoke_failed">取り消しに失敗しました: %1$s</string>
-    <string name="watch_revoke_message">Watchは残りますが、アプリを起動しなくなります。すでに送信した内容は保持されます。</string>
-    <string name="watch_revoke_title">このWatchのアクセス権を取り消しますか?</string>
     <string name="watch_secret_close_message">再表示はできません。これがないと、受信側は発火を確認できません。</string>
     <string name="watch_secret_close_title">シークレットをコピーせずに閉じますか?</string>
     <string name="watch_secret_copy">シークレットをコピー</string>

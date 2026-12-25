@@ -24,7 +24,10 @@ import {
   splitConfiguredAccounts,
   shouldValidateParam,
   signInAccountsChoice,
-  tileStateLabel,
+  catalogueEntry,
+  catalogueEntryLabel,
+  catalogueEntryPath,
+  sourcePageActions,
   paramHint,
   addTimeSettingFields,
   splitAddTimeSettings,
@@ -117,8 +120,6 @@ describe("describeTileState", () => {
     expect(describeTileState(notesDescriptor, [], devices)).toEqual({ kind: "add" });
     expect(describeTileState(mailDescriptor, [mailOnLaptop], devices)).toEqual({
       kind: "accounts",
-      count: 1,
-      paused: 0,
     });
   });
 
@@ -136,8 +137,6 @@ describe("describeTileState", () => {
     const state = describeTileState(advertised, [notesOnLaptop], onlineDevices);
     expect(state).toEqual({
       kind: "accounts",
-      count: 1,
-      paused: 0,
       singleInstance: true,
       devices: [{ id: "dev-mini", name: "Studio-Mini" }],
     });
@@ -196,7 +195,6 @@ describe("describeTileState", () => {
       source: configured,
       hostName: "Maya-Laptop",
       members: [devices[0]],
-      memberCount: 2,
     });
   });
 
@@ -214,8 +212,6 @@ describe("describeTileState", () => {
 
     expect(describeTileState(descriptor, [offlineOnly], devices)).toEqual({
       kind: "accounts",
-      count: 1,
-      paused: 0,
       singleInstance: true,
       devices: [{ id: "dev-laptop", name: "Maya-Laptop" }],
     });
@@ -237,6 +233,16 @@ describe("describeTileState", () => {
       candidates: [{ id: "dev-mini", name: "Studio-Mini", kind: "collector", online: true }],
       members: [onlineDevices[0]],
     });
+  });
+
+  test("a source kept only for its history leaves its type to be added", () => {
+    const history = { ...notesOnLaptop, archived: true, enabled: false, joinCandidates: [] };
+    const none = { ...notesDescriptor, devices: [] };
+    for (const row of [history, { ...history, enabled: true }]) {
+      expect(describeTileState(none, [row], devices)).toEqual({ kind: "add" });
+      expect(catalogueEntry(none, [row]).kind).toBe("add");
+      expect(sourcePageActions(none, row, [row], devices)).toEqual([]);
+    }
   });
 
   test("a single-instance source nobody could join or take over is configured, inert", () => {
@@ -296,9 +302,6 @@ describe("describeTileState", () => {
       hostName: "Maya-Laptop",
       desiredMode: "partitioned",
     });
-    expect(tileStateLabel({ kind: "enable", desiredMode: "partitioned" })).toBe(
-      "enable partitioned mode",
-    );
   });
 
   test("a paused single-instance source is a resume, not an add", () => {
@@ -310,11 +313,10 @@ describe("describeTileState", () => {
       source: paused,
       hostName: "Maya-Laptop",
     });
-    // A type that takes several accounts stays addable, and says how many of
-    // the rows it counts are paused.
+    // A type that takes several accounts stays addable.
     expect(
       describeTileState(mailDescriptor, [{ ...mailOnLaptop, enabled: false }], devices),
-    ).toEqual({ kind: "accounts", count: 1, paused: 1 });
+    ).toEqual({ kind: "accounts" });
   });
 
   test("rows are matched by type, the key the gateway stamps them with", () => {
@@ -333,34 +335,106 @@ describe("describeTileState", () => {
   });
 });
 
-describe("tileStateLabel", () => {
-  test("one line per state, in the picker's vocabulary", () => {
-    expect(tileStateLabel({ kind: "add" })).toBe("add");
-    expect(tileStateLabel({ kind: "accounts", count: 2, paused: 0 })).toBe("2 configured");
-    expect(tileStateLabel({ kind: "accounts", count: 2, paused: 1 })).toBe(
-      "2 configured · 1 paused",
+describe("the catalogue's entry for a type", () => {
+  const paused = { ...mailOnLaptop, enabled: false };
+  const second = { ...mailOnLaptop, id: "mail-synth:jamie@example.com" };
+
+  test("nothing added starts the setup", () => {
+    const entry = catalogueEntry(mailDescriptor, [notesOnLaptop]);
+    expect(catalogueEntryLabel(entry)).toBe("Add");
+    expect(catalogueEntryPath(mailDescriptor, entry)).toBe("/portal/sources/add/mail-synth");
+  });
+
+  test("one added source is opened, whatever its state", () => {
+    const entry = catalogueEntry(mailDescriptor, [mailOnLaptop]);
+    expect(catalogueEntryLabel(entry)).toBe("Added");
+    const page = "/portal/sources/mail-synth%3Amaya%40example.com/recent";
+    expect(catalogueEntryPath(mailDescriptor, entry)).toBe(page);
+    const pausedEntry = catalogueEntry(mailDescriptor, [paused]);
+    expect(catalogueEntryLabel(pausedEntry)).toBe("Paused");
+    expect(catalogueEntryPath(mailDescriptor, pausedEntry)).toBe(page);
+  });
+
+  test("several are listed, and read as paused only when all of them are", () => {
+    const entry = catalogueEntry(mailDescriptor, [paused, second]);
+    expect(catalogueEntryLabel(entry)).toBe("2 accounts added");
+    expect(catalogueEntryPath(mailDescriptor, entry)).toBe(
+      "/portal/sources/add/mail-synth/accounts",
     );
-    expect(tileStateLabel({ kind: "accounts", count: 1, paused: 0, singleInstance: true })).toBe(
-      "1 configured · set up on another device",
-    );
-    expect(tileStateLabel({ kind: "paused", hostName: "Maya-Laptop" })).toBe(
-      "resume · paused on Maya-Laptop",
-    );
-    expect(tileStateLabel({ kind: "join", hostName: "Maya-Laptop" })).toBe(
-      "join · configured on Maya-Laptop",
-    );
-    expect(tileStateLabel({ kind: "exclusive", hostName: "Maya-Laptop" })).toBe(
-      "move… · exclusive, lives on Maya-Laptop",
-    );
-    expect(tileStateLabel({ kind: "configure", memberCount: 1 })).toBe(
-      "configured on 1 device",
-    );
-    expect(tileStateLabel({ kind: "configure", memberCount: 3 })).toBe(
-      "configured on 3 devices",
-    );
-    expect(tileStateLabel({ kind: "configured", hostName: "Maya-Laptop" })).toBe(
-      "configured on Maya-Laptop",
-    );
+    expect(
+      catalogueEntryLabel(catalogueEntry(mailDescriptor, [paused, { ...second, enabled: false }])),
+    ).toBe("Paused");
+  });
+
+  test("a source kept only for its history does not count as added", () => {
+    expect(catalogueEntry(mailDescriptor, [{ ...mailOnLaptop, archived: true }]).kind).toBe("add");
+  });
+});
+
+describe("the actions of a source's page", () => {
+  const online = devices.map((device) =>
+    device.id === "dev-mini" ? { ...device, online: true } : device,
+  );
+  const actions = (d: object, source: object, rows = [source], paired: object[] = online) =>
+    sourcePageActions(d, source, rows, paired).map((a: { kind: string; label: string }) => [
+      a.kind,
+      a.label,
+    ]);
+
+  test("an account of a multi-account type is moved, and another account added", () => {
+    expect(sourcePageActions(mailDescriptor, mailOnLaptop, [mailOnLaptop], online)).toEqual([
+      {
+        kind: "exclusive",
+        label: "Move to another device…",
+        path: "/portal/sources/add/mail-synth?source=mail-synth%3Amaya%40example.com",
+      },
+      { kind: "add", label: "Add another account", path: "/portal/sources/add/mail-synth" },
+    ]);
+  });
+
+  test("a paused source is resumed", () => {
+    expect(actions(mailDescriptor, { ...mailOnLaptop, enabled: false })).toEqual([
+      ["resume", "Resume sync"],
+      ["add", "Add another account"],
+    ]);
+  });
+
+  test("a shared source is joined from another device", () => {
+    expect(actions(notesDescriptor, notesOnLaptop)).toEqual([["join", "Join a device…"]]);
+  });
+
+  test("a free device sets a single-instance type up, which covers joining", () => {
+    const advertised = {
+      ...notesDescriptor,
+      devices: [
+        { id: "dev-laptop", name: "Maya-Laptop" },
+        { id: "dev-mini", name: "Studio-Mini" },
+      ],
+    };
+    expect(actions(advertised, notesOnLaptop)).toEqual([["add", "Set up on another device"]]);
+  });
+
+  test("stored one-host data can be shared, and a member's own settings edited", () => {
+    const exclusive = { ...notesOnLaptop, multiDeviceMode: "exclusive", joinCandidates: [] };
+    expect(actions({ ...notesDescriptor, multiDeviceMode: "partitioned" }, exclusive)).toEqual([
+      ["enable", "Share with another computer…"],
+    ]);
+    const memberSettings = { ...notesDescriptor, params: [{ name: "path", scope: "member" }] };
+    expect(actions(memberSettings, { ...notesOnLaptop, joinCandidates: [] })).toEqual([
+      ["configure", "Device settings…"],
+    ]);
+  });
+
+  test("a guide-based source pairs another device", () => {
+    const guide = { ...notesDescriptor, pushBased: true, setupGuide: "synthetic" };
+    const pushed = { ...notesOnLaptop, pushBased: true, multiDeviceMode: "exclusive", joinCandidates: [] };
+    expect(actions(guide, pushed)).toEqual([["add", "Set up on another device"]]);
+  });
+
+  test("a phone's own source offers no setup, and nothing is offered without a descriptor", () => {
+    const pushed = { ...mailOnLaptop, pushBased: true };
+    expect(actions({ ...mailDescriptor, pushBased: true }, pushed)).toEqual([]);
+    expect(sourcePageActions(undefined, mailOnLaptop, [mailOnLaptop], online)).toEqual([]);
   });
 });
 

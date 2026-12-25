@@ -32,9 +32,7 @@ import {
   listWatchV2Firings,
   listWatchV2Watches,
   patchAdminConfig,
-  purgePrivacySubscription,
   putAdminConfig,
-  revokePrivacySubscription,
   checkSession,
   createPrivacyPolicy,
   forkPrivacyPolicy,
@@ -153,8 +151,6 @@ describe("privacy API wrappers", () => {
       limit: 5,
       cursor: "firing/cursor",
     });
-    await revokePrivacySubscription("subscription/example");
-    await purgePrivacySubscription("subscription/example");
 
     const calls = fetchMock.mock.calls.map(([url, init]) => ({
       url,
@@ -243,18 +239,6 @@ describe("privacy API wrappers", () => {
       {
         url: "/admin/privacy/subscriptions/subscription%2Fexample/firings?limit=5&cursor=firing%2Fcursor",
         method: "GET",
-        body: undefined,
-        cache: "no-store",
-      },
-      {
-        url: "/admin/privacy/subscriptions/subscription%2Fexample/revoke",
-        method: "POST",
-        body: undefined,
-        cache: "no-store",
-      },
-      {
-        url: "/admin/privacy/subscriptions/subscription%2Fexample",
-        method: "DELETE",
         body: undefined,
         cache: "no-store",
       },

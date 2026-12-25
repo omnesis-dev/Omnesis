@@ -499,31 +499,6 @@ func privacyExchangeIsPendingReview(_ exchange: PrivacyExchangePresentation) -> 
     exchange.outcome == .needsReview && exchange.approval?.status == .pending
 }
 
-/// The number on the drawer's Privacy entry, read from the gateway's own
-/// ledger counts rather than from anything a screen happens to have loaded.
-///
-/// Both routes report a `totalCount` for the whole matching set, so one row is
-/// requested and the count is taken from the envelope. `status=pending`
-/// already excludes a decision whose deadline has lapsed, so an expired held
-/// answer never sits on the badge.
-///
-/// Requests for a standing watch, changes to its instructions and pending
-/// confirmations of Claude tasks are open decisions too. They are
-/// counted alongside held answers wherever the Watches surface exists
-/// (`watches` is non-nil). Each is best-effort on its own: a gateway that does
-/// not serve the route must not take the held answers down with it.
-func privacyPendingDecisionTotal(
-    client: PrivacyClient,
-    watches: WatchesClient?
-) async throws
-    -> Int {
-    let heldAnswers = try await client.listApprovals(status: "pending", limit: 1).totalCount
-    guard let watches else { return heldAnswers }
-    let watchRequests = try? await client.listSubscriptionApprovals(status: "pending", limit: 1)
-    let pending = try? await watches.pendingDecisions()
-    return heldAnswers + (watchRequests?.totalCount ?? 0) + (pending?.instructionChanges ?? 0) + (pending?.taskConfirmations ?? 0)
-}
-
 /// Everything a pinned review card needs to let the owner decide in place.
 ///
 /// Built from the feed's exchange alone, or from the approval detail once it

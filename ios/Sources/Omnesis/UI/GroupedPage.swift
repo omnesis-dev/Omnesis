@@ -65,6 +65,13 @@ extension View {
             .listRowSeparator(.hidden)
     }
 
+    /// A page's own button, as wide as the groups around it.
+    func pageButtonRow() -> some View {
+        listRowInsets(EdgeInsets(top: Theme.Spacing.xs, leading: 0, bottom: Theme.Spacing.xs, trailing: 0))
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+    }
+
     /// The surface and the corners of a group, for a page that scrolls cards rather than the sections of a `Form`.
     func groupedCard() -> some View {
         frame(maxWidth: .infinity, alignment: .leading)

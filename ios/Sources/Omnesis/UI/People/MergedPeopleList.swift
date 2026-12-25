@@ -270,7 +270,8 @@ struct MergedPersonView: View {
                     PersonSourceStrip(sourceIds: source.sourceIds, store: store, max: 4, size: 16)
                 }
             }
-            if let reason = source.reason {
+            // An automatic merge's own reason is made of scores, which are under Technical details.
+            if let reason = source.judgement == nil ? source.reason : JudgementOutcome.merged.sentence {
                 Text(reason)
                     .font(.subheadline)
                     .foregroundStyle(Theme.textSecondary)
@@ -279,17 +280,14 @@ struct MergedPersonView: View {
         }
         if let judgement = source.judgement {
             GroupedDisclosure(
-                title: String(localized: "How this was decided"),
+                title: String(localized: "Technical details"),
                 identifier: "merge.judgement",
                 isExpanded: Binding(
                     get: { open.contains(source.id) },
                     set: { if $0 { open.insert(source.id) } else { open.remove(source.id) } }
                 )
             ) {
-                MergeJudgementDetails(
-                    judgement: judgement,
-                    people: String(localized: "\(identity.name) and \(source.name ?? source.alias)")
-                )
+                MergeJudgementDetails(judgement: judgement)
             }
         }
     }

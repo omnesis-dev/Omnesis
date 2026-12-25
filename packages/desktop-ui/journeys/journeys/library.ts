@@ -70,8 +70,9 @@ export const libraryJourneys: readonly Journey[] = [
     starts: "library",
     async run(stage) {
       await stage.click("sidebar-place-people");
-      await stage.fill("people-search", "Emma");
-      const person = await stage.titled("person-", "Emma Park");
+      await stage.fill("people-search", "Daniel");
+      // The sources know one identity of theirs, so the library merges nobody while this runs.
+      const person = await stage.titled("person-", "Daniel Harper");
       await stage.click(person);
       await stage.see("person-documents");
       await stage.picture("person");

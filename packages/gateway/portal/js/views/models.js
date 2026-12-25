@@ -178,7 +178,8 @@ function CapabilityCard({ cap, assignment, display, sourceLabel, behaviorSummary
   `;
 }
 
-export function CapabilityGrid({ overview, imageSearch = null, onConfigureBackends }) {
+/** `children` sits at the start of the row that ends with the way to the backends. */
+export function CapabilityGrid({ overview, imageSearch = null, onConfigureBackends, children }) {
   const capabilities = overview.capabilities ?? [];
   const assignments = overview.inference.assignments;
   const displays = overview.assignmentDisplays ?? {};
@@ -211,9 +212,12 @@ export function CapabilityGrid({ overview, imageSearch = null, onConfigureBacken
 
   return html`
     <div class="models-overview">
-      <button class="btn-secondary models-configure-backends" onClick=${onConfigureBackends}>
-        ${t("settings.models.configureBackends")}
-      </button>
+      <div class="models-toolbar">
+        ${children}
+        <button class="btn-secondary models-configure-backends" onClick=${onConfigureBackends}>
+          ${t("settings.models.configureBackends")}
+        </button>
+      </div>
       <div class="cap-grid">
         ${core.map(card)}
         ${cognition.map(card)}
@@ -1721,19 +1725,6 @@ export function ModelsView({ section, onModelsRefresh }) {
           </div>`
         : null}
 
-      ${view === "grid" ? html`<div class="detail-section models-cloud-inference">
-        <div class="models-cloud-control">
-          <h2>${t("settings.models.cloudTitle")}</h2>
-          <button type="button" class="models-cloud-switch" role="switch"
-            aria-checked=${overview.inference.allowRemoteInference === true}
-            aria-label=${t("settings.models.cloudAria")} disabled=${cloudBusy}
-            onClick=${() => setCloudPermission(overview.inference.allowRemoteInference !== true)}>
-            <span class="sr-only">${t(overview.inference.allowRemoteInference === true ? "settings.models.cloudDisableSr" : "settings.models.cloudEnableSr")}</span>
-            <span class="models-cloud-switch-thumb" aria-hidden="true"></span>
-          </button>
-          <span role="status">${cloudBusy ? t("settings.models.keyForm.saving") : overview.inference.allowRemoteInference === true ? t("settings.models.enabled") : t("settings.models.disabled")}</span>
-        </div>
-      </div>` : null}
       <${CloudInferenceConsentModal}
         open=${!!cloudConsent}
         modelName=${cloudConsent?.modelName}
@@ -1746,7 +1737,19 @@ export function ModelsView({ section, onModelsRefresh }) {
             overview=${overview}
             imageSearch=${imageSearch.status}
             onConfigureBackends=${() => navigate("/portal/settings/models/backends")}
-          />`
+          >
+            <div class="models-cloud-control">
+              <h2>${t("settings.models.cloudTitle")}</h2>
+              <button type="button" class="models-cloud-switch" role="switch"
+                aria-checked=${overview.inference.allowRemoteInference === true}
+                aria-label=${t("settings.models.cloudAria")} disabled=${cloudBusy}
+                onClick=${() => setCloudPermission(overview.inference.allowRemoteInference !== true)}>
+                <span class="sr-only">${t(overview.inference.allowRemoteInference === true ? "settings.models.cloudDisableSr" : "settings.models.cloudEnableSr")}</span>
+                <span class="models-cloud-switch-thumb" aria-hidden="true"></span>
+              </button>
+              <span role="status">${cloudBusy ? t("settings.models.keyForm.saving") : overview.inference.allowRemoteInference === true ? t("settings.models.enabled") : t("settings.models.disabled")}</span>
+            </div>
+          <//>`
         : null}
 
       ${view === "backends"

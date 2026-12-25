@@ -5,7 +5,7 @@ import { execFile } from "node:child_process";
 import { createRequire } from "node:module";
 import { mkdir, mkdtemp, rm, symlink, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { expect, test, vi } from "vitest";
 import { MANAGED_CODEX_QUALIFIED_VERSION } from "./codex-managed-policy-version.js";
@@ -15,7 +15,7 @@ import * as nativeResolver from "./codex-managed-native-command.js";
 const execute = promisify(execFile);
 // These fixtures execute the managed native target, not the portable npm launcher.
 const nativeFixtureSupported =
-  (process.platform === "darwin" || process.platform === "linux") &&
+  ["darwin", "linux", "win32"].includes(process.platform) &&
   (process.arch === "arm64" || process.arch === "x64");
 test.skipIf(!nativeFixtureSupported)(
   "the pinned npm launcher resolves to its architecture-specific native executable",
@@ -35,12 +35,18 @@ test.skipIf(!nativeFixtureSupported)(
         packageVersion: MANAGED_CODEX_QUALIFIED_VERSION,
       });
       expect(info.command).not.toBe(command);
-      expect(info.command.endsWith("/bin/codex")).toBe(true);
+      expect(basename(info.command)).toBe(process.platform === "win32" ? "codex.exe" : "codex");
+      expect(basename(dirname(info.command))).toBe("bin");
       expect((await nativeResolver.resolveManagedCodexNativeCommand(info)).command).toBe(
         info.command,
       );
       const result = await execute(info.command, ["--version"], {
-        env: { PATH: process.env.PATH, HOME: root, CODEX_HOME: root },
+        env: {
+          PATH: process.env.PATH,
+          HOME: root,
+          CODEX_HOME: root,
+          ...(process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {}),
+        },
         timeout: 10000,
       });
       expect(result.stdout.trim()).toBe(`codex-cli ${MANAGED_CODEX_QUALIFIED_VERSION}`);
@@ -75,7 +81,7 @@ test.skipIf(nativeFixtureSupported)(
   },
 );
 
-test.skipIf(!nativeFixtureSupported)(
+test.skipIf(!nativeFixtureSupported || process.platform === "win32")(
   "credential inspection tolerates Codex command shims but still finds credentials and rejects other aliases",
   async () => {
     const root = await mkdtemp(join(tmpdir(), "omnesis-shims-"));

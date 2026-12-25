@@ -7,9 +7,9 @@ import SwiftUI
 
 // MARK: - Provider-specific inference controls
 
-/// Edits exactly the options advertised for the currently assigned model.
-/// Unset values keep the provider default rather than guessing a universal
-/// low/medium/high mapping.
+/// The rows that edit exactly the options advertised for the currently assigned
+/// model. Unset values keep the provider default rather than guessing a
+/// universal low/medium/high mapping.
 @available(iOS 17.0, *)
 struct ModelBehaviorEditor: View {
     let assignment: String
@@ -81,84 +81,47 @@ struct ModelBehaviorEditor: View {
     #endif
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            if !metadata.controls.isEmpty,
-               let staleMessage = ModelManagement.staleBehaviorMessage(metadata: metadata, values: autosave.acknowledgedValues) {
-                Text(staleMessage)
-                    .scaledFont(size: 11)
-                    .foregroundStyle(Theme.warning)
-                    .fixedSize(horizontal: false, vertical: true)
+        // Any row on screen answers a change; each handler leaves nothing for a second one to do.
+        rows
+            .onChange(of: autosave.resetGeneration) { _, _ in
+                reasoningChoice = "default"
+                effortChoice = nil
+                budgetText = ""
             }
-
-            ForEach(metadata.controls) { control in
-                controlField(control)
-                    .disabled(autosave.hasConflict || ModelManagement.requiresExplicitReset(
-                        metadata: metadata,
-                        values: autosave.acknowledgedValues
-                    ))
+            .onChange(of: initialValues) { _, fresh in
+                adoptExternalIfIdle(fresh)
             }
-
-            if metadata.controls.contains(where: { !($0.exclusiveWith ?? []).isEmpty }) {
-                Text("Some settings are alternatives for this model. Choosing one clears the other.")
-                    .scaledFont(size: 11)
-                    .foregroundStyle(Theme.textMuted)
-            }
-
-            if let error = previewError ?? autosave.error {
-                Text(error)
-                    .scaledFont(size: 11)
-                    .foregroundStyle(Theme.danger)
-                    .fixedSize(horizontal: false, vertical: true)
-                if !autosave.hasConflict, !metadata.controls.isEmpty,
-                   !ModelManagement.requiresExplicitReset(metadata: metadata, values: autosave.acknowledgedValues) {
-                    Button("Retry") { autosave.submit(candidate()) }
-                        .scaledFont(size: 11)
+            .onChange(of: autosave.isSaving) { _, busy in
+                if !busy,
+                   autosave.retryDeferredExternal(initialValues, hasLocalDraft: hasLocalDraft) {
+                    syncChoices(initialValues)
                 }
-            } else if autosave.isSaving {
-                HStack(spacing: 6) {
-                    ProgressView()
-                    Text("Saving…")
-                }
-                .scaledFont(size: 11)
-                .foregroundStyle(Theme.textMuted)
-            } else if let notice = autosave.notice {
-                Text(notice)
-                    .scaledFont(size: 11)
-                    .foregroundStyle(Theme.success)
             }
+    }
 
-            if ModelManagement.requiresExplicitReset(metadata: metadata, values: autosave.acknowledgedValues) {
-                Button("Reset to model default") {
-                    reset()
-                }
-                .buttonStyle(.bordered)
+    @ViewBuilder
+    private var rows: some View {
+        let needsReset = ModelManagement.requiresExplicitReset(metadata: metadata, values: autosave.acknowledgedValues)
+        if let stale = ModelManagement.staleBehaviorMessage(metadata: metadata, values: autosave.acknowledgedValues) {
+            GatewaySettingsNote(text: stale, tint: Theme.warning)
+        }
+        ForEach(metadata.controls) { control in
+            controlRows(control)
+                .disabled(autosave.hasConflict || needsReset)
+        }
+        if let error = previewError ?? autosave.error {
+            GroupedOutcome(text: error, failed: true).hairlineFromEdge()
+            if !autosave.hasConflict, !metadata.controls.isEmpty, !needsReset {
+                GroupedActionRow(title: String(localized: "Retry")) { autosave.submit(candidate()) }
+            }
+        } else if autosave.isSaving {
+            GatewaySettingsWaitingRow(text: String(localized: "Saving…"))
+        } else if let notice = autosave.notice {
+            GroupedOutcome(text: notice).hairlineFromEdge()
+        }
+        if needsReset {
+            GroupedActionRow(title: String(localized: "Reset to model default"), action: reset)
                 .disabled(autosave.hasConflict)
-            }
-        }
-        .padding(.vertical, Theme.Spacing.sm)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .toolbar {
-            ToolbarItemGroup(placement: .keyboard) {
-                Spacer()
-                Button("Done") {
-                    budgetFocused = false
-                    autosave.submit(candidate())
-                }
-            }
-        }
-        .onChange(of: autosave.resetGeneration) { _, _ in
-            reasoningChoice = "default"
-            effortChoice = nil
-            budgetText = ""
-        }
-        .onChange(of: initialValues) { _, fresh in
-            adoptExternalIfIdle(fresh)
-        }
-        .onChange(of: autosave.isSaving) { _, busy in
-            if !busy,
-               autosave.retryDeferredExternal(initialValues, hasLocalDraft: hasLocalDraft) {
-                syncChoices(initialValues)
-            }
         }
     }
 
@@ -181,119 +144,83 @@ struct ModelBehaviorEditor: View {
     }
 
     @ViewBuilder
-    private func controlField(_ control: ModelControl) -> some View {
+    private func controlRows(_ control: ModelControl) -> some View {
         switch (control.key, control.type) {
         case ("reasoningEnabled", "boolean"):
-            booleanField(control)
+            reasoningRow(control)
         case ("reasoningEffort", "enum"):
-            effortField(control)
+            effortRow(control)
         case ("reasoningBudgetTokens", "integer"):
-            budgetField(control)
+            budgetRows(control)
         default:
             EmptyView()
         }
     }
 
-    private func booleanField(_ control: ModelControl) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(control.label)
-                .scaledFont(size: 12)
-                .foregroundStyle(Theme.textSecondary)
-            Picker(control.label, selection: Binding(
-                get: { reasoningChoice },
-                set: { choice in
-                    reasoningChoice = choice
-                    if choice == "off" {
-                        effortChoice = nil
-                        budgetText = ""
-                    } else if choice == "on" {
-                        clearExclusiveValues(for: "reasoningEnabled")
-                    }
-                    autosave.submit(candidate())
+    private func reasoningRow(_ control: ModelControl) -> some View {
+        Picker(control.label, selection: Binding(
+            get: { reasoningChoice },
+            set: { choice in
+                reasoningChoice = choice
+                if choice == "off" {
+                    effortChoice = nil
+                    budgetText = ""
+                } else if choice == "on" {
+                    clearExclusiveValues(for: "reasoningEnabled")
                 }
-            )) {
-                Text("Default").tag("default")
-                Text("On").tag("on")
-                Text("Off").tag("off")
+                autosave.submit(candidate())
             }
-            .pickerStyle(.segmented)
+        )) {
+            Text(String(localized: "Default")).tag("default")
+            Text(String(localized: "On")).tag("on")
+            Text(String(localized: "Off")).tag("off")
         }
+        .pickerStyle(.menu)
+        .tint(Theme.textSecondary)
     }
 
-    private func effortField(_ control: ModelControl) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            let compact = (control.values ?? []).count + 1 <= 4
-            let picker = Picker(control.label, selection: Binding(
-                get: { effortChoice },
-                set: { value in
-                    effortChoice = value
-                    if value != nil {
-                        clearExclusiveValues(for: "reasoningEffort")
-                    }
-                    autosave.submit(candidate())
-                }
-            )) {
-                Text(compact ? "Default" : "Provider default").tag(String?.none)
-                ForEach(control.values ?? [], id: \.self) { value in
-                    Text(value).tag(Optional(value))
-                }
+    private func effortRow(_ control: ModelControl) -> some View {
+        Picker(control.label, selection: Binding(
+            get: { effortChoice },
+            set: { value in
+                effortChoice = value
+                if value != nil { clearExclusiveValues(for: "reasoningEffort") }
+                autosave.submit(candidate())
             }
-            if compact {
-                Text(control.label)
-                    .scaledFont(size: 12)
-                    .foregroundStyle(Theme.textSecondary)
-                picker.pickerStyle(.segmented)
-                    .tint(Theme.accent)
-                    .disabled(reasoningChoice == "off")
-            } else {
-                HStack(spacing: 8) {
-                    Text(control.label)
-                        .scaledFont(size: 12)
-                        .foregroundStyle(Theme.textSecondary)
-                    Spacer(minLength: 0)
-                    picker.pickerStyle(.menu)
-                        .tint(Theme.accent)
-                        .scaledFont(size: 12)
-                        .controlSize(.small)
-                        .fixedSize(horizontal: true, vertical: false)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(
-                            (reasoningChoice == "off" ? Theme.textMuted : Theme.accent).opacity(0.10),
-                            in: Capsule()
-                        )
-                        .disabled(reasoningChoice == "off")
-                }
+        )) {
+            Text(String(localized: "Default")).tag(String?.none)
+            // A saved value that the model no longer offers.
+            if let effortChoice, !(control.values ?? []).contains(effortChoice) {
+                Text(String(localized: "Choose value")).tag(Optional(effortChoice))
             }
-            if let saved = autosave.acknowledgedValues.reasoningEffort,
-               !(control.values ?? []).contains(saved) {
-                Text("Saved effort \(saved) is no longer listed; choose an offered value or default.")
-                    .scaledFont(size: 11)
-                    .foregroundStyle(Theme.warning)
+            ForEach(control.values ?? [], id: \.self) { value in
+                Text(value).tag(Optional(value))
             }
         }
+        .pickerStyle(.menu)
+        .tint(Theme.textSecondary)
+        .disabled(reasoningChoice == "off")
     }
 
-    private func budgetField(_ control: ModelControl) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(control.label)
-                .scaledFont(size: 12)
-                .foregroundStyle(Theme.textSecondary)
-            if control.min == -1 {
-                Toggle("No reasoning budget enforcement", isOn: Binding(
-                    get: { budgetText == "-1" },
-                    set: { noEnforcement in
-                        budgetText = noEnforcement ? "-1" : ""
-                        if noEnforcement { clearExclusiveValues(for: "reasoningBudgetTokens") }
-                        autosave.submit(candidate())
-                    }
-                ))
-                .scaledFont(size: 11)
-                .tint(Theme.accent)
-                .disabled(reasoningChoice == "off")
-            }
-            if !(control.min == -1 && budgetText == "-1") {
-                TextField("Provider default", text: Binding(
+    /// How many tokens the model may reason with, and whether there is a limit at all when the model lets that be lifted.
+    @ViewBuilder
+    private func budgetRows(_ control: ModelControl) -> some View {
+        if control.min == -1 {
+            Toggle(String(localized: "No limit on reasoning"), isOn: Binding(
+                get: { budgetText == "-1" },
+                set: { unlimited in
+                    budgetText = unlimited ? "-1" : ""
+                    if unlimited { clearExclusiveValues(for: "reasoningBudgetTokens") }
+                    autosave.submit(candidate())
+                }
+            ))
+            .tint(Theme.accent)
+            .disabled(reasoningChoice == "off")
+        }
+        if !(control.min == -1 && budgetText == "-1") {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(control.label).font(.footnote).foregroundStyle(Theme.textSecondary).accessibilityHidden(true)
+                TextField(String(localized: "Default"), text: Binding(
                     get: { budgetText },
                     set: { value in
                         budgetText = value
@@ -305,15 +232,20 @@ struct ModelBehaviorEditor: View {
                 ))
                 .keyboardType(.numberPad)
                 .focused($budgetFocused)
-                .textFieldStyle(.roundedBorder)
-                .disabled(reasoningChoice == "off")
+                .frame(minHeight: 28)
+                .accessibilityLabel(control.label)
+                Text(ModelManagement.budgetHint(control)).font(.footnote).foregroundStyle(Theme.textSecondary)
             }
-            if control.min != nil || control.max != nil {
-                let minimum = (control.min == -1 ? 0 : control.min).map(String.init) ?? "any"
-                let maximum = control.max.map(String.init) ?? "any"
-                Text("Allowed tokens: \(minimum)–\(maximum)")
-                    .scaledFont(size: 11)
-                    .foregroundStyle(Theme.textMuted)
+            .fixedSize(horizontal: false, vertical: true)
+            .disabled(reasoningChoice == "off")
+            .toolbar {
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button(String(localized: "Done")) {
+                        budgetFocused = false
+                        autosave.submit(candidate())
+                    }
+                }
             }
         }
     }
@@ -345,66 +277,54 @@ struct ModelBehaviorEditor: View {
     }
 }
 
-/// The assigned model and its controls share one selected-model card in the
-/// picker, including when the backend is temporarily unavailable.
+/// The model in use, whether it answers, and what can be set about it: rows of one group. They stay when the backend
+/// is unreachable.
 @available(iOS 17.0, *)
-struct AssignedModelBehaviorCard: View {
-    let behavior: ModelManagement.ActiveBehavior
+struct AssignedModelRows: View {
+    /// Nil for a model that has no settings of this kind.
+    let behavior: ModelManagement.ActiveBehavior?
     let display: ModelDisplay?
+    /// Said when the model is another capability's.
+    var source: String?
+    let unavailable: Bool
     let unavailableReason: String?
     var onSave: (String, ModelBehaviorValues, ModelBehaviorValues) async throws -> String = { _, _, _ in "" }
 
-    private var brandId: String {
-        behavior.metadata.source == "models.dev"
-            ? behavior.metadata.providerId
-            : display?.providerId ?? "http"
+    var body: some View {
+        GroupedRow(
+            title: name,
+            caption: provider,
+            value: unavailable ? String(localized: "Unavailable") : String(localized: "Available"),
+            valueColor: unavailable ? Theme.warning : Theme.textSecondary,
+            logo: brand,
+            shield: display?.confidential == true ? .title : nil,
+            detail: source,
+            note: unavailableReason?.isEmpty == false ? unavailableReason : nil
+        )
+        .hairlineFromEdge()
+        if let behavior, !behavior.metadata.controls.isEmpty || behavior.values != ModelBehaviorValues() {
+            ModelBehaviorEditor(
+                assignment: behavior.assignment,
+                metadata: behavior.metadata,
+                initialValues: behavior.values,
+                onSave: onSave
+            )
+        }
     }
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            HStack(alignment: .top, spacing: Theme.Spacing.sm) {
-                BackendBrandIcon(key: brandId, size: 24)
-                    .frame(width: 24, height: 24)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Assigned model")
-                        .scaledFont(size: 11)
-                        .foregroundStyle(Theme.textMuted)
-                    Text(display?.modelName ?? behavior.assignment)
-                        .foregroundStyle(Theme.textPrimary)
-                        .lineLimit(2)
-                        .confidentialShield(display?.confidential == true)
-                        .scaledFont(size: 15, weight: .semibold)
-                    Text(display?.providerLabel ?? behavior.assignment)
-                        .scaledFont(size: 11)
-                        .foregroundStyle(Theme.textSecondary)
-                }
-                Spacer(minLength: 0)
-                Image(systemName: display?.available == false ? "exclamationmark.circle.fill" : "checkmark.circle.fill")
-                    .foregroundStyle(display?.available == false ? Theme.warning : Theme.success)
-            }
-            if let unavailableReason, !unavailableReason.isEmpty {
-                Text(unavailableReason)
-                    .scaledFont(size: 11)
-                    .foregroundStyle(Theme.warning)
-            }
-            if !behavior.metadata.controls.isEmpty || behavior.values != ModelBehaviorValues() {
-                Divider()
-                ModelBehaviorEditor(
-                    assignment: behavior.assignment,
-                    metadata: behavior.metadata,
-                    initialValues: behavior.values,
-                    onSave: onSave
-                )
-            }
-        }
-        .padding(Theme.Spacing.md)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.bgSecondary)
-        .overlay(
-            RoundedRectangle(cornerRadius: Theme.Radius.large)
-                .stroke(Theme.success.opacity(0.45), lineWidth: 1)
-        )
-        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.large))
+    private var name: String {
+        if let name = display?.modelName, !name.isEmpty { return name }
+        return behavior?.assignment ?? display?.providerLabel ?? ""
+    }
+
+    private var provider: String? {
+        let label = display?.providerLabel ?? behavior?.assignment
+        return label == name || label?.isEmpty == true ? nil : label
+    }
+
+    private var brand: String {
+        if let metadata = behavior?.metadata, metadata.source == "models.dev" { return metadata.providerId }
+        return display?.providerId ?? "http"
     }
 }
 
@@ -424,186 +344,240 @@ extension ModelBehaviorEditor {
 
 @available(iOS 17.0, *)
 #Preview("ModelBehaviorEditor — saved overrides") {
-    ModelBehaviorEditor(
-        assignment: "openai/gpt-example-frontier",
-        metadata: PreviewMocks.modelReasoningControls,
-        initialValues: PreviewMocks.modelReasoningValues
-    )
-    .padding()
-    .background(Theme.bgPrimary)
+    Form {
+        Section {
+            ModelBehaviorEditor(
+                assignment: "openai/gpt-example-frontier",
+                metadata: PreviewMocks.modelReasoningControls,
+                initialValues: PreviewMocks.modelReasoningValues
+            )
+        }
+        .groupedRows()
+    }
+    .groupedPage()
     .preferredColorScheme(.dark)
 }
 
 @available(iOS 17.0, *)
 #Preview("ModelBehaviorEditor — provider defaults") {
-    ModelBehaviorEditor(
-        assignment: "openai/gpt-example-frontier",
-        metadata: PreviewMocks.modelReasoningControls,
-        initialValues: ModelBehaviorValues()
-    )
-    .padding()
-    .background(Theme.bgPrimary)
+    Form {
+        Section {
+            ModelBehaviorEditor(
+                assignment: "openai/gpt-example-frontier",
+                metadata: PreviewMocks.modelReasoningControls,
+                initialValues: ModelBehaviorValues()
+            )
+        }
+        .groupedRows()
+    }
+    .groupedPage()
     .preferredColorScheme(.dark)
 }
 
 @available(iOS 17.0, *)
 #Preview("ModelBehaviorEditor — save error") {
-    ModelBehaviorEditor(
-        assignment: "openai/gpt-example-frontier",
-        metadata: PreviewMocks.modelReasoningControls,
-        initialValues: PreviewMocks.modelReasoningValues,
-        previewError: "The model changed while these settings were open. Reload and try again."
-    )
-    .padding()
-    .background(Theme.bgPrimary)
+    Form {
+        Section {
+            ModelBehaviorEditor(
+                assignment: "openai/gpt-example-frontier",
+                metadata: PreviewMocks.modelReasoningControls,
+                initialValues: PreviewMocks.modelReasoningValues,
+                previewError: "The model changed while these settings were open. Reload and try again."
+            )
+        }
+        .groupedRows()
+    }
+    .groupedPage()
     .preferredColorScheme(.dark)
 }
 
 @available(iOS 17.0, *)
 #Preview("ModelBehaviorEditor — light appearance") {
-    ModelBehaviorEditor(
-        assignment: "openai/gpt-example-frontier",
-        metadata: PreviewMocks.modelReasoningControls,
-        initialValues: PreviewMocks.modelReasoningValues
-    )
-    .padding()
-    .background(Theme.bgPrimary)
+    Form {
+        Section {
+            ModelBehaviorEditor(
+                assignment: "openai/gpt-example-frontier",
+                metadata: PreviewMocks.modelReasoningControls,
+                initialValues: PreviewMocks.modelReasoningValues
+            )
+        }
+        .groupedRows()
+    }
+    .groupedPage()
     .preferredColorScheme(.light)
 }
 
 @available(iOS 17.0, *)
 #Preview("ModelBehaviorEditor — exclusive options") {
-    ModelBehaviorEditor(
-        assignment: "openrouter/fictional-reasoning-model",
-        metadata: PreviewMocks.modelExclusiveReasoningControls,
-        initialValues: ModelBehaviorValues(reasoningEffort: "high")
-    )
-    .padding()
-    .background(Theme.bgPrimary)
+    Form {
+        Section {
+            ModelBehaviorEditor(
+                assignment: "openrouter/fictional-reasoning-model",
+                metadata: PreviewMocks.modelExclusiveReasoningControls,
+                initialValues: ModelBehaviorValues(reasoningEffort: "high")
+            )
+        }
+        .groupedRows()
+    }
+    .groupedPage()
     .preferredColorScheme(.dark)
 }
 
 @available(iOS 17.0, *)
 #Preview("ModelBehaviorEditor — no budget enforcement") {
-    ModelBehaviorEditor(
-        assignment: "nvidia/nemotron-example",
-        metadata: PreviewMocks.modelUnlimitedBudgetControls,
-        initialValues: ModelBehaviorValues(reasoningBudgetTokens: -1)
-    )
-    .padding()
-    .background(Theme.bgPrimary)
+    Form {
+        Section {
+            ModelBehaviorEditor(
+                assignment: "nvidia/nemotron-example",
+                metadata: PreviewMocks.modelUnlimitedBudgetControls,
+                initialValues: ModelBehaviorValues(reasoningBudgetTokens: -1)
+            )
+        }
+        .groupedRows()
+    }
+    .groupedPage()
     .preferredColorScheme(.dark)
 }
 
 @available(iOS 17.0, *)
 #Preview("ModelBehaviorEditor — catalog options missing") {
-    ModelBehaviorEditor(
-        assignment: "openai/gpt-example-frontier",
-        metadata: ModelControls(providerId: "unknown", source: "unknown", reasoning: nil, controls: []),
-        initialValues: ModelBehaviorValues(reasoningEffort: "retired-option")
-    )
-    .padding()
-    .background(Theme.bgPrimary)
+    Form {
+        Section {
+            ModelBehaviorEditor(
+                assignment: "openai/gpt-example-frontier",
+                metadata: ModelControls(providerId: "unknown", source: "unknown", reasoning: nil, controls: []),
+                initialValues: ModelBehaviorValues(reasoningEffort: "retired-option")
+            )
+        }
+        .groupedRows()
+    }
+    .groupedPage()
     .preferredColorScheme(.dark)
 }
 
 @available(iOS 17.0, *)
 #Preview("ModelBehaviorEditor — retired effort blocks save") {
-    ModelBehaviorEditor(
-        assignment: "openai/gpt-example-frontier",
-        metadata: PreviewMocks.modelReasoningControls,
-        initialValues: ModelBehaviorValues(reasoningEffort: "retired-option"),
-        previewReasoningChoice: "on"
-    )
-    .padding()
-    .background(Theme.bgPrimary)
+    Form {
+        Section {
+            ModelBehaviorEditor(
+                assignment: "openai/gpt-example-frontier",
+                metadata: PreviewMocks.modelReasoningControls,
+                initialValues: ModelBehaviorValues(reasoningEffort: "retired-option"),
+                previewReasoningChoice: "on"
+            )
+        }
+        .groupedRows()
+    }
+    .groupedPage()
     .preferredColorScheme(.dark)
 }
 
 @available(iOS 17.0, *)
 #Preview("ModelBehaviorEditor — Off greys compact effort") {
-    ModelBehaviorEditor(
-        assignment: "openai/gpt-example-frontier",
-        metadata: ModelBehaviorEditor.previewCompactControls,
-        initialValues: ModelBehaviorValues(reasoningEnabled: false)
-    )
-    .padding()
-    .background(Theme.bgPrimary)
+    Form {
+        Section {
+            ModelBehaviorEditor(
+                assignment: "openai/gpt-example-frontier",
+                metadata: ModelBehaviorEditor.previewCompactControls,
+                initialValues: ModelBehaviorValues(reasoningEnabled: false)
+            )
+        }
+        .groupedRows()
+    }
+    .groupedPage()
     .preferredColorScheme(.dark)
 }
 
 @available(iOS 17.0, *)
 #Preview("ModelBehaviorEditor — removed control requires reset") {
-    ModelBehaviorEditor(
-        assignment: "openai/gpt-example-frontier",
-        metadata: ModelControls(
-            providerId: "openai",
-            source: "models.dev",
-            reasoning: true,
-            controls: [ModelControl(key: "reasoningEnabled", type: "boolean", label: "Reasoning")]
-        ),
-        initialValues: ModelBehaviorValues(reasoningEffort: "retired-option")
-    )
-    .padding()
-    .background(Theme.bgPrimary)
+    Form {
+        Section {
+            ModelBehaviorEditor(
+                assignment: "openai/gpt-example-frontier",
+                metadata: ModelControls(
+                    providerId: "openai",
+                    source: "models.dev",
+                    reasoning: true,
+                    controls: [ModelControl(key: "reasoningEnabled", type: "boolean", label: "Reasoning")]
+                ),
+                initialValues: ModelBehaviorValues(reasoningEffort: "retired-option")
+            )
+        }
+        .groupedRows()
+    }
+    .groupedPage()
     .preferredColorScheme(.dark)
 }
 
 @available(iOS 17.0, *)
 #Preview("ModelBehaviorEditor — concurrent update conflict") {
-    ModelBehaviorEditor(
-        assignment: "openai/gpt-example-frontier",
-        metadata: ModelBehaviorEditor.previewCompactControls,
-        initialValues: ModelBehaviorValues(reasoningEffort: "high"),
-        previewConflict: true,
-        previewEffortChoice: "medium"
-    )
-    .padding()
-    .background(Theme.bgPrimary)
+    Form {
+        Section {
+            ModelBehaviorEditor(
+                assignment: "openai/gpt-example-frontier",
+                metadata: ModelBehaviorEditor.previewCompactControls,
+                initialValues: ModelBehaviorValues(reasoningEffort: "high"),
+                previewConflict: true,
+                previewEffortChoice: "medium"
+            )
+        }
+        .groupedRows()
+    }
+    .groupedPage()
     .preferredColorScheme(.dark)
 }
 
 @available(iOS 17.0, *)
 #Preview("Assigned model — controls beneath model") {
-    AssignedModelBehaviorCard(
-        behavior: ModelManagement.ActiveBehavior(
-            assignment: "openai/gpt-example-frontier",
-            metadata: PreviewMocks.modelReasoningControls,
-            values: PreviewMocks.modelReasoningValues
-        ),
-        display: ModelDisplay(
-            providerId: "openai",
-            providerLabel: "OpenAI",
-            modelName: "GPT Example Frontier",
-            available: true,
-            configured: true
-        ),
-        unavailableReason: nil
-    )
-    .padding()
-    .background(Theme.bgPrimary)
+    Form {
+        Section {
+            AssignedModelRows(
+                behavior: ModelManagement.ActiveBehavior(
+                    assignment: "openai/gpt-example-frontier",
+                    metadata: PreviewMocks.modelReasoningControls,
+                    values: PreviewMocks.modelReasoningValues
+                ),
+                display: ModelDisplay(
+                    providerId: "openai",
+                    providerLabel: "OpenAI",
+                    modelName: "GPT Example Frontier",
+                    available: true,
+                    configured: true
+                ),
+                unavailable: false,
+                unavailableReason: nil
+            )
+        }
+        .groupedRows()
+    }
+    .groupedPage()
     .preferredColorScheme(.dark)
 }
 
 @available(iOS 17.0, *)
 #Preview("Assigned model — no configurable controls") {
-    AssignedModelBehaviorCard(
-        behavior: ModelManagement.ActiveBehavior(
-            assignment: "northstar/chat-v1",
-            metadata: ModelControls(providerId: "unknown", source: "unknown", reasoning: nil, controls: []),
-            values: ModelBehaviorValues()
-        ),
-        display: ModelDisplay(
-            providerId: "northstar",
-            providerLabel: "Northstar",
-            modelName: "Chat V1",
-            available: true,
-            configured: true
-        ),
-        unavailableReason: nil
-    )
-    .padding()
-    .background(Theme.bgPrimary)
+    Form {
+        Section {
+            AssignedModelRows(
+                behavior: ModelManagement.ActiveBehavior(
+                    assignment: "northstar/chat-v1",
+                    metadata: ModelControls(providerId: "unknown", source: "unknown", reasoning: nil, controls: []),
+                    values: ModelBehaviorValues()
+                ),
+                display: ModelDisplay(
+                    providerId: "northstar",
+                    providerLabel: "Northstar",
+                    modelName: "Chat V1",
+                    available: true,
+                    configured: true
+                ),
+                unavailable: false,
+                unavailableReason: nil
+            )
+        }
+        .groupedRows()
+    }
+    .groupedPage()
     .preferredColorScheme(.dark)
 }
 #endif

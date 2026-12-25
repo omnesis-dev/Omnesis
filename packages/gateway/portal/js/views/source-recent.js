@@ -3,7 +3,8 @@
 
 // Recent items for a single source — portal equivalent of
 // `npm run cli -- recent <sourceId>`. Reachable from "See recent" in each
-// source's action menu on /portal/sources. For document sources, shows the N
+// source's action menu on /portal/sources, and from the Add a source
+// catalogue for a type that is added already. For document sources, shows the N
 // newest documents and clicks through to the existing viewer. For pure-structured sources the
 // server transparently falls back to the best-matching analytics table
 // and we render it with the shared DataTable.
@@ -22,6 +23,7 @@ import { PreviewThumbnail, previewSrc } from "../components/document-preview.js"
 import { repeatsTitle } from "../lib/snippet.js";
 import { ConfirmModal } from "../components/confirm-modal.js";
 import { LoadMore } from "../components/load-more.js";
+import { SourcePageActions } from "../components/source-page-actions.js";
 import { useCursorPage } from "../lib/use-cursor-page.js";
 import { t, tRich } from "../lib/i18n.js";
 
@@ -45,6 +47,7 @@ export function SourceRecentView({ sourceId }) {
   const [confirmDoc, setConfirmDoc] = useState(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState(null);
+  const [actionError, setActionError] = useState(null);
   const page = useCursorPage({
     resetKey: sourceId,
     pageSize: DEFAULT_LIMIT,
@@ -143,8 +146,10 @@ export function SourceRecentView({ sourceId }) {
             ${tRich("sources.recent.subtitle", { id: html`<code>${sourceId}</code>` })}
           </div>
         </div>
+        <${SourcePageActions} sourceId=${sourceId} onError=${setActionError} />
       </div>
 
+      ${actionError && html`<div class="sources-banner-v2 error" role="alert">${actionError}</div>`}
       ${page.loading && html`<${Loading} label=${t("sources.recent.loading")} />`}
       ${page.error && html`<div class="sources-banner-v2 error">${page.error.message ?? String(page.error)}</div>`}
       ${deleteError && html`<div class="sources-banner-v2 error">${deleteError}</div>`}

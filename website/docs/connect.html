@@ -468,7 +468,9 @@
           <li>
             <strong>Rename, move, or remove a connection</strong>. Moving it to a new level starts
             that level from the connection's current permissions. Removing one connection leaves
-            every other connection working. In the apps, open the connection first.
+            every other connection working, and keeps its access level unless you choose to delete
+            that too, which is offered when nothing else uses it. In the apps, open the connection
+            first.
           </li>
         </ul>
 
@@ -913,6 +915,21 @@
           whole citations, and the answer is released with details removed.
         </p>
         <p>
+          The editor opens a policy section by section. Under <strong>What may leave</strong>, each
+          kind of information has its own answer for its existence, a summary, and its exact or
+          original form. <strong>Written rules</strong> lists the sections written in words, and
+          each opens on its own. Changing one leaves the rest of the text exactly as it was.
+          <strong>Edit as text</strong> opens the whole document, and is the only way to edit a
+          policy whose decision table is missing or cannot be read.
+        </p>
+        <p>
+          Omnesis recognizes passwords, codes and keys itself, and asks you about them only while
+          the policy holds the exact <strong>Credential release</strong> line of the built-in
+          templates. When you change the exact answer in the credentials row, or edit that line in
+          its section, the editor says what will happen to such answers and offers to change the
+          table and the written rules together. If they already say different things, it says so.
+        </p>
+        <p>
           The editor shows what a change adds and removes, and which access levels it reaches,
           before saving. When the policy changed somewhere else in the meantime, your draft is kept
           and shown against the newer text. Each policy keeps its own history, and restoring an
@@ -1031,10 +1048,13 @@
           the portal and mobile apps, three animated dots mark an answer being drafted or checked,
           both in the list and in its detail view. An exchange reviewed under a named policy says so
           and links to it. Anything waiting for your decision is pinned above the list with the held
-          answer and both choices. While decisions are waiting, the Audit entry in the portal's
-          sidebar and in the mobile apps' menu shows their count. A status filter is available under
-          Answers and narrows the list to one outcome; filters apply to the activity already loaded,
-          so load older activity to look further back.
+          answer and both choices. While something waits for you,
+          <strong>Approvals waiting</strong> comes first in the portal's sidebar and in the mobile
+          apps' menu, with how many. It counts held answers together with the watches, agent
+          connections and devices that need your decision. When one kind waits, it opens it; when
+          several do, it opens a page that lists them. A status filter is available under Answers
+          and narrows the list to one outcome; filters apply to the activity already loaded, so load
+          older activity to look further back.
         </p>
         <p>
           An Answer request's detail view includes an <strong>Agent transcript</strong>: the

@@ -34,10 +34,8 @@ vi.mock("../../api.js", () => ({
   getSubscriptionApproval: vi.fn(),
   listPrivacySubscriptionFirings: vi.fn(),
   listWatchV2Firings: vi.fn(),
-  purgePrivacySubscription: vi.fn(),
   restampWatchV2Watch: vi.fn(),
   restampWatchV2Watches: vi.fn(),
-  revokePrivacySubscription: vi.fn(),
   listWatchAgentActivity: vi.fn(async () => ({ items: [], nextCursor: null })),
 }));
 vi.mock("../../lib/router.js", () => ({ navigate: vi.fn(), replaceRoute: vi.fn() }));

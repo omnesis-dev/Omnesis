@@ -123,6 +123,43 @@ describe("updates", () => {
     expect(app.updates.notice).toBeUndefined();
   });
 
+  it("says how to install a downloaded version that no app opened", async () => {
+    const installerPath = "/srv/Maya's files/new.deb";
+    const { ui } = await open(home, updatesScreen, {
+      updateStatus: () => available,
+      updateApply: () => ({ ...available, phase: "verified", installerPath }),
+    });
+    ui.results.set("openInstaller", new Error("No application opens this kind of package."));
+    await ui.act("update-primary");
+    expect(ui.get("update-status").props.message).toContain("no app opened its installer");
+    expect(ui.get("update-install-command").props.text).toBe(
+      "sudo apt install '/srv/Maya'\\''s files/new.deb'",
+    );
+    await ui.act("update-show-installer");
+    expect(ui.calls).toContainEqual({ method: "openPath", params: { path: installerPath } });
+
+    ui.results.delete("openInstaller");
+    await ui.act("update-primary");
+    expect(ui.find("update-install-command")).toBeUndefined();
+    expect(ui.find("update-show-installer")).toBeUndefined();
+  });
+
+  it("opens a downloaded installer only when the owner finishes the update", async () => {
+    const { ui } = await open(home, updatesScreen, {
+      updateStatus: () => ({ ...available, phase: "verified", installerPath: "/srv/new.pkg" }),
+    });
+    expect(ui.get("update-primary").props.title).toBe("Finish Update");
+    expect(ui.calls.map(({ method }) => method)).not.toContain("openInstaller");
+  });
+
+  it("doesn’t announce a version that the page of updates in front already shows", async () => {
+    const { ui, app } = await open(home, updatesScreen, { updateCheck: () => available });
+    await ui.act("update-check");
+    expect(ui.get("update-status").props.title).toBe("Omnesis 1.3.0 is available");
+    expect(ui.find("available-update")).toBeUndefined();
+    expect(app.updates.notice).toBeUndefined();
+  });
+
   it("doesn’t offer a version again once its card was closed", async () => {
     const { ui, app } = await open(home, undefined, { updateStatus: () => available });
     await ui.act("available-update", "close");
@@ -581,6 +618,169 @@ describe("restoring a backup", () => {
     expect(ui.find("restore-finished")).toBeUndefined();
     expect(ui.get("restore-error").props.title).toContain("has not finished checking");
     expect(app.session.library).toBeDefined();
+  });
+
+  const refuse = () => {
+    throw new LifecycleError("OPERATION_FAILED", "The restore step could not finish.");
+  };
+
+  async function replace(answers: Record<string, (params?: Record<string, unknown>) => unknown>) {
+    const saved = backup(answers);
+    const harness = await open(home, restoreScreen, saved.answers);
+    harness.ui.results.set("pickFiles", [saved.archive]);
+    await harness.ui.act("restore-choose");
+    await vi.waitFor(() => expect(harness.ui.find("restore-apply")).toBeDefined());
+    await harness.ui.act("restore-apply");
+    await harness.ui.act("restore-apply-question", "choose", "confirm");
+    await harness.ui.settle();
+    return harness;
+  }
+
+  it.each([
+    ["for the first time", () => status("idle")],
+    ["after an earlier restore", () => status("complete", { operationId: id })],
+  ])("gives the window back when a restore never began, %s", async (_when, restoreStatus) => {
+    const { ui, app } = await replace({ restoreStatus, restoreApply: refuse });
+    expect(ui.get("restore-error").props.title).toContain("could not finish");
+    expect(ui.find("restore-unverified")).toBeUndefined();
+    expect(ui.find("restore-apply")).toBeUndefined();
+    expect(ui.get("restore-choose").props.disabled).toBeFalsy();
+    expect(app.session.library).toBeDefined();
+    app.nav.back();
+    await ui.settle();
+    expect(ui.page.props.title).toBe("Ask");
+  });
+
+  it("says why the restored library did not start", async () => {
+    let phase = "idle";
+    const { ui, lifecycle } = await replace({
+      restoreStatus: () => status(phase, phase === "idle" ? {} : { operationId: id }),
+      restoreApply: () => {
+        phase = "pending";
+        return applied;
+      },
+      connect: () => ({ phase: "error", message: "The library could not start." }),
+    });
+    lifecycle.state = { phase: "waiting", mode: "home", encrypted: true, pending: "restore" };
+    await ui.act("restore-start");
+    expect(ui.get("restore-error").props.title).toBe("The library could not start.");
+    expect(ui.get("restore-start").props.disabled).toBeFalsy();
+  });
+
+  it.each(["idle", "complete", "rolled-back"])(
+    "drops the backup that was read when the page is left after %s",
+    async (phase) => {
+      const saved = backup({
+        restoreStatus: () => status(phase, phase === "idle" ? {} : { operationId: id }),
+      });
+      const { ui, app, lifecycle } = await open(home, restoreScreen, saved.answers);
+      ui.results.set("pickFiles", [saved.archive]);
+      await ui.act("restore-choose");
+      await vi.waitFor(() => expect(ui.find("restore-apply")).toBeDefined());
+      app.nav.back();
+      await vi.waitFor(() =>
+        expect(lifecycle.requests.map(({ command }) => command)).toContain("restoreImportCancel"),
+      );
+    },
+  );
+
+  it("lists only the models that were chosen before the restore", async () => {
+    let phase = "idle";
+    const review = {
+      version: 1,
+      modelAssignments: { agent: null, embedder: "fictional-embedder", "watch-judge": null },
+      storageRetention: [],
+      activityRetention: {},
+    };
+    const { ui } = await replace({
+      restoreStatus: () => status(phase, phase === "idle" ? {} : { operationId: id, review }),
+      restoreApply: () => {
+        phase = "pending";
+        return applied;
+      },
+    });
+    const shown = JSON.stringify(ui.all());
+    expect(shown).toContain("fictional-embedder");
+    expect(shown).not.toContain("watch judge");
+  });
+
+  it("offers to start the previous library when a restore was undone", async () => {
+    let phase = "idle";
+    const { ui } = await replace({
+      restoreStatus: () => status(phase, phase === "idle" ? {} : { operationId: id }),
+      restoreApply: () => {
+        phase = "rolled-back";
+        return refuse();
+      },
+    });
+    expect(ui.get("restore-applied").props.title).toBe("Your previous library is back in place");
+    await ui.act("restore-start");
+    expect(ui.find("restore-finished")).toBeDefined();
+  });
+
+  it("knows the previous library is back when the answer to going back was lost", async () => {
+    let phase = "idle";
+    const { ui } = await replace({
+      restoreStatus: () =>
+        status(phase, phase === "idle" ? {} : { operationId: id, canRecover: phase === "pending" }),
+      restoreApply: () => {
+        phase = "pending";
+        return applied;
+      },
+      restoreRecover: () => {
+        phase = "rolled-back";
+        return refuse();
+      },
+    });
+    await ui.act("restore-go-back");
+    await ui.act("restore-go-back-question", "choose", "confirm");
+    await ui.settle();
+    expect(ui.get("restore-applied").props.title).toBe("Your previous library is back in place");
+    await ui.act("restore-start");
+    expect(ui.page.props.title).toBe("Your previous library is running");
+  });
+
+  it("shows no progress on a backup before one is chosen", async () => {
+    let answer: (value: unknown) => void = () => {};
+    const { ui } = await open(
+      home,
+      restoreScreen,
+      backup({ restoreStatus: () => new Promise((resolve) => (answer = resolve)) }).answers,
+    );
+    expect(ui.find("restore-progress")).toBeUndefined();
+    answer(status("idle"));
+    await vi.waitFor(() => expect(ui.find("restore-choose")).toBeDefined());
+  });
+
+  it("offers the way on when a restore stopped halfway", async () => {
+    let phase = "idle";
+    const { ui } = await replace({
+      restoreStatus: () =>
+        status(phase, phase === "idle" ? {} : { operationId: id, canRecover: true }),
+      restoreApply: () => {
+        phase = "recovery-required";
+        return refuse();
+      },
+    });
+    expect(ui.find("restore-interrupted")).toBeDefined();
+    expect(ui.find("restore-go-back")).toBeDefined();
+    expect(ui.find("restore-start")).toBeUndefined();
+    expect(ui.get("restore-interrupted").props.message).not.toContain("start it");
+  });
+
+  it("says that it doesn’t know while the lifecycle can’t tell, then finds out", async () => {
+    let silent = false;
+    const { ui } = await replace({
+      restoreStatus: () => (silent ? refuse() : status("idle")),
+      restoreApply: () => {
+        silent = true;
+        return refuse();
+      },
+    });
+    expect(ui.find("restore-unverified")).toBeDefined();
+    silent = false;
+    await ui.act("restore-check");
+    expect(ui.find("restore-choose")).toBeDefined();
   });
 
   it("asks for the recovery code and never keeps it", async () => {

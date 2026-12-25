@@ -130,7 +130,7 @@ struct PhotoCopiesSettingsSection: View {
                     toggle
                     explanation
                     if let chooseModel = lines.chooseModel {
-                        NavigationLink(value: SettingsDestination.models(initialRole: ImageSearchProgressCard.role)) {
+                        NavigationLink(value: SettingsDestination.models(initialRole: ImageSearchProgressRows.role)) {
                             Text(chooseModel)
                                 .font(.footnote)
                                 .foregroundStyle(Theme.accent)

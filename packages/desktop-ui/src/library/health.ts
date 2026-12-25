@@ -45,10 +45,36 @@ const report = z.looseObject({
   /** The provider's account that signs in, for the sources that share one sign-in. */
   providerId: z.string().nullish(),
 });
-export type MemberHealth = z.infer<typeof report>;
+type Report = z.infer<typeof report>;
 
-export const sourceHealth = report.extend({ members: z.array(report).nullish() });
-export type SourceHealth = z.infer<typeof sourceHealth>;
+export interface MemberHealth extends Report {
+  /** While it collects: what it said before that, which this attempt has yet to prove or end. */
+  readonly before?: Report | undefined;
+}
+
+const sourceReport = report.extend({ members: z.array(report).nullish() });
+
+export interface SourceHealth extends MemberHealth {
+  readonly members?: readonly MemberHealth[] | null | undefined;
+}
+
+/** A report with what the same device said before it began to collect. */
+function following(now: Report, last: MemberHealth | undefined): MemberHealth {
+  if (now.state !== "syncing" || !last) return now;
+  return { ...now, before: last.state === "syncing" ? last.before : last };
+}
+
+function followingAll(now: z.infer<typeof sourceReport>, last?: SourceHealth): SourceHealth {
+  return {
+    ...following(now, last),
+    members: now.members?.map((member) =>
+      following(
+        member,
+        last?.members?.find(({ deviceId }) => deviceId === member.deviceId),
+      ),
+    ),
+  };
+}
 
 const HEALTH_MS = 15_000;
 /** How soon the very first question is asked again: a library that just opened may need a moment. */
@@ -106,10 +132,11 @@ export class HealthMonitor extends Model {
         z.object({ items: z.array(z.unknown()) }),
       );
       if (this.disposed) return;
+      const last = this.#reports;
       this.#reports = new Map(
         items.flatMap((item) => {
-          const read = sourceHealth.safeParse(item);
-          return read.success ? [[read.data.sourceId, read.data] as const] : [];
+          const { data } = sourceReport.safeParse(item);
+          return data ? [[data.sourceId, followingAll(data, last?.get(data.sourceId))]] : [];
         }),
       );
       this.#failures = 0;
@@ -127,7 +154,9 @@ export class HealthMonitor extends Model {
 
 const counted = z.record(z.string(), z.number()).nullish().catch(null);
 const statusCounts = z.looseObject({
-  documents: z.looseObject({ bySource: counted, unitCountBySource: counted }).nullish(),
+  documents: z
+    .looseObject({ total: z.number().nullish(), bySource: counted, unitCountBySource: counted })
+    .nullish(),
   analyticsCountByType: counted,
   latestActivityBySource: z
     .record(z.string(), z.looseObject({ latestActivityAt: z.string().nullish() }))
@@ -156,6 +185,11 @@ export class CountsMonitor extends Model {
 
   get loaded(): boolean {
     return this.#status !== undefined;
+  }
+
+  /** Every document in the library, whatever its source counts in. */
+  get documents(): number | undefined {
+    return this.#status?.documents?.total ?? undefined;
   }
 
   /** In the unit the source counts in, when it says which of its records are the items. */

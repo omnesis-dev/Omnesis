@@ -155,7 +155,7 @@ class SearchClientPeopleActionsTest {
         val page = OmnesisJson.decodeFromString<MergeCandidatesResponse>(
             """{"items":[
               {"id":"c1","adjudicationVerdict":"unsure","adjudicationReason":"Same name, different companies",
-               "needsOperator":true,"judgement":{"id":"d1","lane":"a-lane-from-the-future","score":0.4}},
+               "judgement":{"id":"d1","lane":"a-lane-from-the-future","score":0.4}},
               {"id":"c2","judgement":{"lane":7,"score":"high"}},
               {"id":"c3","judgement":"none"},
               {"id":"c4","judgement":null},
@@ -164,7 +164,6 @@ class SearchClientPeopleActionsTest {
         )
         assertEquals(listOf("c1", "c2", "c3", "c4", "c5"), page.items.map { it.id })
         assertEquals("a-lane-from-the-future", page.items[0].judgement?.lane)
-        assertEquals(true, page.items[0].needsOperator)
         assertTrue(page.items.drop(1).all { it.judgement == null && it.adjudicationVerdict == null })
     }
 

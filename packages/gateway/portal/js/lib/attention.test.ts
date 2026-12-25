@@ -3,12 +3,14 @@
 
 import { describe, expect, test } from "vitest";
 import {
+  APPROVALS_PATH,
   WAITING_ACCESS_PATH,
   WAITING_DEVICES_PATH,
   attentionText,
-  navAttention,
   settingsTabAttention,
   waitingDevicesHref,
+  waitingKinds,
+  waitingSummary,
   // @ts-expect-error — portal modules are plain JS.
 } from "./attention.js";
 
@@ -23,11 +25,14 @@ const attention = ({
   access = 0,
   answers = 0,
   watches = 0,
+  instructionChanges = 0,
+  taskConfirmations = 0,
+  watchId = null as string | null,
 } = {}) => ({
   devices: devices(cloud, tailscale),
   access: { count: access },
   answers: { count: answers },
-  watches: { count: watches },
+  watches: { count: watches, instructionChanges, taskConfirmations, watchId },
 });
 
 describe("the sentence each mark carries", () => {
@@ -49,60 +54,49 @@ describe("the sentence each mark carries", () => {
   });
 });
 
-describe("Settings in the sidebar", () => {
-  test("unmarked while nothing waits", () => {
-    expect(navAttention("settings", attention())).toBeNull();
+describe("the kinds of decision that wait", () => {
+  test("nothing waiting is no kind and no entry", () => {
+    expect(waitingKinds(attention())).toEqual([]);
+    expect(waitingSummary([])).toBeNull();
   });
 
-  test("one sign-in request opens that request on Devices", () => {
-    expect(navAttention("settings", attention({ cloud: ["req/1"] }))).toEqual({
-      label: "A device is waiting for your approval to pair to this gateway.",
-      href: `${WAITING_DEVICES_PATH}?request=req%2F1`,
+  test("each kind has its own name, number and page", () => {
+    const all = attention({
+      cloud: ["a"], tailscale: 1, access: 2, answers: 3, watches: 6, instructionChanges: 2, taskConfirmations: 1,
     });
+    expect(waitingKinds(all).map(({ label, count, href }: Record<string, unknown>) => [label, count, href])).toEqual([
+      ["Devices asking to join", 2, WAITING_DEVICES_PATH],
+      ["Apps asking to connect", 2, WAITING_ACCESS_PATH],
+      ["Answers to review", 3, "/portal/audit"],
+      ["New watches", 3, "/portal/watches"],
+      ["Changes to watch instructions", 2, "/portal/watches"],
+      ["Claude tasks to confirm", 1, "/portal/watches"],
+    ]);
+    expect(waitingSummary(waitingKinds(all))).toMatchObject({ count: 13, href: APPROVALS_PATH });
   });
 
-  test("several devices, or a Tailscale join, open the Devices list", () => {
-    expect(navAttention("settings", attention({ cloud: ["a", "b"] }))?.href).toBe(WAITING_DEVICES_PATH);
-    expect(navAttention("settings", attention({ tailscale: 1 }))?.href).toBe(WAITING_DEVICES_PATH);
-  });
-
-  test("agents waiting alone lead to Access", () => {
-    expect(navAttention("settings", attention({ access: 2 }))).toEqual({
-      label: "2 agents are waiting for your approval to connect.",
-      href: WAITING_ACCESS_PATH,
-    });
-  });
-
-  test("devices lead when both wait, and the label says both", () => {
-    expect(navAttention("settings", attention({ tailscale: 1, access: 1 }))).toEqual({
-      label: "A device is waiting for your approval to pair to this gateway. An agent is waiting for your approval to connect.",
-      href: WAITING_DEVICES_PATH,
-    });
+  test("a gateway that sends one total for watches counts them all as new watches", () => {
+    const old = { ...attention(), watches: { count: 4 } };
+    expect(waitingKinds(old).map((item: Record<string, unknown>) => [item.kind, item.count])).toEqual([["watches", 4]]);
   });
 });
 
-describe("Audit and Watches in the sidebar", () => {
-  test("Audit is marked for answers, keeping its own link", () => {
-    expect(navAttention("privacy", attention({ answers: 3 }))).toEqual({
-      label: "3 answers are waiting for your review.",
-      href: null,
-    });
-    expect(navAttention("privacy", attention({ watches: 3 }))).toBeNull();
+describe("one kind waiting is named and opened directly", () => {
+  const only = (waiting: Parameters<typeof attention>[0]) => waitingSummary(waitingKinds(attention(waiting)));
+
+  test.each([
+    [{ cloud: ["req/1"] }, `${WAITING_DEVICES_PATH}?request=req%2F1`, "A device is waiting for your approval to pair to this gateway."],
+    [{ access: 2 }, WAITING_ACCESS_PATH, "2 agents are waiting for your approval to connect."],
+    [{ answers: 3 }, "/portal/audit", "3 answers are waiting for your review."],
+    [{ watches: 1, watchId: "a/b" }, "/portal/watches/a%2Fb", "A watch is waiting for your approval."],
+    [{ watches: 1, instructionChanges: 1, watchId: "a/b" }, "/portal/watches/a%2Fb", "A watch is waiting for your approval."],
+    [{ watches: 5 }, "/portal/watches", "5 watch decisions are waiting for your approval."],
+  ])("%o", (waiting, href, text) => {
+    expect(only(waiting)).toMatchObject({ href, text });
   });
 
-  test("Watches is marked for watch requests, not for answers", () => {
-    expect(navAttention("watches", attention({ watches: 1 }))).toEqual({
-      label: "A watch is waiting for your approval.",
-      href: null,
-    });
-    expect(navAttention("watches", attention({ answers: 1 }))).toBeNull();
-  });
-
-  test("no other item is ever marked", () => {
-    const everything = attention({ cloud: ["a"], access: 1, answers: 1, watches: 1 });
-    for (const view of ["agent", "search", "sources", "people", "capture", "tasks", "debug"]) {
-      expect(navAttention(view, everything)).toBeNull();
-    }
+  test("a waiting Claude task opens the page that confirms it", () => {
+    expect(only({ watches: 1, taskConfirmations: 1, watchId: "a/b" })?.href).toBe("/portal/watches/a%2Fb/delivery");
   });
 });
 

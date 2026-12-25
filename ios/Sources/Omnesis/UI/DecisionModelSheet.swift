@@ -12,7 +12,7 @@ enum DecisionRoute: Hashable {
 
 /// Sets up the Decision model, mirroring the portal's Decision card: the
 /// current model with a Verify check and "Change provider", which walks one
-/// decision per screen through the provider list and that provider's form. Saving is one `PATCH
+/// decision per page through the provider list and that provider's form. Saving is one `PATCH
 /// /admin/config` (TypeSafe's key goes to its credential route first), after
 /// which the new model is verified and its result shown as the gateway wrote it.
 @available(iOS 17.0, *)
@@ -30,6 +30,8 @@ struct DecisionModelSheet: View {
     /// The model the shown verify result was asked about.
     @State private var verifiedModel: String?
     @State private var verifyError: String?
+    @State private var clearing = false
+    @State private var clearError: String?
 
     /// Fixed calls for previews; nil uses the paired gateway.
     private let previewActions: DecisionModelActions?
@@ -65,29 +67,31 @@ struct DecisionModelSheet: View {
 
     var body: some View {
         NavigationStack(path: $path) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
-                    if let description = overview.capabilities.first(where: { $0.role == DecisionModelSetup.role })?.description {
+            Form {
+                if let description = overview.capabilities.first(where: { $0.role == DecisionModelSetup.role })?.description {
+                    Section {
                         Text(description)
-                            .scaledFont(size: 13)
+                            .font(.subheadline)
                             .foregroundStyle(Theme.textSecondary)
+                            .pageHeaderRow()
                     }
-                    currentModelCard
                 }
-                .padding(Theme.Spacing.lg)
+                currentModel
             }
-            .background(Theme.bgPrimary.ignoresSafeArea())
-            .navigationTitle("Decision model")
+            .groupedPage()
+            .navigationTitle(String(localized: "Decision model"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button("Done") { dismiss() }
+                    Button(String(localized: "Done")) { dismiss() }
                 }
             }
             .navigationDestination(for: DecisionRoute.self) { route in
                 destination(route)
             }
         }
+        .tint(Theme.accent)
+        .omnesisColorScheme()
     }
 
     @ViewBuilder
@@ -110,86 +114,73 @@ struct DecisionModelSheet: View {
 
     // MARK: - Current model
 
-    private var currentModelCard: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-            if let display, display.configured {
-                HStack(spacing: Theme.Spacing.sm) {
-                    ProviderIcon(providerId: display.providerId, size: 22)
-                        .foregroundStyle(Theme.textPrimary)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(display.providerLabel)
-                            .scaledFont(size: 15, weight: .semibold)
-                            .foregroundStyle(Theme.textPrimary)
-                        Text(display.modelName)
-                            .foregroundStyle(Theme.textSecondary)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                            .confidentialShield(display.confidential)
-                            .scaledFont(size: 13)
-                    }
-                    Spacer(minLength: 0)
-                }
-                if current?.available == false, let reason = current?.reason, !reason.isEmpty {
-                    Text(reason)
-                        .scaledFont(size: 12)
-                        .foregroundStyle(Theme.warning)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                if let target = DecisionModelSetup.currentVerifyTarget(overview) {
-                    verifyRow(target)
-                }
-                changeProviderLink(title: "Change provider")
-            } else {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("No decision model yet")
-                        .scaledFont(size: 15, weight: .semibold)
-                        .foregroundStyle(Theme.textPrimary)
-                    Text("Pick a decision server on your machine or a hosted decision API.")
-                        .scaledFont(size: 13)
-                        .foregroundStyle(Theme.textSecondary)
-                }
-                changeProviderLink(title: "Choose a provider")
-            }
-        }
-        .decisionCard()
-    }
-
-    private func verifyRow(_ target: DecisionModelSetup.VerifyTarget) -> some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            DecisionOutlineButton(title: verifying ? "Verifying…" : "Verify", busy: verifying) {
-                Task { await runVerify(target) }
-            }
-            .disabled(verifying)
-            if let verifyResult {
-                DecisionResultLine(
-                    ok: verifyResult.ok,
-                    text: DecisionModelSetup.verifyText(verifyResult, model: verifiedModel)
+    @ViewBuilder
+    private var currentModel: some View {
+        if let display, display.configured {
+            let unavailable = current?.available == false
+            Section {
+                GroupedRow(
+                    title: display.modelName,
+                    caption: display.providerLabel,
+                    value: unavailable ? String(localized: "Unavailable") : String(localized: "Available"),
+                    valueColor: unavailable ? Theme.warning : Theme.textSecondary,
+                    logo: display.providerId,
+                    shield: display.confidential ? .title : nil,
+                    note: unavailable ? current?.reason.flatMap { $0.isEmpty ? nil : $0 } : nil
                 )
-            } else if let verifyError {
-                DecisionResultLine(ok: false, text: verifyError)
+                .hairlineFromEdge()
+                if let target = DecisionModelSetup.currentVerifyTarget(overview) { verifyRows(target) }
+                NavigationLink(value: DecisionRoute.providers) {
+                    GroupedRow(title: String(localized: "Change provider"))
+                }
+            } header: {
+                GroupHeading(String(localized: "In use"))
             }
+            .groupedRows()
+            Section {
+                GroupedActionRow(
+                    title: String(localized: "Clear assignment"), destructive: true, running: clearing
+                ) { Task { await clear() } }
+                    .joinedBelow(clearError != nil)
+                if let clearError { GroupedOutcome(text: clearError, failed: true).joinedAbove() }
+            }
+            .groupedRows()
+        } else {
+            Section {
+                GroupedRow(
+                    title: String(localized: "No decision model yet"),
+                    caption: String(localized: "Run a decision model on the gateway's computer, or use a hosted one.")
+                )
+                NavigationLink(value: DecisionRoute.providers) {
+                    GroupedRow(title: String(localized: "Choose a provider"))
+                }
+            }
+            .groupedRows()
         }
     }
 
-    private func changeProviderLink(title: String) -> some View {
-        NavigationLink(value: DecisionRoute.providers) {
-            VStack(spacing: Theme.Spacing.md) {
-                Rectangle()
-                    .fill(Theme.border)
-                    .frame(height: 1)
-                HStack {
-                    Text(title)
-                        .scaledFont(size: 14, weight: .semibold)
-                        .foregroundStyle(Theme.accent)
-                    Spacer(minLength: 0)
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(Theme.textMuted)
-                }
-            }
-            .contentShape(Rectangle())
+    /// Sends one invented decision, and says under it how the model answered.
+    @ViewBuilder
+    private func verifyRows(_ target: DecisionModelSetup.VerifyTarget) -> some View {
+        let outcome = verifyOutcome
+        GroupedActionRow(
+            title: String(localized: "Verify"),
+            caption: outcome == nil ? String(localized: "Sends one invented decision to check that the model answers.") : nil,
+            running: verifying
+        ) {
+            Task { await runVerify(target) }
         }
-        .buttonStyle(.plain)
+        .joinedBelow(outcome != nil)
+        if let outcome { GroupedOutcome(outcome).joinedAbove().hairlineFromEdge() }
+    }
+
+    private var verifyOutcome: ActionOutcome? {
+        if verifying { return nil }
+        if let verifyResult {
+            let text = DecisionModelSetup.verifyText(verifyResult, model: verifiedModel)
+            return ActionOutcome(text: text, failed: !verifyResult.ok)
+        }
+        return verifyError.map { ActionOutcome(text: $0, failed: true) }
     }
 
     // MARK: - Gateway calls
@@ -210,6 +201,20 @@ struct DecisionModelSheet: View {
         verifyError = nil
         await onChanged()
         path.removeAll()
+    }
+
+    private func clear() async {
+        clearing = true
+        clearError = nil
+        defer { clearing = false }
+        do {
+            try await actions.remove(DecisionConfigPatch(assignment: .clear))
+            verifyResult = nil
+            verifyError = nil
+            await onChanged()
+        } catch {
+            clearError = "Clear failed: \(deviceGatewayMessage(error))"
+        }
     }
 
     private func runVerify(_ target: DecisionModelSetup.VerifyTarget) async {

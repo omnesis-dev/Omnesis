@@ -7,6 +7,8 @@ import SwiftUI
 /// Adding one source, step by step. Leaving the screen stops its sign-in.
 struct AddSourceFlowView: View {
     @State private var flow: AddSourceFlow
+    /// On to the whole catalogue; nil where the setup was not opened from it.
+    private let onAddAnother: (() -> Void)?
     let onDone: () -> Void
     @State private var showsPairing = false
     @Environment(\.dismiss) private var dismiss
@@ -14,9 +16,15 @@ struct AddSourceFlowView: View {
     /// The devices a source could move to, when a preview knows them.
     private let moveFrom: SourceAdminModel?
 
-    init(flow: AddSourceFlow, moveFrom: SourceAdminModel? = nil, onDone: @escaping () -> Void) {
+    init(
+        flow: AddSourceFlow,
+        moveFrom: SourceAdminModel? = nil,
+        onAddAnother: (() -> Void)? = nil,
+        onDone: @escaping () -> Void
+    ) {
         _flow = State(initialValue: flow)
         self.moveFrom = moveFrom
+        self.onAddAnother = onAddAnother
         self.onDone = onDone
     }
 
@@ -83,7 +91,7 @@ struct AddSourceFlowView: View {
                 canChangeCredentials: problem.areCredentialsRejected && flow.offer.credentials != nil,
                 host: flow
             )
-        case .done(let report): AddSourceReportView(report: report, onAddAnother: { dismiss() }, onDone: onDone)
+        case .done(let report): AddSourceReportView(report: report, onAddAnother: onAddAnother, onDone: onDone)
         case .notice(let text): closing(AddSourceNote(tone: .info, text: text))
         case .failed(let text): closing(AddSourceNote(tone: .danger, text: text))
         }
@@ -330,7 +338,7 @@ private struct AccountChoiceView: View {
 /// What came of it, one line for every source.
 private struct AddSourceReportView: View {
     let report: AddSourceReport
-    let onAddAnother: () -> Void
+    let onAddAnother: (() -> Void)?
     let onDone: () -> Void
 
     var body: some View {
@@ -339,7 +347,9 @@ private struct AddSourceReportView: View {
         }
         SignInAftermath(notices: report.notices, accessEndsAt: report.accessEndsAt)
         Button(AddSourceCopy.done, action: onDone).buttonStyle(GroupedConfirmButtonStyle())
-        Button(AddSourceCopy.addAnother, action: onAddAnother).buttonStyle(GroupedSecondaryButtonStyle())
+        if let onAddAnother {
+            Button(AddSourceCopy.addAnother, action: onAddAnother).buttonStyle(GroupedSecondaryButtonStyle())
+        }
     }
 }
 

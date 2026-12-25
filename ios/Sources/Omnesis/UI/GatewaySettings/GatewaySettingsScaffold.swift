@@ -124,10 +124,10 @@ struct GatewaySettingsNote: View {
 
     var body: some View {
         if let symbol {
-            Label {
-                Text(text).font(.footnote).foregroundStyle(Theme.textPrimary)
-            } icon: {
+            LeadingRow {
                 Image(systemName: symbol).foregroundStyle(tint)
+            } content: {
+                Text(text).font(.footnote).foregroundStyle(Theme.textPrimary)
             }
         } else {
             Text(text).font(.footnote).foregroundStyle(tint)
@@ -157,15 +157,21 @@ struct GatewaySettingsCopyRow: View {
     let text: String
     /// What it is, when the page has more than one.
     var label: String?
+    /// A code to read off the screen: what stands out, under a quiet label.
+    var isCode = false
     @State private var copied = false
 
     var body: some View {
         HStack(alignment: .center) {
             VStack(alignment: .leading, spacing: 2) {
-                if let label { Text(label).foregroundStyle(Theme.textPrimary) }
+                if let label {
+                    Text(label)
+                        .font(isCode ? .footnote : .body)
+                        .foregroundStyle(isCode ? Theme.textSecondary : Theme.textPrimary)
+                }
                 Text(text)
-                    .font(Theme.monospace(size: 13))
-                    .foregroundStyle(label == nil ? Theme.textPrimary : Theme.textSecondary)
+                    .font(isCode ? .title2.monospaced().weight(.semibold) : .footnote.monospaced())
+                    .foregroundStyle(label == nil || isCode ? Theme.textPrimary : Theme.textSecondary)
                     .textSelection(.enabled)
             }
             Spacer(minLength: 8)

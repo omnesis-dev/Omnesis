@@ -15,17 +15,23 @@ struct SourceSettingsLink: View {
     let source: SourceRecord
 
     var body: some View {
-        if SourceSettingsEditing.isOffered(
-            for: source,
-            capabilities: store.statusSnapshot?.capabilities,
-            isInternal: store.isInternalSource(source.id)
-        ) {
+        if store.offersSettings(of: source) {
             NavigationLink {
                 SourceSettingsScreen(sourceId: source.id, canResync: SourceSettingsEditing.canResync(source))
             } label: {
-                GroupedRow(title: String(localized: "Settings"), symbol: "slider.horizontal.3")
+                GroupedRow(title: SourceDetailCopy.settings, symbol: "slider.horizontal.3")
             }
         }
+    }
+}
+
+@available(iOS 17.0, *)
+extension AppStore {
+    /// Whether the gateway serves the settings of `source`.
+    func offersSettings(of source: SourceRecord) -> Bool {
+        SourceSettingsEditing.isOffered(
+            for: source, capabilities: statusSnapshot?.capabilities, isInternal: isInternalSource(source.id)
+        )
     }
 }
 

@@ -444,11 +444,11 @@ final class BackendDecisionAPITests: XCTestCase {
         )
         XCTAssertEqual(
             ModelManagement.addBackendNote(DecisionFixtures.fireworks),
-            "Configuring Fireworks AI — add your API key; the URL is pre-filled. Its decision models are set up too, with the same key."
+            "One key serves its OpenAI-compatible models and its decision models."
         )
         XCTAssertEqual(
             ModelManagement.addBackendNote(DecisionFixtures.groq),
-            "Configuring Groq — add your API key; the URL is pre-filled."
+            "Add your API key. The address is filled in."
         )
     }
 

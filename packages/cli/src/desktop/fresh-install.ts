@@ -6,9 +6,8 @@ import { lstat, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import {
   atomicWriteFile,
-  codexKeyringAccount,
+  codexKeyringEntry,
   codexPaths,
-  CODEX_KEYRING_SERVICE,
   confirmOsSecretEntriesAbsent,
   invalidateSecretFileKeyCache,
   OMNESIS_INSTALL_ROOT_KEY,
@@ -68,14 +67,15 @@ const defaults: Dependencies = {
       ))
     )
       return false;
+    const home = codexPaths(profile.configDir, profile.instance).home;
     return confirmOsSecretEntriesAbsent(
       [
         ...new Set([
-          codexKeyringAccount(codexPaths(profile.configDir, profile.instance).home),
-          codexKeyringAccount(codexPaths(profile.configDir).home),
+          codexKeyringEntry(home).account,
+          codexKeyringEntry(codexPaths(profile.configDir).home).account,
         ]),
       ],
-      { ...options, service: CODEX_KEYRING_SERVICE, layout: "keyring-crate" },
+      { ...options, service: codexKeyringEntry(home).service, layout: "keyring-crate" },
       metadataGeneration,
     );
   },

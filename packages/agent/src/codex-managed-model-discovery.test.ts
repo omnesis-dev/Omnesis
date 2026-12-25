@@ -13,16 +13,6 @@ import {
   type ManagedCatalogPlatform,
 } from "./codex-managed-model-discovery.js";
 
-const nativePosix = process.platform === "darwin" || process.platform === "linux";
-const platformTestNames = {
-  publication: nativePosix
-    ? "POSIX catalog publication waits for physical discovery disposal"
-    : "Windows refuses unsupported managed discovery before opening or publishing a catalog",
-  existingCache: nativePosix
-    ? "POSIX discovery retries unchanged cache only after disposal"
-    : "Windows refuses managed discovery without deleting an existing vendor cache",
-};
-
 async function fixture() {
   const root = await realpath(await mkdtemp(join(tmpdir(), "omnesis-model-discovery-")));
   const configDir = join(root, "library"),
@@ -74,7 +64,7 @@ async function fixture() {
   };
 }
 
-test(platformTestNames.publication, async () => {
+test("catalog publication waits for physical discovery disposal", async () => {
   const f = await fixture();
   try {
     let disposed = false,
@@ -102,16 +92,6 @@ test(platformTestNames.publication, async () => {
         };
       },
     });
-    if (!nativePosix) {
-      await expect(pending).rejects.toThrow(/model discovery could not be isolated/u);
-      expect(opened).toBe(0);
-      expect(disposed).toBe(false);
-      await expect(access(f.cache)).rejects.toMatchObject({ code: "ENOENT" });
-      await expect(access(join(f.state, "model-catalogs"))).rejects.toMatchObject({
-        code: "ENOENT",
-      });
-      return;
-    }
     const descriptor = await pending;
     const value = JSON.parse(await readFile(descriptor.path, "utf8"));
     expect(value.models[0]).toMatchObject({
@@ -143,7 +123,7 @@ test(platformTestNames.publication, async () => {
   }
 });
 
-test(platformTestNames.existingCache, async () => {
+test("discovery retries unchanged cache only after disposal", async () => {
   const f = await fixture();
   try {
     await writeFile(f.cache, f.bytes, { mode: 0o600 });
@@ -174,16 +154,6 @@ test(platformTestNames.existingCache, async () => {
         };
       },
     });
-    if (!nativePosix) {
-      await expect(pending).rejects.toThrow(/model discovery could not be isolated/u);
-      expect(attempt).toBe(0);
-      expect(disposed).toBe(0);
-      expect(await readFile(f.cache)).toEqual(f.bytes);
-      await expect(access(join(f.state, "model-catalogs"))).rejects.toMatchObject({
-        code: "ENOENT",
-      });
-      return;
-    }
     const descriptor = await pending;
     expect(attempt).toBe(2);
     expect(descriptor.slugs).toEqual(["fixture-model"]);
@@ -192,7 +162,7 @@ test(platformTestNames.existingCache, async () => {
   }
 });
 
-test.runIf(process.platform === "linux")(
+test.runIf(process.platform !== "darwin")(
   "without a native launcher the SDK starts directly and an unchanged cache is still discovered again",
   async () => {
     const f = await fixture();

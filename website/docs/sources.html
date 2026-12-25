@@ -2292,6 +2292,13 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
           source type directly. The add flow walks you through the sign-in, API key, QR code or
           operating-system permission the source needs, then starts the first sync.
         </p>
+        <p>
+          In the portal and the phone apps, a source type you have already added reads
+          <strong>Added</strong>, <strong>2 accounts added</strong> or <strong>Paused</strong> in
+          that list. Choosing it opens the source's page, or the list of its accounts when there are
+          several. From there, <strong>Add another account</strong> adds one more, and
+          <strong>Set up on another device</strong> adds a type that keeps one source per machine.
+        </p>
         <div class="term">
           <div class="term-bar"><span></span><span></span><span></span></div>
           <div class="term-body">
@@ -2397,15 +2404,16 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
           portal.
         </p>
         <p>
-          Most sources take <strong>several accounts</strong>. Run the add flow again and sign in
-          with a different account: two mailboxes, two Notion workspaces, or two phone numbers each
-          become their own source, identified as <code>&lt;type&gt;:&lt;account&gt;</code> (for
-          example <code>gmail:maya@example.com</code>) and synced, paused, and removed
-          independently. Your browser may need to be signed out of the platform, or signed in to the
-          account you want, for its account chooser to offer it. Sources that read one local store —
-          the Apple sources, Things, Screen Time, Local Files, and the coding-agent sources — take
-          one account per machine, and show as already configured once set up on that collector. The
-          Apple sources take the Apple Account macOS reports. When
+          Most sources take <strong>several accounts</strong>. Choose
+          <strong>Add another account</strong> on the source's page, or run the CLI's add again, and
+          sign in with a different account: two mailboxes, two Notion workspaces, or two phone
+          numbers each become their own source, identified as
+          <code>&lt;type&gt;:&lt;account&gt;</code> (for example
+          <code>gmail:maya@example.com</code>) and synced, paused, and removed independently. Your
+          browser may need to be signed out of the platform, or signed in to the account you want,
+          for its account chooser to offer it. Sources that read one local store — the Apple
+          sources, Things, Screen Time, Local Files, and the coding-agent sources — take one account
+          per machine. The Apple sources take the Apple Account macOS reports. When
           <code>MobileMeAccounts</code> names no account, discovery reads
           <code>~/Library/Accounts</code>, which needs the collector to have Full Disk Access. A
           named source pauses if its account cannot be verified, is signed out, or is ambiguous; its
@@ -2770,9 +2778,8 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
               <tr>
                 <td>Move</td>
                 <td>
-                  <strong>+ Add source</strong> on the other machine, which offers
-                  <strong>Move</strong>; <strong>Move to another device</strong> on the source's
-                  page in the phone apps; or<br />
+                  <strong>Move to another device</strong>, in the source's menu and on its page in
+                  the portal, or on its page in the phone apps; or<br />
                   <code>omnesis sources move &lt;id&gt; --device &lt;collector&gt;</code>.<br />
                   Hands a source to another collector. Indexed data stays; the old collector stops
                   syncing it, and the new one signs in with its own credentials if the source needs
@@ -2946,19 +2953,20 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
 
         <h3 id="adding-a-device">Adding a device to a source</h3>
         <p>
-          Start <strong>+ Add source</strong> for the source type and pick the new machine as the
-          destination. The flow first discovers which account that machine has. If the account is
-          already configured on another device and the type allows several members, it offers to
-          <strong>join</strong>; a different account becomes a separate source. On a second Mac, for
+          On the source's page, choose <strong>Set up on another device</strong> and pick the new
+          machine. The flow first discovers which account that machine has. If the account is
+          already configured on another device and the type allows several members, that machine
+          joins the source; a different account becomes a separate source. On a second Mac, for
           example, the same iCloud account joins Apple Notes, while a different iCloud account
-          becomes a second Apple Notes source. For a type that allows one machine at a time, the
-          flow names the current host and offers to move the source.
+          becomes a second Apple Notes source. A type that allows one machine at a time is moved
+          instead, with <strong>Move to another device</strong>.
         </p>
         <p>
           From the CLI, <code>omnesis sources join &lt;id&gt; --device &lt;device&gt;</code> adds a
-          member, and <strong>Join a device…</strong> in the source's menu in the portal, or
-          <strong>Add another device</strong> on the source's page in the phone apps, does the same.
-          Each member syncs with its own credentials, so if the source needs a sign-in, run
+          member, and <strong>Join a device…</strong> in the source's menu or on its page in the
+          portal, or <strong>Add another device</strong> on the source's page in the phone apps,
+          does the same. Each member syncs with its own credentials, so if the source needs a
+          sign-in, run
           <code
             >omnesis sources reauth &lt;provider&gt;:&lt;account&gt; --device &lt;device&gt;</code
           >
@@ -2969,10 +2977,9 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
         <p>
           A source that reads a folder on each machine — Claude Code, Codex, and Pi sessions, or a
           custom Things database — asks for that path once the destination is chosen, and the path
-          belongs to that member only. Where <strong>+ Add source</strong> offers
-          <strong>Configure &lt;device&gt;</strong>, use it to change one member's path without
-          touching the others. The shorter <code>omnesis sources join</code> uses the source's
-          default path.
+          belongs to that member only. In the portal, <strong>Settings…</strong> in the source's
+          menu changes one member's path without touching the others. The shorter
+          <code>omnesis sources join</code> uses the source's default path.
         </p>
         <p>
           Phones are different: each phone and tablet is paired separately, and phone sources are

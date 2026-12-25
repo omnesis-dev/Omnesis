@@ -170,7 +170,7 @@ export interface CognitionRunDriverDeps {
   /** Seam for the per-kind run prompts. Default: the generic envelope. */
   promptBuilder?: CognitionPromptBuilder;
   /** Trusted workflow instructions precede any changing reference context. */
-  systemPrompt?: (run?: ClaimedCognitionRun) => string;
+  systemPrompt?: (run?: ClaimedCognitionRun) => string | Promise<string>;
   /**
    * Post-turn completion barrier. A successful model turn is not allowed to
    * settle its queue row until this confirms every required side effect is
@@ -191,7 +191,7 @@ export class CognitionRunDriver {
     context: CognitionRunExecutionContext,
   ) => ToolHandle[];
   private readonly promptBuilder: CognitionPromptBuilder;
-  private readonly systemPrompt: (run?: ClaimedCognitionRun) => string;
+  private readonly systemPrompt: (run?: ClaimedCognitionRun) => string | Promise<string>;
   private readonly clock: Clock;
   /** Per-model-call prompt-cache accounting, at debug level. */
   private readonly cacheLog: Logger;
@@ -287,8 +287,10 @@ export class CognitionRunDriver {
     }
 
     let prompt: string;
+    let systemPrompt: string;
     try {
       prompt = await this.promptBuilder(run);
+      systemPrompt = await this.systemPrompt(run);
     } catch (err) {
       // Prompt construction may read live derived state (for example the
       // datum's temporal projections). Keep that failure inside the driver's
@@ -308,7 +310,7 @@ export class CognitionRunDriver {
       sessionId: `loop-agent-run-${run.id}-a${run.attempts}`,
       backend,
       tools: this.buildTools(run, { modelId: backend.model }),
-      systemPrompt: this.systemPrompt(run),
+      systemPrompt,
       // Stable per workflow, never per run: every run of one workflow shares
       // trusted instruction prefix and permission-scoped tool schemas.
       // Changing reference context follows those instructions.

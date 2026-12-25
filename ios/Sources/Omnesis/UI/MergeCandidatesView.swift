@@ -154,6 +154,8 @@ struct MergeCandidateCluster: Identifiable {
     let candidateIds: [String]
     /// What the assistant and the merge judge said about the pairs, where they said anything.
     let opinions: [MergeOpinion]
+    /// Whether everybody starts ticked, or nobody does because an opinion on some pair is not that they are the same.
+    let startsTicked: Bool
 
     static func build(from candidates: [MergeCandidate], dropSingletons: Bool = true) -> [MergeCandidateCluster] {
         struct Acc {
@@ -187,7 +189,13 @@ struct MergeCandidateCluster: Identifiable {
             // so they keep the collapsed singletons.
             if dropSingletons, members.count < 2 { return nil }
             guard !members.isEmpty else { return nil }
-            return MergeCandidateCluster(id: cid, members: members, candidateIds: acc.candidateIds, opinions: acc.opinions)
+            return MergeCandidateCluster(
+                id: cid,
+                members: members,
+                candidateIds: acc.candidateIds,
+                opinions: acc.opinions,
+                startsTicked: MergeStance.startsTicked(acc.opinions.map(\.stance))
+            )
         }
     }
 

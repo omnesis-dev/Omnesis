@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { isKnowledgeNodeReadable, knowledgeNodeFence } from "./storage-fence.js";
+import {
+  isKnowledgeNodeReadable,
+  knowledgeNodeFence,
+  knowledgeNodeFences,
+} from "./storage-fence.js";
 import type Database from "better-sqlite3";
 import type {
   KnowledgeChange,
@@ -54,6 +58,20 @@ export function getKnowledgeNode(db: Db, id: string): KnowledgeNode | null {
   if (fence.hidden) return null;
   return nodeFromRow(fence.stale ? { ...row, validity: "stale" } : row);
 }
+/**
+ * A readable node without its effective validity, for callers that read its
+ * content, identity or revision. Judging validity walks everything the node
+ * cites, which none of those depend on.
+ */
+export function getKnowledgeNodeContent(
+  db: Db,
+  id: string,
+): Omit<KnowledgeNode, "validity"> | null {
+  const row = readKnowledgeNodeRow(db, id);
+  if (!row || !isKnowledgeNodeReadable(db, id)) return null;
+  const { validity: _stored, ...content } = nodeFromRow(row);
+  return content;
+}
 export function listKnowledgeNodes(
   db: Db,
   options: {
@@ -80,9 +98,10 @@ export function listKnowledgeNodes(
       limit - result.length,
     );
     if (!rows.length) break;
-    for (const row of rows) {
+    const fences = knowledgeNodeFences(db, rows);
+    for (const [index, row] of rows.entries()) {
       after = row.id;
-      const fence = knowledgeNodeFence(db, row.id);
+      const fence = fences[index]!;
       if (!fence.hidden)
         result.push(nodeFromRow(fence.stale ? { ...row, validity: "stale" } : row));
     }
@@ -91,6 +110,30 @@ export function listKnowledgeNodes(
 }
 export function getKnowledgeClaims(db: Db, nodeId: string): KnowledgeClaim[] {
   if (!isKnowledgeNodeReadable(db, nodeId)) return [];
+  const claims = readStoredKnowledgeClaims(db, nodeId, getKnowledgeDependencies(db, nodeId));
+  const fences = knowledgeNodeFences(
+    db,
+    claims.map((claim) => ({ id: nodeId, selector: { kind: "claim", id: claim.id } })),
+  );
+  return claims.map((claim, index) =>
+    fences[index]!.stale ? { ...claim, verification: "stale" } : claim,
+  );
+}
+/**
+ * A node's claims with the verification last recorded for each. A claim whose
+ * support has moved since still reads as recorded, so a caller judges its fence.
+ */
+export function readStoredKnowledgeClaims(
+  db: Db,
+  nodeId: string,
+  dependencies: readonly KnowledgeDependency[],
+): KnowledgeClaim[] {
+  const refs = new Map<string, string[]>();
+  for (const { claimId, ref } of dependencies) {
+    const known = refs.get(claimId);
+    if (known) known.push(ref);
+    else refs.set(claimId, [ref]);
+  }
   const rows = db
     .prepare<
       [string],
@@ -115,7 +158,6 @@ export function getKnowledgeClaims(db: Db, nodeId: string): KnowledgeClaim[] {
       }
     >("SELECT * FROM knowledge_claims WHERE node_id=? ORDER BY span_start")
     .all(nodeId);
-  const deps = getKnowledgeDependencies(db, nodeId);
   return rows.map((r) => ({
     id: r.id,
     meaningRevision: r.meaning_revision,
@@ -124,14 +166,12 @@ export function getKnowledgeClaims(db: Db, nodeId: string): KnowledgeClaim[] {
     parentId: r.parent_id,
     start: r.span_start,
     end: r.span_end,
-    refs: deps.filter((d) => d.claimId === r.id).map((d) => d.ref),
+    refs: refs.get(r.id) ?? [],
     supportLogic: r.support_logic,
     attribution: r.attribution,
     modality: r.modality,
     epistemicStatus: r.epistemic_status,
-    verification: knowledgeNodeFence(db, nodeId, { kind: "claim", id: r.id }).stale
-      ? "stale"
-      : r.verification,
+    verification: r.verification,
     verifier: r.verifier,
     fingerprint: r.fingerprint,
     witnessRefs: JSON.parse(r.witness_refs_json),

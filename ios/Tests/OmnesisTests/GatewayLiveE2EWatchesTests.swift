@@ -138,16 +138,12 @@ final class GatewayLiveE2EWatchesTests: GatewayLiveE2ECase {
         XCTAssertFalse(after.watchIds.contains(id))
     }
 
-    func testARemovedWatchLeavesARecordThatCanBeErased() async throws {
+    func testARemovedWatchIsGone() async throws {
         let spare = fixture.spareWatchId
-        let subscription = try await subscription(of: spare)
         try await watches.removeWatch(watchId: spare)
         let listed = try await watches.listWatches()
-        XCTAssertFalse(listed.contains { $0.id == spare && $0.status == "active" })
-        try await watches.purgeSubscription(id: subscription)
-        let gone = try await refusal { try await watches.purgeSubscription(id: subscription) }
+        XCTAssertFalse(listed.contains { $0.id == spare })
+        let gone = try await refusal { _ = try await watches.watchPage(watchId: spare) }
         XCTAssertEqual(gone.status, 404)
-        let activity = try await watches.listAgentActivity(watchId: spare).items
-        XCTAssertFalse(activity.contains { $0.firing?.subscriptionId == subscription })
     }
 }

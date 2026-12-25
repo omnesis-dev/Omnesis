@@ -92,8 +92,7 @@ import SwiftUI
             onRetry: {},
             disclosure: PreviewMocks.watchDisclosure,
             disclosed: true,
-            egressError: URLError(.cannotConnectToHost),
-            onRevoke: {}
+            egressError: URLError(.cannotConnectToHost)
         )
         .navigationTitle("Watch")
         .navigationBarTitleDisplayMode(.inline)
@@ -113,8 +112,7 @@ import SwiftUI
             onRetry: {},
             disclosure: PreviewMocks.watchDisclosure,
             disclosed: true,
-            egressLoading: true,
-            onRevoke: {}
+            egressLoading: true
         )
         .navigationTitle("Watch")
         .navigationBarTitleDisplayMode(.inline)

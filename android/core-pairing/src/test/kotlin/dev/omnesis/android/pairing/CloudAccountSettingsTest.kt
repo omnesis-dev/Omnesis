@@ -309,14 +309,10 @@ class CloudAccountSettingsTest {
         assertEquals("Not reachable while remote access is off.", line(CloudAccountFixtures.off))
     }
 
-    @Test fun `the footnotes under the remote access controls say what each control does`() {
+    @Test fun `the footnote under Turn off says what it stops and what stays`() {
         assertEquals(
             "Turning it off stops access from outside your home network. This gateway keeps its address and stays in your Omnesis account.",
             CLOUD_ACCOUNT_TURN_OFF_FOOTNOTE,
-        )
-        assertEquals(
-            "Turn it on to reach this gateway from outside your home network again, at the same address.",
-            CLOUD_ACCOUNT_TURN_ON_FOOTNOTE,
         )
     }
 

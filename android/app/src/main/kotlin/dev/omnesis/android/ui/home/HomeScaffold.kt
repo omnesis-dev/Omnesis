@@ -68,6 +68,9 @@ import dev.omnesis.android.ui.document.DocumentDetailScreen
 import dev.omnesis.android.ui.document.documentRoute
 import dev.omnesis.android.ui.models.BackendDetailScreen
 import dev.omnesis.android.ui.models.BackendsScreen
+import dev.omnesis.android.ui.models.ClaudeCodeScreen
+import dev.omnesis.android.ui.models.CodexScreen
+import dev.omnesis.android.ui.models.ProviderKeyScreen
 import dev.omnesis.android.ui.models.ModelsScreen
 import dev.omnesis.android.ui.notes.NotesHistoryScreen
 import dev.omnesis.android.ui.notes.PendingNotesSheet
@@ -109,6 +112,7 @@ import dev.omnesis.android.ui.sources.SourceRecentScreen
 import dev.omnesis.android.ui.sources.SourceSettingsScreen
 import dev.omnesis.android.ui.sources.WebCaptureScreen
 import dev.omnesis.android.ui.sources.SourcesScreen
+import dev.omnesis.android.ui.sources.add.ADD_SOURCE_TYPE
 import dev.omnesis.android.ui.sources.add.AddSourceScreen
 import kotlinx.coroutines.delay
 import java.time.Duration
@@ -144,7 +148,7 @@ fun HomeScaffold(
     val tasksAvailable by vm.tasksAvailable.collectAsStateWithLifecycle()
     val noteAgent by vm.noteAgent.collectAsStateWithLifecycle()
     val tasksTodayCount by vm.tasksTodayCount.collectAsStateWithLifecycle()
-    val privacyPending by vm.privacyPendingCount.collectAsStateWithLifecycle()
+    val pendingDecisions by vm.pendingDecisions.collectAsStateWithLifecycle()
     val pendingApprovalToPresent by vm.pendingApprovalToPresent.collectAsStateWithLifecycle()
     val captureRequest by vm.captureRequest.collectAsStateWithLifecycle()
     val searchRequest by vm.searchRequest.collectAsStateWithLifecycle()
@@ -265,6 +269,8 @@ fun HomeScaffold(
         vm.refreshConversations()
         vm.refreshGatewayStatus()
         vm.refreshPrivacyPending()
+        vm.refreshAccessPending()
+        vm.refreshPairingPending()
         vm.refreshTasksCount()
     }
     fun closeDrawer() {
@@ -561,6 +567,34 @@ fun HomeScaffold(
         showDeviceApprovals = vm.pairingApprovalClient() != null || vm.canReviewTailscaleJoins()
     }
 
+    fun openAccessRequest(requestId: String) {
+        closeDrawer()
+        nav.navigate(
+            accessAuthorizationRoute(
+                code = null,
+                nonce = System.nanoTime(),
+                pairing = vm.accessAuthorizationPairing(),
+                requestId = requestId,
+            ),
+        ) { launchSingleTop = true }
+    }
+
+    val waitingApprovals = WaitingApprovals(
+        devices = pairingPending.waitingCount,
+        access = accessPending.waiting.size,
+        decisions = pendingDecisions,
+    )
+
+    // Where each kind of waiting decision is made. Requests to connect are decided one at a time,
+    // the newest first; the rest stay counted.
+    fun openApproval(kind: WaitingApprovalKind) = when (kind) {
+        WaitingApprovalKind.DEVICES -> openPairingRequests()
+        WaitingApprovalKind.ACCESS ->
+            accessPending.waiting.maxByOrNull { it.createdAt }?.let { openAccessRequest(it.id) } ?: navigateTo(APPROVALS_ROUTE)
+        WaitingApprovalKind.ANSWERS -> navigateTo("privacy")
+        WaitingApprovalKind.WATCHES, WaitingApprovalKind.CHANGES, WaitingApprovalKind.TASKS -> navigateTo("watches")
+    }
+
     // A tap on a pairing-request notification.
     LaunchedEffect(pairingRequestsRequest, setupPresenting) {
         if (vm.setupPresenting.value || pairingRequestsRequest == null) return@LaunchedEffect
@@ -727,35 +761,26 @@ fun HomeScaffold(
                 recordingsVisible = recordingsVisible,
                 tasksAvailable = tasksAvailable,
                 tasksTodayCount = tasksTodayCount,
-                privacyPendingCount = privacyPending,
+                waitingApprovals = waitingApprovals.total,
+                onOpenApprovals = { waitingApprovals.onlyKind?.let(::openApproval) ?: navigateTo(APPROVALS_ROUTE) },
             )
         },
     ) {
       // Everything there is to say over whichever screen is in front, the most urgent first. A request says nothing
-      // on the page that decides it, and phone setup is left alone.
+      // on the page that decides it or on the one that lists every request, and phone setup is left alone.
       val restoreNotice = if (BuildConfig.CONVERSATION_RECORDING_ENABLED) recordingRestoreNotice() else null
       val notices = if (currentRoute == PHONE_SETUP_ROUTE_PATTERN) emptyList() else buildList {
-          accessPending.banner?.takeIf { currentRoute != ACCESS_AUTHORIZATION_ROUTE_PATTERN }?.let { offer ->
+          accessPending.banner?.takeIf { currentRoute != ACCESS_AUTHORIZATION_ROUTE_PATTERN && currentRoute != APPROVALS_ROUTE }?.let { offer ->
               add(HomeNotice("access") {
                   AccessPendingRequestBanner(
                       offer = offer,
-                      onReview = {
-                          closeDrawer()
-                          nav.navigate(
-                              accessAuthorizationRoute(
-                                  code = null,
-                                  nonce = System.nanoTime(),
-                                  pairing = vm.accessAuthorizationPairing(),
-                                  requestId = offer.newest.id,
-                              ),
-                          ) { launchSingleTop = true }
-                      },
+                      onReview = { openAccessRequest(offer.newest.id) },
                       onDismiss = vm::dismissAccessPending,
                   )
               })
           }
           // One banner however many devices wait.
-          pairingPending.banner?.takeIf { !showDeviceApprovals }?.let { offer ->
+          pairingPending.banner?.takeIf { !showDeviceApprovals && currentRoute != APPROVALS_ROUTE }?.let { offer ->
               add(HomeNotice("pairing") {
                   PairingRequestBanner(offer = offer, onReview = ::openPairingRequests, onDismiss = vm::dismissPairingPending)
               })
@@ -819,6 +844,14 @@ fun HomeScaffold(
                     },
                 )
             }
+            composable(APPROVALS_ROUTE) {
+                WaitingApprovalsScreen(
+                    waiting = waitingApprovals,
+                    onOpenMenu = { openDrawer() },
+                    onOpen = ::openApproval,
+                    onRefresh = vm::reloadWaitingApprovals,
+                )
+            }
             composable("search") {
                 SearchScreen(
                     connection = connection,
@@ -840,13 +873,19 @@ fun HomeScaffold(
                     onChangeSeen = { entry.savedStateHandle[SOURCES_CHANGED] = false },
                 )
             }
-            composable("sources/add") {
+            composable(
+                route = "sources/add?$ADD_SOURCE_TYPE={$ADD_SOURCE_TYPE}",
+                arguments = listOf(navArgument(ADD_SOURCE_TYPE) { type = NavType.StringType; nullable = true; defaultValue = null }),
+            ) {
                 AddSourceScreen(
                     onBack = { nav.popBackStack() },
                     onOpenSettings = openSettings,
                     onOpenSource = { nav.navigate("source/${Uri.encode(it)}") },
                     onOpenPhoneSources = { nav.navigate(PHONE_SETUP_ROUTE) { launchSingleTop = true } },
-                    onChange = { nav.previousBackStackEntry?.savedStateHandle?.set(SOURCES_CHANGED, true) },
+                    onChange = {
+                        val list = runCatching { nav.getBackStackEntry("sources") }.getOrNull()
+                        setOfNotNull(nav.previousBackStackEntry, list).forEach { it.savedStateHandle[SOURCES_CHANGED] = true }
+                    },
                 )
             }
             composable("people") {
@@ -1261,15 +1300,17 @@ fun HomeScaffold(
                 )
             }
             composable("models/backends") { backStackEntry ->
-                // Share one BackendsViewModel between the list and the detail by
-                // scoping it to the "models/backends" nav entry, so a verify
-                // verdict issued on the detail survives navigating back and forth
-                // (verify never mutates config — there's no reload, no staleness).
+                // The list and the pages it opens share one BackendsViewModel, scoped
+                // to the list's nav entry, so what a page found out is still there
+                // when it is opened again.
                 val parentEntry = remember(backStackEntry) { nav.getBackStackEntry("models/backends") }
                 BackendsScreen(
                     vm = hiltViewModel(parentEntry),
                     onBack = { nav.popBackStack() },
                     onOpenDetail = { nav.navigate("models/backends/${Uri.encode(it)}") },
+                    onOpenCodex = { nav.navigate("models/codex") },
+                    onOpenClaudeCode = { nav.navigate("models/claude-code") },
+                    onOpenProviderKey = { nav.navigate("models/provider-keys/${Uri.encode(it)}") },
                     onOpenSettings = { nav.returnToSettings() },
                 )
             }
@@ -1281,6 +1322,34 @@ fun HomeScaffold(
                 val parentEntry = remember(backStackEntry) { nav.getBackStackEntry("models/backends") }
                 BackendDetailScreen(
                     backendKey = key,
+                    vm = hiltViewModel(parentEntry),
+                    onBack = { nav.popBackStack() },
+                    onOpenSettings = { nav.returnToSettings() },
+                )
+            }
+            composable("models/codex") { backStackEntry ->
+                val parentEntry = remember(backStackEntry) { nav.getBackStackEntry("models/backends") }
+                CodexScreen(
+                    vm = hiltViewModel(parentEntry),
+                    onBack = { nav.popBackStack() },
+                    onOpenSettings = { nav.returnToSettings() },
+                )
+            }
+            composable("models/claude-code") { backStackEntry ->
+                val parentEntry = remember(backStackEntry) { nav.getBackStackEntry("models/backends") }
+                ClaudeCodeScreen(
+                    vm = hiltViewModel(parentEntry),
+                    onBack = { nav.popBackStack() },
+                    onOpenSettings = { nav.returnToSettings() },
+                )
+            }
+            composable(
+                route = "models/provider-keys/{key}",
+                arguments = listOf(navArgument("key") { type = NavType.StringType }),
+            ) { backStackEntry ->
+                val parentEntry = remember(backStackEntry) { nav.getBackStackEntry("models/backends") }
+                ProviderKeyScreen(
+                    fileKey = backStackEntry.arguments?.getString("key").orEmpty(),
                     vm = hiltViewModel(parentEntry),
                     onBack = { nav.popBackStack() },
                     onOpenSettings = { nav.returnToSettings() },
@@ -1309,7 +1378,8 @@ fun HomeScaffold(
             composable(
                 route = "source/{id}",
                 arguments = listOf(navArgument("id") { type = NavType.StringType }),
-            ) {
+            ) { entry ->
+                val hasChanged by entry.savedStateHandle.getStateFlow(SOURCES_CHANGED, false).collectAsStateWithLifecycle()
                 SourceDetailScreen(
                     onBack = { nav.popBackStack() },
                     onOpenRecent = { nav.navigate("source/${Uri.encode(it)}/recent") },
@@ -1317,6 +1387,9 @@ fun HomeScaffold(
                     onOpenSourceSettings = { nav.navigate("source/${Uri.encode(it)}/settings") },
                     onOpenPageCapture = { nav.navigate("source/${Uri.encode(it)}/capture") },
                     onOpenAbout = { nav.navigate("source/${Uri.encode(it)}/about") },
+                    onSetUp = { nav.navigate("sources/add?$ADD_SOURCE_TYPE=${Uri.encode(it)}") { launchSingleTop = true } },
+                    hasChanged = hasChanged,
+                    onChangeSeen = { entry.savedStateHandle[SOURCES_CHANGED] = false },
                 )
             }
             composable(

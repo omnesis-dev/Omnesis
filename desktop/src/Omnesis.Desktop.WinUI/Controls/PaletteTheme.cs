@@ -61,6 +61,7 @@ internal static class PaletteTheme
         }
 
         foreach (string name in AccentSteps) own[name] = Solid(Palette.Accent);
+        foreach ((string name, PaletteColor color) in Animated()) own[name] = Solid(color);
         foreach ((string name, PaletteColor color) in OfControls()) own[name] = new SolidColorBrush(Solid(color));
         foreach ((string name, PaletteColor color, double opacity) in Own()) own[name] = new SolidColorBrush(ColorOf(pick(color), opacity));
         own["OmnesisBrandBrush"] = Brand();
@@ -220,11 +221,6 @@ internal static class PaletteTheme
         ("ToggleButtonForegroundCheckedDisabled", Palette.Decorative),
         ("RadioButtonCheckGlyphFillDisabled", Palette.Decorative),
         ("TextControlForegroundDisabled", Palette.Decorative),
-        ("ToggleSwitchFillOffPointerOver", Palette.Hover),
-        ("ToggleSwitchFillOffPressed", Palette.Pressed),
-        ("ToggleSwitchStrokeOffPointerOver", Palette.StrongBorder),
-        ("ToggleSwitchStrokeOffPressed", Palette.StrongBorder),
-        ("ToggleSwitchStrokeOffDisabled", Palette.Decorative),
         ("ProgressBarBackground", Palette.StrongBorder),
         ("OmnesisDestructiveBackground", Palette.Danger),
         ("OmnesisDestructiveBackgroundPointerOver", Palette.DangerHover),
@@ -238,6 +234,16 @@ internal static class PaletteTheme
         ("OmnesisDestructiveBorderBrushPointerOver", Clear),
         ("OmnesisDestructiveBorderBrushPressed", Clear),
         ("OmnesisDestructiveBorderBrushDisabled", Clear),
+    ];
+
+    /// <summary>What WinUI animates by its color. A brush under these names draws nothing.</summary>
+    private static IEnumerable<(string Name, PaletteColor Color)> Animated() =>
+    [
+        ("ToggleSwitchFillOffPointerOver", Palette.Hover),
+        ("ToggleSwitchFillOffPressed", Palette.Pressed),
+        ("ToggleSwitchStrokeOffPointerOver", Palette.StrongBorder),
+        ("ToggleSwitchStrokeOffPressed", Palette.StrongBorder),
+        ("ToggleSwitchStrokeOffDisabled", Palette.Decorative),
     ];
 
     /// <summary>What Omnesis draws itself. The contrast themes have the same names in Theme.xaml.</summary>

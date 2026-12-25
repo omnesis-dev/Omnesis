@@ -91,7 +91,6 @@
     <string name="watch_failed_pause">Der Watch konnte nicht pausiert werden.</string>
     <string name="watch_failed_resume">Der Watch konnte nicht fortgesetzt werden.</string>
     <string name="watch_failed_remove">Der Watch konnte nicht entfernt werden.</string>
-    <string name="watch_failed_purge">Der Eintrag konnte nicht gelöscht werden.</string>
     <string name="watch_failed_test">Der Test konnte nicht gesendet werden.</string>
     <string name="watch_failed_hook_load">Der Hook des Watch konnte nicht geladen werden.</string>
     <string name="watch_failed_hook_save">Der Hook konnte nicht gespeichert werden.</string>
@@ -119,11 +118,7 @@
     <string name="watch_more_actions">Weitere Aktionen für diese Watch</string>
     <string name="watch_remove">Watch entfernen</string>
     <string name="watch_remove_title">Diesen Watch entfernen?</string>
-    <string name="watch_remove_message">Er überwacht nichts mehr, und alle aufgezeichneten Auslösungen werden mit gelöscht. Das kann nicht rückgängig gemacht werden.</string>
-    <string name="watch_purge">Diesen Eintrag dauerhaft löschen</string>
-    <string name="watch_purge_title">Diesen Eintrag dauerhaft löschen?</string>
-    <string name="watch_purge_message">Der Watch bleibt. Gelöscht wird die Aufzeichnung darüber, was Sie genehmigt haben und was gesendet wurde. Das kann nicht rückgängig gemacht werden.</string>
-    <string name="watch_delete">Löschen</string>
+    <string name="watch_remove_message">Er überwacht nichts mehr, und keine App, für die er lief, kann noch nach seinen Funden fragen. Die aufgezeichneten Treffer werden gelöscht; was bereits geteilt wurde, bleibt im Protokoll. Das kann nicht rückgängig gemacht werden.</string>
     <string name="watch_cancel">Abbrechen</string>
     <string name="watches_drift_one">1 Watch braucht Ihre Zustimmung, um weiterzulaufen</string>
     <string name="watches_drift_many">%1$d Watches brauchen Ihre Zustimmung, um weiterzulaufen</string>
@@ -216,11 +211,6 @@
     <string name="watch_notifies_you">Benachrichtigt Sie</string>
     <string name="watch_recorded_only_detail">Dieser Watch informiert niemanden.</string>
     <string name="watch_records_only">Zeichnet nur auf</string>
-    <string name="watch_revoke">Zugriff dieses Watch widerrufen</string>
-    <string name="watch_revoke_confirm">Widerrufen</string>
-    <string name="watch_revoke_failed">Widerruf fehlgeschlagen: %1$s</string>
-    <string name="watch_revoke_message">Der Watch bleibt bestehen, weckt die App aber nicht mehr. Was er bereits gesendet hat, bleibt erhalten.</string>
-    <string name="watch_revoke_title">Zugriff dieses Watch widerrufen?</string>
     <string name="watch_secret_close_message">Es kann nicht noch einmal angezeigt werden. Ohne das Secret kann der Empfänger Ihre Auslösungen nicht prüfen.</string>
     <string name="watch_secret_close_title">Schließen, ohne das Secret zu kopieren?</string>
     <string name="watch_secret_copy">Secret kopieren</string>

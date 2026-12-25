@@ -4,7 +4,7 @@
 import { z } from "zod";
 import { isAbort } from "../../library/api.js";
 import { Model } from "../../runtime/model.js";
-import { alreadyAdded, browserChoice } from "./choices.js";
+import { addedOf, browserChoice } from "./choices.js";
 import type { App } from "../../app/app.js";
 import type { SourceDescriptor } from "../../library/descriptors.js";
 import type { DeviceRow } from "../../library/library.js";
@@ -75,7 +75,7 @@ export class Connections extends Model {
     const choice = browserChoice(this.#app);
     const connected =
       devices?.some((device) => device.kind === "browser" && paired(device)) !== false ||
-      (choice !== undefined && alreadyAdded(sources ?? [], choice.id) > 0);
+      (choice !== undefined && addedOf(sources ?? [], choice.id).length > 0);
     return connected ? undefined : choice;
   }
 

@@ -56,6 +56,9 @@ data class PairingPendingRequestsState(
                 tailscale.filterNot { it.expired(now) }.map { "tailscale:${it.id}" }
         }
 
+    /** How many devices still wait, dismissed from the banner or not. */
+    val waitingCount: Int get() = waitingIds.size
+
     val banner: PairingRequestBannerOffer?
         get() {
             val live = waitingIds

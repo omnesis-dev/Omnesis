@@ -3615,10 +3615,10 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
         </p>
         <p>
           Anything waiting for your decision, a new watch or a change to one, is listed first on the
-          Watches page and marked <strong>Needs approval</strong>. From another portal page, choose
-          <strong>Review watches</strong> to open the waiting watch or, when several need a
-          decision, the list. Review the expected activity and any Claude task before approving. A
-          proposed instruction change appears above the watch’s activity.
+          Watches page and marked <strong>Needs approval</strong>. From anywhere else in the portal
+          and the mobile apps, <strong>Approvals waiting</strong> in the menu counts it and leads to
+          it. Review the expected activity and any Claude task before approving. A proposed
+          instruction change appears above the watch’s activity.
         </p>
         <p>
           On a gateway that asks for your passkey before administrative changes (see
@@ -4113,12 +4113,14 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
           evaluated when it resumes. Scheduled reminders due during a pause are skipped. After
           ordinary gateway downtime, the watch still catches up on missed reminders. You can resume
           a watch its agent paused, but the agent cannot resume one you paused. A watch Omnesis
-          stopped itself (drifted, failed or retired) is resumed from the CLI as above. In the
-          portal, revoking and removing are in the page's <strong>More actions</strong> menu.
+          stopped itself (drifted, failed or retired) is resumed from the CLI as above.
+          <strong>Remove watch</strong>, in the page's <strong>More actions</strong> menu, ends it
+          for good.
         </p>
         <p>
-          An agent's watch has a second record, the approved request behind it. Revoking it stops it
-          waking the agent; when the agent itself revokes it, the watch is removed too.
+          An agent's watch has a second record, the approved request behind it. Removing the watch,
+          or the agent revoking it, revokes that request: nothing more is sent to the agent, and it
+          can no longer ask about the watch's firings.
           <code>omnesis watches purge &lt;id&gt;</code> (or <code>--all-revoked</code>) then deletes
           a revoked or expired request with its revisions, firings and answers for good.
         </p>

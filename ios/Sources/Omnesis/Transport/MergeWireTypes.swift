@@ -186,41 +186,41 @@ public struct MergeCandidateCounts: Decodable, Hashable, Sendable {
 public struct MergeCandidate: Decodable, Identifiable, Hashable, Sendable {
     public let id: String
     public let clusterId: String?
+    /// `pending`, `accepted` or `denied`.
+    public let status: String?
     public let resolvedSideA: [MergeRulePerson]
     public let resolvedSideB: [MergeRulePerson]
     public let adjudicationVerdict: String?
     public let adjudicationReason: String?
     /// ISO-8601.
     public let adjudicatedAt: String?
-    /// The assistant left this pair for the owner to decide.
-    public let needsOperator: Bool
     public let judgement: MergeJudgement?
 
     public init(
         id: String,
         clusterId: String? = nil,
+        status: String? = nil,
         resolvedSideA: [MergeRulePerson] = [],
         resolvedSideB: [MergeRulePerson] = [],
         adjudicationVerdict: String? = nil,
         adjudicationReason: String? = nil,
         adjudicatedAt: String? = nil,
-        needsOperator: Bool = false,
         judgement: MergeJudgement? = nil
     ) {
         self.id = id
         self.clusterId = clusterId
+        self.status = status
         self.resolvedSideA = resolvedSideA
         self.resolvedSideB = resolvedSideB
         self.adjudicationVerdict = adjudicationVerdict
         self.adjudicationReason = adjudicationReason
         self.adjudicatedAt = adjudicatedAt
-        self.needsOperator = needsOperator
         self.judgement = judgement
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, clusterId, resolvedSideA, resolvedSideB
-        case adjudicationVerdict, adjudicationReason, adjudicatedAt, needsOperator, judgement
+        case id, clusterId, status, resolvedSideA, resolvedSideB
+        case adjudicationVerdict, adjudicationReason, adjudicatedAt, judgement
     }
 
     public init(from decoder: Decoder) throws {
@@ -230,10 +230,10 @@ public struct MergeCandidate: Decodable, Identifiable, Hashable, Sendable {
         resolvedSideA = try container.decodeIfPresent([MergeRulePerson].self, forKey: .resolvedSideA) ?? []
         resolvedSideB = try container.decodeIfPresent([MergeRulePerson].self, forKey: .resolvedSideB) ?? []
         // An opinion is extra to the pair: one this build cannot read is left out.
+        status = try? container.decodeIfPresent(String.self, forKey: .status)
         adjudicationVerdict = try? container.decodeIfPresent(String.self, forKey: .adjudicationVerdict)
         adjudicationReason = try? container.decodeIfPresent(String.self, forKey: .adjudicationReason)
         adjudicatedAt = try? container.decodeIfPresent(String.self, forKey: .adjudicatedAt)
-        needsOperator = (try? container.decodeIfPresent(Bool.self, forKey: .needsOperator)) == true
         judgement = try? container.decodeIfPresent(MergeJudgement.self, forKey: .judgement)
     }
 }

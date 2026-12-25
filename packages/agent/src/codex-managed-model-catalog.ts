@@ -6,6 +6,7 @@ import { constants } from "node:fs";
 import { lstat, open, realpath } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { MANAGED_CODEX_QUALIFIED_VERSION } from "./codex-managed-policy-version.js";
+import { isOwnerPrivate } from "./codex-managed-private-path.js";
 
 const MAX_BYTES = 16 * 1024 * 1024;
 const MAX_MODELS = 1000;
@@ -189,10 +190,9 @@ async function readCatalogFile(path: string): Promise<ManagedCodexCatalogFile> {
     if (
       !before.isFile() ||
       before.nlink !== 1n ||
-      (before.mode & 0o077n) !== 0n ||
-      (process.getuid && before.uid !== BigInt(process.getuid())) ||
       before.size < 1n ||
-      before.size > BigInt(MAX_BYTES)
+      before.size > BigInt(MAX_BYTES) ||
+      !(await isOwnerPrivate(path, "file", before))
     )
       throw refused();
     const bytes = Buffer.alloc(Number(before.size) + 1);

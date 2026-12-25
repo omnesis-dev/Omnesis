@@ -199,7 +199,7 @@ extension PreviewSnapshotTests {
 
     func testImageSearchModelPage() throws {
         let overview = ModelsPreviewData.overview()
-        let cap = try XCTUnwrap(overview.capabilities.first { $0.role == ImageSearchProgressCard.role })
+        let cap = try XCTUnwrap(overview.capabilities.first { $0.role == ImageSearchProgressRows.role })
         for (state, status) in [
             ("no-model", PhotoCopiesPreview.noModel),
             ("indexing", PhotoCopiesPreview.indexing),
@@ -221,19 +221,22 @@ extension PreviewSnapshotTests {
             name: "image-models-list"
         )
         snapshot(
-            VStack(spacing: 12) {
-                ImageSearchProgressCard(status: PhotoCopiesPreview.noModel)
-                ImageSearchProgressCard(status: PhotoCopiesPreview.remote)
-                ImageSearchProgressCard(status: PhotoCopiesPreview.ready)
-                ImageSearchProgressCard(status: ImageSearchStatus(
-                    state: .unavailable,
-                    model: "studio/Qwen3-VL-Embedding-2B",
-                    images: 3410,
-                    bytes: 221_600_000,
-                    reason: "Studio could not be reached."
-                ))
+            Form {
+                Section {
+                    ImageSearchProgressRows(status: PhotoCopiesPreview.noModel)
+                    ImageSearchProgressRows(status: PhotoCopiesPreview.remote)
+                    ImageSearchProgressRows(status: PhotoCopiesPreview.ready)
+                    ImageSearchProgressRows(status: ImageSearchStatus(
+                        state: .unavailable,
+                        model: "studio/Qwen3-VL-Embedding-2B",
+                        images: 3410,
+                        bytes: 221_600_000,
+                        reason: "Studio could not be reached."
+                    ))
+                }
+                .groupedRows()
             }
-            .padding(),
+            .groupedPage(),
             name: "image-model-progress-states",
             size: CGSize(width: 393, height: 600)
         )

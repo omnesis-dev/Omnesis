@@ -31,6 +31,7 @@ import {
   DEPTH_INDEX,
   INFLIGHT_BASE,
   INFLIGHT_SLOTS,
+  sampleActivity,
   STACK_BASE,
   STACK_SLOTS,
   type StallSharedState,
@@ -153,6 +154,11 @@ export function activitySharedState(): StallSharedState {
 /** The name an id stands for, or null for 0 / an unknown id. */
 export function activityName(id: number): string | null {
   return id > 0 && id < names.length ? names[id]! : null;
+}
+
+/** The asynchronous activities this thread has in flight now, by name. */
+export function activitiesInFlight(): string[] {
+  return sampleActivity(shared.slots).inFlight.map((id) => activityName(id) ?? OVERFLOW_ACTIVITY);
 }
 
 /**

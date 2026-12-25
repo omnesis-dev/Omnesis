@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import DesktopCore
+import Omnesis
 import SwiftUI
 
 /// One privacy policy: who it reviews, its text to edit, and every earlier version, with renaming,
@@ -12,6 +13,8 @@ struct DesktopPrivacyPolicyView: View {
     @State private var model: DesktopPrivacyPolicyModel
     @State private var reviewing = false
     @State private var openedVersion: DesktopPolicyVersion?
+    @State private var openedRule: DesktopPolicyRuleOpening?
+    @State private var openedSection: DesktopPolicySectionOpening?
     @State private var renaming = false
     @State private var newName = ""
     @State private var copying = false
@@ -44,11 +47,13 @@ struct DesktopPrivacyPolicyView: View {
                 DesktopLoadingRows(count: 4)
             } else {
                 usedBy
-                DesktopPolicyEditorSection(model: model) { reviewing = true }
+                DesktopPolicyEditorSection(model: model, openRule: { openedRule = $0 }, openSection: { openedSection = $0 }) { reviewing = true }
                 DesktopPolicyHistorySection(model: model) { openedVersion = $0 }
             }
         }
         .desktopPage(isPresented: $reviewing) { DesktopPolicyReviewView(model: model).environment(store) }
+        .desktopPage(item: $openedRule) { rule in DesktopPolicyRulePage(model: model, label: rule.label).environment(store) }
+        .desktopPage(item: $openedSection) { DesktopPolicySectionPage(model: model, opening: $0).environment(store) }
         .desktopPage(item: $openedVersion) { version in DesktopPolicyVersionView(model: model, version: version).environment(store) }
         .alert("Rename \(model.name)", isPresented: $renaming) {
             TextField("Name", text: $newName)
@@ -142,37 +147,55 @@ extension String {
     fileprivate var nilIfEmpty: String? { isEmpty ? nil : self }
 }
 
-/// The policy's text, edited in place, with the character count and the way to save.
+/// The policy, edited a section at a time or as one text, with the character count and the way to save.
 struct DesktopPolicyEditorSection: View {
     let model: DesktopPrivacyPolicyModel
+    let openRule: (DesktopPolicyRuleOpening) -> Void
+    let openSection: (DesktopPolicySectionOpening) -> Void
     let review: () -> Void
+    @State private var asText = false
 
     var body: some View {
-        DesktopSection(title: "Policy", footnote: "Written in Markdown. Before an answer leaves, the reviewer reads it against this text.") {
-            TextEditor(text: Binding(get: { model.draft }, set: { model.edit($0) }))
-                .font(.system(size: 13, design: .monospaced))
-                .scrollContentBackground(.hidden)
-                .padding(DesktopDesignTokens.Space.small)
-                .frame(minHeight: 360)
-                .background(DesktopTheme.elevated, in: RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large))
-                .overlay(RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large).strokeBorder(DesktopTheme.border))
-                .accessibilityLabel("Privacy policy text")
-                .accessibilityIdentifier("policy-editor")
-            HStack(alignment: .firstTextBaseline, spacing: DesktopDesignTokens.Space.small) {
-                Text("\(model.draft.count.formatted()) of \(DesktopPolicyLimits.maxPolicyCharacters.formatted()) characters")
-                    .font(DesktopDesignTokens.Typography.metadata)
-                    .foregroundStyle(model.draft.count > DesktopPolicyLimits.maxPolicyCharacters ? DesktopTheme.danger : DesktopTheme.secondary)
-                    .accessibilityIdentifier("policy-count")
-                if let problem = model.draftProblem {
-                    Text(problem).font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.danger)
+        let policy = PrivacyPolicySections(model.draft)
+        let readable = policy.rows != nil
+        if readable, !asText {
+            DesktopPolicyParts(model: model, policy: policy, openRule: openRule, openSection: openSection)
+            footer(readable: true)
+        } else {
+            DesktopSection(title: "Policy", footnote: "Written in Markdown. Before an answer leaves, the reviewer reads it against this text.") {
+                if !readable {
+                    Text("Omnesis can’t show this policy section by section, so it is edited as text.")
+                        .font(DesktopDesignTokens.Typography.body).foregroundStyle(DesktopTheme.secondary)
                 }
-                Spacer()
-                if model.dirty {
-                    Button("Discard changes") { model.discard() }.buttonStyle(DesktopButtonStyle())
-                        .accessibilityIdentifier("policy-discard")
-                    Button("Review and save", action: review).buttonStyle(DesktopButtonStyle(primary: true))
-                        .disabled(!model.canSave).accessibilityIdentifier("policy-review")
-                }
+                DesktopPolicyTextEditor(text: Binding(get: { model.draft }, set: { text in
+                    // Stays on the text being typed, even once it reads as sections.
+                    asText = true
+                    model.edit(text)
+                }), label: "Privacy policy text", identifier: "policy-editor")
+                footer(readable: readable)
+            }
+        }
+    }
+
+    private func footer(readable: Bool) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: DesktopDesignTokens.Space.small) {
+            Text("\(model.draft.count.formatted()) of \(DesktopPolicyLimits.maxPolicyCharacters.formatted()) characters")
+                .font(DesktopDesignTokens.Typography.metadata)
+                .foregroundStyle(model.draft.count > DesktopPolicyLimits.maxPolicyCharacters ? DesktopTheme.danger : DesktopTheme.secondary)
+                .accessibilityIdentifier("policy-count")
+            if let problem = model.draftProblem {
+                Text(problem).font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.danger)
+            }
+            Spacer()
+            if readable {
+                Button(asText ? "Edit by section" : "Edit as text") { asText.toggle() }.buttonStyle(DesktopButtonStyle())
+                    .accessibilityIdentifier("policy-editing")
+            }
+            if model.dirty {
+                Button("Discard changes") { model.discard() }.buttonStyle(DesktopButtonStyle())
+                    .accessibilityIdentifier("policy-discard")
+                Button("Review and save", action: review).buttonStyle(DesktopButtonStyle(primary: true))
+                    .disabled(!model.canSave).accessibilityIdentifier("policy-review")
             }
         }
     }

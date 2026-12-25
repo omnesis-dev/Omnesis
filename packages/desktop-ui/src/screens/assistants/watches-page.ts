@@ -8,7 +8,7 @@ import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import { openDocument } from "../links.js";
 import { passkeyPrompt } from "../passkey.js";
 import { iconOf } from "./agents.js";
-import { openRequest, waitingGroup, type ShowsRequests } from "./approvals-page.js";
+import { openRequest, waitingGroup } from "./approvals-page.js";
 import { Loaded, plural, quoted, Trouble } from "./shared.js";
 import { WatchDestinationScreen } from "./watch-destination.js";
 import { describeInstructions, instructionsState } from "./watch-request.js";
@@ -50,10 +50,11 @@ const setPaused = (app: App, { id }: AnyWatch, paused: boolean): Promise<void> =
 /** Asks first, and resolves to whether the watch is gone. */
 async function removeWatch(app: App, watch: AnyWatch): Promise<boolean> {
   const agreed = await app.nav.confirm({
-    name: "watch-delete-confirm",
-    title: `Delete “${watchTitle(watch)}”?`,
-    message: "It stops watching, and the matches it recorded go with it. This can’t be undone.",
-    action: "Delete Watch",
+    name: "watch-remove-confirm",
+    title: `Remove “${watchTitle(watch)}”?`,
+    message:
+      "It stops watching, and any app it worked for can no longer ask about what it found. The matches it recorded are deleted; what was already shared stays on record. This can’t be undone.",
+    action: "Remove Watch",
     destructive: true,
   });
   if (!agreed) return false;
@@ -62,8 +63,7 @@ async function removeWatch(app: App, watch: AnyWatch): Promise<boolean> {
 }
 
 /** Everything assistants keep an eye on in the library. */
-export class WatchesScreen extends Screen implements ShowsRequests {
-  readonly showsRequests = "assistants";
+export class WatchesScreen extends Screen {
   readonly #watches: Loaded<WatchItem[]>;
   readonly #trouble = this.adopt(new Trouble("watches-change-failure"));
   #working: string | undefined;
@@ -86,7 +86,7 @@ export class WatchesScreen extends Screen implements ShowsRequests {
 
   async #choose(choice: string, watch: WatchItem): Promise<void> {
     if (this.#working !== undefined) return;
-    const removing = choice === "delete";
+    const removing = choice === "remove";
     this.#trouble.clear();
     this.#working = watch.id;
     this.changed();
@@ -96,7 +96,7 @@ export class WatchesScreen extends Screen implements ShowsRequests {
     } catch (error) {
       this.#trouble.show(
         error,
-        removing ? "This watch could not be deleted." : "This watch could not be changed.",
+        removing ? "This watch could not be removed." : "This watch could not be changed.",
       );
     } finally {
       await this.#watches.load();
@@ -164,8 +164,8 @@ export class WatchesScreen extends Screen implements ShowsRequests {
             ? [{ id: "resume", title: "Resume", symbol: "play" as const }]
             : []),
         {
-          id: "delete",
-          title: "Delete…",
+          id: "remove",
+          title: "Remove…",
           symbol: "delete" as const,
           destructive: true,
           sectionStart: true,
@@ -199,7 +199,7 @@ export class WatchScreen extends Screen {
     const { library } = app;
     const { id } = from;
     this.#watch = this.adopt(
-      new Loaded("watch-failure", "This watch could not be loaded. It may have been deleted.", () =>
+      new Loaded("watch-failure", "This watch could not be loaded. It may have been removed.", () =>
         readWatch(library, id),
       ),
     );
@@ -245,6 +245,8 @@ export class WatchScreen extends Screen {
     } catch (error) {
       if (!this.disposed) this.#trouble.show(error, fallback);
     } finally {
+      // What waits on this watch may just have been answered.
+      if (!this.disposed) void this.app.library.approvals.refresh(["watches"]);
       if (!this.disposed) await this.#watch.load();
       this.#working = undefined;
       if (!this.disposed) this.changed();
@@ -262,6 +264,7 @@ export class WatchScreen extends Screen {
             watchId: detail.id,
             hook: hook ?? undefined,
             grantId: detail.delivery?.grantId ?? "",
+            keeper: this.#keeper ?? "the assistant that asked",
             connections: askConnections,
             saved: () => void this.#watch.load(),
           }),
@@ -271,27 +274,16 @@ export class WatchScreen extends Screen {
     );
   }
 
-  #removeHook(detail: WatchDetail, hook: WatchHook): void {
-    const { app } = this;
+  #declineTask(detail: WatchDetail, hook: WatchHook): void {
     void this.#change(
-      "remove-hook",
-      async () => {
-        const waiting = hook.awaitingOwner === true;
-        const agreed =
-          waiting ||
-          (await app.nav.confirm({
-            name: "watch-hook-remove-confirm",
-            title: "Stop sending matches there?",
-            message: `They go to ${this.#keeper ?? "the assistant that asked"} again.`,
-            action: "Stop Sending",
-            destructive: true,
-          }));
-        if (!agreed) return;
+      "decline-task",
+      () =>
         // Names the task that was shown, so one confirmed meanwhile stays.
-        const only = waiting ? `?awaitingHookId=${encodeURIComponent(hook.id)}` : "";
-        await app.library.api.send("DELETE", `${watchPath(detail.id)}/hook${only}`);
-      },
-      "This destination could not be removed.",
+        this.app.library.api.send(
+          "DELETE",
+          `${watchPath(detail.id)}/hook?awaitingHookId=${encodeURIComponent(hook.id)}`,
+        ),
+      "This task could not be removed.",
     );
   }
 
@@ -347,17 +339,17 @@ export class WatchScreen extends Screen {
                 ),
             }),
           ui.button({
-            name: "watch-delete",
-            title: "Delete…",
+            name: "watch-remove",
+            title: "Remove…",
             symbol: "delete",
-            busy: this.#working === "delete",
+            busy: this.#working === "remove",
             onActivate: () =>
               void this.#change(
-                "delete",
+                "remove",
                 async () => {
                   if (await removeWatch(app, watch)) app.nav.leave(this);
                 },
-                "This watch could not be deleted.",
+                "This watch could not be removed.",
               ),
           }),
         ],
@@ -494,9 +486,9 @@ export class WatchScreen extends Screen {
         actions: [
           ui.button({
             name: "watch-task-decline",
-            title: "Remove",
-            busy: this.#working === "remove-hook",
-            onActivate: () => this.#removeHook(watch, hook),
+            title: "Remove Task",
+            busy: this.#working === "decline-task",
+            onActivate: () => this.#declineTask(watch, hook),
           }),
           ui.button({
             name: "watch-task-confirm",
@@ -518,9 +510,6 @@ export class WatchScreen extends Screen {
           : "Nothing delivered yet",
       icon: { symbol: "send" },
       ...(hook.suspended ? { status: { kind: "failed", label: "Suspended" } } : {}),
-      busy: this.#working === "remove-hook",
-      menu: [{ id: "remove", title: "Stop Sending There…", symbol: "delete", destructive: true }],
-      onMenu: () => this.#removeHook(watch, hook),
     });
   }
 

@@ -4,31 +4,23 @@
 package dev.omnesis.android.ui.models
 
 import android.text.format.Formatter
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import dev.omnesis.android.R
-import dev.omnesis.android.designsystem.theme.OmRadius
-import dev.omnesis.android.designsystem.theme.OmSpacing
 import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.transport.dto.ImageSearchStatus
 import dev.omnesis.android.transport.dto.ModelsOverview
+import dev.omnesis.android.ui.common.GroupedContent
+import dev.omnesis.android.ui.common.GroupedSection
+import dev.omnesis.android.ui.settings.gateway.ShareBar
 import java.net.URI
 import java.text.NumberFormat
 
@@ -55,27 +47,14 @@ internal fun ImageSearchProgress(status: ImageSearchStatus, modifier: Modifier =
             pluralStringResource(R.plurals.image_search_indexing, status.images, number.format(status.embedded), number.format(status.images))
         else -> pluralStringResource(R.plurals.image_search_ready, status.embedded, number.format(status.embedded))
     }
-    Column(
-        modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(OmRadius.medium))
-            .background(c.bgSecondary)
-            .padding(OmSpacing.md)
-            .testTag("models.imageSearch"),
-        verticalArrangement = Arrangement.spacedBy(OmSpacing.sm),
-    ) {
+    GroupedSection { GroupedContent(modifier.testTag("models.imageSearch")) {
         Text(
             headline,
-            style = MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.bodyLarge,
             color = if (status.phase == ImageSearchStatus.Phase.UNAVAILABLE) c.warning else c.textPrimary,
         )
         if (status.phase == ImageSearchStatus.Phase.INDEXING && status.images > 0) {
-            LinearProgressIndicator(
-                progress = { (status.embedded.toFloat() / status.images).coerceIn(0f, 1f) },
-                color = c.accent,
-                trackColor = c.bgTertiary,
-                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(2.dp)),
-            )
+            ShareBar(status.embedded.toFloat() / status.images)
         }
         if (status.servingPrevious) Detail(stringResource(R.string.image_search_previous_model))
         if (status.failed > 0) {
@@ -92,7 +71,7 @@ internal fun ImageSearchProgress(status: ImageSearchStatus, modifier: Modifier =
         if (status.bytes > 0) {
             Detail(stringResource(R.string.image_search_bytes, Formatter.formatShortFileSize(LocalContext.current, status.bytes)))
         }
-    }
+    } }
 }
 
 @Composable

@@ -31,7 +31,7 @@ let root: string;
 let profile: DesktopProfile;
 
 beforeEach(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), "omnesis-installer-")));
+  root = realpathSync.native(mkdtempSync(join(tmpdir(), "omnesis-installer-")));
   profile = desktopProfileForGeneration(join(root, "library"));
   mkdirSync(profile.configDir, { mode: 0o700 });
   mkdirSync(`${profile.configDir}.bootstrap`, { mode: 0o700 });

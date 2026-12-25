@@ -16,7 +16,18 @@ const targets: Record<string, { package: string; triple: string }> = {
   "darwin-x64": { package: "@openai/codex-darwin-x64", triple: "x86_64-apple-darwin" },
   "linux-arm64": { package: "@openai/codex-linux-arm64", triple: "aarch64-unknown-linux-musl" },
   "linux-x64": { package: "@openai/codex-linux-x64", triple: "x86_64-unknown-linux-musl" },
+  "win32-arm64": { package: "@openai/codex-win32-arm64", triple: "aarch64-pc-windows-msvc" },
+  "win32-x64": { package: "@openai/codex-win32-x64", triple: "x86_64-pc-windows-msvc" },
 };
+const nativePath = (root: string, triple: string): string =>
+  join(root, "vendor", triple, "bin", process.platform === "win32" ? "codex.exe" : "codex");
+
+/** Whether a file starts the way this system's own programs do. */
+function isNativeProgram(header: Buffer): boolean {
+  if (process.platform === "linux") return header.equals(Buffer.from([0x7f, 0x45, 0x4c, 0x46]));
+  if (process.platform === "win32") return header.subarray(0, 2).toString("latin1") === "MZ";
+  return [0xfeedfacf, 0xcffaedfe, 0xcafebabe, 0xbebafeca].includes(header.readUInt32LE());
+}
 
 /** npm's JS launcher execves another image and drops authority FDs. Launch the verified native asset directly. */
 export async function resolveManagedCodexNativeCommand(
@@ -41,8 +52,7 @@ export async function resolveManagedCodexNativeCommand(
     if (value && typeof value === "object" && !Array.isArray(value)) {
       const pkg = value as Record<string, unknown>;
       if (pkg.name === "@openai/codex" && pkg.version === MANAGED_CODEX_QUALIFIED_VERSION) {
-        if (command === join(root, "vendor", target.triple, "bin", "codex"))
-          return nativeInfo(info, command);
+        if (command === nativePath(root, target.triple)) return nativeInfo(info, command);
         const bin = pkg.bin;
         const relative =
           typeof bin === "string"
@@ -73,12 +83,12 @@ export async function resolveManagedCodexNativeCommand(
             throw refused();
           nativeRoot = root;
         }
-        return nativeInfo(info, join(nativeRoot, "vendor", target.triple, "bin", "codex"));
+        return nativeInfo(info, nativePath(nativeRoot, target.triple));
       }
       if (
         pkg.name === "@openai/codex" &&
         pkg.version === `${MANAGED_CODEX_QUALIFIED_VERSION}-${process.platform}-${process.arch}` &&
-        command === join(root, "vendor", target.triple, "bin", "codex")
+        command === nativePath(root, target.triple)
       )
         return nativeInfo(info, command);
     }
@@ -97,19 +107,14 @@ async function nativeInfo(
   if (
     !metadata.isFile() ||
     metadata.isSymbolicLink() ||
-    (metadata.mode & 0o111) === 0 ||
+    (process.platform !== "win32" && (metadata.mode & 0o111) === 0) ||
     (await realpath(command)) !== command
   )
     throw refused();
   const file = await open(command, "r");
   try {
     const header = Buffer.alloc(4);
-    if (
-      (await file.read(header, 0, 4, 0)).bytesRead !== 4 ||
-      (process.platform === "linux"
-        ? !header.equals(Buffer.from([0x7f, 0x45, 0x4c, 0x46]))
-        : ![0xfeedfacf, 0xcffaedfe, 0xcafebabe, 0xbebafeca].includes(header.readUInt32LE()))
-    )
+    if ((await file.read(header, 0, 4, 0)).bytesRead !== 4 || !isNativeProgram(header))
       throw refused();
   } finally {
     await file.close();

@@ -40,7 +40,6 @@ function desktopIdentity(_profile: DesktopProfile) {
     root,
     keyDigest: seams.captureKey,
     markerDigest: "2".repeat(64),
-    rootChangeTime: "fixture",
   };
 }
 let operations: Pick<

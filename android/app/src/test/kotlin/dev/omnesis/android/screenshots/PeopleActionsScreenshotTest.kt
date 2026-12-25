@@ -250,12 +250,12 @@ class PeopleActionsScreenshotTest {
     }
 
     private fun candidate(
-        id: String, name: String, verdict: String?, reason: String?, needsOperator: Boolean? = null, judged: MergeJudgement? = null,
+        id: String, name: String, verdict: String?, reason: String?, judged: MergeJudgement? = null,
     ) = MergeCandidate(
         id = id, clusterId = id,
         resolvedSideA = listOf(MergeRulePerson("p-$id", name, aliases = listOf(MergeRuleSide("email", "$id@example.com")))),
         resolvedSideB = listOf(MergeRulePerson("q-$id", "$name (mobile)", aliases = listOf(MergeRuleSide("phone", "+1 (555) 010-0143")))),
-        adjudicationVerdict = verdict, adjudicationReason = reason, needsOperator = needsOperator, judgement = judged,
+        adjudicationVerdict = verdict, adjudicationReason = reason, judgement = judged,
     )
 
     @Test
@@ -276,10 +276,11 @@ class PeopleActionsScreenshotTest {
     }
 
     @Test
-    @Config(fontScale = 1.6f)
+    @Config(fontScale = 1.6f, qualifiers = "w411dp-h2200dp-xxhdpi")
     fun merge_candidates_large_text() = capture("merge_candidates_large_text") { Opinions() }
 
     @Test
+    @Config(qualifiers = "w411dp-h1500dp-xxhdpi")
     fun merge_candidates_with_opinions() = capture("merge_candidates_opinions") { Opinions() }
 
     @Composable
@@ -288,10 +289,12 @@ class PeopleActionsScreenshotTest {
             state = Loadable.Content(
                 MergeCandidatesResponse(
                     items = listOf(
-                        candidate("maya", "Maya Reeves", "unsure", "The two share a first name and a project, but never an address.", needsOperator = true),
-                        candidate("jamie", "Jamie Lopez", null, null, judged = judgement.copy(lane = "merge-held", score = 0.71)),
+                        candidate("maya", "Maya Reeves", "unsure", "The two share a first name and a project, but never an address."),
+                        candidate("jamie", "Jamie Lopez", null, null, judged = judgement.copy(lane = "merge", enforced = false)),
+                        candidate("david", "David Lin", null, null, judged = judgement.copy(lane = "unavailable", score = null)),
+                        candidate("sarah", "Sarah Mendez", null, null),
                     ),
-                    counts = MergeCandidateCounts(pending = 2),
+                    counts = MergeCandidateCounts(pending = 4),
                 ),
             ),
             onBack = {}, onRetry = {}, iconFor = iconFor,
@@ -320,19 +323,16 @@ class PeopleActionsScreenshotTest {
     )
 
     @Composable
-    private fun Decision(record: DecisionRecord, technical: Boolean = false) = GroupedPage {
+    private fun Decision(record: DecisionRecord) = GroupedPage {
         RowGroup {
-            row { GroupedContent { JudgementRecord(judgement, "Maya Reeves and Maya (mobile)", record, startTechnical = technical) } }
+            row { GroupedContent { JudgementRecord(judgement, record) } }
         }
     }
 
     @Test
+    @Config(sdk = [34], qualifiers = "w411dp-h1300dp-xxhdpi")
     fun judge_decision() = capture("judge_decision") { Decision(decision) }
 
     @Test
-    @Config(sdk = [34], qualifiers = "w411dp-h1300dp-xxhdpi")
-    fun judge_decision_technical() = capture("judge_decision_technical") { Decision(decision, technical = true) }
-
-    @Test
-    fun judge_decision_missing() = capture("judge_decision_missing") { Decision(DecisionRecord.Missing, technical = true) }
+    fun judge_decision_missing() = capture("judge_decision_missing") { Decision(DecisionRecord.Missing) }
 }

@@ -7,8 +7,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Density
 import com.github.takahirom.roborazzi.captureRoboImage
+import dev.omnesis.android.R
 import dev.omnesis.android.designsystem.theme.OmnesisTheme
 import dev.omnesis.android.transport.GatewayException
 import dev.omnesis.android.transport.dto.PrivacySubscriptionFiring
@@ -40,6 +42,7 @@ import dev.omnesis.android.ui.watches.WatchAction
 import dev.omnesis.android.ui.watches.WatchActionResult
 import dev.omnesis.android.ui.watches.WatchCompileRecordContent
 import dev.omnesis.android.ui.watches.WatchCompileUi
+import dev.omnesis.android.ui.watches.WatchConfirmDialog
 import dev.omnesis.android.ui.watches.WatchDeliveryContent
 import dev.omnesis.android.ui.watches.WatchDestinationChoice
 import dev.omnesis.android.ui.watches.WatchDetailContent
@@ -254,6 +257,22 @@ class WatchPageScreenshotTest {
                 )
             }
         }
+        both("watch-hook-editor-older-gateway") {
+            WatchHookEditor(
+                app = "Studio assistant", hook = signed, askConnections = connections, ui = WatchManageUi(),
+                onSave = {}, onUseApp = {},
+            )
+        }
+    }
+
+    @Test fun removal() = capture("watch-page-remove", dark = false) {
+        WatchConfirmDialog(
+            title = stringResource(R.string.watch_remove_title),
+            message = stringResource(R.string.watch_remove_message),
+            confirm = stringResource(R.string.watch_remove),
+            onConfirm = {},
+            onDismiss = {},
+        )
     }
 
     @Test fun historyAndCompile() {

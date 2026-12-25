@@ -45,7 +45,7 @@ public struct PairingRequestBannerState: Equatable, Sendable {
     }
 
     /// The two kinds keep their ids apart, so one of each with the same id counts twice.
-    private static func waitingIds(
+    static func waitingIds(
         _ requests: [GatewayPairingApprovalRequest],
         _ tailscale: [TailscaleJoinRequest],
         nowMillis: Double
@@ -118,6 +118,11 @@ public final class PendingPairingRequests {
         guard current == generation, !frozen else { return }
         requests = incoming
         tailscaleRequests = joins
+    }
+
+    /// How many devices can still be decided at `nowMillis`.
+    func waitingCount(nowMillis: Double) -> Int {
+        PairingRequestBannerState.waitingIds(requests, tailscaleRequests, nowMillis: nowMillis).count
     }
 
     /// Asks the one gateway for the kinds this phone reviews, and nothing for the others.

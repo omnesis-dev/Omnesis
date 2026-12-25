@@ -54,8 +54,10 @@ import dev.omnesis.android.ui.sources.SourceAdminUi
 internal fun AddSourceFlowContent(
     flow: AddSourceFlow,
     widgetHost: WidgetHost?,
-    /** Back to the catalogue. */
+    /** Back to where the setup was opened from. */
     onLeave: () -> Unit,
+    /** On to the whole catalogue; null where the setup was not opened from it. */
+    onAddAnother: (() -> Unit)?,
     /** Leaves for the list of sources. */
     onDone: () -> Unit,
     onOpenSource: (String) -> Unit,
@@ -100,7 +102,7 @@ internal fun AddSourceFlowContent(
             }
             is AddSourceFlow.Stage.SignInFailed ->
                 SignInFailedContent(stage.problem, stage.problem.areCredentialsRejected && flow.offer.credentials != null, flow)
-            is AddSourceFlow.Stage.Done -> ReportStage(stage.report, onAddAnother = onLeave, onDone = onDone)
+            is AddSourceFlow.Stage.Done -> ReportStage(stage.report, onAddAnother = onAddAnother, onDone = onDone)
             is AddSourceFlow.Stage.Notice -> Closing(NoteTone.INFO, stage.text, onLeave)
             is AddSourceFlow.Stage.Failed -> Closing(NoteTone.DANGER, stage.text, onLeave)
         }
@@ -245,11 +247,11 @@ private fun AccountChoice(flow: AddSourceFlow, offer: AccountOffer) {
 
 /** What came of it, one line for every source. */
 @Composable
-private fun ReportStage(report: AddSourceReport, onAddAnother: () -> Unit, onDone: () -> Unit) {
+private fun ReportStage(report: AddSourceReport, onAddAnother: (() -> Unit)?, onDone: () -> Unit) {
     report.lines.forEach { SetupNote(if (it.isRefusal) NoteTone.WARNING else NoteTone.SUCCESS, title = it.title.text(), text = it.detail?.text()) }
     SignInAftermath(report.notices, report.accessEndsAt)
     AccessPrimaryButton(stringResource(R.string.add_source_done), enabled = true, onClick = onDone)
-    GroupedSecondaryButton(stringResource(R.string.add_source_add_another), onClick = onAddAnother)
+    onAddAnother?.let { GroupedSecondaryButton(stringResource(R.string.add_source_add_another), onClick = it) }
 }
 
 /** What the provider said once the sign-in was through. */

@@ -137,3 +137,11 @@ describe("@omnesis/core/private-files", () => {
     expect(facade.ensurePrivateDirSync).toBe(security.ensurePrivateDirSync);
   });
 });
+
+describe("@omnesis/core/logger", () => {
+  test("exports the root logger through a subpath that loads nothing else", async () => {
+    const facade = await import("@omnesis/core/logger");
+    const root = await import("../logger.js");
+    expect(facade.createLogger).toBe(root.createLogger);
+  });
+});

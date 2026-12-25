@@ -199,6 +199,52 @@ describe("a connection that ends and comes back", () => {
     expect(ui.get("chat-input").props.value).toBe("When is the race?");
   });
 
+  describe("while its computer answers late", () => {
+    const { connection: _, ...rest } = readyState;
+    const late: LifecycleState = { ...rest, phase: "waiting" };
+    const begin = async () => {
+      stopClock();
+      const opened = await openTestApp({ ...readyState, installationId: "home-1" });
+      ({ app, ui } = opened);
+      app.show("settings");
+      await ui.settle();
+      return { library: app.library, lifecycle: opened.lifecycle };
+    };
+
+    it("keeps the library and its pages through a short outage", async () => {
+      const { library: before, lifecycle } = await begin();
+      const page = app.nav.top;
+      lifecycle.state = late;
+      await pass(ui, 40_000);
+      expect(app.library).toBe(before);
+      lifecycle.state = { ...readyState, installationId: "home-1" };
+      await pass(ui, 10_000);
+      expect(app.library).toBe(before);
+      expect(app.nav.top).toBe(page);
+      // Each outage is given its own time.
+      lifecycle.state = late;
+      await pass(ui, 40_000);
+      expect(app.library).toBe(before);
+    });
+
+    it("closes the library once the outage lasts", async () => {
+      const { lifecycle } = await begin();
+      lifecycle.state = late;
+      await pass(ui, 60_000);
+      expect(app.session.library).toBeUndefined();
+    });
+
+    it.each([{ stopped: true }, { retired: true }, { pending: "restore" as const }])(
+      "closes the library at once when it is %o",
+      async (why) => {
+        const { lifecycle } = await begin();
+        lifecycle.state = { ...late, ...why };
+        await pass(ui, 6_000);
+        expect(app.session.library).toBeUndefined();
+      },
+    );
+  });
+
   it("starts afresh when another library opens", async () => {
     await open();
     await ui.act("chat-input", "change", "When is the race?");
@@ -301,11 +347,51 @@ describe("what waits for the owner", () => {
     });
   });
 
-  it("is counted in the sidebar and named above the page", async () => {
+  it("has one sidebar row with the number, which opens the only request itself", async () => {
     await open();
-    expect(ui.get("sidebar-place-assistants").props.count).toBe(1);
-    expect(ui.get("sidebar-place-devices").props.count).toBeUndefined();
-    expect(ui.get("approval-strip").props.title).toContain("asking to connect");
+    expect(ui.get("sidebar-approvals").props).toMatchObject({
+      title: "Approvals waiting",
+      count: 1,
+      selected: false,
+    });
+    expect(ui.get("sidebar-place-assistants").props.count).toBeUndefined();
+    await ui.act("sidebar-approvals");
+    expect(ui.page.name).toBe("connection-request");
+    await ui.act("sidebar-approvals");
+    expect(app.nav.stack).toHaveLength(2);
+  });
+
+  it("opens the page that lists them when several wait, and is gone once none does", async () => {
+    library.on("GET", "/admin/cloud-pairing/requests", {
+      items: [
+        {
+          requestId: "d1",
+          kind: "ios",
+          name: "Maya’s phone",
+          status: "pending",
+          verificationCode: "0417 92",
+          expiresAt: Date.now() + 600_000,
+        },
+      ],
+    });
+    await open();
+    expect(ui.get("sidebar-approvals").props.count).toBe(2);
+    await ui.act("sidebar-approvals");
+    expect(ui.page.name).toBe("approvals");
+    expect(ui.get("sidebar-approvals").props.selected).toBe(true);
+    expect(ui.get("sidebar-place-ask").props.selected).toBe(false);
+    // From a request opened there, the row leads back to the list.
+    await ui.act("approval-device-d1");
+    await ui.act("sidebar-approvals");
+    expect(ui.page.name).toBe("approvals");
+    expect(app.nav.stack).toHaveLength(2);
+    library.on("GET", "/portal/api/access/pending", { pendingRequests: [] });
+    library.on("GET", "/admin/cloud-pairing/requests", { items: [] });
+    await app.library.approvals.refresh();
+    await ui.settle();
+    expect(ui.find("sidebar-approvals")).toBeUndefined();
+    expect(ui.get("sidebar-place-ask").props.selected).toBe(true);
+    expect(ui.find("approvals-none")).toBeDefined();
   });
 });
 

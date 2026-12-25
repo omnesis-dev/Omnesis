@@ -634,19 +634,23 @@ extension ModelManagement {
         return backend
     }
 
-    /// The Add backend form's line under a preset's name.
-    static func addBackendNote(_ preset: ProviderPreset) -> String {
-        let note = "Configuring \(preset.name) — add your API key; the URL is pre-filled."
-        return preset.decision == nil ? note : note + " Its decision models are set up too, with the same key."
+    /// What the Add backend form says under a provider's name; nil is a server of the owner's own.
+    static func addBackendNote(_ preset: ProviderPreset?) -> String {
+        guard let preset else {
+            return String(localized: "Use any OpenAI-compatible server. Every model can choose from what it serves.")
+        }
+        return preset.decision == nil
+            ? String(localized: "Add your API key. The address is filled in.")
+            : String(localized: "One key serves its OpenAI-compatible models and its decision models.")
     }
 
-    /// What a backend serves, as its row in the Backends list says it.
+    /// What a backend serves, as its page says it.
     static func servesLabel(_ status: BackendStatus) -> String {
-        if status.transcriptionOnly == true { return "Speech-to-text models" }
+        if status.transcriptionOnly == true { return String(localized: "Speech-to-text models") }
         return switch (status.servesOpenAI, status.decision != nil) {
-        case (true, true): "OpenAI-compatible and decision models"
-        case (false, true): "Decision models"
-        default: "OpenAI-compatible models"
+        case (true, true): String(localized: "OpenAI-compatible and decision models")
+        case (false, true): String(localized: "Decision models")
+        default: String(localized: "OpenAI-compatible models")
         }
     }
 

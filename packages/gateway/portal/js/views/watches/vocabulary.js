@@ -155,28 +155,6 @@ export function subscriptionGroundingIsQuiet(grounding) {
     || grounding.liveness !== "active";
 }
 
-/**
- * A denied watch is revocable too: denial leaves the watch open to revision by
- * the integration, so revoking it is the operator's path to making it
- * purgeable.
- */
-export function canRevokePrivacySubscription(status) {
-  return (
-    status === "pending_approval" ||
-    status === "active" ||
-    status === "paused" ||
-    status === "denied"
-  );
-}
-
-/**
- * Hard delete is offered only once a watch is terminal: revocation or expiry
- * is what makes a watch deletable, so the two affordances never coexist.
- */
-export function canPurgePrivacySubscription(status) {
-  return status === "revoked" || status === "expired";
-}
-
 export function firingDeliveryStatusLabel(status) {
   const labels = {
     pending: "Queued",

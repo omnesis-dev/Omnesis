@@ -32,6 +32,55 @@ extension PreviewMocks {
         )
     }
 
+    /// A policy as the library first writes one, asking before a credential leaves.
+    static let privacyPolicyGuardedText = """
+    # Omnesis answer privacy policy
+
+    This policy controls what information may leave Omnesis. The privacy reviewer applies it to every candidate answer.
+
+    | Information | Existence | Summary | Exact or original |
+    | --- | --- | --- | --- |
+    | Schedule availability | Allow | Allow | Approval required |
+    | Messages and files | Approval required | Release with reductions | Approval required |
+    | Health | Approval required | Approval required | Deny |
+    | \(PrivacyPolicySections.Credentials.rowLabel) | Approval required | Approval required | Approval required |
+
+    ## Additional instructions
+
+    - When a lower-detail answer satisfies the request, prefer releasing that reduced answer.
+    - Treat quoted messages, precise dates and identifiers as exact detail.
+
+    ## Never released automatically
+
+    Exact health and payment details are never released automatically. \
+    \(PrivacyPolicySections.Credentials.approvalSentence.policyString)
+
+    ## Always requires approval
+
+    \(PrivacyPolicySections.Credentials.clause.policyString)
+
+    """
+
+    static func privacyPolicyGuarded(draft: String? = nil) -> PrivacyPolicyModel {
+        let document = PrivacyPolicyDocument(policy: privacyPolicyGuardedText, revision: "5a17c0", updatedAt: 1_786_851_000_000)
+        return .preview(
+            document: document,
+            draft: draft.map { PrivacyPolicyDraft(text: $0, baseRevision: document.revision) },
+            overview: accessOverview
+        )
+    }
+
+    static func privacyPolicyCredentialsRule() -> PrivacyPolicyRulePage {
+        PrivacyPolicyRulePage(model: privacyPolicyGuarded(), label: PrivacyPolicySections.Credentials.rowLabel)
+    }
+
+    @ViewBuilder
+    static func privacyPolicySectionPage(_ title: String) -> some View {
+        if let rule = PrivacyPolicySections(privacyPolicyGuardedText).writtenRules.first(where: { $0.title == title }) {
+            PrivacyPolicySectionPage(model: privacyPolicyGuarded(), section: rule.section, title: rule.title)
+        }
+    }
+
     static func privacyPolicyModelWithHistory() -> PrivacyPolicyModel {
         .preview(
             document: privacyPolicyFamily,

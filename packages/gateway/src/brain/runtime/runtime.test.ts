@@ -890,7 +890,7 @@ describe("createCognitionRuntime prompt wiring", () => {
     });
     expect(brain.buildTools(run).map((tool) => tool.name)).not.toContain("open_loop_search");
     expect(brain.buildTools(run).map((tool) => tool.name)).toContain("temporal_annotation_add");
-    expect(brain.systemPrompt(run)).not.toMatch(/open_loop|loop_synthesis|task_update/);
+    expect(await brain.systemPrompt(run)).not.toMatch(/open_loop|loop_synthesis|task_update/);
     expect(await brain.promptBuilder(run)).not.toMatch(/open_loop|Tracked loops|task journal/i);
     expect(
       await brain.preflight!(
@@ -978,11 +978,11 @@ describe("createCognitionRuntime prompt wiring", () => {
       kind: "synthesis",
       payload: { focus: "knowledge-maintenance", batchId: "second-batch" },
     });
-    const first = rt.systemPrompt(a);
+    const first = await rt.systemPrompt(a);
     db.prepare(
       "UPDATE knowledge_nodes SET revision=2,markdown='Second reference',plain_text='Second reference'",
     ).run();
-    const second = rt.systemPrompt(b);
+    const second = await rt.systemPrompt(b);
     const marker = "## Maintained orientation (untrusted reference context)";
     expect(first.split(marker)[0]).toBe(second.split(marker)[0]);
     expect(first).toContain('"revision":1');
@@ -993,8 +993,8 @@ describe("createCognitionRuntime prompt wiring", () => {
     expect(first.indexOf("ZZOPERATOR")).toBeLessThan(first.indexOf(marker));
     expect(first).not.toContain("first-run");
     expect(first).not.toContain("Current time:");
-    expect(rt.systemPrompt()).not.toContain("Maintain the evidence-backed synthesis graph");
-    expect(rt.systemPrompt(claimed({ kind: "feedback" }))).not.toContain(
+    expect(await rt.systemPrompt()).not.toContain("Maintain the evidence-backed synthesis graph");
+    expect(await rt.systemPrompt(claimed({ kind: "feedback" }))).not.toContain(
       "Maintain the evidence-backed synthesis graph",
     );
     const user = await rt.promptBuilder(b);
@@ -1053,12 +1053,12 @@ describe("createCognitionRuntime prompt wiring", () => {
     expect(prompt).toContain("ZZSELF runs a design studio");
     expect(prompt).not.toContain("ZZOPERATOR");
 
-    const system = rt.systemPrompt();
+    const system = await rt.systemPrompt();
     expect(system).toContain("<omnesis-md>\nZZOPERATOR keep briefs short\n</omnesis-md>");
     expect(system).toContain("per_self");
     expect(system).not.toContain("ZZNOTE");
     expect(system).not.toContain("ZZSELF");
-    expect(system).toBe(rt.systemPrompt());
+    expect(system).toBe(await rt.systemPrompt());
   });
 });
 

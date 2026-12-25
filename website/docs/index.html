@@ -546,7 +546,10 @@
           resolves those mentions across sources, so an email address, a phone number and a
           contact-card name become one person. Email links contribute their decoded recipient
           addresses; message identifiers and message-link targets do not identify people. Ambiguous
-          cases appear as merge suggestions you confirm in the portal or the apps.
+          cases appear under <strong>Possible duplicates</strong> in the portal and the apps, where
+          you tick the people who are the same person and merge them. When something has looked at a
+          suggestion, one sentence says what Omnesis makes of it. If it is not sure, thinks the
+          people are different or could not check, nobody in that group starts ticked.
         </p>
         <p>
           With a decision model assigned, the decision model can judge the suggestions instead. Set
@@ -568,8 +571,8 @@
           <code>individualsDismissAt</code> (0.1) for the probability that both sides are people. A
           merge needs both merge cut points; either dismissal cut point dismisses. Every verdict, in
           either mode, appears on the suggestion or the merge rule it produced, in the portal and
-          the apps, with the model's scores and, until activity retention clears it, the request it
-          was sent.
+          the apps. <strong>Technical details</strong> there holds the model's scores and, until
+          activity retention clears it, the request it was sent.
         </p>
         <p>
           It also records references between documents (links, shared attachments, threads) in a

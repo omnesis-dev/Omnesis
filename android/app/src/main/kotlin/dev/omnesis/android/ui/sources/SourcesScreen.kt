@@ -6,7 +6,6 @@ package dev.omnesis.android.ui.sources
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -19,10 +18,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.outlined.Add
@@ -46,11 +43,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
@@ -69,7 +65,6 @@ import dev.omnesis.android.designsystem.components.SyncProgressIndicator
 import dev.omnesis.android.designsystem.theme.OmSpacing
 import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.designsystem.theme.OmnesisTheme
-import dev.omnesis.android.designsystem.theme.pill
 import dev.omnesis.android.transport.ws.DeviceSocket.ConnectionState
 import dev.omnesis.android.ui.common.GatewayErrorView
 import dev.omnesis.android.ui.common.Loadable
@@ -272,66 +267,27 @@ private fun RemovingSourceRow(row: SourceRemovalUi) {
     }
 }
 
-/** Borderless overview block (iOS `OverviewCard`): indexing pill, stat grid, embedding model. */
+/** What the page opens with: how the index is doing, and how much there is. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun OverviewHero(overview: SourcesOverview, modifier: Modifier = Modifier) {
     val c = OmTheme.colors
     val state = indexingState(overview)
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(OmSpacing.md)) {
-        // Indexing pill row
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(8.dp).clip(CircleShape).background(state.color))
-            Spacer(Modifier.width(8.dp))
-            Text(
-                state.word,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
-                letterSpacing = 0.5.sp,
-                color = state.color,
-            )
-            if (state.percent != null) {
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    "${state.percent}%",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = c.warning,
-                )
-            }
-        }
+        StatusLine(state.words, state.color)
 
         // Stats grid — leading aligned, fixed 16dp gaps
         FlowRow(horizontalArrangement = Arrangement.spacedBy(OmSpacing.lg), verticalArrangement = Arrangement.spacedBy(OmSpacing.sm)) {
-            StatCell(value = formatCount(overview.sourceCount), label = "sources")
-            overview.totalDocs?.let { StatCell(value = formatCount(it), label = "docs") }
-            overview.totalChunks?.let { StatCell(value = formatCount(it), label = "chunks") }
+            StatCell(value = formatCount(overview.sourceCount), label = pluralStringResource(R.plurals.sources_stat_sources, shownQuantity(overview.sourceCount)))
+            overview.totalDocs?.let { StatCell(value = formatCount(it), label = pluralStringResource(R.plurals.sources_stat_documents, shownQuantity(it))) }
             val showDisk = (overview.diskBytes ?: 0L) > 0L
-            if (showDisk) overview.diskSize?.let { StatCell(value = it, label = "on disk") }
-        }
-
-        // Embedding model row
-        overview.embeddingModel?.let { model ->
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(OmSpacing.sm)) {
-                Text(
-                    "EMBEDDING MODEL",
-                    Modifier.align(Alignment.CenterVertically),
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    letterSpacing = 0.5.sp,
-                    color = c.textMuted,
-                )
-                Text(
-                    model,
-                    Modifier.align(Alignment.CenterVertically),
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 11.sp,
-                    color = c.textSecondary,
-                )
-            }
+            if (showDisk) overview.diskSize?.let { StatCell(value = it, label = stringResource(R.string.sources_stat_on_disk)) }
         }
     }
 }
+
+/** The number a noun agrees with: [formatCount] shows a large one in thousands, whatever its last digits. */
+private fun shownQuantity(n: Int): Int = if (n >= 1_000) 1_000 else n
 
 @Composable
 private fun StatCell(value: String, label: String) {
@@ -416,26 +372,26 @@ private fun SourcesEmptyState(onAddSource: () -> Unit, onRefresh: () -> Unit, mo
 
 // MARK: - State derivation
 
-private data class IndexingPillState(val word: String, val color: androidx.compose.ui.graphics.Color, val percent: Int?)
+private data class IndexingState(val words: String, val color: androidx.compose.ui.graphics.Color)
 
 @Composable
-private fun indexingState(overview: SourcesOverview): IndexingPillState {
+private fun indexingState(overview: SourcesOverview): IndexingState {
     val c = OmTheme.colors
     val total = overview.totalDocs ?: 0
     // A document is "done" once the indexer has reached a terminal state for it:
     // indexed, or terminally errored (an un-embeddable/unreachable doc). Folding
-    // the errored docs into completion lets the pill reach 100% / UP TO DATE once
+    // the errored docs into completion lets this reach 100% and "Up to date" once
     // the indexer has caught up, instead of stalling under it forever on the
     // handful it can never embed.
     val done = (overview.totalIndexed ?: 0) + (overview.totalIndexErrors ?: 0)
     return when {
         !overview.enabled || overview.indexLabel == "Indexer off" ->
-            IndexingPillState("INDEXER OFF", c.textMuted, null)
+            IndexingState(stringResource(R.string.sources_indexer_off), c.textMuted)
         total > 0 && done >= total ->
-            IndexingPillState("UP TO DATE", c.success, null)
+            IndexingState(stringResource(R.string.sources_up_to_date), c.success)
         else -> {
             val pct = if (total > 0) ((done.toDouble() / total) * 100).toInt().coerceIn(0, 100) else 0
-            IndexingPillState("INDEXING", c.warning, pct)
+            IndexingState(stringResource(R.string.sources_indexing, pct), c.warning)
         }
     }
 }
@@ -444,8 +400,8 @@ private fun indexingState(overview: SourcesOverview): IndexingPillState {
 
 private fun sampleContent() = SourcesContent(
     overview = SourcesOverview(
-        sourceCount = 5, totalDocs = 165_100, totalChunks = 426_100, diskSize = "4 GB",
-        embeddingModel = "nomic-embed-text-v1.5.Q8_0.gguf", indexLabel = "Indexing",
+        sourceCount = 5, totalDocs = 165_100, diskSize = "4 GB",
+        indexLabel = "Indexing",
         enabled = true, totalIndexed = 163_500, diskBytes = 4_000_000_000L,
     ),
     sources = listOf(

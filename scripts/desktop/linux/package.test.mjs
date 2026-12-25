@@ -8,7 +8,6 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
-  statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -305,6 +304,13 @@ describe("the desktop files", () => {
   });
 });
 
+// The runtime copies the launcher with its mode, so the mode Git records is the
+// one every Linux checkout gives it; Windows file systems keep no execute bits.
 test("the launcher of the runtime can be started", () => {
-  expect(statSync(new URL("runtime-launcher.sh", import.meta.url)).mode & 0o111).toBe(0o111);
+  const entry = execFileSync(
+    "git",
+    ["ls-files", "--stage", "--", "scripts/desktop/linux/runtime-launcher.sh"],
+    { cwd: repository, encoding: "utf8" },
+  );
+  expect(entry.split(" ")[0]).toBe("100755");
 });

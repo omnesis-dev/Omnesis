@@ -31,6 +31,9 @@ export class ProcessOutput {
   private remainingMs: number;
   private startedAt = 0;
   private stopped = false;
+  private complete = false;
+  private delivering = false;
+  private seen = 0;
   private resolveStopped!: () => void;
   private readonly stoppedSignal = new Promise<void>((resolve) => {
     this.resolveStopped = resolve;
@@ -46,7 +49,7 @@ export class ProcessOutput {
     if (!stream) return;
     this.stream = stream;
     this.delivery = this.drain(stream).catch((error: unknown) => {
-      if (this.stopped) return;
+      if (this.stopped || this.complete) return;
       this.stop();
       this.opts.consumerFailed(error);
     });
@@ -57,12 +60,15 @@ export class ProcessOutput {
     // keeps that flush from starting a second consumer before the first ACK.
     for await (const chunk of stream as AsyncIterable<Buffer>) {
       if (this.stopped) break;
+      this.seen += chunk.length;
       if (!this.opts.consume) {
         this.captured.push(chunk);
         continue;
       }
       this.pauseBudget();
+      this.delivering = true;
       await this.deliver(chunk);
+      this.delivering = false;
       this.resumeBudget();
     }
   }
@@ -75,6 +81,20 @@ export class ProcessOutput {
     ) {
       await this.opts.consume!(chunk.subarray(start, start + PROCESS_OUTPUT_CHUNK_BYTES));
     }
+  }
+
+  /** Bytes read so far, and whether a consumer is still handling one of them. */
+  progress(): { bytes: number; delivering: boolean } {
+    return { bytes: this.seen, delivering: this.delivering };
+  }
+
+  /**
+   * Every byte the writer produced has been read and delivered: end here even
+   * though the pipe has not ended, because another process may still hold it.
+   */
+  markComplete(): void {
+    this.complete = true;
+    this.stream?.destroy();
   }
 
   /** Kill/join must never wait for an unresponsive output consumer. */
