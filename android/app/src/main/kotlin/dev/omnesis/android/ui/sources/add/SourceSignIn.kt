@@ -303,7 +303,7 @@ class SourceSignIn(
                 if (answerProblem != null) hasReturned = false
             }
             is SignInReturn.Refused -> {
-                flowId?.let { stop(it, back.denied) }
+                flowId?.let { stop(it, back) }
                 val reason = if (back.denied) R.string.add_source_declined else R.string.add_source_refused_by_provider
                 ended = Outcome.Failed(SignInProblem(words(reason)))
                 readNow()
@@ -324,9 +324,9 @@ class SourceSignIn(
         readNow()
     }
 
-    private fun stop(flowId: String, denied: Boolean = false) {
+    private fun stop(flowId: String, refused: SignInReturn.Refused? = null) {
         this.flowId = null
-        detached.launch { runCatching { gateway.cancelSignIn(flowId, denied) } }
+        detached.launch { runCatching { gateway.cancelSignIn(flowId, refused) } }
     }
 
     /** Sends the last page's address, or the code in it. */

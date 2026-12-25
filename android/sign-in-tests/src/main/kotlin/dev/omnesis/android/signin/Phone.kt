@@ -11,6 +11,7 @@ import androidx.test.uiautomator.Direction
 import androidx.test.uiautomator.StaleObjectException
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
+import androidx.test.uiautomator.Until
 import dev.omnesis.android.journeys.JourneyGateway
 
 /** The phone as a person sees it: the app and Chrome, found by what they show. */
@@ -108,8 +109,17 @@ class Phone(private val gateway: JourneyGateway) {
         shell("am force-stop $APP")
     }
 
+    /** The app opens a decision that waits for the owner by itself; leaves it for later when there is one. */
+    fun leaveDecision() {
+        val decision = By.pkg(APP).text("Approve change")
+        if (look(decision, 10_000) == null) return
+        device.pressBack()
+        device.wait(Until.gone(decision), STEP_MS)
+    }
+
     fun openSources() {
         open()
+        leaveDecision()
         tap(By.pkg(APP).desc("Menu"), LONG_MS)
         tap("Sources")
     }

@@ -490,10 +490,12 @@ fun HomeScaffold(
 
     // The queue read on becoming active, once it has an answer. An explicit launch names its
     // own destination and fences reads started before it. Capture keeps its microphone and
-    // unsaved draft; the waiting offer is handled as soon as the capture screen closes.
-    LaunchedEffect(pendingApprovalToPresent, setupPresenting, currentRoute) {
+    // unsaved draft, and a source being added keeps its place, above all on the way back from its
+    // sign-in in the browser; the waiting offer is handled as soon as either closes.
+    val isSettingUpSource = vm.isSettingUpSource
+    LaunchedEffect(pendingApprovalToPresent, setupPresenting, isSettingUpSource, currentRoute) {
         if (vm.setupPresenting.value || pendingApprovalToPresent == null ||
-            currentRoute?.startsWith("capture") == true
+            isSettingUpSource || currentRoute?.startsWith("capture") == true
         ) return@LaunchedEffect
         val offer = vm.takePendingApprovalToPresent(
             explicitLaunchPending = latestHasExplicitLaunch,
