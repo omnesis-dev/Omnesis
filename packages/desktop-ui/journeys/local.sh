@@ -34,6 +34,18 @@ stop_application() {
   return 1
 }
 
+# A desktop service that the application woke is outside its group and may still write to its home,
+# so a removal can find a folder that just filled again. What is left behind is a temporary folder:
+# it never changes whether the journeys passed.
+remove_state() {
+  local i
+  for ((i = 0; i < 20; i++)); do
+    rm -rf "$OMNESIS_JOURNEYS_STATE" 2>/dev/null && return 0
+    sleep 0.1
+  done
+  echo "Left $OMNESIS_JOURNEYS_STATE behind: something still writes to it." >&2
+}
+
 case ${1:-} in
 start)
   stop_application
@@ -80,7 +92,7 @@ output=${1:?Name a folder for the pictures.}
 shift
 export OMNESIS_JOURNEYS_STATE
 OMNESIS_JOURNEYS_STATE=$(mktemp -d)
-trap 'stop_application; rm -rf "$OMNESIS_JOURNEYS_STATE"' EXIT
+trap 'stop_application; remove_state' EXIT
 node -e '
   const [script, state, library] = process.argv.slice(1);
   const start = (kind) => [script, "start", kind];

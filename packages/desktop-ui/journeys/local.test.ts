@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import {
   copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -71,6 +72,48 @@ wait
       expect(homes.size).toBe(2);
     } finally {
       rmSync(state, { recursive: true, force: true });
+    }
+  },
+);
+
+it.skipIf(process.platform !== "linux").each([
+  { journeys: 0, removals: 1 },
+  { journeys: 0, removals: 99 },
+  { journeys: 3, removals: 99 },
+])(
+  "exits as the journeys did ($journeys) when its folder resists $removals removals",
+  ({ journeys, removals }) => {
+    const bin = mkdtempSync(join(tmpdir(), "omnesis-journeys-bin-"));
+    try {
+      const count = join(bin, "count");
+      writeFileSync(count, "");
+      // The first call to node writes the target; the second plays the journeys.
+      writeFileSync(
+        join(bin, "node"),
+        `#!/usr/bin/env bash\n[[ $1 != --import ]] || exit ${journeys}\n`,
+        { mode: 0o755 },
+      );
+      writeFileSync(
+        join(bin, "rm"),
+        `#!/usr/bin/env bash
+echo >> "${count}"
+(($(wc -l < "${count}") > ${removals})) || exit 1
+exec /bin/rm "$@"
+`,
+        { mode: 0o755 },
+      );
+      const { status } = spawnSync(
+        new URL("./local.sh", import.meta.url).pathname,
+        [join(bin, "out")],
+        {
+          env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, TMPDIR: bin },
+          timeout: 10000,
+        },
+      );
+      expect(status).toBe(journeys);
+      expect(readdirSync(bin).some((name) => name.startsWith("tmp."))).toBe(removals > 20);
+    } finally {
+      rmSync(bin, { recursive: true, force: true });
     }
   },
 );
