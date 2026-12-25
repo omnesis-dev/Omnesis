@@ -1,0 +1,6 @@
+{
+  "area": "renderers",
+  "changed": "gtk",
+  "status": "settled",
+  "reason": "Only the GTK binding releases signal handlers on the garbage collector's thread, which GLib does not allow beside the main loop. The Windows projection hands a XAML object back to the thread it belongs to."
+}

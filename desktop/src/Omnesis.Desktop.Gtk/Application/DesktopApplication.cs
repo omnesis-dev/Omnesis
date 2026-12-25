@@ -75,6 +75,7 @@ internal sealed class DesktopApplication
             Toolkit.Register(null);
             // An application that starts in the background and is already there has nothing to do.
             if (startsHidden && Toolkit.GetIsRemote()) return 0;
+            ReleaseGuard.Start();
             return Toolkit.RunWithSynchronizationContext(arguments);
         }
         finally
