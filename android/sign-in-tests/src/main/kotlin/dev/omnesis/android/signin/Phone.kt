@@ -93,6 +93,7 @@ class Phone(private val gateway: JourneyGateway) {
     fun pair() {
         shell("pm clear $APP")
         for (permission in listOf("CAMERA", "POST_NOTIFICATIONS")) shell("pm grant $APP android.permission.$permission")
+        waitForGateway()
         val pairing = gateway.mintPairing("Sign-in phone")
         open()
         // A tap that lands while the launch screen is still leaving is dropped.
@@ -204,11 +205,15 @@ class Phone(private val gateway: JourneyGateway) {
     /** Takes the phone off every network, or puts it back; its own address goes on working. */
     fun connect(isConnected: Boolean) {
         shell("cmd connectivity airplane-mode ${if (isConnected) "disable" else "enable"}")
-        if (!isConnected) return
+        if (isConnected) waitForGateway()
+    }
+
+    /** Waits until the phone reaches the gateway; an emulator has no network yet when it says it has started. */
+    private fun waitForGateway() {
         val (host, port) = gateway.hostAndPort.split(':')
         val deadline = System.currentTimeMillis() + LONG_MS
         while (runCatching { Socket().use { it.connect(InetSocketAddress(host, port.toInt()), 2_000) } }.isFailure) {
-            check(System.currentTimeMillis() < deadline) { "the network never came back" }
+            check(System.currentTimeMillis() < deadline) { "the phone never reached the gateway" }
             Thread.sleep(500)
         }
     }
