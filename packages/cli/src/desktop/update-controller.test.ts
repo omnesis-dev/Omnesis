@@ -201,7 +201,7 @@ function claimOnStart(f: Awaited<ReturnType<typeof fixture>>) {
   });
 }
 
-test("one action downloads, verifies, prepares, backs up and opens a release without asking again", async () => {
+test("one action downloads, verifies, prepares and opens a release without a snapshot", async () => {
   const f = await fixture();
   const available = await f.controller.handle("updateCheck", {}, f.context);
   expect(available.phase).toBe("available");
@@ -446,4 +446,28 @@ test("a source build or a library never started reports no application update in
   const f = await fixture();
   const unpackaged = new DesktopUpdateController(f.profile, { ...f.operations, epoch: () => null });
   expect((await unpackaged.handle("updateStatus", {}, f.context)).phase).toBe("idle");
+});
+
+test("a manual replacement supersedes an interrupted verified download before collection pauses", async () => {
+  const f = await fixture();
+  const available = await f.controller.handle("updateCheck", {}, f.context);
+  f.operations.closeTransport.mockRejectedValueOnce(new Error("interrupted before stop"));
+  await expect(
+    f.controller.handle("updateApply", { confirmationId: available.confirmationId }, f.context),
+  ).rejects.toMatchObject({ code: "UPDATE_FAILED" });
+  const verified = await f.controller.handle("updateStatus", {}, f.context);
+  expect(verified.phase).toBe("verified");
+  const restarted = new DesktopUpdateController(f.profile, f.operations);
+  delete f.receipt.metadata.handoffVersion;
+  await expect(
+    restarted.handle("updateApply", { confirmationId: verified.confirmationId }, f.context),
+  ).rejects.toMatchObject({ code: "UPDATE_HANDOFF_INCOMPATIBLE" });
+  expect(f.operations.closeTransport).toHaveBeenCalledTimes(1);
+  f.setCurrent();
+  claimOnStart(f);
+  expect((await restarted.handle("updateStatus", {}, f.context)).phase).toBe(
+    "application-replaced",
+  );
+  expect((await restarted.handle("updateApplyCurrent", {}, f.context)).phase).toBe("complete");
+  expect(await listRetainedDesktopSnapshots(f.profile)).toEqual([]);
 });
