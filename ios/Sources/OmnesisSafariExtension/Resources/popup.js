@@ -457,7 +457,18 @@
     "chrome.notes.newNoteConnectFailed": "A new note could not open. Check the gateway connection and try again.",
     "chrome.notes.newNoteFailed": "A new note could not open. Try again.",
     "chrome.notes.unpairCheckError": "Could not check unsent notes. Try unpairing again.",
-    "chrome.notes.unpairConfirm": "Unpairing deletes this browser’s drafts, unsaved edits and unsent notes. Saved notes remain in Omnesis. Unpair?"
+    "chrome.notes.unpairConfirm": "Unpairing deletes this browser’s drafts, unsaved edits and unsent notes. Saved notes remain in Omnesis. Unpair?",
+    // The page a returned sign-in ends on
+    "chrome.signIn.finishing": "Finishing your sign-in…",
+    "chrome.signIn.finishingDetail": "Omnesis is connecting your account.",
+    "chrome.signIn.slow": "Go back to Omnesis",
+    "chrome.signIn.slowDetail": "The sign-in was handed over. The Omnesis tab shows how it went.",
+    "chrome.signIn.done": "Signed in",
+    "chrome.signIn.closeTab": "You can close this tab.",
+    "chrome.signIn.refused": "Sign-in declined",
+    "chrome.signIn.failed": "The sign-in did not finish",
+    "chrome.signIn.retryDetail": "Go back to the Omnesis tab to try again. You can close this tab.",
+    "chrome.signIn.over": "This sign-in is over"
   };
 
   // src/i18n/de.ts
@@ -823,7 +834,18 @@
     "chrome.notes.newNoteConnectFailed": "Eine neue Notiz konnte nicht geöffnet werden. Prüfen Sie die Gateway-Verbindung und versuchen Sie es erneut.",
     "chrome.notes.newNoteFailed": "Eine neue Notiz konnte nicht geöffnet werden. Versuchen Sie es erneut.",
     "chrome.notes.unpairCheckError": "Ungesendete Notizen konnten nicht geprüft werden. Versuchen Sie das Entkoppeln erneut.",
-    "chrome.notes.unpairConfirm": "Beim Entkoppeln werden Entwürfe, nicht gespeicherte Änderungen und ungesendete Notizen dieses Browsers gelöscht. Gespeicherte Notizen bleiben in Omnesis. Entkoppeln?"
+    "chrome.notes.unpairConfirm": "Beim Entkoppeln werden Entwürfe, nicht gespeicherte Änderungen und ungesendete Notizen dieses Browsers gelöscht. Gespeicherte Notizen bleiben in Omnesis. Entkoppeln?",
+    // The page a returned sign-in ends on
+    "chrome.signIn.finishing": "Anmeldung wird abgeschlossen…",
+    "chrome.signIn.finishingDetail": "Omnesis verbindet Ihr Konto.",
+    "chrome.signIn.slow": "Zurück zu Omnesis",
+    "chrome.signIn.slowDetail": "Die Anmeldung wurde übergeben. Der Omnesis-Tab zeigt das Ergebnis.",
+    "chrome.signIn.done": "Angemeldet",
+    "chrome.signIn.closeTab": "Sie können diesen Tab schließen.",
+    "chrome.signIn.refused": "Anmeldung abgelehnt",
+    "chrome.signIn.failed": "Die Anmeldung wurde nicht abgeschlossen",
+    "chrome.signIn.retryDetail": "Gehen Sie zum Omnesis-Tab zurück, um es erneut zu versuchen. Sie können diesen Tab schließen.",
+    "chrome.signIn.over": "Diese Anmeldung ist beendet"
   };
 
   // src/i18n/es.ts
@@ -1189,7 +1211,18 @@
     "chrome.notes.newNoteConnectFailed": "No se pudo abrir una nota nueva. Comprueba la conexión con el gateway e inténtalo de nuevo.",
     "chrome.notes.newNoteFailed": "No se pudo abrir una nota nueva. Inténtalo de nuevo.",
     "chrome.notes.unpairCheckError": "No se pudieron comprobar las notas sin enviar. Intenta desvincular de nuevo.",
-    "chrome.notes.unpairConfirm": "Al desvincular se eliminan los borradores, los cambios sin guardar y las notas sin enviar de este navegador. Las notas guardadas permanecen en Omnesis. ¿Desvincular?"
+    "chrome.notes.unpairConfirm": "Al desvincular se eliminan los borradores, los cambios sin guardar y las notas sin enviar de este navegador. Las notas guardadas permanecen en Omnesis. ¿Desvincular?",
+    // The page a returned sign-in ends on
+    "chrome.signIn.finishing": "Terminando el inicio de sesión…",
+    "chrome.signIn.finishingDetail": "Omnesis está conectando tu cuenta.",
+    "chrome.signIn.slow": "Vuelve a Omnesis",
+    "chrome.signIn.slowDetail": "El inicio de sesión se ha entregado. La pestaña de Omnesis muestra el resultado.",
+    "chrome.signIn.done": "Sesión iniciada",
+    "chrome.signIn.closeTab": "Puedes cerrar esta pestaña.",
+    "chrome.signIn.refused": "Inicio de sesión rechazado",
+    "chrome.signIn.failed": "El inicio de sesión no terminó",
+    "chrome.signIn.retryDetail": "Vuelve a la pestaña de Omnesis para intentarlo de nuevo. Puedes cerrar esta pestaña.",
+    "chrome.signIn.over": "Este inicio de sesión ha terminado"
   };
 
   // src/i18n/fr.ts
@@ -1555,7 +1588,18 @@
     "chrome.notes.newNoteConnectFailed": "Impossible d’ouvrir une nouvelle note. Vérifiez la connexion au gateway et réessayez.",
     "chrome.notes.newNoteFailed": "Impossible d’ouvrir une nouvelle note. Réessayez.",
     "chrome.notes.unpairCheckError": "Impossible de vérifier les notes non envoyées. Réessayez de désappairer.",
-    "chrome.notes.unpairConfirm": "Désappairer supprime les brouillons, modifications non enregistrées et notes non envoyées de ce navigateur. Les notes enregistrées restent dans Omnesis. Désappairer ?"
+    "chrome.notes.unpairConfirm": "Désappairer supprime les brouillons, modifications non enregistrées et notes non envoyées de ce navigateur. Les notes enregistrées restent dans Omnesis. Désappairer ?",
+    // The page a returned sign-in ends on
+    "chrome.signIn.finishing": "Fin de la connexion…",
+    "chrome.signIn.finishingDetail": "Omnesis connecte votre compte.",
+    "chrome.signIn.slow": "Revenez à Omnesis",
+    "chrome.signIn.slowDetail": "La connexion a été transmise. L’onglet Omnesis en montre le résultat.",
+    "chrome.signIn.done": "Connexion réussie",
+    "chrome.signIn.closeTab": "Vous pouvez fermer cet onglet.",
+    "chrome.signIn.refused": "Connexion refusée",
+    "chrome.signIn.failed": "La connexion n’a pas abouti",
+    "chrome.signIn.retryDetail": "Revenez à l’onglet Omnesis pour réessayer. Vous pouvez fermer cet onglet.",
+    "chrome.signIn.over": "Cette connexion est terminée"
   };
 
   // src/i18n/it.ts
@@ -1929,7 +1973,18 @@
     "chrome.notes.newNoteConnectFailed": "Impossibile aprire una nuova nota. Verifica la connessione al gateway e riprova.",
     "chrome.notes.newNoteFailed": "Impossibile aprire una nuova nota. Riprova.",
     "chrome.notes.unpairCheckError": "Impossibile verificare le note non inviate. Riprova a disabbinare.",
-    "chrome.notes.unpairConfirm": "Disabbinare elimina le bozze, le modifiche non salvate e le note non inviate di questo browser. Le note salvate restano in Omnesis. Disabbinare?"
+    "chrome.notes.unpairConfirm": "Disabbinare elimina le bozze, le modifiche non salvate e le note non inviate di questo browser. Le note salvate restano in Omnesis. Disabbinare?",
+    // The page a returned sign-in ends on
+    "chrome.signIn.finishing": "Accesso quasi completato…",
+    "chrome.signIn.finishingDetail": "Omnesis sta collegando il tuo account.",
+    "chrome.signIn.slow": "Torna a Omnesis",
+    "chrome.signIn.slowDetail": "L’accesso è stato consegnato. La scheda di Omnesis mostra com’è andata.",
+    "chrome.signIn.done": "Accesso effettuato",
+    "chrome.signIn.closeTab": "Puoi chiudere questa scheda.",
+    "chrome.signIn.refused": "Accesso rifiutato",
+    "chrome.signIn.failed": "L’accesso non è stato completato",
+    "chrome.signIn.retryDetail": "Torna alla scheda di Omnesis per riprovare. Puoi chiudere questa scheda.",
+    "chrome.signIn.over": "Questo accesso è terminato"
   };
 
   // src/i18n/ja.ts
@@ -2285,7 +2340,18 @@
     "chrome.notes.newNoteConnectFailed": "新しいメモを開けませんでした。gatewayの接続を確認して、もう一度お試しください。",
     "chrome.notes.newNoteFailed": "新しいメモを開けませんでした。もう一度お試しください。",
     "chrome.notes.unpairCheckError": "未送信のメモを確認できませんでした。もう一度ペアリング解除をお試しください。",
-    "chrome.notes.unpairConfirm": "ペアリングを解除すると、このブラウザの下書き、未保存の編集、未送信のメモが削除されます。保存したメモはOmnesisに残ります。解除しますか？"
+    "chrome.notes.unpairConfirm": "ペアリングを解除すると、このブラウザの下書き、未保存の編集、未送信のメモが削除されます。保存したメモはOmnesisに残ります。解除しますか？",
+    // The page a returned sign-in ends on
+    "chrome.signIn.finishing": "サインインを完了しています…",
+    "chrome.signIn.finishingDetail": "Omnesisがアカウントを接続しています。",
+    "chrome.signIn.slow": "Omnesisに戻ってください",
+    "chrome.signIn.slowDetail": "サインインを引き渡しました。結果はOmnesisのタブに表示されます。",
+    "chrome.signIn.done": "サインインしました",
+    "chrome.signIn.closeTab": "このタブは閉じてかまいません。",
+    "chrome.signIn.refused": "サインインが拒否されました",
+    "chrome.signIn.failed": "サインインを完了できませんでした",
+    "chrome.signIn.retryDetail": "Omnesisのタブに戻って、もう一度お試しください。このタブは閉じてかまいません。",
+    "chrome.signIn.over": "このサインインは終了しました"
   };
 
   // src/i18n/ko.ts
@@ -2641,7 +2707,18 @@
     "chrome.notes.newNoteConnectFailed": "새 메모를 열 수 없습니다. gateway 연결을 확인한 후 다시 시도하세요.",
     "chrome.notes.newNoteFailed": "새 메모를 열 수 없습니다. 다시 시도하세요.",
     "chrome.notes.unpairCheckError": "보내지 않은 메모를 확인할 수 없습니다. 페어링 해제를 다시 시도하세요.",
-    "chrome.notes.unpairConfirm": "페어링을 해제하면 이 브라우저의 초안, 저장하지 않은 편집 내용, 보내지 않은 메모가 삭제됩니다. 저장된 메모는 Omnesis에 남습니다. 페어링을 해제할까요?"
+    "chrome.notes.unpairConfirm": "페어링을 해제하면 이 브라우저의 초안, 저장하지 않은 편집 내용, 보내지 않은 메모가 삭제됩니다. 저장된 메모는 Omnesis에 남습니다. 페어링을 해제할까요?",
+    // The page a returned sign-in ends on
+    "chrome.signIn.finishing": "로그인을 마무리하는 중…",
+    "chrome.signIn.finishingDetail": "Omnesis가 계정을 연결하고 있습니다.",
+    "chrome.signIn.slow": "Omnesis로 돌아가세요",
+    "chrome.signIn.slowDetail": "로그인을 전달했습니다. 결과는 Omnesis 탭에 표시됩니다.",
+    "chrome.signIn.done": "로그인되었습니다",
+    "chrome.signIn.closeTab": "이 탭을 닫아도 됩니다.",
+    "chrome.signIn.refused": "로그인이 거부되었습니다",
+    "chrome.signIn.failed": "로그인을 마치지 못했습니다",
+    "chrome.signIn.retryDetail": "Omnesis 탭으로 돌아가 다시 시도하세요. 이 탭은 닫아도 됩니다.",
+    "chrome.signIn.over": "이 로그인은 종료되었습니다"
   };
 
   // src/i18n/pt.ts
@@ -3007,7 +3084,18 @@
     "chrome.notes.newNoteConnectFailed": "Não foi possível abrir uma nova nota. Verifique a conexão com o gateway e tente de novo.",
     "chrome.notes.newNoteFailed": "Não foi possível abrir uma nova nota. Tente de novo.",
     "chrome.notes.unpairCheckError": "Não foi possível verificar notas não enviadas. Tente desparear de novo.",
-    "chrome.notes.unpairConfirm": "Desparear exclui os rascunhos, edições não salvas e notas não enviadas deste navegador. As notas salvas continuam no Omnesis. Desparear?"
+    "chrome.notes.unpairConfirm": "Desparear exclui os rascunhos, edições não salvas e notas não enviadas deste navegador. As notas salvas continuam no Omnesis. Desparear?",
+    // The page a returned sign-in ends on
+    "chrome.signIn.finishing": "Concluindo o login…",
+    "chrome.signIn.finishingDetail": "O Omnesis está conectando sua conta.",
+    "chrome.signIn.slow": "Volte ao Omnesis",
+    "chrome.signIn.slowDetail": "O login foi entregue. A aba do Omnesis mostra o resultado.",
+    "chrome.signIn.done": "Login concluído",
+    "chrome.signIn.closeTab": "Você pode fechar esta aba.",
+    "chrome.signIn.refused": "Login recusado",
+    "chrome.signIn.failed": "O login não foi concluído",
+    "chrome.signIn.retryDetail": "Volte à aba do Omnesis para tentar de novo. Você pode fechar esta aba.",
+    "chrome.signIn.over": "Este login terminou"
   };
 
   // src/i18n/ru.ts
@@ -3393,7 +3481,18 @@
     "chrome.notes.newNoteConnectFailed": "Не удалось открыть новую заметку. Проверьте подключение к gateway и повторите.",
     "chrome.notes.newNoteFailed": "Не удалось открыть новую заметку. Повторите.",
     "chrome.notes.unpairCheckError": "Не удалось проверить неотправленные заметки. Попробуйте разорвать сопряжение ещё раз.",
-    "chrome.notes.unpairConfirm": "При разрыве сопряжения удалятся черновики, несохранённые правки и неотправленные заметки этого браузера. Сохранённые заметки останутся в Omnesis. Разорвать сопряжение?"
+    "chrome.notes.unpairConfirm": "При разрыве сопряжения удалятся черновики, несохранённые правки и неотправленные заметки этого браузера. Сохранённые заметки останутся в Omnesis. Разорвать сопряжение?",
+    // The page a returned sign-in ends on
+    "chrome.signIn.finishing": "Завершаем вход…",
+    "chrome.signIn.finishingDetail": "Omnesis подключает ваш аккаунт.",
+    "chrome.signIn.slow": "Вернитесь в Omnesis",
+    "chrome.signIn.slowDetail": "Вход передан. Результат показан на вкладке Omnesis.",
+    "chrome.signIn.done": "Вход выполнен",
+    "chrome.signIn.closeTab": "Эту вкладку можно закрыть.",
+    "chrome.signIn.refused": "Вход отклонён",
+    "chrome.signIn.failed": "Вход не завершён",
+    "chrome.signIn.retryDetail": "Вернитесь на вкладку Omnesis и попробуйте снова. Эту вкладку можно закрыть.",
+    "chrome.signIn.over": "Этот вход уже завершён"
   };
 
   // src/i18n/zh.ts
@@ -3749,7 +3848,18 @@
     "chrome.notes.newNoteConnectFailed": "无法打开新笔记。请检查 gateway 连接后重试。",
     "chrome.notes.newNoteFailed": "无法打开新笔记。请重试。",
     "chrome.notes.unpairCheckError": "无法检查未发送的笔记。请重新尝试取消配对。",
-    "chrome.notes.unpairConfirm": "取消配对会删除此浏览器中的草稿、未保存的编辑和未发送的笔记。已保存的笔记仍保留在 Omnesis 中。要取消配对吗？"
+    "chrome.notes.unpairConfirm": "取消配对会删除此浏览器中的草稿、未保存的编辑和未发送的笔记。已保存的笔记仍保留在 Omnesis 中。要取消配对吗？",
+    // The page a returned sign-in ends on
+    "chrome.signIn.finishing": "正在完成登录…",
+    "chrome.signIn.finishingDetail": "Omnesis 正在连接你的账户。",
+    "chrome.signIn.slow": "请返回 Omnesis",
+    "chrome.signIn.slowDetail": "登录信息已转交。结果显示在 Omnesis 标签页中。",
+    "chrome.signIn.done": "已登录",
+    "chrome.signIn.closeTab": "你可以关闭此标签页。",
+    "chrome.signIn.refused": "登录被拒绝",
+    "chrome.signIn.failed": "登录未完成",
+    "chrome.signIn.retryDetail": "请返回 Omnesis 标签页重试。你可以关闭此标签页。",
+    "chrome.signIn.over": "此次登录已结束"
   };
 
   // src/i18n/index.ts

@@ -457,6 +457,18 @@ export const en = {
   "chrome.notes.unpairCheckError": "Could not check unsent notes. Try unpairing again.",
   "chrome.notes.unpairConfirm":
     "Unpairing deletes this browser’s drafts, unsaved edits and unsent notes. Saved notes remain in Omnesis. Unpair?",
+
+  // The page a returned sign-in ends on
+  "chrome.signIn.finishing": "Finishing your sign-in…",
+  "chrome.signIn.finishingDetail": "Omnesis is connecting your account.",
+  "chrome.signIn.slow": "Go back to Omnesis",
+  "chrome.signIn.slowDetail": "The sign-in was handed over. The Omnesis tab shows how it went.",
+  "chrome.signIn.done": "Signed in",
+  "chrome.signIn.closeTab": "You can close this tab.",
+  "chrome.signIn.refused": "Sign-in declined",
+  "chrome.signIn.failed": "The sign-in did not finish",
+  "chrome.signIn.retryDetail": "Go back to the Omnesis tab to try again. You can close this tab.",
+  "chrome.signIn.over": "This sign-in is over",
 } as const satisfies Record<string, string | PluralForms>;
 
 export type ExtensionI18nKey = keyof typeof en;

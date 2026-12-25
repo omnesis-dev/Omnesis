@@ -48,6 +48,8 @@ async function main() {
       popup: join(root, "src/chrome/popup.ts"),
       notes: join(root, "src/chrome/notes.ts"),
       content: join(root, "src/chrome/content.ts"),
+      "portal-content": join(root, "src/chrome/portal-content.ts"),
+      "sign-in": join(root, "src/chrome/sign-in.ts"),
     },
     outdir,
     bundle: true,
