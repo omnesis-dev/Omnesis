@@ -71,11 +71,23 @@ extension PreviewSnapshotTests {
         }
     }
 
+    func testSigningInOnThisPhone() {
+        for (name, flow) in [
+            ("ready", Data.signingInHere()),
+            ("open", Data.signingInHere(.open)),
+            ("closed", Data.signingInHere(.closed)),
+            ("unsent", Data.signingInHere(.back, unsentCode: .init(code: "example-code"))),
+            ("declined", Data.flow(Data.mail, .signInFailed(.init(message: AddSourceCopy.signInDeclined)))),
+        ] {
+            snapshot(AddSourceStagePreview(flow: flow), name: "sign-in-here-\(name)")
+        }
+    }
+
     func testSignInAgain() {
         snapshot(SourceAttentionPreview(), name: "sign-in-again-attention")
         snapshot(SourceAttentionPreview(isOpen: true), name: "sign-in-again-attention-open")
         for (name, flow) in [
-            ("page", Data.again(.signIn, step: Data.loopbackPage)),
+            ("page", Data.again(.signIn, step: Data.returningPage)),
             ("wrong-account", Data.again(.wrongAccount("jamie@example.com"))),
             ("done", Data.again(.done(SignInRecord(state: "completed")))),
         ] {
