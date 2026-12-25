@@ -277,6 +277,12 @@ export class GoogleActivitySource {
         state.job = { id: outcome.jobId, requestedAt: nowIso, retries: 0, checkedAt: nowIso };
         state.nextExportAt = new Date(now.getTime() + EXPORT_SPACING_MS).toISOString();
         log.info(`Requested a ${resource} export${startTime ? ` from ${startTime}` : ""}`);
+      } else if (outcome.kind === "existing") {
+        // Asked for by an earlier connection of this account. It is read as if
+        // this one had asked, and at once, since Google has already built it.
+        state.job = { id: outcome.jobId, requestedAt: nowIso, retries: 0 };
+        state.nextExportAt = outcome.retryAt;
+        log.info(`Google already has a ${resource} export; reading that one`);
       } else if (outcome.kind === "too-soon") {
         state.nextExportAt = outcome.retryAt;
       } else {
