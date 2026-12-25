@@ -35,7 +35,7 @@ final class SignInCatcher: @unchecked Sendable {
     // Everything below is touched on `queue` only.
     private var listeners: [NWListener] = []
     private var connections: [ObjectIdentifier: NWConnection] = [:]
-    private var isSettled = false
+    private var isBack = false
 
     private init(plan: SignInCatchPlan, pages: Pages, onReturn: @escaping @Sendable (SignInReturn) -> Void) {
         self.plan = plan
@@ -73,8 +73,8 @@ final class SignInCatcher: @unchecked Sendable {
         return catcher
     }
 
-    /// Stops listening, and returns once the address is free again. A page on
-    /// its way to the browser still gets there.
+    /// Stops listening, and returns once the address is free again. A request
+    /// already here is still read and answered.
     func close() async {
         for listener in queue.sync(execute: { listeners }) {
             await withCheckedContinuation { closed in
@@ -95,7 +95,6 @@ final class SignInCatcher: @unchecked Sendable {
     }
 
     private func stop() {
-        isSettled = true
         listeners.forEach { $0.cancel() }
         listeners = []
     }
@@ -185,8 +184,8 @@ final class SignInCatcher: @unchecked Sendable {
         connection.send(content: response, contentContext: .finalMessage, isComplete: true, completion: .contentProcessed { _ in
             connection.cancel()
         })
-        guard back != .ignored, !isSettled else { return }
-        isSettled = true
+        guard back != .ignored, !isBack else { return }
+        isBack = true
         onReturn(back)
     }
 
