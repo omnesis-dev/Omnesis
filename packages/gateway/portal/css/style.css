@@ -20330,6 +20330,23 @@ summary.decision-card-head {
 .cognition-interest-offer { flex: 0 0 auto; }
 
 .agent-composer-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.agent-composer-attach-btn { margin-right: auto; }
+.agent-composer-attachments { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.agent-composer-attachment-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 240px; padding: 3px 8px; border: 1px solid var(--border); border-radius: 999px; background: var(--bg-secondary); font-size: 12px; }
+.agent-composer-attachment-thumb { width: 20px; height: 20px; object-fit: cover; border-radius: 4px; }
+.agent-composer-attachment-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agent-composer-attachment-size { color: var(--text-secondary); font-size: 11px; flex-shrink: 0; }
+.agent-composer-upload-error { color: var(--danger, #e5534b); font-size: 12px; margin: 4px 0 0; }
+.agent-part-attachment { margin-top: 6px; }
+.agent-part-attachment-image img { display: block; max-width: 280px; max-height: 220px; border-radius: 8px; border: 1px solid var(--border); }
+.agent-part-attachment-meta { display: block; margin-top: 4px; font-size: 11px; color: var(--text-secondary); }
+.agent-part-attachment-chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-secondary); font-size: 12px; }
+.agent-part-attachment-badge { text-transform: uppercase; font-size: 10px; font-weight: 600; color: var(--text-secondary); }
+.agent-part-attachment-name { color: var(--text-primary); text-decoration: none; }
+.agent-part-attachment-name:hover { text-decoration: underline; }
+.agent-part-attachment-size { color: var(--text-secondary); font-size: 11px; }
+.agent-part-attachment-reuse { margin-left: 8px; padding: 1px 6px; font-size: 11px; border: 1px solid var(--border); border-radius: 4px; background: transparent; color: var(--text-secondary); cursor: pointer; }
+.agent-part-attachment-reuse:hover { color: var(--text-primary); border-color: var(--text-secondary); }
 .agent-composer-actions button, .agent-clarification button { border: 1px solid var(--border); border-radius: 6px; padding: 6px 10px; color: var(--text-primary); background: var(--bg-secondary); cursor: pointer; }
 .agent-composer-actions .agent-composer-submit { background: var(--accent); color: var(--on-accent); }
 .agent-composer:has(.agent-composer-actions) { padding-bottom: 10px; }

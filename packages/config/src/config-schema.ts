@@ -3805,6 +3805,18 @@ const httpBackendConfig = z
           .strict(),
       )
       .optional(),
+    // Optional operator-declared input modalities keyed by exact served model id,
+    // for OpenAI-compatible servers absent from Models.dev.
+    modelModalities: z
+      .record(
+        z.string().min(1),
+        z
+          .object({
+            input: z.array(z.enum(["text", "image", "pdf", "audio", "video"])).min(1),
+          })
+          .strict(),
+      )
+      .optional(),
     // Per-request agent generation timeout.
     agentTimeoutMs: z.number().int().positive().optional(),
     // How the transcriber role reaches this backend's speech model. Unset,

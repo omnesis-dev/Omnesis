@@ -42,6 +42,8 @@ export {
   type ChatMessage,
   type AssistantPart,
   type ReportArtifactPart,
+  type UserAttachmentPart,
+  type ResolvedTurnAttachment,
   type UserPart,
   type ReasoningBound,
   type LlmProbe,

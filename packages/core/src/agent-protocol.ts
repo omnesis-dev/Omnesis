@@ -1563,10 +1563,21 @@ export const agentSessionCancelResponse = z.object({
  * dedupes by matching `userMessageId` against the value returned from
  * `POST /agent/sessions/:id/messages`.
  */
+export const userAttachmentPartSchema = z.object({
+  kind: z.literal("attachment"),
+  attachmentId: z.string().min(1),
+  filename: z.string().min(1),
+  mimeType: z.string().min(1),
+  sizeBytes: z.number().int().nonnegative(),
+  modality: z.enum(["image", "pdf", "audio", "video"]),
+});
+
 export const agentUserMessageEvent = z.object({
   sessionId: z.string(),
   userMessageId: z.string(),
   text: z.string(),
+  /** Lightweight metadata for files attached to this user message, when present. */
+  attachments: z.array(userAttachmentPartSchema).optional(),
   /** Durable queue receipts consumed by this user message; absent on legacy sends. */
   submissionIds: z.array(z.string()).optional(),
 });

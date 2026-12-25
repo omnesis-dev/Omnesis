@@ -30,6 +30,16 @@ import {
   normalizeTimeZone,
   type ModelDisplay,
 } from "@omnesis/core";
+import {
+  ASK_ATTACHMENT_MAX_BYTES_PER_FILE,
+  ASK_ATTACHMENT_MAX_FILES,
+  DISABLED_ASK_ATTACHMENT_CAPABILITIES,
+  modalityForMimeType,
+  normalizeAttachmentMimeType,
+  verifyAttachmentMagicBytes,
+  type AskAttachmentCapabilities,
+} from "@omnesis/core/models";
+import type { AskAttachmentStore } from "../../agent/attachment-store.js";
 import { buildPage } from "@omnesis/types";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
@@ -107,26 +117,33 @@ import {
   snapshotConversationControls,
 } from "../../agent/conversation-controls.js";
 
-const messageBody = z.object({
-  text: z.string().min(1).max(10_000),
-  // Explicit, per-message opt-in to the Deep Research loop. Off/absent =
-  // an ordinary agent turn. There is no implicit auto-gating — the `/`→"Deep
-  // Research" pill (a later client chunk) flips this for the next send only.
-  deepResearch: z.boolean().optional(),
-  // Slow-answer push budget in ms. When the turn is still running after this
-  // delay, the gateway delivers the final assistant text
-  // as a push notification when the turn completes; a turn that finishes
-  // sooner sends nothing. Set by voice clients whose assistant can't wait.
-  // Mutually exclusive with `deepResearch` — the Deep Research loop never
-  // arms the slow-answer watcher, so the handler rejects the pair with 400
-  // rather than silently dropping the promised push.
-  notifyAfterMs: z.union([z.literal(0), z.number().int().min(1000).max(600_000)]).optional(),
-  // A bounded promise that this turn's answer is being presented while it is
-  // produced (the Watch ask surface). Registered immediately after the turn
-  // is accepted, before its asynchronous completion can persist read state.
-  // If the answer outlives the window it becomes unread normally.
-  viewingForMs: z.number().int().min(1000).max(600_000).optional(),
-});
+const messageBody = z
+  .object({
+    text: z.string().max(10_000),
+    attachmentIds: z.array(z.string().min(1).max(128)).max(ASK_ATTACHMENT_MAX_FILES).optional(),
+    // Explicit, per-message opt-in to the Deep Research loop. Off/absent =
+    // an ordinary agent turn. There is no implicit auto-gating — the `/`→"Deep
+    // Research" pill (a later client chunk) flips this for the next send only.
+    deepResearch: z.boolean().optional(),
+    // Slow-answer push budget in ms. When the turn is still running after this
+    // delay, the gateway delivers the final assistant text
+    // as a push notification when the turn completes; a turn that finishes
+    // sooner sends nothing. Set by voice clients whose assistant can't wait.
+    // Mutually exclusive with `deepResearch` — the Deep Research loop never
+    // arms the slow-answer watcher, so the handler rejects the pair with 400
+    // rather than silently dropping the promised push.
+    notifyAfterMs: z.union([z.literal(0), z.number().int().min(1000).max(600_000)]).optional(),
+    // A bounded promise that this turn's answer is being presented while it is
+    // produced (the Watch ask surface). Registered immediately after the turn
+    // is accepted, before its asynchronous completion can persist read state.
+    // If the answer outlives the window it becomes unread normally.
+    viewingForMs: z.number().int().min(1000).max(600_000).optional(),
+  })
+  .refine(
+    (body) =>
+      body.text.length > 0 || (body.attachmentIds !== undefined && body.attachmentIds.length > 0),
+    { message: "Message text or at least one attachment is required", path: ["text"] },
+  );
 
 // Partial update of a stored conversation. Currently only the `pinned`
 // flag is mutable; modelled as a PATCH so future per-conversation fields
@@ -254,6 +271,8 @@ export interface AgentRoutesDeps {
   disabledCode?: "remote_inference_disabled";
   /** Current agent config snapshot for the /admin/agent/config status endpoint. */
   agentConfig?: AgentConfigSnapshot;
+  /** Encrypted attachment store for Ask uploads and authenticated downloads. */
+  attachmentStore?: AskAttachmentStore;
   /**
    * Live resolver for the model that would answer right now — the
    * current `agent` capability assignment projected to a `ModelDisplay`
@@ -291,6 +310,8 @@ export interface AgentConfigSnapshot {
   disabledReason?: string;
   /** Structured recovery reason when remote inference permission is missing. */
   disabledCode?: "remote_inference_disabled";
+  /** Effective multimodal attachment capabilities for the active `agent` model/backend. */
+  attachments?: AskAttachmentCapabilities;
 }
 
 /**
@@ -458,6 +479,113 @@ export function mountAgentRoutes(app: RouteApp, deps: AgentRoutesDeps): void {
       enabled: cfg.enabled,
       disabledReason: cfg.disabledReason ?? null,
       disabledCode: cfg.disabledCode ?? null,
+      attachments: cfg.attachments ?? DISABLED_ASK_ATTACHMENT_CAPABILITIES,
+    });
+  });
+
+  const attachmentUploadLimit = bodyLimit({
+    maxSize: ASK_ATTACHMENT_MAX_BYTES_PER_FILE + 256 * 1024,
+    onError: () => {
+      throw new HttpError(
+        413,
+        "PAYLOAD_TOO_LARGE",
+        `Attachment exceeds maximum size of ${Math.round(ASK_ATTACHMENT_MAX_BYTES_PER_FILE / (1024 * 1024))} MB`,
+      );
+    },
+  });
+
+  app.post("/agent/attachments", scope.admin(), attachmentUploadLimit, async (c) => {
+    requireService();
+    callerOf(c);
+    const caps = deps.agentConfig?.attachments ?? DISABLED_ASK_ATTACHMENT_CAPABILITIES;
+    if (!caps.enabled || !deps.attachmentStore) {
+      throw new BadRequestError("The active agent model does not support file attachments.");
+    }
+    const parsed = await c.req.parseBody();
+    const rawFile = parsed["file"];
+    if (!(rawFile instanceof Blob)) {
+      throw new BadRequestError("Multipart form field 'file' is required.");
+    }
+    if (rawFile.size <= 0) {
+      throw new BadRequestError("Attachment file is empty.");
+    }
+    if (rawFile.size > caps.maxBytesPerFile) {
+      throw new HttpError(
+        413,
+        "PAYLOAD_TOO_LARGE",
+        `Attachment exceeds maximum size of ${Math.round(caps.maxBytesPerFile / (1024 * 1024))} MB`,
+      );
+    }
+    const mimeType = normalizeAttachmentMimeType(rawFile.type || "");
+    const modality = modalityForMimeType(mimeType);
+    if (!modality || !caps.modalities.includes(modality)) {
+      throw new BadRequestError(
+        `Unsupported attachment type "${mimeType || "unknown"}" for the active agent model.`,
+      );
+    }
+    const bytes = new Uint8Array(await rawFile.arrayBuffer());
+    if (!verifyAttachmentMagicBytes(bytes, mimeType)) {
+      throw new BadRequestError(
+        `Attachment contents do not match declared MIME type "${mimeType}".`,
+      );
+    }
+    const filename =
+      "name" in rawFile && typeof rawFile.name === "string" && rawFile.name.trim().length > 0
+        ? rawFile.name.trim()
+        : `attachment.${mimeType.split("/")[1] ?? "bin"}`;
+    const staged = deps.attachmentStore.stage({
+      filename,
+      mimeType,
+      modality,
+      bytes,
+    });
+    return c.json(
+      {
+        id: staged.id,
+        filename: staged.filename,
+        mimeType: staged.mimeType,
+        sizeBytes: staged.byteLength,
+        modality: staged.modality,
+        sha256: staged.sha256,
+      },
+      201,
+    );
+  });
+
+  app.get("/agent/conversations/:id/attachments/:attachmentId", scope.admin(), async (c) => {
+    callerOf(c);
+    const conversationId = c.req.param("id");
+    const attachmentId = c.req.param("attachmentId");
+    if (!conversationId || !attachmentId) {
+      throw new BadRequestError("conversation id and attachment id required");
+    }
+    const exists = deps.agentService
+      ? await deps.agentService.conversationExists(conversationId)
+      : (await requireConversationReader().loadConversation(conversationId)) !== null;
+    if (!exists) throw new NotFoundError(`no attachment ${attachmentId}`);
+    const stored = deps.attachmentStore?.getForConversation(conversationId, attachmentId);
+    if (!stored) throw new NotFoundError(`no attachment ${attachmentId}`);
+    if (c.req.header("if-none-match") === stored.etag) {
+      return c.body(null, 304, {
+        ETag: stored.etag,
+        "Cache-Control": "private, max-age=3600",
+      });
+    }
+    const asciiFilename = stored.filename.replace(/[^\x20-\x7e]|["\\]/g, "_");
+    const encodedFilename = encodeURIComponent(stored.filename);
+    const disposition =
+      stored.modality === "image" || stored.modality === "pdf" ? "inline" : "attachment";
+    return new Response(new Uint8Array(stored.bytes), {
+      status: 200,
+      headers: {
+        "Content-Type": stored.mimeType,
+        "Content-Length": String(stored.byteLength),
+        "Content-Disposition": `${disposition}; filename="${asciiFilename}"; filename*=UTF-8''${encodedFilename}`,
+        "Content-Security-Policy": "sandbox",
+        "X-Content-Type-Options": "nosniff",
+        "Cache-Control": "private, max-age=3600",
+        ETag: stored.etag,
+      },
     });
   });
 
@@ -853,10 +981,14 @@ export function mountAgentRoutes(app: RouteApp, deps: AgentRoutesDeps): void {
           "deepResearch and viewingForMs are mutually exclusive — a bounded voice surface cannot present a Deep Research turn.",
         );
       }
+      if (body.deepResearch === true && body.attachmentIds && body.attachmentIds.length > 0) {
+        throw new BadRequestError("Deep Research does not support file attachments.");
+      }
       try {
         const result = service.sendMessage(callerOf(c), sessionId, body.text, {
           deepResearch: body.deepResearch === true,
           notifyAfterMs: body.notifyAfterMs,
+          ...(body.attachmentIds?.length ? { attachmentIds: body.attachmentIds } : {}),
         });
         // `sendMessage` accepts/starts the turn synchronously; its completion
         // is asynchronous. Establish the bounded presentation lease after

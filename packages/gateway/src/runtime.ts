@@ -24,6 +24,8 @@ import {
   createLogger,
   exitStoppedProcess,
   experimentalEnabled,
+  GATEWAY_ASK_ATTACHMENTS_PENDING_DELETES_FILE,
+  GATEWAY_ASK_ATTACHMENTS_STORE_FILE,
   GATEWAY_PREVIEW_STORE_FILE,
   loadManifest,
   primeSecretFileKeyCache,
@@ -40,6 +42,7 @@ import { resolveGatewayLocale } from "./i18n/index.js";
 import { captureAbsenceImportPolicy } from "./absence/import-window.js";
 import { captureGatewayStorageProtection } from "./storage-protection.js";
 import { DocumentPreviewStore } from "./previews/store.js";
+import { AskAttachmentPendingDeletes, AskAttachmentStore } from "./agent/attachment-store.js";
 import { cascadeDeletedDocuments } from "./document-deletion-cascade.js";
 import { scheduleOrphanPreviewSweep } from "./previews/orphan-sweep.js";
 import { cloudPairingIdentitySource } from "./http/services/CloudPairingConfiguration.js";
@@ -561,6 +564,26 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
   } catch (err) {
     log.error(
       `The preview store could not be opened; previews are off: ${err instanceof Error ? err.message : String(err)}`,
+    );
+  }
+
+  const askAttachmentsDbPath = join(configDir, GATEWAY_ASK_ATTACHMENTS_STORE_FILE);
+  const askAttachmentPendingDeletes = new AskAttachmentPendingDeletes(
+    join(configDir, GATEWAY_ASK_ATTACHMENTS_PENDING_DELETES_FILE),
+  );
+  let askAttachmentStore: AskAttachmentStore | undefined;
+  try {
+    askAttachmentStore = AskAttachmentStore.open(
+      askAttachmentsDbPath,
+      storageEncryption.askAttachmentsDbKey,
+    );
+    const purged = askAttachmentPendingDeletes.drain(askAttachmentStore);
+    if (purged > 0) {
+      log.info(`Purged ${purged} deferred Ask attachment(s) after store recovery`);
+    }
+  } catch (err) {
+    log.error(
+      `The Ask attachment store could not be opened; Ask attachments are off: ${err instanceof Error ? err.message : String(err)}`,
     );
   }
 
@@ -1488,6 +1511,12 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     watchDbPath: watchJournalPath(configDir),
     watchDbKeyHex: storageEncryption.watchDbKeyHex,
     ...(previewStore ? { previewDbPath, previewDbKeyHex: storageEncryption.previewDbKeyHex } : {}),
+    ...(askAttachmentStore
+      ? {
+          askAttachmentsDbPath,
+          askAttachmentsDbKeyHex: storageEncryption.askAttachmentsDbKeyHex,
+        }
+      : {}),
     analyticsDbPath,
     analyticsBackup: (dest) => analyticsDb.backupTo(dest),
     minFreeDiskBytes: () => resolveRuntimeSettings(configStore.get()).minFreeDiskMb * 1024 * 1024,
@@ -1504,6 +1533,12 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     gatewayDbPath: DB_PATH,
     gatewayDbKeyHex: storageEncryption.mainDbKeyHex,
     ...(previewStore ? { previewDbPath, previewDbKeyHex: storageEncryption.previewDbKeyHex } : {}),
+    ...(askAttachmentStore
+      ? {
+          askAttachmentsDbPath,
+          askAttachmentsDbKeyHex: storageEncryption.askAttachmentsDbKeyHex,
+        }
+      : {}),
     analyticsExport: (destDir, encryption) => analyticsDb.exportTablesToCsv(destDir, encryption),
   });
 
@@ -1685,6 +1720,8 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     writeGate,
     wsServer,
     conversationStore,
+    attachmentStore: askAttachmentStore,
+    attachmentPendingDeletes: askAttachmentPendingDeletes,
     privacyPolicyStore: subscriptionsPolicyStore,
     isApnsConfigured: () => pushTransport.isConfigured(),
     // Lazy for the same reason: the watch runtime is assembled further down, and
@@ -5100,6 +5137,13 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
       previewStore?.close();
     } catch (err) {
       log.error(`previewStore.close threw: ${err instanceof Error ? err.message : String(err)}`);
+    }
+    try {
+      askAttachmentStore?.close();
+    } catch (err) {
+      log.error(
+        `askAttachmentStore.close threw: ${err instanceof Error ? err.message : String(err)}`,
+      );
     }
     try {
       indexDb.close();

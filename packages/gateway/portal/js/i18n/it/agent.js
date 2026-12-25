@@ -381,6 +381,7 @@ export const agent = {
   "agent.parts.interruptAndSend": "Interrompi e invia",
   "agent.parts.sendFollowUp": "Invia messaggio",
   "agent.parts.send": "Invia",
+  "agent.parts.useAgain": "Usa di nuovo",
 
   // views/agent.js
   "agent.view.stopNotConfirmed": "Il gateway non ha confermato la richiesta di arresto.",

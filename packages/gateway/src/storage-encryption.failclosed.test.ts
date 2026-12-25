@@ -64,6 +64,7 @@ async function armedConfigDir(): Promise<string> {
     "analytics-db",
     "watch2-db",
     "preview-db",
+    "ask-attachments-db",
   ] as const) {
     await ensureStorageKey(keyName, { configDir, backend: "file" });
   }

@@ -64,6 +64,8 @@ export const STORAGE_KEY_NAMES = [
   "watch2-db",
   /** The document preview store (`previews.db`): page screenshots and other document images. */
   "preview-db",
+  /** The Ask conversation attachment store (`ask-attachments.db`): user-uploaded chat media. */
+  "ask-attachments-db",
 ] as const;
 
 export type StorageKeyName = (typeof STORAGE_KEY_NAMES)[number] | `provider:${string}`;
@@ -82,6 +84,7 @@ const STORAGE_KEY_HOSTS: Record<(typeof STORAGE_KEY_NAMES)[number], StorageKeyHo
   "analytics-db": "gateway",
   "watch2-db": "gateway",
   "preview-db": "gateway",
+  "ask-attachments-db": "gateway",
   "whatsapp-store": "collector",
   "imessage-transcripts": "collector",
   "telegram-store": "collector",

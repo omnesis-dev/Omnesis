@@ -38,11 +38,14 @@ export interface GatewayStorageEncryptionKeys {
   watchDbKey: Buffer | null;
   /** The document preview store: page screenshots are corpus material. */
   previewDbKey: Buffer | null;
+  /** The Ask attachment store: user-uploaded images, PDFs, audio and video. */
+  askAttachmentsDbKey: Buffer | null;
   mainDbKeyHex?: string;
   indexDbKeyHex?: string;
   analyticsDbKeyHex?: string;
   watchDbKeyHex?: string;
   previewDbKeyHex?: string;
+  askAttachmentsDbKeyHex?: string;
 }
 
 export async function resolveGatewayStorageEncryptionKeys(
@@ -57,6 +60,7 @@ export async function resolveGatewayStorageEncryptionKeys(
       analyticsDbKey: null,
       watchDbKey: null,
       previewDbKey: null,
+      askAttachmentsDbKey: null,
     };
   }
 
@@ -65,6 +69,7 @@ export async function resolveGatewayStorageEncryptionKeys(
   const analyticsDbKey = await readRequiredStorageKey("analytics-db", configDir);
   const watchDbKey = await readRequiredStorageKey("watch2-db", configDir);
   const previewDbKey = await readRequiredStorageKey("preview-db", configDir);
+  const askAttachmentsDbKey = await readRequiredStorageKey("ask-attachments-db", configDir);
   return {
     enabled: true,
     mainDbKey,
@@ -72,11 +77,13 @@ export async function resolveGatewayStorageEncryptionKeys(
     analyticsDbKey,
     watchDbKey,
     previewDbKey,
+    askAttachmentsDbKey,
     mainDbKeyHex: storageKeyHex(mainDbKey),
     indexDbKeyHex: storageKeyHex(indexDbKey),
     analyticsDbKeyHex: storageKeyHex(analyticsDbKey),
     watchDbKeyHex: storageKeyHex(watchDbKey),
     previewDbKeyHex: storageKeyHex(previewDbKey),
+    askAttachmentsDbKeyHex: storageKeyHex(askAttachmentsDbKey),
   };
 }
 

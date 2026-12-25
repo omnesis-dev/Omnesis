@@ -48,6 +48,9 @@ export function browserFindFinalizationHistory(
         case "text":
           texts = [`${message.role}: ${part.text}`];
           break;
+        case "attachment":
+          texts = [`User attached ${part.modality}: ${part.filename} (${part.mimeType})`];
+          break;
         case "tool_use":
           texts = [`Assistant called ${part.tool}: ${JSON.stringify(part.args)}`];
           break;
