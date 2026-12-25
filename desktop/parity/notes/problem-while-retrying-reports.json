@@ -1,6 +1,0 @@
-{
-  "area": "connection",
-  "changed": "shared",
-  "status": "settled",
-  "reason": "The reader of source reports keeps what a device said before it began to collect. Only the rule of the sources area uses it, see problem-while-retrying.json, which waits for the macOS app."
-}

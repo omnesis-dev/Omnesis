@@ -33,22 +33,6 @@ import * as modelDiscovery from "./codex-managed-model-discovery.js";
 import { CODEX_RUNTIME_COMPAT } from "./codex-compat.js";
 import { managedRuntimeEnv } from "./test-fixtures/managed-runtime.js";
 
-const nativePosix = process.platform === "darwin" || process.platform === "linux";
-const platformTestNames = {
-  aliasedStartup: nativePosix
-    ? "POSIX managed startup refuses aliases before vendor startup"
-    : "Windows refuses unsupported or aliased managed state before vendor startup",
-  protocolWorkers: nativePosix
-    ? "POSIX protocol workers share credentials with distinct state and strict keyring flags"
-    : "Windows refuses unsupported managed protocol workers before credentials are used",
-  uncertainCleanup: nativePosix
-    ? "POSIX uncertain discovery cleanup fences reuse and retirement"
-    : "Windows rejects unsupported managed discovery before cleanup can be claimed",
-  cancelledProbe: nativePosix
-    ? "POSIX joined or cancelled policy probes do not claim uncertain cleanup"
-    : "Windows unsupported managed probe rejection does not claim uncertain cleanup",
-};
-
 function inheritedHomeEnvironment(): NodeJS.ProcessEnv {
   return {
     ...(process.env.HOME === undefined ? {} : { HOME: process.env.HOME }),
@@ -78,7 +62,7 @@ describe("managed Codex credential boundaries", () => {
     expect(args.lastIndexOf('cli_auth_credentials_store="keyring"')).toBeGreaterThan(
       args.indexOf('cli_auth_credentials_store="file"'),
     );
-    expect(args).toContain("features.secret_auth_storage=false");
+    expect(args).toContain(`features.secret_auth_storage=${process.platform === "win32"}`);
     expect(args).toContain('history.persistence="none"');
     expect(args).toContain(`sqlite_home=${JSON.stringify(join(state, "sqlite"))}`);
     expect(args).toContain(`log_dir=${JSON.stringify(join(state, "log"))}`);
@@ -108,7 +92,7 @@ describe("managed Codex credential boundaries", () => {
     expect(() => codexKeyringAccount("~/.codex")).toThrow(/absolute/);
   });
 
-  test(platformTestNames.aliasedStartup, async () => {
+  test("managed startup refuses aliases before vendor startup", async () => {
     const root = await fixture();
     const script = fileURLToPath(
       new URL("./test-fixtures/fake-codex-app-server.mjs", import.meta.url),
@@ -140,9 +124,7 @@ describe("managed Codex credential boundaries", () => {
         },
       });
       try {
-        await expect(runtime.verifyManagedCredentialPolicy()).rejects.toThrow(
-          nativePosix ? /alias/u : /alias|isolated process policy/u,
-        );
+        await expect(runtime.verifyManagedCredentialPolicy()).rejects.toThrow(/alias/u);
         await expect(readFile(log)).rejects.toMatchObject({ code: "ENOENT" });
         expect(await readdir(outside)).toEqual([]);
       } finally {
@@ -216,7 +198,7 @@ describe("managed Codex credential boundaries", () => {
     }
   });
 
-  test(platformTestNames.protocolWorkers, async () => {
+  test("protocol workers share credentials with distinct state and strict keyring flags", async () => {
     const root = await fixture();
     const home = join(root, "owned-home");
     const log = join(root, "protocol.jsonl");
@@ -246,14 +228,6 @@ describe("managed Codex credential boundaries", () => {
         }),
     );
     try {
-      if (!nativePosix) {
-        await expect(
-          Promise.all(workers.map((worker) => worker.verifyManagedCredentialPolicy())),
-        ).rejects.toThrow(/isolated process policy/u);
-        await expect(readFile(log)).rejects.toMatchObject({ code: "ENOENT" });
-        await expect(assertNoManagedCodexAuthFile(managed, [home])).resolves.toBeUndefined();
-        return;
-      }
       await Promise.all(workers.map((worker) => worker.verifyManagedCredentialPolicy()));
       const events = (await readFile(log, "utf8"))
         .trim()
@@ -322,7 +296,7 @@ async function managedRuntimeFixture() {
   };
 }
 
-test(platformTestNames.uncertainCleanup, async () => {
+test("uncertain discovery cleanup fences reuse and retirement", async () => {
   const f = await managedRuntimeFixture();
   const failed = Object.assign(new Error("Invented discovery cleanup uncertainty"), {
     cleanupFailure: "fixture-unjoined-sdk",
@@ -332,12 +306,6 @@ test(platformTestNames.uncertainCleanup, async () => {
     .mockRejectedValueOnce(failed);
   const runtime = new CodexAppServerRuntime(f.options);
   try {
-    if (!nativePosix) {
-      await expect(runtime.listModels()).rejects.toThrow(/isolated process policy/u);
-      expect(discovery).not.toHaveBeenCalled();
-      await expect(runtime.dispose()).resolves.toBeUndefined();
-      return;
-    }
     await expect(runtime.listModels()).rejects.toMatchObject({ cleanupFailure: failed });
     await expect(runtime.probeRuntime()).rejects.toThrow(/cleanup/u);
     await expect(runtime.dispose()).rejects.toThrow(/cleanup/u);
@@ -348,14 +316,14 @@ test(platformTestNames.uncertainCleanup, async () => {
   }
 });
 
-test(platformTestNames.cancelledProbe, async () => {
+test("joined or cancelled policy probes do not claim uncertain cleanup", async () => {
   const f = await managedRuntimeFixture();
   const runtime = new CodexAppServerRuntime({
     ...f.options,
     env: { ...f.options.env, OMNESIS_FAKE_CODEX_SCENARIO: "managed-policy-refused" },
   });
   const verification = expect(runtime.verifyManagedCredentialPolicy()).rejects.toThrow(
-    nativePosix ? /strict Keychain|disposed/u : /isolated process policy|disposed/u,
+    /strict .* and history policy|disposed/u,
   );
   await expect(runtime.dispose()).resolves.toBeUndefined();
   await verification;

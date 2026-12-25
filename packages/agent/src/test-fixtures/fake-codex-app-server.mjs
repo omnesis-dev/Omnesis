@@ -154,7 +154,10 @@ rl.on("line", (line) => {
               : cliArgs.includes('cli_auth_credentials_store="keyring"')
                 ? "keyring"
                 : "file",
-          features: { secret_auth_storage: false, ...effectiveFeatures },
+          features: {
+            secret_auth_storage: cliArgs.includes("features.secret_auth_storage=true"),
+            ...effectiveFeatures,
+          },
           history: { persistence: "none" },
           analytics: { enabled: false },
           mcp_servers: {},
