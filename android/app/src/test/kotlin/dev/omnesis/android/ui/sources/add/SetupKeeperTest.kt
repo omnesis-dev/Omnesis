@@ -45,6 +45,18 @@ class SetupKeeperTest {
     }
 
     @Test
+    fun `a setup is under way until it closes or its screen is left`() {
+        assertFalse(keeper.isSettingUp)
+        val setup = opened()
+        assertTrue(keeper.isSettingUp)
+        setup.flow = null
+        assertFalse(keeper.isSettingUp)
+        setup.flow = "sign-in"
+        keeper.release(setup, left::add)
+        assertFalse(keeper.isSettingUp)
+    }
+
+    @Test
     fun `closing the app ends what was kept`() {
         val setup = opened()
         keeper.isScreenAway = true
