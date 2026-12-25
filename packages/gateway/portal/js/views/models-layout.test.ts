@@ -47,9 +47,13 @@ describe("models landing layout", () => {
           assignmentDisplays: {},
         },
         onConfigureBackends,
-      }), host);
+      }, h("div", { class: "cloud" })), host);
     });
 
+    expect([...host.querySelector(".models-toolbar")!.children].map((node) => node.className)).toEqual([
+      "cloud",
+      "btn-secondary models-configure-backends",
+    ]);
     expect(host.querySelectorAll(".cap-grid")).toHaveLength(1);
     expect(host.querySelectorAll(".cap-card")).toHaveLength(capabilities.length);
     expect(

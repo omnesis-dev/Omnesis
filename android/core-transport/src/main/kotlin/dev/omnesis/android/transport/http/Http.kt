@@ -198,9 +198,14 @@ suspend inline fun <reified T> GatewayHttp.getPrivateJson(
 /**
  * GET of a binary file (an image) by raw path segments, returning its bytes on 2xx. Failures map
  * to [GatewayException] as every other call does, without reading a binary body as an envelope.
+ * [noStore] keeps private bytes out of every cache on the way.
  */
-suspend fun GatewayHttp.getBytes(segments: List<String>, accept: String): ByteArray {
-    val request = newRequest(urlForSegments(segments)).header("Accept", accept).get().build()
+suspend fun GatewayHttp.getBytes(segments: List<String>, accept: String, noStore: Boolean = false): ByteArray {
+    val request = newRequest(urlForSegments(segments))
+        .header("Accept", accept)
+        .apply { if (noStore) header("Cache-Control", "no-store") }
+        .get()
+        .build()
     val response = try {
         client.newCall(request).await()
     } catch (e: IOException) {
@@ -218,10 +223,6 @@ suspend fun GatewayHttp.getBytes(segments: List<String>, accept: String): ByteAr
         }
     }
 }
-
-/** GET returning the raw 2xx body string (for free-form payloads with no fixed schema). */
-suspend fun GatewayHttp.getRaw(path: String, query: Map<String, String> = emptyMap()): String =
-    execute(newRequest(urlFor(path, query)).get().build())
 
 suspend inline fun <reified B, reified T> GatewayHttp.postJson(path: String, body: B): T {
     val payload = OmnesisJson.encodeToString(body).toRequestBody(JSON_MEDIA)
@@ -360,8 +361,8 @@ suspend fun GatewayHttp.delete(path: String, query: Map<String, String> = emptyM
 }
 
 /** DELETE with dynamic raw path segments encoded exactly once. */
-suspend fun GatewayHttp.deleteSegments(segments: List<String>) {
-    execute(newRequest(urlForSegments(segments)).delete().build())
+suspend fun GatewayHttp.deleteSegments(segments: List<String>, query: Map<String, String> = emptyMap()) {
+    execute(newRequest(urlForSegments(segments, query)).delete().build())
 }
 
 /** DELETE, decoding the response into [T]. */

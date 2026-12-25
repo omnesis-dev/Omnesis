@@ -13,7 +13,9 @@ import {
 import { HostedProcessLauncher, setProcessLauncher } from "./process-launcher/index.js";
 import { resolveTlsBundle } from "./tls.js";
 import { startParentWatchdogFromEnv } from "./parent-watchdog.js";
+import { activitiesInFlight } from "./observability/main-activity.js";
 import { StartupManager } from "./startup/manager.js";
+import { reportSlowStartup } from "./startup/slow-startup.js";
 import { StartupServer } from "./startup/server.js";
 import { StartupOperations } from "./startup/operations.js";
 import { StartupOwnership } from "./startup/shutdown.js";
@@ -24,6 +26,7 @@ import { DEFAULT_MODULE_PREWARM_WAIT_MS, startModulePrewarm } from "./startup/mo
 // That import still holds this thread, so a worker first warms what it reads.
 const log = createLogger("gateway:startup");
 const startup = new StartupManager();
+reportSlowStartup({ startup, inFlight: activitiesInFlight, log });
 const controller = new AbortController();
 const operations = new StartupOperations();
 const listener = new StartupServer(startup);

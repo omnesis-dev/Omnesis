@@ -1,12 +1,13 @@
 {
   "name": "@omnesis/platform",
-  "version": "0.10.1",
+  "version": "0.10.4",
   "license": "AGPL-3.0-or-later",
   "type": "module",
   "main": "src/index.ts",
   "types": "src/index.ts",
   "exports": {
     ".": "./src/index.ts",
+    "./windows-claim-guard": "./src/windows-claim-guard.ts",
     "./windows-job": "./src/windows-job.ts",
     "./windows-job-exec": "./src/windows-job-exec.ts",
     "./windows-private-file": "./src/windows-private-file.ts",

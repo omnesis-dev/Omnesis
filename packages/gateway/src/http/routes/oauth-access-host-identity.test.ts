@@ -123,7 +123,7 @@ describe("binding a connection to an agent host", () => {
     });
   });
 
-  test("is an access decision made from a portal session, not with a bearer token", async () => {
+  test("is an access decision, not made with a bearer token of a device that is not the owner's phone", async () => {
     expect((await bind(RESOURCE, { "X-Test-Bearer": "yes" })).status).toBe(403);
   });
 });

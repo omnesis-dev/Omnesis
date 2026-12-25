@@ -208,7 +208,7 @@ test("home waits for account and encrypted readiness, then drains only its child
   expect(f.children.map((child) => child.component)).toEqual(["gateway"]);
   expect(f.children[0]!.env.OMNESIS_BIND).toBe("127.0.0.1");
   expect(f.children[0]!.env.OMNESIS_DESKTOP_LAN).toBe(
-    process.platform === "darwin" && process.env.OMNESIS_RUNTIME_MODE !== "test" ? "1" : undefined,
+    process.env.OMNESIS_RUNTIME_MODE !== "test" ? "1" : undefined,
   );
   // What the app owns is declared before the gateway it launches starts.
   expect(f.deps.declareManaged).toHaveBeenCalledWith(f.profile);
@@ -252,6 +252,23 @@ test("account unlink stops collection while leaving the owned home available for
   (await f.nextWait()).resolve();
   await f.event("collector", "waiting-account");
   expect(f.kills).toEqual(["collector:SIGTERM"]);
+  f.controller.abort();
+  await run;
+});
+
+test("an unanswered account check leaves the running collector alone", async () => {
+  const f = await fixture();
+  f.setLinked(true);
+  const run = f.run();
+  await f.event("collector", "starting");
+  const checks = f.deps.request.mock.calls.length;
+  f.deps.request.mockRejectedValueOnce(new Error("read ECONNRESET"));
+  (await f.nextWait()).resolve();
+  await vi.waitFor(() => expect(f.deps.request.mock.calls.length).toBe(checks + 1));
+  (await f.nextWait()).resolve();
+  await vi.waitFor(() => expect(f.deps.request.mock.calls.length).toBe(checks + 2));
+  expect(f.kills).toEqual([]);
+  expect(f.children).toHaveLength(2);
   f.controller.abort();
   await run;
 });

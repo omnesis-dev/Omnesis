@@ -541,6 +541,14 @@ describe("complete email identity lookup", () => {
     expect(searchPeople(db, "unknown@example.com", 20)).toEqual([]);
   });
 
+  test("finds the person an address came to them with from a merged identity", () => {
+    insertPerson({ id: "kept", name: "Maya Reeves", aliases: ["maya@example.com"] });
+    insertPerson({ id: "absorbed", name: "M. Reeves", aliases: ["maya@example.org"] });
+    db.prepare("UPDATE people SET merged_into = 'kept' WHERE id = 'absorbed'").run();
+    expect(ids(searchPeople(db, "maya@example.org", 20))).toEqual(["kept"]);
+    expect(ids(searchPeople(db, "maya@example.com", 20))).toEqual(["kept"]);
+  });
+
   test("still canonicalizes Gmail queries and supports partial address searches", () => {
     insertPerson({ id: "mail", name: "Jamie Lopez", aliases: ["jamielopez@gmail.com"] });
     expect(ids(searchPeople(db, "Jamie.Lopez+work@gmail.com", 20))).toEqual(["mail"]);

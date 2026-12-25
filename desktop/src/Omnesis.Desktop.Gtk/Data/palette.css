@@ -1,0 +1,258 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Copyright (c) 2026 Adrien Conrath */
+
+/*
+ * Gives the toolkit's own controls the Omnesis palette. Their shapes, sizes and fonts stay GNOME's.
+ * The @palette colours come from desktop/palette.json, for the light or the dark theme in force.
+ */
+
+/* Between a list and a hovered button, so words in the colour of a state stay readable on it. */
+@define-color palette_row_hover mix(@palette_grouped, @palette_hover, 0.5);
+
+/* What a state is written on, and its words: a little darker than its icon, to be readable there. */
+@define-color palette_accent_tint mix(@palette_elevated, @palette_accent, 0.12);
+@define-color palette_accent_words mix(@palette_accent, @palette_ink, 0.15);
+@define-color palette_success_tint mix(@palette_elevated, @palette_success, 0.12);
+@define-color palette_success_words mix(@palette_success, @palette_ink, 0.15);
+@define-color palette_warning_tint mix(@palette_elevated, @palette_warning, 0.14);
+@define-color palette_warning_words mix(@palette_warning, @palette_ink, 0.15);
+@define-color palette_danger_tint @palette_danger_surface;
+@define-color palette_danger_words mix(@palette_danger, @palette_ink, 0.15);
+
+@define-color accent_bg_color @palette_accent;
+@define-color accent_fg_color @palette_accent_foreground;
+@define-color accent_color @palette_accent;
+@define-color destructive_bg_color @palette_danger;
+@define-color destructive_fg_color @palette_danger_ink;
+@define-color destructive_color @palette_danger;
+@define-color success_bg_color @palette_success;
+@define-color success_fg_color @palette_accent_foreground;
+@define-color success_color @palette_success;
+@define-color warning_bg_color @palette_warning;
+@define-color warning_fg_color @palette_accent_foreground;
+@define-color warning_color @palette_warning;
+@define-color error_bg_color @palette_danger;
+@define-color error_fg_color @palette_danger_ink;
+@define-color error_color @palette_danger;
+@define-color window_bg_color @palette_canvas;
+@define-color window_fg_color @palette_ink;
+@define-color view_bg_color @palette_elevated;
+@define-color view_fg_color @palette_ink;
+@define-color headerbar_bg_color @palette_canvas;
+@define-color headerbar_fg_color @palette_ink;
+@define-color headerbar_border_color @palette_border;
+@define-color headerbar_backdrop_color @palette_canvas;
+@define-color headerbar_shade_color @palette_separator;
+@define-color headerbar_darker_shade_color @palette_border;
+@define-color sidebar_bg_color @palette_sidebar;
+@define-color sidebar_fg_color @palette_ink;
+@define-color sidebar_backdrop_color @palette_sidebar;
+@define-color sidebar_shade_color @palette_border;
+@define-color sidebar_border_color @palette_border;
+@define-color secondary_sidebar_bg_color @palette_surface;
+@define-color secondary_sidebar_fg_color @palette_ink;
+@define-color secondary_sidebar_backdrop_color @palette_surface;
+@define-color secondary_sidebar_shade_color @palette_border;
+@define-color secondary_sidebar_border_color @palette_border;
+@define-color card_bg_color @palette_elevated;
+@define-color card_fg_color @palette_ink;
+@define-color card_shade_color @palette_separator;
+@define-color dialog_bg_color @palette_elevated;
+@define-color dialog_fg_color @palette_ink;
+@define-color popover_bg_color @palette_elevated;
+@define-color popover_fg_color @palette_ink;
+@define-color popover_shade_color @palette_separator;
+@define-color thumbnail_bg_color @palette_elevated;
+@define-color thumbnail_fg_color @palette_ink;
+
+/* Text */
+
+.dim-label,
+.dimmed,
+row label.subtitle,
+headerbar .subtitle,
+windowtitle .subtitle {
+  color: @palette_secondary;
+  opacity: 1;
+}
+
+row.error .dim-label,
+row.warning .dim-label,
+row.success .dim-label,
+row.property > box.header > box.title > .subtitle {
+  color: inherit;
+}
+
+placeholder,
+popover.menu accelerator {
+  color: @palette_tertiary;
+  opacity: 1;
+}
+
+:focus:focus-visible {
+  outline-color: @palette_accent;
+}
+
+/* Something that cannot be used is grey, and still readable. */
+label:disabled,
+button:disabled,
+entry:disabled,
+row.entry:disabled text {
+  color: @palette_tertiary;
+  filter: none;
+  opacity: 1;
+}
+
+/* Buttons and switches */
+
+button.omn-standard,
+button.omn-pill,
+menubutton.omn-standard > button,
+dropdown > button {
+  background-color: @palette_surface;
+  box-shadow: inset 0 0 0 1px @palette_border;
+}
+
+button.omn-standard:hover,
+button.omn-pill:hover,
+menubutton.omn-standard > button:hover,
+dropdown > button:hover {
+  background-color: @palette_hover;
+}
+
+button.omn-standard:active,
+button.omn-pill:active,
+button.omn-standard:checked,
+button.omn-pill:checked,
+menubutton.omn-standard > button:active,
+menubutton.omn-standard > button:checked,
+dropdown > button:active,
+dropdown > button:checked {
+  background-color: @palette_pressed;
+}
+
+/* A title bar's buttons have no ground of their own until the pointer is there. */
+headerbar button.omn-standard:not(:hover):not(:active):not(:checked),
+headerbar menubutton.omn-standard > button:not(:hover):not(:active):not(:checked),
+.toolbar button.omn-standard:not(:hover):not(:active):not(:checked),
+.toolbar menubutton.omn-standard > button:not(:hover):not(:active):not(:checked) {
+  background-color: transparent;
+}
+
+headerbar button.omn-standard,
+headerbar menubutton.omn-standard > button,
+.toolbar button.omn-standard,
+.toolbar menubutton.omn-standard > button {
+  box-shadow: none;
+}
+
+button.suggested-action:hover {
+  background-color: @palette_accent_hover;
+  background-image: none;
+}
+
+button.suggested-action:active {
+  background-color: @palette_accent_pressed;
+  background-image: none;
+}
+
+button.destructive-action {
+  background-color: @palette_danger;
+  color: @palette_danger_ink;
+}
+
+button.destructive-action:hover {
+  background-color: @palette_danger_hover;
+  background-image: none;
+}
+
+button.destructive-action:active {
+  background-color: @palette_danger_pressed;
+  background-image: none;
+}
+
+button.suggested-action:disabled,
+button.destructive-action:disabled {
+  background-color: @palette_selected;
+  color: @palette_tertiary;
+}
+
+entry {
+  background-color: @palette_elevated;
+  box-shadow: inset 0 0 0 1px @palette_border;
+}
+
+entry.flat {
+  background-color: transparent;
+  box-shadow: none;
+}
+
+switch:not(:checked) {
+  background-color: @palette_pressed;
+  box-shadow: inset 0 0 0 1px @palette_strong_border;
+}
+
+switch:checked > slider {
+  background-color: @palette_accent_foreground;
+}
+
+/* Surfaces */
+
+.card,
+list.boxed-list {
+  box-shadow: 0 0 0 1px @palette_border;
+}
+
+list.boxed-list {
+  background-color: @palette_grouped;
+}
+
+list.boxed-list > row:not(:selected).activatable:hover,
+list.boxed-list > row:not(:selected).activatable.has-open-popup,
+list.boxed-list > row.expander row.header:not(:selected).activatable:hover,
+row.expander list.nested > row:not(:selected).activatable:hover {
+  background-color: @palette_row_hover;
+}
+
+list.boxed-list > row:not(:selected).activatable:active,
+list.boxed-list > row.expander row.header:not(:selected).activatable:active,
+row.expander list.nested > row:not(:selected).activatable:active {
+  background-color: @palette_hover;
+}
+
+row.expander list.nested {
+  background-color: @palette_surface;
+}
+
+popover > arrow,
+popover > contents {
+  border-color: @palette_border;
+}
+
+popover.menu modelbutton:hover,
+popover.menu modelbutton:selected,
+popover.menu listview > row:hover,
+popover.menu list > row:hover {
+  background-color: @palette_hover;
+}
+
+popover.menu modelbutton:active,
+popover.menu listview > row:active,
+popover.menu list > row:active {
+  background-color: @palette_pressed;
+}
+
+/* Sidebar */
+
+.navigation-sidebar > row.activatable:hover {
+  background-color: @palette_hover;
+}
+
+.navigation-sidebar > row:selected,
+.navigation-sidebar > row.activatable:selected:hover {
+  background-color: @palette_selected;
+}
+
+.navigation-sidebar > row.activatable:active {
+  background-color: @palette_pressed;
+}

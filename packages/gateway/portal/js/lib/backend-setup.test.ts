@@ -54,6 +54,8 @@ describe("what a backend serves", () => {
     expect(presetServes(BOTH)).toBe("both");
     expect(presetServes(SCORED)).toBe("decision");
     expect(presetServes(CHAT)).toBe("chat");
+    expect(SERVES_LABEL[backendServes({ url: "https://a.example.com", transcriptionOnly: true })]).toBe("Speech-to-text models");
+    expect(presetServes({ ...CHAT, transcription: { protocol: "assemblyai" } })).toBe("transcription");
   });
 
   it("offers every preset but the built-in TypeSafe, OpenAI-compatible providers first", () => {

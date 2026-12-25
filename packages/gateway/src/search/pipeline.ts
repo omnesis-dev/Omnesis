@@ -54,7 +54,9 @@ import {
   type NumericDateOrderSetting,
 } from "../enrichment/dates/config.js";
 import { getUrlTraversalHubSources } from "../url-graph-roles.js";
+import { getActivePriority } from "../priority.js";
 import { SearchGenerationGate } from "./generation-gate.js";
+import { SearchLanes } from "./search-lanes.js";
 import {
   directAgentProvenanceReads,
   type AgentProvenanceReads,
@@ -195,6 +197,8 @@ export class SearchPipeline {
   }
 
   private readonly generationGate = new SearchGenerationGate();
+  /** Taken before the generation gate, so a search held back holds up no publication. */
+  private readonly lanes = new SearchLanes();
   private indexDb: Db;
   private refreshIndexSnapshot?: () => Promise<unknown>;
   private embedder?: Embedder;
@@ -403,6 +407,11 @@ export class SearchPipeline {
    */
   setBoundRowResolver(resolver: BoundRowResolver): void {
     this.boundRowResolver = resolver;
+  }
+
+  /** Called around each search somebody waits for; new background tasks wait for its release. */
+  setBackgroundHold(hold: () => { release(): void }): void {
+    this.lanes.setBackgroundHold(hold);
   }
 
   /**
@@ -650,7 +659,12 @@ export class SearchPipeline {
     },
   ): Promise<SearchResponse> {
     options?.signal?.throwIfAborted();
-    return this.generationGate.read(() => this.searchGeneration(query, authorization, options));
+    return this.lanes.run((deferredMs) => {
+      this.searchWorkerPool?.expectSearch();
+      return this.generationGate.read(() =>
+        this.searchGeneration(query, authorization, options, deferredMs),
+      );
+    }, options?.signal);
   }
 
   /** Drain old searches before publishing a model/index pair or retiring its worker. */
@@ -679,6 +693,7 @@ export class SearchPipeline {
     query: SearchQuery,
     authorization: Parameters<SearchPipeline["search"]>[1],
     options: Parameters<SearchPipeline["search"]>[2],
+    deferredMs: number,
   ): Promise<SearchResponse> {
     const signal = options?.signal;
     const scopePolicies = authorization?.scopePolicies ?? [];
@@ -965,6 +980,7 @@ export class SearchPipeline {
           }
         : undefined;
 
+    const generationStartMs = Date.now();
     const cg = await this.candidateGen(
       {
         ...(compiledFilters.length
@@ -1011,6 +1027,7 @@ export class SearchPipeline {
       },
       signal,
     );
+    const generatedMs = Date.now();
 
     // Merge the core's outputs back onto the shared context so the downstream
     // main-thread stages and the response mapping see them as if the stages had
@@ -1021,6 +1038,7 @@ export class SearchPipeline {
     ctx.results = this.gatewayDb ? await this.readableHits(this.gatewayDb, candidates) : candidates;
     Object.assign(ctx.stageReports, cg.stageReports);
     if (ctx.stageReports.temporal) ctx.stageReports.temporal.eventMs = eventMs;
+    if (cg.timing.queueMs !== undefined) ctx.timing.queueMs = cg.timing.queueMs;
     if (cg.timing.bm25Ms !== undefined) ctx.timing.bm25Ms = cg.timing.bm25Ms;
     if (cg.timing.bm25Candidates !== undefined)
       ctx.timing.bm25Candidates = cg.timing.bm25Candidates;
@@ -1157,6 +1175,9 @@ export class SearchPipeline {
               .join(" ");
       log.warn(
         `Slow search ${describeQuery(query.text)} ${ctx.timing.totalMs}ms ` +
+          `priority=${getActivePriority() ?? "none"} deferred=${deferredMs}ms ` +
+          `prepare=${generationStartMs - startMs}ms event=${eventMs}ms ` +
+          `queue=${ctx.timing.queueMs ?? 0}ms finish=${startMs + ctx.timing.totalMs - generatedMs}ms ` +
           `stages=${stageSummary} inflightAtStart=${inflightSummary}`,
       );
     }

@@ -96,11 +96,11 @@ class CloudAccountSettingsController {
         }
     }
 
-    suspend fun connect(client: CloudRelayManaging, intent: String) {
+    suspend fun connect(client: CloudRelayManaging, intent: String, invite: String? = null) {
         if (mutable.value.busy != null) return
         verificationOpened = false
         mutable.value = mutable.value.copy(connectIntent = intent)
-        val status = change("connect") { client.connectCloudRelay(intent) } ?: return
+        val status = change("connect") { client.connectCloudRelay(intent, invite) } ?: return
         val address = cloudAccountConnectUrl(status.connect)
         if (cloudAccountPhase(status) == CloudAccountPhase.Waiting && address != null) {
             mutable.value = mutable.value.copy(launchUrl = address)
@@ -112,7 +112,7 @@ class CloudAccountSettingsController {
         change("connect/cancel") { client.cancelCloudRelayConnect() }
     }
 
-    /** `enable`, `disable`, `reconnect` or `account/unlink`. */
+    /** `enable`, `disable`, `reconnect`, `start-over`, `connect/acknowledge` or `account/unlink`. */
     suspend fun run(client: CloudRelayManaging, operation: String) {
         change(operation) { client.cloudRelayOperation(operation) }
     }
@@ -158,7 +158,11 @@ class CloudAccountSettingsController {
         }
     }
 
-    /** The portal's text for a refusal whose code it knows; any other failure reads as a connection problem. */
+    /**
+     * The portal's text for a refusal whose code it knows; any other failure reads as a connection
+     * problem. A change that needs the owner's passkey is made where the app can ask for it.
+     */
     private fun operationError(error: Exception): String =
-        cloudAccountKnownErrorText((error as? GatewayException.ServerError)?.code) ?: CLOUD_ACCOUNT_REQUEST_FAILED
+        if ((error as? GatewayException.ServerError)?.code == "STEP_UP_REQUIRED") CLOUD_ACCOUNT_STEP_UP
+        else cloudAccountKnownErrorText((error as? GatewayException.ServerError)?.code) ?: CLOUD_ACCOUNT_REQUEST_FAILED
 }

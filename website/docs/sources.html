@@ -352,9 +352,10 @@
                   nothing when they expire; a message deleted for everyone or for you leaves the
                   index. The add flow shows a QR code; scan it under WhatsApp
                   <strong>Settings → Linked Devices → Link a Device</strong>, and the collector
-                  starts syncing without a restart. WhatsApp may unlink a device after roughly two
-                  weeks without activity; run
-                  <code>omnesis sources reauth whatsapp:&lt;account&gt;</code> and scan a new QR
+                  starts syncing without a restart. If WhatsApp accepts the scan but Omnesis cannot
+                  save the link, remove just that new entry from Linked Devices before scanning a
+                  fresh code. WhatsApp may unlink a device after roughly two weeks without activity;
+                  run <code>omnesis sources reauth whatsapp:&lt;account&gt;</code> and scan a new QR
                   code to reconnect it. A lost connection is retried with a growing delay. When
                   WhatsApp refuses the link itself, the collector stops at once and the source says
                   why: an unlinked device, or an account WhatsApp refuses (which can mean it is
@@ -505,14 +506,13 @@
               <tr>
                 <td>
                   Chats via Beeper<br /><span class="pill">any collector</span>
-                  <span class="pill">OAuth</span> <span class="pill">Experimental</span>
+                  <span class="pill">OAuth</span>
                 </td>
                 <td>
                   The chat networks connected in Beeper (LinkedIn, Instagram, Messenger, WhatsApp
                   and more), read from the Beeper app's local API. Each network is a source of its
                   own, such as <em>LinkedIn via Beeper</em>; each chat's day is one conversation
-                  document, and the people you message feed the people graph. Offered only when the
-                  collector runs with <code>OMNESIS_EXPERIMENTAL=1</code> — see
+                  document, and the people you message feed the people graph. See
                   <a href="#beeper">Beeper</a>.
                 </td>
               </tr>
@@ -766,9 +766,9 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
         <p>
           Adding the source opens Kondo's sign-in in your browser; sign in with the account that
           holds your inbox and allow Omnesis to read it. The redirect returns to the collector on a
-          loopback port (or to the Gateway when it has a public address); when the browser runs on
-          another machine, paste the address it lands on into the prompt. Omnesis keeps the grant
-          with the collector's other credentials and renews it in the background.
+          loopback port (or to the Gateway when it has a public address); from another machine, see
+          <a href="#finishing-a-sign-in">Finishing a sign-in on the collector's machine</a>. Omnesis
+          keeps the grant with the collector's other credentials and renews it in the background.
         </p>
         <ul>
           <li>
@@ -799,11 +799,6 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
         </ul>
 
         <h3 id="beeper">Chats via Beeper</h3>
-        <p>
-          Beeper is <strong>experimental</strong>: it appears in the source picker only when the
-          collector runs with <code>OMNESIS_EXPERIMENTAL=1</code>, and its behavior may change
-          between releases.
-        </p>
         <p>
           <a href="https://www.beeper.com">Beeper</a> is a chat app that connects your accounts on
           many networks (LinkedIn, Instagram, Messenger, WhatsApp, iMessage, Telegram, Signal,
@@ -994,10 +989,13 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
           the full history on the phone. To recover older messages, import them once from a local
           phone backup. An import adds only the history actually present in the backup you provide —
           it is not a guaranteed universal lookback window. Run it with
-          <code>omnesis sources import-history &lt;sourceId&gt;</code>; imported messages merge into
-          the source by stable id, so re-running an import is safe and adds nothing already present,
-          and a message already captured by live sync is never overwritten by a sparser imported
-          copy.
+          <code>omnesis sources import-history &lt;sourceId&gt;</code>, or choose
+          <strong>Import full history</strong> in the source's menu in the portal or on the source's
+          page in the phone apps, which shows a running import until it ends. The backup is read on
+          the computer that runs the source, so a path you type in a phone app is a path on that
+          computer; the app names it. Imported messages merge into the source by stable id, so
+          re-running an import is safe and adds nothing already present, and a message already
+          captured by live sync is never overwritten by a sparser imported copy.
         </p>
         <ul>
           <li>
@@ -2411,10 +2409,18 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
 
         <h3 id="adding-a-source">Adding a source</h3>
         <p>
-          In the portal, open <strong>Sources</strong> and choose <strong>+ Add source</strong>. In
+          In the portal, open <strong>Sources</strong> and choose <strong>+ Add source</strong>; in
+          the iPhone and Android apps, open <strong>Sources</strong> and tap <strong>+</strong>. In
           the CLI, <code>omnesis sources add</code> opens the same picker, or you can name the
           source type directly. The add flow walks you through the sign-in, API key, QR code or
           operating-system permission the source needs, then starts the first sync.
+        </p>
+        <p>
+          In the portal and the phone apps, a source type you have already added reads
+          <strong>Added</strong>, <strong>2 accounts added</strong> or <strong>Paused</strong> in
+          that list. Choosing it opens the source's page, or the list of its accounts when there are
+          several. From there, <strong>Add another account</strong> adds one more, and
+          <strong>Set up on another device</strong> adds a type that keeps one source per machine.
         </p>
         <div class="term">
           <div class="term-bar"><span></span><span></span><span></span></div>
@@ -2434,6 +2440,24 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
           <code>omnesis sources add obsidian-notes ~/Vaults/Work --device &lt;collector&gt;</code>.
           The path is checked on that collector, so <code>~</code> and relative paths refer to its
           machine, not the one running the CLI.
+        </p>
+        <h3 id="finishing-a-sign-in">Finishing a sign-in on the collector's machine</h3>
+        <p>
+          Some sign-ins end on an address that only exists on the collector's own machine
+          (<code>localhost</code>), unless the gateway has a public address the provider can return
+          to. When you add such a source, or sign in to it again, from another machine or from a
+          phone, the portal and the apps name the machine and offer to copy the link: open it in any
+          browser on that machine, and the screen you started from continues by itself.
+        </p>
+        <p>
+          You can also continue where you are. The last page then does not load. Copy its full
+          address from the address bar and paste it where the portal or the app asks for it; a
+          source that offers no such field finishes when you open that address in a browser on the
+          collector's machine.
+        </p>
+        <p>
+          On a phone, you can leave the app to sign in and come back; it picks the sign-in up where
+          it stands. Closing the screen cancels the sign-in.
         </p>
 
         <h3 id="adding-without-a-terminal">Adding a source from a script or an agent</h3>
@@ -2503,15 +2527,16 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
           portal.
         </p>
         <p>
-          Most sources take <strong>several accounts</strong>. Run the add flow again and sign in
-          with a different account: two mailboxes, two Notion workspaces, or two phone numbers each
-          become their own source, identified as <code>&lt;type&gt;:&lt;account&gt;</code> (for
-          example <code>gmail:maya@example.com</code>) and synced, paused, and removed
-          independently. Your browser may need to be signed out of the platform, or signed in to the
-          account you want, for its account chooser to offer it. Sources that read one local store —
-          the Apple sources, Things, Screen Time, Local Files, and the coding-agent sources — take
-          one account per machine, and show as already configured once set up on that collector. The
-          Apple sources take the Apple Account macOS reports. When
+          Most sources take <strong>several accounts</strong>. Choose
+          <strong>Add another account</strong> on the source's page, or run the CLI's add again, and
+          sign in with a different account: two mailboxes, two Notion workspaces, or two phone
+          numbers each become their own source, identified as
+          <code>&lt;type&gt;:&lt;account&gt;</code> (for example
+          <code>gmail:maya@example.com</code>) and synced, paused, and removed independently. Your
+          browser may need to be signed out of the platform, or signed in to the account you want,
+          for its account chooser to offer it. Sources that read one local store — the Apple
+          sources, Things, Screen Time, Local Files, and the coding-agent sources — take one account
+          per machine. The Apple sources take the Apple Account macOS reports. When
           <code>MobileMeAccounts</code> names no account, discovery reads
           <code>~/Library/Accounts</code>, which needs the collector to have Full Disk Access. A
           named source pauses if its account cannot be verified, is signed out, or is ambiguous; its
@@ -2826,12 +2851,14 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
               <tr>
                 <td>Sign in again</td>
                 <td>
-                  The <strong>Sign in again</strong> banner, or
+                  The <strong>Sign in again</strong> banner on the Sources page of the portal and
+                  the apps, <strong>Sign in again</strong> on the source's own page in the apps, or
                   <code>omnesis sources reauth &lt;provider&gt;:&lt;account&gt;</code>.<br />
                   Renews the sign-in for every source under that account (for example
                   <code>google:maya@example.com</code> covers Gmail, Calendar, Drive, and Contacts).
                   It must resolve to the same account; add a different account as a new source
-                  instead. Sources that read local files have nothing to renew.
+                  instead. Adding a source that is already set up on the same device renews its
+                  sign-in too. Sources that read local files have nothing to renew.
                 </td>
               </tr>
               <tr>
@@ -2874,8 +2901,8 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
               <tr>
                 <td>Move</td>
                 <td>
-                  <strong>+ Add source</strong> on the other machine, which offers
-                  <strong>Move</strong>, or<br />
+                  <strong>Move to another device</strong>, in the source's menu and on its page in
+                  the portal, or on its page in the phone apps; or<br />
                   <code>omnesis sources move &lt;id&gt; --device &lt;collector&gt;</code>.<br />
                   Hands a source to another collector. Indexed data stays; the old collector stops
                   syncing it, and the new one signs in with its own credentials if the source needs
@@ -3049,18 +3076,20 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
 
         <h3 id="adding-a-device">Adding a device to a source</h3>
         <p>
-          Start <strong>+ Add source</strong> for the source type and pick the new machine as the
-          destination. The flow first discovers which account that machine has. If the account is
-          already configured on another device and the type allows several members, it offers to
-          <strong>join</strong>; a different account becomes a separate source. On a second Mac, for
+          On the source's page, choose <strong>Set up on another device</strong> and pick the new
+          machine. The flow first discovers which account that machine has. If the account is
+          already configured on another device and the type allows several members, that machine
+          joins the source; a different account becomes a separate source. On a second Mac, for
           example, the same iCloud account joins Apple Notes, while a different iCloud account
-          becomes a second Apple Notes source. For a type that allows one machine at a time, the
-          flow names the current host and offers to move the source.
+          becomes a second Apple Notes source. A type that allows one machine at a time is moved
+          instead, with <strong>Move to another device</strong>.
         </p>
         <p>
           From the CLI, <code>omnesis sources join &lt;id&gt; --device &lt;device&gt;</code> adds a
-          member, and the portal's <strong>Join a device…</strong> action does the same. Each member
-          syncs with its own credentials, so if the source needs a sign-in, run
+          member, and <strong>Join a device…</strong> in the source's menu or on its page in the
+          portal, or <strong>Add another device</strong> on the source's page in the phone apps,
+          does the same. Each member syncs with its own credentials, so if the source needs a
+          sign-in, run
           <code
             >omnesis sources reauth &lt;provider&gt;:&lt;account&gt; --device &lt;device&gt;</code
           >
@@ -3071,10 +3100,9 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
         <p>
           A source that reads a folder on each machine — Claude Code, Codex, and Pi sessions, or a
           custom Things database — asks for that path once the destination is chosen, and the path
-          belongs to that member only. Where <strong>+ Add source</strong> offers
-          <strong>Configure &lt;device&gt;</strong>, use it to change one member's path without
-          touching the others. The shorter <code>omnesis sources join</code> uses the source's
-          default path.
+          belongs to that member only. In the portal, <strong>Settings…</strong> in the source's
+          menu changes one member's path without touching the others. The shorter
+          <code>omnesis sources join</code> uses the source's default path.
         </p>
         <p>
           Phones are different: each phone and tablet is paired separately, and phone sources are
@@ -3105,21 +3133,21 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
         </p>
         <p>
           <code>omnesis sources detach &lt;id&gt; --device &lt;device&gt;</code>, or
-          <strong>Detach a device…</strong> in the portal, stops one member hosting the source
-          without removing it. What happens to the data depends on the mode, as in the table above,
-          so the CLI and the portal both say it before you confirm; pass <code>--yes</code> in
-          scripts. The last member cannot be detached — pause the source to keep its data, or remove
-          it. On a phone, turning a source off in the app asks the gateway to detach that phone,
-          with the same outcome.
+          <strong>Detach a device…</strong> in the portal, or <strong>Remove a device</strong> on
+          the source's page in the phone apps, stops one member hosting the source without removing
+          it. What happens to the data depends on the mode, as in the table above, so each of them
+          says it before you confirm; pass <code>--yes</code> in scripts. The last member cannot be
+          detached — pause the source to keep its data, or remove it. On a phone, turning a source
+          off in the app asks the gateway to detach that phone, with the same outcome.
         </p>
         <p>
           <code>omnesis sources resync &lt;id&gt; --device &lt;device&gt;</code>, or picking the
-          device in the portal's Resync dialog, re-syncs one member of a shared or per-device source
-          and leaves the others alone. In place, that member's sync progress starts over and nothing
-          is deleted. From scratch applies to a per-device source only: that member's data is
-          deleted and synced again. A member of a shared source is always resynced in place, because
-          the data is shared. Resync the whole source to rebuild it from scratch. If the selected
-          device leaves while the dialog is open, the portal cancels the request.
+          device in the Resync dialog of the portal or a phone app, re-syncs one member of a shared
+          or per-device source and leaves the others alone. In place, that member's sync progress
+          starts over and nothing is deleted. From scratch applies to a per-device source only: that
+          member's data is deleted and synced again. A member of a shared source is always resynced
+          in place, because the data is shared. Resync the whole source to rebuild it from scratch.
+          If the selected device leaves while the dialog is open, the portal cancels the request.
         </p>
         <p>
           If shared members disagree about whether an item was deleted — one reports it gone while

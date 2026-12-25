@@ -119,6 +119,17 @@ export function memoryHeadroom(budget: MemoryBudget, read: ReadText = readText):
 }
 
 /**
+ * {@link memoryHeadroom}, held to what the operating system says is available
+ * where that is not Linux. macOS and Windows give no figure to admit a graph
+ * by, but one good enough to decide whether to take a few megabytes more.
+ */
+export function spareMemory(budget: MemoryBudget): number {
+  const headroom = memoryHeadroom(budget);
+  if (budget.source === "config" || process.platform === "linux") return headroom;
+  return Math.min(headroom, process.availableMemory());
+}
+
+/**
  * Anonymous memory a writable HNSW graph of `vectors` vectors at `dim`
  * dimensions takes: the vectors as the graph stores them (`vectorBytes` each:
  * four bytes a dimension as floats, one bit as binary codes), their links

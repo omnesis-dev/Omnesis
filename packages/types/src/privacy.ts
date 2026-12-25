@@ -251,6 +251,8 @@ export interface PrivacyPolicyVersionSummary {
   revision: string;
   action: PrivacyPolicyVersionAction;
   revertedFromGeneration: number | null;
+  /** The version of the same policy a restore brought back, numbered as `familyVersion` is. */
+  restoredFromVersion?: number;
   createdAt: number;
   familyId?: string;
   familyVersion?: number;

@@ -10,7 +10,6 @@ import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -128,55 +127,5 @@ class WatchesClientTest {
             "/admin/watch/watches/w%2F..%2Fadmin/firings?limit=50",
             server.takeRequest().path,
         )
-    }
-
-    @Test fun `the definition comes back as text, not as a decoded shape`() = runTest {
-        // The DSL is the runtime's contract, not the app's. Pretty-printing it
-        // rather than parsing is what stops the phone needing an upgrade every
-        // time the language grows a field.
-        server.enqueue(
-            MockResponse().setBody(
-                """{"watch":{"id":"w_1","status":"active","dsl":{"name":"an-invoice-arrived","nodes":[{"id":"mail"}]}}}""",
-            ),
-        )
-
-        val text = client().definition("w_1")
-
-        assertTrue(text.contains("\"name\": \"an-invoice-arrived\""))
-        assertTrue(text.contains("\"id\": \"mail\""))
-        // Only the definition. The record around it is the same status the screen already
-        // states in its own words, and printing it again as raw JSON buries what was asked for.
-        assertFalse(text.contains("\"status\""))
-    }
-
-    @Test fun `a watch that came back without a definition says so`() = runTest {
-        server.enqueue(MockResponse().setBody("""{"watch":{"id":"w_1","status":"active"}}"""))
-
-        var failed = false
-        try {
-            client().definition("w_1")
-        } catch (expected: IllegalStateException) {
-            failed = true
-        }
-        assertTrue("a watch with no dsl must not render as an empty definition", failed)
-    }
-
-    @Test fun `the disclosure is read from the same route, and its absence is not a failure`() = runTest {
-        server.enqueue(
-            MockResponse().setBody(
-                """{"watch":{"id":"w_1","disclosure":{"authoredBy":"integration","subscriptionId":"sub_1","status":"active","integrationName":"Hermes","instruction":"Reply on the thread."}}}""",
-            ),
-        )
-        val disclosure = client().disclosure("w_1")
-        assertEquals("Hermes", disclosure?.integrationName)
-        assertEquals("sub_1", disclosure?.subscriptionId)
-
-        // A watch nobody outside Omnesis hears about carries no disclosure, and an operator
-        // reading it must not see that as a broken screen.
-        server.enqueue(MockResponse().setBody("""{"watch":{"id":"w_2"}}"""))
-        assertNull(client().disclosure("w_2"))
-
-        server.enqueue(MockResponse().setBody("""{"watch":{"id":"w_3","disclosure":null}}"""))
-        assertNull(client().disclosure("w_3"))
     }
 }

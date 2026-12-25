@@ -1,0 +1,31 @@
+.\" SPDX-License-Identifier: AGPL-3.0-or-later
+.\" Copyright (c) 2026 Adrien Conrath
+.TH OMNESIS-DESKTOP 1 "" "Omnesis"
+.SH NAME
+omnesis-desktop \- private library of your own data
+.SH SYNOPSIS
+.B omnesis-desktop
+.br
+.B omnesis-desktop
+.B \-\-background
+.SH DESCRIPTION
+Opens the Omnesis window, or brings it to the front when Omnesis is running.
+Omnesis collects from the sources you choose into an encrypted library on this
+computer, and a background service of your own account keeps doing so while the
+window is closed.
+.SH OPTIONS
+.TP
+.B \-\-background
+Start without showing the window, as at login.
+.SH FILES
+.TP
+.I ~/.local/share/omnesis\-desktop
+The library. Removing the package leaves it in place.
+.TP
+.I ~/.config/omnesis\-desktop
+Choices about the application itself.
+.TP
+.I ~/.local/state/omnesis\-desktop/logs
+Log files.
+.SH SEE ALSO
+https://omnesis.dev/docs/

@@ -15,19 +15,13 @@ import {
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { expect, test } from "vitest";
+import { execWindowsJob } from "@omnesis/core";
 import { MANAGED_CODEX_QUALIFIED_VERSION } from "./codex-managed-policy-version.js";
 import {
   readManagedCodexCatalogFile,
   managedCodexCatalogFromCache,
   sanitizeManagedCodexModelCatalog,
 } from "./codex-managed-model-catalog.js";
-
-const nativePosix = process.platform === "darwin" || process.platform === "linux";
-const platformTestNames = {
-  privateCatalog: nativePosix
-    ? "POSIX catalog reads hold private bounded bytes and reject aliases"
-    : "Windows rejects POSIX managed catalogs without reading or replacing their contents",
-};
 
 const model = (slug = "fixture-model", tool_mode: string | null = "code_mode_only") => ({
   slug,
@@ -86,6 +80,38 @@ test.each([null, "code_mode", "code_mode_only"])(
   },
 );
 
+test("catalog switches for extra tools and skill prompts are forced off", () => {
+  const sanitized = sanitizeManagedCodexModelCatalog(
+    {
+      models: [
+        {
+          ...model(),
+          skill_catalog_layout: "descriptions",
+          defer_skill_tools: true,
+          short_skill_tool_descriptions: true,
+          deferred_message_user_tools: true,
+          defer_environment_context: true,
+          code_mode_all_tools_schema: true,
+          compress_skill_paths: true,
+          pathless_host_skills: true,
+        },
+      ],
+    },
+    ["fixture-model"],
+    MANAGED_CODEX_QUALIFIED_VERSION,
+  );
+  expect(sanitized.models[0]).toMatchObject({
+    skill_catalog_layout: null,
+    defer_skill_tools: false,
+    short_skill_tool_descriptions: false,
+    deferred_message_user_tools: false,
+    defer_environment_context: false,
+    code_mode_all_tools_schema: false,
+    compress_skill_paths: false,
+    pathless_host_skills: false,
+  });
+});
+
 test("unknown fields, versions and model fallback are refused without exposing cache details", () => {
   for (const [value, selected, version] of [
     [
@@ -95,6 +121,11 @@ test("unknown fields, versions and model fallback are refused without exposing c
     ],
     [
       { models: [{ ...model(), unknown_tool_policy: true }] },
+      ["fixture-model"],
+      MANAGED_CODEX_QUALIFIED_VERSION,
+    ],
+    [
+      { models: [{ ...model(), web_search_provider: "fixture-provider" }] },
       ["fixture-model"],
       MANAGED_CODEX_QUALIFIED_VERSION,
     ],
@@ -113,7 +144,7 @@ test("unknown fields, versions and model fallback are refused without exposing c
   }
 });
 
-test(platformTestNames.privateCatalog, async () => {
+test("catalog reads hold private bounded bytes and reject aliases", async () => {
   const root = await realpath(await mkdtemp(join(tmpdir(), "omnesis-model-catalog-")));
   try {
     const directory = join(root, "catalog");
@@ -121,13 +152,7 @@ test(platformTestNames.privateCatalog, async () => {
     const file = join(directory, "models.json"),
       bytes = JSON.stringify({ models: [model()] });
     await writeFile(file, bytes, { mode: 0o600 });
-    if (nativePosix) expect((await readManagedCodexCatalogFile(file)).bytes.toString()).toBe(bytes);
-    else {
-      await expect(readManagedCodexCatalogFile(file)).rejects.toThrow(
-        /model metadata could not be isolated/u,
-      );
-      expect(await readFile(file, "utf8")).toBe(bytes);
-    }
+    expect((await readManagedCodexCatalogFile(file)).bytes.toString()).toBe(bytes);
     await symlink(file, join(root, "final.json"));
     await expect(readManagedCodexCatalogFile(join(root, "final.json"))).rejects.toThrow();
     await symlink(
@@ -136,7 +161,13 @@ test(platformTestNames.privateCatalog, async () => {
       process.platform === "win32" ? "junction" : "dir",
     );
     await expect(readManagedCodexCatalogFile(join(root, "alias", "models.json"))).rejects.toThrow();
-    await chmod(file, 0o644);
+    if (process.platform === "win32")
+      await execWindowsJob(
+        join(process.env.SystemRoot!, "System32", "icacls.exe"),
+        [file, "/grant", "*S-1-1-0:(R)"],
+        { timeout: 20_000 },
+      );
+    else await chmod(file, 0o644);
     await expect(readManagedCodexCatalogFile(file)).rejects.toThrow();
   } finally {
     await rm(root, { recursive: true, force: true });

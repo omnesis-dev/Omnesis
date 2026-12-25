@@ -15,7 +15,7 @@ import { oneTimePageReview } from "./related-knowledge.js";
 import { knowledgeOrganizationVersion } from "./organization-context.js";
 import { isHistoricalKnowledgeOwner } from "./owner-maintenance.js";
 import { pendingMaintenanceClaimIds } from "./claim-maintenance.js";
-import { getKnowledgeDependencies, getKnowledgeNode } from "./storage.js";
+import { getKnowledgeDependencies, getKnowledgeNode, getKnowledgeNodeContent } from "./storage.js";
 import { knowledgeHash } from "./storage-validation.js";
 import {
   assertKnowledgeDiscoveryComplete,
@@ -260,7 +260,7 @@ export class KnowledgeEngine {
       if (!source) return null;
       versions[id] = source.sourceRevision;
     } else {
-      const node = getKnowledgeNode(this.deps.db, id);
+      const node = getKnowledgeNodeContent(this.deps.db, id);
       if (
         !node ||
         node.canonicalFields.withdrawn === true ||
@@ -309,11 +309,11 @@ export class KnowledgeEngine {
       for (const blocker of blockers)
         if (typeof blocker === "string") {
           versions[`blocked_by:${blocker}`] =
-            getKnowledgeNode(this.deps.db, blocker)?.meaningRevision ?? "missing";
+            getKnowledgeNodeContent(this.deps.db, blocker)?.meaningRevision ?? "missing";
         }
       for (const dep of getKnowledgeDependencies(this.deps.db, id)) {
         try {
-          versions[dep.ref] = this.deps.service.reference(dep.ref).revision;
+          versions[dep.ref] = this.deps.service.referenceRevision(dep.ref);
         } catch {
           versions[dep.ref] = "missing";
         }
@@ -547,7 +547,7 @@ export class KnowledgeEngine {
           continue;
         if (
           !item.nodeId.startsWith("source:") &&
-          getKnowledgeNode(this.deps.db, item.nodeId)?.ownerId
+          getKnowledgeNodeContent(this.deps.db, item.nodeId)?.ownerId
         ) {
           // Canonical tools can leave deterministic owner projection queued.
           // Drain this owner before offering a revision that the queued update
@@ -1015,7 +1015,7 @@ export class KnowledgeEngine {
           refs.length &&
           refs.every((dep) => {
             try {
-              return dep.inputVersion === this.deps.service.reference(dep.ref).revision;
+              return dep.inputVersion === this.deps.service.referenceRevision(dep.ref);
             } catch {
               return false;
             }

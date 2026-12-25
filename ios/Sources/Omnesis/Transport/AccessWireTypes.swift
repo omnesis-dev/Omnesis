@@ -234,6 +234,7 @@ public struct AccessCredentialSummary: Codable, Equatable, Identifiable, Sendabl
     public let lastUsedAt: Int64?
     /// The name the signed-in app reported for itself, when known.
     public let clientName: String?
+    public let createdAt: Int64?
 
     public init(
         id: String,
@@ -241,7 +242,8 @@ public struct AccessCredentialSummary: Codable, Equatable, Identifiable, Sendabl
         status: String,
         revokedAt: Int64?,
         lastUsedAt: Int64? = nil,
-        clientName: String? = nil
+        clientName: String? = nil,
+        createdAt: Int64? = nil
     ) {
         self.id = id
         self.label = label
@@ -249,6 +251,7 @@ public struct AccessCredentialSummary: Codable, Equatable, Identifiable, Sendabl
         self.revokedAt = revokedAt
         self.lastUsedAt = lastUsedAt
         self.clientName = clientName
+        self.createdAt = createdAt
     }
 }
 
@@ -360,6 +363,8 @@ public struct AccessPendingRequest: Codable, Equatable, Identifiable, Sendable {
 public struct AccessOverview: Equatable, Sendable {
     public struct SourceFilters: Codable, Equatable, Sendable { public var enabled: Bool }
     public var sourceFilters: SourceFilters?
+    /// Where agents connect. Nil from a gateway with no address agents can sign in at.
+    public var oauth: AccessOAuthAddresses?
     public let principals: [AccessPrincipalSummary]
     public let sources: [AccessSourceInstance]
     public let policyFamilies: [AccessPolicyFamilySummary]
@@ -396,7 +401,7 @@ public struct AccessOverview: Equatable, Sendable {
 
 extension AccessOverview: Codable {
     private enum CodingKeys: String, CodingKey {
-        case principals, sources, policyFamilies, privacyPolicies, defaultPolicyFamilyId, pendingRequests, levels, sourceFilters
+        case principals, sources, policyFamilies, privacyPolicies, defaultPolicyFamilyId, pendingRequests, levels, sourceFilters, oauth
     }
 
     public init(from decoder: Decoder) throws {
@@ -414,6 +419,8 @@ extension AccessOverview: Codable {
         pendingRequests = try values.decodeIfPresent([AccessPendingRequest].self, forKey: .pendingRequests)
         levels = try values.decodeIfPresent([AccessLevelSummary].self, forKey: .levels) ?? []
         sourceFilters = try values.decodeIfPresent(SourceFilters.self, forKey: .sourceFilters)
+        // An address block this app cannot read leaves out the connect guide's addresses, never the access list.
+        oauth = try? values.decodeIfPresent(AccessOAuthAddresses.self, forKey: .oauth)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -425,6 +432,7 @@ extension AccessOverview: Codable {
         try values.encodeIfPresent(pendingRequests, forKey: .pendingRequests)
         try values.encode(levels, forKey: .levels)
         try values.encodeIfPresent(sourceFilters, forKey: .sourceFilters)
+        try values.encodeIfPresent(oauth, forKey: .oauth)
     }
 }
 

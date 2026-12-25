@@ -10,13 +10,29 @@ import {
   type SupportedLocale,
 } from "@omnesis/core/i18n";
 import { en, type GatewayI18nKey } from "./en.js";
+import { de } from "./de.js";
+import { es } from "./es.js";
+import { fr } from "./fr.js";
 import { it } from "./it.js";
+import { ja } from "./ja.js";
+import { ko } from "./ko.js";
+import { pt } from "./pt.js";
+import { ru } from "./ru.js";
+import { zh } from "./zh.js";
 
 export { type GatewayI18nKey } from "./en.js";
 
 const CATALOGS: Record<SupportedLocale, Record<GatewayI18nKey, string>> = {
   en,
+  de,
+  es,
+  fr,
   it,
+  ja,
+  ko,
+  pt,
+  ru,
+  zh,
 };
 
 /** Translate a gateway catalog key into `locale`, falling back to English. */

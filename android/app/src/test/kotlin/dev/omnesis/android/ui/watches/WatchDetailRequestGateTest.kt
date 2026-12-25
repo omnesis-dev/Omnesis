@@ -8,8 +8,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * The watch detail reads four things in sequence, and a revoke re-reads all of them. Two of
- * those runs can overlap — a revoke finishes and reloads while the reader has already pulled to
+ * The watch detail reads four things in sequence, and a decision re-reads all of them. Two of
+ * those runs can overlap — a decision lands and reloads while the reader has already pulled to
  * retry — so the screen has to show the newest answer, not whichever request happened to
  * return last.
  */
@@ -27,18 +27,18 @@ class WatchDetailRequestGateTest {
     }
 
     /**
-     * A revoke's own re-read is the authority: whatever was already being fetched describes the
-     * access the operator just withdrew, and letting it land would show it as still granted.
+     * An answer's own re-read is the authority: whatever was already being fetched describes the
+     * watch before it, and letting it land would show the question as still open.
      */
     @Test
-    fun a_revoke_retires_whatever_was_already_being_read() {
+    fun an_answer_retires_whatever_was_already_being_read() {
         val gate = WatchDetailRequestGate()
 
         val load = gate.beginLoad()
-        val revocation = gate.invalidate()
+        val answer = gate.invalidate()
 
         assertFalse(gate.ownsLoad(load))
-        assertTrue(gate.ownsLoad(revocation))
+        assertTrue(gate.ownsLoad(answer))
     }
 
     @Test

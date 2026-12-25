@@ -77,6 +77,10 @@ struct DesktopSidebar: View {
         chat.engine
     }
 
+    private var places: [DesktopStore.Destination] {
+        DesktopStore.Destination.allCases.filter { $0 != .approvals || store.approvals.count > 0 }
+    }
+
     private var selection: Binding<DesktopSidebarItem?> {
         Binding(
             get: { DesktopSidebarSelection.current(destination: store.destination, conversation: chat.selectedConversationId) },
@@ -104,7 +108,7 @@ struct DesktopSidebar: View {
             }
             .padding(.horizontal, 19).padding(.top, 18).padding(.bottom, 10)
             List(selection: selection) {
-                ForEach(DesktopStore.Destination.allCases) { item in placeRow(item) }
+                ForEach(places) { item in placeRow(item) }
                 conversations
             }.listStyle(.plain).scrollContentBackground(.hidden)
                 .padding(.horizontal, 9)
@@ -145,12 +149,12 @@ struct DesktopSidebar: View {
     private func placeRow(_ item: DesktopStore.Destination) -> some View {
         let selected = selection.wrappedValue == .place(item)
         return DesktopSidebarLabel(title: item.rawValue, symbol: item.symbol, selected: selected)
-            .badge(item == .assistants ? store.approvals.assistantCount : item == .devices ? store.approvals.deviceCount : 0)
+            .badge(item == .approvals ? store.approvals.count : 0)
             .frame(minHeight: 36).tag(DesktopSidebarItem.place(item))
             .background { highlight(selected) }
             .listRowInsets(EdgeInsets(top: 1, leading: 0, bottom: 1, trailing: 0))
             .listRowSeparator(.hidden)
-            .accessibilityIdentifier("sidebar-place-" + item.rawValue.lowercased().replacingOccurrences(of: " ", with: "-"))
+            .accessibilityIdentifier(item == .approvals ? "sidebar-approvals" : "sidebar-place-" + item.rawValue.lowercased().replacingOccurrences(of: " ", with: "-"))
     }
 
     private func highlight(_ selected: Bool) -> some View {
@@ -270,6 +274,7 @@ struct DesktopSidebar: View {
         )
         switch effect {
         case .none: break
+        case .show(.approvals): store.approvals.openWaiting()
         case .show(let place): store.destination = place
         case .newConversation:
             store.destination = .ask

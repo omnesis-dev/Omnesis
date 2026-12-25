@@ -171,11 +171,11 @@ class WatchQueueScreenshotTest {
     )
 
     @Test fun watchDetailAwaitingApprovalDark() = capture("watch-detail-awaiting-approval-dark", dark = true) {
-        WatchDetailContent(state = pendingDetail("ap_parcel"), onRetry = {}, onShowDefinition = {})
+        WatchDetailContent(state = pendingDetail("ap_parcel"), onRetry = {})
     }
 
     @Test fun watchDetailAwaitingApprovalLight() = capture("watch-detail-awaiting-approval-light", dark = false) {
-        WatchDetailContent(state = pendingDetail("ap_parcel"), onRetry = {}, onShowDefinition = {})
+        WatchDetailContent(state = pendingDetail("ap_parcel"), onRetry = {})
     }
 
     private val transcript = listOf(
@@ -348,7 +348,7 @@ class WatchQueueScreenshotTest {
                 loading = false, disclosure = active, task = task, taskChoice = choice,
                 watch = queueState.watches.first().copy(disclosure = active, awaitingTaskConfirmation = true),
             ),
-            onRetry = {}, onShowDefinition = {},
+            onRetry = {},
         )
     }
 

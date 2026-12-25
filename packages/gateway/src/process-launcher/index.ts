@@ -207,6 +207,7 @@ export class HostedProcessLauncher implements ProcessLauncher {
         child = spawn(this.entry.command, this.entry.args, {
           serialization: "advanced",
           stdio: ["ignore", "inherit", "inherit", "ipc"],
+          windowsHide: true,
         });
       } catch (err) {
         log.warn(

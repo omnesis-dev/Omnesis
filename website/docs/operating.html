@@ -328,10 +328,12 @@ collector    omnesis-collector.service                running        41283</pre>
         <p>
           Three tools answer “is it working”: <code>omnesis status</code> for sources,
           <code>omnesis doctor</code> for everything else, and the service logs for detail. On the
-          portal's Sources page and in the mobile apps, anything worth knowing about a source
-          appears as a small icon beside the device it concerns: an information mark for a standing
-          note, a warning mark for something partly broken, an error mark for a source that has
-          stopped. Select the icon to read what it means and what to do.
+          portal's Sources page and on a source's own page in the mobile apps, anything worth
+          knowing about a source appears as a small icon beside the device it concerns: an
+          information mark for a standing note, a warning mark for something partly broken, an error
+          mark for a source that has stopped. Select the icon to read what it means and what to do.
+          In the apps, the list of sources names what is wrong under the source, and the source's
+          page opens with the most serious problem.
         </p>
 
         <h3 id="status">Status</h3>
@@ -395,8 +397,8 @@ Gateway 1.4.0  <span class="t-dim">·</span>  <span class="t-dim">devices: 3 cur
           report covers its configuration, source access, disk, process, keyring and service; run it
           from <strong>Settings → Devices</strong> by expanding the collector and choosing
           <strong>Run</strong> under <strong>Health</strong>, or
-          <strong>Run health checks</strong>
-          for every collector at once.
+          <strong>Run health checks</strong> for every collector at once. The phone apps show the
+          same per collector under Configure Devices.
         </p>
         <p>
           From a terminal, <code>omnesis doctor --device &lt;name&gt;</code> prints one collector's
@@ -495,12 +497,13 @@ Gateway 1.4.0  <span class="t-dim">·</span>  <span class="t-dim">devices: 3 cur
 
         <h2 id="storage">Storage</h2>
         <p>
-          Open <strong>Settings → Storage</strong> in the portal to see the gateway's measured
-          files, the capacity of each disk it uses, and estimated usage by source. The on-disk
-          breakdown relates each store's file size to the data shown in source totals and the
-          remaining storage. Expand a database store to see its database file, write logs and other
-          files, including vector graph files for the search index. Write logs can retain copies of
-          recently changed database pages.
+          Open <strong>Settings → Storage</strong> in the portal, or
+          <strong>Settings → Gateway settings → Storage</strong> on a phone, to see the gateway's
+          measured files, the capacity of each disk it uses, and estimated usage by source. The
+          on-disk breakdown relates each store's file size to the data shown in source totals and
+          the remaining storage. Expand a database store to see its database file, write logs and
+          other files, including vector graph files for the search index. Write logs can retain
+          copies of recently changed database pages.
         </p>
         <p>
           <strong>Brain run logs</strong> are the Brain's execution transcripts;
@@ -644,12 +647,12 @@ omnesis storage cancel JOB_ID --yes</pre>
         <h2 id="installation-telemetry">Installation telemetry</h2>
         <p>
           Production gateways share a minimal daily installation census by default: gateway version,
-          verified public commit (or <code>custom</code>), operating-system family, CPU architecture
-          and an identifier derived from a local random secret that rotates every UTC calendar
-          month. The schema version and rotation month accompany the report. No personal content,
-          connected accounts, conversations or feature usage are included. Network failures never
-          affect the gateway. Test, synthetic and development gateways do not instantiate production
-          reporting.
+          verified public commit (or <code>custom</code>), operating-system family, CPU
+          architecture, installation method (such as npm, APT or Docker) and an identifier derived
+          from a local random secret that rotates every UTC calendar month. The schema version and
+          rotation month accompany the report. No personal content, connected accounts,
+          conversations or feature usage are included. Network failures never affect the gateway.
+          Test, synthetic and development gateways do not instantiate production reporting.
         </p>
         <p>
           The installer displays an informational notice before startup, without adding a prompt.
@@ -709,14 +712,15 @@ omnesis storage cancel JOB_ID --yes</pre>
           the address to <code>self</code> immediately, without restarting the gateway.
         </p>
         <p>
-          The portal, gateway, browser extension, and CLI show their interface in English or
-          Italian. A browser follows its own language preferences until you choose a language under
+          The portal, gateway, browser extension, and CLI show their interface in English, German,
+          Spanish, French, Italian, Japanese, Korean, Brazilian Portuguese, Russian or Simplified
+          Chinese. A browser follows its own language preferences until you choose a language under
           <strong>Settings → Language</strong>, which this browser remembers.
           <code>omnesis config set /locale it</code> makes Italian the default for every browser
           that has not chosen; the default, <code>auto</code>, leaves each one on its own language
-          preferences. The CLI follows <code>--lang &lt;en|it&gt;</code>, <code>OMNESIS_LANG</code>,
-          or the system locale (<code>--json</code> output stays untranslated). Text without a
-          translation stays in English.
+          preferences. The CLI follows <code>--lang &lt;en|de|es|fr|it|ja|ko|pt|ru|zh&gt;</code>,
+          <code>OMNESIS_LANG</code>, or the system locale (<code>--json</code> output stays
+          untranslated). Text without a translation stays in English.
         </p>
         <p>
           In the portal every field says whether it is set in the file or falls back to a default,
@@ -856,9 +860,11 @@ omnesis storage cancel JOB_ID --yes</pre>
           restart the collector after changing it.
         </p>
         <p>
-          The portal's <strong>Settings → Config</strong> tab lists every other key with its current
-          value and description. Two worth knowing: <code>gateway.pushWakeRetry</code> tunes how
-          long the gateway keeps retrying a failed phone wake (about an hour by default), and
+          The portal's <strong>Settings → Config</strong> tab, and
+          <strong>Settings → Gateway settings → Advanced configuration</strong> on a phone, list
+          every other key with its current value and description. Two worth knowing:
+          <code>gateway.pushWakeRetry</code> tunes how long the gateway keeps retrying a failed
+          phone wake (about an hour by default), and
           <code>gateway.analyticsStreamRekeyMaxRows</code> (default <code>100000</code>) caps how
           large an analytics table may be when a source switches to per-device mode while the
           gateway runs; a larger table waits until you raise the limit and restart the gateway.
@@ -948,8 +954,10 @@ omnesis storage cancel JOB_ID --yes</pre>
                 <td><code>privacy-reviewer</code></td>
                 <td>
                   Reviews every Answer result (<code>/answer</code> and MCP Answer) against your
-                  <a href="connect#privacy-policy">privacy policy</a> before it leaves Omnesis. With
-                  no reviewer assigned, every Answer result is held for your approval.
+                  <a href="connect#privacy-policy">privacy policy</a> before it leaves Omnesis. The
+                  reviewer uses the Agent model by default. Assign a model here to override it, or
+                  clear the assignment to follow the Agent model again. In the CLI, use
+                  <code>omnesis model assign privacy-reviewer default</code>.
                 </td>
               </tr>
               <tr>
@@ -1198,8 +1206,9 @@ omnesis storage cancel JOB_ID --yes</pre>
           <li>
             <strong>Any OpenAI-compatible HTTP server</strong>, with presets for OpenAI, Google,
             Mistral, Groq, Cerebras, Together, Fireworks, DeepSeek, NVIDIA, xAI, Meta, Moonshot AI,
-            Regolo AI, OpenRouter and Tinfoil. The same backend can also serve decision models
-            through the provider's decision API, and some backends serve only those; see
+            Regolo AI, OpenRouter and Tinfoil, and one for AssemblyAI, which serves only
+            transcription. The same backend can also serve decision models through the provider's
+            decision API, and some backends serve only those; see
             <a href="#decision-model-providers">Where the decision model runs</a>.
           </li>
           <li>
@@ -1372,7 +1381,7 @@ omnesis storage cancel JOB_ID --yes</pre>
           <a href="updating#docker-update"><code>omnesis update</code></a> repairs affected homes
           before recreating the containers. Rerunning the installer with the same Docker options
           also regenerates Compose and recreates the services. The <code>ocr</code> role has three
-          local runtimes: <code>apple-vision</code> (macOS, with the Swift toolchain installed),
+          local runtimes: <code>apple-vision</code> (macOS, described below),
           <code>tesseract</code> (with the <code>tesseract</code> binary installed), and
           <code>gguf</code>, a llama.cpp vision model you supply, run through
           <code>llama-mtmd-cli</code> with its model and projector paths set under
@@ -1383,6 +1392,20 @@ omnesis storage cancel JOB_ID --yes</pre>
           collectors pause it for a few minutes. The <code>agent</code> role does not run a local
           GGUF model; to keep it on your machine, point it at a local OpenAI-compatible server such
           as Ollama, llama-server or vLLM.
+        </p>
+        <p>
+          When the gateway runs directly on a Mac, two models that ship with macOS are offered first
+          under <strong>Settings &rarr; Models</strong>. <strong>Apple Vision</strong> reads text in
+          images and scanned PDFs (<code>omnesis model assign ocr apple-vision</code>).
+          <strong>Apple Speech</strong> transcribes voice notes (<code
+            >omnesis model assign transcriber apple-speech</code
+          >) and needs macOS 26 or later. Both run on the Mac and send nothing out. Both need
+          Apple's Command Line Tools (<code>xcode-select --install</code>), at the version for macOS
+          26 or later for Apple Speech, and prepare a small helper program on first use. Apple
+          Speech has to be told which language to expect, so it tries the first three preferred
+          languages set in macOS and keeps the best match; macOS downloads each language the first
+          time it is needed. For recordings in other languages, use a Whisper model. A gateway in
+          Docker cannot use either.
         </p>
         <p>
           To transcribe on an NVIDIA or other GPU, run an OpenAI-compatible transcription server on
@@ -1420,7 +1443,38 @@ omnesis storage cancel JOB_ID --yes</pre>
           transcription endpoint the check sends the same audio as a chat completion, and a backend
           that transcribes it is used that way, a minute of audio per request. The hosted
           transcription APIs of OpenAI, Groq and Mistral serve the role with remote inference
-          enabled. To pin the protocol or the chunk length for a backend, set
+          enabled.
+        </p>
+        <p>
+          AssemblyAI serves the role through its own API. Add its preset in
+          <strong>Settings → Models</strong>, or with the commands below, and assign
+          <code>universal-3-6-pro</code>. Recordings are sent to AssemblyAI two minutes at a time,
+          without your vocabulary hints. AssemblyAI does not check model names: it transcribes a
+          name it does not know with its current model. To keep the audio in one region, give the
+          backend the address <code>https://sync.eu.assemblyai.com</code> or
+          <code>https://sync.us.assemblyai.com</code>.
+        </p>
+        <div class="term">
+          <div class="term-bar"><span></span><span></span><span></span></div>
+          <div class="term-body">
+            <p>
+              <span class="t-prompt">❯</span>
+              <span class="t-cmd"
+                >omnesis backend add assemblyai --preset assemblyai --key &lt;key&gt;
+                --allow-remote</span
+              >
+            </p>
+            <p>
+              <span class="t-prompt">❯</span>
+              <span class="t-cmd"
+                >omnesis model assign transcriber assemblyai/universal-3-6-pro</span
+              >
+            </p>
+          </div>
+        </div>
+        <p>
+          To pin the protocol (<code>audio</code>, <code>chat-audio</code> or
+          <code>assemblyai</code>) or the chunk length for a backend, set
           <code>transcription</code> on it:
         </p>
         <div class="term">
@@ -1578,8 +1632,8 @@ omnesis storage cancel JOB_ID --yes</pre>
           different settings on different providers, so the lookup uses the backend's provider: a
           preset name, or a URL that matches a preset's default address. Omnesis then keeps only the
           settings it knows how to send to that provider's API. Reasoning settings are offered for
-          OpenAI, Google, Mistral, Groq, Cerebras, Together, DeepSeek, NVIDIA, Moonshot AI and
-          OpenRouter; which of the three kinds appear depends on the provider and the model. For
+          OpenAI, Google, Mistral, Groq, Cerebras, Together, DeepSeek, NVIDIA, Moonshot AI, Tinfoil
+          and OpenRouter; which of the three kinds appear depends on the provider and the model. For
           Codex, the effort levels come from the installed Codex runtime's own model list. For
           Claude Code, they come from the installed CLI's catalog and are passed to it as
           <code>claude --effort</code>.
@@ -2021,8 +2075,8 @@ omnesis storage cancel JOB_ID --yes</pre>
 
         <h3 id="reauth">Source errors and sign-in</h3>
         <p>
-          The Sources page and <code>omnesis status</code> show each source's own fix for
-          authentication, permission and collector problems.
+          The Sources page, in the portal and the apps, and <code>omnesis status</code> show each
+          source's own fix for authentication, permission and collector problems.
           <code>omnesis sources debug &lt;id&gt;</code> shows a source's sync position and counts,
           <code>omnesis sources reauth &lt;provider&gt;:&lt;account&gt;</code> signs an account in
           again, and <code>omnesis sources resync &lt;id&gt;</code> reads a source again from the

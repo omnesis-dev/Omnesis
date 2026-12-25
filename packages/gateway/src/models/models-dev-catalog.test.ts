@@ -58,6 +58,15 @@ const BUNDLED = {
       },
     },
   },
+  tinfoil: {
+    name: "Tinfoil",
+    models: {
+      "tinfoil-example": {
+        reasoning: true,
+        reasoning_options: [{ type: "effort", values: ["low", "high", "max"] }],
+      },
+    },
+  },
   togetherai: { name: "Together AI", models: {} },
   openai: { name: "OpenAI", models: {} },
   openrouter: {
@@ -113,6 +122,37 @@ const inference = {
 } as unknown as InferenceOverview;
 
 describe("Models.dev gateway catalog", () => {
+  it("offers Tinfoil's effort levels, and accepts only those", () => {
+    const service = new ModelsDevCatalog({
+      configDir: dir(),
+      bundled: BUNDLED,
+      bundledFetchedAt: Date.now(),
+    });
+    const effort = {
+      key: "reasoningEffort",
+      type: "enum",
+      label: "Reasoning effort",
+      values: ["low", "high", "max"],
+    };
+    expect(service.controlsForBackend("tinfoil", "tinfoil-example").controls).toEqual([effort]);
+    expect(
+      service.controlsForBackend(
+        "private-models",
+        "tinfoil-example",
+        "https://inference.tinfoil.sh",
+      ).controls,
+    ).toEqual([effort]);
+
+    const overview = {
+      backends: { tinfoil: { type: "http", status: "ok", models: ["tinfoil-example"] } },
+      assignments: {},
+    } as unknown as InferenceOverview;
+    const save = (reasoningEffort: string) =>
+      service.validateValues("tinfoil/tinfoil-example", { reasoningEffort }, overview);
+    expect(() => save("max")).not.toThrow();
+    expect(() => save("medium")).toThrow("advertised effort values");
+  });
+
   it("uses Codex's live provider catalog for native reasoning efforts", () => {
     const service = new ModelsDevCatalog({
       configDir: dir(),
@@ -209,6 +249,20 @@ describe("Models.dev gateway catalog", () => {
     expect(service.controlsForBackend("constructor", "example").source).toBe("unknown");
     expect(service.model("deepseek", "constructor")).toBeNull();
     await expect(service.logo("constructor")).rejects.toThrow(/unknown/);
+  });
+
+  it("serves the shipped AssemblyAI logo without asking Models.dev, which lists no such provider", async () => {
+    const fetcher = vi.fn<typeof fetch>();
+    const service = new ModelsDevCatalog({
+      configDir: dir(),
+      bundled: BUNDLED,
+      bundledFetchedAt: Date.now(),
+      fetcher,
+    });
+    const logo = await service.logo("assemblyai");
+    expect(validateProviderSvg(logo)).toEqual(logo);
+    expect(logo.toString("utf8")).toContain("currentColor");
+    expect(fetcher).not.toHaveBeenCalled();
   });
 
   it("retains the bundled snapshot instead of trusting a truncated local cache", () => {
@@ -366,40 +420,48 @@ describe("Models.dev gateway catalog", () => {
     expect(future.modalities?.input).toEqual(["text"]);
   });
 
-  it("offers separate compiler reasoning controls only for an explicit compiler model", () => {
-    const service = new ModelsDevCatalog({ configDir: dir(), bundled: BUNDLED });
-    const assignments = {
-      ...inference.assignments,
-      "watch-compiler": { ...inference.assignments.agent!, role: "watch-compiler" as const },
-    };
-    for (const compiler of [undefined, null]) {
+  describe.each([
+    "watch-compiler",
+    "privacy-reviewer",
+    "watch-judge",
+    "background-agent",
+    "entailment-verifier",
+  ] as const)("%s", (role) => {
+    it("offers separate reasoning controls only for an explicit model", () => {
+      const service = new ModelsDevCatalog({ configDir: dir(), bundled: BUNDLED });
+      const assignments = {
+        ...inference.assignments,
+        [role]: { ...inference.assignments.agent!, role },
+      };
+      for (const override of [undefined, null]) {
+        const view = service.overview(
+          { ...inference, assignments },
+          omnesisConfigSchema.parse({
+            inference: {
+              assignments: { agent: "google/models/gemini-example", [role]: override },
+            },
+          }),
+        );
+        expect(view.modelSettings[role]).toEqual({ assignment: null, values: {} });
+      }
       const view = service.overview(
         { ...inference, assignments },
         omnesisConfigSchema.parse({
           inference: {
-            assignments: { agent: "google/models/gemini-example", "watch-compiler": compiler },
+            assignments: { [role]: "google/models/gemini-example" },
+            modelSettings: {
+              [role]: {
+                assignment: "google/models/gemini-example",
+                values: { reasoningEnabled: true },
+              },
+            },
           },
         }),
       );
-      expect(view.modelSettings["watch-compiler"]).toEqual({ assignment: null, values: {} });
-    }
-    const view = service.overview(
-      { ...inference, assignments },
-      omnesisConfigSchema.parse({
-        inference: {
-          assignments: { "watch-compiler": "google/models/gemini-example" },
-          modelSettings: {
-            "watch-compiler": {
-              assignment: "google/models/gemini-example",
-              values: { reasoningEnabled: true },
-            },
-          },
-        },
-      }),
-    );
-    expect(view.modelSettings["watch-compiler"]).toEqual({
-      assignment: "google/models/gemini-example",
-      values: { reasoningEnabled: true },
+      expect(view.modelSettings[role]).toEqual({
+        assignment: "google/models/gemini-example",
+        values: { reasoningEnabled: true },
+      });
     });
   });
 

@@ -3,6 +3,8 @@
 
 package dev.omnesis.android.ui.models
 
+import dev.omnesis.android.transport.dto.ModelDisplay
+import dev.omnesis.android.transport.dto.ModelBehaviorSettings
 import dev.omnesis.android.transport.dto.ActiveDownload
 import dev.omnesis.android.transport.dto.BackendConfigPatch
 import dev.omnesis.android.transport.dto.BackendDecisionStatus
@@ -21,6 +23,7 @@ import dev.omnesis.android.transport.dto.RecentModelApply
 import dev.omnesis.android.transport.dto.RecentModelEntry
 import dev.omnesis.android.transport.dto.ResolvedAssignment
 import dev.omnesis.android.transport.dto.SystemInfo
+import dev.omnesis.android.transport.dto.TranscriptionPreset
 import dev.omnesis.android.transport.http.GatewayHttp
 import kotlinx.coroutines.test.runTest
 import okhttp3.OkHttpClient
@@ -67,6 +70,24 @@ class ModelManagementTest {
     @Test
     fun replayCountsAsEnabled() {
         assertEquals(ModelManagement.CapabilityState.ON, ModelManagement.state(ResolvedAssignment("replay")))
+    }
+
+    // --- Models built into the gateway's operating system ---
+
+    @Test
+    fun nativeRuntimesDecodeAndServeOnlyTheirOwnRole() {
+        val inference = Json { ignoreUnknownKeys = true }.decodeFromString<InferenceOverview>(
+            """{"backends":{},"assignments":{},"nativeRuntimes":[
+              {"id":"apple-vision","role":"ocr","name":"Apple Vision","available":false,"issue":"tools-missing","reason":"x"},
+              {"id":"apple-speech","role":"transcriber","name":"Apple Speech","available":true}]}""",
+        )
+        val overview = ModelsOverview(inference = inference)
+        val speech = ModelManagement.nativeRuntimes("transcriber", overview).single()
+        assertTrue(speech.available)
+        assertEquals(ModelManagement.Apply.Assign("apple-speech"), ModelManagement.nativeOption(speech).apply)
+        assertEquals("tools-missing", ModelManagement.nativeRuntimes("ocr", overview).single().issue)
+        assertTrue(ModelManagement.nativeRuntimes("agent", overview).isEmpty())
+        assertTrue(ModelManagement.nativeRuntimes("ocr", ModelsOverview()).isEmpty())
     }
 
     // --- Capability -> catalog role mapping ---
@@ -217,13 +238,17 @@ class ModelManagementTest {
     }
 
     @Test
-    fun privacyReviewerUsesAgentCatalogWithoutOverwritingAgentCapability() {
-        val anthropic = ModelManagement.pickerOptions("privacy-reviewer", overview())
-            .first { it.providerId == "anthropic" }
-        assertEquals(
-            ModelManagement.Apply.Activate("anthropic/claude-sonnet-5", "agent", "privacy-reviewer"),
-            anthropic.apply,
-        )
+    fun agentOverridesTargetTheirOwnCapabilityEvenWhenTheyShareTheAgentCatalog() {
+        val roles = listOf("privacy-reviewer", "background-agent", "watch-compiler", "watch-judge", "entailment-verifier")
+        for (role in roles) {
+            val anthropic = ModelManagement.pickerOptions(role, overview()).first { it.providerId == "anthropic" }
+            assertEquals(
+                ModelManagement.Apply.Activate("anthropic/claude-sonnet-5", "agent", role),
+                anthropic.apply,
+            )
+            assertTrue(role in ModelManagement.VERIFIABLE_ROLES)
+            assertTrue(ModelManagement.roleLabel(role) != role)
+        }
     }
 
     @Test
@@ -669,10 +694,13 @@ class ModelManagementTest {
         assertEquals("OpenAI-compatible models", ModelManagement.servesLabel(chat))
         assertEquals("OpenAI-compatible and decision models", ModelManagement.servesLabel(chat.copy(decision = decision)))
         assertEquals("Decision models", ModelManagement.servesLabel(BackendStatus(type = "http", decision = decision)))
+        assertEquals("Speech-to-text models", ModelManagement.servesLabel(chat.copy(transcriptionOnly = true)))
         val presets = sampleDecisionPresets().associateBy { it.id }
         assertEquals("OpenAI-compatible and decision models", ModelManagement.servesLabel(presets.getValue("fireworks")))
         assertEquals("Decision models", ModelManagement.servesLabel(presets.getValue("ollaya")))
         assertEquals("OpenAI-compatible models", ModelManagement.servesLabel(samplePresets().first()))
+        val speech = samplePresets().first().copy(transcription = TranscriptionPreset("assemblyai"))
+        assertEquals("Speech-to-text models", ModelManagement.servesLabel(speech))
         // An older gateway's backend has a URL and no decision API.
         assertFalse(ModelManagement.BackendRow("old", chat).decisionOnly)
     }
@@ -702,5 +730,42 @@ class ModelManagementTest {
             """{"inference":{"backends":{"local-srv":{"type":"http","url":"http://192.0.2.5:8000/v1"}}}}""",
             BackendConfigPatch.saveBackend("local-srv", custom).toString(),
         )
+    }
+
+    private fun option(value: String, label: String) = ModelManagement.PickerOption(
+        id = value,
+        providerId = value.substringBefore('/'),
+        label = label,
+        detail = "",
+        apply = ModelManagement.Apply.Assign(value),
+    )
+
+    @Test
+    fun `only the model the owner chose is picked, not one that is inherited`() {
+        val chosen = option("northstar/reasoner-v1", "reasoner-v1")
+        val overview = ModelsOverview(modelSettings = mapOf(
+            "agent" to ModelBehaviorSettings("northstar/reasoner-v1"),
+            "privacy-reviewer" to ModelBehaviorSettings(),
+        ))
+        assertTrue(ModelManagement.isPicked(chosen, "agent", overview))
+        assertFalse(ModelManagement.isPicked(option("northstar/reasoner-v2", "reasoner-v2"), "agent", overview))
+        assertFalse(ModelManagement.isPicked(chosen, "privacy-reviewer", overview))
+    }
+
+    @Test
+    fun `a gateway that sends no saved assignment still tells the model in use`() {
+        val overview = ModelsOverview(assignmentDisplays = mapOf(
+            "agent" to ModelDisplay("northstar", "Northstar", "reasoner-v1", available = true, configured = true),
+        ))
+        assertTrue(ModelManagement.isPicked(option("northstar/reasoner-v1", "reasoner-v1"), "agent", overview))
+        assertFalse(ModelManagement.isPicked(option("northstar/reasoner-v2", "reasoner-v2"), "agent", overview))
+        assertFalse(ModelManagement.isPicked(option("northstar/reasoner-v1", "reasoner-v1"), "ocr", overview))
+    }
+
+    @Test
+    fun `a backend's address is shown as its host, with a port that was named`() {
+        assertEquals("api.example.com", ModelManagement.displayHost("https://api.example.com/v1"))
+        assertEquals("192.0.2.10:8000", ModelManagement.displayHost("http://192.0.2.10:8000/v1"))
+        assertEquals("not an address", ModelManagement.displayHost("not an address"))
     }
 }

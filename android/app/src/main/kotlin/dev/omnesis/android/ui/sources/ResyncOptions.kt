@@ -12,7 +12,6 @@ import dev.omnesis.android.transport.dto.ResyncMode
 data class ResyncOption(val mode: ResyncMode, val title: String, val body: String, val note: String?)
 
 object ResyncCopy {
-    const val CANCEL = "Cancel"
     const val FOOTNOTE =
         "In place never deletes, so it does not clear duplicate or stray records. From scratch is the tool for that."
 

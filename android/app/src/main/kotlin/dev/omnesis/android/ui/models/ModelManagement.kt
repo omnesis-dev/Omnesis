@@ -10,11 +10,13 @@ import dev.omnesis.android.transport.dto.CredentialSpec
 import dev.omnesis.android.transport.dto.DecisionEndpointConfig
 import dev.omnesis.android.transport.dto.DownloadProgress
 import dev.omnesis.android.transport.dto.ModelsOverview
+import dev.omnesis.android.transport.dto.NativeRuntimeStatus
 import dev.omnesis.android.transport.dto.ProviderPreset
 import dev.omnesis.android.transport.dto.RecentModelEntry
 import dev.omnesis.android.transport.dto.ResolvedAssignment
 import dev.omnesis.android.transport.dto.SystemInfo
 import dev.omnesis.android.transport.client.AdminClient
+import java.net.URI
 import java.util.Locale
 import kotlin.math.floor
 
@@ -68,10 +70,7 @@ object ModelManagement {
      */
     fun catalogRole(capabilityRole: String): String? = when (capabilityRole) {
         "embedder" -> "embed"
-        "agent" -> "agent"
-        "privacy-reviewer" -> "agent"
-        "watch-compiler" -> "agent"
-        "watch-judge" -> "agent"
+        "agent", "privacy-reviewer", "background-agent", "watch-compiler", "watch-judge", "entailment-verifier" -> "agent"
         "transcriber" -> "transcribe"
         else -> null
     }
@@ -102,6 +101,30 @@ object ModelManagement {
         /** Whether the model runs on a confidential backend. */
         val confidential: Boolean = false,
     )
+
+    /** The assignment the gateway records once [option] is applied. */
+    fun assignmentOf(option: PickerOption): String = when (val apply = option.apply) {
+        is Apply.Assign -> apply.value
+        is Apply.Activate -> if (option.providerId == "local") "local/${apply.catalogId}" else apply.catalogId
+    }
+
+    /**
+     * Whether [option] is what the owner picked for [capabilityRole]. A model that
+     * the capability only inherits is not picked. A gateway that does not send its
+     * saved assignments still names the provider and model it uses.
+     */
+    fun isPicked(option: PickerOption, capabilityRole: String, overview: ModelsOverview): Boolean {
+        overview.modelSettings[capabilityRole]?.let { return it.assignment == assignmentOf(option) }
+        val display = overview.assignmentDisplays[capabilityRole]?.takeIf { it.configured } ?: return false
+        return display.providerId == option.providerId && display.modelName == option.label
+    }
+
+    /** The host of a backend's address, with its port when the address names one. */
+    fun displayHost(url: String): String {
+        val address = runCatching { URI(url.trim()) }.getOrNull()
+        val host = address?.host ?: return url
+        return if (address.port == -1) host else "$host:${address.port}"
+    }
 
     /**
      * The models the gateway already knows about that can serve `capabilityRole`,
@@ -164,6 +187,16 @@ object ModelManagement {
                 }
         }
 
+        overview.inference.claudeCode?.modelsFor(capabilityRole).orEmpty().forEach { model ->
+            out += PickerOption(
+                id = "claude-code/${model.id}",
+                providerId = "claude-code",
+                label = model.name ?: model.id,
+                detail = "Claude Code",
+                apply = Apply.Assign(value = "claude-code/${model.id}"),
+            )
+        }
+
         overview.inference.backends.toSortedMap()
             .filterValues {
                 it.type == "http" && it.hasOpenAiApi &&
@@ -187,6 +220,22 @@ object ModelManagement {
 
         return out
     }
+
+    /**
+     * The models built into the gateway's operating system for a role, runnable
+     * or not. The picker shows them first, each with its own pane.
+     */
+    fun nativeRuntimes(capabilityRole: String, overview: ModelsOverview): List<NativeRuntimeStatus> =
+        overview.inference.nativeRuntimes.filter { it.role == capabilityRole }
+
+    /** Choosing a built-in runtime assigns its bare id. */
+    fun nativeOption(runtime: NativeRuntimeStatus) = PickerOption(
+        id = runtime.id,
+        providerId = "local",
+        label = runtime.name,
+        detail = "Local",
+        apply = Apply.Assign(value = runtime.id),
+    )
 
     /**
      * One backend tile in the model picker's first-level grid: the brand glyph
@@ -242,6 +291,15 @@ object ModelManagement {
                 title = "Codex",
                 url = null,
                 optionCount = counts["codex"] ?: 0,
+                isHttp = false,
+            )
+        }
+        counts["claude-code"]?.takeIf { it > 0 }?.let { claudeCount ->
+            out += PickerBackend(
+                providerId = "claude-code",
+                title = "Claude Code",
+                url = null,
+                optionCount = claudeCount,
                 isHttp = false,
             )
         }
@@ -378,7 +436,7 @@ object ModelManagement {
      * backend can't take one of these keys. Mirrors RESERVED_BACKEND_NAMES in
      * the portal's model-config.js.
      */
-    val RESERVED_BACKEND_NAMES = setOf("local", "anthropic", "codex", "replay")
+    val RESERVED_BACKEND_NAMES = setOf("local", "anthropic", "codex", "claude-code", "replay")
 
     /**
      * Validate a proposed HTTP-backend name client-side, matching the portal's
@@ -407,12 +465,15 @@ object ModelManagement {
     }
 
     /** What a backend serves, as its row says it. */
-    fun servesLabel(status: BackendStatus): String = servesLabel(status.hasOpenAiApi, status.decision != null)
+    fun servesLabel(status: BackendStatus): String =
+        servesLabel(status.hasOpenAiApi, status.decision != null, status.transcriptionOnly)
 
     /** What a backend made from [preset] would serve, as its add card says it. */
-    fun servesLabel(preset: ProviderPreset): String = servesLabel(preset.hasOpenAiApi, preset.decision != null)
+    fun servesLabel(preset: ProviderPreset): String =
+        servesLabel(preset.hasOpenAiApi, preset.decision != null, preset.transcription != null)
 
-    private fun servesLabel(openAi: Boolean, decision: Boolean): String = when {
+    private fun servesLabel(openAi: Boolean, decision: Boolean, transcriptionOnly: Boolean): String = when {
+        transcriptionOnly -> "Speech-to-text models"
         decision && openAi -> "OpenAI-compatible and decision models"
         decision -> "Decision models"
         else -> "OpenAI-compatible models"
@@ -476,8 +537,10 @@ object ModelManagement {
         "embedder",
         "agent",
         "privacy-reviewer",
+        "background-agent",
         "watch-compiler",
         "watch-judge",
+        "entailment-verifier",
     )
 
     /**
@@ -489,6 +552,8 @@ object ModelManagement {
         "embedder" -> "Embedder"
         "agent" -> "Agent"
         "privacy-reviewer" -> "Privacy reviewer"
+        "background-agent" -> "Brain agent"
+        "entailment-verifier" -> "Entailment verifier"
         "watch-compiler" -> "Watch compiler"
         "watch-judge" -> "Watch judge"
         "transcriber" -> "Transcriber"

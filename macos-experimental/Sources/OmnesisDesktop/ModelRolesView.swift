@@ -11,6 +11,7 @@ struct DesktopModelCapabilityPage: View {
     let model: DesktopAISettingsModel
     @Environment(DesktopStore.self) private var store
     @State private var pending: DesktopModelChoice?
+    @State private var confirmDefault = false
     @State private var applying: String?
     @State private var notice: String?
     @State private var problem: String?
@@ -31,6 +32,15 @@ struct DesktopModelCapabilityPage: View {
 
     private var capability: CapabilityMeta? {
         model.overview?.capabilities.first { $0.role == role }
+    }
+
+    private var followsAgent: Bool {
+        guard let capability, let overview = model.overview else { return false }
+        return capability.followsAgent(in: overview)
+    }
+
+    private var hasOverride: Bool {
+        capability?.defaultsToAgent == true && !followsAgent
     }
 
     private var groups: [DesktopModelChoiceGroup] {
@@ -72,7 +82,7 @@ struct DesktopModelCapabilityPage: View {
                 }
             }
             DesktopSection(title: "Choose a model", footnote: footnote(groups)) {
-                if groups.isEmpty, model.overview?.assignmentDisplays[role]?.configured != true, !settingUp {
+                if groups.isEmpty, model.overview?.assignmentDisplays[role]?.configured != true, !settingUp, !hasOverride {
                     Text(services.isEmpty
                         ? "No model can do this yet, and no service Omnesis offers can."
                         : "No model can do this yet. Connect a service below and its models appear here.")
@@ -83,8 +93,9 @@ struct DesktopModelCapabilityPage: View {
                 if let selected {
                     serviceGroup(selected, groups: groups).id(selected.id)
                 }
-                if !groups.isEmpty || model.overview?.assignmentDisplays[role]?.configured == true || settingUp {
-                    DesktopRowGroup { offRow }
+                DesktopNativeRuntimeNotes(runtimes: nativeRuntimes, selected: selected?.id)
+                if !groups.isEmpty || model.overview?.assignmentDisplays[role]?.configured == true || settingUp || hasOverride {
+                    DesktopRowGroup { defaultRow }
                 }
             }
             if !services.isEmpty {
@@ -107,6 +118,11 @@ struct DesktopModelCapabilityPage: View {
         }
         .onChange(of: selected?.id) { query = "" }
         .desktopPage(item: $connecting, onDismiss: noteConnection) { DesktopAIProviderPage(provider: $0, model: model) }
+        .confirmationDialog("Use the Agent model for this task?", isPresented: $confirmDefault, titleVisibility: .visible) {
+            Button("Use Agent model") { model.context?.run { _ in await apply(nil) } }
+        } message: {
+            Text("The model you choose for answers will also receive the information needed for this task.")
+        }
         .confirmationDialog(
             "Send information to \(pending?.provider ?? "this service")?",
             isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }),
@@ -124,6 +140,10 @@ struct DesktopModelCapabilityPage: View {
         }
     }
 
+    private var nativeRuntimes: [NativeRuntimeStatus] {
+        model.overview.map { DesktopModelSelection.nativeRuntimes(for: role, overview: $0) } ?? []
+    }
+
     private func footnote(_ groups: [DesktopModelChoiceGroup]) -> String? {
         groups.contains { !$0.onHost }
             ? "Models from an AI service receive the information each task needs. Private models keep it on your library’s computer."
@@ -132,13 +152,22 @@ struct DesktopModelCapabilityPage: View {
 
     @ViewBuilder
     private var current: some View {
-        if let display = model.overview?.assignmentDisplays[role], display.configured {
+        let choice = model.overview.flatMap { capability?.modelChoiceLabel(in: $0) }
+        if let overview = model.overview, let reason = capability?.unresolvedModelReason(in: overview) {
+            DesktopStatusCard(kind: .attention, title: choice ?? "Model unavailable", message: reason)
+                .accessibilityIdentifier("model-current-" + role)
+        } else if let display = model.overview?.assignmentDisplays[role], display.configured {
             let name = DesktopAIProviderCatalog.plainModelName(display.modelName)
-            let provider = DesktopAIProviderCatalog.plainProviderName(display.providerLabel)
+            let native = model.overview?.inference.assignments[role]?.nativeRuntime != nil
+            let provider = native ? "Built into macOS" : DesktopAIProviderCatalog.plainProviderName(display.providerLabel)
             DesktopStatusCard(
                 kind: display.available ? .ready : .attention,
-                title: display.available ? "Using \(name) · \(provider)" : "\(name) · \(provider) isn’t responding",
-                message: display.available ? nil : "Choose another model below, or reconnect \(provider).",
+                title: display.available ? "Using \(name) · \(provider)" : native ? "\(name) can’t run yet" : "\(name) · \(provider) isn’t responding",
+                message: display.available ? choice : [
+                    choice,
+                    native ? "Choose another model below, or set \(name) up on your library’s computer."
+                        : "Choose another model below, or reconnect \(provider).",
+                ].compactMap(\.self).joined(separator: " · "),
                 icon: AnyView(DesktopProviderMark(brandId: display.providerId, size: 40, context: model.context))
             )
             .accessibilityIdentifier("model-current-" + role)
@@ -152,7 +181,9 @@ struct DesktopModelCapabilityPage: View {
         } else {
             DesktopStatusCard(
                 kind: .off, title: "Not set up",
-                message: [model.setupLine(for: role)?.line, "Choose a model below to turn this on."]
+                message: [model.setupLine(for: role)?.line, followsAgent
+                    ? "Choose a model for answers, or select one here for this task."
+                    : "Choose a model below to turn this on."]
                     .compactMap(\.self).joined(separator: " ")
             )
             .accessibilityIdentifier("model-current-" + role)
@@ -250,10 +281,11 @@ struct DesktopModelCapabilityPage: View {
     }
 
     private func isCurrent(_ choice: DesktopModelChoice) -> Bool {
-        guard let display = model.overview?.assignmentDisplays[role], display.configured else { return false }
+        guard !followsAgent, let display = model.overview?.assignmentDisplays[role], display.configured else { return false }
         switch choice.apply {
         case .assign(let value):
             let assigned = model.overview?.inference.assignments[role]
+            if let runtime = assigned?.nativeRuntime { return value == runtime }
             if let key = assigned?.backendKey, let used = assigned?.model { return value == key + "/" + used }
             if let assigned, assigned.kind == "codex" { return value == "codex/" + (assigned.model ?? display.modelName) }
             return value == display.providerId + "/" + display.modelName
@@ -302,15 +334,20 @@ struct DesktopModelCapabilityPage: View {
         .accessibilityIdentifier((shortcut ? "model-recent-" : "model-choice-") + role + "-" + choice.id)
     }
 
-    private var offRow: some View {
-        let off = model.overview?.assignmentDisplays[role]?.configured != true && !settingUp
+    private var defaultRow: some View {
+        let usesAgent = capability?.defaultsToAgent == true
+        let selected = usesAgent ? followsAgent : model.overview?.assignmentDisplays[role]?.configured != true && !settingUp
+        let detail = role == "agent" ? "Search keeps working; Omnesis won’t write answers." : "This work is skipped."
         return DesktopListRow(
-            title: "Don’t use a model for this",
-            detail: role == "agent" ? "Search keeps working; Omnesis won’t write answers." : "This work is skipped.",
-            action: off || applying != nil ? nil : { model.context?.run { _ in await apply(nil) } }
+            title: usesAgent ? "Use Agent model" : "Don’t use a model for this",
+            detail: usesAgent ? "Follows changes to the model you choose for answers." : detail,
+            action: selected || applying != nil ? nil : {
+                if usesAgent { confirmDefault = true }
+                else { model.context?.run { _ in await apply(nil) } }
+            }
         ) {
             if applying == "none" { DesktopActivityIndicator().controlSize(.small) }
-            else if off { Image(systemName: "checkmark").font(.system(size: 13, weight: .bold)).foregroundStyle(DesktopTheme.accent) }
+            else if selected { Image(systemName: "checkmark").font(.system(size: 13, weight: .bold)).foregroundStyle(DesktopTheme.accent) }
         }
         .accessibilityIdentifier("model-choice-\(role)-none")
     }
@@ -330,7 +367,8 @@ struct DesktopModelCapabilityPage: View {
                 selectedBackend = choice.backend
                 query = ""
             }
-            notice = choice.map { "Now using \($0.model.isEmpty ? $0.title : $0.model)." } ?? "Turned off."
+            notice = choice.map { "Now using \($0.model.isEmpty ? $0.title : $0.model)." }
+                ?? (capability?.defaultsToAgent == true ? "Restored the default." : "Turned off.")
         } catch is CancellationError {} catch {
             problem = DesktopSettingsError.sentence(error, "Omnesis couldn’t change this model. Try again.")
         }

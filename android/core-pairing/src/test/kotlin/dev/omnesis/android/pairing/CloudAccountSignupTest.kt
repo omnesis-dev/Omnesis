@@ -5,7 +5,10 @@ package dev.omnesis.android.pairing
 
 import dev.omnesis.android.transport.GatewayException
 import dev.omnesis.android.transport.dto.CloudRelayManaging
+import dev.omnesis.android.transport.dto.AccountSignIn
 import dev.omnesis.android.transport.dto.CloudRelayStatus
+import dev.omnesis.android.transport.dto.CloudRelayUnfinished
+import dev.omnesis.android.transport.dto.DeviceEnrollmentSettings
 import dev.omnesis.android.transport.dto.RelaySignupAccess
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -24,8 +27,39 @@ class CloudAccountSignupTest {
         assertEquals(RelaySignupAccess.InviteOnly, cloudAccountSignup(status("""{"inviteOnly":true}""")))
         assertEquals(RelaySignupAccess.Closed, cloudAccountSignup(status("""{"closed":true}""")))
         assertTrue(cloudAccountOffersCreate(RelaySignupAccess.Open))
-        assertFalse(cloudAccountOffersCreate(RelaySignupAccess.InviteOnly))
+        assertTrue(cloudAccountOffersCreate(RelaySignupAccess.InviteOnly))
         assertFalse(cloudAccountOffersCreate(RelaySignupAccess.Closed))
+    }
+
+    @Test fun `an invite is read from its link, its fragment or its bare code`() {
+        val token = "payload.signature." + "a".repeat(86)
+        for (text in listOf("https://relay.example.com/invite#$token", "#$token", token, "  $token\n")) assertEquals(token, cloudAccountInvite(text))
+        for (text in listOf("", "https://relay.example.com/invite", token.dropLast(1), "https://relay.example.com/invite#")) assertNull(cloudAccountInvite(text))
+    }
+
+    @Test fun `an unfinished connection outranks its own failure but not a refused create`() {
+        val unfinished = CloudRelayUnfinished("dns-capacity")
+        assertEquals(CloudAccountPhase.Unfinished, cloudAccountPhase(CloudAccountFixtures.decode(CloudAccountFixtures.connectFailed).copy(unfinished = unfinished)))
+        val refused = status(connect = """{"state":"failed","error":"invite-used"}""").copy(unfinished = unfinished)
+        assertEquals(CloudAccountPhase.Failed, cloudAccountPhase(refused))
+        assertTrue(cloudAccountTroubled(CloudRelayStatus(unfinished = unfinished), emptyList(), CloudAccountPhase.Unfinished))
+        assertFalse(cloudAccountTroubled(CloudRelayStatus(unfinished = CloudRelayUnfinished()), emptyList(), CloudAccountPhase.Unfinished))
+    }
+
+    @Test fun `the account's sign-ins say which this gateway confirmed`() {
+        val enrollment = DeviceEnrollmentSettings(
+            "automatic",
+            confirmOrigin = "https://g-7f3a91.relay.example.com",
+            trustedSignIns = listOf(AccountSignIn("passkey", "pk-1", " Laptop "), AccountSignIn("google", "g-1")),
+            confirmedSignIns = listOf(AccountSignIn("google", "g-1", via = "admin-app-google"), AccountSignIn("apple", "a-1", via = "gateway-origin")),
+        )
+        assertEquals(
+            listOf(Triple("passkey", "Laptop", null), Triple("google", null, "admin-app-google"), Triple("apple", null, "gateway-origin")),
+            cloudAccountSignIns(enrollment).map { Triple(it.type, it.label, it.confirmedVia) },
+        )
+        assertEquals("https://g-7f3a91.relay.example.com/portal/settings/account", cloudAccountPasskeyPage(enrollment))
+        assertNull(cloudAccountPasskeyPage(enrollment.copy(confirmOrigin = "http://192.0.2.4:7600")))
+        assertNull(cloudAccountPasskeyPage(enrollment.copy(trustedSignIns = emptyList())))
     }
 
     @Test fun `a refused create says more than the status read before it`() {
@@ -57,7 +91,7 @@ class CloudAccountSignupTest {
             signupReads += signup
             return CloudAccountFixtures.decode(answer)
         }
-        override suspend fun connectCloudRelay(intent: String): CloudRelayStatus {
+        override suspend fun connectCloudRelay(intent: String, invite: String?): CloudRelayStatus {
             refusal?.let { throw GatewayException.ServerError(400, "Relay operation was refused.", it) }
             return CloudAccountFixtures.decode(CloudAccountFixtures.waiting)
         }

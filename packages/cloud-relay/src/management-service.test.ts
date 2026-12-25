@@ -525,6 +525,42 @@ test("enrollment failures are sanitized; valid enrollment with failed renewal re
   });
   expect(JSON.stringify(await manager.status())).not.toMatch(/private-/);
 });
+test("a certificate that could not be issued is tried again within minutes, then only hourly", async () => {
+  const f = fixture({ probe: async () => true, probeRetryMs: 1000 });
+  f.renew.mockRejectedValue(new Error("timed out"));
+  manager = await GatewayCloudRelayManagement.open(f.options);
+  await manager.configure(input);
+  vi.useFakeTimers();
+  const scheduled = vi.spyOn(
+    manager as unknown as { scheduleNext(attempt: number): void },
+    "scheduleNext",
+  );
+  // Each launch is followed by one look at the address, which reads the certificate from disk, so
+  // the next launch is only on the clock once that look has scheduled it.
+  const nextRenewal = async (ms: number, count: number) => {
+    scheduled.mockClear();
+    await vi.advanceTimersByTimeAsync(1000);
+    await vi.waitFor(() => expect(scheduled).toHaveBeenCalledWith(1));
+    await vi.advanceTimersByTimeAsync(ms - 1000);
+    expect(f.renew).toHaveBeenCalledTimes(count - 1);
+    await vi.advanceTimersByTimeAsync(1000);
+    await vi.waitFor(() => expect(f.renew).toHaveBeenCalledTimes(count));
+    await idle();
+  };
+  try {
+    await manager.enable();
+    await idle();
+    expect(f.renew).toHaveBeenCalledTimes(1);
+    await nextRenewal(60_000, 2);
+    await nextRenewal(10 * 60_000, 3);
+    await nextRenewal(30 * 60_000, 4);
+    f.renew.mockResolvedValue(true);
+    await nextRenewal(60 * 60_000, 5);
+    expect((await manager.status()).certificate.lastError).toBeUndefined();
+  } finally {
+    vi.useRealTimers();
+  }
+});
 test("disable aborts in-flight enrollment and no tunnel or renewal starts after cancellation", async () => {
   const f = fixture();
   let release!: () => void;
@@ -2529,8 +2565,15 @@ test("a disconnected gateway the relay never drops is given up after a month, an
   await gone();
   // Recent, with no usable key to prove itself: it waits, and closing ends the asking.
   await waiting(Date.now());
+  const warned = vi.spyOn(console, "warn");
   manager.start();
-  await new Promise((resolve) => setTimeout(resolve, 30));
+  await vi.waitFor(
+    () =>
+      expect(warned).toHaveBeenCalledWith(
+        expect.stringContaining("has not dropped the disconnected gateway yet"),
+      ),
+    { timeout: 5000 },
+  );
   await manager.close();
   manager.start();
   await new Promise((resolve) => setTimeout(resolve, 30));

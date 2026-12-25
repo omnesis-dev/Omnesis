@@ -527,6 +527,34 @@ describe("a document that is deleted", () => {
     expect(pass((batch) => [batch.removeDocument(document)]).changes).toEqual([]);
   });
 
+  it("re-points the items another document holds and removes the rest, in ledger order, however many it held", () => {
+    // A source re-cuts a long day into a conversation that holds every other
+    // message, and the day's deletion is swept before the conversation is
+    // read: more items than one read of where items sit asks for.
+    const ids = Array.from({ length: 5_004 }, (_, n) => `m-${String(n).padStart(5, "0")}`);
+    const all = ids.map((id, n) => ({
+      ...message(id, "08:00", "Maya Reeves", `Invented message ${n}`),
+      // History from before the account was connected, so the first reading
+      // records it in silence and only the removals are journaled.
+      at: new Date(Date.parse("2026-02-10T08:00:00.000Z") + n * 1_000).toISOString(),
+    }));
+    send(all);
+    expect(read(CREATED).changes).toEqual([]);
+    const day = facts();
+    const kept = all.filter((_, n) => n % 2 === 1);
+    send(kept, { externalId: "team/conversation" });
+    const conversation = facts("team/conversation").docId;
+    deleteDocumentsByIds(db, [day.docId]);
+
+    const gone = pass((batch) => [batch.removeDocument(day)]);
+    expect(gone.changes).toEqual(ids.filter((_, n) => n % 2 === 0).map((id) => `removed:${id}`));
+    expect(store.ledgerItemsOfDocument(day.docId)).toEqual([]);
+    expect(store.ledgerItemsOfDocument(conversation).map((row) => row.itemId)).toEqual(
+      kept.map((item) => item.id),
+    );
+    expect(read(LIVE, "team/conversation").changes, "a moved item was announced").toEqual([]);
+  });
+
   it("says nothing for a document the ledger never read", () => {
     send([MORNING]);
     const document = facts();

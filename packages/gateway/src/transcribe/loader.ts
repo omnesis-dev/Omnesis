@@ -7,11 +7,14 @@
  *
  * Backends:
  *   - `local`  → whisper.cpp (`smart-whisper`) in an isolated subprocess.
+ *   - `local` + `nativeRuntime` → Apple Speech, on a gateway running macOS 26
+ *                or later.
  *   - `http`   → a backend declared in `inference.backends`, through its
  *                OpenAI-compatible transcription endpoint (a GPU whisper
  *                server, speaches, vLLM, llama-server, Ollama, a hosted API)
  *                or, for a speech model served only through a chat API, a
- *                chat completion carrying the audio. The inference URL policy
+ *                chat completion carrying the audio, or AssemblyAI's own
+ *                API. The inference URL policy
  *                keeps it on loopback unless the operator allows remote
  *                inference.
  *   - `replay` → the synthetic transcriber for tests.
@@ -26,9 +29,15 @@ import {
   WhisperTranscriber,
   whisperDepsAvailable,
 } from "./whisper-transcriber.js";
+import {
+  AppleSpeechTranscriber,
+  appleSpeechProblem,
+  type SpeechHelperRunner,
+} from "./apple-speech-transcriber.js";
 import { SyntheticTranscriber } from "./synthetic-transcriber.js";
 import { HttpTranscriber } from "./http-transcriber.js";
 import { ChatAudioTranscriber } from "./chat-audio-transcriber.js";
+import { AssemblyAiTranscriber } from "./assemblyai-transcriber.js";
 import {
   audioDecoderAvailable,
   AUDIO_DECODER_UNAVAILABLE,
@@ -56,6 +65,8 @@ export interface LoadTranscriberDeps {
   loadModule?: WhisperModuleLoader;
   /** Injectable worker spawner (tests run without a real subprocess). */
   spawnWorker?: WhisperWorkerSpawner;
+  /** Injectable Apple Speech subprocess runner (tests). */
+  runSpeechHelper?: SpeechHelperRunner;
   /** Injectable audio decoder (tests). */
   decodeAudio?: AudioDecoder;
   /** Resolve the bearer token for an HTTP backend (the registry owns the keys). */
@@ -74,7 +85,13 @@ export async function transcriberRuntimeReadiness(
   resolved: ResolvedAssignment,
   deps: LoadTranscriberDeps = {},
 ): Promise<TranscriberRuntimeReadiness> {
-  if (resolved.kind === "local" && !(await whisperDepsAvailable(deps.loadModule)))
+  if (resolved.kind === "local" && resolved.nativeRuntime) {
+    const reason = await appleSpeechProblem({
+      runHelper: deps.runSpeechHelper,
+      signal: deps.signal,
+    });
+    if (reason) return { runnable: false, reason };
+  } else if (resolved.kind === "local" && !(await whisperDepsAvailable(deps.loadModule)))
     return { runnable: false, reason: LOCAL_WHISPER_UNAVAILABLE };
   if (
     (resolved.kind === "local" || resolved.kind === "http") &&
@@ -131,6 +148,11 @@ async function loadProvider(
         );
         return null;
       }
+      if (resolved.nativeRuntime)
+        return new AppleSpeechTranscriber({
+          runHelper: deps.runSpeechHelper,
+          decodeAudio: deps.decodeAudio,
+        });
       return new WhisperTranscriber({
         modelPath: resolved.modelPath,
         modelId: resolved.catalogId,
@@ -170,11 +192,20 @@ async function loadProvider(
           fetchFn: deps.fetchFn,
           decodeAudio: deps.decodeAudio,
         };
-        // The protocol the operator set, else the one the transcription probe
-        // found the backend answers on; the transcription API when neither.
-        return resolved.transcription?.protocol === "chat-audio"
-          ? new ChatAudioTranscriber(options)
-          : new HttpTranscriber(options);
+        // The protocol the operator set or the provider is known by, else the
+        // one the transcription probe found the backend answers on; the
+        // transcription API when none.
+        const protocol = resolved.transcription?.protocol ?? "audio";
+        switch (protocol) {
+          case "assemblyai":
+            return new AssemblyAiTranscriber(options);
+          case "chat-audio":
+            return new ChatAudioTranscriber(options);
+          case "audio":
+            return new HttpTranscriber(options);
+          default:
+            return assertNever(protocol);
+        }
       }
     case "anthropic":
       log.warn(

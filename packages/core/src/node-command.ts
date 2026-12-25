@@ -611,8 +611,11 @@ export function assertManagedDesktopProcessAuthority(
       "This managed installation lacks verified process ownership; its existing data and keys must be retained.",
     );
   const data = managed?.data;
-  if (!data || data.exclusive) throw fail();
-  const scope = data.scope;
+  // Only macOS starts a managed runtime through a launcher that states its scope.
+  const portable = !managed && process.platform !== "darwin" ? expected : undefined;
+  if (data?.exclusive) throw fail();
+  const scope = data?.scope ?? portable;
+  if (!scope) throw fail();
   if (
     expected &&
     (expected.configDir !== scope.configDir ||
@@ -620,7 +623,7 @@ export function assertManagedDesktopProcessAuthority(
       expected.secretService !== scope.secretService)
   )
     throw fail();
-  assertManagedDesktopDataDescriptor(data);
+  if (data) assertManagedDesktopDataDescriptor(data);
   const parent = `${scope.configDir}.bootstrap`;
   const path = join(parent, "process-authority.json");
   let descriptor: number | undefined;
@@ -632,7 +635,8 @@ export function assertManagedDesktopProcessAuthority(
     if (
       !before.isFile() ||
       before.nlink !== 1 ||
-      (before.mode & 0o077) !== 0 ||
+      // Windows has no permission bits; the folder's access list protects the record there.
+      (process.platform !== "win32" && (before.mode & 0o077) !== 0) ||
       (process.getuid && before.uid !== process.getuid()) ||
       before.size < 1 ||
       before.size > 4096 ||

@@ -10,7 +10,10 @@
  * batch fetch, a source's stats aggregation, the near-dup DF load and the
  * indexer's id list. Posts how many reads it ran and the longest statement,
  * which outside a transaction is the longest snapshot it held, with the
- * longest of each real read.
+ * longest of each real read. Every statement of at least `slowStatementMs` is
+ * also posted with its end time on the epoch clock, so the caller can take out
+ * the part of it a machine stall covered; the longest of the shorter ones
+ * comes with them.
  */
 
 import { parentPort, workerData } from "node:worker_threads";
@@ -20,6 +23,7 @@ import { computeSourceStatsRow } from "../../data/repositories/SourceStatsReposi
 import { fetchDateExtractionBatch } from "../../enrichment/dates/storage.js";
 import { fetchNearDupDfData } from "../../near-dupes/NearDupComputeService.js";
 import type { Db } from "../../data/types.js";
+import type { TimedRun } from "./machine-stalls.js";
 
 interface ReaderData {
   path: string;
@@ -27,6 +31,8 @@ interface ReaderData {
   stop: SharedArrayBuffer;
   /** Documents each statement reads. */
   window: number;
+  /** Statements at least this long are posted one by one. */
+  slowStatementMs: number;
   holdMs?: number;
   holdEveryMs?: number;
   real?: { statsSourceId: string; algoVersion: string; dateBatch: number; dateMaxChars: number };
@@ -39,10 +45,17 @@ const pause = new Int32Array(new SharedArrayBuffer(4));
 
 let reads = 0;
 let maxStatementMs = 0;
+let maxShortStatementMs = 0;
+const slowStatements: TimedRun[] = [];
 const maxOpMs: Record<string, number> = {};
 
 const recordStatement = (startedMs: number) => {
-  maxStatementMs = Math.max(maxStatementMs, performance.now() - startedMs);
+  const ended = performance.now();
+  const ms = ended - startedMs;
+  maxStatementMs = Math.max(maxStatementMs, ms);
+  if (ms >= data.slowStatementMs)
+    slowStatements.push({ endMs: performance.timeOrigin + ended, ms });
+  else maxShortStatementMs = Math.max(maxShortStatementMs, ms);
 };
 
 /** `stmt` with every execution timed; `raw` and `pluck` keep the timing. */
@@ -139,4 +152,11 @@ if (data.real) {
   }
 }
 db.close();
-parentPort!.postMessage({ type: "done", reads, maxStatementMs, maxOpMs });
+parentPort!.postMessage({
+  type: "done",
+  reads,
+  maxStatementMs,
+  maxShortStatementMs,
+  slowStatements,
+  maxOpMs,
+});

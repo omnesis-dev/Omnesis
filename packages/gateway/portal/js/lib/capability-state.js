@@ -19,7 +19,8 @@ export function isEnabled(assignment) {
 
 /** True when a model is assigned at all — even if it's not currently available. */
 export function isConfigured(assignment) {
-  return !!assignment && assignment.kind !== "disabled" && assignment.kind !== "unresolved";
+  return !!assignment && assignment.kind !== "disabled" &&
+    (assignment.kind !== "unresolved" || !!assignment.reason);
 }
 
 /**

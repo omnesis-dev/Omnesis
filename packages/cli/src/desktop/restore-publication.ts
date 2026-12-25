@@ -26,6 +26,7 @@ import { inspectDesktopRestoredDatabase } from "@omnesis/gateway/restore";
 import { pauseDesktopRestoreProcessing, DESKTOP_RESTORE_REVIEW_FILE } from "./restore-review.js";
 import { readDesktopRestoreFile } from "./restore-files.js";
 import { DesktopRestoreProtection } from "./restore-protection.js";
+import { desktopSecretBackend } from "./platform/index.js";
 import type { DesktopProfile } from "./environment.js";
 import type { DesktopBackupArchive } from "./restore-archive.js";
 import type { DesktopRestoreEntries } from "./restore-entries.js";
@@ -192,7 +193,7 @@ export async function buildDesktopRestorePublication(options: {
     profile,
   );
   const token = await readSecretTextFile(join(profile.configDir, "token"), {
-    backend: "macos-keychain",
+    backend: desktopSecretBackend,
     service: profile.secretService,
     configDir: profile.configDir,
   });
@@ -227,7 +228,7 @@ export async function buildDesktopRestorePublication(options: {
         new AbortController().signal,
       );
       try {
-        if (!protectedNow.matchesProtection(identity))
+        if (!protectedNow.matches(identity))
           throw new Error("The target library protection changed");
       } finally {
         protectedNow.close();
@@ -240,7 +241,7 @@ export async function buildDesktopRestorePublication(options: {
         throw new Error("The restored source inventory changed");
       for (const name of retainedKeys) {
         const actual = await readStorageKey(name, {
-          backend: "macos-keychain",
+          backend: desktopSecretBackend,
           service: profile.secretService,
           configDir: profile.configDir,
         });
@@ -256,7 +257,7 @@ export async function buildDesktopRestorePublication(options: {
           const raw = data.toString("utf8");
           if (!isEncryptedSecretFile(raw)) throw new Error("A restored secret is unprotected");
           await decodeSecretTextFileValue(join(profile.configDir, rel), raw, {
-            backend: "macos-keychain",
+            backend: desktopSecretBackend,
             service: profile.secretService,
             configDir: profile.configDir,
           });

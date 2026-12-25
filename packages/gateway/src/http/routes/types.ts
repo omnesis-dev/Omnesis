@@ -59,6 +59,8 @@ export type AppEnv = {
     wsClientIp: string;
     /** Set wherever step-up is mounted; see `step-up.ts`. */
     stepUps: StepUps | undefined;
+    /** Whether a device is a phone the owner paired and has not revoked; see `scope.ownerAdmin()`. */
+    isOwnerPhone: ((deviceId: string) => boolean) | undefined;
     /**
      * The request may sign in through the home-network address it used; set by
      * `homeSignInMiddleware` (see `remote-access/mcp-addresses.ts`).

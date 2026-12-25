@@ -10,37 +10,54 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dev.omnesis.android.designsystem.components.NoticeUi
 import dev.omnesis.android.designsystem.components.SourceIconModel
-import dev.omnesis.android.setup.notices.toNoticeUi
 import dev.omnesis.android.session.SessionManager
+import dev.omnesis.android.setup.notices.toNoticeUi
 import dev.omnesis.android.sources.SourceCatalog
 import dev.omnesis.android.transport.ResyncOffer
+import dev.omnesis.android.transport.client.resyncSourceMember
+import dev.omnesis.android.transport.client.sourceWatermark
+import dev.omnesis.android.transport.dto.DeviceRecord
 import dev.omnesis.android.transport.dto.IndexStats
 import dev.omnesis.android.transport.dto.InternalSource
 import dev.omnesis.android.transport.dto.ResyncMode
+import dev.omnesis.android.transport.dto.SourceActionAnswer
 import dev.omnesis.android.transport.dto.SourceRecord
 import dev.omnesis.android.transport.dto.SourceSyncStatus
+import dev.omnesis.android.transport.dto.SourceWatermark
 import dev.omnesis.android.transport.resyncOffer
 import dev.omnesis.android.transport.resyncSteps
 import dev.omnesis.android.transport.ws.DeviceSocket.ConnectionState
 import dev.omnesis.android.transport.ws.DeviceSocket.WsEvent
 import dev.omnesis.android.ui.common.Loadable
-import kotlinx.serialization.json.jsonPrimitive
+import dev.omnesis.android.ui.common.gatewayActionError
+import dev.omnesis.android.ui.sources.add.AttentionNames
+import dev.omnesis.android.ui.sources.add.SignInAgainGroup
+import dev.omnesis.android.ui.sources.add.SetupCatalogue
+import dev.omnesis.android.ui.sources.add.SourceAttention
+import dev.omnesis.android.ui.sources.add.SourcePageSetup
+import dev.omnesis.android.ui.sources.add.catalogue
+import dev.omnesis.android.ui.sources.add.listed
+import dev.omnesis.android.ui.sources.add.sourceSetup
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.jsonPrimitive
 import javax.inject.Inject
 
 /**
- * Detail view-model for one source. Carries display state plus the in-flight / error /
- * debug state that drives the action list, the confirmation dialogs, and the debug sheet.
+ * Detail view-model for one source, and for the page about it. Carries display state plus which action runs and what
+ * the last one left to say, so each row shows its own.
  *
  * The mutating actions hit the gateway admin surface (mirroring the iOS `AdminCoordinator`):
  * sync now (`POST /admin/sources/:id/sync`), pause/resume (`PATCH /admin/sources/:id`),
  * resync (`POST /admin/sources/:id/resync`, or delete-all then sync on a gateway that predates
- * resync modes), remove (`DELETE /admin/sources/:id`), and the debug fetch
- * (`GET /admin/sources/:id/debug`). Each reloads the detail on success.
+ * resync modes) and remove (`DELETE /admin/sources/:id`). Each reads the source again on success. On a source several devices can
+ * host, a device joins (`POST /admin/sources/:id/members`) or leaves
+ * (`DELETE /admin/sources/:id/members/:deviceId`); a source only one may host moves to another
+ * (`PATCH /admin/sources/:id`).
  */
 data class SourceDetailUi(
     val sourceId: String,
@@ -58,15 +75,16 @@ data class SourceDetailUi(
     val unit: String? = null,
     val progressTotal: Int? = null,
     val progressDone: Int? = null,
-    val actionInFlight: Boolean = false,
-    val actionError: String? = null,
-    val debug: Loadable<String>? = null,
+    /** The action under way; one runs at a time. */
+    val running: SourceDetailAction? = null,
+    /** What the last action did, or why it failed. */
+    val result: SourceActionResult? = null,
     /** Gateway-internal source (a dataset the gateway hosts itself): read-only, no sync actions. */
     val isInternal: Boolean = false,
     val archived: Boolean = false,
     /**
      * Notices no listed host device claims — e.g. a gateway-hosted source, or a member
-     * on a device the record does not list. Shown beside the STATUS pill.
+     * on a device the record does not list. Shown first on the page.
      */
     val notices: List<NoticeUi> = emptyList(),
     /** What Resync can do for this source on the paired gateway. */
@@ -75,13 +93,32 @@ data class SourceDetailUi(
     val resyncBrainNote: Boolean = false,
     /** The gateway serves this source's settings, so the Settings action is offered. */
     val settingsAvailable: Boolean = false,
+    /** What the source offers about the devices that host it. */
+    val admin: SourceAdminUi = SourceAdminUi(),
+    /** What the setup of its type does for it. */
+    val setup: SourcePageSetup = SourcePageSetup(),
+    /** How far the source's data is known to reach, read for the page about it. */
+    val coverage: Loadable<SourceWatermark?>? = null,
+    /** The sign-in the source runs on, when it runs on one. */
+    val signIn: SignInAgainGroup? = null,
+    /** How the sources and devices of [signIn] are called. */
+    val signInNames: AttentionNames = AttentionNames(),
 )
+
+/** The rows of a source's page that act on it. */
+enum class SourceDetailAction { Sync, Pause, Resync, Hosts, Remove }
+
+/** What [action] left behind: a [note], or the [error] it ended with; neither when its row says enough. */
+data class SourceActionResult(val action: SourceDetailAction, val note: SourceActionNote? = null, val error: String? = null)
 
 data class SourceHostDeviceUi(
     val id: String,
     val name: String?,
     /** The gateway's notices for this source on this device, most severe first. */
     val notices: List<NoticeUi> = emptyList(),
+    /** What this device is doing; null where only one device hosts the source. */
+    val state: MemberState? = null,
+    val lastSyncAt: String? = null,
 )
 
 /** Whether a re-fetched [status] belongs to the detail showing [sourceId]. */
@@ -108,14 +145,24 @@ class SourceDetailViewModel @Inject constructor(
         val isInternal: Boolean = false,
         val sync: SourceSyncStatus?,
         val index: IndexStats?,
-        val deviceNames: Map<String, String>,
-    )
+        val devices: List<DeviceRecord>,
+        /** Read across every source, as one sign-in can feed several. */
+        val signIn: SignInAgainGroup? = null,
+        /** What can be set up; null when the gateway would not say, and the page offers nothing of it. */
+        val catalogue: SetupCatalogue? = null,
+    ) {
+        val deviceNames: Map<String, String> = devices.associate { it.id to it.name }
+    }
 
     private val loads = SourceDetailLoads<SourceDetailUi>()
     private val _state = loads.state
     val state = _state.asStateFlow()
 
     private var snapshot: Snapshot? = null
+
+    /** Kept beside [snapshot], as every update of the page is built from both. */
+    private var running: SourceDetailAction? = null
+    private var result: SourceActionResult? = null
 
     private val refetcher = SyncStatusRefetcher(
         scope = viewModelScope,
@@ -153,18 +200,22 @@ class SourceDetailViewModel @Inject constructor(
                     val sync = async { runCatching { s.admin.syncStatus() }.getOrDefault(emptyList()) }
                     val index = async { runCatching { s.gateway.indexStats() }.getOrNull() }
                     val devices = async { runCatching { s.admin.devices() }.getOrDefault(emptyList()) }
+                    val catalogue = async { runCatching { session.sourceSetup().catalogue() }.getOrNull() }
                     catalogReady.await()
 
                     val (registered, inner) = sources.await()
+                    val statuses = sync.await().associateBy { it.sourceId }
                     val (record, isInternal) = resolveRecord(registered, inner)
                         ?: throw SourceNoLongerAvailable()
 
                     Snapshot(
                         record = record,
                         isInternal = isInternal,
-                        sync = sync.await().firstOrNull { it.sourceId == sourceId },
+                        sync = statuses[sourceId],
                         index = index.await(),
-                        deviceNames = devices.await().associate { it.id to it.name },
+                        devices = devices.await(),
+                        signIn = SourceAttention.signInBehind(sourceId, registered.listed(), statuses),
+                        catalogue = catalogue.await(),
                     )
                 }
             }.fold(
@@ -194,16 +245,23 @@ class SourceDetailViewModel @Inject constructor(
         return SourceRecord(id = hit.id, type = hit.id, accountId = hit.id) to true
     }
 
-    /**
-     * Re-derive the rendered detail from the cached [snap], preserving the action / debug
-     * transient state from the currently shown content (so a live row update doesn't clear an
-     * in-flight spinner or an open debug sheet).
-     */
+    /** Re-derive the rendered detail from the cached [snap]. A live update leaves a running action and its result alone. */
     private fun build(snap: Snapshot): SourceDetailUi {
         val st = snap.sync.takeUnless { snap.record.archived }
         val current = (_state.value as? Loadable.Content)?.value
         val hostIds = snap.record.hostDeviceIds()
         val attributed = attributeNotices(st, hostIds)
+        val settingsAvailable = sourceSettingsOffered(
+            session.sourceSettingsAvailable.value,
+            snap.isInternal,
+            snap.record.archived,
+            snap.record.hasSettings,
+        )
+        val admin = if (snap.isInternal) {
+            SourceAdminUi()
+        } else {
+            sourceAdminUi(snap.record, catalog.descriptor(sourceId), snap.devices, session.session?.pairing?.deviceId)
+        }
         return SourceDetailUi(
             sourceId = sourceId,
             label = catalog.label(sourceId),
@@ -215,6 +273,12 @@ class SourceDetailViewModel @Inject constructor(
                     id,
                     snap.deviceNames[id]?.takeIf(String::isNotBlank),
                     attributed.byDevice[id].orEmpty().toNoticeUi(),
+                    state = if (hostIds.size > 1) {
+                        memberState(snap.record, st, snap.devices.firstOrNull { it.id == id }, id)
+                    } else {
+                        null
+                    },
+                    lastSyncAt = st?.forDevice(id)?.lastSyncAt,
                 )
             } + snap.record.archivedDevices.map { SourceHostDeviceUi(it.deviceId, "${it.name} (forgotten)") },
             syncState = if (snap.record.archived) "historical" else st?.state ?: "idle",
@@ -227,19 +291,20 @@ class SourceDetailViewModel @Inject constructor(
             unit = (st?.unitName ?: catalog.unitName(sourceId))?.takeIf { it.isNotBlank() },
             progressTotal = st?.progress?.total,
             progressDone = st?.progress?.processed,
-            actionInFlight = current?.actionInFlight ?: false,
-            actionError = current?.actionError,
-            debug = current?.debug,
+            running = running,
+            result = result,
             isInternal = snap.isInternal,
             notices = attributed.unattributed.toNoticeUi(),
             resync = resyncOfferFor(snap),
             resyncBrainNote = resyncBrainNote(session.experimentalEnabled.value, session.lab.value),
-            settingsAvailable = sourceSettingsOffered(
-                session.sourceSettingsAvailable.value,
-                snap.isInternal,
-                snap.record.archived,
-                snap.record.hasSettings,
-            ),
+            settingsAvailable = settingsAvailable,
+            admin = admin,
+            setup = snap.catalogue.takeUnless { snap.isInternal }
+                ?.pageSetup(snap.record.type, canMove = HostChange.Move in admin.hostChanges, hasSettings = settingsAvailable)
+                ?: SourcePageSetup(),
+            coverage = current?.coverage,
+            signIn = snap.signIn,
+            signInNames = AttentionNames(snap.signIn?.sourceIds.orEmpty().associateWith(catalog::label), snap.deviceNames),
         )
     }
 
@@ -259,7 +324,7 @@ class SourceDetailViewModel @Inject constructor(
             var sawConnect = false
             socket.state.collect { st ->
                 if (st is ConnectionState.Connected) {
-                    if (sawConnect) silentReload() else sawConnect = true
+                    if (sawConnect) refresh() else sawConnect = true
                 }
             }
         }
@@ -271,7 +336,7 @@ class SourceDetailViewModel @Inject constructor(
             return
         }
         if (event.type == "source.updated" || event.type == "source.added") {
-            silentReload()
+            refresh()
             return
         }
         if (event.type != "sync.status") return
@@ -308,8 +373,8 @@ class SourceDetailViewModel @Inject constructor(
         }
     }
 
-    /** Refresh without clearing the screen (keeps cached content visible across a reconnect). */
-    private fun silentReload() {
+    /** Reads the source again without clearing the screen. */
+    fun refresh() {
         val generation = loads.begin(clear = false)
         val ticket = refetcher.beginFullLoad()
         viewModelScope.launch {
@@ -320,14 +385,18 @@ class SourceDetailViewModel @Inject constructor(
                     val sync = async { runCatching { s.admin.syncStatus() }.getOrDefault(emptyList()) }
                     val index = async { runCatching { s.gateway.indexStats() }.getOrNull() }
                     val devices = async { runCatching { s.admin.devices() }.getOrDefault(emptyList()) }
+                    val catalogue = async { runCatching { session.sourceSetup().catalogue() }.getOrNull() }
                     val (registered, inner) = sources.await()
                     val (record, isInternal) = resolveRecord(registered, inner) ?: return@coroutineScope null
+                    val statuses = sync.await().associateBy { it.sourceId }
                     Snapshot(
                         record = record,
                         isInternal = isInternal,
-                        sync = sync.await().firstOrNull { it.sourceId == sourceId },
+                        sync = statuses[sourceId],
                         index = index.await(),
-                        deviceNames = devices.await().associate { it.id to it.name },
+                        devices = devices.await(),
+                        signIn = SourceAttention.signInBehind(sourceId, registered.listed(), statuses),
+                        catalogue = catalogue.await(),
                     )
                 }
             }.onSuccess { snap ->
@@ -349,76 +418,91 @@ class SourceDetailViewModel @Inject constructor(
 
     // --- Actions (mirror the iOS AdminCoordinator) ---
 
-    fun syncNow() = runAction { session.requireSession().admin.syncSource(sourceId) }
-
-    /** Toggle enabled: pause a running source or resume a paused one. */
-    fun togglePause() = runAction {
-        val paused = (state.value as? Loadable.Content)?.value?.paused ?: false
-        session.requireSession().admin.patchSource(sourceId, enabled = paused)
+    fun syncNow() = runAction(SourceDetailAction.Sync) {
+        SourceActionNote.Kind.Answered(SourceActionAnswer.Sync(session.requireSession().admin.syncSource(sourceId)))
     }
 
-    /** Resync the source in [mode], through the requests its gateway understands ([resyncSteps]). */
-    fun resync(mode: ResyncMode) = runAction {
-        val offer = snapshot?.let(::resyncOfferFor) ?: ResyncOffer.Unavailable
-        session.requireSession().admin.runResync(sourceId, resyncSteps(offer, mode))
+    /** Toggle enabled: pause a running source or resume a paused one. */
+    fun togglePause() = runAction(SourceDetailAction.Pause) {
+        val paused = (state.value as? Loadable.Content)?.value?.paused ?: false
+        session.requireSession().admin.patchSource(sourceId, enabled = paused)
+        null
+    }
+
+    /**
+     * Resync the source in [mode], through the requests its gateway understands ([resyncSteps]),
+     * or only what [deviceId] sent.
+     */
+    fun resync(mode: ResyncMode, deviceId: String? = null) = runAction(SourceDetailAction.Resync) {
+        val admin = session.requireSession().admin
+        val answer = if (deviceId != null) {
+            SourceActionAnswer.Resync(admin.resyncSourceMember(sourceId, deviceId, mode))
+        } else {
+            val offer = snapshot?.let(::resyncOfferFor) ?: ResyncOffer.Unavailable
+            admin.runResync(sourceId, resyncSteps(offer, mode))
+        }
+        answer?.let(SourceActionNote.Kind::Answered)
+    }
+
+    /** Add, remove or swap a device that hosts the source. */
+    fun changeHost(change: HostChange, deviceId: String) = runAction(SourceDetailAction.Hosts) {
+        val admin = session.requireSession().admin
+        when (change) {
+            HostChange.Join -> admin.joinSourceMember(sourceId, deviceId)
+            HostChange.Detach -> admin.detachSourceMember(sourceId, deviceId)
+            HostChange.Move -> admin.patchSource(sourceId, deviceId = deviceId)
+        }
+        if (change == HostChange.Move) SourceActionNote.Kind.Moved(catalog.label(sourceId), deviceId) else null
     }
 
     /** A gateway-internal source has nothing to read again. */
     private fun resyncOfferFor(snap: Snapshot): ResyncOffer =
         if (snap.isInternal) ResyncOffer.Unavailable else resyncOffer(snap.record.resyncModes)
 
-    fun remove() = runAction(onSuccess = ::markRemoved, reloadAfter = false) {
+    fun remove() = runAction(SourceDetailAction.Remove, onSuccess = ::markRemoved) {
         session.requireSession().admin.removeSource(sourceId)
+        null
     }
 
-    fun loadDebug() {
-        // Internal sources have no debug endpoint — the button is hidden,
-        // so reaching here means a programming error, not user input.
-        // Fail loud (log + error state) rather than silently no-op, so a
-        // re-exposed button can't look like it works.
-        if (snapshot?.isInternal == true) {
-            Log.w(TAG, "loadDebug called for internal source $sourceId")
-            updateContent { it.copy(debug = Loadable.Error(IllegalStateException("no debug view for internal sources"))) }
-            return
-        }
-        updateContent { it.copy(debug = Loadable.Loading) }
+    /** Read how far the source's data reaches, for the page about it. A gateway-internal source has no such record. */
+    fun loadCoverage() {
         viewModelScope.launch {
-            runCatching { session.requireSession().admin.sourceDebug(sourceId) }.fold(
-                onSuccess = { json -> updateContent { it.copy(debug = Loadable.Content(json)) } },
-                onFailure = { err -> updateContent { it.copy(debug = Loadable.Error(err)) } },
-            )
+            state.first { it is Loadable.Content }
+            if (snapshot?.isInternal != false) return@launch
+            updateContent { it.copy(coverage = Loadable.Loading) }
+            val coverage = runCatching { session.requireSession().admin.sourceWatermark(sourceId) }
+                .fold({ Loadable.Content(it) }, { Loadable.Error(it) })
+            updateContent { it.copy(coverage = coverage) }
         }
     }
 
-    private fun runAction(onSuccess: () -> Unit = {}, reloadAfter: Boolean = true, body: suspend () -> Unit) {
-        // Every mutating action flows through here; internal sources have
-        // none, and the gateway would 409 — refuse before the round-trip.
-        // Fail loud (log + error state) rather than silently no-op, matching
-        // iOS's throwing guard, so a re-exposed button can't look like it
-        // works.
+    private fun runAction(
+        action: SourceDetailAction,
+        onSuccess: () -> Unit = ::refresh,
+        body: suspend () -> SourceActionNote.Kind?,
+    ) {
+        // The page offers a gateway-internal source no action, so reaching here is a mistake in the page.
         if (snapshot?.isInternal == true) {
-            Log.w(TAG, "mutating action called for internal source $sourceId")
-            updateContent { it.copy(actionError = "That action isn't available for gateway-hosted sources.") }
+            Log.w(TAG, "$action called for internal source $sourceId")
             return
         }
-        val detail = (_state.value as? Loadable.Content)?.value ?: return
-        if (detail.actionInFlight) return
-
-        updateContent { it.copy(actionInFlight = true, actionError = null) }
+        if (_state.value !is Loadable.Content || running != null) return
+        show(action, null)
         viewModelScope.launch {
             runCatching { body() }.fold(
-                onSuccess = {
-                    updateContent { it.copy(actionInFlight = false) }
+                onSuccess = { said ->
+                    show(null, SourceActionResult(action, note = said?.let { SourceActionNote(it, snapshot?.deviceNames.orEmpty()) }))
                     onSuccess()
-                    // Skip the reload after a remove — the source row is gone, so a
-                    // reload would just 404 into an error screen as the caller pops.
-                    if (reloadAfter) load()
                 },
-                onFailure = { err ->
-                    updateContent { it.copy(actionInFlight = false, actionError = err.message ?: "Action failed.") }
-                },
+                onFailure = { show(null, SourceActionResult(action, error = gatewayActionError(it))) },
             )
         }
+    }
+
+    private fun show(running: SourceDetailAction?, result: SourceActionResult?) {
+        this.running = running
+        this.result = result
+        updateContent { it.copy(running = running, result = result) }
     }
 
     private fun updateContent(transform: (SourceDetailUi) -> SourceDetailUi) {

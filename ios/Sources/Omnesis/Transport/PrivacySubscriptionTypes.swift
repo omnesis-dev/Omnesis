@@ -66,40 +66,6 @@ func watchApprovalStepUpRequired(_ client: PrivacyClient, supported: Bool) async
     return page?.stepUpRequired ?? false
 }
 
-enum PrivacySubscriptionRevokeOutcome {
-    case accepted(PrivacySubscriptionDetail)
-    case reconciled(PrivacySubscriptionDetail)
-    case failed(Error, PrivacySubscriptionDetail?)
-}
-
-/// Revoke follows the same one-POST rule. A single GET can reconcile an
-/// ambiguous transport failure; only a terminal state overrides that failure.
-func revokeSubscriptionAndReconcile(
-    revoke: () async throws -> PrivacySubscriptionDetail,
-    reload: () async throws -> PrivacySubscriptionDetail
-) async throws
-    -> PrivacySubscriptionRevokeOutcome {
-    do {
-        return try await .accepted(revoke())
-    } catch is CancellationError {
-        throw CancellationError()
-    } catch {
-        let actionError = error
-        let latest: PrivacySubscriptionDetail?
-        do {
-            latest = try await reload()
-        } catch is CancellationError {
-            throw CancellationError()
-        } catch {
-            latest = nil
-        }
-        if let latest, ["revoked", "expired"].contains(latest.status) {
-            return .reconciled(latest)
-        }
-        return .failed(actionError, latest)
-    }
-}
-
 public struct PrivacySubscriptionCondition: Decodable, Equatable, Sendable {
     public let kind: String
     public let description: String
@@ -463,68 +429,6 @@ public struct PrivacySubscriptionApprovalEnvelope: Decodable, Equatable, Sendabl
     public let approval: PrivacySubscriptionApprovalDetail
 }
 
-public struct PrivacySubscriptionDetail: Decodable, Equatable, Identifiable, Sendable {
-    public let id: String
-    public let workflowHandle: String
-    public let integration: PrivacyExternalAgent
-    public let status: String
-    public let interpretedCondition: PrivacyInterpretedCondition
-    public let revisionId: String
-    public let revision: Int
-    public let createdAt: Int64
-    public let updatedAt: Int64
-    public let expiresAt: Int64
-    public let revokedAt: Int64?
-    public let firingCount: Int
-    public let lastFiredAt: Int64?
-    public let condition: PrivacySubscriptionCondition
-    public let reaction: PrivacySubscriptionReaction
-    public let categories: [String]
-    public let policyRevision: String
-
-    public init(
-        id: String,
-        workflowHandle: String,
-        integration: PrivacyExternalAgent,
-        status: String,
-        interpretedCondition: PrivacyInterpretedCondition,
-        revisionId: String,
-        revision: Int,
-        createdAt: Int64,
-        updatedAt: Int64,
-        expiresAt: Int64,
-        revokedAt: Int64?,
-        firingCount: Int,
-        lastFiredAt: Int64?,
-        condition: PrivacySubscriptionCondition,
-        reaction: PrivacySubscriptionReaction,
-        categories: [String],
-        policyRevision: String
-    ) {
-        self.id = id
-        self.workflowHandle = workflowHandle
-        self.integration = integration
-        self.status = status
-        self.interpretedCondition = interpretedCondition
-        self.revisionId = revisionId
-        self.revision = revision
-        self.createdAt = createdAt
-        self.updatedAt = updatedAt
-        self.expiresAt = expiresAt
-        self.revokedAt = revokedAt
-        self.firingCount = firingCount
-        self.lastFiredAt = lastFiredAt
-        self.condition = condition
-        self.reaction = reaction
-        self.categories = categories
-        self.policyRevision = policyRevision
-    }
-}
-
-public struct PrivacySubscriptionEnvelope: Decodable, Equatable, Sendable {
-    public let subscription: PrivacySubscriptionDetail
-}
-
 public struct PrivacySubscriptionFiring: Decodable, Equatable, Identifiable, Sendable {
     public let id: String
     public let subscriptionId: String
@@ -570,10 +474,6 @@ public struct PrivacySubscriptionFiring: Decodable, Equatable, Identifiable, Sen
 public struct PrivacySubscriptionFiringPage: Decodable, Equatable, Sendable {
     public let firings: [PrivacySubscriptionFiring]
     public let nextCursor: String?
-}
-
-func canRevokePrivacySubscription(_ status: String) -> Bool {
-    status == "pending_approval" || status == "active" || status == "paused"
 }
 
 // MARK: - How a record reads
@@ -721,17 +621,6 @@ func subscriptionStatusLabel(_ status: String) -> String {
     case "blocked": "Blocked"
     case "failed": "Failed"
     case "canceled": "Canceled"
-    default: "Unknown"
-    }
-}
-
-/// What became of one disclosure the record sent.
-func firingDeliveryStatusLabel(_ status: String) -> String {
-    switch status {
-    case "pending": "Queued"
-    case "delivered": "Delivered"
-    case "blocked": "Blocked"
-    case "failed": "Failed"
     default: "Unknown"
     }
 }

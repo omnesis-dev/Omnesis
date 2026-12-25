@@ -63,7 +63,7 @@ class CloudAccountVerificationTest {
 
     private class Gateway(var reply: CloudRelayStatus) : CloudRelayManaging {
         override suspend fun cloudRelayStatus(signup: Boolean) = reply
-        override suspend fun connectCloudRelay(intent: String) = reply
+        override suspend fun connectCloudRelay(intent: String, invite: String?) = reply
         override suspend fun cancelCloudRelayConnect() = reply
         override suspend fun cloudRelayOperation(operation: String) = reply
         override suspend fun setCloudRelayEnrollmentPolicy(policy: String) = reply

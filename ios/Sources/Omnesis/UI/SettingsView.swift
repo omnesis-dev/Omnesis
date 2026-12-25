@@ -77,10 +77,21 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack(path: $path) {
             Form {
+                if let err = store.lastError {
+                    Section {
+                        Label(err, systemImage: "exclamationmark.triangle.fill")
+                            .foregroundStyle(Theme.danger)
+                    }
+                    .groupedRows()
+                }
                 permissionHealthSection
                 pushHealthSection
 
-                gatewaySection
+                if store.pairing != nil {
+                    gatewayIdentitySection
+                    assistantsSection
+                    gatewaySection
+                }
 
                 sourcesSection
 
@@ -96,6 +107,7 @@ struct SettingsView: View {
                             +
                             "Turning the source back on replaces a request that has not started; it cannot undo deletion already underway.")
                     }
+                    .groupedRows()
                 }
 
                 if !store.pendingLocalSourceResumes.isEmpty {
@@ -106,14 +118,15 @@ struct SettingsView: View {
                         Text("This iPhone is waiting for the gateway to enable its contribution. "
                             + "The stored request retries on reconnect, including after source removal cleanup finishes.")
                     }
+                    .groupedRows()
                 }
 
                 Section {
                     NavigationLink(value: SettingsDestination.notifications) {
-                        Label("Notifications", systemImage: "bell")
+                        GroupedRow(title: String(localized: "Notifications"), symbol: "bell")
                     }
                 }
-                .listRowBackground(Theme.bgSecondary)
+                .groupedRows()
 
                 if let dictation = store.dictationStatus, dictation.visible {
                     VoiceSettingsSection(status: dictation)
@@ -126,16 +139,9 @@ struct SettingsView: View {
 
                 aboutSection
 
-                if let err = store.lastError {
-                    Section {
-                        Label(err, systemImage: "exclamationmark.triangle.fill")
-                            .foregroundStyle(Theme.danger)
-                    }
-                    .listRowBackground(Theme.bgSecondary)
-                }
+                if store.pairing != nil { connectionSection }
             }
-            .scrollContentBackground(.hidden)
-            .background(Theme.bgPrimary)
+            .groupedPage()
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             #if DEBUG
@@ -168,10 +174,8 @@ struct SettingsView: View {
                     }
                     Button("Cancel", role: .cancel) {}
                 } message: {
-                    Text(
-                        "Existing health samples on your gateway stay where they are. "
-                            + "You'll need to scan a fresh pairing QR from the gateway CLI to resume syncing."
-                    )
+                    Text(String(localized:
+                        "Your data stays on the gateway. To reconnect, pair this iPhone again from the portal or another device."))
                 }
                 .gatewayRecoveryDialogs(
                     confirmingRepair: $showRepairConfirm,
@@ -268,8 +272,7 @@ struct SettingsView: View {
 
     private var notificationsDestinationView: some View {
         Form { notificationsSection }
-            .scrollContentBackground(.hidden)
-            .background(Theme.bgPrimary)
+            .groupedPage()
             .navigationTitle("Notifications")
             .navigationBarTitleDisplayMode(.inline)
     }
@@ -304,6 +307,23 @@ struct SettingsView: View {
     }
 
     @ViewBuilder
+    private func modelsDestinationView(_ initialRole: String?) -> some View {
+        #if DEBUG
+        if destinationMode == .preview {
+            ModelsView(
+                previewOverview: ModelsPreviewData.overview(),
+                previewSystem: ModelsPreviewData.systemInfo(),
+                initialPickerRole: initialRole
+            )
+        } else {
+            ModelsView(initialPickerRole: initialRole)
+        }
+        #else
+        ModelsView(initialPickerRole: initialRole)
+        #endif
+    }
+
+    @ViewBuilder
     private func destinationView(_ destination: SettingsDestination) -> some View {
         switch destination {
         case .root: EmptyView()
@@ -318,23 +338,10 @@ struct SettingsView: View {
                 deviceName: deviceName
             )
         case .models(let initialRole):
-            #if DEBUG
-            if destinationMode == .preview {
-                ModelsView(
-                    previewOverview: ModelsPreviewData.overview(),
-                    previewSystem: ModelsPreviewData.systemInfo(),
-                    initialPickerRole: initialRole
-                )
-            } else {
-                ModelsView(initialPickerRole: initialRole)
-            }
-            #else
-            ModelsView(initialPickerRole: initialRole)
-            #endif
+            modelsDestinationView(initialRole)
         case .devices:
             devicesDestinationView
-        case .lab:
-            labDestinationView
+        case .lab: labDestinationView
         case .notifications:
             notificationsDestinationView
         case .source(let source):
@@ -353,7 +360,7 @@ struct SettingsView: View {
             #else
             PrivacyPolicyScreen(familyId: familyId, name: name)
             #endif
-        case .omnesisAccount: OmnesisAccountView(model: omnesisAccount, client: store.admin)
+        case .omnesisAccount, .gateway: GatewayDestinationView(destination: destination, account: omnesisAccount)
         }
     }
 
@@ -370,10 +377,8 @@ struct SettingsView: View {
                     )
                     .foregroundStyle(Theme.warning)
                 }
-            } header: {
-                Text("Data sources")
             }
-            .listRowBackground(Theme.bgSecondary)
+            .groupedRows()
         }
     }
 
@@ -409,7 +414,7 @@ struct SettingsView: View {
                     onDiscardUndelivered: { Task { await store.discardQuarantined() } }
                 )
             }
-            .listRowBackground(Theme.bgSecondary)
+            .groupedRows()
         }
     }
 
@@ -435,7 +440,7 @@ struct SettingsView: View {
         } header: {
             Text("Appearance")
         }
-        .listRowBackground(Theme.bgSecondary)
+        .groupedRows()
     }
 }
 
@@ -454,7 +459,7 @@ extension SettingsView {
             }
             .disabled(!canTurnOn(AppleHealthSetupStep.sourceId))
         }
-        .listRowBackground(Theme.bgSecondary)
+        .groupedRows()
     }
 
     private var safariCaptureOverview: some View {
@@ -469,8 +474,7 @@ extension SettingsView {
         Form {
             SafariCaptureSettingsSection(pairing: store.pairing, status: safariPreviewStatus)
         }
-        .scrollContentBackground(.hidden)
-        .background(Theme.bgPrimary)
+        .groupedPage()
         .navigationTitle("Safari")
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -500,8 +504,7 @@ extension SettingsView {
             case .photos: photosSection
             }
         }
-        .scrollContentBackground(.hidden)
-        .background(Theme.bgPrimary)
+        .groupedPage()
         .navigationTitle(source.copy.title)
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -512,7 +515,7 @@ extension SettingsView {
             Section("What's sent") {
                 PhoneSetupLedgerView(ledger: ledger, style: .plain)
             }
-            .listRowBackground(Theme.bgSecondary)
+            .groupedRows()
         }
         Section("How it works") {
             Text(explanation)
@@ -525,7 +528,7 @@ extension SettingsView {
                 .foregroundStyle(Theme.textMuted)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .listRowBackground(Theme.bgSecondary)
+        .groupedRows()
     }
 
     // MARK: - Apple Health management
@@ -557,7 +560,7 @@ extension SettingsView {
         } header: {
             Text("Settings")
         }
-        .listRowBackground(Theme.bgSecondary)
+        .groupedRows()
         .alert(AppleHealthSetupStep.consentTitle, isPresented: $showMoodConsentAlert) {
             Button("Enable", role: .destructive) { store.setCategory(.mood, enabled: true) }
             Button("Cancel", role: .cancel) {}
@@ -602,7 +605,7 @@ extension SettingsView {
         } header: {
             Text("Settings")
         }
-        .listRowBackground(Theme.bgSecondary)
+        .groupedRows()
         sourceInformation(copy: PhotosSetupStep.copy, explanation: Self.photosFooterText)
     }
 
@@ -661,7 +664,7 @@ extension SettingsView {
                             .frame(width: 28)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(source.copy.title)
-                                .font(.body.weight(.semibold))
+                                .font(.body)
                                 .foregroundStyle(Theme.textPrimary)
                             Text(enabled ? LocalSyncStatusText.headline(status) : "Off")
                                 .font(.caption)
@@ -703,9 +706,7 @@ extension SettingsView {
                     .accessibilityLabel("Sync \(source.copy.title) now")
                 }
                 Button(action: open) {
-                    Image(systemName: "chevron.right")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(Theme.textMuted)
+                    GroupedChevron()
                         .frame(width: 44, height: 44, alignment: .trailing)
                         .contentShape(Rectangle())
                 }
@@ -740,15 +741,13 @@ extension SettingsView {
 
     // MARK: - Gateway
 
-    /// Gateway-owned configuration, connection identity, edit-URL escape
-    /// hatch, and destructive re-pair / unpair actions in one place.
-    private var gatewaySection: some View {
+    /// The gateway's name and address, how the connection is doing, and the account it is reached through.
+    private var gatewayIdentitySection: some View {
         Section {
             if let pairing = store.pairing {
-                LabeledContent("Name", value: pairing.gatewayName)
-
                 if editingURL {
                     VStack(alignment: .leading, spacing: 8) {
+                        Text(verbatim: pairing.gatewayName).foregroundStyle(Theme.textPrimary)
                         TextField(
                             "https://gateway.example.com",
                             text: $urlString,
@@ -760,21 +759,22 @@ extension SettingsView {
                         .keyboardType(.URL)
 
                         HStack {
-                            Button("Save") { saveURL() }
-                                .disabled(urlString.isEmpty)
-                            Spacer()
                             Button("Cancel") {
                                 urlString = pairing.url.absoluteString
                                 editingURL = false
                             }
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Theme.textSecondary)
+                            Spacer()
+                            Button("Save") { saveURL() }
+                                .disabled(urlString.isEmpty)
                         }
+                        .buttonStyle(.borderless)
+                        .frame(minHeight: 44)
                     }
                 } else {
-                    HStack {
-                        LabeledContent("URL", value: pairing.url.absoluteString)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
+                    HStack(spacing: Theme.Spacing.md) {
+                        GroupedRow(title: pairing.gatewayName, caption: pairing.url.absoluteString)
+                        Spacer(minLength: 0)
                         // A system-trusted address is changed by re-pairing, so
                         // its button explains that rather than opening an editor
                         // whose save would be refused.
@@ -787,6 +787,7 @@ extension SettingsView {
                         }
                         .font(.callout)
                         .buttonStyle(.borderless)
+                        .frame(minHeight: 44)
                     }
                 }
 
@@ -795,47 +796,65 @@ extension SettingsView {
                     path: store.connectionPath,
                     onFixConnection: { showGatewayRecovery = true }
                 )
+                OmnesisAccountSettingsLink(model: omnesisAccount)
             }
+        }
+        .groupedRows()
+    }
 
-            NavigationLink(value: SettingsDestination.models(initialRole: nil)) {
-                modelsSettingsLabel
-            }
-            if store.labAvailable {
-                NavigationLink(value: SettingsDestination.lab) {
-                    Label("Omnesis Lab", systemImage: "flask")
+    /// Who may read the owner's data, and the rules their answers are judged by.
+    private var assistantsSection: some View {
+        Section("Assistants") {
+            if store.statusSnapshot?.capabilities.supportsAccessLevelEditing ?? false {
+                NavigationLink(value: SettingsDestination.access) {
+                    GroupedRow(title: String(localized: "Access"), symbol: "key")
+                }
+            } else {
+                Button { showAccessAuthorization = true } label: {
+                    GroupedRow(title: String(localized: "Enter an assistant’s code"), symbol: "key")
                 }
             }
-            NavigationLink(value: SettingsDestination.devices) {
-                Label("Configure Devices", systemImage: "laptopcomputer.and.iphone")
-            }
-            OmnesisAccountSettingsLink(model: omnesisAccount)
             // "Policies", not "Privacy Policy": the App Store privacy policy
             // linked further down this screen is a different document, and two
             // rows with near-identical names would be read as the same thing.
             NavigationLink(value: SettingsDestination.policies) {
-                Label("Policies", systemImage: "doc.text")
+                GroupedRow(title: String(localized: "Policies"), symbol: "doc.text")
             }
-            if store.statusSnapshot?.capabilities.supportsAccessLevelEditing ?? false {
-                NavigationLink(value: SettingsDestination.access) {
-                    Label("Access", systemImage: "person.badge.key")
+        }
+        .groupedRows()
+    }
+
+    /// The pages that manage the gateway itself.
+    private var gatewaySection: some View {
+        Section("Gateway") {
+            NavigationLink(value: SettingsDestination.models(initialRole: nil)) {
+                GroupedRow(
+                    title: String(localized: "Models"),
+                    caption: store.statusSnapshot?.modelHealth?.needsAttention == true ? String(localized: "Needs attention") : nil,
+                    symbol: "cube",
+                    captionColor: Theme.warning
+                )
+            }
+            NavigationLink(value: SettingsDestination.devices) {
+                GroupedRow(title: String(localized: "Devices"), symbol: "laptopcomputer.and.iphone")
+            }
+            GatewaySettingsLink(notices: store.gatewayNotices)
+            if store.labAvailable {
+                NavigationLink(value: SettingsDestination.lab) {
+                    GroupedRow(title: String(localized: "Omnesis Lab"), symbol: "flask")
                 }
             }
-            Button {
-                showAccessAuthorization = true
-            } label: {
-                Label("Authorize an MCP connection", systemImage: "person.badge.key")
-            }
-
-            Button("Re-pair with gateway") {
-                showRepairConfirm = true
-            }
-            Button("Unpair", role: .destructive) {
-                showUnpairConfirm = true
-            }
-        } header: {
-            Text("Gateway")
         }
-        .listRowBackground(Theme.bgSecondary)
+        .groupedRows()
+    }
+
+    /// Pairing this phone again, or no longer: last on the page.
+    private var connectionSection: some View {
+        Section("Gateway connection") {
+            Button("Re-pair with gateway") { showRepairConfirm = true }
+            Button("Unpair", role: .destructive) { showUnpairConfirm = true }
+        }
+        .groupedRows()
     }
 
     private func beginEditingURL() {
@@ -976,7 +995,7 @@ extension SettingsView {
         } header: {
             Text("Push delivery")
         }
-        .listRowBackground(Theme.bgSecondary)
+        .groupedRows()
     }
 
     private var claimDiagnostic: NotificationClaimDiagnostic.Reason? {
@@ -1107,7 +1126,7 @@ extension SettingsView {
         } header: {
             Text("Settings")
         }
-        .listRowBackground(Theme.bgSecondary)
+        .groupedRows()
         sourceInformation(copy: MovementSetupStep.copy, explanation: Self.activitySegmentsFooterText)
     }
 
@@ -1136,7 +1155,7 @@ extension SettingsView {
         } header: {
             Text("Settings")
         }
-        .listRowBackground(Theme.bgSecondary)
+        .groupedRows()
         sourceInformation(copy: PlacesSetupStep.copy, explanation: Self.coreLocationVisitsFooterText)
     }
 
@@ -1180,17 +1199,6 @@ extension SettingsView {
 
 @available(iOS 17.0, *)
 extension SettingsView {
-    fileprivate var modelsSettingsLabel: some View {
-        HStack {
-            Label("Configure Models", systemImage: "cube")
-            if store.statusSnapshot?.modelHealth?.needsAttention == true {
-                Image(systemName: "exclamationmark.triangle.fill")
-                    .foregroundStyle(Theme.warning)
-                    .accessibilityLabel("Models need attention")
-            }
-        }
-    }
-
     fileprivate func refreshModelHealthWhileActive() async {
         guard destinationMode == .live, scenePhase == .active else { return }
         while !Task.isCancelled {
@@ -1200,54 +1208,7 @@ extension SettingsView {
     }
 }
 
-/// The same lifecycle explanation is used for Settings and source removal.
-@available(iOS 17.0, *)
-struct SourceDepartureConfirmation: View {
-    @Environment(\.dismiss) private var dismiss
-    var sourceName: String
-    var wholeSource = false
-    var onConfirm: () -> Void
-
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    Text(sourceName).font(.title2.bold())
-                    Text(wholeSource
-                        ? LocalSourceDepartureRequest.wholeSourceExplanation
-                        : LocalSourceDepartureRequest.explanation)
-                    Text(LocalSourceDepartureRequest.deletionLimits)
-                        .font(.footnote).foregroundStyle(.secondary)
-                    Button(wholeSource ? "Remove entire source" : "Stop contributing", role: .destructive) {
-                        onConfirm()
-                        dismiss()
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .tint(Theme.danger)
-                    Button("Cancel", role: .cancel) { dismiss() }
-                        .buttonStyle(.bordered)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding()
-            }
-            .background(Theme.bgPrimary.ignoresSafeArea())
-            .navigationTitle(wholeSource ? "Remove source?" : "Leave source?")
-            .navigationBarTitleDisplayMode(.inline)
-        }
-    }
-}
-
 #if DEBUG
-@available(iOS 17.0, *)
-#Preview("Device departure — membership may change or be offline") {
-    SourceDepartureConfirmation(sourceName: humanName(for: PreviewMocks.sourceAppleHealth.type), onConfirm: {})
-}
-
-@available(iOS 17.0, *)
-#Preview("Whole source deletion") {
-    SourceDepartureConfirmation(sourceName: humanName(for: PreviewMocks.sourceAppleHealth.type), wholeSource: true, onConfirm: {})
-}
-
 @available(iOS 17.0, *)
 #Preview("Settings — offline activation pending") {
     SettingsView(initialDestination: .root, previewData: true)
@@ -1332,22 +1293,19 @@ struct SourceDepartureConfirmation: View {
 }
 
 @available(iOS 17.0, *)
-#Preview("Settings — Configure Models") {
+#Preview("Settings — Models") {
     SettingsView(initialDestination: .models(initialRole: nil), previewData: true)
         .environment(AppStore.preview())
 }
 
 @available(iOS 17.0, *)
-#Preview("Settings — Configure Background Agent") {
-    SettingsView(
-        initialDestination: .models(initialRole: "background-agent"),
-        previewData: true
-    )
-    .environment(AppStore.preview())
+#Preview("Settings — Background model") {
+    SettingsView(initialDestination: .models(initialRole: "background-agent"), previewData: true)
+        .environment(AppStore.preview())
 }
 
 @available(iOS 17.0, *)
-#Preview("Settings — Configure Devices") {
+#Preview("Settings — Devices") {
     SettingsView(initialDestination: .devices, previewData: true)
         .environment(AppStore.preview())
 }
@@ -1418,12 +1376,10 @@ struct SourceDepartureConfirmation: View {
         .preferredColorScheme(.dark)
 }
 
-#endif
-#endif
-
-#if DEBUG && canImport(SwiftUI) && canImport(UIKit)
+@available(iOS 17.0, *)
 #Preview("Settings · Omnesis Lab") {
     SettingsView(initialDestination: .lab, previewData: true)
         .environment(AppStore.preview())
 }
+#endif
 #endif

@@ -13,6 +13,7 @@ import {
   type DesktopSnapshotCleanupReceipt,
 } from "./snapshot-retention-record.js";
 import { assertDesktopSnapshotWitness, snapshotWitnessPath } from "./snapshot-retention-witness.js";
+import { syncDirectory } from "./platform/private-path.js";
 import type { DesktopProfile } from "./environment.js";
 
 export interface DesktopSnapshotDeletionResult {
@@ -87,15 +88,7 @@ export async function finishDesktopSnapshotCleanup(
     if (!hasCode(error, "ENOENT")) throw error;
   }
   await snapshotDirectoryIdentity(dirname(path));
-  const parent = await open(
-    dirname(path),
-    constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW,
-  );
-  try {
-    await parent.sync();
-  } finally {
-    await parent.close();
-  }
+  await syncDirectory(dirname(path));
   const after = await snapshotDirectoryIdentity(profile.configDir);
   if (root.device !== after.device || root.inode !== after.inode)
     throw new Error("The library changed before recovery cleanup completion");

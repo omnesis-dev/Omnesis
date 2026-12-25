@@ -6,6 +6,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -202,6 +203,26 @@ describe("useOmnesisMultiFileAuthState", () => {
     expect(existsSync(join(destination, "session-15550100002_1.0.json"))).toBe(true);
   });
 
+  test("promotion keeps a message secret written while pairing", async () => {
+    const staged = await useOmnesisMultiFileAuthState(authDir, configDir);
+    staged.state.creds.me = { id: "15550100001:0@s.whatsapp.net" };
+    staged.state.creds.registered = true;
+    await staged.saveCreds();
+    await staged.state.keys.set({
+      "message-secret": {
+        "fictional-chat--false--3EB0FICTIONAL": {
+          secret: new Uint8Array(32),
+          timestampS: 1_800_000_000,
+        },
+      },
+    });
+    const destination = join(configDir, "whatsapp", "destination", "auth");
+
+    await promoteOmnesisMultiFileAuthState(authDir, destination, configDir);
+
+    expect(readdirSync(destination).some((name) => name.startsWith("message-secret-"))).toBe(true);
+  });
+
   test("promotion rejects a fragment that carries no state", async () => {
     const staged = await useOmnesisMultiFileAuthState(authDir, configDir);
     staged.state.creds.me = { id: "15550100001:0@s.whatsapp.net" };
@@ -264,6 +285,47 @@ describe("useOmnesisMultiFileAuthState", () => {
     expect(Buffer.from(read["AAAAALE+"]!.keyData!).toString("hex")).toBe(
       "0123456789abcdef0123456789abcdef",
     );
+  });
+
+  test("case-distinct sync keys survive encrypted promotion and independent deletion", async () => {
+    await ensureInstallRootKey({ backend: "file", configDir });
+    const staged = await useOmnesisMultiFileAuthState(authDir, configDir);
+    staged.state.creds.me = { id: "15550100001:0@s.whatsapp.net" };
+    await staged.saveCreds();
+    const ids = ["AbCd/E+F", "AbCd/e+F"];
+    for (const [index, id] of ids.entries()) {
+      await staged.state.keys.set({
+        "app-state-sync-key": {
+          [id]: proto.Message.AppStateSyncKeyData.fromObject({
+            keyData: Buffer.alloc(32, index + 1),
+          }),
+        },
+      });
+    }
+    const names = readdirSync(authDir).filter((name) => name.startsWith("app-state-sync-key-"));
+    expect(new Set(names.map((name) => name.toLowerCase())).size).toBe(2);
+    await sealOmnesisMultiFileAuthState(authDir);
+    const destination = join(configDir, "whatsapp", "destination", "auth");
+    await promoteOmnesisMultiFileAuthState(authDir, destination, configDir);
+    const { state } = await useOmnesisMultiFileAuthState(destination, configDir);
+    const keys = await state.keys.get("app-state-sync-key", ids);
+    expect(ids.map((id) => keys[id]?.keyData?.[0])).toEqual([1, 2]);
+    await state.keys.set({ "app-state-sync-key": { "AbCd/E+F": null } });
+    const remaining = await state.keys.get("app-state-sync-key", ids);
+    expect(ids.map((id) => remaining[id]?.keyData?.[0])).toEqual([undefined, 2]);
+  });
+
+  test("legacy sync keys are read only by exact case and cannot reappear on deletion", async () => {
+    const { state } = await useOmnesisMultiFileAuthState(authDir, configDir);
+    const key = proto.Message.AppStateSyncKeyData.fromObject({ keyData: Buffer.alloc(32, 7) });
+    writeFileSync(join(authDir, "app-state-sync-key-AB__C.json"), JSON.stringify(key));
+    const ids = ["AB/C", "ab/C"];
+    await state.keys.set({ "app-state-sync-key": { "ab/C": null } });
+    const keys = await state.keys.get("app-state-sync-key", ids);
+    expect(ids.map((id) => keys[id]?.keyData?.[0])).toEqual([7, undefined]);
+    await state.keys.set({ "app-state-sync-key": { "AB/C": key } });
+    await state.keys.set({ "app-state-sync-key": { "AB/C": null } });
+    expect(await state.keys.get("app-state-sync-key", ids)).toEqual({});
   });
 
   test("promotion rejects an app-state sync key with no usable key material", async () => {

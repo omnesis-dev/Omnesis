@@ -444,11 +444,11 @@ final class BackendDecisionAPITests: XCTestCase {
         )
         XCTAssertEqual(
             ModelManagement.addBackendNote(DecisionFixtures.fireworks),
-            "Configuring Fireworks AI — add your API key; the URL is pre-filled. Its decision models are set up too, with the same key."
+            "One key serves its OpenAI-compatible models and its decision models."
         )
         XCTAssertEqual(
             ModelManagement.addBackendNote(DecisionFixtures.groq),
-            "Configuring Groq — add your API key; the URL is pre-filled."
+            "Add your API key. The address is filled in."
         )
     }
 
@@ -465,6 +465,15 @@ final class BackendDecisionAPITests: XCTestCase {
         XCTAssertEqual(
             ModelManagement.servesLabel(DecisionFixtures.chatBackend("http://127.0.0.1:8000")),
             "OpenAI-compatible models"
+        )
+        XCTAssertEqual(
+            ModelManagement.servesLabel(BackendStatus(
+                type: "http",
+                status: "ok",
+                url: "https://speech.example.com",
+                transcriptionOnly: true
+            )),
+            "Speech-to-text models"
         )
     }
 

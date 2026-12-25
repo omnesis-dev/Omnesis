@@ -1,0 +1,317 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { App } from "../../app/app.js";
+import { FakeLifecycle, TestApplication, testHello } from "../../testing/harness.js";
+import {
+  collectingState,
+  CollectingLibrary,
+  computer,
+  HERE,
+  joinedState,
+  kind,
+  source,
+  THERE,
+} from "../../testing/collecting-library.js";
+import { readyState, refusal } from "../../testing/library-stub.js";
+import { pass, stopClock } from "../../testing/timers.js";
+import type { LifecycleState } from "../../app/lifecycle.js";
+
+const LONG = Number.MAX_SAFE_INTEGER;
+
+let library: CollectingLibrary;
+let app: App;
+let ui: TestApplication;
+let lifecycle: FakeLifecycle;
+
+beforeEach(() => {
+  stopClock();
+  library = new CollectingLibrary();
+});
+
+afterEach(async () => {
+  await app.close();
+  library.restore();
+  vi.useRealTimers();
+});
+
+/** Opens the page on a computer whose system already answers what is asked of it. */
+async function open(state: LifecycleState = collectingState, system: object = {}): Promise<void> {
+  lifecycle = new FakeLifecycle(state);
+  ui = new TestApplication(() => app.render());
+  ui.results.set("readComputer", { openAtLogin: true, portable: false, sleeps: false, ...system });
+  app = new App(ui.runtime, testHello, lifecycle);
+  app.start();
+  await ui.settle();
+  app.show("setup");
+  await ui.settle();
+}
+
+const needs = () =>
+  app.readiness.requirements.filter(({ state }) => state === "attention").map(({ id }) => id);
+
+describe("whether this computer is ready", () => {
+  it("says nothing about it on the page when all is in place", async () => {
+    library.sources = [source("notes")];
+    library.health = [{ sourceId: "notes:local", state: "synced" }];
+    await open();
+    expect(app.readiness.state).toBe("ready");
+    expect(ui.find("setup-hero")).toBeUndefined();
+    expect(ui.find("setup-readiness")).toBeUndefined();
+  });
+
+  it("checks before a library is open instead of guessing", async () => {
+    await open({ phase: "waiting" });
+    expect(app.readiness.state).toBe("checking");
+    expect(app.readiness.title).toBeUndefined();
+  });
+
+  it("names the first thing to put right, in the order that matters", async () => {
+    library.sources = [source("notes"), source("mail")];
+    library.health = [
+      { sourceId: "notes:local", state: "permission-degraded" },
+      { sourceId: "mail:local", state: "needs-auth" },
+    ];
+    await open(
+      {
+        ...collectingState,
+        storageAdmission: { state: "blocked", validUntil: LONG },
+        remoteRoute: { state: "blocked", validUntil: LONG },
+      },
+      { sleeps: true },
+    );
+    expect(needs()).toEqual(["power", "storage", "route", "access", "sources"]);
+    expect(app.readiness.title).toBe("Keep this computer awake");
+    expect(ui.get("setup-hero").props.title).toBe("5 things need you on this computer");
+    const suggested = ui
+      .all()
+      .filter(({ kind: type, props }) => type === "button" && props.style === "suggested");
+    expect(suggested.map(({ name }) => name)).toEqual(["setup-power"]);
+  });
+
+  it("leaves opening at sign-in to the settings: the library runs without the application", async () => {
+    await open(collectingState, { openAtLogin: false });
+    expect(needs()).toEqual([]);
+    expect(app.readiness).toMatchObject({ state: "ready", opensAtLogin: false });
+  });
+
+  it("asks to keep a desktop computer awake, as advice the owner may refuse", async () => {
+    await open(collectingState, { sleeps: true });
+    expect(ui.find("setup-hero")).toBeUndefined();
+    expect(app.readiness).toMatchObject({ title: "Keep this computer awake", optional: true });
+    await ui.act("setup-power");
+    expect(ui.calls).toContainEqual({ method: "openSystemSettings", params: { page: "power" } });
+  });
+
+  it("only explains the lid of a portable one", async () => {
+    await open(collectingState, { sleeps: true, portable: true });
+    expect(app.readiness.state).toBe("ready");
+    expect(ui.find("setup-sleep")).toBeDefined();
+  });
+
+  it("leaves sleep, space and remote access to the computer that keeps the library", async () => {
+    await open(
+      { ...joinedState, storageAdmission: undefined, remoteRoute: undefined },
+      { sleeps: true },
+    );
+    expect(app.readiness.state).toBe("ready");
+  });
+
+  it("asks nothing where the system does not answer", async () => {
+    await open(collectingState, { openAtLogin: undefined, sleeps: undefined });
+    expect(app.readiness.state).toBe("ready");
+  });
+
+  it("stops trusting old evidence about free space", async () => {
+    await open({
+      ...collectingState,
+      storageAdmission: { state: "ready", validUntil: Date.now() + 10_000 },
+    });
+    expect(app.readiness.state).toBe("ready");
+    await pass(ui, 40_000);
+    expect(app.readiness.title).toBe("Free space couldn’t be checked");
+  });
+
+  it("gives a library that just started half a minute to open the way in", async () => {
+    await open({ ...collectingState, remoteRoute: { state: "unavailable" } });
+    expect(app.readiness.state).toBe("checking");
+    await pass(ui, 33_000);
+    expect(app.readiness.title).toBe("Check remote access");
+  });
+
+  it("gives a collector a minute to come back before it needs its owner", async () => {
+    library.devices = [computer(HERE, "Desk")];
+    library.sources = [source("notes")];
+    library.health = [{ sourceId: "notes:local", state: "synced" }];
+    await open();
+    expect(app.readiness.state).toBe("ready");
+    library.devices = [computer(HERE, "Desk", { online: false })];
+    await pass(ui, 45_000);
+    expect(app.readiness.state).toBe("ready");
+    await pass(ui, 75_000);
+    expect(app.readiness.title).toBe("This computer needs to reconnect");
+    library.devices = [computer(HERE, "Desk")];
+    await pass(ui, 30_000);
+    expect(app.readiness.state).toBe("ready");
+  });
+
+  it("gives a collector that has not started yet longer than one that went away", async () => {
+    library.devices = [computer(HERE, "Desk", { online: false })];
+    library.sources = [source("notes")];
+    await open();
+    await pass(ui, 150_000);
+    expect(app.readiness.state).toBe("checking");
+    await pass(ui, 60_000);
+    expect(app.readiness.title).toBe("This computer needs to reconnect");
+  });
+
+  it("notices within seconds that a collector came back", async () => {
+    library.devices = [computer(HERE, "Desk", { online: false })];
+    library.sources = [source("notes")];
+    await open();
+    expect(app.readiness.state).toBe("checking");
+    library.devices = [computer(HERE, "Desk")];
+    await pass(ui, 4_000);
+    expect(app.readiness.state).toBe("ready");
+  });
+
+  it("finishes checking a computer that has no collector yet, then says it is missing", async () => {
+    library.sources = [source("notes")];
+    library.health = [{ sourceId: "notes:local", state: "needs-auth" }];
+    await open({ ...collectingState, connection: readyState.connection });
+    expect(app.readiness.requirements).toMatchObject([{ id: "devices", state: "checking" }]);
+    await pass(ui, 210_000);
+    expect(app.readiness.title).toBe("This computer needs to reconnect");
+  });
+
+  it("asks again soon before it says that the sources could not be checked", async () => {
+    let down = true;
+    library.sources = [source("notes")];
+    library.health = [{ sourceId: "notes:local", state: "synced" }];
+    library.on("GET", "/admin/sync/status", () => {
+      if (down) throw refusal(503);
+      return { items: library.health };
+    });
+    await open();
+    expect(app.readiness.state).toBe("checking");
+    await pass(ui, 3000);
+    expect(app.readiness.title).toBe("Check your library connection");
+    expect(app.readiness.requirements).toHaveLength(1);
+    down = false;
+    await pass(ui, 15_000);
+    expect(app.readiness.state).toBe("ready");
+    down = true;
+    await pass(ui, 15_000);
+    await ui.act("setup-source-connection");
+    expect(app.nav.place).toBe("sources");
+  });
+
+  it.each(["stop", "remove"])(
+    "says nothing about a library its owner closes with %s",
+    async (command) => {
+      let down = false;
+      library.sources = [source("notes")];
+      library.health = [{ sourceId: "notes:local", state: "synced" }];
+      library.on("GET", "/admin/sync/status", () => {
+        if (down) throw refusal(503);
+        return { items: library.health };
+      });
+      await open();
+      expect(app.readiness.state).toBe("ready");
+      let finish = (): void => {};
+      lifecycle.answers.set(command, () => new Promise<void>((resolve) => (finish = resolve)));
+      const closing = app.session.request(command);
+      down = true;
+      await pass(ui, 30_000);
+      expect(app.readiness.state).toBe("ready");
+      finish();
+      await closing;
+      await pass(ui, 15_000);
+      expect(app.readiness.title).toBe("Check your library connection");
+    },
+  );
+
+  it("stays quiet when only the first question went unanswered", async () => {
+    let asked = 0;
+    library.sources = [source("notes")];
+    library.on("GET", "/admin/sync/status", () => {
+      if (++asked === 1) throw refusal(503);
+      return { items: [] };
+    });
+    await open();
+    expect(app.readiness.state).toBe("checking");
+    await pass(ui, 3000);
+    expect(app.readiness.state).toBe("ready");
+  });
+
+  it("leaves the troubles of another computer to that computer", async () => {
+    library.devices.push(computer(THERE, "Studio"));
+    library.sources = [source("notes", { deviceId: THERE })];
+    library.health = [{ sourceId: "notes:local", state: "needs-auth" }];
+    await open();
+    expect(app.readiness.state).toBe("ready");
+  });
+});
+
+describe("the optional steps", () => {
+  it("show what is done and lead to what is not", async () => {
+    library.on("GET", "/admin/access", { principals: [] });
+    library.on("GET", "/agent/model", {
+      configured: true,
+      available: true,
+      modelName: "Example 1",
+    });
+    library.kinds = [kind("notes", "Notes")];
+    await open();
+    expect(ui.get("setup-sources").props.status).toBeUndefined();
+    expect(ui.get("setup-models").props).toMatchObject({
+      detail: "Example 1",
+      status: { label: "Done" },
+    });
+    expect(ui.get("setup-link").props.status).toBeUndefined();
+    await ui.act("setup-sources");
+    expect(ui.page.name).toBe("add-source-page");
+    app.show("setup");
+    await ui.settle();
+    await ui.act("setup-iphone");
+    expect(ui.page.props.title).toBe("Connect your phone");
+  });
+
+  it("say when the phone or the model needs the owner", async () => {
+    library.devices.push(
+      computer("p1", "Pocket", { kind: "android", needsPairing: true, revokedAt: 4 }),
+    );
+    library.on("GET", "/agent/model", { configured: true, available: false });
+    await open();
+    expect(ui.get("setup-iphone").props.detail).toBe("Your phone needs to reconnect");
+    expect(ui.get("setup-models").props.detail).toBe("Your model needs you");
+    await ui.act("setup-iphone");
+    expect(app.nav.place).toBe("devices");
+  });
+
+  it("offer no sources on a computer that only uses the library", async () => {
+    await open({ ...joinedState, collecting: false });
+    expect(ui.find("setup-sources")).toBeUndefined();
+    await ui.act("setup-library-only");
+    expect(ui.page.name).toBe("collecting");
+  });
+
+  it("ask about installation reports until the owner has answered", async () => {
+    let acknowledged = false;
+    library.on("GET", "/admin/telemetry", () => ({
+      enabled: true,
+      acknowledged,
+      forcedDisabled: false,
+      runtimeAllowed: true,
+    }));
+    library.on("PATCH", "/admin/config", () => {
+      acknowledged = true;
+      return {};
+    });
+    await open();
+    expect(ui.text()).toContain("Share installation reports");
+    await ui.act("reports-allow");
+    expect(ui.text()).not.toContain("Share installation reports");
+  });
+});

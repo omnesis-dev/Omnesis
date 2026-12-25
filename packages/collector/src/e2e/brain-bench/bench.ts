@@ -138,9 +138,9 @@ export interface BrainBenchOptions {
    * Omitted → the role is unassigned and owner conversations/notes cannot run.
    */
   agent?: "replay" | "puppet" | { behaviors: readonly ConversationBehavior[] };
-  /** Retain the Brain assignment by default; false isolates owner-only model coverage. */
+  /** False omits the Brain override, leaving it to follow Agent when enabled. */
   brainAgent?: false;
-  /** Entailment-gate verdicts. Omitted → the role is intentionally unassigned. */
+  /** Entailment-gate verdicts. Omitted → the verifier follows Agent, if available. */
   entailment?: EntailmentPolicy;
   /**
    * Scripted decision model. Starts a System One stand-in

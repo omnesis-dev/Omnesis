@@ -47,18 +47,18 @@ class AndroidStringsParityTest {
             .sorted()
             .toList()
 
-    private fun assertLocaleParity(module: String, localeDir: String) {
+    private fun assertLocaleParity(module: String, localeDir: String, file: String = "strings.xml") {
         val root = findAndroidRoot()
-        val enFile = File(root, "$module/src/main/res/values/strings.xml")
-        val targetFile = File(root, "$module/src/main/res/$localeDir/strings.xml")
+        val enFile = File(root, "$module/src/main/res/values/$file")
+        val targetFile = File(root, "$module/src/main/res/$localeDir/$file")
         assertTrue("Missing $enFile", enFile.isFile)
         assertTrue("Missing $targetFile", targetFile.isFile)
 
         val (enStrings, enArrays) = parseStringsXml(enFile)
         val (targetStrings, targetArrays) = parseStringsXml(targetFile)
 
-        assertEquals("$module $localeDir string keys must match values/strings.xml", enStrings.keys, targetStrings.keys)
-        assertEquals("$module $localeDir string-array keys must match values/strings.xml", enArrays.keys, targetArrays.keys)
+        assertEquals("$module $localeDir string keys must match values/$file", enStrings.keys, targetStrings.keys)
+        assertEquals("$module $localeDir string-array keys must match values/$file", enArrays.keys, targetArrays.keys)
 
         enStrings.forEach { (key, enValue) ->
             val targetValue = targetStrings.getValue(key)
@@ -70,13 +70,25 @@ class AndroidStringsParityTest {
         }
     }
 
+    private val translations = listOf("values-de", "values-es", "values-fr", "values-it", "values-ja", "values-ko", "values-pt", "values-ru", "values-zh")
+
     @Test
-    fun appItalianParity() {
-        assertLocaleParity("app", "values-it")
+    fun appTranslationParity() {
+        translations.forEach { assertLocaleParity("app", it) }
     }
 
     @Test
-    fun wearItalianParity() {
-        assertLocaleParity("wear", "values-it")
+    fun watchPageTranslationParity() {
+        translations.forEach { assertLocaleParity("app", it, "strings_watches.xml") }
+    }
+
+    @Test
+    fun recordingsTranslationParity() {
+        translations.forEach { assertLocaleParity("feature-recording", it, "strings_recordings.xml") }
+    }
+
+    @Test
+    fun wearTranslationParity() {
+        translations.forEach { assertLocaleParity("wear", it) }
     }
 }

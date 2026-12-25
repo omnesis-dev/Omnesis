@@ -53,9 +53,9 @@ import {
   getSourceDescriptorsUnion,
 } from "../api.js";
 import { sourceIcon, sourceLabel, refreshSourceMeta, sourceIconResolves } from "../lib/format.js";
-import { t, tRich } from "../lib/i18n.js";
+import { getLocale, t, tRich } from "../lib/i18n.js";
 import { navigate } from "../lib/router.js";
-import { ADD_SOURCE_PATH } from "./add-source.js";
+import { ADD_SOURCE_PATH, sourcePageActions, sourcePagePath } from "./add-source.js";
 import { ExtensionPromoCard, shouldShowExtensionPromo } from "../components/extension-promo.js";
 import { IosPromoCard } from "../components/ios-promo.js";
 import {
@@ -117,9 +117,10 @@ function fmtDateShort(iso) {
 function fmtTime(ms, now = Date.now()) {
   if (!ms) return "—";
   const diff = now - ms;
-  if (diff < 60_000) return `${Math.floor(diff / 1000)}s ago`;
-  if (diff < 3_600_000) return `${Math.floor(diff / 60_000)}m ago`;
-  if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)}h ago`;
+  const rtf = new Intl.RelativeTimeFormat(getLocale(), { style: "narrow", numeric: "always" });
+  if (diff < 60_000) return rtf.format(-Math.floor(diff / 1000), "second");
+  if (diff < 3_600_000) return rtf.format(-Math.floor(diff / 60_000), "minute");
+  if (diff < 86_400_000) return rtf.format(-Math.floor(diff / 3_600_000), "hour");
   return new Date(ms).toISOString().slice(0, 10);
 }
 
@@ -177,6 +178,10 @@ export function resolveSourceDisplayCount({ documents, units, analytics, primary
  * has exactly one host and offers neither. "Resync…" opens a dialog that asks
  * how — in place or from scratch — and, when the source has several devices
  * on their own cursors, for which of them.
+ *
+ * `setupActions` are the ones a flow of its own carries out (see
+ * `sourcePageActions`): moving the source, sharing it, a device's settings,
+ * and another account or device of its type.
  */
 export function sourceActionMenuItems({
   paused = false,
@@ -189,6 +194,7 @@ export function sourceActionMenuItems({
   internal = false,
   archived = false,
   hasSettings = false,
+  setupActions = [],
 } = {}) {
   // Gateway-internal sources (a dataset the gateway hosts itself) have no sync engine,
   // no registration and no device to act on — the only meaningful action is
@@ -210,6 +216,7 @@ export function sourceActionMenuItems({
           { action: "detach-member", label: t("sources.menu.detachDevice"), disabled: !canDetach },
         ]
       : []),
+    ...setupActions.map(({ kind, label }) => ({ action: `setup-${kind}`, label })),
     ...(hasSettings ? [{ action: "settings", label: t("sources.menu.settings") }] : []),
     { action: "debug", label: t("sources.menu.debug") },
     ...(canManualSync ? [{ action: "resync", label: t("sources.menu.resync") }] : []),
@@ -622,6 +629,9 @@ export function SourcesView({ demo = false } = {}) {
   // sourceType → historyImport spec, for sources that support a one-time
   // backup/artifact import. Drives the "Import full history" action.
   const [importSpecByType, setImportSpecByType] = useState({});
+  // What the collectors offer and what the gateway lists, for the actions a
+  // setup flow carries out.
+  const [catalogue, setCatalogue] = useState({ descriptors: [], registered: [] });
   // The source whose settings dialog is open, by id.
   const [settingsFor, setSettingsFor] = useState(null);
   const [importState, setImportState] = useState(null); // { sourceId, spec } | null
@@ -692,6 +702,7 @@ export function SourcesView({ demo = false } = {}) {
       setImportSpecByType(importSpecs);
 
       const registered = registeredRes.items || [];
+      setCatalogue({ descriptors: descriptorsRes.items || [], registered });
       const pendingRemovals = registeredRes.pendingRemovals || [];
       const internalSources = registeredRes.internalSources || [];
       const statuses = syncRes.items || [];
@@ -1012,6 +1023,13 @@ export function SourcesView({ demo = false } = {}) {
   function renderSourceRow(s, { grouped = false, label = sourceLabel(s.id) } = {}) {
     const importSpec = importSpecByType[s.type];
     const hasSettings = sourceHasSettingsDialog(s);
+    // Resuming and joining have their own entries in the menu.
+    const setupActions = sourcePageActions(
+      catalogue.descriptors.find((d) => d.id === s.type),
+      catalogue.registered.find((r) => r.id === s.id),
+      catalogue.registered,
+      devices,
+    ).filter(({ kind }) => kind !== "resume" && kind !== "join");
     return html`
       <${SourceRow}
         key=${s.id}
@@ -1032,7 +1050,8 @@ export function SourcesView({ demo = false } = {}) {
         onJoinMember=${() => handleJoinMember(s)}
         onDetachMember=${() => handleDetachMember(s)}
         onImportHistory=${importSpec ? () => handleImportHistory(s, importSpec) : null}
-        onRecent=${() => navigate(`/portal/sources/${encodeURIComponent(s.id)}/recent`)}
+        setupActions=${setupActions}
+        onRecent=${() => navigate(sourcePagePath(s.id))}
       />
     `;
   }
@@ -1334,6 +1353,7 @@ function SourceRow({
   onJoinMember,
   onDetachMember,
   onImportHistory,
+  setupActions,
   onRecent,
 }) {
   // The gateway has already collapsed in-memory + persisted state into a
@@ -1432,6 +1452,7 @@ function SourceRow({
               onPauseToggle=${onPauseToggle}
               onJoinMember=${onJoinMember}
               onDetachMember=${onDetachMember}
+              setupActions=${setupActions}
               hasSettings=${!!onSettings}
               onSettings=${onSettings}
               onDebug=${onDebug}
@@ -1672,6 +1693,7 @@ function SourceActionMenu({
   internal = false,
   archived = false,
   hasSettings = false,
+  setupActions = [],
   onRecent,
   onSync,
   onPauseToggle,
@@ -1694,6 +1716,9 @@ function SourceActionMenu({
     resync: onResync,
     "import-history": onImportHistory,
     remove: onRemove,
+    ...Object.fromEntries(
+      setupActions.map(({ kind, path }) => [`setup-${kind}`, () => navigate(path)]),
+    ),
   };
   const items = sourceActionMenuItems({
     paused,
@@ -1706,6 +1731,7 @@ function SourceActionMenu({
     internal,
     archived,
     hasSettings,
+    setupActions,
   });
 
   return html`<${RowActionMenu}

@@ -285,6 +285,8 @@ export const CLAUDE_CODE_SUPPORTED_ROLES: readonly CapabilityRole[] = CODEX_SUPP
 export interface CapabilityMetadata {
   /** Stable role id. */
   readonly role: CapabilityRole;
+  /** Model to inherit when the assignment is omitted or cleared. */
+  readonly fallbackRole?: "agent";
   /** Human-readable title shown on the card and detail page. */
   readonly title: string;
   /** Plain-language description of what it is used for. */
@@ -356,9 +358,10 @@ export const CAPABILITY_METADATA: Readonly<Record<CapabilityRole, CapabilityMeta
   },
   "privacy-reviewer": {
     role: "privacy-reviewer",
+    fallbackRole: "agent",
     title: "Privacy reviewer",
     description:
-      "Reviews answers before they leave the Omnesis sandbox and applies the operator's privacy policy without access to tools.",
+      "Checks answers against your privacy policy without using tools before sharing them with external agents. Uses the Agent model unless you choose a different model here.",
     icon: "shield-check",
     section: "core",
   },
@@ -376,48 +379,42 @@ export const CAPABILITY_METADATA: Readonly<Record<CapabilityRole, CapabilityMeta
     icon: "scan-text",
     section: "core",
   },
-  // The internal key remains stable for existing Brain assignments. Never
-  // inherits the Agent assignment: choosing a chat model does not enable
-  // autonomous cognition or model-based people adjudication.
   "background-agent": {
     role: "background-agent",
+    fallbackRole: "agent",
     title: "Brain agent",
     description:
-      "The model for autonomous Brain work, including task suggestions, memory maintenance and model-based people judgements. Same model choices as the Agent capability.",
+      "Uses the Agent model for background work unless you choose another model here. Turn on Brain in Omnesis Lab to enable task suggestions, memory maintenance and model-based people judgements.",
     icon: "bot",
     experimental: true,
     section: "cognition",
   },
   "watch-compiler": {
     role: "watch-compiler",
+    fallbackRole: "agent",
     title: "Watch compiler",
     description:
-      "Turns requests into Watches using read tools over your corpus. Uses the Agent model unless you choose a separate model here; independent of the Brain.",
+      "Turns requests into Watches using read tools over your corpus. Uses the Agent model unless you choose another model here.",
     icon: "scan-search",
     experimental: true,
     section: "cognition",
   },
-  // The precision pass over a Watch nomination (experimental). It is separate
-  // from the background agent so Watch does not silently inherit Brain's
-  // provider or cost attribution. An operator may still assign both roles to
-  // the same backend, whose external capacity and outages they would share.
   "watch-judge": {
     role: "watch-judge",
+    fallbackRole: "agent",
     title: "Watch judge",
     description:
-      "Evaluates Watch evidence and receives results from read-only tools when a Watch calls for an investigation. Supports local GGUF, Anthropic, Codex, or OpenAI-compatible Chat Completions; Replay and Responses-only HTTP backends cannot serve this role.",
+      "Evaluates evidence when Watches is on in Omnesis Lab. Uses the Agent model by default. Choose a different model here if Agent uses Replay or a Responses-only HTTP backend.",
     icon: "scan-search",
     experimental: true,
     section: "cognition",
   },
-  // The annotation write gate's entailment firewall (experimental). Never
-  // auto-assigned — unset means the gate is silently absent and annotation
-  // writes behave exactly as without it.
   "entailment-verifier": {
     role: "entailment-verifier",
+    fallbackRole: "agent",
     title: "Entailment verifier",
     description:
-      "Checks that a memory claim is actually supported by its quoted evidence before it persists. A small, fast chat model works well; MiniCheck-family fact checkers (e.g. bespoke-minicheck served via an OpenAI-compatible server) are purpose-built for this — note bespoke-minicheck's weights are CC BY-NC (non-commercial), which suits personal installs.",
+      "Checks whether quoted evidence supports a memory claim. Uses the Agent model unless you choose another model here. A small, fast chat model can handle this check.",
     icon: "shield-check",
     experimental: true,
     section: "cognition",

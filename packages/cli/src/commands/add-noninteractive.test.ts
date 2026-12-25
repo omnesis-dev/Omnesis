@@ -468,6 +468,51 @@ describe("credentials with no terminal", () => {
     );
   });
 
+  test("signing in to an account this device already hosts loads the new sign-in", async () => {
+    credentialItems = [
+      { fileKey: "mailco", providerName: "Synth", configured: true, spec: mail.credentials },
+    ];
+    const hosted = {
+      id: "mail-synth:maya@example.com",
+      type: "mail-synth",
+      deviceId: studio.id,
+      members: [studio.id],
+      enabled: true,
+      multiDeviceMode: "exclusive",
+    } as unknown as AdminSourceEntry;
+    mocks.runAuthFlowDetailed.mockResolvedValue({ accountIds: ["maya@example.com"] });
+    let finalize: () => Promise<unknown> = async () => ({ sourceIds: [hosted.id] });
+    mocks.gatewayJson.mockImplementation(async (path: string) => {
+      if (path.startsWith("/admin/credentials")) {
+        return { deviceId: studio.id, hostname: "studio.example", items: credentialItems };
+      }
+      if (path === "/admin/sources/discover") return { accounts: [] };
+      if (path === "/admin/sources/reauth-finalize") return finalize();
+      throw new Error(`unexpected path ${path}`);
+    });
+
+    await runAdd({ descs: [mail], sourceArg: "mail-synth", sources: [hosted] });
+    expect(bodies("/admin/sources/reauth-finalize")).toEqual([
+      {
+        deviceId: studio.id,
+        providerType: mail.provider.id,
+        accountId: "maya@example.com",
+        sourceType: "mail-synth",
+      },
+    ]);
+    expect(bodies("/admin/sources/add")).toEqual([]);
+    expect(logged.join("\n")).toContain("Re-authenticated mail-synth:maya@example.com.");
+    expect(logged.join("\n")).not.toContain("already configured");
+
+    finalize = async () => {
+      throw new Error("collector offline");
+    };
+    const failed = await failure(
+      runAdd({ descs: [mail], sourceArg: "mail-synth", sources: [hosted] }),
+    );
+    expect(failed.message).toContain("could not load it: collector offline");
+  });
+
   test("an account credential nobody gave is refused; given, it goes to the sign-in unsaved", async () => {
     credentialItems = [
       {

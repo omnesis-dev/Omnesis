@@ -5,15 +5,17 @@ import Foundation
 #if canImport(SwiftUI) && canImport(UIKit)
 import SwiftUI
 
-// MARK: - Merged-into banner (loser → canonical)
+// MARK: - Merged into somebody else
 
-/// "Merged into [canonical]" affordance shown on a logical-merge loser.
-/// Tapping pushes the canonical's detail view so the user can see the
-/// absorbed identity in context.
+/// On a person who was merged into another: says so, and opens the other.
 @available(iOS 17.0, *)
 struct MergedIntoBanner: View {
     let target: String
     let targetName: String?
+
+    private var name: String {
+        targetName ?? String(localized: "someone else")
+    }
 
     var body: some View {
         NavigationLink {
@@ -21,91 +23,60 @@ struct MergedIntoBanner: View {
         } label: {
             HStack(alignment: .top, spacing: Theme.Spacing.sm) {
                 Image(systemName: "arrowshape.turn.up.right.fill")
-                    .font(.system(size: 14))
+                    .font(.subheadline)
                     .foregroundStyle(Theme.accent)
                     .padding(.top, 1)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Merged into \(targetName ?? "another identity")")
-                        .scaledFont(size: 13, weight: .semibold)
+                    Text(String(localized: "Merged into \(name)"))
+                        .font(.subheadline.weight(.medium))
                         .foregroundStyle(Theme.textPrimary)
-                        .lineLimit(2)
-                    Text("You're seeing this row's pre-merge state. Edge counts and interaction scores live on the canonical.")
-                        .scaledFont(size: 11)
+                    Text(String(localized: "This page shows them as they were before the merge. Everything new is on the other page."))
+                        .font(.footnote)
                         .foregroundStyle(Theme.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
                 }
+                .fixedSize(horizontal: false, vertical: true)
+                .multilineTextAlignment(.leading)
                 Spacer(minLength: 4)
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(Theme.textMuted)
+                GroupedChevron().padding(.top, 3)
             }
-            .padding(Theme.Spacing.md)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Theme.bgSecondary)
-            .overlay(
-                RoundedRectangle(cornerRadius: Theme.Radius.large)
-                    .stroke(Theme.border, lineWidth: 1)
-            )
-            .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.large))
+            .padding(Theme.Spacing.lg)
+            .groupedCard()
         }
         .buttonStyle(.plain)
     }
 }
 
-// MARK: - Merged-from summary (canonical → losers)
+// MARK: - Others merged into this person
 
-/// Concise "N people merged into this" affordance on a canonical.
-/// Stays compact (one line + a Details button) and delegates the
-/// "show full list" action upward so the parent can present the
-/// sheet — keeps state ownership in PersonDetailView.
+/// On a person others were merged into: how many, and the way to see who.
 @available(iOS 17.0, *)
 struct MergedFromSummary: View {
     let count: Int
     let onShowDetails: () -> Void
 
     var body: some View {
-        HStack(alignment: .center, spacing: Theme.Spacing.sm) {
-            Image(systemName: "person.2.fill")
-                .font(.system(size: 13))
-                .foregroundStyle(Theme.accent)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("\(count) \(count == 1 ? "person" : "people") merged into this")
-                    .scaledFont(size: 13, weight: .semibold)
+        Button(action: onShowDetails) {
+            HStack(spacing: Theme.Spacing.md) {
+                Image(systemName: "person.2").foregroundStyle(Theme.accent).accessibilityHidden(true)
+                Text(count == 1
+                    ? String(localized: "1 person merged into this one")
+                    : String(localized: "\(count) people merged into this one"))
+                    .font(.subheadline.weight(.medium))
                     .foregroundStyle(Theme.textPrimary)
-                    .lineLimit(1)
-                Text("Aliases, documents, and edge counts have been rolled up.")
-                    .scaledFont(size: 11)
-                    .foregroundStyle(Theme.textMuted)
-                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+                GroupedChevron()
             }
-            Spacer(minLength: 4)
-            Button(action: onShowDetails) {
-                Text("Details")
-                    .scaledFont(size: 12, weight: .semibold)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .background(Theme.accent.opacity(0.18))
-                    .foregroundStyle(Theme.accent)
-                    .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.medium))
-            }
-            .buttonStyle(.plain)
+            .frame(minHeight: 32)
+            .padding(Theme.Spacing.lg)
+            .groupedCard()
+            .contentShape(Rectangle())
         }
-        .padding(Theme.Spacing.md)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.bgSecondary)
-        .overlay(
-            RoundedRectangle(cornerRadius: Theme.Radius.large)
-                .stroke(Theme.border, lineWidth: 1)
-        )
-        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.large))
+        .buttonStyle(.plain)
     }
 }
 
-// MARK: - Merged-from sheet (full list)
-
-/// Bottom sheet that lists every loser absorbed into a canonical, with
-/// their source-icon strip and `merged X ago` timestamp. Mirrors the
-/// portal's "N people merged into this canonical" panel.
+/// Everyone who was merged into one person.
 @available(iOS 17.0, *)
 struct MergedFromSheet: View {
     @Environment(\.dismiss) private var dismiss
@@ -113,56 +84,39 @@ struct MergedFromSheet: View {
     let merged: [MergedFromPerson]
     let canonicalName: String
 
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-                    Text(rollupBlurb)
-                        .scaledFont(size: 12)
-                        .foregroundStyle(Theme.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    VStack(spacing: 0) {
-                        ForEach(Array(merged.enumerated()), id: \.element.id) { idx, person in
-                            NavigationLink {
-                                PersonDetailView(personId: person.id, presetName: person.canonicalName)
-                            } label: {
-                                MergedFromRow(person: person, store: store)
-                                    .padding(.horizontal, Theme.Spacing.md)
-                                    .padding(.vertical, Theme.Spacing.sm)
-                                    .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            if idx < merged.count - 1 {
-                                Divider().background(Theme.borderLight).padding(.leading, 44)
-                            }
-                        }
-                    }
-                    .background(Theme.bgSecondary)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: Theme.Radius.large)
-                            .stroke(Theme.border, lineWidth: 1)
-                    )
-                    .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.large))
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(Theme.Spacing.lg)
-            }
-            .background(Theme.bgPrimary.ignoresSafeArea())
-            .navigationTitle("\(merged.count) merged in")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Done") { dismiss() }
-                        .tint(Theme.accent)
-                }
-            }
-            .omnesisColorScheme()
-        }
+    private var name: String {
+        canonicalName.nilIfBlank ?? String(localized: "this person")
     }
 
-    private var rollupBlurb: String {
-        let target = canonicalName.isEmpty ? "this person" : canonicalName
-        return "Aliases, documents, and edge counts from each identity below were rolled up into \(target)."
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    ForEach(merged) { person in
+                        NavigationLink {
+                            PersonDetailView(personId: person.id, presetName: person.canonicalName)
+                        } label: {
+                            MergedFromRow(person: person, store: store)
+                        }
+                    }
+                } header: {
+                    GroupHeading(
+                        String(localized: "Merged into \(name)"),
+                        count: merged.count
+                    )
+                }
+                .groupedRows()
+            }
+            .groupedPage(startsWithHeading: true)
+            .navigationTitle(String(localized: "Merged people"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(String(localized: "Done")) { dismiss() }.tint(Theme.accent)
+                }
+            }
+        }
+        .omnesisColorScheme()
     }
 }
 
@@ -172,32 +126,19 @@ struct MergedFromRow: View {
     let store: AppStore
 
     var body: some View {
-        HStack(spacing: Theme.Spacing.sm) {
-            PersonAvatar(name: person.canonicalName, isSelf: false, size: 28)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(person.canonicalName.isEmpty ? "(no name)" : person.canonicalName)
-                    .scaledFont(size: 13, weight: .semibold)
-                    .foregroundStyle(Theme.textPrimary)
-                    .lineLimit(1)
-                Text(mergedAtLabel)
-                    .scaledFont(size: 10)
-                    .foregroundStyle(Theme.textMuted)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+        HStack(spacing: Theme.Spacing.md) {
+            PersonAvatar(name: person.canonicalName, isSelf: false, size: 32)
+            GroupedRow(
+                title: person.canonicalName.nilIfBlank ?? String(localized: "No name"),
+                caption: formatTimeAgo(person.appliedAt).map { String(localized: "Merged \($0)") }
+            )
+            Spacer(minLength: 0)
             if !person.sourceIds.isEmpty {
-                PersonSourceStrip(sourceIds: person.sourceIds, store: store, max: 4, size: 13)
+                PersonSourceStrip(sourceIds: person.sourceIds, store: store, max: 4, size: 14)
             }
-            Image(systemName: "chevron.right")
-                .font(.system(size: 10))
-                .foregroundStyle(Theme.textMuted)
         }
-    }
-
-    private var mergedAtLabel: String {
-        if let when = formatTimeAgo(person.appliedAt) {
-            return "merged \(when)"
-        }
-        return "merged"
+        .frame(minHeight: Theme.tapTarget)
+        .alignmentGuide(.listRowSeparatorLeading) { _ in 32 + Theme.Spacing.md }
     }
 }
 
@@ -205,7 +146,7 @@ struct MergedFromRow: View {
 
 #if DEBUG
 @available(iOS 17.0, *)
-#Preview("Person — canonical with merges") {
+#Preview("Person — others merged in") {
     NavigationStack {
         PersonDetailMergePreview(person: PreviewMocks.personDetailWithMerges)
             .environment(AppStore.preview())
@@ -213,7 +154,7 @@ struct MergedFromRow: View {
 }
 
 @available(iOS 17.0, *)
-#Preview("Person — loser (mergedInto)") {
+#Preview("Person — merged into another") {
     NavigationStack {
         PersonDetailMergePreview(person: PreviewMocks.personDetailLoser)
             .environment(AppStore.preview())

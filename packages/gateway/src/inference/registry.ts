@@ -19,6 +19,7 @@ import {
   findManifestEntry,
   classifyModels,
   normalizeApiPathPrefix,
+  backendTranscriptionProtocol,
   extractModelIds,
   CLOUD_EGRESS_DISABLED_REASON,
   parseConfigSecretRef,
@@ -45,7 +46,8 @@ import {
   type ResolvedAssignment,
   type ResolvedLocal,
   type ResolvedHttp,
-  type OcrNativeRuntime,
+  type NativeRuntime,
+  NATIVE_RUNTIME_NAMES,
   type ResolvedAnthropic,
   type ResolvedReplay,
   type ResolvedClaudeCode,
@@ -74,6 +76,13 @@ import {
   chatAudioRequestBody,
   transcriptFromChatCompletion,
 } from "../transcribe/chat-audio-transcriber.js";
+import {
+  ASSEMBLYAI_MODELS,
+  ASSEMBLYAI_TRANSCRIBE_PATH,
+  ASSEMBLYAI_WARM_PATH,
+  assemblyAiHeaders,
+  assemblyAiRequestBody,
+} from "../transcribe/assemblyai-transcriber.js";
 import { InferenceHealth } from "./model-health.js";
 import type { OmnesisConfig } from "@omnesis/config";
 
@@ -203,9 +212,8 @@ type ChatBackendConfig = ResolvedHttpBackendConfig & { url: string };
 /**
  * Map capability roles to catalog roles for default resolution. Only the
  * embedder auto-defaults to its recommended catalog model (search can't run
- * without it); every other role — agent, transcriber, … — stays disabled
- * until explicitly assigned, so transcription never starts on its own just
- * because a Whisper model happens to be on disk.
+ * without it). Other roles require an explicit or inherited assignment.
+ * Installing a Whisper model alone never starts transcription.
  */
 const ROLE_TO_CATALOG_ROLE = {
   embedder: "embed",
@@ -288,6 +296,11 @@ function sameOrigin(a: string | undefined, b: string | undefined): boolean {
   }
 }
 
+/** Whether a backend speaks AssemblyAI's API, which serves transcription and nothing else. */
+function isAssemblyAi(cfg: ChatBackendConfig): boolean {
+  return backendTranscriptionProtocol(cfg) === "assemblyai";
+}
+
 function normalizeBackendConfig(cfg: ChatBackendConfig): ChatBackendConfig {
   if (cfg.apiPathPrefix) return cfg;
   let parsed: URL;
@@ -310,13 +323,16 @@ function normalizeBackendConfig(cfg: ChatBackendConfig): ChatBackendConfig {
 }
 
 /**
- * Built-in OCR runtimes selectable by a bare `inference.assignments.ocr`
- * value. They have no catalog/manifest entry (apple-vision and tesseract need
- * no model file; gguf reads its paths from `inference.ocr.gguf`), so the
- * registry resolves them to a `ResolvedLocal` carrying `nativeRuntime` rather
- * than routing through the GGUF catalog path. See `OcrNativeRuntime`.
+ * Built-in runtimes selectable by a bare assignment value, per role. They have
+ * no catalog/manifest entry (gguf reads its paths from `inference.ocr.gguf`;
+ * the others need no model file), so the registry resolves them to a
+ * `ResolvedLocal` carrying `nativeRuntime` rather than routing through the
+ * catalog path. See `NativeRuntime`.
  */
-const NATIVE_OCR_RUNTIMES = new Set<OcrNativeRuntime>(["apple-vision", "tesseract", "gguf"]);
+const NATIVE_RUNTIMES: Partial<Record<CapabilityRole, readonly NativeRuntime[]>> = {
+  ocr: ["apple-vision", "tesseract", "gguf"],
+  transcriber: ["apple-speech"],
+};
 
 /**
  * Roles that can actually run a cloud (Anthropic/Codex/Claude Code) backend. The
@@ -333,10 +349,8 @@ const CLOUD_CAPABLE_ROLES = new Set<CapabilityRole>([
   "entailment-verifier",
 ]);
 
-function asNativeOcrRuntime(value: string): OcrNativeRuntime | undefined {
-  return NATIVE_OCR_RUNTIMES.has(value as OcrNativeRuntime)
-    ? (value as OcrNativeRuntime)
-    : undefined;
+function asNativeRuntime(role: CapabilityRole, value: string): NativeRuntime | undefined {
+  return NATIVE_RUNTIMES[role]?.find((runtime) => runtime === value);
 }
 
 export class InferenceRegistry {
@@ -529,6 +543,7 @@ export class InferenceRegistry {
           prev.config.apiKeySecret === typedCfg.apiKeySecret &&
           prev.config.apiKeySecretError === typedCfg.apiKeySecretError &&
           prev.config.apiPathPrefix === typedCfg.apiPathPrefix &&
+          backendTranscriptionProtocol(prev.config) === backendTranscriptionProtocol(typedCfg) &&
           sameConfidentialConfig(prev.config.confidential, typedCfg.confidential) &&
           previousAllowRemoteInference === this.allowRemoteInference;
         if (secretError) {
@@ -572,8 +587,10 @@ export class InferenceRegistry {
     this.modelSettings = { ...(config.inference?.modelSettings ?? {}) };
 
     for (const role of CAPABILITY_ROLES) {
-      const settingsRole =
-        role === "watch-compiler" && this.assignmentValues[role] == null ? "agent" : role;
+      const settingsRole = this.assignmentRole(role);
+      // Inherit settings with the model, but resolve it under the destination
+      // role so its protocol restrictions and usage attribution still apply.
+      if (settingsRole !== role) this.modelSettings[role] = this.modelSettings[settingsRole];
       const value = this.assignmentValues[settingsRole];
       const assignment =
         typeof value === "string"
@@ -634,10 +651,14 @@ export class InferenceRegistry {
    *   - bare string without `/`     → local GGUF (backward compat)
    */
   resolve(role: CapabilityRole): ResolvedAssignment {
-    if (role === "watch-compiler" && this.assignmentValues[role] == null) {
-      return { ...this.resolve("agent"), role };
-    }
-    return this.resolveValue(role, this.assignmentValues[role]);
+    return this.resolveValue(role, this.assignmentValues[this.assignmentRole(role)]);
+  }
+
+  private assignmentRole(role: CapabilityRole): CapabilityRole {
+    // A broken explicit choice must never redirect private data to another model.
+    return this.assignmentValues[role] == null
+      ? (CAPABILITY_METADATA[role].fallbackRole ?? role)
+      : role;
   }
 
   /**
@@ -748,10 +769,8 @@ export class InferenceRegistry {
         }
         return this.resolveReplay(role, undefined);
       }
-      if (role === "ocr") {
-        const runtime = asNativeOcrRuntime(value);
-        if (runtime) return this.resolveNativeOcr(role, runtime);
-      }
+      const runtime = asNativeRuntime(role, value);
+      if (runtime) return this.resolveNative(role, runtime);
       return this.resolveLocalModel(role, value);
     }
 
@@ -892,14 +911,19 @@ export class InferenceRegistry {
     const hasApiKey = !!entry.config.apiKey;
     const lag = sampleLoopLag();
     try {
-      const headers: Record<string, string> = {};
-      if (entry.config.apiKey) {
+      // AssemblyAI lists no models: its keyless warm-up call shows the service
+      // answers, and the key is checked when a model is assigned.
+      const assemblyAi = isAssemblyAi(entry.config);
+      const headers: Record<string, string> = assemblyAi
+        ? assemblyAiHeaders(ASSEMBLYAI_MODELS[0]!, undefined)
+        : {};
+      if (entry.config.apiKey && !assemblyAi) {
         headers["Authorization"] = `Bearer ${entry.config.apiKey}`;
       }
       // On a confidential backend the first request verifies the enclave;
       // a failed verification throws here and the backend is unreachable.
       const res = await fetchWithInferenceUrlPolicy(
-        `${url}${prefix}/models`,
+        `${url}${prefix}${assemblyAi ? ASSEMBLYAI_WARM_PATH : "/models"}`,
         {
           signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
           headers,
@@ -907,7 +931,8 @@ export class InferenceRegistry {
         this.backendFetchPolicy(entry.config),
       );
       if (res.ok) {
-        const models = extractModelIds(await res.json());
+        const models = assemblyAi ? [...ASSEMBLYAI_MODELS] : extractModelIds(await res.json());
+        if (assemblyAi) await res.body?.cancel().catch(() => undefined);
         entry.status = {
           type: "http",
           url: entry.config.url,
@@ -1113,9 +1138,11 @@ export class InferenceRegistry {
 
     const url = entry.config.url.replace(/\/+$/, "");
     const prefix = normalizeApiPathPrefix(entry.config.apiPathPrefix);
-    const auth: Record<string, string> = entry.config.apiKey
-      ? { Authorization: `Bearer ${entry.config.apiKey}` }
-      : {};
+    const auth: Record<string, string> = isAssemblyAi(entry.config)
+      ? assemblyAiHeaders(model, entry.config.apiKey)
+      : entry.config.apiKey
+        ? { Authorization: `Bearer ${entry.config.apiKey}` }
+        : {};
 
     const send = (
       path: string,
@@ -1136,7 +1163,7 @@ export class InferenceRegistry {
       role,
       model,
       send,
-      entry.config.transcription?.protocol,
+      backendTranscriptionProtocol(entry.config),
     );
     // A verdict reached without an answer from the backend is not knowledge
     // about it; it is reported but not kept, so the next verification asks
@@ -1301,7 +1328,8 @@ export class InferenceRegistry {
    * completion carrying the audio. The verdict is about the endpoint and the
    * model, not the words, so the transcript is not inspected beyond being
    * present, except that an answer in Qwen3-ASR's own format shows a model
-   * that takes about a minute at a time, which the verdict records.
+   * that takes about a minute at a time, which the verdict records. A backend
+   * on AssemblyAI is asked through its own API only.
    */
   private async probeTranscriber(
     model: string,
@@ -1314,6 +1342,32 @@ export class InferenceRegistry {
     errorDetail: (res: Response) => Promise<string>,
     pinned?: TranscriptionProtocol,
   ): Promise<CapabilityVerdict> {
+    if (pinned === "assemblyai") {
+      const { body, contentType } = assemblyAiRequestBody(probePcm());
+      const res = await send(ASSEMBLYAI_TRANSCRIBE_PATH, {
+        headers: { "Content-Type": contentType },
+        body,
+        timeoutMs: TRANSCRIBE_PROBE_TIMEOUT_MS,
+      });
+      // Busy, starting its model or failing on its own side says nothing
+      // about the key or the model, so it is no ground to refuse them.
+      if (res.status === 429 || res.status >= 500) throw new Error(await errorDetail(res));
+      if (!res.ok) return fail(await errorDetail(res));
+      const json = (await res.json().catch(() => null)) as { text?: unknown } | null;
+      return typeof json?.text === "string"
+        ? {
+            // AssemblyAI answers an id it does not know with its current model
+            // and never names the model it used, so only a listed id is known.
+            ...ok(
+              ASSEMBLYAI_MODELS.includes(model)
+                ? "AssemblyAI returned a transcript"
+                : `AssemblyAI returned a transcript, but it does not check model names: "${model}" is not a model Omnesis knows, and AssemblyAI may be using another`,
+            ),
+            transcription: { protocol: pinned },
+          }
+        : fail("AssemblyAI answered without a transcript");
+    }
+
     const wav = probeWav();
     const found = (
       protocol: TranscriptionProtocol,
@@ -1389,8 +1443,8 @@ export class InferenceRegistry {
   /**
    * Roles whose assignment is *degraded* — it points at a model or backend
    * that doesn't resolve (a typo, a removed backend, a stale id). These are
-   * the `unresolved` resolutions; an intentionally-unset/null role resolves
-   * to `disabled` and is a normal state, so it is NOT reported here.
+   * the `unresolved` resolutions. Disabled and inherited roles have no
+   * assignment of their own to report.
    *
    * Fail-loud signal: surfaced onto `/status` (and `omnesis status`) as
    * `configHealth.degradedRoles` so a capability silently disabling itself
@@ -1400,8 +1454,8 @@ export class InferenceRegistry {
   degradedAssignments(): DegradedRole[] {
     const degraded: DegradedRole[] = [];
     for (const role of CAPABILITY_ROLES) {
-      // The inherited compiler has no independent configuration to repair.
-      if (role === "watch-compiler" && this.assignmentValues[role] == null) continue;
+      // Report an inherited configuration error only on the role that owns it.
+      if (this.assignmentRole(role) !== role) continue;
       const resolved = this.resolve(role);
       if (resolved.kind === "unresolved") {
         degraded.push({ role, reason: resolved.reason });
@@ -1481,6 +1535,7 @@ export class InferenceRegistry {
       backends[key] = {
         ...entry.status,
         modelRoles: this.classifyBackendModels(key, entry),
+        ...(isAssemblyAi(entry.config) ? { transcriptionOnly: true as const } : {}),
         ...(verdicts.length > 0 ? { verdicts } : {}),
         apiPathPrefix: entry.config.apiPathPrefix,
         protocol: entry.config.protocol,
@@ -1524,6 +1579,11 @@ export class InferenceRegistry {
     backendKey: string,
     entry: { config: ChatBackendConfig; status: BackendStatus },
   ): Record<string, CapabilityRole[]> {
+    if (isAssemblyAi(entry.config)) {
+      return Object.fromEntries(
+        (entry.status.models ?? []).map((model) => [model, ["transcriber" as const]]),
+      );
+    }
     const roles = classifyModels([...(entry.status.models ?? [])]);
     if (
       speechToSpeechAssignment(`${backendKey}/${SPEECH_TO_SPEECH_MODEL}`, {
@@ -1742,7 +1802,7 @@ export class InferenceRegistry {
       const verdict = this.verifyCache.get(`${backendKey}::${resolvedModel}::transcriber`);
       transcription = {
         protocol:
-          entry.config.transcription?.protocol ?? verdict?.transcription?.protocol ?? "audio",
+          backendTranscriptionProtocol(entry.config) ?? verdict?.transcription?.protocol ?? "audio",
         ...((entry.config.transcription?.maxChunkSeconds ??
           verdict?.transcription?.maxChunkSeconds) !== undefined
           ? {
@@ -1959,15 +2019,15 @@ export class InferenceRegistry {
   }
 
   /**
-   * Resolve a built-in OCR runtime (no catalog model). `apple-vision`
-   * availability is known here (the gateway's own platform); `tesseract` and
-   * `gguf` are reported available and the OCR loader is authoritative — it
-   * returns no capability (and logs why) when the Tesseract binary is absent
-   * or the `inference.ocr.gguf` paths aren't set. `modelPath` is empty; the
-   * loader keys on `nativeRuntime`.
+   * Resolve a built-in runtime (no catalog model). Whether an Apple runtime
+   * is on the right platform is known here; everything else is reported
+   * available and the role's loader is authoritative — it returns no
+   * capability (and logs why) when, say, the Tesseract binary is absent or the
+   * `inference.ocr.gguf` paths aren't set. `modelPath` is empty; the loader
+   * keys on `nativeRuntime`.
    */
-  private resolveNativeOcr(role: CapabilityRole, runtime: OcrNativeRuntime): ResolvedLocal {
-    const appleOnMac = runtime !== "apple-vision" || process.platform === "darwin";
+  private resolveNative(role: CapabilityRole, runtime: NativeRuntime): ResolvedLocal {
+    const appleOnMac = !runtime.startsWith("apple-") || process.platform === "darwin";
     return {
       role,
       kind: "local",
@@ -1976,7 +2036,7 @@ export class InferenceRegistry {
       available: appleOnMac,
       reason: appleOnMac
         ? undefined
-        : "Apple Vision OCR is only available when the gateway runs on macOS",
+        : `${NATIVE_RUNTIME_NAMES[runtime]} is only available when the gateway runs on macOS`,
       nativeRuntime: runtime,
     };
   }

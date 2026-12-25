@@ -12,25 +12,45 @@ The gateway sends an HTTPS `POST` to
 
 ```json
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "installationId": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
   "gatewayVersion": "0.7.8",
   "gitCommit": "custom",
   "os": "linux",
   "arch": "arm64",
+  "installMethod": "apt",
   "period": "2026-11"
 }
 ```
 
 | Field            | Meaning                                                                  |
 | ---------------- | ------------------------------------------------------------------------ |
-| `schemaVersion`  | Payload contract version, currently `1`.                                 |
+| `schemaVersion`  | Payload contract version, currently `2`.                                 |
 | `installationId` | 64 lowercase hexadecimal characters derived for this UTC month.          |
 | `gatewayVersion` | Gateway semantic version.                                                |
 | `gitCommit`      | Full public upstream commit SHA, or `custom` when provenance is unknown. |
 | `os`             | `linux`, `darwin`, `win32` or `other`.                                   |
 | `arch`           | `x64`, `arm64`, `arm`, `ia32` or `other`.                                |
+| `installMethod`  | How the gateway was installed; one of the values below.                  |
 | `period`         | UTC calendar month, `YYYY-MM`.                                           |
+
+`installMethod` is one fixed word, never a path, registry or package-manager
+detail:
+
+| Value          | Installation                                                       |
+| -------------- | ------------------------------------------------------------------ |
+| `source`       | A Git checkout, including the source installer.                    |
+| `npm`          | A global npm package.                                              |
+| `brew-formula` | The Homebrew formula.                                              |
+| `brew-cask`    | The Mac app, where Homebrew has a record of its cask.              |
+| `apt`          | The Debian package.                                                |
+| `archive`      | The standalone release archive.                                    |
+| `docker`       | An Omnesis container image, however it was started.                |
+| `desktop`      | A desktop app that runs its own gateway, installed without a cask. |
+| `unknown`      | None of the above could be established.                            |
+
+Gateways released before this field send `schemaVersion` `1` without it. The
+service accepts both versions and counts those installations as `unreported`.
 
 Unknown fields are rejected. Requests have a 1 KiB body limit and global rate
 limits. There is no third-party analytics SDK or analytics provider.
@@ -101,7 +121,7 @@ SQLite stores only the first accepted report per identifier per UTC day, with
 the fields above and the server's UTC date. It does not store raw HTTP bodies or
 precise arrival times. Repeated heartbeats increment an aggregate volume counter
 but do not add installations. Monthly distributions use the most recently
-reported day's version/platform for each identifier.
+reported day's version, platform and installation method for each identifier.
 
 Individual records are removed at the first hourly cleanup after their UTC
 calendar month ends (at most 31 days plus a cleanup interval). Completed-month
@@ -111,7 +131,7 @@ avoiding retained WAL history. Deployment backups must exclude individual
 reports; snapshot or filesystem backups must not extend this retention.
 
 Identifier-free daily, month-bounded weekly and monthly totals, monthly
-version/commit/OS/architecture counts and operational counters are retained for
+version/commit/OS/architecture/installation-method counts and operational counters are retained for
 historical analysis. These aggregates contain no installation identifier.
 
 The **Omnesis Installation Telemetry** Grafana dashboard uses those aggregates:

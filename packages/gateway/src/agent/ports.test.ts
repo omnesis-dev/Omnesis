@@ -12,6 +12,7 @@ import { createCorpusAuthorization } from "../access/corpus-authorization.js";
 
 type Db = Database.Database;
 
+import { getActivePriority, runWithPriority } from "../priority.js";
 import { createFreshTestDatabase } from "../testing/fresh-database.js";
 import { createDocAnnotation } from "../brain/storage/annotations.js";
 import { createOpenLoop } from "../brain/storage/open-loops.js";
@@ -584,6 +585,29 @@ describe("createGatewaySearchPort.search", () => {
       { text: "Ticket #4821 moved from:billing", literal: true },
       { text: "budget" },
     ]);
+  });
+
+  test("names who waits for its searches, whatever context the call arrives in", async () => {
+    const seen: (string | null)[] = [];
+    const pipeline = {
+      search: async () => {
+        seen.push(getActivePriority());
+        return { timing: { totalMs: 1 }, results: [] };
+      },
+    } as unknown as SearchPipeline;
+    const asked = createGatewaySearchPort(pipeline);
+    const brain = createGatewaySearchPort(
+      pipeline,
+      undefined,
+      undefined,
+      undefined,
+      true,
+      "background",
+    );
+    await asked.search({ query: "budget" });
+    await runWithPriority("background", () => asked.search({ query: "budget" }));
+    await runWithPriority("user", () => brain.search({ query: "budget" }));
+    expect(seen).toEqual(["user", "user", "background"]);
   });
 
   test("stable search surfaces grounded memory without experimental loops", async () => {

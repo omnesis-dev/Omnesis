@@ -47,9 +47,62 @@ final class ModelManagementTests: XCTestCase {
         XCTAssertNil(ModelManagement.catalogRole(for: "ocr"))
     }
 
+    func testLegacyGatewayOnlyDefaultsTheWatchCompilerToAgent() {
+        let compiler = CapabilityMeta(role: "watch-compiler", title: "Compiler", description: "", icon: "bot")
+        XCTAssertTrue(compiler.defaultsToAgent)
+        XCTAssertNil(compiler.modelChoiceLabel(in: overview()))
+        for role in ["agent", "privacy-reviewer", "background-agent", "watch-judge", "entailment-verifier"] {
+            let cap = CapabilityMeta(role: role, title: role, description: "", icon: "bot")
+            XCTAssertFalse(cap.followsAgent(in: overview()))
+            XCTAssertNil(cap.modelChoiceLabel(in: overview()))
+        }
+    }
+
     func testWatchJudgeIsLabelledAndVerifiable() {
         XCTAssertEqual(ModelManagement.roleLabel("watch-judge"), "Watch judge")
         XCTAssertTrue(ModelManagement.verifiableRoles.contains("watch-judge"))
+    }
+
+    // MARK: - Models built into the gateway's operating system
+
+    func testNativeRuntimesDecodeAndServeOnlyTheirOwnRole() throws {
+        let json = Data("""
+        {"backends":{},"assignments":{"transcriber":{"kind":"local","nativeRuntime":"apple-speech","available":true}},
+         "nativeRuntimes":[
+          {"id":"apple-vision","role":"ocr","name":"Apple Vision","available":false,"issue":"tools-missing","reason":"x"},
+          {"id":"apple-speech","role":"transcriber","name":"Apple Speech","available":true}]}
+        """.utf8)
+        let inference = try JSONDecoder().decode(InferenceOverview.self, from: json)
+        XCTAssertEqual(inference.assignments["transcriber"]?.nativeRuntime, "apple-speech")
+        let overview = ModelsOverview(
+            assignmentDisplays: [:],
+            capabilities: [],
+            inference: inference,
+            catalog: [],
+            installed: []
+        )
+        let speech = ModelManagement.nativeRuntimes(capabilityRole: "transcriber", overview: overview)
+        XCTAssertEqual(speech.map(\.id), ["apple-speech"])
+        XCTAssertEqual(try ModelManagement.nativeOption(XCTUnwrap(speech.first)).apply, .assign(value: "apple-speech"))
+        XCTAssertNil(speech.first?.setupHint)
+        let vision = try XCTUnwrap(ModelManagement.nativeRuntimes(capabilityRole: "ocr", overview: overview).first)
+        XCTAssertEqual(vision.setupCommand, "xcode-select --install")
+        XCTAssertNotNil(vision.setupHint)
+        XCTAssertTrue(ModelManagement.nativeRuntimes(capabilityRole: "agent", overview: overview).isEmpty)
+        XCTAssertTrue(ModelManagement.nativeRuntimes(capabilityRole: "ocr", overview: self.overview()).isEmpty)
+    }
+
+    func testNativeRuntimeWithAnUnknownIssueShowsTheGatewaysReason() {
+        let runtime = NativeRuntimeStatus(
+            id: "apple-speech",
+            role: "transcriber",
+            name: "Apple Speech",
+            available: false,
+            issue: "something-newer",
+            reason: "Restart the Mac."
+        )
+        XCTAssertEqual(runtime.setupHint, "Restart the Mac.")
+        XCTAssertNil(runtime.setupCommand)
     }
 
     // MARK: - Picker options
@@ -200,17 +253,15 @@ final class ModelManagementTests: XCTestCase {
         XCTAssertTrue(ids.contains("northstar/llama-vision-8b"))
     }
 
-    func testPrivacyReviewerCatalogActivationTargetsReviewerCapability() {
-        let opts = ModelManagement.pickerOptions(capabilityRole: "privacy-reviewer", overview: overview())
-        let anthropic = opts.first { $0.providerId == "anthropic" }
-        XCTAssertEqual(
-            anthropic?.apply,
-            .activate(
-                catalogId: "anthropic/claude-sonnet-5",
-                catalogRole: "agent",
-                capabilityRole: "privacy-reviewer"
+    func testAgentCatalogOverridesTargetTheChosenCapability() {
+        for role in ["privacy-reviewer", "background-agent", "watch-compiler", "watch-judge", "entailment-verifier"] {
+            let options = ModelManagement.pickerOptions(capabilityRole: role, overview: overview())
+            let anthropic = options.first { $0.providerId == "anthropic" }
+            XCTAssertEqual(
+                anthropic?.apply,
+                .activate(catalogId: "anthropic/claude-sonnet-5", catalogRole: "agent", capabilityRole: role)
             )
-        )
+        }
     }
 
     func testAgentOptionsIncludeConfiguredCodexModels() {
@@ -242,12 +293,12 @@ final class ModelManagementTests: XCTestCase {
         let loggedOut = CodexBackendStatus(configured: true, status: "unreachable", loggedIn: false, models: [])
         let loggedIn = CodexBackendStatus(configured: true, status: "ok", loggedIn: true, models: ["gpt-example-frontier"])
 
-        XCTAssertTrue(BackendsContent.shouldAutoPollCodexLogin(showSheet: true, flow: pending, status: loggedOut))
-        XCTAssertTrue(BackendsContent.shouldAutoPollCodexLogin(showSheet: true, flow: pending, status: nil))
-        XCTAssertFalse(BackendsContent.shouldAutoPollCodexLogin(showSheet: false, flow: pending, status: loggedOut))
-        XCTAssertFalse(BackendsContent.shouldAutoPollCodexLogin(showSheet: true, flow: complete, status: loggedOut))
-        XCTAssertFalse(BackendsContent.shouldAutoPollCodexLogin(showSheet: true, flow: nil, status: loggedOut))
-        XCTAssertFalse(BackendsContent.shouldAutoPollCodexLogin(showSheet: true, flow: pending, status: loggedIn))
+        XCTAssertTrue(CodexPage.shouldAutoPollLogin(onScreen: true, flow: pending, status: loggedOut))
+        XCTAssertTrue(CodexPage.shouldAutoPollLogin(onScreen: true, flow: pending, status: nil))
+        XCTAssertFalse(CodexPage.shouldAutoPollLogin(onScreen: false, flow: pending, status: loggedOut))
+        XCTAssertFalse(CodexPage.shouldAutoPollLogin(onScreen: true, flow: complete, status: loggedOut))
+        XCTAssertFalse(CodexPage.shouldAutoPollLogin(onScreen: true, flow: nil, status: loggedOut))
+        XCTAssertFalse(CodexPage.shouldAutoPollLogin(onScreen: true, flow: pending, status: loggedIn))
     }
 }
 

@@ -36,7 +36,6 @@
 
 import { createLogger, toErrorMessage, getSyncIntervalMs } from "@omnesis/core";
 import { parseSourceId, SourceId } from "@omnesis/types";
-import { blocksSync } from "@omnesis/source-sdk";
 import { DoctorReadAccess } from "./doctor-read-access.js";
 import { sourceDisplayMeta } from "./source-display-meta.js";
 import { SourceLifecycle } from "./source-lifecycle.js";
@@ -51,7 +50,7 @@ import {
   DEFAULT_SYNC_TIMEOUT_MS,
 } from "./tunables.js";
 import { SourceRegistry } from "./source-registry.js";
-import { SyncDispatcher, type TriggerSyncResult } from "./sync-dispatcher.js";
+import { shouldPark, SyncDispatcher, type TriggerSyncResult } from "./sync-dispatcher.js";
 import { PreviewOutbox } from "./previews/preview-outbox.js";
 import { SourceSyncRunner, type InPlaceRereads, type SyncOutcome } from "./source-sync-runner.js";
 import type { SourceStatus } from "./source-lifecycle.js";
@@ -355,7 +354,7 @@ export class SyncEngine {
       }
       // A local source has no credential to renew, so a blocking state must
       // not park it — see `shouldPark` in the dispatcher.
-      if (provider.renewableCredential && blocksSync(credential)) {
+      if (shouldPark(provider, credential)) {
         // Mark every source on this provider as `needs-auth` so the UI
         // surfaces a remediation hint instead of an idle pill (closes
         // source-add-without-credentials-shows-idle-not-error).
@@ -957,10 +956,11 @@ export class SyncEngine {
    * The source stays scheduled and subscribed: a report is not a shutdown.
    * A live-socket source keeps reconnecting on its own and wakes a sync
    * through its push subscription once the link is back, and that sync's
-   * success is what clears the error. A failure that cannot heal by itself
-   * keeps showing because the tick's credential check parks an unlinked
-   * provider, and a source whose link is still down fails its syncs. A report
-   * that lands while a run is in flight is left to that source's next sync.
+   * success is what clears the error. A report whose cause is a credential the
+   * operator has to renew parks the source as `needs-auth` right away, so the
+   * way to sign in again is offered at once rather than from the next tick. A
+   * source whose link is still down fails its syncs. A report that lands while
+   * a run is in flight is left to that source's next sync.
    */
   private setupSourceErrorHandler(source: RegisteredSource): void {
     if (!source.instance.onSourceError) return;
@@ -980,8 +980,27 @@ export class SyncEngine {
         sourceId: source.id,
         status: { ...status },
       });
+      void this.parkIfCredentialLost(source);
     });
     if (stop) this.registry.addTeardown(source.id, stop);
+  }
+
+  /** Turn a reported error into `needs-auth` when the credential is what failed. */
+  private async parkIfCredentialLost(source: RegisteredSource): Promise<void> {
+    const provider = this.registry.getProviderForSource(source);
+    if (!provider) return;
+    try {
+      const credential = await provider.credentialState();
+      if (!shouldPark(provider, credential)) return;
+      // A sync, a pause or a sign-in may have settled the source meanwhile.
+      if (!this.registry.getSourcesById(source.id).includes(source)) return;
+      if (this.registry.getStatus(source.id)?.state !== "error") return;
+      this.registry.markNeedsAuth(source, provider.id);
+    } catch (error) {
+      log.debug(
+        `Credential check after a report failed for ${source.id}: ${toErrorMessage(error)}`,
+      );
+    }
   }
 
   /**

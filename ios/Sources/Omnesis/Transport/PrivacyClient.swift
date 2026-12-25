@@ -180,19 +180,6 @@ public final class PrivacyClient: Sendable {
         try await resolveSubscriptionApproval(id: id, decision: "deny")
     }
 
-    public func getSubscription(id: String) async throws -> PrivacySubscriptionDetail {
-        let path = "/admin/privacy/subscriptions/\(percentEncode(id))"
-        let (data, _) = try await dispatch(method: "GET", path: path, body: nil)
-        return try decodeOrThrow(PrivacySubscriptionEnvelope.self, from: data).subscription
-    }
-
-    @discardableResult
-    public func revokeSubscription(id: String) async throws -> PrivacySubscriptionDetail {
-        let path = "/admin/privacy/subscriptions/\(percentEncode(id))/revoke"
-        let (data, _) = try await dispatch(method: "POST", path: path, body: nil)
-        return try decodeOrThrow(PrivacySubscriptionEnvelope.self, from: data).subscription
-    }
-
     public func listSubscriptionFirings(
         subscriptionId: String,
         limit: Int = 50,
@@ -341,7 +328,7 @@ public final class PrivacyClient: Sendable {
     /// guard a watch approval from it.
     static let appStepUpHeaders = ["X-Omnesis-App-Step-Up": "1"]
 
-    private func dispatch(
+    func dispatch(
         method: String,
         path: String,
         body: Data?,
@@ -387,7 +374,7 @@ public final class PrivacyClient: Sendable {
         }
     }
 
-    private func decodeOrThrow<T: Decodable>(_ type: T.Type, from data: Data) throws -> T {
+    func decodeOrThrow<T: Decodable>(_ type: T.Type, from data: Data) throws -> T {
         do {
             return try decoder.decode(type, from: data)
         } catch {

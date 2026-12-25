@@ -64,6 +64,9 @@ struct DesktopSourceSettingsView: View {
     @State private var resyncing = false
     @State private var movingHost: DesktopDescriptor.Host?
     @State private var repairing: DesktopSourceRepair?
+    /// A computer that has something to ask before it can collect this source too.
+    @State private var joiningHost: DesktopDescriptor.Host?
+    @State private var settingUp = false
     @State private var recent: [RecentDocument] = []
     /// Confirmed actions (reading again, stopping on a computer, removing) and their phases.
     @StateObject private var confirmed = DesktopActionRunner()
@@ -136,7 +139,7 @@ struct DesktopSourceSettingsView: View {
         }
         .confirmationDialog("Read \(name) again?", isPresented: $resyncing, presenting: source) { source in
             DesktopSourceResyncButtons(source: source, name: name) { mode in
-                confirmed.run("resync") { try await library { try await $0.perform { try await $0.admin.resyncSource(sourceId: source.id, mode: mode) } } }
+                confirmed.run("resync") { try await library { try await $0.perform { _ = try await $0.admin.resyncSource(sourceId: source.id, mode: mode) } } }
             }
         } message: { source in
             Text(DesktopSourceResyncButtons.message(source: source, name: name))
@@ -149,15 +152,20 @@ struct DesktopSourceSettingsView: View {
                 ? "What this computer contributed is deleted. The other computers keep collecting. Your originals are not touched."
                 : "What it already collected stays in your library. The other computers keep collecting.")
         }
-        .desktopPage(item: $movingHost, onDismiss: {
-            // Back can reveal the source before the ownership refresh finishes. Tie the
-            // refresh to the issuing library so switching libraries cancels and joins it.
-            guard let context = store.apiContext, context.api === flow.api else { return }
-            context.run { _ in await flow.load() }
-        }) { host in
+        .desktopPage(item: $movingHost, onDismiss: reloadAfterSetup) { host in
             if let source = flow.snapshot?.source, let descriptor = flow.descriptor {
                 SourceSetupView(flow: DesktopSourceFlow(descriptor: descriptor, api: flow.api, hostId: host.id, movingSource: source))
                     .environment(store)
+            }
+        }
+        .desktopPage(item: $joiningHost, onDismiss: reloadAfterSetup) { host in
+            if let descriptor = flow.descriptor {
+                SourceSetupView(flow: DesktopSourceFlow(descriptor: descriptor, api: flow.api, hostId: host.id)).environment(store)
+            }
+        }
+        .desktopPage(isPresented: $settingUp) {
+            if let descriptor = flow.descriptor {
+                SourceSetupView(flow: store.sourceDraft(descriptor, api: flow.api)).environment(store)
             }
         }
         .desktopPage(item: $repairing) { repair in
@@ -168,6 +176,13 @@ struct DesktopSourceSettingsView: View {
                 )).environment(store)
             }
         }
+    }
+
+    /// Back can reveal the source before the ownership refresh finishes. Tie the refresh to the
+    /// issuing library so switching libraries cancels and joins it.
+    private func reloadAfterSetup() {
+        guard let context = store.apiContext, context.api === flow.api else { return }
+        context.run { _ in await flow.load() }
     }
 
     // MARK: - Content
@@ -369,9 +384,12 @@ extension DesktopSourceSettingsView {
 
     @ViewBuilder private func computers(_ source: DesktopSource) -> some View {
         let moveTargets = source.multiDeviceMode == "exclusive" ? hosts.filter { $0.id != source.deviceId } : []
-        let detachable = DesktopSourceMenu(source: source, devices: devices, descriptor: flow.descriptor).detachable
-        // One computer with nothing to set or move is already named in the stats row.
-        if flow.memberIds.count != 1 || !flow.localParams.isEmpty || !moveTargets.isEmpty {
+        let menu = DesktopSourceMenu(source: source, devices: devices, descriptor: flow.descriptor)
+        let detachable = menu.detachable
+        let joinable = usesLibraryOnly ? [] : menu.joinCandidates
+        let another = nextSetup(menu) == .device
+        // One computer with nothing to set, share or move is already named in the stats row.
+        if flow.memberIds.count != 1 || !flow.localParams.isEmpty || !moveTargets.isEmpty || !joinable.isEmpty || another {
             DesktopSection(title: flow.memberIds.count > 1 ? "Devices" : "Device") {
                 SourceFieldGroup {
                     if flow.memberIds.count > 1 {
@@ -396,18 +414,24 @@ extension DesktopSourceSettingsView {
                         )
                         .disabled(flow.busy || !flow.canEditSelectedHost)
                     }
-                    HStack(spacing: DesktopDesignTokens.Space.small) {
-                        ForEach(moveTargets) { host in
-                            Button("Move to \(host.name ?? "another computer")…") { movingHost = host }.disabled(flow.busy)
-                                .accessibilityIdentifier("source-settings-move-\(host.id)")
-                        }
-                        if detachable.contains(flow.selectedDeviceId) {
-                            Button(confirmed.isWorking("detach") ? "Stopping…" : "Stop collecting on \(deviceName(flow.selectedDeviceId))…", role: .destructive) {
-                                confirmDetach = true
+                    HStack(alignment: .top, spacing: DesktopDesignTokens.Space.small) {
+                        DesktopFlowLayout(spacing: DesktopDesignTokens.Space.small) {
+                            ForEach(moveTargets) { host in
+                                Button("Move to \(host.name ?? "another computer")…") { movingHost = host }.disabled(flow.busy)
+                                    .accessibilityIdentifier("source-settings-move-\(host.id)")
                             }
-                            .disabled(flow.busy || confirmed.isWorking("detach"))
+                            if detachable.contains(flow.selectedDeviceId) {
+                                Button(confirmed.isWorking("detach") ? "Stopping…" : "Stop collecting on \(deviceName(flow.selectedDeviceId))…", role: .destructive) {
+                                    confirmDetach = true
+                                }
+                                .disabled(flow.busy || confirmed.isWorking("detach"))
+                            }
+                            ForEach(joinable, id: \.self) { id in join(source, on: id) }
+                            if another {
+                                Button(DesktopNextSetup.device.title, systemImage: "plus") { settingUp = true }.disabled(flow.busy)
+                                    .accessibilityIdentifier("source-settings-another-device")
+                            }
                         }
-                        Spacer()
                         if !flow.localParams.isEmpty {
                             DesktopActionButton(title: "Save", workingTitle: "Saving…", doneTitle: "Saved", primary: true) {
                                 try await flowAction { await flow.saveLocal() }
@@ -421,33 +445,62 @@ extension DesktopSourceSettingsView {
         }
     }
 
+    /// Collects the source on one more computer, on a page of its own when that computer has something to ask.
+    @ViewBuilder private func join(_ source: DesktopSource, on id: String) -> some View {
+        let title = "Also collect on \(deviceName(id))"
+        if let descriptor = flow.descriptor, let host = descriptor.devices?.first(where: { $0.id == id }), descriptor.asksToJoin {
+            Button("\(title)…", systemImage: "plus") { joiningHost = host }.disabled(flow.busy)
+                .accessibilityIdentifier("source-settings-join-\(id)")
+        } else {
+            DesktopActionButton(title: title, workingTitle: "Adding computer…", doneTitle: "Computer added", systemImage: "plus") {
+                try await library { try await DesktopSourcesView.carryOut(.join(id), on: source, in: $0) }
+                await flow.reloadKeepingEdits()
+            }
+            .disabled(flow.busy).accessibilityIdentifier("source-settings-join-\(id)")
+        }
+    }
+
+    /// This Mac only uses a library kept elsewhere, and adds nothing to it.
+    private var usesLibraryOnly: Bool {
+        store.state.usesLibraryOnly
+    }
+
+    private func nextSetup(_ menu: DesktopSourceMenu) -> DesktopNextSetup? {
+        usesLibraryOnly ? nil : menu.nextSetup(among: store.sources)
+    }
+
     /// What can be done with the source now; an action its setup can't carry out is not offered.
     private func manage(_ source: DesktopSource) -> some View {
         let menu = DesktopSourceMenu(source: source, devices: devices, descriptor: flow.descriptor)
         return DesktopSection(title: "Manage") {
             VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.small) {
                 HStack(alignment: .top, spacing: DesktopDesignTokens.Space.small) {
-                    if menu.canCollectNow {
-                        DesktopActionButton(
-                            title: "Collect now", workingTitle: "Collecting…", doneTitle: "Collection started", systemImage: "arrow.clockwise"
-                        ) {
-                            try await library { try await $0.mutateSourceCollection(source.id, sync: true) }
+                    DesktopFlowLayout(spacing: DesktopDesignTokens.Space.small) {
+                        if menu.canCollectNow {
+                            DesktopActionButton(
+                                title: "Collect now", workingTitle: "Collecting…", doneTitle: "Collection started", systemImage: "arrow.clockwise"
+                            ) {
+                                try await library { try await $0.mutateSourceCollection(source.id, sync: true) }
+                            }
+                            .accessibilityIdentifier("source-settings-collect")
                         }
-                        .accessibilityIdentifier("source-settings-collect")
-                    }
-                    if menu.canPause, flow.snapshot != nil {
-                        DesktopActionButton(title: "Pause", workingTitle: "Pausing…", doneTitle: "Paused", systemImage: "pause") {
-                            try await flowAction { await flow.setEnabled(false) }
+                        if menu.canPause, flow.snapshot != nil {
+                            DesktopActionButton(title: "Pause", workingTitle: "Pausing…", doneTitle: "Paused", systemImage: "pause") {
+                                try await flowAction { await flow.setEnabled(false) }
+                            }
+                            .accessibilityIdentifier("source-settings-pause")
                         }
-                        .accessibilityIdentifier("source-settings-pause")
-                    }
-                    if menu.canReadAgain {
-                        Button(confirmed.isWorking("resync") ? "Starting…" : "Read everything again…", systemImage: "arrow.triangle.2.circlepath") {
-                            resyncing = true
+                        if menu.canReadAgain {
+                            Button(confirmed.isWorking("resync") ? "Starting…" : "Read everything again…", systemImage: "arrow.triangle.2.circlepath") {
+                                resyncing = true
+                            }
+                            .disabled(confirmed.isWorking("resync"))
                         }
-                        .disabled(confirmed.isWorking("resync"))
+                        if nextSetup(menu) == .account {
+                            Button(DesktopNextSetup.account.title, systemImage: "plus") { settingUp = true }
+                                .accessibilityIdentifier("source-settings-another-account")
+                        }
                     }
-                    Spacer()
                     Button(confirmed.isWorking("remove") ? "Removing…" : "Remove…", systemImage: "trash", role: .destructive) { confirmRemoval = true }
                         .disabled(flow.busy || flow.snapshot == nil || confirmed.isWorking("remove"))
                         .accessibilityIdentifier("source-settings-remove")

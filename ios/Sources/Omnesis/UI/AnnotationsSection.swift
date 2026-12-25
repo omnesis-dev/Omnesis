@@ -14,14 +14,16 @@ import SwiftUI
 ///
 /// Confidence is surfaced verbatim: these are defeasible observations, not
 /// hard facts. Renders nothing only when `annotations` is definitively empty;
-/// paging progress, retry, and truncation states remain visible. v1 is
-/// read-only text — there is no deep-link into the evidence document.
+/// paging progress, retry, and truncation states remain visible. What the
+/// agent built on a claim opens under it.
 @available(iOS 17.0, *)
 struct AnnotationsSection: View {
     let title: String
     let annotations: [Annotation]
     var paging = CursorPagingState()
     var onLoadMore: () -> Void = {}
+    /// Whose annotations these are, which is how their dependents are asked for.
+    var subject = AnnotationSubject.document
 
     var body: some View {
         if shouldShowPagedContent(itemCount: annotations.count, paging: paging) {
@@ -96,6 +98,9 @@ struct AnnotationsSection: View {
                     .italic()
                     .foregroundStyle(Theme.textMuted)
                     .fixedSize(horizontal: false, vertical: true)
+            }
+            if let count = a.dependentCount, count > 0 {
+                AnnotationDependentsDisclosure(annotationId: a.id, count: count, subject: subject)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

@@ -38,7 +38,7 @@ const fileLocks = new Map<string, Promise<void>>();
 const folderOperations = new Map<string, Set<Promise<void>>>();
 const quiescingFolders = new Set<string>();
 const AUTH_FILE_RE =
-  /^(?:creds|(?:pre-key|session|sender-key|sender-key-memory|app-state-sync-key|app-state-sync-version|lid-mapping|device-list|tctoken|identity-key)-.+)\.json$/;
+  /^(?:creds|(?:pre-key|session|sender-key|sender-key-memory|app-state-sync-key|app-state-sync-version|lid-mapping|device-list|tctoken|identity-key|message-secret)-.+)\.json$/;
 const LOCK_TIMEOUT_MS = 5 * 60_000;
 const OWNER_GRACE_MS = 5_000;
 
@@ -281,6 +281,7 @@ const SIGNAL_FILE_TYPES = [
   "app-state-sync-version",
   "app-state-sync-key",
   "sender-key-memory",
+  "message-secret",
   "identity-key",
   "device-list",
   "sender-key",
@@ -584,15 +585,31 @@ export async function useOmnesisMultiFileAuthState(
     }
   };
 
+  // Old sync keys used the Base64 ID directly. On a case-insensitive volume
+  // existence alone can match a different key. Check the stored spelling before
+  // reading or deleting it. Callers hold the directory lock.
+  const legacySyncKey = async (id: string): Promise<string | null> => {
+    const name = fixFileName(`app-state-sync-key-${id}.json`);
+    if (!existsSync(join(folder, name))) return null;
+    return (await readdir(folder)).includes(name) ? name : null;
+  };
+
   const removeData = async (file: string): Promise<void> => {
     const filePath = join(folder, fixFileName(file));
     await withFileLock(filePath, async () => {
       try {
         await unlink(filePath);
-      } catch {
-        /* already absent */
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
       }
     });
+  };
+
+  const removeSyncKey = async (id: string, file: string): Promise<void> => {
+    // Remove the fallback first so an interrupted deletion cannot expose an old key.
+    const legacy = await legacySyncKey(id);
+    if (legacy) await removeData(legacy);
+    await removeData(file);
   };
 
   const creds =
@@ -633,7 +650,11 @@ export async function useOmnesisMultiFileAuthState(
             if (!(await isCurrent())) return data as { [id: string]: SignalDataTypeMap[T] };
             await Promise.all(
               ids.map(async (id) => {
-                let value = await readData<SignalDataTypeMap[T]>(`${type}-${id}.json`);
+                let value = await readData<SignalDataTypeMap[T]>(signalFileName(type, id));
+                if (type === "app-state-sync-key" && value === null) {
+                  const legacy = await legacySyncKey(id);
+                  if (legacy) value = await readData<SignalDataTypeMap[T]>(legacy);
+                }
                 if (type === "app-state-sync-key" && value) {
                   value = proto.Message.AppStateSyncKeyData.fromObject(
                     value as Record<string, unknown>,
@@ -654,8 +675,10 @@ export async function useOmnesisMultiFileAuthState(
                 if (!entries) continue;
                 for (const id of Object.keys(entries)) {
                   const value = entries[id];
-                  const file = `${category}-${id}.json`;
-                  tasks.push(value ? writeData(value, file) : removeData(file));
+                  const file = signalFileName(category, id);
+                  if (value) tasks.push(writeData(value, file));
+                  else if (category === "app-state-sync-key") tasks.push(removeSyncKey(id, file));
+                  else tasks.push(removeData(file));
                 }
               }
               await Promise.all(tasks);
@@ -670,6 +693,14 @@ export async function useOmnesisMultiFileAuthState(
         }),
       ),
   };
+}
+
+// Base64 sync key IDs are case-sensitive. A case-only replacement on APFS
+// retains the first spelling but seals the new contents under a different
+// path. Hex preserves the entire ID, and "." is outside the Base64 alphabet.
+function signalFileName(type: string, id: string): string {
+  const suffix = type === "app-state-sync-key" ? `hex.${Buffer.from(id).toString("hex")}` : id;
+  return `${type}-${suffix}.json`;
 }
 
 function fixFileName(file: string): string {

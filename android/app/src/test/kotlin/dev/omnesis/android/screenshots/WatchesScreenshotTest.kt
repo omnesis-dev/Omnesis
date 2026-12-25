@@ -30,6 +30,8 @@ import dev.omnesis.android.transport.dto.WatchDisclosureDto
 import dev.omnesis.android.transport.dto.WatchFiringDeliveryDto
 import dev.omnesis.android.transport.dto.WatchFiringDocumentDto
 import dev.omnesis.android.transport.dto.WatchFiringDto
+import dev.omnesis.android.transport.dto.OmnesisJson
+import dev.omnesis.android.transport.dto.WatchPage
 import dev.omnesis.android.transport.dto.WatchRecordDto
 import dev.omnesis.android.transport.dto.WatchVerdictDto
 import dev.omnesis.android.ui.watches.WatchDetailContent
@@ -219,7 +221,6 @@ class WatchesScreenshotTest {
                     firings = firings(),
                 ),
                 onRetry = {},
-                onShowDefinition = {},
             )
         }
     }
@@ -231,7 +232,7 @@ class WatchesScreenshotTest {
                     loading = false,
                     watch = watches()[0],
                     firings = emptyList(),
-                    definition = """
+                    page = WatchPage(id = "w_invoice", definition = OmnesisJson.parseToJsonElement("""
                         {
                           "name": "an-invoice-arrived",
                           "nodes": [
@@ -242,10 +243,10 @@ class WatchesScreenshotTest {
                             }
                           ]
                         }
-                    """.trimIndent(),
+                    """)),
                 ),
                 onRetry = {},
-                onShowDefinition = {},
+                technicalOpen = true,
             )
         }
     }
@@ -265,7 +266,6 @@ class WatchesScreenshotTest {
                     disclosure = disclosure(),
                 ),
                 onRetry = {},
-                onShowDefinition = {},
             )
         }
     }
@@ -280,12 +280,11 @@ class WatchesScreenshotTest {
                     disclosure = disclosure(),
                 ),
                 onRetry = {},
-                onShowDefinition = {},
             )
         }
     }
 
-    /** Already withdrawn: the section still accounts for what was sent, minus the way out. */
+    /** Access already withdrawn, by an older app or the gateway: the page still accounts for what was sent. */
     @Test fun watchDetailWithRevokedAccess() {
         capture("watch-detail-disclosure-revoked", dark = true) {
             WatchDetailContent(
@@ -296,24 +295,6 @@ class WatchesScreenshotTest {
                     disclosure = disclosure(status = "revoked", instruction = null),
                 ),
                 onRetry = {},
-                onShowDefinition = {},
-            )
-        }
-    }
-
-    /** A revoke that did not land must say so without losing the button. */
-    @Test fun watchDetailWhenRevokeFailed() {
-        capture("watch-detail-revoke-failed", dark = true) {
-            WatchDetailContent(
-                state = WatchDetailUiState(
-                    loading = false,
-                    watch = watches()[1],
-                    firings = emptyList(),
-                    disclosure = disclosure(),
-                    actionError = java.io.IOException("fictional gateway unavailable"),
-                ),
-                onRetry = {},
-                onShowDefinition = {},
             )
         }
     }
@@ -351,7 +332,6 @@ class WatchesScreenshotTest {
                     ),
                 ),
                 onRetry = {},
-                onShowDefinition = {},
             )
         }
     }
@@ -367,7 +347,6 @@ class WatchesScreenshotTest {
                     firings = emptyList(),
                 ),
                 onRetry = {},
-                onShowDefinition = {},
             )
         }
     }
@@ -399,7 +378,6 @@ class WatchesScreenshotTest {
                     disclosure = disclosure(),
                 ),
                 onRetry = {},
-                onShowDefinition = {},
                 instructionChange = instructionChange(),
             )
         }

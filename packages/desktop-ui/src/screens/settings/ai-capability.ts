@@ -1,0 +1,698 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import { plainName, providerName } from "../../library/model-names.js";
+import { Screen } from "../../app/navigator.js";
+import { ui, type Children, type UiNode } from "../../runtime/element.js";
+import {
+  aiServices,
+  canCheck,
+  catalogRole,
+  currentChoice,
+  defaultsToAgent,
+  followsAgent,
+  listChoices,
+  recentChoices,
+  selectService,
+  servicesFor,
+  setupLine,
+  unresolvedReason,
+  USES_AGENT,
+  wordsForRole,
+  type AiService,
+  type ModelChoice,
+  type ModelService,
+} from "./ai-choices.js";
+import { AiServicesScreen, openService } from "./ai-services.js";
+import { privateMark, serviceIcon } from "./ai-marks.js";
+import { BUILT_IN, nativeNotes, nativeRuntimes, usesBuiltIn } from "./ai-native.js";
+import { unavailable, Work } from "./shared.js";
+import type { App } from "../../app/app.js";
+import type { AiSettings } from "./ai-settings.js";
+import type { Capability, ModelControl, ModelsOverview } from "./ai-schema.js";
+
+const FILTER_FROM = 8;
+
+/** Choosing the model for one kind of work: the service first, then one of its models. */
+export class CapabilityScreen extends Screen {
+  readonly #app: App;
+  readonly #ai: AiSettings;
+  readonly #role: string;
+  readonly #work = this.adopt(new Work());
+  #service: string | undefined;
+  #query = "";
+  #all = false;
+  /** Whether the model in use answered the last check. */
+  #answered = false;
+
+  constructor(app: App, ai: AiSettings, role: string, service?: string) {
+    super();
+    this.#app = app;
+    this.#ai = ai;
+    this.#role = role;
+    this.#service = service;
+    this.own(ai.subscribe(() => this.changed()));
+  }
+
+  override shown(): void {
+    void this.#ai.load();
+  }
+
+  render(): UiNode {
+    const overview = this.#ai.overview;
+    const capability = overview?.capabilities.find(({ role }) => role === this.#role);
+    if (!overview || !capability) {
+      return ui.page(
+        { title: "Model" },
+        overview || this.#ai.failed
+          ? unavailable("model-unavailable", "This isn’t available right now.")
+          : ui.skeleton({ shape: "rows", count: 5 }),
+      );
+    }
+    const words = wordsForRole(capability);
+    const services = servicesFor(this.#role, overview);
+    const current = currentChoice(this.#role, services, overview);
+    const follows = followsAgent(capability, overview);
+    const chosen = follows ? undefined : current;
+    const selected = selectService(services, this.#service, this.#role, overview);
+    return ui.page(
+      { title: words.title, subtitle: words.detail, icon: { symbol: words.symbol } },
+      this.#work.card(),
+      this.#current(capability, overview, current),
+      this.#recent(overview, services, current),
+      services.length > 0 && this.#picker(services, selected, chosen),
+      nativeNotes(this.#app, nativeRuntimes(this.#role, overview), selected?.key),
+      this.#more(overview, services.length === 0),
+      this.#fallback(capability, overview),
+    );
+  }
+
+  /** What does this work when no model is chosen for it. */
+  #fallback(capability: Capability, overview: ModelsOverview): UiNode | undefined {
+    const agent = defaultsToAgent(capability);
+    const follows = followsAgent(capability, overview);
+    if (!agent && !overview.assignmentDisplays[this.#role]?.configured) return undefined;
+    const row = {
+      name: `model-choice-${this.#role}-none`,
+      busy: this.#work.is("none"),
+      disabled: this.#work.busy && !this.#work.is("none"),
+    };
+    return ui.group(
+      {},
+      agent
+        ? ui.row({
+            ...row,
+            title: "Use Agent model",
+            subtitle: "Follows changes to the model you choose for answers.",
+            icon: { symbol: "answer" },
+            selected: follows,
+            ...(follows ? {} : { onActivate: () => void this.#useAgent() }),
+          })
+        : ui.row({
+            ...row,
+            title: "Don’t use a model for this",
+            subtitle:
+              this.#role === "agent"
+                ? "Search keeps working; Omnesis won’t write answers."
+                : "This work is skipped.",
+            icon: { symbol: "off" },
+            selected: false,
+            onActivate: () => this.#useNone(),
+          }),
+    );
+  }
+
+  // What is in use
+
+  #current(
+    capability: Capability,
+    overview: ModelsOverview,
+    current: ModelChoice | undefined,
+  ): Children {
+    const display = overview.assignmentDisplays[this.#role];
+    const follows = followsAgent(capability, overview);
+    const reason = unresolvedReason(capability, overview);
+    if (reason !== undefined) {
+      return ui.statusCard({
+        name: `model-current-${this.#role}`,
+        kind: "attention",
+        title: follows
+          ? "The Agent model can’t do this work"
+          : "The chosen model can’t do this work",
+        message: reason,
+      });
+    }
+    if (!display?.configured) return this.#setup(overview, follows);
+    const native = usesBuiltIn(this.#role, overview);
+    const checkable = current && canCheck(this.#role, current.service, overview);
+    return ui.group(
+      { title: "In use" },
+      ui.row({
+        name: `model-current-${this.#role}`,
+        title: plainName(display.modelName) || providerName(display.providerLabel),
+        subtitle: [native ? BUILT_IN : providerName(display.providerLabel), follows && USES_AGENT]
+          .filter(Boolean)
+          .join(" · "),
+        icon: this.#ai.icon(display.providerId),
+        ...(display.available
+          ? this.#answered
+            ? { status: { kind: "ready" as const, label: "It answered" } }
+            : {}
+          : {
+              status: this.#ai.starting(this.#role)
+                ? { kind: "working" as const, label: "Starting" }
+                : {
+                    kind: "attention" as const,
+                    label: native ? "Can’t run yet" : "Not responding",
+                  },
+            }),
+        trailing: [
+          Boolean(display.confidential) && privateMark(),
+          checkable &&
+            ui.button({
+              name: "model-check",
+              title: "Check",
+              style: "flat",
+              tooltip: "Send this model a short test",
+              busy: this.#work.is("check"),
+              disabled: this.#work.busy && !this.#work.is("check"),
+              onActivate: () => this.#check(current),
+            }),
+        ],
+      }),
+      Boolean(display.confidential) &&
+        ui.text({
+          name: "model-private-explanation",
+          style: "caption",
+          tone: "secondary",
+          text: "What you send is encrypted for a protected machine that your library checks first, so the provider can’t read it.",
+        }),
+      this.#controls(overview),
+    );
+  }
+
+  #setup(overview: ModelsOverview, follows: boolean): UiNode | undefined {
+    const setup = setupLine(this.#role, overview, (value) => this.#app.formats.bytes(value));
+    const hint = follows && "Choose a model for answers, or select one here for this work.";
+    if (!setup && !hint) return undefined;
+    const name = `model-setup-${this.#role}`;
+    return !setup || setup.state === "off"
+      ? ui.statusCard({
+          name,
+          kind: "off",
+          title: "Not set up",
+          message: [setup?.text, hint].filter(Boolean).join(" "),
+        })
+      : ui.statusCard({
+          name,
+          kind: setup.state === "failed" ? "attention" : "working",
+          title: setup.text,
+        });
+  }
+
+  /** How hard the model in use thinks, when it lets the owner choose. */
+  #controls(overview: ModelsOverview): UiNode[] {
+    const assignment = this.#assigned(overview);
+    if (!assignment) return [];
+    const values = overview.modelSettings?.[this.#role]?.values ?? {};
+    const controls = overview.modelControls[assignment]?.controls ?? [];
+    return controls.flatMap((control) => {
+      const name = `model-control-${control.key}`;
+      const title = control.label ?? "Reasoning";
+      const busy = this.#work.is(name);
+      const change = (value: unknown) => this.#setControl(name, assignment, control, value, values);
+      if (control.type === "boolean") {
+        return ui.switchRow({
+          name,
+          title,
+          value: values[control.key] !== false,
+          busy,
+          onChange: change,
+        });
+      }
+      if (control.type !== "enum" || !control.values?.length) return [];
+      const chosen = values[control.key];
+      return ui.selectRow({
+        name,
+        title,
+        value: chosen === undefined || chosen === null ? "" : String(chosen),
+        options: [
+          { value: "", title: "Automatic" },
+          ...control.values.map((value) => ({
+            value: String(value),
+            title: sentence(String(value)),
+          })),
+        ],
+        busy,
+        onChange: (value) =>
+          change(value === "" ? null : control.values!.find((item) => String(item) === value)),
+      });
+    });
+  }
+
+  #assigned(overview: ModelsOverview): string | undefined {
+    const assignment = overview.inference.assignments[this.#role];
+    if (!assignment?.model) return undefined;
+    const key = assignment.backendKey ?? assignment.kind;
+    return assignment.model.startsWith(`${key}/`) ? assignment.model : `${key}/${assignment.model}`;
+  }
+
+  #setControl(
+    name: string,
+    assignment: string,
+    control: ModelControl,
+    value: unknown,
+    values: Readonly<Record<string, unknown>>,
+  ): void {
+    const next = Object.fromEntries(
+      Object.entries({ ...values, [control.key]: value }).filter(([, item]) => item !== null),
+    );
+    void this.#work.run(name, "This setting didn’t change. Try again.", () =>
+      this.#ai.setBehavior(this.#role, assignment, next, values),
+    );
+  }
+
+  // Choosing
+
+  #recent(
+    overview: ModelsOverview,
+    services: readonly ModelService[],
+    current: ModelChoice | undefined,
+  ): UiNode | undefined {
+    const choices = recentChoices(overview.recentModels[this.#role] ?? [], services, current);
+    if (choices.length === 0) return undefined;
+    return ui.group(
+      { title: "Recently used" },
+      choices.map((choice) => {
+        const service = services.find(({ key }) => key === choice.service)!;
+        return this.#row(choice, service, current, "recent");
+      }),
+    );
+  }
+
+  #picker(
+    services: readonly ModelService[],
+    selected: ModelService | undefined,
+    current: ModelChoice | undefined,
+  ): Children {
+    return [
+      ui.stack(
+        { gap: "tight" },
+        ui.text({ style: "heading", text: "Choose a service" }),
+        ui.grid(
+          { minTileWidth: 180 },
+          services.map((service) =>
+            ui.tile(
+              {
+                name: `model-backend-${this.#role}-${service.key}`,
+                title: service.name,
+                detail: service.onHost ? "Nothing leaves your library’s computer" : undefined,
+                icon: this.#ai.icon(service.brand, service.onHost ? "computer" : "cloud"),
+                selected: service.key === selected?.key,
+                ...(service.available
+                  ? {}
+                  : { status: { kind: "attention" as const, label: "Not responding" } }),
+                onActivate: () => {
+                  this.#service = service.key;
+                  this.#query = "";
+                  this.#all = false;
+                  this.changed();
+                },
+              },
+              service.confidential && privateMark(),
+            ),
+          ),
+        ),
+      ),
+      selected && this.#models(selected, current),
+    ];
+  }
+
+  #models(service: ModelService, current: ModelChoice | undefined): UiNode {
+    if (service.typed) return this.#typed(service);
+    const { shown, others, beyond } = listChoices(service, this.#query, this.#all);
+    return ui.group(
+      { title: modelsTitle(service) },
+      service.choices.length >= FILTER_FROM &&
+        ui.searchField({
+          name: `model-search-${this.#role}`,
+          value: this.#query,
+          placeholder: "Find a model",
+          onChange: (query) => {
+            this.#query = query;
+            this.changed();
+          },
+        }),
+      shown.map((choice) => this.#row(choice, service, current, "choice")),
+      shown.length === 0 &&
+        ui.text({
+          name: `model-search-empty-${this.#role}`,
+          tone: "secondary",
+          text:
+            this.#query.trim() === ""
+              ? `${service.name} suggests none of its models for this.`
+              : `No model matches “${this.#query.trim()}”.`,
+        }),
+      beyond > 0 &&
+        ui.text({
+          tone: "secondary",
+          style: "caption",
+          text: `${this.#app.formats.number(beyond)} more. Type part of a name to find one.`,
+        }),
+      others > 0 &&
+        this.#query.trim() === "" &&
+        ui.button({
+          name: `model-others-toggle-${this.#role}`,
+          title: this.#all
+            ? "Hide other models"
+            : `Show ${this.#app.formats.number(others)} other ${others === 1 ? "model" : "models"}`,
+          style: "link",
+          onActivate: () => {
+            this.#all = !this.#all;
+            this.changed();
+          },
+        }),
+    );
+  }
+
+  /** A server that doesn’t say which models it has. */
+  #typed(service: ModelService): UiNode {
+    const model = this.#query.trim();
+    const use = (): void => {
+      if (model === "") return;
+      const id = `${service.key}/${model}`;
+      void this.#choose(
+        {
+          id,
+          service: service.key,
+          model,
+          name: model,
+          apply: { type: "assign", value: id },
+          onHost: service.onHost,
+          recommended: false,
+          suggested: true,
+        },
+        service,
+      );
+    };
+    return ui.group(
+      {
+        title: modelsTitle(service),
+        description: "This server doesn’t list its models. Type the name it gives the one to use.",
+      },
+      ui.textRow({
+        name: "model-typed",
+        label: "Model name",
+        value: this.#query,
+        onChange: (query) => {
+          this.#query = query;
+          this.changed();
+        },
+        onSubmit: use,
+        trailing: ui.button({
+          name: "model-typed-use",
+          title: "Use",
+          disabled: model === "" || this.#work.busy,
+          onActivate: use,
+        }),
+      }),
+    );
+  }
+
+  #row(
+    choice: ModelChoice,
+    service: ModelService,
+    current: ModelChoice | undefined,
+    list: "recent" | "choice",
+  ): UiNode {
+    const inUse = choice.id === current?.id;
+    const busy = this.#work.is(choice.id);
+    const local = choice.service === "local";
+    const download = this.#ai.overview?.activeDownloads.find(
+      ({ modelId }) => local && modelId === choice.model,
+    );
+    const notes = [
+      list === "recent" ? service.name : undefined,
+      choice.recommended ? "Recommended" : undefined,
+      choice.suggested ? undefined : "Not typically used for this",
+      choice.refused,
+      choice.download && !download
+        ? `${this.#app.formats.bytes(choice.download)} to download`
+        : undefined,
+      local && choice.download === undefined && !inUse ? "Downloaded" : undefined,
+    ].filter((note) => note !== undefined);
+    if (download) return this.#downloading(choice, download.progress ?? undefined);
+    return ui.row({
+      name: `model-${list}-${this.#role}-${choice.id}`,
+      title: choice.name,
+      ...(notes.length > 0 ? { subtitle: notes.join(" · ") } : {}),
+      ...(list === "recent" ? { icon: this.#ai.icon(service.brand) } : {}),
+      selected: inUse,
+      busy,
+      disabled: choice.refused !== undefined || !service.available || (this.#work.busy && !busy),
+      ...(inUse || choice.refused !== undefined
+        ? {}
+        : { onActivate: () => void this.#choose(choice, service) }),
+      ...(local && choice.download === undefined && !inUse
+        ? {
+            menu: [
+              { id: "delete", title: "Delete Download…", symbol: "delete", destructive: true },
+            ],
+            onMenu: () => void this.#deleteDownload(choice),
+          }
+        : {}),
+    });
+  }
+
+  #downloading(
+    choice: ModelChoice,
+    progress: { downloadedBytes?: number | null; totalBytes?: number | null } | undefined,
+  ): UiNode {
+    const total = progress?.totalBytes ?? choice.download ?? 0;
+    const done = progress?.downloadedBytes ?? 0;
+    const { formats } = this.#app;
+    return ui.stack(
+      { key: `download-${choice.id}`, direction: "horizontal", align: "center" },
+      ui.progress({
+        name: `download-${choice.model}`,
+        label: `Downloading ${choice.name}`,
+        ...(total > 0
+          ? {
+              value: Math.min(1, done / total),
+              detail: `${formats.bytes(done)} of ${formats.bytes(total)}`,
+            }
+          : {}),
+      }),
+      ui.button({
+        name: `download-cancel-${choice.model}`,
+        title: "Cancel",
+        busy: this.#work.is(`cancel-${choice.id}`),
+        onActivate: () => {
+          void this.#work.run(`cancel-${choice.id}`, "The download didn’t stop. Try again.", () =>
+            this.#ai.cancelDownload(choice.model),
+          );
+        },
+      }),
+    );
+  }
+
+  #more(overview: ModelsOverview, alone: boolean): Children {
+    const kind = catalogRole(this.#role);
+    const offers = aiServices(overview, this.#ai.credentials).filter(
+      (service) => !service.connected && kind !== undefined && service.works.includes(kind),
+    );
+    const connect = ui.row({
+      name: `model-connect-${this.#role}`,
+      title: "Use another AI service",
+      icon: { symbol: "add" },
+      onActivate: () =>
+        this.#app.nav.push(
+          new AiServicesScreen(this.#app, this.#ai, (service) => this.#connected(service)),
+        ),
+    });
+    if (!alone) return ui.group({}, connect);
+    return [
+      ui.text({
+        name: `model-choices-empty-${this.#role}`,
+        text: "No model can do this yet. Connect a service and its models appear here.",
+      }),
+      ui.group(
+        {},
+        offers.slice(0, 3).map((service) =>
+          ui.row({
+            name: `model-service-${this.#role}-${service.id}`,
+            title: service.name,
+            subtitle: service.detail,
+            icon: serviceIcon(this.#ai, service),
+            onActivate: () =>
+              openService(this.#app, this.#ai, service, () => this.#connected(service)),
+          }),
+        ),
+        connect,
+      ),
+    ];
+  }
+
+  /** Comes back from connecting a service with its models showing. */
+  #connected(service: AiService): void {
+    const { overview } = this.#ai;
+    const found =
+      overview &&
+      servicesFor(this.#role, overview).find(
+        ({ brand, key }) => brand === service.brand || service.id === `custom-${key}`,
+      );
+    this.#service =
+      service.kind === "chatgpt"
+        ? "codex"
+        : service.kind === "claude-code"
+          ? "claude-code"
+          : found?.key;
+    this.#query = "";
+    this.changed();
+  }
+
+  // Changes
+
+  async #choose(choice: ModelChoice, service: ModelService): Promise<void> {
+    if (this.#work.busy) return;
+    if (!(await this.#agrees(choice, service))) return;
+    const allow = this.#ai.needsPermission(choice);
+    if (choice.download !== undefined) {
+      await this.#work.run(
+        choice.id,
+        "The download didn’t start. Check the free space on your library’s computer and try again.",
+        () => this.#ai.download(this.#role, choice),
+      );
+      return;
+    }
+    const overview = this.#ai.overview;
+    this.#answered = false;
+    this.#ai.forgetAwaited(this.#role);
+    if (overview && canCheck(this.#role, choice.service, overview)) {
+      if (!(await this.#passes(choice, allow))) {
+        // The owner agreed for a model that is not used after all.
+        if (allow) this.#app.run(this.#ai.allowRemote(false));
+        return;
+      }
+    }
+    await this.#work.run(choice.id, "Omnesis couldn’t change this model. Try again.", () =>
+      this.#ai.use(this.#role, choice),
+    );
+  }
+
+  /** The owner learns who receives what before any model outside the library's computer is used. */
+  async #agrees(choice: ModelChoice, service: ModelService): Promise<boolean> {
+    const { nav } = this.#app;
+    const again =
+      "Omnesis prepares everything in your library again for this model. Search keeps working while it does.";
+    if (!choice.onHost) {
+      return nav.confirm({
+        name: `model-role-confirm-${this.#role}`,
+        title: `Send information to ${service.name}?`,
+        message:
+          this.#role === "embedder"
+            ? `${service.name} receives your documents as Omnesis prepares them for search. ${again} Other models you chose outside your library’s computer may also receive information.`
+            : `${service.name} receives what Omnesis needs for this work. Other models you chose outside your library’s computer may also receive information.`,
+        action: `Use ${choice.name}`,
+      });
+    }
+    if (this.#role === "embedder") {
+      return nav.confirm({
+        name: "model-reindex",
+        title: `Use ${choice.name}?`,
+        message: again,
+        action: `Use ${choice.name}`,
+      });
+    }
+    return true;
+  }
+
+  /**
+   * Tries the model first, so one that can’t do the work is not chosen by mistake. The library asks
+   * a service outside its computer only once the owner’s permission is saved.
+   */
+  async #passes(choice: ModelChoice, allow: boolean): Promise<boolean> {
+    const voice = this.#role === "transcriber";
+    let refusal: string | undefined;
+    const asked = await this.#work.run(
+      choice.id,
+      `${choice.name} didn’t answer. Try again, or choose another model.`,
+      async () => {
+        if (allow) await this.#ai.allowRemote(true);
+        const answer = await this.#ai.verify(this.#role, choice, voice);
+        if (!answer.supported && !answer.inconclusive) refusal = answer.detail ?? "";
+      },
+    );
+    if (!asked) return false;
+    if (refusal === undefined) return true;
+    if (voice) {
+      this.#work.fail(`${choice.name} can’t transcribe voice. Choose another model.`);
+      return false;
+    }
+    return this.#app.nav.confirm({
+      name: `model-use-anyway-${this.#role}`,
+      title: `${choice.name} didn’t pass the check`,
+      message: "It may not be able to do this work.",
+      action: "Use Anyway",
+    });
+  }
+
+  #check(choice: ModelChoice): void {
+    this.#answered = false;
+    void this.#work.run(
+      "check",
+      `${choice.name} didn’t answer. Try again, or choose another model.`,
+      async () => {
+        const answer = await this.#ai.verify(this.#role, choice, true);
+        if (this.disposed) return;
+        if (answer.supported) this.#answered = true;
+        else if (answer.inconclusive) this.#work.fail("The check didn’t finish. Try again.");
+        else this.#work.fail(`${choice.name} answered, but it can’t do this work.`);
+      },
+    );
+  }
+
+  async #useAgent(): Promise<void> {
+    const agreed = await this.#app.nav.confirm({
+      name: `model-default-confirm-${this.#role}`,
+      title: "Use the Agent model for this work?",
+      message: "The model you choose for answers also receives what this work needs.",
+      action: "Use Agent Model",
+    });
+    if (agreed) this.#useNone();
+  }
+
+  #useNone(): void {
+    this.#answered = false;
+    this.#ai.forgetAwaited(this.#role);
+    void this.#work.run("none", "Omnesis couldn’t change this model. Try again.", () =>
+      this.#ai.useNone(this.#role),
+    );
+  }
+
+  async #deleteDownload(choice: ModelChoice): Promise<void> {
+    const agreed = await this.#app.nav.confirm({
+      name: "model-delete",
+      title: `Delete ${choice.name}?`,
+      message: "This frees the space it uses. You can download it again.",
+      action: "Delete",
+      destructive: true,
+    });
+    if (!agreed) return;
+    await this.#work.run(choice.id, "The model wasn’t deleted. Try again.", () =>
+      this.#ai.deleteModel(choice.model),
+    );
+  }
+}
+
+const sentence = (text: string): string => {
+  const words = text.replaceAll(/[-_]/g, " ");
+  return words.slice(0, 1).toUpperCase() + words.slice(1);
+};
+
+const modelsTitle = (service: ModelService): string =>
+  service.key === "local"
+    ? "Private models"
+    : service.name === BUILT_IN
+      ? BUILT_IN
+      : `${service.name} models`;

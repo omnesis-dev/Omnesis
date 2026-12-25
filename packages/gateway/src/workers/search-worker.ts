@@ -72,7 +72,7 @@ import {
 import { LexicalIndexFollower } from "../search/lexical-index-follower.js";
 import { openIndexDb } from "../indexer/db.js";
 import { UsearchReadRegistry } from "../indexer/usearch-read-registry.js";
-import { deprioritizeBackgroundWorker } from "./worker-priority.js";
+import { SharedRowReaders } from "./row-readers.js";
 import type { LexicalIndexData } from "../search/lexical-index-data.js";
 
 import type Database from "better-sqlite3";
@@ -139,6 +139,8 @@ let state: {
   usearchRead: UsearchReadRegistry;
   /** The in-memory lexical ranker, kept current between calls. */
   lexical: LexicalIndexFollower;
+  /** The row reader threads, when the gateway runs any (`search.parallelReads`). */
+  rowReaders: SharedRowReaders | undefined;
   heartbeatInterval: ReturnType<typeof setInterval>;
   shuttingDown: boolean;
 } | null = null;
@@ -172,21 +174,14 @@ async function handleInit(init: SearchInit): Promise<void> {
         ? { maxDeltaPostings: init.lexicalDeltaMaxPostings }
         : {}),
     });
-    state = { indexDb, usearchRead, lexical, heartbeatInterval, shuttingDown: false };
+    const rowReaders = init.rowReaders ? new SharedRowReaders(init.rowReaders) : undefined;
+    state = { indexDb, usearchRead, lexical, rowReaders, heartbeatInterval, shuttingDown: false };
     if (pendingLexical) attachLexicalIndex(pendingLexical);
 
-    // Yield CPU to real-time work under contention. Search candidate-gen is
-    // user-facing, but it runs at the same OS priority as the main loop and the
-    // embedder unless reniced; renicing DOWN lets the kernel prefer main-thread
-    // work when cores are contended.
-    const nice = deprioritizeBackgroundWorker(init.backgroundWorkerNice, "search", (m) =>
-      log("warn", "search-worker", m),
-    );
     log(
       "info",
       "search-worker",
-      `ready — read-only index.db handle on ${init.indexDbPath} (${usearchRead.size()} vectors)` +
-        (nice !== null ? ` (background nice ${nice})` : ""),
+      `ready — read-only index.db handle on ${init.indexDbPath} (${usearchRead.size()} vectors)`,
     );
     post({ type: "ready" });
   } catch (err) {
@@ -256,7 +251,10 @@ function answer(
   id: number,
   enqueueMs: number,
   checkpoint: () => void,
-  run: (live: NonNullable<typeof state>) => CandidateGenResult | TemporalIntent | null,
+  run: (
+    live: NonNullable<typeof state>,
+    queueMs: number,
+  ) => CandidateGenResult | TemporalIntent | null,
 ): void {
   // Stamp dequeue immediately so queueMs reflects the FIFO wait, computed even
   // on early-return failure paths. Mirrors io-worker.handleCall.
@@ -279,7 +277,7 @@ function answer(
   }
   const cpuBefore = process.threadCpuUsage();
   try {
-    const value = run(state);
+    const value = run(state, queueMs);
     const execMs = Date.now() - dequeueMs;
     const cpuDelta = process.threadCpuUsage(cpuBefore);
     post({
@@ -330,6 +328,7 @@ async function handleShutdown(): Promise<void> {
 
   clearInterval(state.heartbeatInterval);
   state.lexical.stop();
+  state.rowReaders?.close();
   try {
     state.usearchRead.close();
   } catch {
@@ -353,17 +352,20 @@ parentPort.on("message", (msg: MainToSearch) => {
     case "call": {
       const { request } = msg;
       const checkpoint = cancelCheck(msg.cancelled);
-      answer(msg.id, msg.enqueueMs, checkpoint, (live) =>
-        runCandidateGen(
+      answer(msg.id, msg.enqueueMs, checkpoint, (live, queueMs) => {
+        const result = runCandidateGen(
           {
             indexDb: live.indexDb,
             usearchRead: live.usearchRead,
             lexicalRanker: live.lexical.ranker,
+            rowReaders: msg.background ? undefined : live.rowReaders,
           },
           request,
           checkpoint,
-        ),
-      );
+        );
+        result.timing.queueMs = queueMs;
+        return result;
+      });
       break;
     }
     case "temporalIntent": {

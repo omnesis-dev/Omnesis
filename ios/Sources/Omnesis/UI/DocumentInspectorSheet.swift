@@ -267,9 +267,14 @@ private struct MetadataPane: View {
     @Environment(AppStore.self) private var store
     let doc: DocumentDetail
     let previewFilterDetails: DocumentFilterDetails?
+    /// Extra to the document: a gateway that cannot list them shows none.
+    @State private var dates: [DocumentFoundDate] = []
 
     var body: some View {
         coreFields
+            .task(id: doc.id) {
+                if let found = try? await store.search?.documentDates(id: doc.id) { dates = found }
+            }
         DocumentAccessSection(documentId: doc.id, previewDetails: previewFilterDetails)
         if !tags.isEmpty {
             tagsCard
@@ -277,6 +282,7 @@ private struct MetadataPane: View {
         if let extras, !extras.isEmpty {
             extrasCard(extras: extras)
         }
+        DocumentFoundDatesSection(dates: dates)
         timestampsCard
         identifiersCard
     }
@@ -286,6 +292,10 @@ private struct MetadataPane: View {
             VStack(alignment: .leading, spacing: 6) {
                 kv("Type", value: docTypeLabel(doc.documentType) ?? "—")
                 kv("Source", value: documentSourceLine(doc.sourceId, store: store))
+                if let device = doc.deviceLabel { kv(String(localized: "Device"), value: device) }
+                if let relevance = doc.relevancePercent {
+                    kv(String(localized: "Relevance"), value: (Double(relevance) / 100).formatted(.percent.precision(.fractionLength(0))))
+                }
                 if let url = doc.sourceUrl, !url.isEmpty {
                     kv("URL", value: url, mono: true)
                 }
@@ -340,6 +350,7 @@ private struct MetadataPane: View {
                 kv("External ID", value: doc.externalId, mono: true)
                 kv("Source ID", value: doc.sourceId, mono: true)
                 kv("Provider ID", value: doc.providerId, mono: true)
+                CopyDocumentIdButton(documentId: doc.id)
             }
         }
     }

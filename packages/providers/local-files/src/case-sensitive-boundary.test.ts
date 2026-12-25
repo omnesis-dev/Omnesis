@@ -13,6 +13,10 @@ import definition from "./index.js";
 import type { LocalFileEntry, LocalFilesSyncCursor } from "./types.js";
 
 vi.mock("node:fs", async (original) => ({ ...(await original<typeof import("node:fs")>()) }));
+vi.mock("@omnesis/core", async (original) => {
+  const { coreForWindowsTests } = await import("./testing/windows-core.js");
+  return coreForWindowsTests(() => original<typeof import("@omnesis/core")>());
+});
 const fixtures: string[] = [];
 afterEach(() => {
   vi.restoreAllMocks();

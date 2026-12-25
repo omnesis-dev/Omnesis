@@ -46,8 +46,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -55,6 +56,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.omnesis.android.R
 import dev.omnesis.android.designsystem.components.LoadingStyle
 import dev.omnesis.android.designsystem.components.LoadingView
 import dev.omnesis.android.designsystem.components.SourceIconModel
@@ -63,10 +65,10 @@ import dev.omnesis.android.designsystem.theme.OmnesisTheme
 import dev.omnesis.android.transport.dto.PeopleStats
 import dev.omnesis.android.transport.dto.PersonSummary
 import dev.omnesis.android.ui.common.GatewayErrorView
-import dev.omnesis.android.ui.common.Loadable
-import dev.omnesis.android.ui.common.isReloading
 import dev.omnesis.android.ui.common.ListPagingFooter
+import dev.omnesis.android.ui.common.Loadable
 import dev.omnesis.android.ui.common.PullToRefresh
+import dev.omnesis.android.ui.common.isReloading
 import java.text.NumberFormat
 
 @Composable
@@ -77,20 +79,29 @@ fun PeopleScreen(
     onOpenMergeRules: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
     vm: PeopleViewModel = hiltViewModel(),
+    selfVm: SelfCandidateViewModel = hiltViewModel(),
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
+    val self by selfVm.state.collectAsStateWithLifecycle()
+    val refresh = {
+        vm.refresh()
+        selfVm.load()
+    }
     PeopleContent(
         state = state,
         onOpenMenu = onOpenMenu,
         onQueryChange = vm::onQueryChange,
-        onRetry = vm::refresh,
+        onRetry = refresh,
         onOpenPerson = onOpenPerson,
         onOpenMergeCandidates = onOpenMergeCandidates,
         onOpenMergeRules = onOpenMergeRules,
-        onRefresh = vm::refresh,
+        onRefresh = refresh,
         onOpenSettings = onOpenSettings,
         iconFor = vm::iconFor,
         onLoadMore = vm::loadMore,
+        self = self,
+        onAcceptSelf = { selfVm.accept(onSaved = vm::refresh) },
+        onDismissSelf = selfVm::dismiss,
     )
 }
 
@@ -108,6 +119,9 @@ fun PeopleContent(
     onOpenSettings: () -> Unit = {},
     iconFor: (String) -> SourceIconModel = { SourceIconModel() },
     onLoadMore: () -> Unit = {},
+    self: SelfCandidateState = SelfCandidateState(),
+    onAcceptSelf: () -> Unit = {},
+    onDismissSelf: () -> Unit = {},
 ) {
     val c = OmTheme.colors
     val keyboard = LocalSoftwareKeyboardController.current
@@ -132,6 +146,15 @@ fun PeopleContent(
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().background(c.bgPrimary)) {
             SearchField(query = state.query, onQueryChange = onQueryChange, onSearch = { keyboard?.hide() })
+            // Offered only while the gateway knows of no owner; a confirmation outlives that.
+            if (state.query.isBlank() && (self.savedEmail != null || state.stats?.selfDetected == false)) {
+                SelfCandidateBanner(
+                    state = self,
+                    onAccept = onAcceptSelf,
+                    onDismiss = onDismissSelf,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                )
+            }
 
             when (val people = state.people) {
                 Loadable.Loading -> LoadingView(style = LoadingStyle.People)
@@ -187,8 +210,8 @@ private fun PeopleList(
     val listState = rememberLazyListState()
 
     LazyColumn(Modifier.fillMaxWidth(), state = listState) {
-        // Two count buttons jumping to the merge-candidate queue and the
-        // read-only merge-rules viewer; shown above "You" when browsing
+        // Two count buttons that open the possible duplicates and the
+        // merged people; shown above "You" when browsing
         // (not while searching), once the counts have loaded.
         if (blank && stats != null) {
             item("merge-shortcuts") {
@@ -273,14 +296,14 @@ private fun MergeShortcuts(
     ) {
         MergeShortcutPill(
             count = stats.pendingMergeCandidates,
-            noun = "merge candidate",
+            label = stringResource(if (stats.pendingMergeCandidates == 1) R.string.people_duplicate_one else R.string.people_duplicate_many),
             icon = Icons.Outlined.GroupAdd,
             onClick = onOpenMergeCandidates,
             modifier = Modifier.weight(1f),
         )
         MergeShortcutPill(
             count = stats.mergeRules,
-            noun = "merge rule",
+            label = stringResource(if (stats.mergeRules == 1) R.string.people_merge_one else R.string.people_merge_many),
             icon = Icons.AutoMirrored.Outlined.CallMerge,
             onClick = onOpenMergeRules,
             modifier = Modifier.weight(1f),
@@ -289,20 +312,18 @@ private fun MergeShortcuts(
 }
 
 /**
- * One of the two count buttons at the top of the People list. Shows the count
- * large with the unit noun beneath (e.g. "133" / "merge candidates") and a
- * trailing chevron; the whole card is tappable. Pluralizes the noun on the count.
+ * One of the two count buttons at the top of the People list: how many possible duplicates there are to look at, or how
+ * many merges have been made. The whole card is tappable.
  */
 @Composable
 private fun MergeShortcutPill(
     count: Int,
-    noun: String,
+    label: String,
     icon: ImageVector,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val c = OmTheme.colors
-    val label = "$noun${if (count == 1) "" else "s"}"
     Column(
         modifier
             .clip(RoundedCornerShape(12.dp))
@@ -353,9 +374,7 @@ private fun PersonRow(
     onClick: () -> Unit,
 ) {
     val c = OmTheme.colors
-    // Matches iOS PersonRow: empty canonicalName reads "(no name)" (the displayName extension's
-    // "(unknown)" fallback is for the detail header's alias-fallback ladder, not the list row).
-    val name = person.canonicalName.ifBlank { "(no name)" }
+    val name = person.canonicalName.ifBlank { stringResource(R.string.person_no_name) }
     Row(
         Modifier
             .fillMaxWidth()
@@ -378,7 +397,7 @@ private fun PersonRow(
                 )
                 if (person.isSelf) {
                     Text(
-                        "(self)",
+                        stringResource(R.string.document_item_you),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Medium,
                         color = c.success,
@@ -387,9 +406,12 @@ private fun PersonRow(
                     )
                 }
             }
+            val aliases = if (person.aliasCount == 1) stringResource(R.string.people_alias_one)
+            else stringResource(R.string.people_alias_many, person.aliasCount)
+            val seen = personRelativeTime(person.lastSeen)?.let { stringResource(R.string.people_seen, it) }
             val meta = buildList {
-                if (person.aliasCount > 0) add("${person.aliasCount} aliases")
-                personRelativeTime(person.lastSeen)?.let { add("seen $it") }
+                if (person.aliasCount > 0) add(aliases)
+                seen?.let(::add)
             }.joinToString(" · ")
             if (meta.isNotBlank()) {
                 Text(meta, fontSize = 11.sp, color = c.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -408,7 +430,7 @@ private fun PersonRow(
                 color = c.textPrimary,
                 style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"),
             )
-            Text("docs", fontSize = 10.sp, color = c.textMuted)
+            Text(stringResource(if (person.documentCount == 1) R.string.people_doc_one else R.string.people_doc_many), fontSize = 10.sp, color = c.textMuted)
         }
     }
 }

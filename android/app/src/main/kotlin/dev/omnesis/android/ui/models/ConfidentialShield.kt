@@ -5,9 +5,6 @@ package dev.omnesis.android.ui.models
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.VerifiedUser
@@ -20,14 +17,11 @@ import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
@@ -36,7 +30,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.unit.isSpecified
 import dev.omnesis.android.R
-import dev.omnesis.android.designsystem.components.MiddleEllipsisText
 import dev.omnesis.android.designsystem.theme.OmTheme
 import kotlinx.coroutines.launch
 
@@ -75,33 +68,6 @@ fun ConfidentialShield(textStyle: TextStyle, modifier: Modifier = Modifier) {
                 )
                 .size(size),
         )
-    }
-}
-
-/**
- * A single-line, middle-truncated name followed by [ConfidentialShield] when
- * [confidential]. The name takes only the width it needs, so the shield sits
- * right after the text rather than at the end of the row. [spacing] separates
- * the name, the shield and [trailing].
- */
-@Composable
-fun NameWithConfidentialShield(
-    text: String,
-    style: TextStyle,
-    color: Color,
-    confidential: Boolean,
-    modifier: Modifier = Modifier,
-    spacing: Dp = 4.dp,
-    trailing: @Composable RowScope.() -> Unit = {},
-) {
-    Row(
-        modifier,
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(spacing),
-    ) {
-        MiddleEllipsisText(text = text, style = style, color = color, modifier = Modifier.weight(1f, fill = false))
-        if (confidential) ConfidentialShield(style)
-        trailing()
     }
 }
 

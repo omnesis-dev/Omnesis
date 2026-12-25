@@ -107,9 +107,11 @@ test("owned actors are terminated and their exit is observed", async () => {
     const ready = join(directory, "ready");
     const stopped = join(directory, "stopped");
     const entry = join(directory, "actor.mjs");
+    // The handler is installed before the actor announces it is ready, so a
+    // stop sent the moment `ready` appears always reaches it.
     await writeFile(
       entry,
-      `import {writeFileSync} from "node:fs"; writeFileSync(${JSON.stringify(ready)}, "ready"); setInterval(()=>{}, 1000); process.on("SIGTERM",()=>{writeFileSync(${JSON.stringify(stopped)}, "stopped"); process.exit(0);});`,
+      `import {writeFileSync} from "node:fs"; process.on("SIGTERM",()=>{writeFileSync(${JSON.stringify(stopped)}, "stopped"); process.exit(0);}); setInterval(()=>{}, 1000); writeFileSync(${JSON.stringify(ready)}, "ready");`,
     );
     actor = await launchProcess(resolve(import.meta.dirname, "../.."), entry, [], directory);
     await vi.waitFor(async () => expect(await readFile(ready, "utf8")).toBe("ready"), {

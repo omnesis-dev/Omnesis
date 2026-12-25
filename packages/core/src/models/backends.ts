@@ -152,8 +152,11 @@ export interface HttpBackendDecisionConfig {
  * - `chat-audio`: `POST /chat/completions` with an `input_audio` content
  *   part, for an audio language model served through a chat API only (an
  *   audio LLM on vLLM, Ollama's chat API, OpenAI's audio chat models).
+ * - `assemblyai`: `POST /transcribe`, AssemblyAI's Sync API. A backend made
+ *   from the AssemblyAI preset or on its domain uses it without being told
+ *   (`backendTranscriptionProtocol`); the probe never tries it elsewhere.
  */
-export type TranscriptionProtocol = "audio" | "chat-audio";
+export type TranscriptionProtocol = "audio" | "chat-audio" | "assemblyai";
 
 export interface TranscriptionBackendOptions {
   /**
@@ -164,7 +167,8 @@ export interface TranscriptionBackendOptions {
   protocol?: TranscriptionProtocol;
   /**
    * Longest stretch of audio sent in one request, in seconds. Unset, the
-   * transcription API gets ten-minute chunks (the upload limit) and a chat
+   * transcription API gets ten-minute chunks (the upload limit), AssemblyAI
+   * two-minute chunks, and a chat
    * audio model gets one-minute chunks: an audio language model such as
    * Qwen3-ASR takes about a minute at a time, and a speech model answering
    * through the transcription API in Qwen3-ASR's own format gets the same
@@ -246,6 +250,34 @@ interface ResolvedBase {
  */
 export type OcrNativeRuntime = "apple-vision" | "tesseract" | "gguf";
 
+/**
+ * A built-in speech-to-text runtime that needs no model file from Omnesis:
+ *   - `apple-speech` — Apple's on-device speech models (macOS 26 or later).
+ *     macOS downloads and owns the language models.
+ * Selected by a bare assignment string, like {@link OcrNativeRuntime}.
+ */
+export type TranscriberNativeRuntime = "apple-speech";
+
+export type NativeRuntime = OcrNativeRuntime | TranscriberNativeRuntime;
+
+/** Why a runtime that ships with macOS cannot run on this Mac yet. */
+export type NativeRuntimeIssue = "macos-too-old" | "tools-missing" | "tools-too-old";
+
+/**
+ * A runtime that ships with the gateway's operating system, as the model
+ * picker offers it. `issue` is a code clients translate; `reason` is the same
+ * thing in English for logs and terminals.
+ */
+export interface NativeRuntimeStatus {
+  /** The assignment value that selects it. */
+  id: NativeRuntime;
+  role: CapabilityRole;
+  name: string;
+  available: boolean;
+  issue?: NativeRuntimeIssue;
+  reason?: string;
+}
+
 export interface ResolvedLocal extends ResolvedBase {
   kind: "local";
   catalogId: string;
@@ -255,10 +287,10 @@ export interface ResolvedLocal extends ResolvedBase {
   available: boolean;
   reason?: string;
   /**
-   * Set when this resolves to a built-in OCR runtime rather than a catalog
-   * GGUF model (`modelPath` is then empty). The OCR loader dispatches on it.
+   * Set when this resolves to a built-in runtime rather than a catalog model
+   * (`modelPath` is then empty). The role's loader dispatches on it.
    */
-  nativeRuntime?: OcrNativeRuntime;
+  nativeRuntime?: NativeRuntime;
 }
 
 export interface ResolvedHttp extends ResolvedBase {
@@ -485,6 +517,8 @@ export interface BackendStatus {
    * for a role, instead of letting the user find out after assigning it.
    */
   verdicts?: CapabilityVerdict[];
+  /** The backend speaks a transcription-only API, so it serves the transcriber role and no other. */
+  transcriptionOnly?: true;
   /** Whether an API key is configured for this backend (value never exposed). */
   hasApiKey?: boolean;
   /** Where the effective API key came from, when the backend can report it. */
@@ -783,6 +817,12 @@ export interface InferenceOverview {
    * TypeSafe Jev. Absent on gateways that predate chat-model decisions.
    */
   decisionChatModels?: boolean;
+  /**
+   * Runtimes the gateway's operating system provides (Apple Vision and Apple
+   * Speech on a Mac), runnable or not. Absent off macOS and on gateways that
+   * predate them.
+   */
+  nativeRuntimes?: NativeRuntimeStatus[];
   assignments: Record<CapabilityRole, ResolvedAssignment>;
 }
 

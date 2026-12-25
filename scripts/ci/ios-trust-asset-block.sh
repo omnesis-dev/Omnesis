@@ -89,6 +89,34 @@ recorded_domain_after() {
   '
 }
 
+# Read a single snapshot. Each name needs its own resolver pointing only
+# at this sink. Scoped resolvers do not apply to ordinary system lookups.
+resolvers_loaded() {
+  scutil --dns 2>/dev/null | awk -v domains="${DOMAINS[*]}" -v port="$SINK_PORT" '
+    BEGIN {
+      n = split(domains, names, " ")
+      for (i = 1; i <= n; i++) required[names[i]] = 1
+    }
+    function check() {
+      if (domain in required) {
+        if (servers != 1 || address != "127.0.0.1" || service != port) invalid = 1
+        loaded[domain] = 1
+      }
+    }
+    /^DNS configuration / { scoped = 1 }
+    scoped { next }
+    /^resolver #/ { check(); domain = address = service = ""; servers = 0; next }
+    $1 == "domain" && $2 == ":" { domain = tolower($3) }
+    $1 ~ /^nameserver\[[0-9]+\]$/ && $2 == ":" { servers++; address = $3 }
+    $1 == "port" && $2 == ":" { service = $3 }
+    END {
+      check()
+      for (name in required) if (!(name in loaded)) invalid = 1
+      exit invalid
+    }
+  '
+}
+
 block() {
   if [[ "$(uname -s)" != Darwin ]]; then
     echo "::error::the iOS trust asset block is for macOS runners only" >&2
@@ -118,6 +146,18 @@ block() {
   configuration_start="$(sink_record_lines)"
   sudo dscacheutil -flushcache
   sudo killall -HUP mDNSResponder || true
+
+  # mDNSResponder reloads /etc/resolver asynchronously. Wait before the
+  # first lookup and clear any answers cached during the reload.
+  tries=0
+  until resolvers_loaded; do
+    ((++tries < 20)) || {
+      echo "::error::macOS did not load all trust asset resolvers on 127.0.0.1:$SINK_PORT" >&2
+      return 1
+    }
+    sleep 1
+  done
+  sudo dscacheutil -flushcache
 
   local refusals
   for domain in "${DOMAINS[@]}"; do

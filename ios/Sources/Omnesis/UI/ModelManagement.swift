@@ -42,19 +42,8 @@ enum ModelManagement {
         return .off
     }
 
-    /// Capability role → catalog role, the inverse of the gateway's
-    /// `CATALOG_TO_CAPABILITY`. `ocr` has no catalog role (its
-    /// catalog/local lifecycle is out of this surface's scope); it returns nil.
     static func catalogRole(for capabilityRole: String) -> String? {
-        switch capabilityRole {
-        case "embedder": "embed"
-        case "agent": "agent"
-        case "privacy-reviewer": "agent"
-        case "watch-compiler": "agent"
-        case "watch-judge": "agent"
-        case "transcriber": "transcribe"
-        default: nil
-        }
+        CapabilityMeta.catalogRole(for: capabilityRole)
     }
 
     /// How the gateway is told to assign a `PickerOption`.
@@ -140,6 +129,8 @@ enum ModelManagement {
             }
         }
 
+        out += claudeCodeOptions(capabilityRole: capabilityRole, overview: overview)
+
         // HTTP-backend models whose probe says they can serve this capability.
         for (key, backend) in overview.inference.backends.sorted(by: { $0.key < $1.key })
             where backend.type == "http"
@@ -220,6 +211,7 @@ enum ModelManagement {
                 isHttp: false
             ))
         }
+        out += claudeCodeBackends(optionCount: counts["claude-code"] ?? 0)
         if let anthropicCount = counts["anthropic"], anthropicCount > 0 {
             out.append(PickerBackend(
                 providerId: "anthropic",
@@ -346,7 +338,7 @@ enum ModelManagement {
     /// Backend names the gateway reserves for its built-in backends; an HTTP
     /// backend can't take one of these keys. Mirrors `RESERVED_BACKEND_NAMES`
     /// in the portal's `model-config.js`.
-    static let reservedBackendNames: Set<String> = ["local", "anthropic", "codex", "replay"]
+    static let reservedBackendNames: Set<String> = ["local", "anthropic", "codex", "claude-code", "replay"]
 
     /// Validate a proposed HTTP-backend name client-side, matching the portal's
     /// `nameValid` rule (`model-config.js`): non-blank, not a reserved word, and
@@ -402,6 +394,8 @@ enum ModelManagement {
         case "embedder": "Embedder"
         case "agent": "Agent"
         case "privacy-reviewer": "Privacy reviewer"
+        case "background-agent": "Brain agent"
+        case "entailment-verifier": "Entailment verifier"
         case "watch-compiler": "Watch compiler"
         case "watch-judge": "Watch judge"
         case "transcriber": "Transcriber"
@@ -639,18 +633,23 @@ extension ModelManagement {
         return backend
     }
 
-    /// The Add backend form's line under a preset's name.
-    static func addBackendNote(_ preset: ProviderPreset) -> String {
-        let note = "Configuring \(preset.name) — add your API key; the URL is pre-filled."
-        return preset.decision == nil ? note : note + " Its decision models are set up too, with the same key."
+    /// What the Add backend form says under a provider's name; nil is a server of the owner's own.
+    static func addBackendNote(_ preset: ProviderPreset?) -> String {
+        guard let preset else {
+            return String(localized: "Use any OpenAI-compatible server. Every model can choose from what it serves.")
+        }
+        return preset.decision == nil
+            ? String(localized: "Add your API key. The address is filled in.")
+            : String(localized: "One key serves its OpenAI-compatible models and its decision models.")
     }
 
-    /// What a backend serves, as its row in the Backends list says it.
+    /// What a backend serves, as its page says it.
     static func servesLabel(_ status: BackendStatus) -> String {
-        switch (status.servesOpenAI, status.decision != nil) {
-        case (true, true): "OpenAI-compatible and decision models"
-        case (false, true): "Decision models"
-        default: "OpenAI-compatible models"
+        if status.transcriptionOnly == true { return String(localized: "Speech-to-text models") }
+        return switch (status.servesOpenAI, status.decision != nil) {
+        case (true, true): String(localized: "OpenAI-compatible and decision models")
+        case (false, true): String(localized: "Decision models")
+        default: String(localized: "OpenAI-compatible models")
         }
     }
 
@@ -660,5 +659,28 @@ extension ModelManagement {
             trimmed = trimmed.dropLast()
         }
         return String(trimmed)
+    }
+}
+
+// MARK: - Claude Code
+
+extension ModelManagement {
+    /// The models of Claude Code on the gateway's computer that can serve a capability.
+    private static func claudeCodeOptions(capabilityRole: String, overview: ModelsOverview) -> [PickerOption] {
+        (overview.inference.claudeCode?.models(for: capabilityRole) ?? []).map { model in
+            PickerOption(
+                id: "claude-code/\(model.id)",
+                providerId: "claude-code",
+                label: model.name ?? model.id,
+                detail: "Claude Code",
+                apply: .assign(value: "claude-code/\(model.id)")
+            )
+        }
+    }
+
+    /// Claude Code as a choice of backend, when it has a model to offer.
+    private static func claudeCodeBackends(optionCount: Int) -> [PickerBackend] {
+        guard optionCount > 0 else { return [] }
+        return [PickerBackend(providerId: "claude-code", title: "Claude Code", url: nil, optionCount: optionCount, isHttp: false)]
     }
 }

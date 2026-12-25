@@ -449,6 +449,12 @@ export interface SourceDescriptor extends SourcePermissionDeclaration {
    */
   primaryCount?: "documents" | "analytics";
   /**
+   * Where a client suggests this source to someone who is choosing their first ones: lower comes
+   * first, and sources that name no rank follow in alphabetical order. Declare it only for a source
+   * most people have, spaced by tens so another can go between two.
+   */
+  catalogRank?: number;
+  /**
    * This source is hosted **by the gateway itself**, not synced or pushed by a
    * collector. The unified Web Pages dataset is the case: its documents arrive
    * via the browser extension's HTTP push and no collector ever syncs it.
@@ -738,6 +744,8 @@ export interface SerializedDescriptor {
   unitName?: string;
   /** See `SourceDescriptor.primaryCount`. */
   primaryCount?: "documents" | "analytics";
+  /** See `SourceDescriptor.catalogRank`. */
+  catalogRank?: number;
   /** See `SourceDescriptor.gatewayHosted`. */
   gatewayHosted?: boolean;
   /** See `SourceDescriptor.setupGuide`. */
@@ -878,6 +886,7 @@ export function serializeDescriptor(d: SourceDescriptor): SerializedDescriptor {
     description: d.description,
     unitName: d.unitName,
     primaryCount: d.primaryCount,
+    catalogRank: d.catalogRank,
     gatewayHosted: d.gatewayHosted,
     setupGuide: d.setupGuide,
     setupGuideContent: d.setupGuideContent,

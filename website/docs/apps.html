@@ -531,9 +531,11 @@ Expires in 599s. Scopes: admin, read, push:claim, write:apple-health, write:acti
 
         <h2 id="one-design-two-platforms">Finding your way around</h2>
         <p>
-          On iPhone, the chips under the search box limit a search to one or more sources: each adds
-          or removes a <code>source:</code> filter in the query, as described in
-          <a href="search#query-syntax">Query syntax</a>.
+          The chips under the search box limit a search to one or more sources: each adds or removes
+          a <code>source:</code> filter in the query, as described in
+          <a href="search#query-syntax">Query syntax</a>. Before a search, the screen lists the
+          query syntax with examples you can tap. Above the results, further chips narrow them by
+          source or type, and each result shows the people on it; tap one to open that person.
         </p>
         <p>
           Search results can show other documents with matching text, storage locations and
@@ -565,10 +567,20 @@ Expires in 599s. Scopes: admin, read, push:claim, write:apple-health, write:acti
         </p>
         <p>
           Both apps open on <a href="agent">the agent</a> chat. The menu reaches Search, Tasks,
-          Sources, People, Tell Omnesis and Audit, lists recent conversations, and carries Settings
-          and a new conversation at its foot. Swipe right (on the iPhone Tasks screen, from the left
-          edge), or use the menu button, and the screen you are on slides aside to uncover it; tap
-          the strip still showing to come back. There is no tab bar.
+          Sources, People, Tell Omnesis and Audit, starts with
+          <strong>Approvals waiting</strong> while something needs your decision, lists recent
+          conversations under a field that <a href="agent">searches all of them</a>, and carries
+          Settings and a new conversation at its foot. Swipe right (on the iPhone Tasks screen, from
+          the left edge), or use the menu button, and the screen you are on slides aside to uncover
+          it; tap the strip still showing to come back. There is no tab bar.
+        </p>
+        <p>
+          On a person's page you can merge them with someone else, undo a merge, and filter their
+          documents by source and by how they appear in them.
+          <strong>Possible duplicates</strong> and <strong>Merged people</strong> open from the
+          People screen; undoing a merge makes them separate people again. While Omnesis does not
+          know which address is yours, the People screen proposes the one you connected and asks you
+          to confirm it.
         </p>
         <p>
           On a wide screen (an iPad, or a foldable iPhone opened out) the app shows the menu as a
@@ -591,10 +603,29 @@ Expires in 599s. Scopes: admin, read, push:claim, write:apple-health, write:acti
           <a href="agent">The agent</a>.
         </p>
         <p>
-          <strong>Settings → Gateway</strong> holds Configure Models, Configure Devices, Policies,
-          and Authorize an MCP connection. The first three open as child pages; Authorize opens the
-          code-gated access flow (a sheet on iPhone) described under
+          <strong>Settings → Assistants</strong> holds Access and Policies, described under
           <a href="#privacy-controls">Privacy controls</a>.
+          <strong>Settings → Gateway</strong> holds Models, Devices, Gateway settings and Omnesis
+          Lab. A line in a warning colour under a row says what on that page needs you.
+        </p>
+        <p>
+          <strong>Settings → Gateway settings</strong>, on both phones, holds what the portal's
+          Settings page does for the gateway itself: <a href="agent">standing instructions</a>,
+          <a href="setup#connectivity">Connectivity</a>, <a href="operating#storage">Storage</a>,
+          the search index, the configuration,
+          <a href="updating#portal-fleet-update">updating the gateway</a> and installation
+          statistics. Configuration leaves out credentials' values and anything with a page of its
+          own. Before a change that would end the way this phone reaches the gateway, the app says
+          so and asks. Updating the gateway from a phone needs a gateway that accepts it; on one
+          that does not, the app shows the command to run on its computer. A setting the gateway is
+          too old to have says that the gateway needs an update.
+        </p>
+        <p>
+          <strong>Sources</strong> lists what is indexed. Its <strong>+</strong> button adds a
+          source that a collector reads, with the sign-in and settings the portal offers, or opens
+          the page of one you already added. A source whose sign-in lapsed shows
+          <strong>Sign in again</strong> in the list. See
+          <a href="sources#adding-a-source">Adding a source</a>.
         </p>
         <p>
           If you return within an hour, the app reopens the conversation you were using. After an
@@ -979,13 +1010,13 @@ Expires in 599s. Scopes: admin, read, push:claim, write:apple-health, write:acti
           Edits made while note processing is switched off are only saved.
         </p>
         <p>
-          On the portal, notes are grouped by capture day, with a
+          Notes are grouped by capture day, on the portal and in the apps, with a
           <strong>View combined note</strong> link to the day's searchable document. Expand
           <strong>Related to this day</strong> below the notes to see the dates they mention, each
           labelled <strong>Date mention</strong> with its kind, such as <strong>Event</strong> or
-          <strong>Deadline</strong>, as on the portal's Calendar. Selecting a date opens its entry
-          in the portal's time index. These links do not require the Brain and apply to the whole
-          day's notes.
+          <strong>Deadline</strong>, as on the portal's Calendar. On the portal, selecting a date
+          opens its entry in the time index. These references do not require the Brain and apply to
+          the whole day's notes.
         </p>
         <p>
           On iPhone, say <strong>“Hey Siri, Ask Omnesis”</strong>; Siri then asks what you want to
@@ -1318,28 +1349,54 @@ Expires in 599s. Scopes: admin, read, push:claim, write:apple-health, write:acti
 
         <h2 id="privacy-controls">Privacy controls</h2>
         <p>
+          <strong>Approvals waiting</strong> is the first row of the menu while anything waits for
+          your decision, with how many. It counts devices asking to join, apps asking to connect,
+          answers to review, new watches, changes to a watch's instructions and Claude tasks to
+          confirm, as far as the gateway offers them. When one kind waits, the row opens it; when
+          several do, it opens a page with one row for each. With nothing waiting, the row is not
+          there.
+        </p>
+        <p>
           The Audit screen lists what external agents asked and what left the gateway, and lets the
-          phone approve or deny each pending answer. While a decision is waiting, the Audit entry in
-          the menu carries a count. Opening or returning to the app presents a pending review, and a
-          new request can open while the app is already in front. Tapping a privacy-review
-          notification opens the review it names. Each review opens at its approval controls; scroll
-          up to inspect the answer and the reviewer's explanation before deciding. On iOS, speech
-          and microphone permissions are requested when you choose dictation or recording; opening a
-          review does not request them.
+          phone approve or deny each pending answer. Opening or returning to the app presents a
+          pending review, and a new request can open while the app is already in front. Tapping a
+          privacy-review notification opens the review it names. Each review opens at its approval
+          controls; scroll up to inspect the answer and the reviewer's explanation before deciding.
+          On iOS, speech and microphone permissions are requested when you choose dictation or
+          recording; opening a review does not request them.
         </p>
         <p>
           When an AI agent asks to connect, the phone gets a notification with no details in it. Tap
           it, or scan the QR code on the agent's approval page with the phone's camera, to open the
           request in the app, choose its access level, and approve or deny it; the same screen is
-          under <strong>Settings → Gateway → Authorize an MCP connection</strong>. Access levels and
-          the approval flow are described in
-          <a href="connect#bring-your-own-agent">Bring your own agent</a>.
+          under <strong>Settings → Access → + → Connect an agent → Enter code</strong>.
         </p>
         <p>
-          Privacy policies are read-only on the phone: <strong>Settings → Policies</strong> lists
-          every policy, marks the default, and opens each one's text, and an exchange reviewed under
-          a named policy says so on its detail screen. Edit policies in the portal under
-          <strong>Settings → Policies</strong>.
+          <strong>Settings → Access</strong> manages the agents once they are connected. It holds
+          the <a href="connect#connect-an-agent">connect guide</a>, with each agent's address and
+          commands to copy or share to its computer, and a page for each connection to rename it,
+          move it to another access level, remove it, or
+          <a href="connect#agent-hosts">bind it to its agent host</a>. An
+          <a href="setup#device-access-level">integration</a> is paired and given its access level
+          under Devices. These need a gateway that takes the owner's decisions from a phone; with an
+          older one the app offers only what that gateway accepts.
+        </p>
+        <p>
+          <strong>Settings → Policies</strong> lists every privacy policy and marks the default. Tap
+          <strong>+</strong> to create one from a built-in template. Open a policy to read or edit
+          it, a <a href="connect#privacy-policy">section at a time</a> or as one text, and use its
+          menu to see its version history, rename, duplicate or delete it. Before a change is saved,
+          the app names the rules it adds, removes or changes and the access it reaches;
+          <strong>Line by line</strong> opens every changed line. An older version can be compared
+          with the current one and restored. Changing policies needs a gateway that accepts changes
+          from a paired phone; with an older one the app says to update Omnesis and policies stay
+          readable. An exchange reviewed under a named policy says so on its detail screen.
+        </p>
+        <p>
+          <strong>Settings → Access → Approval hook</strong> sets up the
+          <a href="connect#approval-hook">external privacy approval service</a>, replaces its
+          password, or turns it off. The password is shown once, so copy it to your service before
+          closing that screen.
         </p>
         <p>
           A document can be deleted from its page or from a source's recent list, and the prompt

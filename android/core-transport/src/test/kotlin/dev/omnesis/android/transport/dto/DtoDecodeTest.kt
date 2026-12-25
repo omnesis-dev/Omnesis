@@ -382,6 +382,8 @@ class DtoDecodeTest {
         assertFalse(status("""{"taskNoteCapture":{"min":1,"max":1}}""").accessLevelEditing)
         assertFalse(status("""{"accessLevelEditing":{"min":2,"max":3}}""").accessLevelEditing)
         assertTrue(status("""{"accessLevelEditing":{"min":1,"max":1}}""").accessLevelEditing)
+        assertFalse(status("""{"accessLevelEditing":{"min":1,"max":1}}""").ownerActions)
+        assertTrue(status("""{"ownerActions":{"min":1,"max":1}}""").ownerActions)
     }
 
     @Test

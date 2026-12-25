@@ -36,25 +36,14 @@ vi.mock("@omnesis/agent", async (importOriginal) => {
   };
 });
 
-const nativePosix = process.platform === "darwin" || process.platform === "linux";
-const platformTestNames = {
-  status: nativePosix
-    ? "POSIX managed status uses login status without a plaintext auth file"
-    : "Windows reports unsupported managed policy without promoting authentication",
-  deviceLogin: nativePosix
-    ? "POSIX helper exit zero cannot promote plaintext credential login"
-    : "Windows refuses unsupported managed login before credential helper startup",
-  weakenedPolicy: nativePosix
-    ? "POSIX weakened effective policy blocks device login before helper startup"
-    : "Windows native policy refusal blocks managed device login before helper startup",
-};
-
 function inheritedHomeEnvironment(): NodeJS.ProcessEnv {
   return {
     ...(process.env.HOME === undefined ? {} : { HOME: process.env.HOME }),
     ...(process.env.USERPROFILE === undefined ? {} : { USERPROFILE: process.env.USERPROFILE }),
   };
 }
+
+const secretStore = process.platform === "win32" ? "windows-credential-manager" : "macos-keychain";
 
 const script = fileURLToPath(
   new URL("../../../agent/src/test-fixtures/fake-codex-app-server.mjs", import.meta.url),
@@ -83,6 +72,7 @@ async function fixture(extraEnv: NodeJS.ProcessEnv = {}) {
       PATH: process.env.PATH,
       ...inheritedHomeEnvironment(),
       OMNESIS_DESKTOP_MANAGED: "1",
+      OMNESIS_SECRET_STORE: secretStore,
       OMNESIS_FAKE_CODEX_VERSION: CODEX_RUNTIME_COMPAT.testedVersion,
       OMNESIS_SERVICE_INSTANCE: "desktop-0000000000000001",
       OMNESIS_CONFIG_DIR: dir,
@@ -101,20 +91,13 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
-test(platformTestNames.status, async () => {
+test("managed status uses login status without a plaintext auth file", async () => {
   const { dir, service } = await fixture();
-  if (nativePosix)
-    expect(await service.refresh()).toMatchObject({
-      loggedIn: true,
-      configured: true,
-      status: "ok",
-    });
-  else
-    expect(await service.refresh()).toMatchObject({
-      loggedIn: false,
-      status: "unreachable",
-      reason: expect.stringMatching(/isolated process policy/u),
-    });
+  expect(await service.refresh()).toMatchObject({
+    loggedIn: true,
+    configured: true,
+    status: "ok",
+  });
   await expectNoOwnedCredentialFile(dir);
 });
 
@@ -137,48 +120,44 @@ test.each([
   expect(await readFile(join(home, "auth.json"), "utf8")).toBe("invented earlier credential");
 });
 
-test(platformTestNames.deviceLogin, async () => {
+test("helper exit zero cannot promote plaintext credential login", async () => {
   const { dir, service } = await fixture({ OMNESIS_FAKE_CODEX_LOGIN_AUTO_COMPLETE: "1" });
-  if (!nativePosix) {
-    await expect(service.startDeviceLogin()).rejects.toThrow(/isolated process policy/u);
-    expect(service.getLoginFlow()).toBeNull();
-    await expectNoOwnedCredentialFile(dir);
-    return;
-  }
   await service.startDeviceLogin();
   await vi.waitFor(() =>
     expect(service.getLoginFlow()).toMatchObject({
       status: "failed",
-      reason: expect.stringMatching(/Keychain/),
+      reason: expect.stringMatching(/Keychain|system secret store/),
     }),
   );
 });
 
-test(platformTestNames.weakenedPolicy, async () => {
+test("weakened effective policy blocks device login before helper startup", async () => {
   const { service } = await fixture({ OMNESIS_FAKE_CODEX_SCENARIO: "managed-policy-refused" });
-  await expect(service.startDeviceLogin()).rejects.toThrow(
-    nativePosix ? /strict Keychain/u : /isolated process policy/u,
-  );
+  await expect(service.startDeviceLogin()).rejects.toThrow(/strict .* and history/u);
   expect(service.getLoginFlow()).toBeNull();
   expect(await service.refresh()).toMatchObject({
     loggedIn: false,
     status: "unreachable",
-    reason: expect.stringMatching(nativePosix ? /strict Keychain/u : /isolated process policy/u),
+    reason: expect.stringMatching(/strict .* and history/u),
   });
 });
 
 test("sign-out refuses a remaining scoped Keychain entry and only reports success after verified absence", async () => {
   const { dir, service } = await fixture();
-  const accounts = [
-    core.codexKeyringAccount(core.codexPaths(dir, "desktop-0000000000000001").home),
-    core.codexKeyringAccount(core.codexPaths(dir).home),
+  const entries = [
+    core.codexKeyringEntry(core.codexPaths(dir, "desktop-0000000000000001").home),
+    core.codexKeyringEntry(core.codexPaths(dir).home),
   ];
-  const absence = vi.spyOn(core, "confirmMacosKeychainEntriesAbsent").mockResolvedValue(false);
-  await expect(service.logout()).rejects.toThrow(/remains in Keychain/);
-  expect(absence).toHaveBeenCalledWith(accounts, {
-    backend: "macos-keychain",
-    service: core.CODEX_KEYRING_SERVICE,
-  });
+  const absence = vi.spyOn(core, "confirmOsSecretEntriesAbsent").mockResolvedValue(false);
+  await expect(service.logout()).rejects.toThrow(/sign-in remains in/);
+  expect(absence).toHaveBeenCalledWith(
+    entries.map((entry) => entry.account),
+    {
+      backend: secretStore,
+      service: entries[0]!.service,
+      layout: "keyring-crate",
+    },
+  );
   absence.mockResolvedValue(true);
   expect(await service.logout()).toMatchObject({ ok: true, status: { loggedIn: false } });
 });

@@ -27,6 +27,7 @@ import { parseArgs } from "node:util";
 const { values } = parseArgs({
   options: {
     cli: { type: "string" },
+    "npm-role": { type: "string" },
     "collector-cli": { type: "string" },
     "desktop-runtime": { type: "string" },
     version: { type: "string" },
@@ -34,8 +35,16 @@ const { values } = parseArgs({
 });
 assert(
   values.cli,
-  "Supply --cli /path/to/omnesis [--collector-cli /path/to/omnesis] [--desktop-runtime /path/to/runtime] [--version X.Y.Z]",
+  "Supply --cli /path/to/omnesis [--collector-cli /path/to/omnesis] [--npm-role gateway|collector] [--desktop-runtime /path/to/runtime] [--version X.Y.Z]",
 );
+const npmRole = values["npm-role"];
+if (npmRole !== undefined) {
+  assert(npmRole === "gateway" || npmRole === "collector", "Unknown npm role");
+  assert(
+    values.version && process.env.OMNESIS_RUNTIME_ARCHIVE,
+    "Supply the npm version and archive",
+  );
+}
 assert(process.getuid() !== 0, "Run the topology check as an unprivileged user");
 const listener = createServer();
 listener.listen(0, "127.0.0.1");
@@ -62,6 +71,30 @@ for (const signal of ["SIGINT", "SIGTERM"])
     process.exit(1);
   });
 
+// Keep only fixed diagnostic markers. Even a truncated daemon log can contain
+// pairing material, database paths or a recovery key.
+const daemonMarkers = [
+  "Startup page listening",
+  "memory budget:",
+  "Index reconciled",
+  "Cannot start:",
+  "GatewayLockHeldError",
+  "EADDRINUSE",
+  "EACCES",
+  "ENOENT",
+  "ENOSPC",
+  "EMFILE",
+  "ERR_DLOPEN_FAILED",
+  "SQLITE_BUSY",
+  "SQLITE_CANTOPEN",
+  "SQLITE_CORRUPT",
+  "SQLITE_NOTADB",
+  "SQLITE_IOERR",
+  "out of memory",
+  "passphrase",
+];
+const markerOverlap = Math.max(...daemonMarkers.map((marker) => marker.length)) - 1;
+
 function host(role, executable) {
   const home = join(scratch, role);
   const config = join(home, ".config/omnesis");
@@ -81,7 +114,8 @@ function host(role, executable) {
       "/sbin",
     ].join(":"),
     OMNESIS_CONFIG_DIR: config,
-    OMNESIS_RUNTIME_ARCHIVE: process.env.OMNESIS_RUNTIME_ARCHIVE,
+    OMNESIS_RUNTIME_ARCHIVE:
+      !npmRole || role === npmRole ? process.env.OMNESIS_RUNTIME_ARCHIVE : undefined,
     OMNESIS_TEST_HOST_ROOT: scratch,
     OMNESIS_GATEWAY_URL: url,
     OMNESIS_GATEWAY_PORT: String(port),
@@ -108,15 +142,20 @@ function host(role, executable) {
       cwd: home,
       env,
       detached: true,
-      stdio: ["ignore", capture ? "pipe" : "ignore", capture ? "pipe" : "ignore"],
+      stdio: ["ignore", capture ? "pipe" : "ignore", "pipe"],
     });
     children.add(child);
     child.once("close", () => children.delete(child));
     return child;
   }
-  async function invoke(command, args, expectConflict = false) {
+  async function invoke(command, args, mode = "command") {
+    const expectConflict = mode === "conflict";
+    const installing = mode === "install";
+    const started = performance.now();
     const child = start(args, true, command);
-    const timeout = setTimeout(() => kill(child, "SIGKILL"), 90_000);
+    // A cold npm invocation verifies and extracts the entire native archive.
+    // Time that separately and keep the command deadline for the installed CLI.
+    const timeout = setTimeout(() => kill(child, "SIGKILL"), installing ? 180_000 : 90_000);
     let out = "";
     let errorOutput = "";
     child.stderr.setEncoding("utf8").on("data", (chunk) => {
@@ -138,14 +177,31 @@ function host(role, executable) {
       return out.trim();
     } finally {
       clearTimeout(timeout);
+      if (args[0] === "--version")
+        process.stderr.write(
+          `${role} ${installing ? "npm install" : "--version"}: ${Math.round(performance.now() - started)}ms\n`,
+        );
     }
   }
   const run = (...args) => invoke(cli, args);
   let daemon;
+  let launch = 0;
+  function check() {
+    if (!daemon || (!daemon.failed && children.has(daemon))) return;
+    const reason = daemon.failed
+      ? "spawn failed"
+      : (daemon.signalCode ?? `exit ${daemon.exitCode}`);
+    const facts = [`launch ${launch}`, reason, ...daemon.markers];
+    throw new Error(`${role} daemon stopped unexpectedly (${facts.join(", ")})`);
+  }
   return {
     config,
     home,
     run,
+    async installNpm() {
+      assert.equal(await invoke(cli, ["--version"], "install"), values.version);
+      delete env.OMNESIS_RUNTIME_ARCHIVE;
+    },
     conflict: (command, newRole) =>
       invoke(
         resolve(command),
@@ -159,7 +215,7 @@ function host(role, executable) {
           "--no-model",
           "--no-service",
         ],
-        true,
+        "conflict",
       ),
     json: async (...args) => {
       const output = await run(...args, "--json");
@@ -182,17 +238,25 @@ function host(role, executable) {
         ...args,
       ),
     launch() {
-      daemon = start([role, role === "gateway" ? "serve" : "run"], false);
-      daemon.once("error", () => {
-        daemon.failed = true;
+      launch++;
+      const child = start([role, role === "gateway" ? "serve" : "run"], false);
+      daemon = child;
+      child.markers = new Set();
+      // Recognize markers split across pipe reads without buffering entire lines.
+      let carry = "";
+      child.stderr.setEncoding("utf8").on("data", (chunk) => {
+        const text = carry + chunk;
+        for (const marker of daemonMarkers) if (text.includes(marker)) child.markers.add(marker);
+        carry = text.slice(-markerOverlap);
+      });
+      child.once("error", () => {
+        child.failed = true;
       });
     },
-    check() {
-      if (daemon && (daemon.failed || !children.has(daemon)))
-        throw new Error(`${role} daemon stopped unexpectedly`);
-    },
+    check,
     async stop() {
-      if (!daemon || !children.has(daemon)) return;
+      if (!daemon) return;
+      check();
       const timeout = setTimeout(() => kill(daemon, "SIGKILL"), 20_000);
       try {
         kill(daemon, "SIGTERM");
@@ -222,6 +286,7 @@ async function exercise() {
     } while (Date.now() < deadline);
     throw new Error(`Timed out waiting for ${description}`);
   }
+  if (npmRole) await (npmRole === "gateway" ? gateway : collector).installNpm();
   const version = values.version ?? (await gateway.run("--version"));
   assert.equal(await gateway.run("--version"), version);
   assert.equal(await collector.run("--version"), version);

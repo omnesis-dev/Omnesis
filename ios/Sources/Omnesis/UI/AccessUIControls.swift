@@ -579,97 +579,6 @@ struct AccessBanner: View {
     }
 }
 
-/// A dialog centred over its screen, with text buttons under its message.
-struct AccessDialog: View {
-    struct Action {
-        let title: String
-        var destructive = false
-        let perform: () -> Void
-    }
-
-    let title: String
-    let message: String
-    let actions: [Action]
-
-    var body: some View {
-        ZStack {
-            Color.black.opacity(0.4).ignoresSafeArea()
-            VStack(alignment: .leading, spacing: 12) {
-                Text(title).accessText(.dialogTitle).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
-                Text(message).accessText(.subtitle, color: AccessUI.secondary).fixedSize(horizontal: false, vertical: true)
-                HStack(spacing: 28) {
-                    Spacer(minLength: 0)
-                    ForEach(Array(actions.enumerated()), id: \.offset) { _, action in
-                        Button(action: action.perform) {
-                            Text(action.title)
-                                .accessText(.button, color: action.destructive ? Theme.danger : Theme.accent)
-                                .frame(minHeight: 44)
-                                .contentShape(.rect)
-                        }.buttonStyle(.plain)
-                    }
-                }
-                .padding(.top, 8)
-            }
-            .padding([.top, .horizontal], 24)
-            .padding(.bottom, 12)
-            .frame(maxWidth: 320)
-            .background(AccessUI.surface, in: .rect(cornerRadius: 20))
-            .padding(.horizontal, 32)
-            .accessibilityAddTraits(.isModal)
-        }
-    }
-}
-
-/// The menu a bar's "more" button opens, under that button.
-struct AccessMenu: View {
-    struct Item: Identifiable {
-        let title: String
-        let symbol: String
-        let perform: () -> Void
-        var id: String {
-            title
-        }
-    }
-
-    let items: [Item]
-    let dismiss: () -> Void
-
-    var body: some View {
-        ZStack(alignment: .topTrailing) {
-            Color.black.opacity(0.001).ignoresSafeArea().onTapGesture(perform: dismiss).accessibilityHidden(true)
-            VStack(spacing: 0) {
-                ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-                    Button {
-                        dismiss()
-                        item.perform()
-                    } label: {
-                        HStack(spacing: 14) {
-                            Image(systemName: item.symbol)
-                                .font(.system(size: 17))
-                                .foregroundStyle(Theme.textPrimary)
-                                .frame(width: 24)
-                                .accessibilityHidden(true)
-                            Text(item.title).accessText(.barAction)
-                            Spacer(minLength: 0)
-                        }
-                        .padding(.horizontal, 16)
-                        .frame(minHeight: 48)
-                        .contentShape(.rect)
-                    }
-                    .buttonStyle(.plain)
-                    if index < items.count - 1 { AccessDivider() }
-                }
-            }
-            .frame(width: 250)
-            .background(AccessUI.surface, in: .rect(cornerRadius: AccessUI.cardRadius))
-            .overlay { RoundedRectangle(cornerRadius: AccessUI.cardRadius).strokeBorder(AccessUI.divider) }
-            .shadow(color: .black.opacity(0.3), radius: 24, y: 8)
-            .padding(.top, AccessUI.barHeight - 4)
-            .padding(.trailing, AccessUI.inset - 8)
-        }
-    }
-}
-
 #if DEBUG
 #Preview("Controls") {
     ScrollView {
@@ -705,15 +614,6 @@ struct AccessMenu: View {
         .padding(AccessUI.inset)
     }
     .background(Theme.bgPrimary)
-    .overlay { AccessMenu(items: [.init(title: "New access level", symbol: "plus") {}], dismiss: {}) }
-}
-
-#Preview("Dialog") {
-    Theme.bgPrimary.ignoresSafeArea().overlay {
-        AccessDialog(title: "Delete “Notes capture”?", message: "This cannot be undone.", actions: [
-            .init(title: "Cancel") {}, .init(title: "Delete", destructive: true) {},
-        ])
-    }
 }
 #endif
 #endif

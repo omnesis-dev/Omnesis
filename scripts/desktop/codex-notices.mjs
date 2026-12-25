@@ -14,8 +14,8 @@ import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const CODEX_NOTICE_SOURCE = Object.freeze({
-  version: "0.172.0",
-  commit: "3d86e43b075adeba2193ec5c22ac92f55afd82e6",
+  version: "0.179.0",
+  commit: "def35dcf1e9d26e96d542cbe87d9db15d088cb6b",
   LICENSE: "d17f227e4df5da1600391338865ce0f3055211760a36688f816941d58232d8dc",
   NOTICE: "9d71575ecfd9a843fc1677b0efb08053c6ba9fd686a0de1a6f5382fd3c220915",
 });
@@ -79,8 +79,10 @@ export function stageCodexNotices({ target, architecture, dependencyRoots, platf
   let wrappers = 0;
   let native = 0;
   const files = new Map(Object.entries(source));
+  const system = { darwin: "apple-darwin", linux: "unknown-linux-musl", win32: "pc-windows-msvc" };
+  if (!Object.hasOwn(system, platform)) throw new Error("Unsupported SDK notice platform");
   const cpu = architecture === "arm64" ? "aarch64" : "x86_64";
-  const triple = `${cpu}-${platform === "linux" ? "unknown-linux-musl" : "apple-darwin"}`;
+  const triple = `${cpu}-${system[platform]}`;
   for (const root of roots) {
     for (const [name, expected, isNative] of [
       ["codex", CODEX_NOTICE_SOURCE.version, false],

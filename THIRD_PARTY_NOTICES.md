@@ -79,11 +79,11 @@ Omnesis's AGPL. The dependency distributions retain their upstream notices.
 
 ## Codex runtime
 
-The desktop runtime includes **OpenAI Codex 0.171.0**, under **Apache-2.0**.
+The desktop runtime includes **OpenAI Codex 0.179.0**, under **Apache-2.0**.
 Its audited source is commit
-[`ccf9be8cc458bd6b8336fe84d68d8893f2691a5e`](https://github.com/openai/codex/tree/ccf9be8cc458bd6b8336fe84d68d8893f2691a5e).
-The unmodified upstream [license](https://github.com/openai/codex/blob/ccf9be8cc458bd6b8336fe84d68d8893f2691a5e/LICENSE)
-and [notice](https://github.com/openai/codex/blob/ccf9be8cc458bd6b8336fe84d68d8893f2691a5e/NOTICE)
+[`def35dcf1e9d26e96d542cbe87d9db15d088cb6b`](https://github.com/openai/codex/tree/def35dcf1e9d26e96d542cbe87d9db15d088cb6b).
+The unmodified upstream [license](https://github.com/openai/codex/blob/def35dcf1e9d26e96d542cbe87d9db15d088cb6b/LICENSE)
+and [notice](https://github.com/openai/codex/blob/def35dcf1e9d26e96d542cbe87d9db15d088cb6b/NOTICE)
 are retained under `scripts/desktop/licenses/codex/` and copied to the bundled
 runtime's `licenses/codex/`. The notice includes the upstream Ratatui attribution.
 These third-party texts are not relicensed under Omnesis's AGPL.
@@ -112,8 +112,12 @@ catalog (`api.json?type=decision`) under the same license, recorded in
 `packages/gateway/models-dev/decision-snapshot.json`.
 
 Provider SVG logos are fetched by the gateway at runtime and cached locally.
-They are not bundled in the repository or published packages. The marks remain
-the property of their respective owners; see `TRADEMARKS.md`.
+They are not bundled in the repository or published packages, except the
+AssemblyAI logo in `packages/gateway/src/models/bundled-logos.ts`, which
+Models.dev does not have. It is adapted from
+[Lobe Icons](https://github.com/lobehub/lobe-icons) 1.107.0, Copyright (c) 2023
+LobeHub, licensed under MIT. The marks remain the property of their respective
+owners; see `TRADEMARKS.md`.
 
 ---
 
@@ -347,7 +351,8 @@ descriptor at `packages/providers/hermes/src/icons.ts`, is rendered from the
 
 `packages/gateway/portal/img/agents/antigravity.svg` is the Antigravity icon
 (`icons/antigravity-color.svg`) from [LobeHub Icons](https://github.com/lobehub/lobe-icons)
-(npm package `@lobehub/icons-static-svg` 1.95.1), with its sizing attributes removed:
+(npm package `@lobehub/icons-static-svg` 1.95.1), with its sizing attributes removed,
+and `antigravity.png` beside it is a raster of the same drawing:
 
 > Copyright (c) 2023 LobeHub
 >
@@ -540,11 +545,11 @@ The patch also modifies the bundled NumKong ARM64 capability header to include
 capability detection to x86 targets. NumKong is Apache-2.0;
 its original copyright and license notices remain in the distribution.
 
-The WhatsApp provider installs `@whiskeysockets/baileys@7.2.0`
+The WhatsApp provider installs `@whiskeysockets/baileys@7.2.4`
 (MIT, Rajeh Taher) modified by
-`patches/@whiskeysockets+baileys+7.2.0.patch`, applied by `patch-package`
-on install. The patch advertises the native macOS platform for full-history
-desktop pairing. The package retains its upstream MIT license notice. Its
+`patches/@whiskeysockets+baileys+7.2.4.patch`, applied by `patch-package`
+on install. The patch advertises the native macOS platform and its DARWIN web
+sub-platform for full-history desktop pairing. The package retains its upstream MIT license notice. Its
 Signal-protocol dependency `libsignal@7` (MIT) and the WebAssembly core it
 runs on, `baileys-core` / `@whiskeysockets/baileys-core` (MIT, with the
 notices of its compiled Rust crates in `THIRD_PARTY_LICENSES.md`), are
@@ -603,7 +608,7 @@ own source-availability / notice obligations.
 - `expand-template@2.0.3` — MIT OR WTFPL
 - `fast-sha256@1.3.0` — Unlicense (public domain dedication)
 - `tslib@2.8.1` — 0BSD
-- `postal-mime@2.7.4` — MIT-0
+- `postal-mime@4.2.1` — MIT-0
 
 ## 8. Android Google sign-in dependencies
 

@@ -325,7 +325,7 @@ final class DesktopSettingsRenderTests: XCTestCase {
         }
     }
 
-    func testAIReadyWithChatGPTSaysSoAtTheTop() async throws {
+    func testAIReadyWithChatGPTShowsItsModelInTheAnswersRowAndNoNotice() async throws {
         let store = try store()
         try await render(
             DesktopModelsView(
@@ -334,11 +334,12 @@ final class DesktopSettingsRenderTests: XCTestCase {
             ),
             store: store, name: "ai-ready-chatgpt"
         ) { view in
-            XCTAssertTrue(try self.text("Omnesis can answer questions", in: view))
-            XCTAssertTrue(try self.text("ChatGPT", in: view))
-            XCTAssertTrue(try self.text("Ready", in: view))
-            XCTAssertNotNil(try? DesktopAccessibilityDriver.element("ai-hero-change", in: view))
-            XCTAssertTrue(try self.text("Change model or service", in: view))
+            let answers = try DesktopAccessibilityDriver.element("model-capability-agent", in: view)
+            XCTAssertTrue(try XCTUnwrap(answers.accessibilityTextValue()).contains("fictional-chat-5 · ChatGPT"))
+            let chatGPT = try DesktopAccessibilityDriver.element("ai-provider-chatgpt", in: view)
+            XCTAssertEqual(chatGPT.accessibilityTextValue(), "Connected")
+            XCTAssertNil(try? DesktopAccessibilityDriver.element("ai-hero", in: view))
+            XCTAssertNil(try? DesktopAccessibilityDriver.element("ai-hero-change", in: view))
         }
     }
 
@@ -505,6 +506,66 @@ final class DesktopSettingsRenderTests: XCTestCase {
         }
     }
 
+    func testAgentModelDefaultsAndOverrides() async throws {
+        let store = try store()
+        let capabilities = [
+            ("privacy-reviewer", "Privacy reviewer"), ("background-agent", "Brain agent"), ("watch-compiler", "Watch compiler"),
+            ("watch-judge", "Watch judge"), ("entailment-verifier", "Entailment verifier"),
+        ].map { CapabilityMeta(role: $0.0, title: $0.1, description: "Fictional background work.", icon: "bot", fallbackRole: "agent") }
+        let base = try Self.overview(chatGPTSignedIn: true, answering: true)
+        for overridden in [false, true] {
+            var displays = base.assignmentDisplays
+            var assignments = base.inference.assignments
+            var settings: [String: ModelSettings] = [:]
+            let name = overridden ? "fictional-chat-5-mini" : "fictional-chat-5"
+            for capability in capabilities {
+                displays[capability.role] = ModelDisplay(providerId: "codex", providerLabel: "Codex", modelName: name, available: true, configured: true)
+                assignments[capability.role] = ResolvedAssignment(kind: "codex", available: true, model: name)
+                settings[capability.role] = ModelSettings(assignment: overridden ? "codex/" + name : nil, values: ModelBehaviorValues())
+            }
+            let overview = ModelsOverview(
+                assignmentDisplays: displays, capabilities: [try XCTUnwrap(base.capabilities.first)] + capabilities,
+                inference: InferenceOverview(backends: [:], codex: base.inference.codex, assignments: assignments),
+                catalog: base.catalog, installed: base.installed, modelSettings: settings
+            )
+            let page = DesktopModelsView(initialOverview: overview, loadModels: false)
+            try await render(page, store: store, name: overridden ? "ai-model-overrides" : "ai-model-defaults") { view in
+                for capability in capabilities {
+                    let card = try DesktopAccessibilityDriver.element("model-capability-" + capability.role, in: view)
+                    let value = try XCTUnwrap(card.accessibilityTextValue())
+                    XCTAssertTrue(value.contains(name))
+                    XCTAssertEqual(value.contains("Uses the Agent model"), !overridden)
+                    XCTAssertFalse(value.contains("Override"))
+                }
+            }
+        }
+    }
+
+    func testPrivacyReviewDefaultsToAnswersUntilOverridden() async throws {
+        let store = try store()
+        for overridden in [false, true] {
+            let saved = overridden ? #""codex/fictional-chat-5""# : "null"
+            let overview = try Self.decode(ModelsOverview.self, """
+            {
+              "assignmentDisplays": {"privacy-reviewer":{"providerId":"codex","providerLabel":"Codex","modelName":"fictional-chat-5","available":true,"configured":true}},
+              "capabilities": [{"role":"privacy-reviewer","title":"Privacy reviewer","description":"Checks answers.","icon":"shield","fallbackRole":"agent"}],
+              "inference": {"backends":{},"assignments":{"privacy-reviewer":{"kind":"codex","available":true,"model":"fictional-chat-5"}}},
+              "modelSettings": {"privacy-reviewer":{"assignment":\(saved),"values":{}}},
+              "catalog": [], "installed": []
+            }
+            """)
+            let model = DesktopAISettingsModel(context: nil, overview: overview)
+            let page = DesktopModelCapabilityPage(role: "privacy-reviewer", model: model)
+            try await render(page, store: store, name: overridden ? "ai-reviewer-override" : "ai-reviewer-default") { view in
+                XCTAssertTrue(try self.text("Use Agent model", in: view))
+                XCTAssertTrue(try self.text("Using fictional-chat-5 · ChatGPT", in: view))
+                XCTAssertFalse(try self.text("Override", in: view))
+                XCTAssertEqual(overview.capabilities.first?.modelChoiceLabel(in: overview), overridden ? nil : "Uses the Agent model")
+                XCTAssertFalse(try self.text("This work is skipped.", in: view))
+            }
+        }
+    }
+
     func testCapabilityPageWithNoModelOffersOnlyServicesThatCanDoTheWork() async throws {
         let store = try store()
         let model = try DesktopAISettingsModel(context: nil, overview: Self.overview(chatGPTSignedIn: false, answering: false))
@@ -514,6 +575,38 @@ final class DesktopSettingsRenderTests: XCTestCase {
             XCTAssertTrue(try self.text("no service Omnesis offers can", in: view))
             XCTAssertNil(try? DesktopAccessibilityDriver.element("model-choice-transcriber-none", in: view), "Nothing to turn off")
             XCTAssertFalse(try self.text("Use another AI service", in: view))
+        }
+    }
+
+    func testCapabilityPageOffersTheModelBuiltIntoMacOSAndSaysHowToSetItUp() async throws {
+        func model(issue: String?) throws -> DesktopAISettingsModel {
+            let base = try Self.overview(chatGPTSignedIn: false, answering: false)
+            return DesktopAISettingsModel(context: nil, overview: ModelsOverview(
+                assignmentDisplays: ["transcriber": ModelDisplay(
+                    providerId: "local", providerLabel: "Local", modelName: "Apple Speech", available: issue == nil, configured: true
+                )],
+                capabilities: base.capabilities,
+                inference: InferenceOverview(
+                    backends: [:],
+                    assignments: ["transcriber": ResolvedAssignment(kind: "local", available: issue == nil, nativeRuntime: "apple-speech")],
+                    nativeRuntimes: [NativeRuntimeStatus(
+                        id: "apple-speech", role: "transcriber", name: "Apple Speech", available: issue == nil, issue: issue
+                    )]
+                ),
+                catalog: [], installed: []
+            ))
+        }
+        let ready = try DesktopModelCapabilityPage(role: "transcriber", model: model(issue: nil))
+        try await render(ready, store: store(), name: "ai-capability-native") { view in
+            XCTAssertTrue(try self.text("Using Apple Speech · Built into macOS", in: view))
+            XCTAssertNotNil(try? DesktopAccessibilityDriver.element("model-choice-transcriber-apple-speech", in: view))
+            XCTAssertTrue(try self.text("first three preferred languages", in: view))
+        }
+        let missing = try DesktopModelCapabilityPage(role: "transcriber", model: model(issue: "tools-missing"))
+        try await render(missing, store: store(), name: "ai-capability-native-setup") { view in
+            XCTAssertTrue(try self.text("Apple Speech can’t run yet", in: view))
+            XCTAssertTrue(try self.text("xcode-select --install", in: view))
+            XCTAssertNil(try? DesktopAccessibilityDriver.element("model-choice-transcriber-apple-speech", in: view))
         }
     }
 
@@ -530,6 +623,35 @@ final class DesktopSettingsRenderTests: XCTestCase {
             XCTAssertNotNil(try? DesktopAccessibilityDriver.element("settings-collecting", in: view))
             XCTAssertFalse(try self.text("Nearby connection", in: view))
             XCTAssertFalse(try self.text("Looking for your library", in: view))
+        }
+    }
+
+    func testGeneralLinksToTheAccountOnlyWhenTheLibraryIsConnectedToOne() async throws {
+        func status(_ json: String) throws -> CloudRelayStatus {
+            try Self.decode(CloudRelayStatus.self, json)
+        }
+        let relay = #""config":{"relayUrl":"https://relay.example.com"}"#
+        XCTAssertNil(DesktopGeneralSettingsView.accountPage(nil))
+        XCTAssertNil(try DesktopGeneralSettingsView.accountPage(status(#"{"enabled":true,\#(relay)}"#)))
+        XCTAssertNil(try DesktopGeneralSettingsView.accountPage(status(#"{"enabled":true,"account":{"linked":true}}"#)))
+        let insecure = #"{"enabled":true,"account":{"linked":true},"config":{"relayUrl":"http://relay.example.com"}}"#
+        XCTAssertNil(try DesktopGeneralSettingsView.accountPage(status(insecure)))
+        let linked = #"{"enabled":true,"account":{"linked":true},\#(relay)}"#
+        XCTAssertEqual(
+            try DesktopGeneralSettingsView.accountPage(status(linked))?.absoluteString, "https://relay.example.com/_relay/account"
+        )
+        try await exercise { _ in
+            DesktopGeneralSettingsView()
+        } check: { hosting in
+            let request = try await next("GET", "/admin/cloud-relay")
+            XCTAssertNil(try? DesktopAccessibilityDriver.element("settings-manage-account", in: hosting))
+            request.reply(linked)
+            try await waitFor { (try? DesktopAccessibilityDriver.element("settings-manage-account", in: hosting)) != nil }
+            XCTAssertTrue(try self.text("Manage my account", in: hosting))
+        }
+        let store = try store()
+        try await render(DesktopGeneralSettingsView(relay: status(linked)), store: store, name: "general-account") { view in
+            XCTAssertNotNil(try? DesktopAccessibilityDriver.element("settings-manage-account", in: view))
         }
     }
 

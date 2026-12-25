@@ -8,13 +8,13 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dev.omnesis.android.delivery.PushHealthCoordinator
 import dev.omnesis.android.delivery.PushHealthUiState
-import dev.omnesis.android.designsystem.components.NoticeGroup
+import dev.omnesis.android.designsystem.components.NoticeUi
 import dev.omnesis.android.designsystem.components.SourceIconModel
 import dev.omnesis.android.session.SessionManager
 import dev.omnesis.android.sources.SourceCatalog
 import dev.omnesis.android.transport.dto.IndexStats
-import dev.omnesis.android.transport.dto.OmnesisJson
 import dev.omnesis.android.transport.dto.InternalSource
+import dev.omnesis.android.transport.dto.OmnesisJson
 import dev.omnesis.android.transport.dto.PendingSourceRemoval
 import dev.omnesis.android.transport.dto.SourceRecord
 import dev.omnesis.android.transport.dto.SourceSyncStatus
@@ -23,6 +23,8 @@ import dev.omnesis.android.transport.ws.DeviceSocket.ConnectionState
 import dev.omnesis.android.transport.ws.DeviceSocket.WsEvent
 import dev.omnesis.android.ui.common.Loadable
 import dev.omnesis.android.ui.common.reloading
+import dev.omnesis.android.ui.sources.add.SourceAttention
+import dev.omnesis.android.ui.sources.add.listed
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -31,13 +33,12 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import javax.inject.Inject
 
 /**
  * Overview hero stats for the Sources screen. Ported from the iOS `OverviewCard`: the
  * indexing pill word/percent is derived from [enabled] + [totalIndexed] vs [totalDocs],
- * and the stat cells read [sourceCount]/[totalDocs]/[totalChunks]/[diskBytes].
+ * and the stat cells read [sourceCount]/[totalDocs]/[diskBytes].
  *
  * [indexLabel] and [diskSize] are retained pre-formatted strings for older call sites; the
  * screen prefers the structured fields when rendering the three-state pill / stat grid.
@@ -45,9 +46,7 @@ import javax.inject.Inject
 data class SourcesOverview(
     val sourceCount: Int,
     val totalDocs: Int?,
-    val totalChunks: Int?,
     val diskSize: String?,
-    val embeddingModel: String?,
     val indexLabel: String,
     val enabled: Boolean = true,
     val totalIndexed: Int? = null,
@@ -60,30 +59,24 @@ data class SourcesOverview(
 data class SourceRowUi(
     val sourceId: String,
     val label: String,
-    val accountId: String,
+    /** The account it reads, where naming it tells two sources apart. */
+    val account: String?,
     val icon: SourceIconModel,
-    val countLabel: String?,
     val syncState: String,
-    val percentIndexed: Double?,
-    val hostDevice: String?,
-    val lastActivity: String?,
-    val progressPercent: Double?,
-    val progressMessage: String?,
     val paused: Boolean = false,
+    val lastSyncAt: String? = null,
+    val percentIndexed: Double? = null,
+    val progressPercent: Double? = null,
+    val progressMessage: String? = null,
     /** Items the running step has gone through, and how many it covers when known. */
     val progressDone: Int? = null,
     val progressTotal: Int? = null,
-    val count: Int? = null,
-    val unit: String? = null,
-    val activityAgo: String? = null,
-    /** Gateway-internal source (a dataset the gateway hosts itself): read-only, no sync actions. */
-    val isInternal: Boolean = false,
-    /**
-     * The gateway's notices for this source, one group per device that has any. The
-     * row shows one icon at the most severe level; the sheet lists every group.
-     */
-    val noticeGroups: List<NoticeGroup> = emptyList(),
+    /** The gateway's most serious notice about the source, on any of its devices. */
+    val worstNotice: NoticeUi? = null,
 )
+
+/** A source whose data is still being deleted. */
+data class SourceRemovalUi(val sourceId: String, val label: String, val icon: SourceIconModel)
 
 data class SourcesContent(
     val overview: SourcesOverview,
@@ -93,7 +86,10 @@ data class SourcesContent(
      * inline refresh banner between the overview and the list (iOS shows the same `Label`).
      */
     val refreshError: Throwable? = null,
-    val pendingRemovals: List<PendingSourceRemoval> = emptyList(),
+    val removals: List<SourceRemovalUi> = emptyList(),
+    /** Sign-ins to renew and permissions to give, across every source. */
+    val attention: SourceAttention = SourceAttention(),
+    val deviceNames: Map<String, String> = emptyMap(),
 )
 
 @HiltViewModel
@@ -308,38 +304,24 @@ class SourcesViewModel @Inject constructor(
         val internalIds = snap.inner.map { it.id }.toSet()
         val rows = all
             .map { record ->
-                val docCount = status?.documents?.bySource?.get(record.id)
-                val unitCount = status?.documents?.unitCountBySource?.get(record.id) ?: docCount
                 val st = snap.syncById[record.id]
-                val activity = status?.latestActivityBySource?.get(record.id)
-                val unit = catalog.unitName(record.id)
                 SourceRowUi(
                     sourceId = record.id,
                     label = catalog.label(record.id),
-                    accountId = record.accountId,
+                    account = record.accountId.takeUnless { it == "local" || record.id in internalIds },
                     icon = catalog.iconModel(record.id),
-                    countLabel = unitCount?.let { catalog.unitLabel(record.id, it) },
                     syncState = if (record.archived) "historical" else st?.state ?: "idle",
+                    paused = !record.enabled && !record.archived,
+                    lastSyncAt = st?.lastSyncAt,
                     percentIndexed = index?.bySource?.get(record.id)?.percentIndexed,
-                    hostDevice = if (record.archived) record.archivedDevices.joinToString { it.name } else rowDeviceLabel(
-                        st,
-                        snap.deviceNames[record.deviceId]?.takeIf { it.isNotBlank() }
-                            ?: if (record.id in internalIds) "Gateway" else null,
-                    ),
-                    lastActivity = activity?.let { activityTitle(it) },
                     progressPercent = st?.progress?.let { progressPercent(it) },
                     progressMessage = st?.progress?.message?.takeIf { it.isNotBlank() },
                     progressDone = st?.progress?.processed,
                     progressTotal = st?.progress?.total,
-                    paused = !record.enabled && !record.archived,
-                    count = unitCount,
-                    unit = unitCount?.let { pluralizeUnit(unit, it) },
-                    activityAgo = activity?.let { formatTimeAgo(it.latestActivityAt) },
-                    isInternal = record.id in internalIds,
-                    noticeGroups = if (record.archived) emptyList() else noticeGroups(st) { snap.deviceNames[it] },
+                    worstNotice = if (record.archived) null else worstNotice(st),
                 )
             }
-            .sortedWith(compareBy({ it.label.lowercase() }, { it.accountId.lowercase() }))
+            .sortedWith(compareBy({ it.label.lowercase() }, { it.account.orEmpty().lowercase() }))
 
         val total = status?.documents?.total
         val indexed = index?.totalIndexed
@@ -347,9 +329,7 @@ class SourcesViewModel @Inject constructor(
         val overview = SourcesOverview(
             sourceCount = snap.sources.size + snap.inner.size,
             totalDocs = total,
-            totalChunks = index?.totalChunks,
             diskSize = formatBytes(status?.onDiskBytes),
-            embeddingModel = index?.model?.name?.takeIf { it.isNotBlank() },
             indexLabel = when {
                 index == null || !index.enabled -> "Indexer off"
                 index.state == "running" -> "Indexing"
@@ -360,7 +340,13 @@ class SourcesViewModel @Inject constructor(
             totalIndexErrors = index?.totalIndexErrors,
             diskBytes = status?.onDiskBytes,
         )
-        return SourcesContent(overview, rows, pendingRemovals = snap.pendingRemovals)
+        return SourcesContent(
+            overview,
+            rows,
+            removals = snap.pendingRemovals.map { SourceRemovalUi(it.id, catalog.label(it.id), catalog.iconModel(it.id)) },
+            attention = SourceAttention.of(snap.sources.listed(), snap.syncById),
+            deviceNames = snap.deviceNames,
+        )
     }
 }
 
@@ -384,23 +370,6 @@ internal fun progressPercent(prog: SourceSyncStatus.Progress): Double? {
         return (done.toDouble() / total * 100).coerceIn(0.0, 100.0)
     }
     return null
-}
-
-/**
- * Latest-activity title. Documents fall back to "(untitled)"; analytics rows use the
- * table's display name. Reads the [kind] discriminator off the record — never branches on a
- * source name. Mirrors the iOS `activityTitle`.
- */
-private fun activityTitle(a: StatusSnapshot.LatestActivity): String? = when (a.kind) {
-    "document" -> a.title?.takeIf { it.isNotBlank() } ?: "(untitled)"
-    "analytics" -> (a.tableDisplayName ?: a.tableName)?.takeIf { it.isNotBlank() }
-    else -> null
-}
-
-/** "emails" / "email" — singularize the provider plural for count==1; generic, never branched. */
-private fun pluralizeUnit(plural: String?, count: Int): String {
-    val noun = plural?.takeIf { it.isNotBlank() } ?: "docs"
-    return if (count == 1) noun.removeSuffix("s").ifEmpty { noun } else noun
 }
 
 private fun formatBytes(bytes: Long?): String? {

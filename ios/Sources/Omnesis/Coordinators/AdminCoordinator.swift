@@ -34,6 +34,7 @@ final class AdminCoordinator {
 
     private(set) var sources: [SourceRecord] = []
     private(set) var pendingSourceRemovals: [PendingSourceRemoval] = []
+    let historyImports = HistoryImports()
     /// Gateway-internal sources (a dataset the gateway hosts itself) from the same
     /// `/admin/sources` envelope. Rendered as read-only rows — counters,
     /// recent documents, per-document delete — with no sync actions.
@@ -56,6 +57,8 @@ final class AdminCoordinator {
     /// override. Populated from `/source-meta` alongside the icon maps.
     private(set) var sourceLabelByType: [String: String] = [:]
     private(set) var sourceLabelById: [String: String] = [:]
+    /// The provider behind each source type, as its descriptor names it.
+    private(set) var sourceProviderByType: [String: SerializedDescriptor.Provider] = [:]
     /// Per-source brand colors declared by the provider package — bg
     /// for dark-mode surface fills, accent for chrome. Populated from
     /// `/source-meta` alongside icons and labels. Consumed by the
@@ -71,14 +74,6 @@ final class AdminCoordinator {
     /// sent again whenever the socket connects (see `LocalSyncStatusLedger`).
     @ObservationIgnored
     private var publishedSyncStatuses = LocalSyncStatusLedger()
-    /// Per-source-type unit name ("gmail" → "emails", "strava" →
-    /// "activities") declared by the provider package via
-    /// `SourceDescriptor.unitName`. Populated from
-    /// `/admin/source-descriptors`. Consumers (e.g. the agent search
-    /// summary) read from here so source-specific nouns stay owned by
-    /// the provider package — adding a new provider with `unitName:
-    /// "voicemails"` automatically labels its results correctly.
-    private(set) var sourceUnitNameByType: [String: String] = [:]
     /// Source types whose descriptor is marked experimental. The search
     /// tab's source chips leave them out unless the gateway runs in
     /// experimental mode.
@@ -92,11 +87,11 @@ final class AdminCoordinator {
     /// does not serve Tasks or the read fails. In-app only — never an OS
     /// app-icon badge.
     private(set) var tasksTodayCount: Int = 0
-    /// Count of privacy decisions waiting on the owner — drives the badge on
-    /// the drawer's Privacy entry. Refreshed when the menu opens; 0 whenever
-    /// the count read fails or the app is unpaired. In-app only — never an OS
-    /// app-icon badge.
-    private(set) var privacyPendingCount: Int = 0
+    /// Decisions waiting on the owner in the privacy and watch ledgers, which
+    /// the menu's Approvals waiting row counts. Refreshed when the menu opens;
+    /// empty whenever the read fails or the app is unpaired. In-app only —
+    /// never an OS app-icon badge.
+    private(set) var pendingDecisions = PendingDecisions()
     /// Authorization requests waiting on the owner, newest first — drives the
     /// banner at the top of the home screen. Refreshed on every foreground
     /// and after a review sheet closes; empty whenever the read fails, the
@@ -152,7 +147,7 @@ final class AdminCoordinator {
     @ObservationIgnored
     private var pendingAccessRequestsGeneration = 0
     @ObservationIgnored
-    private var privacyCountGeneration = 0
+    private var pendingDecisionsGeneration = 0
 
     @ObservationIgnored
     private var onError: @MainActor (String?) -> Void = { _ in }
@@ -246,7 +241,7 @@ final class AdminCoordinator {
         adminClient
     }
 
-    /// The read-only Watch V2 window, for the Watches tab.
+    /// The Watch V2 client, for the Watches tab.
     var watches: WatchesClient? {
         watchesClient
     }
@@ -292,20 +287,20 @@ final class AdminCoordinator {
 
     /// The drawer, an incoming approval and a closing sheet can ask at
     /// once. Only the newest read on the current pairing may update the
-    /// badge. An unpaired app or a failed read shows no count.
+    /// counts. An unpaired app or a failed read shows no count.
     /// Watch decisions count only where the gateway offers Watches.
     /// The badge stays in the app and never changes the Home Screen icon.
-    func refreshPrivacyPendingCount() async {
-        privacyCountGeneration += 1
-        let generation = privacyCountGeneration
+    func refreshPendingDecisions() async {
+        pendingDecisionsGeneration += 1
+        let generation = pendingDecisionsGeneration
         guard let client = privacyClient else {
-            privacyPendingCount = 0
+            pendingDecisions = PendingDecisions()
             return
         }
         let watches = statusSnapshot?.watchesEnabled == true ? watchesClient : nil
-        let count = try? await privacyPendingDecisionTotal(client: client, watches: watches)
-        guard generation == privacyCountGeneration, client === privacyClient else { return }
-        privacyPendingCount = count ?? 0
+        let decisions = try? await readPendingDecisions(client: client, watches: watches)
+        guard generation == pendingDecisionsGeneration, client === privacyClient else { return }
+        pendingDecisions = decisions ?? PendingDecisions()
     }
 
     /// Refresh `pendingAccessRequests` from the access overview. Any failure
@@ -414,7 +409,7 @@ final class AdminCoordinator {
         privacyClient = nil
         accessClient = nil
         tasksTodayCount = 0
-        privacyPendingCount = 0
+        pendingDecisions = PendingDecisions()
         pendingAccessRequests = []
         // A read still in flight answers for the pairing just dropped.
         pendingAccessRequestsGeneration += 1
@@ -432,6 +427,7 @@ final class AdminCoordinator {
         sourceRegistryRevision += 1
         pendingSourceRemovals = []
         pendingSourceResumes = []
+        historyImports.forgetAll()
         sources = []
         syncStatusesBySource = [:]
         deviceNamesById = [:]
@@ -518,10 +514,11 @@ final class AdminCoordinator {
         if isInternalSource(sourceId) { throw GatewayClient.Error.internalSource }
     }
 
-    func triggerSync(sourceId: String) async throws {
+    @discardableResult
+    func triggerSync(sourceId: String) async throws -> SourceSyncOutcome {
         try requireMutable(sourceId)
         guard let admin = adminClient else { throw GatewayClient.Error.invalidResponse }
-        try await admin.syncSource(sourceId: sourceId)
+        return try await admin.syncSource(sourceId: sourceId)
     }
 
     func setEnabled(sourceId: String, enabled: Bool) async throws {
@@ -542,12 +539,16 @@ final class AdminCoordinator {
     }
 
     /// Resync the source in `mode`, through the requests its gateway
-    /// understands (`sourceResyncSteps`).
-    func resync(sourceId: String, mode: SourceResyncMode) async throws {
+    /// understands (`sourceResyncSteps`), or only what `deviceId` sent.
+    @discardableResult
+    func resync(sourceId: String, mode: SourceResyncMode, deviceId: String? = nil) async throws -> SourceActionAnswer? {
         try requireMutable(sourceId)
         guard let admin = adminClient else { throw GatewayClient.Error.invalidResponse }
+        if let deviceId {
+            return try await .resync(admin.resyncSourceMember(sourceId: sourceId, deviceId: deviceId, mode: mode))
+        }
         let offer = SourceResyncOffer(resyncModes: sources.first { $0.id == sourceId }?.resyncModes)
-        try await admin.runResync(sourceResyncSteps(offer: offer, mode: mode), sourceId: sourceId)
+        return try await admin.runResync(sourceResyncSteps(offer: offer, mode: mode), sourceId: sourceId)
     }
 
     /// Drop a single source from the local caches. Used by AppStore
@@ -592,12 +593,12 @@ final class AdminCoordinator {
         var descriptorLabelByType: [String: String] = [:]
         var descriptorBgByType: [String: String] = [:]
         var descriptorAccentByType: [String: String] = [:]
-        var unitByType: [String: String] = [:]
         var experimentalTypes: Set<String> = []
+        var providerByType: [String: SerializedDescriptor.Provider] = [:]
         do {
             for d in try await admin.listDescriptors() {
                 if d.experimental == true { experimentalTypes.insert(d.typeId) }
-                if let unit = d.unitName, !unit.isEmpty { unitByType[d.typeId] = unit }
+                providerByType[d.typeId] = d.provider
                 if !d.name.isEmpty { descriptorLabelByType[d.typeId] = d.name }
                 if let art = d.icon?.imageDataUri ?? d.icon?.url, !art.isEmpty {
                     descriptorIconByType[d.typeId] = art
@@ -607,8 +608,8 @@ final class AdminCoordinator {
                     descriptorAccentByType[d.typeId] = accent
                 }
             }
-            sourceUnitNameByType = unitByType
             experimentalSourceTypes = experimentalTypes
+            sourceProviderByType = providerByType
         } catch {
             // Best-effort: the descriptor route needs an online collector, so
             // it is the rung most likely to be missing. Losing it leaves the
@@ -713,18 +714,6 @@ final class AdminCoordinator {
     /// internal rows never reach a mutating action.
     func internalSourceRecord(for sourceId: String) -> SourceRecord {
         SourceRecord(id: sourceId, type: sourceId, accountId: sourceId, deviceId: "")
-    }
-
-    /// Resolve the provider-declared unit name for a source
-    /// ("emails", "messages", "activities", …) — read from the
-    /// descriptor cache loaded at startup. Returns nil when the
-    /// descriptor hasn't been fetched yet or the provider didn't
-    /// declare one; the caller falls back to a generic noun.
-    ///
-    /// Pass the descriptor id (matches `AgentDocRef.sourceType`), NOT
-    /// the full sourceId, whose account half matches no entry.
-    func sourceUnitName(forSourceType sourceType: String) -> String? {
-        sourceUnitNameByType[sourceType]
     }
 
     /// Push a phone-hosted source's declared identity into its `sync_state`
@@ -1149,7 +1138,10 @@ final class AdminCoordinator {
                 from: existing,
                 state: canonical,
                 errorMessage: broadcast.errorMessage
-            )
+            ),
+            providerId: existing?.providerId,
+            // The steps belong to the failure they were sent with.
+            remediation: canonical == "error" ? existing?.remediation : nil
         )
     }
 }
@@ -1206,11 +1198,10 @@ extension AdminCoordinator {
         sourceIconByType: [String: String],
         sourceIconById: [String: String] = [:],
         sourceLabelByType: [String: String] = [:],
-        sourceUnitNameByType: [String: String] = [:],
         sourceBgColorByType: [String: String] = [:],
         sourceAccentColorByType: [String: String] = [:],
         tasksTodayCount: Int = 0,
-        privacyPendingCount: Int = 0,
+        pendingDecisions: PendingDecisions = PendingDecisions(),
         pendingAccessRequests: [AccessPendingRequest] = [],
         localDeviceId: String? = nil,
         pendingSourceRemovals: [PendingSourceRemoval] = []
@@ -1223,7 +1214,7 @@ extension AdminCoordinator {
         self.statusSnapshot = statusSnapshot
         self.indexStats = indexStats
         self.tasksTodayCount = tasksTodayCount
-        self.privacyPendingCount = privacyPendingCount
+        self.pendingDecisions = pendingDecisions
         self.pendingAccessRequests = pendingAccessRequests
         self.localDeviceId = localDeviceId
         let resolvedState: DeviceSocket.ConnectionState = wsState
@@ -1236,7 +1227,6 @@ extension AdminCoordinator {
         self.sourceIconByType = sourceIconByType
         self.sourceIconById = sourceIconById
         self.sourceLabelByType = sourceLabelByType
-        self.sourceUnitNameByType = sourceUnitNameByType
         self.sourceBgColorByType = sourceBgColorByType
         self.sourceAccentColorByType = sourceAccentColorByType
     }

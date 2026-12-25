@@ -61,6 +61,9 @@ function makeRepo(root) {
       '<a href="/docs/install#first-run">Install</a><a href="/footer-social.css">x</a>',
     "website/docs/install.html":
       '<!doctype html><title>Install</title><h2 id="first-run">First run</h2><a href="/docs/">Docs</a>',
+    // The real landing page, which one test builds, links to this section.
+    "website/docs/operating.html":
+      '<!doctype html><title>Operating</title><h3 id="confidential-backends">Confidential inference</h3>',
     "website/install.sh": "#!/bin/sh\necho release\n",
     "website/install-prompt.md": "release prompt\n",
     "website/hardened-gateway.sh": "#!/bin/sh\necho hardened release\n",

@@ -133,6 +133,8 @@ function toApply(
       // catalog change) or a currently-unavailable one is skipped; roles
       // without a catalog mapping fall back to a raw assignment, which the
       // config path resolves best-effort.
+      if (resolved.kind === "local" && resolved.nativeRuntime)
+        return resolved.available ? { type: "assign", value } : null;
       if (catalogRole === undefined) return { type: "assign", value };
       if (!resolved.catalogEntry?.roles.includes(catalogRole)) return null;
       if (!resolved.available) return null;

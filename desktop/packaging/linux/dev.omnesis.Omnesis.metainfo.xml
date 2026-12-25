@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: CC0-1.0 -->
+<!-- Copyright (c) 2026 Adrien Conrath -->
+<component type="desktop-application">
+  <id>dev.omnesis.Omnesis</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>AGPL-3.0-or-later</project_license>
+  <name>Omnesis</name>
+  <summary>Search and ask about your own data</summary>
+  <description>
+    <p>
+      Omnesis builds a private library from the accounts and files you choose, such as mail,
+      messages, notes, calendars and documents. The library is encrypted and stays on your computer.
+    </p>
+    <ul>
+      <li>Search everything in one place</li>
+      <li>Ask questions and get answers that link to the original</li>
+      <li>Decide which assistants and devices may use the library, and what each may see</li>
+      <li>Collect in the background, also while the window is closed</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">dev.omnesis.Omnesis.desktop</launchable>
+  <icon type="stock">dev.omnesis.Omnesis</icon>
+  <developer id="dev.omnesis">
+    <name>Omnesis</name>
+  </developer>
+  <url type="homepage">https://omnesis.dev</url>
+  <url type="help">https://omnesis.dev/docs/</url>
+  <url type="bugtracker">https://github.com/omnesis-dev/Omnesis/issues</url>
+  <url type="vcs-browser">https://github.com/omnesis-dev/Omnesis</url>
+  <branding>
+    <color type="primary" scheme_preference="light">#99c1f1</color>
+    <color type="primary" scheme_preference="dark">#1a4a94</color>
+  </branding>
+  <categories>
+    <category>Utility</category>
+  </categories>
+  <provides>
+    <binary>omnesis-desktop</binary>
+    <dbus type="user">dev.omnesis.Omnesis</dbus>
+  </provides>
+  <recommends>
+    <control>keyboard</control>
+    <control>pointing</control>
+  </recommends>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="@VERSION@" date="@DATE@">
+      <url>https://github.com/omnesis-dev/Omnesis/releases/tag/v@VERSION@</url>
+    </release>
+  </releases>
+</component>

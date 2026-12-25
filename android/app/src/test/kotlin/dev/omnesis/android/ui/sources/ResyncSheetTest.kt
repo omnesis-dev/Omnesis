@@ -104,7 +104,7 @@ class ResyncSheetUiTest {
             OmnesisTheme(darkTheme = false) {
                 SourceDetailContent(
                     Loadable.Content(detail(offer, brainNote)),
-                    onBack = {}, onRetry = {}, onOpenRecent = {}, onResync = onResync,
+                    onBack = {}, onRetry = {}, onOpenRecent = {}, onResync = { mode, _ -> onResync(mode) },
                 )
             }
         }
@@ -112,7 +112,7 @@ class ResyncSheetUiTest {
     private fun showSheet(brainNote: Boolean = false, onConfirm: (ResyncMode) -> Unit = {}, onCancel: () -> Unit = {}) =
         compose.setContent {
             OmnesisTheme(darkTheme = false) {
-                ResyncSheetBody("Gmail", ResyncOffer.Choice(ResyncMode.entries), brainNote, onConfirm, onCancel)
+                ResyncSheetBody("Gmail", ResyncOffer.Choice(ResyncMode.entries), brainNote, { mode, _ -> onConfirm(mode) }, onCancel)
             }
         }
 
@@ -125,7 +125,7 @@ class ResyncSheetUiTest {
         compose.onNode(hasText("From scratch")).assertIsNotSelected()
         compose.onNodeWithText(ResyncCopy.FOOTNOTE).assertExists()
         compose.onNodeWithText("Delete and resync").assertDoesNotExist()
-        compose.onNodeWithText("Resync").performScrollTo().performClick()
+        compose.onNodeWithText("Resync").performClick()
         assertEquals(listOf(ResyncMode.IN_PLACE), confirmed)
     }
 
@@ -136,7 +136,7 @@ class ResyncSheetUiTest {
         compose.onNode(hasText("From scratch")).performClick()
         compose.onNode(hasText("From scratch")).assertIsSelected()
         compose.onNodeWithText("Resync").assertDoesNotExist()
-        compose.onNodeWithText("Delete and resync").performScrollTo().performClick()
+        compose.onNodeWithText("Delete and resync").performClick()
         assertEquals(listOf(ResyncMode.FROM_SCRATCH), confirmed)
     }
 
@@ -146,20 +146,23 @@ class ResyncSheetUiTest {
         var cancelled = false
         showSheet(onConfirm = { confirmed += it }, onCancel = { cancelled = true })
         compose.onNode(hasText("From scratch")).performClick()
-        compose.onNodeWithText("Cancel").performScrollTo().performClick()
+        compose.onNodeWithText("Cancel").performClick()
         assertTrue(cancelled)
         assertTrue(confirmed.isEmpty())
     }
 
     @Test
-    fun brain_line_shows_only_when_the_gateway_runs_the_brain() {
+    fun brain_line_shows_under_from_scratch_when_the_gateway_runs_the_brain() {
         showSheet(brainNote = true)
+        compose.onNodeWithText(brainLine, substring = true).assertDoesNotExist()
+        compose.onNode(hasText("From scratch")).performClick()
         compose.onNodeWithText(brainLine, substring = true).assertExists()
     }
 
     @Test
     fun brain_line_is_absent_otherwise() {
         showSheet(brainNote = false)
+        compose.onNode(hasText("From scratch")).performClick()
         compose.onNodeWithText(brainLine, substring = true).assertDoesNotExist()
     }
 
@@ -196,5 +199,46 @@ class ResyncSheetUiTest {
         showDetail(ResyncOffer.Unavailable)
         compose.onNodeWithText("Sync now").assertExists()
         compose.onNodeWithText("Resync").assertDoesNotExist()
+    }
+
+    private fun showMembers(modes: List<ResyncMode>, onConfirm: (ResyncMode, String?) -> Unit) = compose.setContent {
+        OmnesisTheme(darkTheme = false) {
+            ResyncSheetBody(
+                "Gmail", ResyncOffer.Choice(ResyncMode.entries), brainNote = false, onConfirm = onConfirm, onCancel = {},
+                members = ResyncMembers(listOf(DeviceChoice("studio", "studio-mac"), DeviceChoice("travel", "travel-laptop")), modes),
+            )
+        }
+    }
+
+    @Test
+    fun a_shared_source_starts_on_the_whole_source() {
+        val confirmed = mutableListOf<Pair<ResyncMode, String?>>()
+        showMembers(ResyncMode.entries) { mode, device -> confirmed += mode to device }
+        compose.onNodeWithText("Resync").performClick()
+        assertEquals(listOf<Pair<ResyncMode, String?>>(ResyncMode.IN_PLACE to null), confirmed)
+    }
+
+    @Test
+    fun one_device_is_resynced_from_scratch_only_where_its_data_is_its_own() {
+        val confirmed = mutableListOf<Pair<ResyncMode, String?>>()
+        showMembers(ResyncMode.entries) { mode, device -> confirmed += mode to device }
+        compose.onNodeWithText("travel-laptop").performScrollTo().performClick()
+        compose.onNode(hasText("From scratch")).performScrollTo().performClick()
+        compose.onNodeWithText("Deletes everything travel-laptop sent for Gmail", substring = true).assertExists()
+        compose.onNodeWithText("Delete and resync").performClick()
+        assertEquals(listOf<Pair<ResyncMode, String?>>(ResyncMode.FROM_SCRATCH to "travel"), confirmed)
+    }
+
+    @Test
+    fun picking_a_device_that_shares_its_records_leaves_only_in_place() {
+        val confirmed = mutableListOf<Pair<ResyncMode, String?>>()
+        showMembers(listOf(ResyncMode.IN_PLACE)) { mode, device -> confirmed += mode to device }
+        // A choice made for the whole source does not carry a delete over to one device.
+        compose.onNode(hasText("From scratch")).performScrollTo().performClick()
+        compose.onNodeWithText("studio-mac").performScrollTo().performClick()
+        compose.onNode(hasText("From scratch")).assertDoesNotExist()
+        compose.onNodeWithText("Delete and resync").assertDoesNotExist()
+        compose.onNodeWithText("Resync").performClick()
+        assertEquals(listOf<Pair<ResyncMode, String?>>(ResyncMode.IN_PLACE to "studio"), confirmed)
     }
 }

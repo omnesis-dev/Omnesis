@@ -5,6 +5,7 @@ import { lstat, mkdir, realpath } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { acquireGatewayLock, GatewayLockHeldError } from "@omnesis/core";
 import { DesktopRestoreFailure } from "./restore-errors.js";
+import { ownerOnlyMode } from "./platform/private-path.js";
 import type { DesktopProfile } from "./environment.js";
 
 /** Acquire before the install lease, retaining ownership through native-worker exit. */
@@ -54,7 +55,7 @@ async function privateDirectory(path: string): Promise<void> {
   if (
     !metadata.isDirectory() ||
     metadata.isSymbolicLink() ||
-    (metadata.mode & 0o077) !== 0 ||
+    !ownerOnlyMode(metadata) ||
     (process.getuid && metadata.uid !== process.getuid()) ||
     (await realpath(path)) !== resolve(path)
   )

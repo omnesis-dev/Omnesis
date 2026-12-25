@@ -150,9 +150,10 @@ function app(auth: AuthContext | null, service?: SourceFilterService) {
   });
   value.use("*", async (c, next) => {
     if (auth) c.set("auth", auth);
+    c.set("isOwnerPhone", (deviceId) => access.isOwnerPhone(deviceId));
     await next();
   });
-  mountSourceFilterRoutes(value, { service, access });
+  mountSourceFilterRoutes(value, { service });
   return value;
 }
 

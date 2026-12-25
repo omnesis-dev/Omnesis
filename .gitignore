@@ -65,3 +65,7 @@ packages/gateway/duckdb-extensions/*
 # Content-bound provenance for git-less official Docker build contexts.
 /packages/gateway/telemetry-build.json
 /evidence/
+
+# .NET build output of the Linux and Windows desktop applications
+desktop/**/bin/
+desktop/**/obj/

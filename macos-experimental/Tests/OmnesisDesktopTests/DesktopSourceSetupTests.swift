@@ -1154,6 +1154,62 @@ final class DesktopSourceSetupTests: XCTestCase {
         }
     }
 
+    func testANewSignInIsLoadedByTheCollectorThatAlreadyCollectsTheAccount() async throws {
+        // Whether the source runs, whether it is signed in again from its own page, whether a sign-in
+        // happened, and what has to be sent.
+        for (enabled, repair, signedIn, expected) in [
+            (true, false, true, "/admin/sources/reauth-finalize"),
+            (true, true, true, "/admin/sources/reauth-finalize"),
+            (false, true, true, "/admin/sources/reauth-finalize"),
+            (false, false, true, "/admin/sources/fixture-source"),
+            (true, false, false, nil),
+        ] as [(Bool, Bool, Bool, String?)] {
+            let fixture = try fixture { request in
+                if request.url?.path == "/admin/sources" {
+                    return #"{"items":[{"id":"fixture-source","type":"invented","accountId":"example-account","enabled":\#(enabled),"deviceId":"local"}]}"#
+                }
+                let body = try Self.body(request)
+                if request.httpMethod == "POST" {
+                    XCTAssertEqual(body as? [String: String], [
+                        "deviceId": "local", "providerType": "invented-provider", "accountId": "example-account", "sourceType": "invented",
+                    ])
+                } else { XCTAssertEqual(body["enabled"] as? Bool, true) }
+                return "{}"
+            }
+            defer { fixture.close() }
+            let flow = try DesktopSourceFlow(
+                descriptor: basicDescriptor(extra: #","provider":{"id":"invented-provider","name":"Invented"}"#), api: fixture.api,
+                accountId: repair ? "example-account" : nil, repairSourceId: repair ? "fixture-source" : nil
+            )
+            flow.accounts = ["example-account"]
+            flow.selectedAccounts = ["example-account"]
+            if signedIn { flow.auth = try decode(AuthSnapshot.self, #"{"state":"completed"}"#) }
+            await flow.add()
+            XCTAssertNil(flow.error)
+            XCTAssertTrue(flow.complete)
+            let writes = fixture.script.operationRequests.filter { $0.httpMethod != "GET" }.compactMap { $0.url?.path }
+            XCTAssertEqual(writes, expected.map { [$0] } ?? [], "enabled \(enabled), repair \(repair), signed in \(signedIn)")
+        }
+    }
+
+    func testACollectorThatRefusesTheNewSignInLeavesSetupUnfinished() async throws {
+        let fixture = try fixture { request in
+            if request.url?.path == "/admin/sources" {
+                return #"{"items":[{"id":"fixture-source","type":"invented","accountId":"example-account","enabled":true,"deviceId":"local"}]}"#
+            }
+            throw URLError(.networkConnectionLost)
+        }
+        defer { fixture.close() }
+        let flow = try DesktopSourceFlow(descriptor: basicDescriptor(), api: fixture.api)
+        flow.accounts = ["example-account"]
+        flow.selectedAccounts = ["example-account"]
+        flow.auth = try decode(AuthSnapshot.self, #"{"state":"completed"}"#)
+        await flow.add()
+        XCTAssertNotNil(flow.error)
+        XCTAssertFalse(flow.complete)
+        XCTAssertTrue(flow.offersRegistrationRetry)
+    }
+
     func testExclusiveMoveRequiresConfirmationAndLostReplyCannotResumeAPausedSource() async throws {
         let source = #"{"id":"fixture-source","type":"invented","accountId":"example-account","enabled":false,"deviceId":"other","multiDeviceMode":"exclusive","config":{"opaque":"keep"}}"#
         var moved = false

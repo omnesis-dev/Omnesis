@@ -130,8 +130,6 @@ final class PairingAddressModelTests: XCTestCase {
     func testTheWordsAroundThePlanMatchThePortal() {
         typealias Words = PairingAddressPresentation
         XCTAssertEqual(Words.noun(kind: "ios"), "iPhone")
-        XCTAssertEqual(Words.withArticle(Words.noun(kind: "android")), "an Android phone")
-        XCTAssertEqual(Words.withArticle(Words.noun(kind: "agent")), "a device")
 
         let certificate = "Turn on HTTPS certificates for your tailnet, then run omnesis tls provision on the gateway computer. "
         let last = "Create a new pairing code here and scan it."

@@ -34,14 +34,21 @@
  * (`flush-probe-worker.ts`) records those stalls, and the part of a checkpoint
  * they cover is the machine's, not the checkpoint's. A checkpoint that copies
  * too much spends that time copying, which the control thread does not stall
- * with. The longest single write is not timed: on a shared machine it is
+ * with. The write probes are charged the same way: a probe that waited through
+ * a stall the control thread had too waited on the machine, while a probe
+ * queued behind a writer that held on while the control thread kept going is
+ * charged in full. The bench line reports both the raw and the charged
+ * percentiles. The longest single write is not timed: on a shared machine it is
  * whatever the slowest system call or scheduling gap happened to be, so what is
  * asserted instead is that no write carries the WAL's maintenance.
  *
  * The second run swaps the synthetic readers for the gateway's own background
  * reads, run back to back over a backlog of large pending files, a DF table
  * and the corpus: each statement they run stays short, so the WAL keeps
- * rewinding instead of waiting for a scan to end.
+ * rewinding instead of waiting for a scan to end. Each statement is charged
+ * only its own time, like the checkpoints and the write probes: the part of it
+ * the control thread was stalled too is the machine's. The bench line reports
+ * both the raw and the charged longest statement of each reader.
  *
  * `OMNESIS_WAL_BENCH_SECONDS`, `OMNESIS_WAL_BENCH_DOCS`, `OMNESIS_WAL_BENCH_BACKLOG`,
  * `OMNESIS_WAL_BENCH_BACKLOG_KIB` and `OMNESIS_WAL_BENCH_DF_ROWS` size it for a bench.
@@ -61,7 +68,12 @@ import { Scheduler } from "./scheduler.js";
 import { WriterTaskRunner } from "./runners/writer.js";
 import { writeGateFromScheduler } from "./write-ops.js";
 import { CORPUS_ALGO, seedLargeCorpus } from "./__fixtures__/large-corpus.js";
-import { attributeRuns, type Interval, type TimedRun } from "./__fixtures__/machine-stalls.js";
+import {
+  attributeRuns,
+  longestOwnMs,
+  type Interval,
+  type TimedRun,
+} from "./__fixtures__/machine-stalls.js";
 import type { WalCheckpointRun } from "../workers/wal-checkpoint.js";
 import type { WriteGate } from "../write-gate.js";
 import type { SyncCursor } from "@omnesis/source-sdk";
@@ -101,6 +113,8 @@ const MACHINE_STALL_FLOOR_MS = 50;
 const CHECKPOINT_REPORT_SLACK_MS = 25;
 /** The longest statement, and so the longest snapshot, a background read may take. */
 const READ_BUDGET_MS = 1_000;
+/** A reader posts each statement at least this long, to be charged its own time. */
+const SLOW_STATEMENT_MS = MACHINE_STALL_FLOOR_MS;
 const PROBE_EVERY_MS = 50;
 /**
  * How long past `SECONDS` a run keeps its load up waiting for a rewind and the
@@ -151,6 +165,10 @@ function inventedDoc(n: number, revision: number): DocumentInput {
 interface ReaderStats {
   reads: number;
   maxStatementMs: number;
+  /** The longest statement shorter than `SLOW_STATEMENT_MS`. */
+  maxShortStatementMs: number;
+  /** Every statement of at least `SLOW_STATEMENT_MS`, timed in the reader as it ended. */
+  slowStatements: TimedRun[];
   maxOpMs: Record<string, number>;
 }
 
@@ -169,7 +187,7 @@ function startReader(path: string, keyHex: string, opts: ReaderOptions): Promise
   const stop = new SharedArrayBuffer(4);
   const worker = new Worker(READER_URL, {
     execArgv: ["--import", LOADER_URL],
-    workerData: { path, keyHex, stop, ...opts },
+    workerData: { path, keyHex, stop, slowStatementMs: SLOW_STATEMENT_MS, ...opts },
   });
   return new Promise((resolve, reject) => {
     worker.once("error", reject);
@@ -368,7 +386,7 @@ async function runUnderLoad(bench: Bench, label: string, readers: ReaderOptions[
     }
   })();
 
-  const probeMs: number[] = [];
+  const probes: TimedRun[] = [];
   let seq = 0;
   const probing = (async () => {
     while (loadContinues()) {
@@ -376,7 +394,8 @@ async function runUnderLoad(bench: Bench, label: string, readers: ReaderOptions[
       await runWithPriority("user", () =>
         gate.setSyncState(`synth-wal-probe-${seq++ % 8}`, CURSOR, undefined),
       );
-      probeMs.push(performance.now() - started);
+      const ended = performance.now();
+      probes.push({ endMs: performance.timeOrigin + ended, ms: ended - started });
       await new Promise((r) => setTimeout(r, PROBE_EVERY_MS));
     }
   })();
@@ -409,8 +428,19 @@ async function runUnderLoad(bench: Bench, label: string, readers: ReaderOptions[
   const ownMax = attributed.reduce((a, b) => (b.ownMs > a.ownMs ? b : a), none);
   const rawMax = attributed.reduce((a, b) => (b.ms > a.ms ? b : a), none);
   const controlStallMs = control.stalls.reduce((sum, [s, e]) => sum + (e - s), 0);
-  const sorted = [...probeMs].sort((a, b) => a - b);
-  const p = (q: number) => sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))]!;
+  // A probe is timed on the main thread as it ends, so its window needs no slack.
+  const probeRuns = attributeRuns(probes, control.stalls);
+  const percentile = (ms: number[]) => {
+    const sorted = [...ms].sort((a, b) => a - b);
+    return (q: number) => sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))]!;
+  };
+  const rawP = percentile(probeRuns.map((r) => r.ms));
+  const ownP = percentile(probeRuns.map((r) => r.ownMs));
+  const stalledProbes = probeRuns.filter((r) => r.stalledMs > 0).length;
+  // A reader times each statement in its own thread as it ends, so no slack either.
+  const maxOwnStatementMs = readerStats.map((r) =>
+    longestOwnMs(r.slowStatements, control.stalls, r.maxShortStatementMs),
+  );
   const maxOpMs: Record<string, number> = {};
   for (const r of readerStats)
     for (const [op, ms] of Object.entries(r.maxOpMs)) maxOpMs[op] = Math.max(maxOpMs[op] ?? 0, ms);
@@ -422,9 +452,12 @@ async function runUnderLoad(bench: Bench, label: string, readers: ReaderOptions[
       `cuts=${stats.cuts} cutMiB=${(stats.cutBytes / 2 ** 20).toFixed(1)} ` +
       `checkpointP95=${metrics.p95Ms.toFixed(0)}ms maxCheckpointStalledMs=${rawMax.stalledMs.toFixed(0)} ` +
       `maxOwnCheckpointMs=${ownMax.ownMs.toFixed(0)} controlFlushes=${control.flushes} ` +
-      `controlStalls=${control.stalls.length} controlStallMs=${controlStallMs.toFixed(0)} probes=${probeMs.length} probeP50=${p(0.5).toFixed(0)}ms probeP95=${p(0.95).toFixed(0)}ms probeP99=${p(0.99).toFixed(0)}ms probeMax=${sorted.at(-1)!.toFixed(0)}ms ` +
+      `controlStalls=${control.stalls.length} controlStallMs=${controlStallMs.toFixed(0)} probes=${probes.length} stalledProbes=${stalledProbes} ` +
+      `probeP50=${rawP(0.5).toFixed(0)}ms probeP95=${rawP(0.95).toFixed(0)}ms probeP99=${rawP(0.99).toFixed(0)}ms probeMax=${rawP(1).toFixed(0)}ms ` +
+      `ownProbeP50=${ownP(0.5).toFixed(0)}ms ownProbeP95=${ownP(0.95).toFixed(0)}ms ownProbeP99=${ownP(0.99).toFixed(0)}ms ownProbeMax=${ownP(1).toFixed(0)}ms ` +
       `upsertMax=${upsert?.max.toFixed(0)}ms reads=${readerStats.map((r) => r.reads).join("/")} ` +
       `maxStatementMs=${readerStats.map((r) => r.maxStatementMs.toFixed(0)).join("/")} ` +
+      `maxOwnStatementMs=${maxOwnStatementMs.map((ms) => ms.toFixed(0)).join("/")} ` +
       `maxOpMs=${Object.entries(maxOpMs)
         .map(([op, ms]) => `${op}:${ms.toFixed(0)}`)
         .join(",")}\n`,
@@ -432,12 +465,15 @@ async function runUnderLoad(bench: Bench, label: string, readers: ReaderOptions[
   return {
     written,
     readerStats,
+    /** Each reader's longest statement, charged only its own time. */
+    maxOwnStatementMs,
     metrics,
     stats,
     observedCheckpoints: attributed.length,
     maxOwnCheckpointMs: ownMax.ownMs,
     controlFlushes: control.flushes,
-    p,
+    /** Write-probe latency percentiles, each probe charged only its own time. */
+    ownProbeP: ownP,
     shrinks,
     shrinksToLimit,
     shrunkBytes,
@@ -462,7 +498,7 @@ describe("writer WAL checkpoints under sustained writes and constant readers", (
       { window: 1_500 },
       { window: 300, holdMs: 1_500, holdEveryMs: 4_000 },
     ]);
-    const { stats, metrics, p } = run;
+    const { stats, metrics, ownProbeP } = run;
 
     expect(run.written).toBeGreaterThan(BATCH * 20);
     for (const r of run.readerStats) expect(r.reads).toBeGreaterThan(10);
@@ -471,7 +507,7 @@ describe("writer WAL checkpoints under sustained writes and constant readers", (
     expect(run.observedCheckpoints).toBe(stats.runs);
     expect(run.controlFlushes).toBeGreaterThan(SECONDS);
     expect(run.maxOwnCheckpointMs).toBeLessThan(WORST_CASE_MS);
-    expect(p(0.95)).toBeLessThan(HOLD_BUDGET_MS);
+    expect(ownProbeP(0.95)).toBeLessThan(HOLD_BUDGET_MS);
     expect(stats.rewinds).toBeGreaterThan(0);
     expect(run.shrinksToLimit).toBeGreaterThan(0);
     expect(stats.cuts).toBeGreaterThan(0);
@@ -513,17 +549,17 @@ describe("writer WAL checkpoints while the gateway's own background reads run ba
       { window: 0, real },
       { window: 300 },
     ]);
-    const { stats, metrics, p } = run;
+    const { stats, metrics, ownProbeP } = run;
 
     expect(run.written).toBeGreaterThan(BATCH * 20);
     for (const r of run.readerStats) expect(r.reads).toBeGreaterThan(8);
     expect(stats.runs).toBeGreaterThan(SECONDS);
-    for (const r of run.readerStats) expect(r.maxStatementMs).toBeLessThan(READ_BUDGET_MS);
+    for (const ms of run.maxOwnStatementMs) expect(ms).toBeLessThan(READ_BUDGET_MS);
     expect(metrics.p95Ms).toBeLessThan(HOLD_BUDGET_MS);
     expect(run.observedCheckpoints).toBe(stats.runs);
     expect(run.controlFlushes).toBeGreaterThan(SECONDS);
     expect(run.maxOwnCheckpointMs).toBeLessThan(WORST_CASE_MS);
-    expect(p(0.95)).toBeLessThan(HOLD_BUDGET_MS);
+    expect(ownProbeP(0.95)).toBeLessThan(HOLD_BUDGET_MS);
     expect(stats.rewinds).toBeGreaterThan(0);
     expect(run.shrinksToLimit).toBeGreaterThan(0);
     expect(stats.cuts).toBeGreaterThan(0);

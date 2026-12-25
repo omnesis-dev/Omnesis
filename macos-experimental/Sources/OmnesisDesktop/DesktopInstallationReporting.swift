@@ -33,7 +33,8 @@ struct DesktopInstallationReporting: View {
                 DesktopSection(title: "Installation reports") {
                     VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.medium) {
                         Text(
-                            "Omnesis counts active installations using the software version, computer type and an ID that changes monthly. " +
+                            "Omnesis counts active installations using the software version, computer type, installation method " +
+                                "and an ID that changes monthly. " +
                                 "Daily reports never include your library contents or questions."
                         )
                             .fixedSize(horizontal: false, vertical: true)

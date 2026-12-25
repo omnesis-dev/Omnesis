@@ -10,12 +10,11 @@
 // rebuilt from an address, so reloading starts the type's flow again.
 // Drives the gateway's /admin/sources/* endpoints:
 //
-//   1. Pick a descriptor, each labelled with what the gateway already lists
-//      of it: nothing (add), configured instances (set up another host), an
-//      existing member to
-//      configure, a stored source whose descriptor mode can be enabled, or a
-//      source another device hosts — joined from a device of the operator's
-//      choosing when the type allows several hosts, moved when it allows one
+//   1. Pick a type. One that is added already opens its source's page, or
+//      the list of its accounts when it has several; the page's actions come
+//      back here to add another account, or to act on that one source
+//      (`?source=<id>`): join it from another device, move it, share it, or
+//      change a device's own settings
 //   2. Fill any required params (validated via /validate-param), and,
 //      optionally, the settings the form does not ask for — the source's
 //      advanced ones and Omnesis's own — when the chosen collector applies
@@ -48,6 +47,7 @@ import {
   discoverSourceAccounts,
   enableSourceMultiDeviceMode,
   getAdminSources,
+  finalizeReauth,
   getCredentialsStatus,
   getSourceDescriptorsUnion,
   getSourcesSnapshot,
@@ -58,12 +58,12 @@ import {
   resolveSourceAccount,
   updateSourceMemberConfig,
   validateSourceParam,
-  finalizeReauth,
 } from "../api.js";
-import { refreshSourceMeta, sourceIcon } from "../lib/format.js";
+import { refreshSourceMeta, sourceIcon, sourceLabel } from "../lib/format.js";
 import { navigate, replaceRoute } from "../lib/router.js";
 import { joinCandidates } from "../lib/join-candidates.js";
 import { KindIcon } from "../lib/device-kind-icon.js";
+import { accountRowLabel } from "../lib/source-grouping.js";
 import { AuthStep, useAuthFlow } from "../components/auth-flow.js";
 import { ConfirmModal } from "../components/confirm-modal.js";
 import { CopyBlock } from "../components/copy-button.js";
@@ -165,18 +165,16 @@ function memberParams(descriptor) {
   return (descriptor?.params ?? []).filter((param) => param.scope === "member");
 }
 
-function registeredSourceMembers(source, devices) {
+/** The collectors of a source that are reachable now. */
+function sourceMembers(source, devices) {
   const memberIds = new Set([source.deviceId, ...(source.members ?? [])]);
   return (devices ?? []).filter(
     (device) =>
       memberIds.has(device.id) &&
       device.kind === "collector" &&
-      device.revokedAt == null,
+      device.revokedAt == null &&
+      device.online !== false,
   );
-}
-
-function sourceMembers(source, devices) {
-  return registeredSourceMembers(source, devices).filter((device) => device.online !== false);
 }
 
 /** A successful addressed edit, kept distinct from a newly joined member. */
@@ -225,18 +223,139 @@ function rowIsOfType(row, descriptorId) {
   return row.id === descriptorId || row.id.startsWith(`${descriptorId}:`);
 }
 
+/** The page of one source: its recent items and what can be done with it. */
+export function sourcePagePath(sourceId) {
+  return `${SOURCES_PATH}/${encodeURIComponent(sourceId)}/recent`;
+}
+
+/** The setup flow of a type, or, with a source id, of what one source allows. */
+export function sourceSetupPath(sourceType, sourceId = null) {
+  const path = `${ADD_SOURCE_PATH}/${encodeURIComponent(sourceType)}`;
+  return sourceId ? `${path}?source=${encodeURIComponent(sourceId)}` : path;
+}
+
 /**
- * The picker state of a descriptor, from the sources the gateway lists and
- * the paired devices:
+ * The sources of a type there are. One kept only for its history has no device
+ * collecting it, so it does not count as added.
+ */
+function addedSources(d, registeredSources) {
+  return (registeredSources ?? []).filter((s) => rowIsOfType(s, d.id) && s.archived !== true);
+}
+
+/**
+ * What the catalogue says about a type, and where picking it leads:
  *
- *   - `add`: nothing of the type exists.
+ *   - `add`: none is added, so picking it starts the setup.
+ *   - `source`: one is added; picking it opens that source's page.
+ *   - `accounts`: several are; picking it lists them.
+ *
+ * `paused` is set when every added source of the type is paused.
+ */
+export function catalogueEntry(d, registeredSources) {
+  const sources = addedSources(d, registeredSources);
+  if (sources.length === 0) return { kind: "add", sources };
+  return {
+    kind: sources.length === 1 ? "source" : "accounts",
+    sources,
+    paused: sources.every((s) => s.enabled === false),
+  };
+}
+
+/** The address a catalogue entry opens. */
+export function catalogueEntryPath(d, entry) {
+  switch (entry.kind) {
+    case "source":
+      return sourcePagePath(entry.sources[0].id);
+    case "accounts":
+      return `${sourceSetupPath(d.id)}/accounts`;
+    default:
+      return sourceSetupPath(d.id);
+  }
+}
+
+/** The line under a tile's name. */
+export function catalogueEntryLabel(entry) {
+  if (entry.kind === "add") return t("sources.add.tile.add");
+  if (entry.paused) return t("sources.add.tile.paused");
+  if (entry.kind === "source") return t("sources.add.tile.added");
+  return t("sources.add.tile.accounts", { count: entry.sources.length });
+}
+
+/** Whether the catalogue offers a type: a phone's own sources are added from the phone. */
+function isInCatalogue(d) {
+  return hasSourceSetupGuide(d) || !(d.pushBased || d.execution === "external");
+}
+
+/**
+ * The setup a type still allows once it has a source, as a menu label, or
+ * null. A single-instance type has one source per device, so what it allows
+ * is another device; a guide pairs another device by itself.
+ */
+export function furtherSetupLabel(d, registeredSources, devices) {
+  if (!d || !isInCatalogue(d)) return null;
+  if (hasSourceSetupGuide(d)) return t("sources.menu.setUpElsewhere");
+  const state = describeTileState(d, registeredSources, devices);
+  if (state.kind !== "accounts") return null;
+  return state.singleInstance ? t("sources.menu.setUpElsewhere") : t("sources.menu.addAnother");
+}
+
+/**
+ * What the setup flow can do for one source, whatever else its type has.
+ * Adopting a multi-device mode and editing a device's own parameters belong
+ * to single-instance types; an account of any other type is joined or moved.
+ */
+export function describeSourceState(d, source, devices) {
+  const scoped = d.singleInstance ? d : { ...d, multiDeviceMode: undefined, params: [] };
+  return describeTileState({ ...scoped, singleInstance: true, devices: [] }, [source], devices);
+}
+
+/**
+ * The actions of one source's page, in order: what the source itself allows,
+ * then another setup of its type. Each has a `label` and either the `path` of
+ * the flow that carries it out or, for a paused source, `resume`.
+ *
+ * Empty when no online collector describes the type: nothing here can run
+ * without one.
+ */
+export function sourcePageActions(d, source, registeredSources, devices) {
+  if (!d || !source) return [];
+  const further = furtherSetupLabel(d, registeredSources, devices);
+  const own = [];
+  if (source.enabled === false && !source.archived) {
+    own.push({ kind: "resume", label: t("sources.menu.resumeSync") });
+  } else {
+    const { kind } = describeSourceState(d, source, devices);
+    const label = SOURCE_ACTION_LABELS[kind];
+    // Setting a single-instance type up on another device already joins or
+    // shares this source when that device holds the same one.
+    const covered = further && d.singleInstance && ["join", "enable"].includes(kind);
+    if (label && !covered) {
+      own.push({ kind, label: t(label), path: sourceSetupPath(d.id, source.id) });
+    }
+  }
+  if (!further) return own;
+  return [...own, { kind: "add", label: further, path: sourceSetupPath(d.id) }];
+}
+
+const SOURCE_ACTION_LABELS = {
+  join: "sources.menu.joinDevice",
+  enable: "sources.menu.share",
+  exclusive: "sources.menu.move",
+  configure: "sources.menu.deviceSettings",
+};
+
+/**
+ * The state of a descriptor's setup flow, from the sources the gateway lists
+ * and the paired devices:
+ *
+ *   - `add`: nothing of the type is added.
  *   - `accounts`: configured instances exist and another setup is possible.
  *     For a multi-account type that means adding another account. For a
  *     single-instance type it means an advertising host is still free; its
  *     discovery result decides whether to join an exact account or add a new
- *     one. `paused` counts how many configured rows are paused.
+ *     one.
  *   - `paused`: every single-instance row of the type is paused. Adding one
- *     would collide with the row that is already there, so the tile resumes
+ *     would collide with the row that is already there, so the flow resumes
  *     it instead.
  *   - `join`: a single-instance source another device hosts, whose type
  *     admits more hosts and which some device could join.
@@ -252,10 +371,10 @@ function rowIsOfType(row, descriptorId) {
  * whose only possible outcomes are a refusal or a duplicate.
  */
 export function describeTileState(d, registeredSources, devices) {
-  const rows = (registeredSources ?? []).filter((s) => rowIsOfType(s, d.id));
+  const rows = addedSources(d, registeredSources);
   if (rows.length === 0) return { kind: "add" };
   const paused = rows.filter((s) => s.enabled === false);
-  if (!d.singleInstance) return { kind: "accounts", count: rows.length, paused: paused.length };
+  if (!d.singleInstance) return { kind: "accounts" };
   const pairedDevices = new Map((devices ?? []).map((device) => [device.id, device]));
   const setupDevices = (d.devices ?? []).filter((advertised) => {
     const device = pairedDevices.get(advertised.id);
@@ -269,8 +388,6 @@ export function describeTileState(d, registeredSources, devices) {
   if (setupDevices.length > 0) {
     return {
       kind: "accounts",
-      count: rows.length,
-      paused: paused.length,
       singleInstance: true,
       devices: setupDevices,
     };
@@ -318,41 +435,10 @@ export function describeTileState(d, registeredSources, devices) {
         source: live[0],
         hostName,
         members,
-        memberCount: registeredSourceMembers(live[0], devices).length,
       };
     }
   }
   return { kind: "configured", hostName };
-}
-
-/**
- * The state line under a tile's name. The verb leads, so a long host name
- * clipped at the end of the line never hides what picking the tile does.
- */
-export function tileStateLabel(state) {
-  switch (state.kind) {
-    case "add":
-      return t("sources.add.tile.add");
-    case "accounts":
-      if (state.singleInstance) {
-        return t("sources.add.tile.singleInstance", { count: state.count });
-      }
-      return state.paused
-        ? t("sources.add.tile.accountsPaused", { count: state.count, paused: state.paused })
-        : t("sources.add.tile.accounts", { count: state.count });
-    case "paused":
-      return t("sources.add.tile.paused", { hostName: state.hostName });
-    case "join":
-      return t("sources.add.tile.join", { hostName: state.hostName });
-    case "exclusive":
-      return t("sources.add.tile.exclusive", { hostName: state.hostName });
-    case "enable":
-      return t("sources.add.tile.enable", { mode: state.desiredMode });
-    case "configure":
-      return t("sources.add.tile.configure", { count: state.memberCount });
-    default:
-      return t("sources.add.tile.default", { hostName: state.hostName });
-  }
 }
 
 /** The collectors the normal discovery flow may target for this picker state. */
@@ -455,6 +541,20 @@ export function describeAccountChoice(source, deviceId, devices) {
 }
 
 /**
+ * The accounts a sign-in just renewed on this device: ones it already hosts
+ * and is syncing. Their collector still runs on the old sign-in until it is
+ * told to load the new one.
+ */
+export function renewedBySignIn(descriptorId, signedIn, registeredSources, deviceId, devices) {
+  return splitConfiguredAccounts(descriptorId, signedIn, registeredSources).configured.filter(
+    (source) => {
+      const choice = describeAccountChoice(source, deviceId, devices);
+      return choice.kind === "member" && !choice.paused;
+    },
+  );
+}
+
+/**
  * Why an account was left as it is, and what the operator can do about it.
  * Each refusal names the source it belongs to, so a selection that was only
  * partly carried out reads as a list rather than as one blanket failure.
@@ -474,6 +574,10 @@ export function accountRefusal(choice, deviceLabel) {
 /**
  * The routed page: binds the flow's navigation to the portal's history.
  *
+ * `sourceId` narrows a type's flow to what one added source allows, opened
+ * from that source's page and returning there. `accounts` lists a type's
+ * added sources instead of starting its flow.
+ *
  * Picking a type pushes its address, so Back from a type's flow returns to
  * the catalogue. Leaving a type from inside the page pops that entry when
  * the page pushed it, rather than stacking a second catalogue entry; an
@@ -487,27 +591,30 @@ export function accountRefusal(choice, deviceLabel) {
  * leaving a type cancels its sign-in. The filter outlives the flow so the
  * catalogue comes back as it was left.
  */
-export function AddSourcePage({ sourceType = null }) {
+export function AddSourcePage({ sourceType = null, sourceId = null, accounts = false }) {
   const pushedTypeRef = useRef(false);
   const [filter, setFilter] = useState("");
   return html`<${AddSourceFlow}
-    key=${sourceType ?? ""}
+    key=${JSON.stringify([sourceType, sourceId, accounts])}
     sourceType=${sourceType}
+    sourceId=${sourceId}
+    accounts=${accounts}
     filter=${filter}
     onFilter=${setFilter}
-    onSelectType=${(id) => {
-      if (navigate(`${ADD_SOURCE_PATH}/${encodeURIComponent(id)}`)) pushedTypeRef.current = true;
+    onOpen=${(path) => {
+      if (navigate(path)) pushedTypeRef.current = true;
     }}
+    onReplace=${replaceRoute}
     onBackToCatalogue=${() => {
       if (pushedTypeRef.current) {
         pushedTypeRef.current = false;
         history.back();
       } else {
-        replaceRoute(ADD_SOURCE_PATH);
+        replaceRoute(sourceId ? sourcePagePath(sourceId) : ADD_SOURCE_PATH);
       }
     }}
     onLeave=${() => navigate(SOURCES_PATH)}
-    onFinish=${() => replaceRoute(SOURCES_PATH)}
+    onFinish=${() => replaceRoute(sourceId ? sourcePagePath(sourceId) : SOURCES_PATH)}
     onAdded=${() => refreshSourceMeta()}
   />`;
 }
@@ -515,10 +622,11 @@ export function AddSourcePage({ sourceType = null }) {
 /**
  * The add flow, with its navigation passed in.
  *
- * `sourceType` is the type the address names, or null for the catalogue. A
- * flow serves one address for its lifetime: it asks for another through
- * `onSelectType(id)` and `onBackToCatalogue()`, and the page mounts a new
- * flow for it. `onLeave()` returns to the Sources list from the catalogue,
+ * `sourceType` is the type the address names, or null for the catalogue;
+ * `sourceId` and `accounts` are as on {@link AddSourcePage}. A flow serves one
+ * address for its lifetime: it asks for another through `onOpen(path)`,
+ * `onReplace(path)` and `onBackToCatalogue()`, and the page mounts a new flow
+ * for it. `onLeave()` returns to the Sources list from the catalogue,
  * and `onFinish()` once a flow has ended. `filter` and `onFilter` hold the
  * catalogue's filter text. `onAdded(sourceIds)`
  * fires for every outcome that changed gateway state (an add, a join, a
@@ -529,15 +637,18 @@ export function AddSourcePage({ sourceType = null }) {
  */
 export function AddSourceFlow({
   sourceType = null,
+  sourceId = null,
+  accounts = false,
   filter = "",
   onFilter,
-  onSelectType,
+  onOpen,
+  onReplace,
   onBackToCatalogue,
   onLeave,
   onFinish,
   onAdded,
 }) {
-  const [step, setStep] = useState("picker"); // picker | devicePick | join | configure | enable | exclusive | paused | params | discover | auth | adding | done | notice | error
+  const [step, setStep] = useState("picker"); // picker | accounts | devicePick | join | configure | enable | exclusive | paused | params | discover | auth | adding | done | notice | error
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(null);
   const [deviceId, setDeviceIdState] = useState(null);
@@ -605,6 +716,8 @@ export function AddSourceFlow({
   // Ref-tracked context so the auth-flow callbacks see the latest descriptor
   // + params without us having to recreate the hook on every state change.
   const flowContextRef = useRef({ descriptor: null, params: {} });
+  // Every account the sign-in of this add resolved; empty when there was none.
+  const signedInRef = useRef([]);
 
   // Snapshot ref — keeps the latest per-device snapshot accessible in async
   // callbacks without waiting for React state to settle. Updated alongside
@@ -617,10 +730,10 @@ export function AddSourceFlow({
       onAccount: (accountId, accountIds) => {
         const ctx = flowContextRef.current;
         if (!ctx.descriptor) return;
-        ctx.signedIn = accountIds ?? [accountId];
+        signedInRef.current = accountIds ?? [accountId];
         const choice = signInAccountsChoice(
           ctx.descriptor.id,
-          accountIds ?? [accountId],
+          signedInRef.current,
           registeredSources,
         );
         // `advanceToAdd` re-sets selectedAccounts internally, so no separate
@@ -724,28 +837,15 @@ export function AddSourceFlow({
   cancelAuthRef.current = cancelAuthRun;
   useEffect(() => () => { cancelAuthRef.current(); }, []);
 
-  // Annotate the descriptor list with what the gateway already lists of it,
-  // on any device (`describeTileState`). Gateway-side data rather than the
-  // per-device snapshot, which only exists once a descriptor + device is
-  // selected.
-  //
-  // A single-instance source nothing can be done about stays in the grid,
-  // marked `configured` and rendered inert. Keeping it keeps the catalogue
-  // stable and shows the source is set up; making it inert keeps the user out
-  // of a flow whose only possible outcome is "nothing left to add".
+  // What the gateway already lists of each type, on any device. Gateway-side
+  // data rather than the per-device snapshot, which only exists once a
+  // descriptor and a device are selected.
   const tiles = useMemo(() => {
     return descriptors
-      .map((d) => {
-        const state = hasSourceSetupGuide(d)
-          ? { kind: "add" }
-          : describeTileState(d, registeredSources, devices);
-        return { d, state, configured: state.kind === "configured" };
-      })
-      // Externally fed sources with an install guide stay discoverable;
-      // their guide replaces the collector setup flow.
-      .filter(({ d }) => hasSourceSetupGuide(d) || !(d.pushBased || d.execution === "external"))
+      .filter(isInCatalogue)
+      .map((d) => ({ d, entry: catalogueEntry(d, registeredSources) }))
       .sort((a, b) => a.d.name.localeCompare(b.d.name));
-  }, [descriptors, registeredSources, devices]);
+  }, [descriptors, registeredSources]);
 
   const visibleTiles = useMemo(() => {
     const q = filter.trim().toLowerCase();
@@ -758,20 +858,39 @@ export function AddSourceFlow({
     );
   }, [tiles, filter]);
 
-  // Open the type the address names once the catalogue has loaded.
+  // Open what the address names once the catalogue has loaded. An address
+  // whose setup has nothing left to do leads to the source's page instead.
   useEffect(() => {
     if (loading || loadError || !sourceType) return;
     const tile = tiles.find(({ d }) => d.id === sourceType);
     if (!tile) {
       setFlowError(`No connected collector offers a source called “${sourceType}”.`);
       setStep("error");
-    } else if (tile.configured) {
-      setDescriptor(tile.d);
-      setFlowNotice(`${tile.d.name} is already set up on ${tile.state.hostName}, and it supports one account.`);
-      setStep("notice");
-    } else {
-      selectDescriptor(tile.d, tile.state);
+      return;
     }
+    const { d, entry } = tile;
+    if (accounts) {
+      if (entry.kind === "accounts") {
+        setDescriptor(d);
+        setStep("accounts");
+      } else {
+        onReplace?.(catalogueEntryPath(d, entry));
+      }
+      return;
+    }
+    const source = sourceId ? registeredSources.find((s) => s.id === sourceId) : null;
+    if (sourceId && !source) {
+      onReplace?.(sourceSetupPath(d.id));
+      return;
+    }
+    const state = source
+      ? describeSourceState(d, source, devices)
+      : describeTileState(d, registeredSources, devices);
+    if (state.kind === "configured" && !hasSourceSetupGuide(d)) {
+      onReplace?.(source ? sourcePagePath(source.id) : catalogueEntryPath(d, entry));
+      return;
+    }
+    selectDescriptor(d, state);
   }, [loading]);
 
   /** Go to `next`; the catalogue is another address, so another flow. */
@@ -953,7 +1072,10 @@ export function AddSourceFlow({
       const refreshed = await getAdminSources();
       const items = refreshed.items || [];
       setRegisteredSources(items);
-      const next = describeTileState(descriptor, items, devices);
+      const updated = sourceId ? items.find((s) => s.id === sourceId) : null;
+      const next = updated
+        ? describeSourceState(descriptor, updated, devices)
+        : describeTileState(descriptor, items, devices);
       setTileState(next);
       if (["join", "configure"].includes(next.kind)) setStep(next.kind);
       else {
@@ -1198,6 +1320,7 @@ export function AddSourceFlow({
   async function startAuth(d, collectedParams, credentialFields) {
     if (!credentialFields && (await maybeRunCredsWizard(d, collectedParams))) return;
     flowContextRef.current = { descriptor: d, params: collectedParams || {} };
+    signedInRef.current = [];
     setStep("auth");
     await startAuthRun({
       sourceType: d.id,
@@ -1234,29 +1357,23 @@ export function AddSourceFlow({
     const device = { id: deviceId, name: deviceName(devices, deviceId) };
     const { fresh, configured } = splitConfiguredAccounts(d.id, accounts, registeredSources);
     const joined = [];
-    const reconnected = [];
     const refused = [];
-    for (const source of configured) {
-      const choice = describeAccountChoice(source, deviceId, devices);
-      // Signing in to an account this device already syncs renews its
-      // connection; the running source is told to pick the new one up.
-      if (
-        choice.kind === "member" &&
-        !choice.paused &&
-        flowContextRef.current.signedIn?.includes(source.accountId)
-      ) {
-        try {
-          await finalizeReauth({
-            deviceId,
-            providerType: d.provider.id,
-            accountId: source.accountId,
-          });
-          reconnected.push({ source, device });
-        } catch (e) {
-          refused.push({ sourceId: source.id, reason: errorText(e) });
-        }
-        continue;
+    const renewed = [];
+    const signedIn = signedInRef.current;
+    signedInRef.current = [];
+    const renewable = renewedBySignIn(d.id, signedIn, registeredSources, deviceId, devices);
+    for (const source of renewable) {
+      const accountId = source.accountId ?? source.id.slice(d.id.length + 1);
+      try {
+        await finalizeReauth({ deviceId, providerType: d.provider.id, accountId });
+        renewed.push(source.id);
+      } catch (e) {
+        refused.push({ sourceId: source.id, reason: errorText(e) });
       }
+    }
+    for (const source of configured) {
+      if (renewable.includes(source)) continue;
+      const choice = describeAccountChoice(source, deviceId, devices);
       const memberConfig = memberConfigForDescriptor(d, collectedParams);
       const desiredMode = d.multiDeviceMode ?? "exclusive";
       if (
@@ -1310,19 +1427,14 @@ export function AddSourceFlow({
     onAdded?.([
       ...sourceIds,
       ...joined.map((j) => j.source.id),
-      ...reconnected.map((r) => r.source.id),
+      ...renewed,
     ]);
-    if (
-      sourceIds.length === 0 &&
-      joined.length === 0 &&
-      reconnected.length === 0 &&
-      refused.length === 0
-    ) {
+    if (sourceIds.length + joined.length + renewed.length + refused.length === 0) {
       setFlowNotice(`${d.name} is already configured on ${device.name}.`);
       setStep("notice");
       return;
     }
-    setFinalResult({ sourceIds, joined, reconnected, refused });
+    setFinalResult({ sourceIds, joined, renewed, refused });
     setStep("done");
   }
 
@@ -1336,8 +1448,16 @@ export function AddSourceFlow({
       filter=${filter}
       onFilter=${onFilter}
       registeredSources=${registeredSources}
-      onPick=${(d) => onSelectType?.(d.id)}
+      onPick=${(d, entry) => onOpen?.(catalogueEntryPath(d, entry))}
       hasDescriptors=${descriptors.length > 0}
+    />`,
+    accounts: () => html`<${AccountsStep}
+      descriptor=${descriptor}
+      sources=${catalogueEntry(descriptor, registeredSources).sources}
+      devices=${devices}
+      furtherLabel=${furtherSetupLabel(descriptor, registeredSources, devices)}
+      onOpen=${(source) => onOpen?.(sourcePagePath(source.id))}
+      onFurther=${() => onOpen?.(sourceSetupPath(descriptor.id))}
     />`,
     installation: () => html`
       <${SourceSetupGuide} descriptor=${descriptor} />
@@ -1417,7 +1537,7 @@ export function AddSourceFlow({
     done: () => html`<${DoneStep}
       descriptor=${descriptor}
       result=${finalResult}
-      onAddAnother=${() => showStep("picker")}
+      onAddAnother=${sourceId ? null : () => showStep("picker")}
       onClose=${onFinish}
     />`,
     notice: () => html`<${NoticeStep}
@@ -1437,6 +1557,7 @@ export function AddSourceFlow({
     <div class=${`add-source-page${step === "picker" ? " is-catalogue" : ""}`}>
       <${PageHeader}
         descriptor=${descriptor}
+        sourceId=${sourceId}
         onBack=${descriptor || sourceType ? () => showStep("picker") : onLeave}
       />
       <div class="add-source-body">
@@ -1478,11 +1599,12 @@ export function AddSourceFlow({
 /**
  * The way back on its own row above the title, as on the access-level pages.
  * In the catalogue it leaves for the Sources list; inside a type's flow it
- * returns to the catalogue, and the title names the type. A type's heading
- * takes focus when it opens, so a screen reader hears the new page; the
- * catalogue gives focus to its filter instead.
+ * returns to the catalogue, or to the page of the source the flow acts on,
+ * and the title names the type. A type's heading takes focus when it opens, so
+ * a screen reader hears the new page; the catalogue gives focus to its filter
+ * instead.
  */
-function PageHeader({ descriptor, onBack }) {
+function PageHeader({ descriptor, sourceId, onBack }) {
   const headingRef = useRef(null);
   // The provider only says something the name does not ("Google" over
   // "Gmail"); a provider named like its source would just repeat the title.
@@ -1490,11 +1612,13 @@ function PageHeader({ descriptor, onBack }) {
   useEffect(() => { if (descriptor) headingRef.current?.focus(); }, [descriptor?.id]);
   return html`<header class="access-page-header add-source-page-header">
     <button type="button" class="doc-back access-page-back" onClick=${onBack}>
-      ← ${descriptor ? t("sources.add.chooseAnother") : t("sources.add.backToSources")}
+      ← ${sourceId
+        ? sourceLabel(sourceId)
+        : descriptor ? t("sources.add.chooseAnother") : t("sources.add.backToSources")}
     </button>
     ${descriptor
       ? html`<div>
-          <span class="access-eyebrow">${t("sources.add.title")}</span>
+          ${!sourceId && html`<span class="access-eyebrow">${t("sources.add.title")}</span>`}
           <h1 ref=${headingRef} tabIndex="-1" class="add-source-page-title">
             <span class="add-source-page-icon">${descriptorIcon(descriptor)}</span>
             ${descriptor.name}
@@ -1525,32 +1649,26 @@ function NoCollectorHint() {
 }
 
 function SourceTile({ item, onPick }) {
-  const { d, state, configured } = item;
-  const title = configured
-    ? t("sources.add.tileTitleConfigured", { name: d.name, hostName: state.hostName })
-    : state.kind === "join"
-      ? t("sources.add.tileTitleJoin", { name: d.name, hostName: state.hostName })
-      : state.kind === "configure"
-        ? t("sources.add.tileTitleConfigure", { name: d.name })
-      : state.kind === "exclusive"
-        ? t("sources.add.tileTitleExclusive", { name: d.name, hostName: state.hostName })
-        : state.kind === "paused"
-          ? t("sources.add.tileTitlePaused", { name: d.name, hostName: state.hostName })
-          : d.description;
+  const { d, entry } = item;
+  const added = entry.kind !== "add";
   return html`
     <button
-      class=${`add-source-tile is-${state.kind}`}
+      class=${`add-source-tile${added ? " is-added" : ""}`}
       key=${d.id}
-      aria-disabled=${configured ? "true" : undefined}
-      onClick=${() => { if (!configured) onPick(d, state); }}
-      title=${title}
+      onClick=${() => onPick(d, entry)}
+      title=${d.description}
     >
       <span class="add-source-tile-icon">${descriptorIcon(d)}</span>
       <span class="add-source-tile-name">${d.name}</span>
-      <span class="add-source-tile-state">${tileStateLabel(state)}</span>
-      ${configured && html`<span class="add-source-tile-check" aria-label=${t("sources.add.alreadyConfiguredBadge")}>✓</span>`}
+      <span class="add-source-tile-state">${catalogueEntryLabel(entry)}</span>
+      ${added && html`<${OpensArrow} class="add-source-tile-arrow" />`}
     </button>
   `;
+}
+
+/** The arrow of a row or tile that opens a page. */
+function OpensArrow({ class: className }) {
+  return html`<svg aria-hidden="true" class=${className} viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3l5 5-5 5"/></svg>`;
 }
 
 function Picker({ tiles, filter, onFilter, registeredSources, onPick, hasDescriptors }) {
@@ -1597,6 +1715,34 @@ function Picker({ tiles, filter, onFilter, registeredSources, onPick, hasDescrip
       ${configuredCount > 0 && html`
         <div class="add-source-footer-hint">${t("sources.add.configuredCount", { count: configuredCount })}</div>
       `}
+    </div>
+  `;
+}
+
+/** The added sources of one type, each opening its page, then another setup. */
+function AccountsStep({ descriptor, sources, devices, furtherLabel, onOpen, onFurther }) {
+  return html`
+    <div class="add-source-form">
+      <p class="add-source-step-hint">${t("sources.add.accountsHint")}</p>
+      <div class="add-source-accounts">
+        ${sources.map((source) => {
+          const host = devices.find((d) => d.id === source.deviceId);
+          return html`
+            <button type="button" class="member-picker-item" key=${source.id} onClick=${() => onOpen(source)}>
+              <span class="member-picker-item-name">${accountRowLabel(source.id, sourceLabel(source.id), descriptor.name)}</span>
+              <span class="member-picker-item-hint">
+                ${source.enabled === false ? t("sources.add.tile.paused") : host?.name}
+              </span>
+              <${OpensArrow} class="add-source-account-arrow" />
+            </button>
+          `;
+        })}
+        ${furtherLabel && html`
+          <button type="button" class="member-picker-item add-source-account-further" onClick=${onFurther}>
+            <span class="member-picker-item-name">${furtherLabel}</span>
+          </button>
+        `}
+      </div>
     </div>
   `;
 }
@@ -1987,7 +2133,7 @@ function DoneStep({ descriptor, result, onAddAnother, onClose }) {
   const moved = result?.moved || null;
   const resumed = result?.resumed || null;
   const updated = result?.updated || [];
-  const reconnected = result?.reconnected || [];
+  const renewed = result?.renewed || [];
   const refused = result?.refused || [];
   return html`
     <div class="add-source-form">
@@ -2008,16 +2154,19 @@ function DoneStep({ descriptor, result, onAddAnother, onClose }) {
           ${!source.pushBased && t("sources.add.doneJoinedReauth")}
         </div>
       `)}
+      ${renewed.length > 0 && html`
+        <div class="sources-banner-v2 info add-source-done">
+          <strong>${t("content.reauth.doneTitle", { provider: descriptor.provider.name })}</strong>
+          ${" "}${t("content.reauth.doneBody", {
+            count: renewed.length,
+            noun: t(renewed.length === 1 ? "content.reauth.sourceSingular" : "content.reauth.sourcePlural"),
+          })}
+        </div>
+      `}
       ${updated.map((entry) => html`
         <div class="sources-banner-v2 info add-source-done" key=${entry.source.id}>
           <strong>${tRich("sources.add.doneUpdatedTitle", { id: html`<code>${entry.source.id}</code>`, device: entry.device.name })}</strong>
           ${" "}${t("sources.add.doneUpdatedTail")}
-        </div>
-      `)}
-      ${reconnected.map((entry) => html`
-        <div class="sources-banner-v2 info add-source-done" key=${entry.source.id}>
-          <strong>${tRich("sources.add.doneReconnectedTitle", { id: html`<code>${entry.source.id}</code>`, device: entry.device.name })}</strong>
-          ${" "}${t("sources.add.doneReconnectedTail")}
         </div>
       `)}
       ${moved && html`
@@ -2038,7 +2187,7 @@ function DoneStep({ descriptor, result, onAddAnother, onClose }) {
         </div>
       `)}
       <div class="add-source-actions">
-        <button class="btn-tiny" onClick=${onAddAnother}>${t("sources.add.addAnother")}</button>
+        ${onAddAnother && html`<button class="btn-tiny" onClick=${onAddAnother}>${t("sources.add.addAnother")}</button>`}
         <button class="btn-primary" onClick=${onClose}>${t("sources.add.doneBtn")}</button>
       </div>
     </div>

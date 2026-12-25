@@ -23,6 +23,8 @@ import {
   sameDesktopRoot,
   type DesktopRootIdentity,
 } from "./retirement.js";
+import { ownerOnlyMode } from "./platform/private-path.js";
+import { desktopSecretBackend, desktopText } from "./platform/index.js";
 import type { DesktopProfile } from "./environment.js";
 
 const DRAFT_TTL_MS = 5 * 60_000;
@@ -189,13 +191,15 @@ export class DesktopRecoveryService {
   private async requireKey(signal: AbortSignal): Promise<string> {
     signal.throwIfAborted();
     const key = await this.deps.readKey({
-      backend: "macos-keychain",
+      backend: desktopSecretBackend,
       configDir: this.profile.configDir,
       service: this.profile.secretService,
     });
     signal.throwIfAborted();
     if (!key)
-      throw new Error("Unlock the macOS Keychain to create a recovery code for this library.");
+      throw new Error(
+        desktopText("Unlock the macOS Keychain to create a recovery code for this library."),
+      );
     return key;
   }
 }
@@ -213,7 +217,7 @@ async function readEnvelopeState(profile: DesktopProfile): Promise<EnvelopeState
       if (
         !metadata.isFile() ||
         metadata.nlink !== 1 ||
-        (metadata.mode & 0o077) !== 0 ||
+        !ownerOnlyMode(metadata) ||
         (process.getuid && metadata.uid !== process.getuid())
       )
         throw new Error("The recovery envelope must be a private file owned by you");
@@ -243,7 +247,7 @@ async function assertPrivateDirectory(path: string): Promise<void> {
   if (
     !metadata.isDirectory() ||
     metadata.isSymbolicLink() ||
-    (metadata.mode & 0o077) !== 0 ||
+    !ownerOnlyMode(metadata) ||
     (process.getuid && metadata.uid !== process.getuid()) ||
     (await realpath(path)) !== resolve(path)
   )

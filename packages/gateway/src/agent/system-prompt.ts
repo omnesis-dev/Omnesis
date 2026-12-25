@@ -353,7 +353,15 @@ ${permittedLine} When the question asks about a source or kind of data outside t
 
 const LOCALE_NAMES: Record<SupportedLocale, string> = {
   en: "English",
+  de: "German",
+  es: "Spanish",
+  fr: "French",
   it: "Italian",
+  ja: "Japanese",
+  ko: "Korean",
+  pt: "Brazilian Portuguese",
+  ru: "Russian",
+  zh: "Simplified Chinese",
 };
 
 function renderLanguageBlock(locale: SupportedLocale | undefined): string {

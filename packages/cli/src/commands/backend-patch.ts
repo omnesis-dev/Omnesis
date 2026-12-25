@@ -203,7 +203,12 @@ export function buildDecisionDisablePatch(input: {
 }
 
 /** Which APIs a backend serves, as `omnesis backend list` shows it. */
-export function backendServes(backend: { url?: string; decision?: unknown }): string {
+export function backendServes(backend: {
+  url?: string;
+  decision?: unknown;
+  transcriptionOnly?: boolean;
+}): string {
+  if (backend.transcriptionOnly) return "transcription";
   if (backend.url && backend.decision) return "openai+decision";
   return backend.decision ? "decision" : "openai";
 }

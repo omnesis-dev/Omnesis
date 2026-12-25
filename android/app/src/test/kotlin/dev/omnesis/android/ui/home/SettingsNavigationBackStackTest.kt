@@ -37,6 +37,7 @@ class SettingsNavigationBackStackTest {
             composable("models/backends/provider") { Text("Backend provider") }
             composable(DEVICES_ROUTE) { Text("Devices") }
             composable(POLICIES_ROUTE) { Text("Policies") }
+            composable(APPROVAL_HOOK_ROUTE) { Text("Approval hook") }
             composable(ACCESS_HOME_ROUTE) { Text("Access") }
             composable(POLICY_ROUTE_PATTERN) { Text("Policy") }
             composable("privacy") { Text("Privacy") }
@@ -143,6 +144,24 @@ class SettingsNavigationBackStackTest {
         assertRoute(SETTINGS_ROUTE)
         compose.runOnIdle { nav.popBackStack() }
         assertRoute("agent")
+    }
+
+    @Test
+    fun theApprovalHookSitsAboveAccessAndBelongsToSettings() {
+        startGraph()
+
+        compose.runOnIdle {
+            nav.navigate(SETTINGS_ROUTE)
+            nav.navigateToSettingsChild(ACCESS_HOME_ROUTE)
+            nav.navigate(APPROVAL_HOOK_ROUTE)
+        }
+        assertRoute(APPROVAL_HOOK_ROUTE)
+
+        compose.runOnIdle { nav.popBackStack() }
+        assertRoute(ACCESS_HOME_ROUTE)
+        compose.runOnIdle { nav.navigate(APPROVAL_HOOK_ROUTE) }
+        compose.runOnIdle { nav.returnToSettings() }
+        assertRoute(SETTINGS_ROUTE)
     }
 
     /** Ids and names with route-significant characters and non-ASCII text arrive intact. */

@@ -23,16 +23,17 @@ public enum SourceSettingsCopy {
     public static let changedElsewhere =
         "These settings changed since you opened them. The current values are shown; save again to apply your changes."
     public static let legacyNote =
-        "This source's collector is older than the gateway: it lists only some of its settings and does not say "
+        "The computer that reads this source runs an older Omnesis: it lists only some of its settings and does not say "
             + "what changing them does. Update it to see them all."
     public static let unavailableNote =
-        "No device that hosts this source is connected. Its own settings are shown as stored; they can be changed "
+        "No device that reads this source is connected. Its own settings are shown as stored; they can be changed "
             + "once one connects."
     public static let empty = "This source has no settings to change."
     public static let loading = "Loading settings…"
-    public static let notPaired = "Not paired"
+    public static let loadContext = "load the settings"
+    public static let refused = "Not saved. Check the settings marked in red."
     public static let resyncPending =
-        "No device that hosts this source is connected now. It will be read again when one connects."
+        "No device that reads this source is connected now. It will be read again when one connects."
     public static let discardTitle = "Discard changes?"
     public static let discardMessage = "Your changes to these settings have not been saved."
     public static let discardConfirm = "Discard"
@@ -86,6 +87,7 @@ public enum SourceSettingsCopy {
         "Show advanced settings (\(count))"
     }
 
+    /// Shown by the Mac app when it could not read the settings.
     public static func loadFailed(_ error: String) -> String {
         "Could not read the settings: \(error)"
     }
@@ -114,15 +116,15 @@ public enum SourceSettingsCopy {
     /// What changing a setting does, or why it cannot be changed here.
     public static func change(_ field: SourceSettingField) -> String {
         switch field.readOnly {
-        case "unknown-kind": return "Update the gateway to change this setting."
-        case "unavailable": return "Connect a device that hosts this source to change it."
+        case "unknown-kind": return "Update Omnesis to change this setting."
+        case "unavailable": return "Connect a device that reads this source to change it."
         default: break
         }
         switch field.change {
         case "fixed": return "Defines this source. To use another value, add another source."
         case "next-sync": return "Applies from the next sync."
         case "resync": return "Applies to new items; a resync updates the ones already here."
-        default: return "Its collector does not say what changing it does."
+        default: return "The source does not say what changing it does."
         }
     }
 

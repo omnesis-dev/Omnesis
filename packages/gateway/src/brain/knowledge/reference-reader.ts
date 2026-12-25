@@ -12,14 +12,21 @@ import {
 import { readKnowledgeSourceEvidence, type KnowledgeSourceMetadata } from "./source-evidence.js";
 import { parseClaimReference, unavailableKnowledgeReference } from "./references.js";
 import {
-  getKnowledgeNode,
-  getKnowledgeClaims,
+  getKnowledgeNodeContent,
   getKnowledgeDependencies,
   getKnowledgeEvidence,
   resolveKnowledgeReference,
 } from "./storage.js";
+import { readStoredKnowledgeClaims } from "./storage-read.js";
 import { knowledgeHash } from "./storage-validation.js";
-import { KnowledgeStorageError, type KnowledgeRelation, type KnowledgeRevision } from "./types.js";
+import {
+  KnowledgeStorageError,
+  type KnowledgeClaim,
+  type KnowledgeDependency,
+  type KnowledgeNode,
+  type KnowledgeRelation,
+  type KnowledgeRevision,
+} from "./types.js";
 import type Database from "better-sqlite3";
 
 export interface KnowledgeReferenceView {
@@ -46,6 +53,23 @@ export interface VerificationReferenceView extends KnowledgeReferenceView {
   verifierEvidence?: string;
 }
 
+/** One node as every reference into it reads it, within one evaluation. */
+interface ReferencedNode {
+  node: Omit<KnowledgeNode, "validity">;
+  /** Each claim as last recorded; the reference's own fence says whether it still holds. */
+  claims: KnowledgeClaim[];
+  dependencies: KnowledgeDependency[];
+  contexts?: Map<string, KnowledgeClaimContext>;
+}
+
+/** What one read shares: its traversal budget and everything it has read, in one snapshot. */
+interface Evaluation {
+  remaining: number;
+  memo: Map<string, VerificationReferenceView>;
+  nodes: Map<string, ReferencedNode>;
+}
+const newEvaluation = (): Evaluation => ({ remaining: 8192, memo: new Map(), nodes: new Map() });
+
 /** Shared read-only support evaluation; all callers retain the same proof/privacy rules. */
 export class KnowledgeReferenceReader {
   constructor(
@@ -53,16 +77,14 @@ export class KnowledgeReferenceReader {
     private readonly captureAuthority = false,
   ) {}
   reference(value: string): VerificationReferenceView {
-    return this.db.transaction(() =>
-      this.readReference(value, new Set(), 0, { remaining: 8192, memo: new Map() }),
-    )();
+    return this.db.transaction(() => this.readReference(value, new Set(), 0, newEvaluation()))();
   }
   /** Shared traversal budget for a bounded evidence packet. */
   references(values: readonly string[]): VerificationReferenceView[] {
     if (values.length > 16)
       throw new KnowledgeStorageError("reference_invalid", "Too many support references");
     return this.db.transaction(() => {
-      const evaluation = { remaining: 8192, memo: new Map<string, VerificationReferenceView>() };
+      const evaluation = newEvaluation();
       return values.flatMap((value) => {
         try {
           return [this.readReference(value, new Set(), 0, evaluation)];
@@ -77,7 +99,7 @@ export class KnowledgeReferenceReader {
     value: string,
     seen: Set<string>,
     depth: number,
-    evaluation: { remaining: number; memo: Map<string, VerificationReferenceView> },
+    evaluation: Evaluation,
   ): VerificationReferenceView {
     if (depth > 32 || seen.has(value))
       throw new KnowledgeStorageError(
@@ -98,11 +120,49 @@ export class KnowledgeReferenceReader {
     return result;
   }
 
+  private referencedNode(id: string, evaluation: Evaluation): ReferencedNode {
+    let read = evaluation.nodes.get(id);
+    if (!read) {
+      const dependencies = getKnowledgeDependencies(this.db, id);
+      read = {
+        node: getKnowledgeNodeContent(this.db, id)!,
+        claims: readStoredKnowledgeClaims(this.db, id, dependencies),
+        dependencies,
+      };
+      evaluation.nodes.set(id, read);
+    }
+    return read;
+  }
+
+  private claimContexts(read: ReferencedNode): Map<string, KnowledgeClaimContext> {
+    if (read.contexts) return read.contexts;
+    const relations = new Map<string, Record<string, KnowledgeRelation>>();
+    for (const dependency of read.dependencies) {
+      const known = relations.get(dependency.claimId) ?? {};
+      known[dependency.ref] = dependency.relation;
+      relations.set(dependency.claimId, known);
+    }
+    read.contexts = knowledgeClaimContexts({
+      ...read.node,
+      claims: read.claims.map((claim) => ({
+        id: claim.id,
+        supportLogic: claim.supportLogic,
+        validFrom: claim.validFrom,
+        validUntil: claim.validUntil,
+        attribution: claim.attribution,
+        modality: claim.modality,
+        epistemicStatus: claim.epistemicStatus,
+        relations: relations.get(claim.id) ?? {},
+      })),
+    });
+    return read.contexts;
+  }
+
   private evaluateReference(
     value: string,
     seen: Set<string>,
     depth: number,
-    evaluation: { remaining: number; memo: Map<string, VerificationReferenceView> },
+    evaluation: Evaluation,
   ): VerificationReferenceView {
     const path = new Set(seen);
     path.add(value);
@@ -137,7 +197,8 @@ export class KnowledgeReferenceReader {
         ...(doc.authorityScope ? { authorityScope: doc.authorityScope } : {}),
       };
     }
-    const node = getKnowledgeNode(this.db, target.targetId)!;
+    const read = this.referencedNode(target.targetId, evaluation);
+    const { node, claims } = read;
     if (ref.selector?.kind === "field") {
       return {
         ...(this.captureAuthority
@@ -160,7 +221,6 @@ export class KnowledgeReferenceReader {
         verified: !target.stale,
       };
     }
-    const claims = getKnowledgeClaims(this.db, node.id);
     const selected = ref.selector
       ? claims.filter((claim) => claim.id === ref.selector!.id)
       : claims;
@@ -180,7 +240,7 @@ export class KnowledgeReferenceReader {
         selected[0]?.verifier === ANNOTATION_CONTEXT_VERIFIER)
     ) {
       const claim = selected[0];
-      const supports = getKnowledgeDependencies(this.db, node.id).filter(
+      const supports = read.dependencies.filter(
         (dep) =>
           dep.claimId === claim.id &&
           dep.relation === "supports" &&
@@ -224,29 +284,7 @@ export class KnowledgeReferenceReader {
         }
       }
     }
-    const referenceRelations = new Map<string, Record<string, KnowledgeRelation>>();
-    if (ref.selector) {
-      for (const dependency of getKnowledgeDependencies(this.db, node.id)) {
-        const relations = referenceRelations.get(dependency.claimId) ?? {};
-        relations[dependency.ref] = dependency.relation;
-        referenceRelations.set(dependency.claimId, relations);
-      }
-    }
-    const contexts = ref.selector
-      ? knowledgeClaimContexts({
-          ...node,
-          claims: claims.map((claim) => ({
-            id: claim.id,
-            supportLogic: claim.supportLogic,
-            validFrom: claim.validFrom,
-            validUntil: claim.validUntil,
-            attribution: claim.attribution,
-            modality: claim.modality,
-            epistemicStatus: claim.epistemicStatus,
-            relations: referenceRelations.get(claim.id) ?? {},
-          })),
-        })
-      : undefined;
+    const contexts = ref.selector ? this.claimContexts(read) : undefined;
     const selectedScopedNote =
       ref.selector &&
       (node.kind === "doc_annotation" || node.kind === "person_annotation" || node.kind === "loop");

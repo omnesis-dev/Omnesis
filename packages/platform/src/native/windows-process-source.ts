@@ -65,32 +65,55 @@ public static class OmnesisProcessMetadata {
   // without opening it. A recorded creator PID can name an earlier holder of
   // that number, so the listing only proposes candidates.
   static Dictionary<uint,List<Candidate>> Candidates() {
+    Dictionary<uint,List<Candidate>> children=new Dictionary<uint,List<Candidate>>();
+    foreach(SystemProcess entry in Listing()) {
+      List<Candidate> values;uint parentPid=(uint)entry.parentPid.ToInt64();
+      if(!children.TryGetValue(parentPid,out values)) {values=new List<Candidate>();children.Add(parentPid,values);}
+      values.Add(new Candidate((uint)entry.pid.ToInt64(),entry.created));
+    }
+    return children;
+  }
+  static List<SystemProcess> Listing() {
     for(int size=1<<20;;) {
       IntPtr buffer=Marshal.AllocHGlobal(size);
       try {
         int returned;int status=NtQuerySystemInformation(5,buffer,size,out returned);
         if(status==LENGTH_MISMATCH && size<MAX_LISTING_BYTES) {size=Math.Min(MAX_LISTING_BYTES,Math.Max(size*2,returned+(1<<16)));continue;}
         if(status<0) throw Failure("enumerate",(int)RtlNtStatusToDosError(status));
-        Dictionary<uint,List<Candidate>> children=new Dictionary<uint,List<Candidate>>();
+        List<SystemProcess> entries=new List<SystemProcess>();
         int entrySize=Marshal.SizeOf(typeof(SystemProcess));
         for(long offset=0,count=0;;) {
           if(++count>MAX_PROCESSES || offset<0 || offset+entrySize>returned) throw new InvalidDataException();
           SystemProcess entry=(SystemProcess)Marshal.PtrToStructure(new IntPtr(buffer.ToInt64()+offset),typeof(SystemProcess));
           long pid=entry.pid.ToInt64(),parentPid=entry.parentPid.ToInt64();
           if(pid<0 || pid>UInt32.MaxValue || parentPid<0 || parentPid>UInt32.MaxValue) throw new InvalidDataException();
-          if(pid!=0) {
-            List<Candidate> values;
-            if(!children.TryGetValue((uint)parentPid,out values)) {values=new List<Candidate>();children.Add((uint)parentPid,values);}
-            values.Add(new Candidate((uint)pid,entry.created));
-          }
+          if(pid!=0) entries.Add(entry);
           if(entry.next==0) break;
           offset+=entry.next;
         }
-        return children;
+        return entries;
       } finally {
         Marshal.FreeHGlobal(buffer);
       }
     }
+  }
+  /**
+   * A process's UTC creation ticks, or null when it has gone or cannot be read. The listing has
+   * them for a process this user may not open, such as a system service.
+   */
+  public static string CreationTicks(uint pid) {
+    try {
+      using(SafeFileHandle handle=Open(pid,QUERY_LIMITED)) {
+        return handle==null || Exited(handle) ? null : Birth(handle).ToString(CultureInfo.InvariantCulture);
+      }
+    } catch(Win32Exception) {return ListedCreationTicks(pid);}
+  }
+  static string ListedCreationTicks(uint pid) {
+    try {
+      foreach(SystemProcess entry in Listing())
+        if(entry.pid.ToInt64()==pid) return checked(entry.created+FILETIME_EPOCH).ToString(CultureInfo.InvariantCulture);
+    } catch(Win32Exception) {}
+    return null;
   }
   sealed class Observation {
     public SafeFileHandle handle;

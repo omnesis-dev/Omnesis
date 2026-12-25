@@ -50,7 +50,10 @@ function records(path) {
     .map((line) => JSON.parse(line));
 }
 
-describe("portable Node CI bootstrap", () => {
+/** The steps of an installation on Windows on ARM have their own suite below. */
+const windowsOnArm = process.platform === "win32" && process.arch === "arm64";
+
+describe.skipIf(windowsOnArm)("portable Node CI bootstrap", () => {
   test("prepares exact-version/architecture headers before literal npm invocation in a clean checkout", async () => {
     const f = fixture(["ok"], { clean: true });
     const { result } = f.start(["--no-audit", "one argument & literal"]);
@@ -235,6 +238,91 @@ test("optional diagnostics understand Windows separators and never print checkou
   ).toEqual({ dropped: ["@scope/binding"], lacking: ["smart-whisper"] });
 });
 
+describe("Windows on ARM", () => {
+  const lock = {
+    packages: {
+      "": { hasInstallScript: true },
+      "node_modules/usearch": { hasInstallScript: true },
+      "node_modules/fsevents": { hasInstallScript: true, optional: true },
+      "node_modules/plain": {},
+      "node_modules/ffmpeg-static": { hasInstallScript: true, optional: true },
+      "node_modules/smart-whisper": { hasInstallScript: true, optional: true },
+    },
+  };
+  async function install(failing = [], extraEnv = {}) {
+    const f = fixture();
+    writeFileSync(join(f.root, "package-lock.json"), JSON.stringify(lock));
+    for (const name of ["usearch", "ffmpeg-static", "smart-whisper"])
+      mkdirSync(join(f.root, "node_modules", name), { recursive: true });
+    const steps = [];
+    let messages = "";
+    const code = await npmCi(["--no-audit"], {
+      platform: "win32",
+      arch: "arm64",
+      nodePath: f.nodePath,
+      cwd: f.root,
+      env: {
+        ...process.env,
+        npm_execpath: f.npmCli,
+        NPM_CI_ATTEMPTS: "1",
+        ...extraEnv,
+      },
+      output: (message) => (messages += message),
+      run: (args, { env }) => {
+        const npm = args.indexOf("--logs-dir");
+        if (npm < 0 && args[1] === "install")
+          return new Promise((resolve, reject) =>
+            execFile(process.execPath, args, { env }, (error) =>
+              error ? reject(error) : resolve(0),
+            ),
+          );
+        const step =
+          npm < 0
+            ? args
+                .map((arg) => arg.replace(realpathSync(f.root), "").replaceAll("\\", "/"))
+                .concat(env.npm_config_arch ?? [])
+                .join(" ")
+            : [args[npm - 1], ...args.slice(npm + 2)].join(" ");
+        steps.push(step);
+        return Promise.resolve(failing.includes(step) ? 1 : 0);
+      },
+    });
+    return { code, steps, messages };
+  }
+  const ffmpeg = "/node_modules/ffmpeg-static/install.js x64";
+
+  test("patches the sources before anything compiles them, and takes the x64 ffmpeg", async () => {
+    const { code, steps, messages } = await install();
+    expect(steps).toEqual([
+      "ci --ignore-scripts --no-audit",
+      "/node_modules/patch-package/index.js --error-on-fail",
+      "rebuild usearch",
+      "run postinstall --if-present",
+      "run prepare --if-present",
+      ffmpeg,
+      "rebuild smart-whisper",
+    ]);
+    expect({ code, messages }).toEqual({ code: 0, messages: "" });
+  });
+
+  test("a failed required build ends the installation", async () => {
+    const { code, steps } = await install(["rebuild usearch"]);
+    expect(code).toBe(1);
+    expect(steps.at(-1)).toBe("rebuild usearch");
+  });
+
+  test("optional packages follow the policy of every other platform", async () => {
+    const failing = [ffmpeg, "rebuild smart-whisper"];
+    const tolerated = await install(failing);
+    expect(tolerated.code).toBe(0);
+    expect(tolerated.messages).toContain("::warning::");
+    expect(tolerated.messages).toContain("could not build smart-whisper");
+    const required = await install(failing, { NPM_CI_REQUIRE_OPTIONAL: "1" });
+    expect(required.code).toBe(1);
+    expect(required.messages).toContain("ffmpeg-static smart-whisper, after 1 attempts");
+  });
+});
+
 test("partial and wrong-version headers are rejected", async () => {
   const root = temporary();
   mkdirSync(join(root, "include/node"), { recursive: true });
@@ -279,22 +367,26 @@ test("a checkout directory alias cannot hide a removable npm CLI", async () => {
   ).toBe(realpathSync.native(stable));
 });
 
-test("the bootstrap executes when invoked through a directory alias", async () => {
-  const f = fixture(["ok"], { clean: true });
-  const alias = join(f.root, "checkout-alias");
-  symlinkSync(f.checkout, alias, "junction");
-  const result = await new Promise((resolve, reject) =>
-    execFile(
-      f.nodePath,
-      [join(alias, "scripts/ci/npm-ci.mjs"), "--no-audit"],
-      { cwd: f.root, env: { ...process.env, npm_execpath: f.npmCli } },
-      (error, stdout, stderr) =>
-        error ? reject(Object.assign(error, { stdout, stderr })) : resolve({ stdout, stderr }),
-    ),
-  );
-  expect(result.stderr).not.toContain("Cannot locate");
-  expect(records(f.events).map(({ stage }) => stage)).toEqual(["headers", "ci"]);
-}, 60_000);
+test.skipIf(windowsOnArm)(
+  "the bootstrap executes when invoked through a directory alias",
+  async () => {
+    const f = fixture(["ok"], { clean: true });
+    const alias = join(f.root, "checkout-alias");
+    symlinkSync(f.checkout, alias, "junction");
+    const result = await new Promise((resolve, reject) =>
+      execFile(
+        f.nodePath,
+        [join(alias, "scripts/ci/npm-ci.mjs"), "--no-audit"],
+        { cwd: f.root, env: { ...process.env, npm_execpath: f.npmCli } },
+        (error, stdout, stderr) =>
+          error ? reject(Object.assign(error, { stdout, stderr })) : resolve({ stdout, stderr }),
+      ),
+    );
+    expect(result.stderr).not.toContain("Cannot locate");
+    expect(records(f.events).map(({ stage }) => stage)).toEqual(["headers", "ci"]);
+  },
+  60_000,
+);
 
 test("importing bootstrap with a nonexistent caller argv never starts installation", async () => {
   const root = temporary();

@@ -1408,6 +1408,27 @@ describe("Pairing Flow", () => {
     }
   });
 
+  test("pairFlow reports the scan before the link is finished", async () => {
+    const configDir = makeTempDir();
+    const pairing = createPersistedPairingFactory(configDir, "447700900128:0@s.whatsapp.net");
+    const seen: string[] = [];
+    const flowPromise = pairFlow({
+      configDir,
+      socketFactory: pairing.factory,
+      onQrCode: () => seen.push("code"),
+      onScanned: () => seen.push("scanned"),
+    }).then(() => seen.push("linked"));
+    await pairing.socketCreated;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    pairing.emitter.emit("connection.update", { qr: "fictional-payload" });
+    pairing.emitter.emit("connection.update", { isNewLogin: true, qr: undefined });
+    expect(seen).toEqual(["code", "scanned"]);
+
+    pairing.emitter.emit("connection.update", { connection: "open" });
+    await flowPromise;
+    expect(seen).toEqual(["code", "scanned", "linked"]);
+  });
+
   test("failed promotion retains staged credentials and hides permanent account", async () => {
     const configDir = makeTempDir();
     vi.stubEnv("OMNESIS_SECRET_STORE", "file");
@@ -1422,11 +1443,11 @@ describe("Pairing Flow", () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     pairing.emitter.emit("connection.update", { connection: "open" });
 
-    // The refusal names the offending file, so an operator can see which
-    // entry stopped the pairing rather than being told only that one did.
-    await expect(flowPromise).rejects.toThrow(
-      "WhatsApp auth state cannot be promoted — unexpected.json: not a recognised auth file",
-    );
+    await expect(flowPromise).rejects.toMatchObject({
+      code: "credential-persist-failed",
+      message: "Could not save the WhatsApp link",
+      remedy: expect.stringContaining("Linked Devices"),
+    });
     const [stagingAccount] = stagingDirs(configDir);
     expect(stagingAccount).toBeDefined();
     expect(
@@ -1449,11 +1470,11 @@ describe("Pairing Flow", () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     pairing.emitter.emit("connection.update", { connection: "open" });
 
-    // The refusal names the offending file, so an operator can see which
-    // entry stopped the pairing rather than being told only that one did.
-    await expect(flowPromise).rejects.toThrow(
-      "WhatsApp auth state cannot be promoted — unexpected.json: not a recognised auth file",
-    );
+    await expect(flowPromise).rejects.toMatchObject({
+      code: "credential-persist-failed",
+      message: "Could not save the WhatsApp link",
+      remedy: expect.stringContaining("Linked Devices"),
+    });
     expect(stagingDirs(configDir)).toEqual([]);
   });
 
@@ -1933,6 +1954,46 @@ describe("Identity Capture", () => {
     );
 
     expect(store.lidPhoneMap.get(LID_BARE)).toBe(LID_PHONE);
+  });
+
+  test("history re-sent under the phone JID after a new link joins the live chat", async () => {
+    const { emitter, source } = await createConnectedProvider();
+    const phoneJid = "12025550123@s.whatsapp.net";
+    const at = Date.parse("2026-03-02T12:00:00Z") / 1000;
+    const live = { id: "live-1", timestamp: at, text: "see you at six" };
+    emitter.emit(
+      "messages.upsert",
+      makeMessageUpsertEvent([makeWAMessage({ ...live, remoteJid: LID_SENDER })]),
+    );
+    const first = await source.sync(null);
+    expect(first.documents.map((d) => d.externalId)).toEqual([`${LID_SENDER}:2026-03-02`]);
+
+    emitter.emit(
+      "messaging-history.set",
+      makeHistorySyncEvent({
+        chats: [{ id: phoneJid, name: "Maya Reeves" }],
+        lidPnMappings: [{ lid: LID_SENDER, pn: "12025550123:0@s.whatsapp.net" }],
+        messages: [
+          makeWAMessage({ ...live, remoteJid: phoneJid }),
+          makeWAMessage({
+            id: "older-1",
+            timestamp: at - 60,
+            text: "are you coming",
+            remoteJid: phoneJid,
+          }),
+        ],
+        isLatest: true,
+      }),
+    );
+    const second = await source.sync(first.cursor);
+    expect(second.documents.map((d) => d.externalId)).toEqual([`${LID_SENDER}:2026-03-02`]);
+    expect(second.documents[0].content.match(/see you at six/g)).toHaveLength(1);
+    expect(second.documents[0].content).toContain("are you coming");
+    expect(second.deletedExternalIds).toEqual([]);
+    // A revoke naming either id removes the one stored copy.
+    emitter.emit("messages.delete", { keys: [{ id: "live-1", remoteJid: phoneJid }] });
+    const third = await source.sync(second.cursor);
+    expect(third.documents[0].content).not.toContain("see you at six");
   });
 
   test("end-to-end: lid-only roster member gets its phone via bulk backfill", async () => {

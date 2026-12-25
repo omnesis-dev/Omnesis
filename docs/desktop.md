@@ -3,9 +3,10 @@
 The macOS application is a native presentation layer over the existing gateway,
 collector and HTTPS product APIs. Its managed-install profile adds account-first
 setup, automatic encryption and local search-model selection. The source, npm,
-Docker and mobile installation paths retain their existing defaults. Windows
-and Linux native interfaces can reuse the TypeScript orchestration without
-reimplementing account enrollment, installation policy or recovery in each UI.
+Docker and mobile installation paths retain their existing defaults. The
+Windows and Linux applications run the same TypeScript orchestration for account
+enrollment, installation policy and recovery; unless a section says otherwise it
+describes macOS, and "The runtime on Linux and Windows" records what differs.
 
 This document records the architecture, research decisions and verification
 obligations. A component's presence in the tree does not prove its complete
@@ -389,6 +390,196 @@ not reopen that helper. It cancels any pending retirement launch and requests th
 same joined helper shutdown. Opening the restored app and choosing Retry can
 attach a fresh helper; durable retirement and recovery intent remain authoritative.
 The terminal-helper policy does not erase the library or undo an explicit erase.
+
+## The runtime on Linux and Windows
+
+The Linux and Windows applications are experimental. No release builds or
+publishes them, npm does not receive `@omnesis/desktop-ui`, and the public
+website does not mention them. Build a package with the commands below to try
+one. An installed application still looks for a newer release, and treats one
+without an installer for its system as no update.
+
+`packages/cli/src/desktop/platform/` holds everything the runtime decides by
+system: folders, secret store, control endpoint, who replaces application code,
+whether the library may be offered on the local network, installer names and
+the wording of messages. Bridge commands and their results are the same on
+every system. Only tests running from source can select another system's rules,
+with `OMNESIS_DESKTOP_TEST_PLATFORM`.
+
+|                    | Linux                                                    | Windows                                                         |
+| ------------------ | -------------------------------------------------------- | --------------------------------------------------------------- |
+| Library            | `$XDG_DATA_HOME/omnesis-desktop`                         | `%LOCALAPPDATA%\Omnesis Desktop`                                |
+| Logs               | `$XDG_STATE_HOME/omnesis-desktop/logs`                   | `%LOCALAPPDATA%\Omnesis Desktop Logs`                           |
+| Root key           | Secret Service, `login` collection                       | Credential Manager, this account and computer only              |
+| ChatGPT sign-in    | Secret Service, one entry                                | An encrypted file in the library; its key in Credential Manager |
+| Control endpoint   | Unix socket in a private folder under `$XDG_RUNTIME_DIR` | Named pipe with a random name recorded in the profile           |
+| Background service | `omnesis-desktop-<id>.service` of the user's systemd     | A keeper process, started at sign-in by the `Run` key           |
+| Local network      | Offered                                                  | Not offered until the installer adds a firewall rule            |
+| Private files      | Mode bits, owner and `O_NOFOLLOW`                        | Access lists checked through `packages/platform`                |
+
+None of these names collides with a headless installation, whose service, data
+and keys the desktop never reads or stops.
+
+A missing or locked login keyring is a recovery state. Commands the owner
+starts may open the desktop's unlock prompt once. The background service polls
+the store without prompting and starts the library when it opens. Nothing falls
+back to a file or a plaintext store. Secret Service has no atomic
+create-if-absent, so exclusive creation relies on the installation lease.
+
+A ChatGPT sign-in is longer than the 2,560 bytes one Credential Manager entry
+holds, so on Windows Codex runs with `secret_auth_storage`. Its own logout keeps
+the file's key: signing out in Omnesis and erasing the library delete it.
+
+Where systemd does not manage the home folder, a detached keeper runs the
+daemon. It restarts a failed daemon and survives the app, but does not start
+at login.
+
+### What macOS guarantees and these systems do not
+
+On macOS a signed launcher and kernel locks prove which code opens the library.
+On Linux and Windows a package or installer owns one runtime folder, and the
+system's protection of that folder is the protection of the code. The runtime
+relies on its own leases:
+
+- `desktop-runtime.json` beside the bundled Node identifies the build. Its
+  digest is the code epoch recorded for the library.
+- Erase, restore and rollback run in a separate process whose arguments bind it
+  to one operation. It holds the installation, runtime and gateway leases.
+  Another program of the same account that ignores those leases is not
+  excluded, as the kernel lock on macOS would exclude it.
+- An installer may replace the folder while the daemon runs. The daemon notices
+  within about 30 seconds, drains its children and starts again from the new
+  code. A module loaded for the first time inside that window can come from the
+  new version.
+- An app left open while its files are replaced never takes the library back.
+  Its state then reports `pending: "relaunch"` and its update status
+  `application-relaunch` until it is opened again.
+- Code older than the version that last opened the library refuses to start.
+- A new version found by the daily check is offered once, by a card in the
+  bottom right corner of the page. Closing the card is an answer for that
+  version; Settings › Updates still offers it.
+- There is no archive of earlier application versions, so an update cannot be
+  rolled back to one. Back up the library before updating if you need to return.
+- The updater downloads the release installer, checks it against the digest
+  GitHub publishes for it and hands it to the system. The native shell must
+  check the publisher's signature before opening it.
+
+The packages leave out llama.cpp's CUDA builds, 625 MB of each x64 download
+that only NVIDIA cards could use. The loader passes over a build that is not
+installed and takes the Vulkan one, which runs on those cards too, or the
+processor's.
+
+The package must keep the runtime at a stable path with `node`,
+`desktop-runtime.json` and `desktop-update.json` in one folder, and change
+`desktop-runtime.json` in every build. The Windows installer runs
+`omnesis desktop system-stop` before it replaces files, because Windows does
+not replace a running executable, and `system-start` afterwards when only the
+background service ran. The app must start its interface process
+outside any job object that forbids breakaway, or the background service ends
+with the window.
+
+Node trusts the system's certificate store beside its own list on both systems,
+as on macOS, so antivirus programs and company networks that inspect HTTPS do
+not break it.
+
+Library folders on Windows must be on a local volume that keeps access lists.
+Network drives and FAT volumes are refused.
+
+Every private-file operation runs in a helper process, so that a check of an
+access list and the change it allows happen on one open handle. A package
+carries that helper compiled as `omnesis-worker.exe` beside `node.exe`, written
+by `scripts/desktop/windows/build-worker.mjs` with the digests of the sources it
+came from. A source checkout, or a folder whose digests do not match, compiles
+the same sources through PowerShell instead: the first operation of each
+process then takes seconds, and much longer when an x64 PowerShell runs in
+emulation.
+
+### The Linux package
+
+`scripts/desktop/linux/` builds `Omnesis-X.Y.Z-linux-<arm64|x64>.deb`, which
+installs the Debian package `omnesis-desktop` on Ubuntu 24.04, Debian 13 and
+newer systems. Build each architecture on a machine of that architecture, on
+the oldest supported system, with the .NET SDK of `desktop/global.json`:
+
+```bash
+node scripts/desktop/linux/prepare-runtime.mjs --out /tmp/runtime --cache /tmp/runtime-cache
+node scripts/desktop/linux/publish-shell.mjs --out /tmp/shell
+node scripts/desktop/linux/package.mjs --runtime /tmp/runtime --shell /tmp/shell --out /tmp/package
+```
+
+`prepare-runtime.mjs` shares its assembly with every other runtime
+(`scripts/runtime/assemble-runtime.mjs`) and starts the result before it
+returns. `package.mjs` refuses binaries for another processor and a runtime
+that changed after it was built. The same inputs give the same file. Pass
+`--revision` to repackage one product version, and `--automation` to
+`publish-shell.mjs` for an application that the journey suite can drive.
+
+| Path                                     | Contents                                                       |
+| ---------------------------------------- | -------------------------------------------------------------- |
+| `/usr/lib/omnesis-desktop`               | The GTK application with its own .NET                          |
+| `/usr/lib/omnesis-desktop/runtime`       | Node, the compiled packages, the two manifests and `omnesis`   |
+| `/usr/bin/omnesis-desktop`               | Link to the application; `omnesis` stays the headless command  |
+| `/usr/share/applications`, `dbus-1`, ... | Files of `desktop/packaging/linux` under `dev.omnesis.Omnesis` |
+
+The application id, its D-Bus name, the icon and the files in
+`desktop/packaging/linux` share one name. The desktop starts the application
+over D-Bus, so the names in the desktop entry's `Actions` must be actions of
+the application; `verify-installed.mjs` asks the running application for them.
+
+The package has no maintainer scripts. dpkg's triggers register the desktop
+files. The background service belongs to each user's own systemd manager, and
+the runtime writes, updates and removes its unit. After an upgrade the service
+restarts itself, as described above. After a removal it stops, its unit has
+nothing to run, and the library stays.
+
+`scripts/desktop/linux/verify-package.sh <package.deb>` installs a package,
+checks it as an ordinary account and removes it. It changes the system it runs
+on, so use a disposable machine or container. `linux-desktop.yml` runs it on
+Ubuntu 24.04 and in a Debian 13 container, after lintian.
+
+### The Windows installer
+
+`scripts/desktop/windows/` builds `Omnesis-X.Y.Z-windows-<arm64|x64>.exe` with
+Inno Setup, which it downloads at a pinned version and checksum. It needs
+Windows, the x64 Node of `scripts/desktop/node-runtime.json`, the Visual Studio
+C++ tools and the .NET SDK of `desktop/global.json`:
+
+```powershell
+node scripts/desktop/windows/prepare-runtime.mjs --out C:\build\runtime --cache C:\build\cache
+node scripts/desktop/windows/publish-shell.mjs --out C:\build\shell --arch arm64
+node scripts/desktop/windows/package.mjs --runtime C:\build\runtime --shell C:\build\shell --out C:\build\installer --cache C:\build\cache --arch arm64
+```
+
+The application is native on each processor. The runtime is x64 in both
+installers, because DuckDB publishes no `httpfs` extension for Windows on ARM
+and encrypted analytics needs it; the ARM installer therefore asks for Windows
+11, which runs x64 programs. `--fast` trades size for time while trying an
+installer. The scripts do not sign.
+
+| Path in `%LOCALAPPDATA%\Programs\Omnesis` | Contents                                                     |
+| ----------------------------------------- | ------------------------------------------------------------ |
+| `Omnesis.exe`                             | The WinUI application with its own .NET                      |
+| `runtime\node.exe`                        | Node, with npm and the two manifests beside it               |
+| `runtime\omnesis.exe`                     | Runs the bundled command line; Node ends when it does        |
+| `runtime\omnesis-worker.exe`              | The compiled private-file helper                             |
+| `runtime\node_modules\@omnesis`           | The compiled packages, as folders: an installer has no links |
+
+Omnesis is installed for one account, without an administrator, always in that
+folder: Windows ignores a sign-in command longer than 260 characters.
+
+An update closes the window with `Omnesis.exe --quit`, drains the library, ends
+what still runs from the folder and sets the folder aside as a whole. A failed
+or cancelled update puts it back. What was open, hidden or running in the
+background before is started again. Removing Omnesis stops it the same way and
+removes its start at sign-in; the library, its logs and its key stay. Windows
+moves no folder that a running program works in, so the application works in the
+owner's profile folder and what it opens, the installer included, inherits that.
+
+`scripts/desktop/windows/verify-installer.mjs --installer <installer>` installs
+Omnesis, opens it, installs again under the open window, from the folder the
+application works in, and removes it, in the account that runs it. Use a
+disposable one. `windows-desktop.yml` runs it for both processors and publishes
+nothing.
 
 ## Resource defaults and remediation
 

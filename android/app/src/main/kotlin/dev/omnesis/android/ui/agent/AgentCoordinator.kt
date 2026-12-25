@@ -28,7 +28,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -331,6 +333,7 @@ class AgentCoordinator @Inject constructor(private val composerStore: AgentCompo
         val conversationsLoading: Boolean = false,
         val conversationsPaging: CursorPagingState = CursorPagingState(),
         val conversationsError: String? = null,
+        val conversationSearch: ConversationSearchState = ConversationSearchState(),
         /** Failure from pinning or deleting a conversation, separate from list loading. */
         val conversationActionError: String? = null,
         /** Conversation that owns [conversationActionError], so chat B never shows chat A's failure. */
@@ -431,6 +434,7 @@ class AgentCoordinator @Inject constructor(private val composerStore: AgentCompo
      * responses that still belong to the previous gateway.
      */
     private var conversationListGeneration = 0L
+    private var conversationSearchJob: Job? = null
     /** Surface owner for mutation errors; successful list reconciliation survives navigation. */
     private var conversationActionGeneration = 0L
 
@@ -476,6 +480,8 @@ class AgentCoordinator @Inject constructor(private val composerStore: AgentCompo
         // matches).
         sessionChoice++
         conversationListGeneration++
+        conversationSearchJob?.cancel()
+        conversationSearchJob = null
         conversationActionGeneration++
         sendOperationGeneration++
         cancelOperationGeneration++
@@ -790,7 +796,8 @@ class AgentCoordinator @Inject constructor(private val composerStore: AgentCompo
         sendOperationGeneration++
         cancelOperationGeneration++
         conversationActionGeneration++
-        val summary = _state.value.conversations.firstOrNull { it.sessionId == id }
+        val summary = _state.value.let { it.conversations + it.conversationSearch.results }
+            .firstOrNull { it.sessionId == id }
         _state.update {
             it.copy(
                 sessionId = id,
@@ -1479,6 +1486,42 @@ class AgentCoordinator @Inject constructor(private val composerStore: AgentCompo
         )
     }
 
+    /**
+     * Search past conversations for [text] once typing pauses. Blank text ends the search and
+     * brings the ordinary list back.
+     */
+    fun searchConversations(text: String) {
+        conversationSearchJob?.cancel()
+        val query = text.take(CONVERSATION_QUERY_MAX)
+        if (query.isBlank()) {
+            _state.update { it.copy(conversationSearch = ConversationSearchState(query = query)) }
+            return
+        }
+        val c = client ?: return
+        _state.update {
+            it.copy(conversationSearch = it.conversationSearch.copy(query = query, searching = true, error = null))
+        }
+        conversationSearchJob = scope.launch {
+            delay(CONVERSATION_SEARCH_DEBOUNCE_MS)
+            val outcome = runCatching { c.conversationPage(query = query.trim()) }
+            // A newer query or a teardown cancels this job; its answer belongs to nobody.
+            currentCoroutineContext().ensureActive()
+            _state.update { state ->
+                state.copy(
+                    conversationSearch = outcome.fold(
+                        onSuccess = { page ->
+                            ConversationSearchState(
+                                query = query,
+                                results = conversationMatches(query, page.conversations, state.conversations),
+                            )
+                        },
+                        onFailure = { ConversationSearchState(query = query, error = classifyGatewayError(it)) },
+                    ),
+                )
+            }
+        }
+    }
+
     fun deleteConversation(id: String) {
         val c = client ?: return
         if (id in _state.value.conversationActionsInFlight) {
@@ -1513,6 +1556,10 @@ class AgentCoordinator @Inject constructor(private val composerStore: AgentCompo
                     _state.update {
                         it.copy(
                             conversations = it.conversations.filterNot { summary -> summary.sessionId == id },
+                            conversationSearch = it.conversationSearch.copy(
+                                results = it.conversationSearch.results
+                                    .filterNot { summary -> summary.sessionId == id },
+                            ),
                             conversationsLoading = false,
                             conversationsPaging = it.conversationsPaging.reset(
                                 it.conversationsPaging.nextCursor,
@@ -1575,6 +1622,11 @@ class AgentCoordinator @Inject constructor(private val composerStore: AgentCompo
                         state.copy(
                             conversations = sortedPinnedFirst(
                                 state.conversations.map {
+                                    if (it.sessionId == id) it.copy(pinned = pinned) else it
+                                },
+                            ),
+                            conversationSearch = state.conversationSearch.copy(
+                                results = state.conversationSearch.results.map {
                                     if (it.sessionId == id) it.copy(pinned = pinned) else it
                                 },
                             ),
@@ -2056,6 +2108,7 @@ class AgentCoordinator @Inject constructor(private val composerStore: AgentCompo
     internal companion object {
         const val TAG = "Omnesis:agent"
         const val CONTROLS_POLL_MS = 2_000L
+        const val CONVERSATION_SEARCH_DEBOUNCE_MS = 250L
         // A 0.6.x gateway has no queue-controls route; re-check rarely in case it is upgraded.
         const val CONTROLS_UNSUPPORTED_POLL_MS = 60_000L
         // How many events a snapshot handoff buffers before it gives up on buffering and falls

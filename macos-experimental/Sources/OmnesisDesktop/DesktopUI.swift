@@ -256,10 +256,7 @@ struct DesktopIdentityIcon: View {
             .font(.system(size: size * 0.55, weight: .semibold))
             .foregroundStyle(art.color.flatMap(Color.init(desktopHex:)) ?? DesktopTheme.accent)
             .frame(width: size, height: size)
-            .background(
-                (art.background.flatMap(Color.init(desktopHex:)) ?? DesktopTheme.accent.opacity(0.12)),
-                in: RoundedRectangle(cornerRadius: size * 0.24)
-            )
+            .background(art.badgeSurface, in: RoundedRectangle(cornerRadius: size * 0.24))
     }
 }
 

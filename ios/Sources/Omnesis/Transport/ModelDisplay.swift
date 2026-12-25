@@ -56,3 +56,42 @@ public struct ModelDisplay: Decodable, Equatable, Sendable {
         confidential = try values.decodeIfPresent(Bool.self, forKey: .confidential) ?? false
     }
 }
+
+extension CapabilityMeta {
+    /// Matches CAPABILITY_TO_CATALOG on the gateway. Activating a catalog entry
+    /// always targets the original capability, even when it shares Agent’s catalog.
+    public static func catalogRole(for role: String) -> String? {
+        switch role {
+        case "embedder": "embed"
+        case "agent", "privacy-reviewer", "background-agent", "watch-compiler", "watch-judge", "entailment-verifier": "agent"
+        case "transcriber": "transcribe"
+        default: nil
+        }
+    }
+
+    /// Older gateways already defaulted the Watch compiler to Agent.
+    public var defaultsToAgent: Bool {
+        fallbackRole == "agent" || (fallbackRole == nil && role == "watch-compiler")
+    }
+
+    /// An incompatible default (for example a Responses-only Watch judge)
+    /// needs attention even though there is no displayable model.
+    public func unresolvedModelReason(in overview: ModelsOverview) -> String? {
+        guard defaultsToAgent, let resolved = overview.inference.assignments[role],
+              resolved.kind == "unresolved" else { return nil }
+        return resolved.reason
+    }
+
+    /// The effective model can match an explicit override, so use the saved assignment.
+    public func followsAgent(in overview: ModelsOverview) -> Bool {
+        defaultsToAgent && overview.modelSettings[role]?.assignment == nil
+    }
+
+    public func modelChoiceLabel(in overview: ModelsOverview) -> String? {
+        guard overview.modelSettings[role] != nil, followsAgent(in: overview) else { return nil }
+        guard overview.assignmentDisplays[role]?.available == true else {
+            return String(localized: "The Agent model is unavailable for this capability.")
+        }
+        return String(localized: "Uses the Agent model")
+    }
+}

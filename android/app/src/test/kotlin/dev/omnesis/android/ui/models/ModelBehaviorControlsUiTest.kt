@@ -7,16 +7,21 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.semantics.SemanticsProperties
 import dev.omnesis.android.designsystem.theme.OmnesisTheme
+import dev.omnesis.android.transport.dto.CapabilityMeta
+import dev.omnesis.android.transport.dto.OmnesisJson
 import dev.omnesis.android.transport.dto.ModelBehaviorSettings
 import dev.omnesis.android.transport.dto.ModelBehaviorValues
 import dev.omnesis.android.transport.dto.ModelControlDescriptor
@@ -25,6 +30,7 @@ import dev.omnesis.android.transport.dto.ModelDisplay
 import dev.omnesis.android.transport.dto.RecentModelApply
 import dev.omnesis.android.transport.dto.RecentModelEntry
 import dev.omnesis.android.transport.dto.ResolvedAssignment
+import dev.omnesis.android.ui.common.GroupedSection
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -48,7 +54,113 @@ class ModelBehaviorControlsUiTest {
         ),
     )
 
-    @Test fun capability_description_precedes_the_assigned_model_card() {
+    /** The rows in the group they are part of. */
+    @Composable
+    private fun Rows(
+        settings: ModelBehaviorSettings?,
+        info: ModelControlInfo?,
+        error: String? = null,
+        resetEpoch: Int = 0,
+        onSave: (String, ModelBehaviorValues) -> Unit = { _, _ -> },
+        onBudgetChange: (String, ModelBehaviorValues?) -> Unit = { _, _ -> },
+    ) = GroupedSection {
+        ModelBehaviorControlsSection(settings, info, error = error, resetEpoch = resetEpoch, onSave = onSave, onBudgetChange = onBudgetChange)
+    }
+
+    /** Opens the menu of [control] and takes one of its answers. */
+    private fun choose(control: String, answer: String) {
+        compose.onNodeWithText(control).performClick()
+        compose.onAllNodesWithText(answer).onLast().performClick()
+    }
+
+    @Test fun privacy_reviewer_can_return_to_the_agent_even_when_the_models_match() {
+        val base = sampleModelsOverview()
+        val cap = base.capabilities.first { it.role == "privacy-reviewer" }
+        var assignment by mutableStateOf<String?>("codex/gpt-example-frontier")
+        compose.setContent {
+            OmnesisTheme {
+                ModelPickerContent(
+                    cap = cap,
+                    overview = base.copy(
+                        assignmentDisplays = base.assignmentDisplays + (cap.role to base.assignmentDisplays.getValue("agent")),
+                        modelSettings = mapOf(cap.role to ModelBehaviorSettings(assignment)),
+                    ),
+                    currentlyConfigured = true,
+                    onClear = { assignment = null },
+                )
+            }
+        }
+
+        compose.onNodeWithText("In use").assertExists()
+        compose.onNodeWithText("Override").assertDoesNotExist()
+        compose.onNodeWithText("Uses the Agent model").assertDoesNotExist()
+        compose.onNodeWithText("Use Agent model").performScrollTo().performClick()
+        compose.onNodeWithText("Override").assertDoesNotExist()
+        compose.onNodeWithText("Uses the Agent model").assertExists()
+        compose.onNodeWithText("Use Agent model").assertDoesNotExist()
+        compose.onNodeWithText("Clear assignment").assertDoesNotExist()
+    }
+
+    @Test fun a_gateway_without_fallback_metadata_retains_the_clear_action() {
+        val base = sampleModelsOverview()
+        val cap = OmnesisJson.decodeFromString<CapabilityMeta>("""{"role":"privacy-reviewer","title":"Privacy reviewer"}""")
+        compose.setContent {
+            OmnesisTheme {
+                ModelPickerContent(
+                    cap = cap,
+                    overview = base.copy(modelSettings = mapOf(cap.role to ModelBehaviorSettings("codex/gpt-example-mini"))),
+                    currentlyConfigured = true,
+                )
+            }
+        }
+        compose.onNodeWithText("Clear assignment").assertExists()
+        compose.onNodeWithText("Override").assertDoesNotExist()
+        compose.onNodeWithText("Use Agent model").assertDoesNotExist()
+    }
+
+    @Test fun older_gateways_already_inherited_the_agent_for_watch_compilation() {
+        val base = sampleModelsOverview()
+        val cap = OmnesisJson.decodeFromString<CapabilityMeta>("""{"role":"watch-compiler","title":"Watch compiler"}""")
+        compose.setContent {
+            OmnesisTheme {
+                ModelPickerContent(
+                    cap = cap,
+                    overview = base.copy(
+                        assignmentDisplays = mapOf(cap.role to base.assignmentDisplays.getValue("agent")),
+                        modelSettings = mapOf(cap.role to ModelBehaviorSettings()),
+                    ),
+                    currentlyConfigured = true,
+                )
+            }
+        }
+        compose.onNodeWithText("Uses the Agent model").assertExists()
+        compose.onNodeWithText("Clear assignment").assertDoesNotExist()
+        compose.onNodeWithText("Use Agent model").assertDoesNotExist()
+    }
+
+    @Test fun an_incompatible_default_shows_the_reason_instead_of_an_active_model() {
+        val base = sampleModelsOverview()
+        val cap = base.capabilities.first { it.role == "background-agent" }.copy(role = "watch-judge", title = "Watch judge")
+        val reason = "Watch judge requires Chat Completions."
+        compose.setContent {
+            OmnesisTheme {
+                ModelPickerContent(
+                    cap = cap,
+                    overview = base.copy(
+                        inference = base.inference.copy(assignments = mapOf(cap.role to ResolvedAssignment("unresolved", reason = reason))),
+                        modelSettings = mapOf(cap.role to ModelBehaviorSettings()),
+                    ),
+                    currentlyConfigured = false,
+                )
+            }
+        }
+        compose.onNodeWithText(reason).assertExists()
+        compose.onNodeWithText("Override").assertDoesNotExist()
+        compose.onNodeWithText("Uses the Agent model").assertDoesNotExist()
+        compose.onNodeWithText("Use Agent model").assertDoesNotExist()
+    }
+
+    @Test fun capability_description_precedes_the_model_in_use() {
         val base = sampleModelsOverview()
         val overview = base.copy(
             assignmentDisplays = base.assignmentDisplays +
@@ -72,11 +184,11 @@ class ModelBehaviorControlsUiTest {
         }
 
         val descriptionTop = compose.onNodeWithText(cap.description).fetchSemanticsNode().boundsInRoot.top
-        val cardTop = compose.onNodeWithText("Assigned model").fetchSemanticsNode().boundsInRoot.top
-        assertTrue("capability description should be above the assigned-model card", descriptionTop < cardTop)
+        val inUseTop = compose.onNodeWithText("In use").fetchSemanticsNode().boundsInRoot.top
+        assertTrue("capability description should be above the model in use", descriptionTop < inUseTop)
     }
 
-    @Test fun assigned_model_card_remains_visible_without_configurable_controls() {
+    @Test fun the_model_in_use_remains_visible_without_configurable_controls() {
         val base = sampleModelsOverview()
         val overview = base.copy(
             assignmentDisplays = base.assignmentDisplays +
@@ -98,7 +210,7 @@ class ModelBehaviorControlsUiTest {
             }
         }
 
-        compose.onNodeWithText("Assigned model").assertExists()
+        compose.onNodeWithText("In use").assertExists()
         compose.onNodeWithText("Northstar").assertExists()
         compose.onNodeWithText("Reasoning").assertDoesNotExist()
         compose.onNodeWithText("Reset to model default").assertDoesNotExist()
@@ -134,7 +246,7 @@ class ModelBehaviorControlsUiTest {
             )
         }
         compose.onNodeWithText("Recently used").assertExists()
-        compose.onNodeWithText("Use").assertExists()
+        compose.onNodeWithTag("model-recent-northstar/llama-vision-8b").assertExists()
     }
 
     @Test fun choosing_a_model_returns_to_the_capability_overview() {
@@ -152,10 +264,10 @@ class ModelBehaviorControlsUiTest {
             }
         }
 
-        compose.onNodeWithText("Search models…").assertExists()
+        compose.onNodeWithText("Search models").assertExists()
         compose.onNodeWithTag("model-option-northstar/llama-vision-8b").performClick()
-        compose.onNodeWithText("Search models…").assertDoesNotExist()
-        compose.onNodeWithText("Add HTTP backend").assertExists()
+        compose.onNodeWithText("Search models").assertDoesNotExist()
+        compose.onNodeWithText("Add backend").assertExists()
         compose.runOnIdle { assertEquals("northstar/llama-vision-8b", chosen?.id) }
     }
 
@@ -166,11 +278,10 @@ class ModelBehaviorControlsUiTest {
             values = ModelBehaviorValues(true, "high", 1024),
         )
         compose.setContent {
-            OmnesisTheme { ModelBehaviorControlsSection(settings, info, onSave = { _, values -> saved = values }) }
+            OmnesisTheme { Rows(settings, info, onSave = { _, values -> saved = values }) }
         }
-        compose.onNodeWithText("Off").performClick()
-        compose.onNodeWithText("Reasoning effort").assertExists()
-        compose.onNodeWithText("high").assertIsNotEnabled()
+        choose("Reasoning", "Off")
+        compose.onNodeWithText("Reasoning effort").assertIsNotEnabled()
         compose.onNodeWithText("Reasoning token budget").assertExists()
         compose.onNodeWithText("Save model behavior").assertDoesNotExist()
         compose.runOnIdle { assertEquals(ModelBehaviorValues(false, null, null), saved) }
@@ -183,9 +294,9 @@ class ModelBehaviorControlsUiTest {
             values = ModelBehaviorValues(true, null, 1024),
         )
         compose.setContent {
-            OmnesisTheme { ModelBehaviorControlsSection(settings, info, onSave = { _, values -> saved = values }) }
+            OmnesisTheme { Rows(settings, info, onSave = { _, values -> saved = values }) }
         }
-        compose.onNodeWithText("high").performClick()
+        choose("Reasoning effort", "high")
         compose.runOnIdle { assertEquals(ModelBehaviorValues(true, "high", null), saved) }
     }
 
@@ -203,9 +314,9 @@ class ModelBehaviorControlsUiTest {
             values = ModelBehaviorValues(null, "high", 1024),
         )
         compose.setContent {
-            OmnesisTheme { ModelBehaviorControlsSection(settings, exclusive, onSave = { _, values -> saved = values }) }
+            OmnesisTheme { Rows(settings, exclusive, onSave = { _, values -> saved = values }) }
         }
-        compose.onNodeWithText("On").performClick()
+        choose("Reasoning", "On")
         compose.runOnIdle { assertEquals(ModelBehaviorValues(true, null, null), saved) }
     }
 
@@ -220,9 +331,9 @@ class ModelBehaviorControlsUiTest {
         )
         val settings = ModelBehaviorSettings(assignment = "nvidia/reasoner-v1")
         compose.setContent {
-            OmnesisTheme { ModelBehaviorControlsSection(settings, nvidia, onSave = { _, values -> saved = values }) }
+            OmnesisTheme { Rows(settings, nvidia, onSave = { _, values -> saved = values }) }
         }
-        compose.onNodeWithText("No reasoning budget enforcement").performClick()
+        compose.onNodeWithText("No limit on reasoning").performClick()
         compose.runOnIdle { assertEquals(ModelBehaviorValues(reasoningBudgetTokens = -1), saved) }
     }
 
@@ -233,18 +344,18 @@ class ModelBehaviorControlsUiTest {
             values = ModelBehaviorValues(reasoningEffort = "medium"),
         )
         compose.setContent {
-            OmnesisTheme { ModelBehaviorControlsSection(settings, null, onSave = { _, values -> saved = values }) }
+            OmnesisTheme { Rows(settings, null, onSave = { _, values -> saved = values }) }
         }
-        compose.onNodeWithText("Some saved reasoning settings", substring = true).assertExists()
+        compose.onNodeWithText("some of the saved reasoning settings", substring = true).assertExists()
         compose.onNodeWithText("Reset to model default").performClick()
         compose.runOnIdle { assertEquals(ModelBehaviorValues(), saved) }
     }
 
     @Test fun an_unknown_model_without_saved_overrides_has_no_behavior_area() {
         compose.setContent {
-            OmnesisTheme { ModelBehaviorControlsSection(ModelBehaviorSettings("northstar/unknown-v1"), null) }
+            OmnesisTheme { Rows(ModelBehaviorSettings("northstar/unknown-v1"), null) }
         }
-        compose.onNodeWithText("Some saved reasoning settings", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("some of the saved reasoning settings", substring = true).assertDoesNotExist()
         compose.onNodeWithText("Reset to model default").assertDoesNotExist()
         compose.onNodeWithText("Reasoning").assertDoesNotExist()
     }
@@ -256,12 +367,12 @@ class ModelBehaviorControlsUiTest {
         ))
         compose.setContent {
             OmnesisTheme {
-                ModelBehaviorControlsSection(ModelBehaviorSettings("openrouter/reasoner-v1",
+                Rows(ModelBehaviorSettings("openrouter/reasoner-v1",
                     ModelBehaviorValues(reasoningEnabled = true)), toggleOnly,
                     onSave = { _, values -> saved = values })
             }
         }
-        compose.onNodeWithText("Model default").performClick()
+        choose("Reasoning", "Default")
         compose.runOnIdle { assertEquals(ModelBehaviorValues(), saved) }
     }
 
@@ -272,12 +383,12 @@ class ModelBehaviorControlsUiTest {
             values = ModelBehaviorValues(reasoningEffort = "medium"),
         )
         compose.setContent {
-            OmnesisTheme { ModelBehaviorControlsSection(settings, info, onSave = { _, values -> saved = values }) }
+            OmnesisTheme { Rows(settings, info, onSave = { _, values -> saved = values }) }
         }
-        compose.onNodeWithText("Some saved reasoning settings", substring = true).assertExists()
+        compose.onNodeWithText("some of the saved reasoning settings", substring = true).assertExists()
         compose.onNodeWithText("Reset to model default").assertDoesNotExist()
         compose.runOnIdle { assertEquals(null, saved) }
-        compose.onNodeWithText("low").performClick()
+        choose("Reasoning effort", "low")
         compose.runOnIdle { assertEquals(ModelBehaviorValues(reasoningEffort = "low"), saved) }
     }
 
@@ -289,27 +400,13 @@ class ModelBehaviorControlsUiTest {
         )
         val effortOnly = info.copy(controls = info.controls.filter { it.key == "reasoningEffort" })
         compose.setContent {
-            OmnesisTheme { ModelBehaviorControlsSection(settings, effortOnly, onSave = { _, values -> saved = values }) }
+            OmnesisTheme { Rows(settings, effortOnly, onSave = { _, values -> saved = values }) }
         }
-        compose.onNodeWithText("Some saved reasoning settings", substring = true).assertExists()
-        compose.onNodeWithText("low").assertIsNotEnabled()
+        compose.onNodeWithText("some of the saved reasoning settings", substring = true).assertExists()
+        compose.onNodeWithText("Reasoning effort").assertIsNotEnabled()
         compose.runOnIdle { assertEquals(null, saved) }
         compose.onNodeWithText("Reset to model default").assertIsEnabled().performClick()
         compose.runOnIdle { assertEquals(ModelBehaviorValues(), saved) }
-    }
-
-    @Test fun four_effort_choices_use_one_click_chips_and_save_the_exact_value() {
-        var saved: ModelBehaviorValues? = null
-        val settings = ModelBehaviorSettings(assignment = "openrouter/reasoner-v1")
-        val shortEffort = info.copy(controls = listOf(
-            ModelControlDescriptor("reasoningEffort", "enum", "Reasoning effort", listOf("low", "medium", "high")),
-        ))
-        compose.setContent {
-            OmnesisTheme { ModelBehaviorControlsSection(settings, shortEffort, onSave = { _, values -> saved = values }) }
-        }
-        compose.onNodeWithText("medium").assertExists()
-        compose.onNodeWithText("medium").performClick()
-        compose.runOnIdle { assertEquals(ModelBehaviorValues(reasoningEffort = "medium"), saved) }
     }
 
     @Test fun a_conflict_refresh_epoch_discards_the_unsaved_local_selection() {
@@ -319,26 +416,26 @@ class ModelBehaviorControlsUiTest {
             ModelControlDescriptor("reasoningEffort", "enum", "Reasoning effort", listOf("low", "high")),
         ))
         compose.setContent {
-            OmnesisTheme { ModelBehaviorControlsSection(settings, effortOnly, resetEpoch = epoch) }
+            OmnesisTheme { Rows(settings, effortOnly, resetEpoch = epoch) }
         }
-        compose.onNodeWithText("high").performClick()
-        assertEquals(true, compose.onNodeWithText("high").fetchSemanticsNode().config[SemanticsProperties.Selected])
+        choose("Reasoning effort", "high")
+        compose.onNodeWithText("high").assertExists()
         compose.runOnIdle { epoch++ }
-        assertEquals(true, compose.onNodeWithText("Model default").fetchSemanticsNode().config[SemanticsProperties.Selected])
+        compose.onNodeWithText("high").assertDoesNotExist()
+        compose.onNodeWithText("Default").assertExists()
     }
 
-    @Test fun five_effort_choices_use_a_compact_dropdown() {
+    @Test fun effort_choices_open_in_a_menu_and_save_the_exact_value() {
         var saved: ModelBehaviorValues? = null
         val settings = ModelBehaviorSettings(assignment = "openrouter/reasoner-v1")
         val longEffort = info.copy(controls = listOf(
             ModelControlDescriptor("reasoningEffort", "enum", "Reasoning effort", listOf("low", "medium", "high", "xhigh")),
         ))
         compose.setContent {
-            OmnesisTheme { ModelBehaviorControlsSection(settings, longEffort, onSave = { _, values -> saved = values }) }
+            OmnesisTheme { Rows(settings, longEffort, onSave = { _, values -> saved = values }) }
         }
         compose.onNodeWithText("xhigh").assertDoesNotExist()
-        compose.onNodeWithText("Model default").performClick()
-        compose.onNodeWithText("xhigh").performClick()
+        choose("Reasoning effort", "xhigh")
         compose.runOnIdle { assertEquals(ModelBehaviorValues(reasoningEffort = "xhigh"), saved) }
     }
 
@@ -349,7 +446,7 @@ class ModelBehaviorControlsUiTest {
         ))
         compose.setContent {
             OmnesisTheme {
-                ModelBehaviorControlsSection(ModelBehaviorSettings("openrouter/reasoner-v1"), budgetOnly,
+                Rows(ModelBehaviorSettings("openrouter/reasoner-v1"), budgetOnly,
                     onBudgetChange = { _, values -> budgetDraft = values })
             }
         }
@@ -360,7 +457,7 @@ class ModelBehaviorControlsUiTest {
     @Test fun gateway_save_error_is_visible_inside_the_editor() {
         compose.setContent {
             OmnesisTheme {
-                ModelBehaviorControlsSection(ModelBehaviorSettings("openrouter/reasoner-v1"), info,
+                Rows(ModelBehaviorSettings("openrouter/reasoner-v1"), info,
                     error = "Save failed: Invalid reasoning settings")
             }
         }

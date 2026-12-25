@@ -87,9 +87,9 @@ public final class OmnesisAccountModel {
     }
 
     /// Starts the sign-in that connects this gateway, and opens it for the person.
-    public func connect(_ intent: CloudRelayConnectIntent, client: any CloudRelayManaging) async {
+    public func connect(_ intent: CloudRelayConnectIntent, invite: String? = nil, client: any CloudRelayManaging) async {
         guard busy == nil else { return }
-        await perform(.connect(intent), client: client)
+        await perform(.connect(intent, invite: invite), client: client)
         guard failure == nil, status?.phase == .waiting else { return }
         openSignIn()
     }
@@ -154,7 +154,7 @@ public final class OmnesisAccountModel {
     static func failureText(for error: Error) -> String {
         // "Join automatically" from an auto-joined phone or through the relay needs the owner's passkey.
         if let refusal = StepUpRefusal(error) {
-            let place = refusal == .required ? " Open Settings, then Omnesis account, in the portal." : ""
+            let place = refusal == .required ? " Change it in Gateway settings, under Connectivity." : ""
             return "\(refusal.title). \(refusal.message)\(place)"
         }
         if let code = (error as? GatewayClient.Error)?.gatewayCode, CloudRelayPresentation.knowsError(code) {

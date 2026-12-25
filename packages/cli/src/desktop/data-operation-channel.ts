@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import type { spawnOwnedChildProcess } from "@omnesis/core";
-import { managedDesktopDataOperationInvocation } from "@omnesis/core";
+import { desktopDataOperationInvocation } from "./data-authority.js";
 import { runOwnedDesktopFrame } from "./owned-frame.js";
 import { desktopEnvironment, type DesktopProfile } from "./environment.js";
 import { desktopRestoreFailureFromCode } from "./restore-errors.js";
@@ -23,12 +23,12 @@ const refused = () =>
     "The protected data operation did not finish. Review its recovery status before retrying.",
   );
 
-/** The native executable fixes the host entry; no caller-selected module is executed. */
+/** The host entry is fixed; no caller-selected module is executed. */
 export async function runDesktopDataOperation(
   request: DesktopDataRequest,
   signal: AbortSignal,
   dependencies: {
-    invocation?: typeof managedDesktopDataOperationInvocation;
+    invocation?: typeof desktopDataOperationInvocation;
     spawn?: typeof spawnOwnedChildProcess;
   } = {},
 ): Promise<unknown> {
@@ -39,7 +39,7 @@ export async function runDesktopDataOperation(
       outputLimit: OUTPUT_LIMIT,
       env: desktopEnvironment(request.profile),
       invocation: () =>
-        (dependencies.invocation ?? managedDesktopDataOperationInvocation)(
+        (dependencies.invocation ?? desktopDataOperationInvocation)(
           request.profile,
           request.purpose,
           request.operationId,

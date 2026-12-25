@@ -1,0 +1,118 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import { canOpen } from "../../app/web-links.js";
+import { sourceIdentity } from "../../library/catalog.js";
+import { ui, type UiNode } from "../../runtime/element.js";
+import { openDocument } from "../links.js";
+import type { App } from "../../app/app.js";
+import type { Evidence, Quote } from "./evidence.js";
+
+/** One quiet colour for each author, in the order they appear. */
+const AUTHOR_COLOURS = [
+  "#7AAFCB",
+  "#C4A46C",
+  "#CB8A72",
+  "#8BB47A",
+  "#A78BBF",
+  "#6BBFAE",
+  "#BF8BA7",
+  "#A0A85C",
+];
+
+const fieldValue = (value: unknown): string =>
+  value === null || value === undefined || value === "" ? "—" : String(value);
+
+/** What the conversation cites, in the order it happened, with the words that were quoted. */
+export function sourcesView(app: App, evidence: readonly Evidence[]): UiNode {
+  const authors = new Map<string, string>();
+  const colour = (author: string | undefined): string | undefined => {
+    if (!author) return undefined;
+    const known = authors.get(author);
+    if (known) return known;
+    const next = AUTHOR_COLOURS[authors.size % AUTHOR_COLOURS.length]!;
+    authors.set(author, next);
+    return next;
+  };
+  const quotation = (quote: Quote, index: number, spoken: boolean): UiNode =>
+    ui.quotation({
+      key: `quote-${index}`,
+      text: quote.text,
+      author: quote.author,
+      authorColor: colour(quote.author),
+      own: quote.own,
+      spoken,
+      note: quote.note,
+    });
+  return ui.timeline(
+    { name: "chat-sources", label: "Sources" },
+    evidence.map((item) => {
+      const { formats } = app;
+      const when = {
+        ...(item.at === undefined
+          ? { group: "No date" }
+          : {
+              group: `${formats.date(item.at, { weekday: "short" })} · ${formats.date(item.at, {
+                day: "numeric",
+                month: "short",
+                year: "numeric",
+              })}`,
+              time: formats.date(item.at, { hour: "2-digit", minute: "2-digit" }),
+            }),
+      };
+      if ("record" in item) {
+        const { record } = item;
+        const source = record.sourceId ? sourceIdentity(app, record.sourceId) : undefined;
+        const document = record.boundDocumentId;
+        const table = record.tableDisplayName;
+        return ui.timelineItem(
+          {
+            key: `record-${item.key}`,
+            name: `chat-document-${item.key}`,
+            title: record.title || table || "Record",
+            subtitle: record.title ? table : undefined,
+            icon: source?.icon ?? { symbol: "database" },
+            ...when,
+            ...(document ? { onActivate: () => openDocument(app, document) } : {}),
+          },
+          record.keyFields?.map((field, index) =>
+            ui.text({
+              key: `field-${index}`,
+              style: "caption",
+              spans: [
+                { text: `${field.label}: `, tone: "secondary" },
+                { text: fieldValue(field.value) },
+              ],
+            }),
+          ),
+        );
+      }
+      const { ref, note, quotes } = item.document;
+      const source = ref.sourceId ? sourceIdentity(app, ref.sourceId) : undefined;
+      const original = [ref.url, ref.appUrl].find(canOpen);
+      const spoken = ref.documentType === "conversation";
+      return ui.timelineItem(
+        {
+          key: `document-${item.key}`,
+          name: `chat-document-${item.key}`,
+          title: ref.title?.trim() || "Untitled",
+          icon: source?.icon ?? { symbol: "document" },
+          ...when,
+          onActivate: () => openDocument(app, ref.documentId),
+          actions:
+            original !== undefined &&
+            ui.button({
+              name: `chat-document-source-${item.key}`,
+              title: source ? `Open in ${source.name}` : "Open the original",
+              symbol: "external",
+              style: "flat",
+              iconOnly: true,
+              onActivate: () => app.run(app.call("openUrl", { url: original })),
+            }),
+        },
+        note && ui.text({ key: "note", text: note, tone: "secondary" }),
+        quotes.map((quote, index) => quotation(quote, index, spoken)),
+      );
+    }),
+  );
+}

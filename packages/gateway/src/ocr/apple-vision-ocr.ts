@@ -7,21 +7,20 @@
  * same isolation pattern the auth subprocess uses. Free, on-device, fast, and
  * multi-language; the recommended backend when the gateway runs on macOS.
  *
- * The helper Swift source is bundled here and compiled once with `swiftc` to a
- * cached binary on first use (any Mac with the Command Line Tools has swiftc),
- * so there's no build step and no npm/native dependency. When the gateway runs
- * off macOS, or swiftc is absent, the backend reports unavailable and OCR falls
- * back to another assignment.
+ * The helper is compiled on first use (see `apple/swift-helper.ts`). When the
+ * gateway runs off macOS, or the Command Line Tools are absent, the backend
+ * reports unavailable and images stay unread.
  *
  * The subprocess runner is injectable so unit tests run without macOS.
  */
 
-import { existsSync } from "node:fs";
-import { writeFile, rm, mkdir } from "node:fs/promises";
+import { writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { createLogger } from "@omnesis/core";
+import { appleRuntimeProblem } from "../apple/native-runtimes.js";
+import { SwiftHelper } from "../apple/swift-helper.js";
 import { processLauncher } from "../process-launcher/index.js";
 import type { OcrCapability, OcrResult } from "@omnesis/core";
 
@@ -32,6 +31,23 @@ const HELPER_SWIFT_SOURCE = `import Foundation
 import Vision
 import AppKit
 
+/// Vision reads transparent pixels as black, which hides dark text: put the image on white.
+func opaque(_ image: CGImage) -> CGImage {
+  switch image.alphaInfo {
+  case .none, .noneSkipFirst, .noneSkipLast: return image
+  default: break
+  }
+  guard let page = CGContext(
+    data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: 0,
+    space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
+  else { return image }
+  let bounds = CGRect(x: 0, y: 0, width: image.width, height: image.height)
+  page.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
+  page.fill(bounds)
+  page.draw(image, in: bounds)
+  return page.makeImage() ?? image
+}
+
 guard CommandLine.arguments.count > 1 else { exit(2) }
 let path = CommandLine.arguments[1]
 guard let image = NSImage(contentsOfFile: path),
@@ -40,7 +56,7 @@ let request = VNRecognizeTextRequest()
 request.recognitionLevel = .accurate
 request.usesLanguageCorrection = true
 if CommandLine.arguments.count > 2 { request.recognitionLanguages = [CommandLine.arguments[2]] }
-let handler = VNImageRequestHandler(cgImage: cg, options: [:])
+let handler = VNImageRequestHandler(cgImage: opaque(cg), options: [:])
 do {
   try handler.perform([request])
   let lines = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
@@ -51,10 +67,7 @@ do {
 }
 `;
 
-const CACHE_DIR = join(tmpdir(), "omnesis-ocr");
-const HELPER_BIN = join(CACHE_DIR, "apple-vision-ocr");
-/** A first compile of the helper takes tens of seconds; a hung compiler is killed. */
-const COMPILE_TIMEOUT_MS = 5 * 60_000;
+const helper = new SwiftHelper("apple-vision", HELPER_SWIFT_SOURCE);
 
 /** Run the helper on `imagePath` and return its stdout (recognized text). */
 export type VisionHelperRunner = (
@@ -62,50 +75,13 @@ export type VisionHelperRunner = (
   opts: { language?: string; timeoutMs: number; signal?: AbortSignal },
 ) => Promise<string>;
 
-async function commandPresent(cmd: string, args: string[]): Promise<boolean> {
-  const run = await processLauncher().run(cmd, args, { timeoutMs: 5_000, captureStdout: false });
-  return !run.failure && run.exitCode === 0;
-}
-
-/** Whether Apple Vision is usable: macOS with swiftc. Injected runner ⇒ true. */
-export async function appleVisionAvailable(runner?: VisionHelperRunner): Promise<boolean> {
-  if (runner) return true;
-  if (process.platform !== "darwin") return false;
-  return commandPresent("swiftc", ["--version"]);
-}
-
-let compilePromise: Promise<string> | null = null;
-
-/** Compile the helper once (cached on disk + in-process) and return its path. */
-function ensureHelperCompiled(): Promise<string> {
-  if (existsSync(HELPER_BIN)) return Promise.resolve(HELPER_BIN);
-  if (compilePromise) return compilePromise;
-  compilePromise = (async () => {
-    await mkdir(CACHE_DIR, { recursive: true });
-    const src = join(CACHE_DIR, "apple-vision-ocr.swift");
-    await writeFile(src, HELPER_SWIFT_SOURCE);
-    const build = await processLauncher().run("swiftc", ["-O", "-o", HELPER_BIN, src], {
-      timeoutMs: COMPILE_TIMEOUT_MS,
-      captureStdout: false,
-    });
-    if (build.failure === "spawn")
-      throw new Error(`swiftc failed to start: ${build.failureMessage}`);
-    if (build.failure === "timeout")
-      throw new Error(`swiftc timed out after ${COMPILE_TIMEOUT_MS}ms`);
-    if (build.exitCode !== 0)
-      throw new Error(`swiftc exited ${build.exitCode}: ${build.stderr.trim().slice(0, 500)}`);
-    log.info("Compiled the Apple Vision OCR helper");
-    return HELPER_BIN;
-  })().catch((e) => {
-    // Allow a later retry rather than caching the failure forever.
-    compilePromise = null;
-    throw e;
-  });
-  return compilePromise;
+/** Why Apple Vision cannot run on this gateway, or null. An injected runner always can. */
+export async function appleVisionProblem(runner?: VisionHelperRunner): Promise<string | null> {
+  return runner ? null : appleRuntimeProblem("apple-vision");
 }
 
 const defaultRunner: VisionHelperRunner = async (imagePath, opts) => {
-  const bin = await ensureHelperCompiled();
+  const bin = await helper.path();
   const args = [imagePath];
   if (opts.language) args.push(opts.language);
   const run = await processLauncher().run(bin, args, {

@@ -4,9 +4,11 @@
 package dev.omnesis.android.ui.home
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.longClick
@@ -68,6 +70,27 @@ class MainMenuDrawerAuditRowTest {
         assertEquals(settingsBounds, settings.fetchSemanticsNode().boundsInRoot)
         settings.performTouchInput { click(center) }
         compose.runOnIdle { assertEquals(true, openedSettings) }
+    }
+
+    @Test
+    fun whatWaitsForTheOwnerComesFirstAndOnlyWhileSomethingWaits() {
+        val waiting = mutableStateOf(2)
+        var opened = 0
+        compose.setContent {
+            OmnesisTheme(darkTheme = false) {
+                MainMenuDrawer(
+                    currentRoute = "agent", conversations = emptyList(), conversationsLoading = false,
+                    onNewConversation = {}, onNavigate = {}, onResumeConversation = {}, onDeleteConversation = {},
+                    onOpenSettings = {}, waitingApprovals = waiting.value, onOpenApprovals = { opened++ },
+                )
+            }
+        }
+        val row = compose.onNodeWithTag("menu.approvals")
+        row.assertTextEquals("Approvals waiting", "2").performClick()
+        assertEquals(1, opened)
+        assertTrue(row.fetchSemanticsNode().boundsInRoot.top < compose.onNodeWithTag("menu.search").fetchSemanticsNode().boundsInRoot.top)
+        compose.runOnIdle { waiting.value = 0 }
+        row.assertDoesNotExist()
     }
 
     @Test

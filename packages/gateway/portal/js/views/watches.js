@@ -261,7 +261,7 @@ export function WatchesDashboard() {
             ${" "}<a href="/portal/settings/models" onClick=${(event) => {
               event.preventDefault();
               navigate("/portal/settings/models");
-            }}>${t("content.watches.assignInModels")}</a>.
+            }}>${t("content.watches.assignInModels")}</a>
           </div>`
         : null}
       ${approvalPage.error

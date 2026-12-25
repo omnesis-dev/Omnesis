@@ -1,6 +1,6 @@
 {
   "name": "omnesis-integration",
-  "version": "0.10.1",
+  "version": "0.10.4",
   "type": "module",
   "private": true,
   "dependencies": {

@@ -3,21 +3,11 @@
 
 package dev.omnesis.android.ui.common
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.WarningAmber
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
-import dev.omnesis.android.designsystem.components.OmnesisCard
-import dev.omnesis.android.designsystem.theme.OmSpacing
 import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.session.PushPlanState
 
@@ -77,12 +67,14 @@ fun notificationSetupIssue(
     }
 }
 
+/** One row when notifications cannot arrive; opened, it says why and what to do. For a [GroupedSection]. */
 @Composable
-fun NotificationSetupBanner(
+internal fun NotificationSetupBanner(
     issue: NotificationSetupIssue,
     appId: String,
     onRetry: () -> Unit,
     onHelp: () -> Unit,
+    initiallyOpen: Boolean = false,
 ) {
     val title = when (issue) {
         NotificationSetupIssue.CLIENT_CONFIG -> "This build has no Firebase configuration"
@@ -111,21 +103,15 @@ fun NotificationSetupBanner(
             "FCM registration did not finish. Check Google Play services, the connection, and that the gateway and app use the same Firebase project, then retry."
         NotificationSetupIssue.PERMISSION -> return
     }
-    OmnesisCard(padding = OmSpacing.lg) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OmSpacing.sm)) {
-            Icon(Icons.Outlined.WarningAmber, null, tint = OmTheme.colors.warning)
-            Text(title, fontWeight = FontWeight.SemiBold, color = OmTheme.colors.textPrimary)
+    DisclosureRow(title, icon = Icons.Outlined.WarningAmber, iconColor = OmTheme.colors.warning, initiallyOpen = initiallyOpen) {
+        GroupedContent {
+            Text(detail, style = MaterialTheme.typography.bodyMedium, color = OmTheme.colors.textSecondary)
         }
-        Text(detail, style = MaterialTheme.typography.bodySmall, color = OmTheme.colors.textSecondary)
         // A test build on a desktop-app library has nothing to set up or retry: only the Play
         // Store app fixes it.
         if (issue != NotificationSetupIssue.TEST_BUILD) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                TextButton(onClick = onHelp) { Text("Setup guide") }
-                if (issue != NotificationSetupIssue.CLIENT_CONFIG) {
-                    TextButton(onClick = onRetry) { Text("Retry") }
-                }
-            }
+            ActionRow("Setup guide", onClick = onHelp)
+            if (issue != NotificationSetupIssue.CLIENT_CONFIG) ActionRow("Retry", onClick = onRetry)
         }
     }
 }

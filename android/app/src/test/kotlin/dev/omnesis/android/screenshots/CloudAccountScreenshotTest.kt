@@ -26,6 +26,7 @@ import dev.omnesis.android.transport.dto.CloudRelayEnrollment
 import dev.omnesis.android.transport.dto.CloudRelayPublicMcp
 import dev.omnesis.android.transport.dto.CloudRelayStatus
 import dev.omnesis.android.transport.dto.CloudRelayTunnel
+import dev.omnesis.android.transport.dto.CloudRelayUnfinished
 import dev.omnesis.android.transport.dto.DeviceEnrollmentSettings
 import dev.omnesis.android.ui.settings.CloudAccountContent
 import kotlinx.serialization.json.JsonObject
@@ -45,15 +46,15 @@ class CloudAccountScreenshotTest {
     private companion object {
         const val RELAY = "https://relay.example.com"
         const val HOSTNAME = "g-7f3a91.relay.example.com"
-        const val TALL = "w411dp-h1500dp-xxhdpi"
-        const val TALLEST = "w411dp-h2500dp-xxhdpi"
+        const val TALL = "w411dp-h1700dp-xxhdpi"
+        const val TALLEST = "w411dp-h3200dp-xxhdpi"
     }
 
     private fun capture(name: String, state: CloudAccountSettingsController.State, large: Boolean = false) {
         for (dark in listOf(false, true)) {
             captureRoboImage(filePath = "src/test/roborazzi/cloud-account-$name-${if (dark) "dark" else "light"}.png") {
                 val density = LocalDensity.current.density
-                CompositionLocalProvider(LocalInspectionMode provides true, LocalDensity provides Density(density, if (large) 1.6f else 1f)) {
+                CompositionLocalProvider(LocalInspectionMode provides true, LocalDensity provides Density(density, if (large) 2f else 1f)) {
                     OmnesisTheme(darkTheme = dark) {
                         Surface(Modifier.fillMaxSize(), color = OmTheme.colors.bgPrimary) {
                             CloudAccountContent(state, onBack = {}, zone = TimeZone.getTimeZone("UTC"))
@@ -122,7 +123,18 @@ class CloudAccountScreenshotTest {
     /** The relay's sign-up policy, as the gateway reports it before it is on an account. */
     private fun signup(flag: String) = fresh.copy(signup = JsonObject(mapOf(flag to JsonPrimitive(true))))
 
-    @Test fun invite_only_keeps_signing_in_and_points_at_the_portal() = capture("invite-only", shown(signup("inviteOnly")))
+    @Test fun invite_only_takes_the_invite_first() = capture("invite-only", shown(signup("inviteOnly")))
+
+    @Test fun an_unfinished_connection_can_be_retried_or_given_up() = capture(
+        "unfinished",
+        shown(
+            fresh.copy(
+                unfinished = CloudRelayUnfinished("relay-unreachable"),
+                enrollment = CloudRelayEnrollment("enrolled"),
+                can = CloudRelayAbilities(startOver = true),
+            ),
+        ),
+    )
 
     @Test fun closed_offers_only_an_existing_account() = capture("closed", shown(signup("closed")))
 

@@ -148,7 +148,7 @@ export const createPairingBody = z.object({
   ttlMs: z.number().int().min(60_000).max(7_200_000).optional(),
   selfEmails: z.array(z.string()).optional(),
   selfPhones: z.array(z.string()).optional(),
-  /** Access level an integration paired with this code is put on (portal sessions only). */
+  /** Access level an integration paired with this code is put on (portal sessions and paired phones only). */
   accessLevelId: z.string().uuid().optional(),
 });
 export type CreatePairingBody = z.infer<typeof createPairingBody>;

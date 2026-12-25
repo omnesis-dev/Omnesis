@@ -162,17 +162,17 @@
           Start the gateway with <code>OMNESIS_EXPERIMENTAL=1</code>, then open
           <strong>Settings → Omnesis Lab</strong> in the portal, iOS app, or Android app. Turn on
           <strong>Brain</strong>, <strong>Tasks</strong>, <strong>Watches</strong>,
-          <strong>Recordings</strong>, and <strong>Real-time calling</strong> individually. They
-          start off on new installs. Choices are shared by all clients and saved independently of
-          feature settings; switching experimental mode off hides them and stops their runtime
-          without forgetting your choices.
+          <strong>Recordings</strong>, and <strong>Real-time calling</strong> individually; the
+          iPhone app leaves out Recordings. They start off on new installs. Choices are shared by
+          all clients and saved independently of feature settings; switching experimental mode off
+          hides them and stops their runtime without forgetting your choices.
         </p>
         <p>
           Tasks works without the Brain: keep your task journal manually or ask Omnesis in chat or
           Tell Omnesis to create and update tasks. With both enabled, the Brain can also suggest
           tasks and update them in the background. With Tasks off, neither agent receives task tools
           or task instructions. Watches runs independently of the Brain. The Brain also needs a
-          runnable <strong>Brain agent</strong> model assignment.
+          runnable Agent model or a separate <strong>Brain agent</strong> model.
           <strong>Settings → Sweeps</strong> and <strong>Debug → Brain</strong> appear only while
           the Brain is enabled.
         </p>
@@ -615,8 +615,8 @@
 
         <h2 id="recordings">Recording conversations on Android</h2>
         <p>
-          The Google Play edition omits experimental conversation recording. Ordinary voice notes
-          and dictation remain available.
+          The Google Play edition omits experimental conversation recording and its Recordings page.
+          Ordinary voice notes and dictation remain available.
         </p>
         <p>
           With <code>OMNESIS_EXPERIMENTAL=1</code> on the gateway and
@@ -627,7 +627,8 @@
           advertises it, which also needs a runnable
           <strong>Transcriber</strong>
           assignment and gateway transcription switched on (the setting Tell Omnesis voice notes
-          use).
+          use). The iPhone app has no Recordings page and leaves the feature out of its Omnesis Lab
+          screen; the documents recordings become are searchable there like any other.
         </p>
         <p>
           Recording runs in a foreground service with a persistent notification that shows the
@@ -700,26 +701,26 @@
         </p>
         <p>
           To have your own voice recognised, also set <code>inference.recordings.selfVoice</code> to
-          <code>"match"</code>. The portal's <strong>Recordings</strong> page then shows
-          <strong>Your voice</strong>: read the passage it shows aloud for at least 20 seconds, with
-          the browser's microphone or as an audio file you send. The gateway separates the clip's
-          voice as it does a recording's, keeps one summary of it and deletes the audio. In each
-          recording written after that, the speaker who sounds most like you is named as you and
-          marked <em>recognised by your voice</em>; clearing or changing that speaker stops the
+          <code>"match"</code>. The <strong>Recordings</strong> page in the portal and the Android
+          app then offers <strong>Your voice</strong>: read the passage it shows aloud for at least
+          20 seconds, with the microphone or as an audio file you send. The gateway separates the
+          clip's voice as it does a recording's, keeps one summary of it and deletes the audio. In
+          each recording written after that, the speaker who sounds most like you is named as you
+          and marked <em>recognised by your voice</em>; clearing or changing that speaker stops the
           recording from recognising you again. A microphone changes how a voice sounds, so the
-          gateway keeps one summary per device: an app that records conversations can enrol your
-          voice through its own microphone, and enrolling again on a device replaces only that
-          device's summary. A recording is compared with the summary from the device that made it,
-          or, when that device has none, with the closest of the others. The page lists the voices
-          enrolled on your devices, each with its own <strong>Delete</strong>. Each summary is tied
-          to the voice model, so a different model asks you to enrol again, and setting
+          gateway keeps one summary per device: the Android app enrols your voice through the
+          phone's own microphone, and enrolling again on a device replaces only that device's
+          summary. A recording is compared with the summary from the device that made it, or, when
+          that device has none, with the closest of the others. The page lists the voices enrolled
+          on your devices, each with its own <strong>Delete</strong>. Each summary is tied to the
+          voice model, so a different model asks you to enrol again, and setting
           <code>selfVoice</code> back to <code>"off"</code> deletes them all. A clip still being
           read when its device's voice is deleted is not kept, and of two clips sent together from
           one device the one sent last is kept.
         </p>
         <p>
           To have other people recognised too, such as the family you record most, set
-          <code>inference.recordings.knownVoices</code> to <code>"match"</code>. The portal's
+          <code>inference.recordings.knownVoices</code> to <code>"match"</code>. The
           <strong>Recordings</strong> page then shows <strong>Other voices</strong>: choose
           <strong>Add a voice</strong>, link it to a person in Omnesis or type a name, and have that
           person read the same passage aloud, alone, for at least 20 seconds. The gateway keeps one
@@ -733,15 +734,15 @@
           given. No voice is kept that was not enrolled.
         </p>
         <p>
-          In the app, open a recording under <strong>Recent recordings</strong> to see each speaker
-          with the first things they said, and say who they are: you, a person in Omnesis, or just a
-          name. The document is rewritten with those names, and every person you choose is listed as
-          a participant, so the conversation appears with that person like their messages and emails
-          do. Two speakers can be the same person when one voice was split, and someone who says
-          very little in a long recording can be counted with another speaker. The portal's
-          <strong>Recordings</strong> page, shown while Recordings is on in Omnesis Lab, does the
-          same, and also lists every recording with its state (recording, transcribing, done), its
-          chunks and any that could not be transcribed.
+          Open a recording to see each speaker with the first things they said, and say who they
+          are: you, a person in Omnesis, or just a name. The document is rewritten with those names,
+          and every person you choose is listed as a participant, so the conversation appears with
+          that person like their messages and emails do. Two speakers can be the same person when
+          one voice was split, and someone who says very little in a long recording can be counted
+          with another speaker. The <strong>Recordings</strong> page, in the portal and the Android
+          app while Recordings is on in Omnesis Lab, lists every recording with its state
+          (recording, transcribing, done); a recording's own page lists its chunks and any that
+          could not be transcribed.
         </p>
         <p>
           Under <strong>Also present</strong>, in the app and the portal, you can add people who
@@ -754,22 +755,23 @@
           you named is a participant only of the conversations they speak in.
         </p>
         <p>
-          The portal also suggests who took part and what the recording was, and applies a
+          A recording's page also suggests who took part and what the recording was, and applies a
           suggestion only when you accept it. A meeting on your calendar that overlaps the recording
           offers its attendees for any unnamed speaker or as present, and its title as the
           recording's title. A dismissed suggestion is not offered again for that recording.
         </p>
         <p>
-          On the portal, an all-day recording shows a section for each conversation, with its own
-          title, transcript, speakers and suggestions; speakers are numbered across the whole
-          recording, since voices are only compared within one conversation.
+          An all-day recording shows a section for each conversation, with its own title,
+          transcript, speakers and suggestions; speakers are numbered across the whole recording,
+          since voices are only compared within one conversation.
         </p>
         <p>
           To listen back, set <code>inference.recordings.keepAudioDays</code> to the number of days
-          the gateway keeps each chunk's audio after transcribing it (up to 365). The portal's
-          Recordings page then plays each kept chunk and says until when it is kept. The setting
-          takes effect without a restart, and lowering it deletes the audio that is now older. The
-          default, 0, deletes the audio as soon as it is transcribed.
+          the gateway keeps each chunk's audio after transcribing it (up to 365). A recording's page
+          then plays each kept chunk and says until when it is kept. The apps play it from memory
+          and store none of it on the phone. The setting takes effect without a restart, and
+          lowering it deletes the audio that is now older. The default, 0, deletes the audio as soon
+          as it is transcribed.
         </p>
         <p>
           The document is read-only in the corpus. Deleting the recording from the app or the portal
@@ -783,11 +785,12 @@
         <p>
           A library restore preserves recording history and pauses all recording background work for
           review, including audio deletion, transcription and document processing. Review the
-          current transcription model, speaker setting and audio retention in the portal before
-          resuming. Selecting local speakers can download voice models. Retention of zero days can
-          remove old or failed audio immediately; it does not promise to keep audio until
-          transcription succeeds. Unrelated configuration updates preserve this pause. An advanced
-          administrator can explicitly acknowledge these choices by setting
+          current transcription model, speaker setting and audio retention in the portal or the
+          Android app, which show a notice while the pause lasts, before resuming. Selecting local
+          speakers can download voice models. Retention of zero days can remove old or failed audio
+          immediately; it does not promise to keep audio until transcription succeeds. Unrelated
+          configuration updates preserve this pause. An advanced administrator can explicitly
+          acknowledge these choices by setting
           <code>inference.recordings.restoreReviewRequired</code> to <code>false</code> through the
           configuration API. Omitting the field from an older API configuration replacement does not
           acknowledge review.
@@ -1095,12 +1098,12 @@
         <h3 id="brain-turning-on">Turning it on</h3>
         <p>
           Brain runs only when the gateway runs with <code>OMNESIS_EXPERIMENTAL=1</code>, Brain is
-          enabled in <strong>Settings → Omnesis Lab</strong>, and a model is assigned to the
-          <code>background-agent</code> role and can actually be reached. All three are required.
-          Once both the opt-in and a runnable model are present, the gateway starts the enabled
-          producers, from reacting to new records to scheduled sweeps and the morning brief. Read
-          <a href="#brain-spend">Bounding the spend</a> before you assign it. The one exception is
-          the catch-up over your history, which waits until you start it yourself (see
+          enabled in <strong>Settings → Omnesis Lab</strong>, and the Agent model or your Brain
+          agent override is reachable. Once both the opt-in and a runnable model are present, the
+          gateway starts the enabled producers, from reacting to new records to scheduled sweeps and
+          the morning brief. Read <a href="#brain-spend">Bounding the spend</a> before you enable
+          it. Use the command below only to override the Agent model. The one exception is the
+          catch-up over your history, which waits until you start it yourself (see
           <a href="#brain-how-it-runs">How it runs</a>).
         </p>
         <div class="term">
@@ -1134,6 +1137,16 @@
           stable roles and their setup are listed under
           <a href="operating#model-capabilities">Operating → Models</a>.
         </p>
+        <p>
+          In <strong>Settings → Models</strong>, Brain agent, Watch compiler, Watch judge and
+          Entailment verifier each follow the Agent model by default. A separate choice stays pinned
+          even when you change Agent. Select <strong>Use Agent model</strong> to remove it. In the
+          CLI, <code>omnesis model assign background-agent default</code> removes the Brain
+          override. The older <code>disabled</code> value also clears an override. To stop
+          autonomous work, turn off Brain or Watches in <strong>Omnesis Lab</strong>. Choosing a
+          model does not turn either feature on. With Brain off, interactive memory only runs
+          entailment checks if you explicitly assigned a verifier.
+        </p>
         <div class="table-wrap">
           <table>
             <thead>
@@ -1150,12 +1163,11 @@
                   Shown as <strong>Brain agent</strong> in Settings → Models. Runs every Brain agent
                   run. Tell Omnesis uses the ordinary <strong>Agent</strong> model, independently of
                   this assignment; its tokens appear as <strong>Note agent</strong> in the spend
-                  breakdown. The two assignments are separate and are never copied automatically. If
-                  an existing setup assigned only Brain agent, select Agent explicitly to process
-                  Tell Omnesis notes. Optional model-based identity classification also requires the
-                  Brain to be active; ordinary deterministic contact matching works without it.
+                  breakdown. Choosing a Brain agent model never changes the model for chat or notes.
+                  Optional model-based identity classification also requires the Brain to be active;
+                  ordinary deterministic contact matching works without it.
                 </td>
-                <td>Brain does not run. Stored records stay readable.</td>
+                <td>Uses the Agent model. Without a runnable model, background work pauses.</td>
               </tr>
               <tr>
                 <td><code>watch-compiler</code></td>
@@ -1172,7 +1184,7 @@
                   stored. A small, fast model is enough.
                 </td>
                 <td>
-                  Claims are stored after the citation check alone, with no verification stamp.
+                  Uses the Agent model. Without a usable verifier, only the citation check runs.
                 </td>
               </tr>
               <tr>
@@ -1198,7 +1210,10 @@
                   Judges semantic conditions for automation Watches. This is separate from the
                   <code>decision</code> role that routes Apple Watch complication captures.
                 </td>
-                <td>Conditions that need a semantic judge cannot be evaluated.</td>
+                <td>
+                  Uses the Agent model. Conditions that need a judge wait if the model is
+                  incompatible or unavailable.
+                </td>
               </tr>
               <tr>
                 <td><code>speech-to-speech</code></td>
@@ -1769,13 +1784,13 @@
             below 0.25 (<code>confidenceFloor</code>) is refused as too weak to keep.
           </li>
           <li>
-            <strong>Entailment verifier.</strong> With the role assigned, a second model must agree
-            that the quote supports the claim; a neutral or contradicting verdict refuses the write
-            and tells the agent to weaken the claim. It checks annotations, dated facts that quote
-            evidence, and, at the morning recheck, the claims inside an observation. If the verifier
-            errors or takes longer than 45 seconds, a new or reworded annotation is stored marked
-            unverified for the daily re-check, an unchanged annotation keeps the verdict it had, and
-            an observation ships unverified. A background re-check may wait up to five minutes for a
+            <strong>Entailment verifier.</strong> A separate model call checks that the quote
+            supports the claim; a neutral or contradicting verdict refuses the write and tells the
+            agent to weaken the claim. It checks annotations, dated facts that quote evidence, and,
+            at the morning recheck, the claims inside an observation. If the verifier errors or
+            takes longer than 45 seconds, a new or reworded annotation is stored marked unverified
+            for the daily re-check, an unchanged annotation keeps the verdict it had, and an
+            observation ships unverified. A background re-check may wait up to five minutes for a
             free verifier before that limit starts. Autonomous document and person notes use
             structured assessments of individually identified factual assertions, preserving their
             surrounding conditions and attribution. A negative assertion refuses the note; positive
@@ -2183,9 +2198,10 @@
           or retime, silence or rewrite a built-in one, as Markdown files in
           <code>sweeps/</code> under the config directory; the file name is the sweep id, and a file
           named after a built-in sweep overrides only the keys it sets. Edits take effect without a
-          restart, and the portal's <strong>Settings → Sweeps</strong> tab edits the same files.
-          Where the keyring requires secret files to be encrypted, the gateway stores sweep files
-          encrypted, and the Sweeps tab is the place to edit them.
+          restart, and the portal's <strong>Settings → Sweeps</strong> tab and the phone apps'
+          <strong>Settings → Gateway settings → Sweeps</strong> edit the same files. Where the
+          keyring requires secret files to be encrypted, the gateway stores sweep files encrypted,
+          and those pages are the places to edit them.
         </p>
         <div class="term">
           <div class="term-bar">
@@ -2296,14 +2312,6 @@ comfortably within the promised time. An empty pass is a good outcome.</pre>
           <li>
             <strong>Switch a producer off.</strong> Each producer has its own
             <code>enabled</code> key (<a href="#brain-config">reference</a>).
-          </li>
-          <li>
-            <strong>Unassign the model.</strong>
-            <code>omnesis model assign background-agent disabled</code> stops all new Brain work at
-            once. While experimental mode is on, <strong>Debug → Brain</strong> still shows what was
-            written, the Morning brief conversation keeps its past messages, and Tasks keeps every
-            task, including suggestions not yet accepted. Tell Omnesis notes continue using the
-            Agent model.
           </li>
           <li>
             <strong>Disable Brain in Omnesis Lab.</strong> Background processing stops and Sweeps
@@ -3334,14 +3342,14 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
           <a href="updating#backup">backups</a>; a definition exists nowhere else.
         </p>
         <p>
-          The <strong>judge</strong> runs on the <code>watch-judge</code> role, which must be
-          assigned explicitly: it does not inherit the Brain's model, and until it is assigned,
-          events that need a judgement wait, with no model call and no spend. It can be Codex,
-          Claude Code, a local GGUF model, an Anthropic model or an OpenAI-compatible backend that
-          speaks Chat Completions. An inline document judge sees the document's id and title, its
-          kind, time and participant roles; a body excerpt is shown only in a second, veto-only
-          check after the title-based decision says yes, so a body-reviewed nomination can cost two
-          calls.
+          The <strong>judge</strong> uses the Agent model unless you override
+          <code>watch-judge</code>. If Agent uses Replay or a Responses-only HTTP backend, choose a
+          compatible judge. Events that need a judgement wait without spending tokens until a usable
+          model is available. The judge can use Codex, Claude Code, a local GGUF model, an Anthropic
+          model or an OpenAI-compatible backend that speaks Chat Completions. An inline document
+          judge sees the document's id and title, its kind, time and participant roles; a body
+          excerpt is shown only in a second, veto-only check after the title-based decision says
+          yes, so a body-reviewed nomination can cost two calls.
         </p>
         <p>
           It fails closed: an error, an unparseable reply or a spent budget produces no decision and
@@ -3366,13 +3374,12 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
           first row), every watch is checked again. A watch whose own inputs are byte-for-byte
           unchanged keeps running; one whose inputs moved is paused with a note, even if it still
           validates, because the same definition could now select different records. After
-          reviewing, re-stamp that watch individually from its detail page in the portal's
-          <strong>Watches</strong> view (which lists the source profiles, analytics tables or people
-          that changed on its surface, and shows validation diagnostics inline if it no longer
-          holds), use <strong>Re-stamp all</strong> on the Watches list, or run
-          <code>omnesis watch restamp</code> to re-validate every watch and resume the ones that
-          still hold; a watch you or its agent paused on purpose stays paused. This happens when the
-          new data arrives, which can be hours or days after an update.
+          reviewing, re-stamp that watch from its page in the portal or on your phone (which lists
+          the source profiles, analytics tables or people that changed on its surface, and shows
+          validation diagnostics inline if it no longer holds), use <strong>Re-stamp all</strong> on
+          the Watches list, or run <code>omnesis watch restamp</code> to re-validate every watch and
+          resume the ones that still hold; a watch you or its agent paused on purpose stays paused.
+          This happens when the new data arrives, which can be hours or days after an update.
         </p>
         <p>
           <strong>History never fires an item watch.</strong> The gateway always records which
@@ -3608,10 +3615,10 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
         </p>
         <p>
           Anything waiting for your decision, a new watch or a change to one, is listed first on the
-          Watches page and marked <strong>Needs approval</strong>. From another portal page, choose
-          <strong>Review watches</strong> to open the waiting watch or, when several need a
-          decision, the list. Review the expected activity and any Claude task before approving. A
-          proposed instruction change appears above the watch’s activity.
+          Watches page and marked <strong>Needs approval</strong>. From anywhere else in the portal
+          and the mobile apps, <strong>Approvals waiting</strong> in the menu counts it and leads to
+          it. Review the expected activity and any Claude task before approving. A proposed
+          instruction change appears above the watch’s activity.
         </p>
         <p>
           On a gateway that asks for your passkey before administrative changes (see
@@ -3679,6 +3686,14 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
           receives one watch's firings and can do nothing else. A connection that checked within the
           last day is its watches' route, so their firings wait for its next check instead of going
           straight to you; you are told about one nobody asks about within 30 minutes.
+        </p>
+        <p>
+          A script or client speaking MCP protocol version 2026-07-28 sends three HTTP headers with
+          each <code>events/poll</code>, <code>events/stream</code>,
+          <code>events/subscribe</code> and <code>events/unsubscribe</code> request:
+          <code>MCP-Protocol-Version</code>, <code>Mcp-Method</code> (the method) and
+          <code>Mcp-Name</code> (the event name, <code>omnesis.watch.fired</code>). A request that
+          leaves one out is refused with HTTP 400.
         </p>
         <p>
           When a connected agent asks about a firing on an individual message, Omnesis uses the
@@ -3888,7 +3903,9 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
           firing takes one route only, so while the watch has a hook the app is no longer woken by
           it; the app can still ask Omnesis about the watch's firings. A watch has at most one hook;
           choosing the app again removes it and returns its firings to the routes above, and
-          removing the watch removes its hook within a minute.
+          removing the watch removes its hook within a minute. The iOS and Android apps set,
+          replace, test and remove a hook too; a gateway that takes these changes only from the
+          portal leaves them out of the apps.
         </p>
         <p>
           A <strong>signed webhook</strong> is an address you type. Each firing is a POST of the
@@ -4040,8 +4057,8 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
           <strong>Debug → Watch runtime</strong> draws one watch as a graph, shows what each
           stateful node is holding per key and every armed timer, and lights up the path an event
           took, including the times the watch looked and did not fire. It is read-only; actions stay
-          in the CLI. The iOS and Android apps show watches read-only when Watches is enabled in
-          Omnesis Lab.
+          in the CLI. The iOS and Android apps show the same page and act on a watch as the portal
+          does.
         </p>
         <p>
           <code>omnesis watch report</code> puts every stopped watch in one bucket:
@@ -4084,26 +4101,28 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
           watch that would be paused again on its next pass. <code>--skip</code> moves a failed
           watch past the one event or parked nomination it could not get through and records the
           skip in the trace; everything else is untouched. <code>rm</code> (or
-          <strong>Remove watch</strong> on its portal page) deletes the definition, its state, its
-          traces and its firings, so a new watch with the same name starts fresh. For a watch that
-          woke an agent, the record of what was sent to that agent is kept, marked revoked, because
-          the Answer audit log points at it.
+          <strong>Remove watch</strong> on its page) deletes the definition, its state, its traces
+          and its firings, so a new watch with the same name starts fresh. For a watch that woke an
+          agent, the record of what was sent to that agent is kept, marked revoked, because the
+          Answer audit log points at it.
         </p>
         <p>
-          On a watch's portal page, <strong>Pause</strong> and <strong>Resume</strong> sit beside
-          its status, which says who paused it: you or the agent. Pausing stops watching; what
-          arrives while a watch is paused is not evaluated when it resumes. Scheduled reminders due
-          during a pause are skipped. After ordinary gateway downtime, the watch still catches up on
-          missed reminders. You can resume a watch its agent paused, but the agent cannot resume one
-          you paused. A watch Omnesis stopped itself (drifted, failed or retired) is resumed from
-          the CLI as above. Revoking and removing are in the page's
-          <strong>More actions</strong> menu.
+          On a watch's page, in the portal and the iOS and Android apps, you can
+          <strong>Pause</strong> and <strong>Resume</strong> it; its status says who paused it: you
+          or the agent. Pausing stops watching; what arrives while a watch is paused is not
+          evaluated when it resumes. Scheduled reminders due during a pause are skipped. After
+          ordinary gateway downtime, the watch still catches up on missed reminders. You can resume
+          a watch its agent paused, but the agent cannot resume one you paused. A watch Omnesis
+          stopped itself (drifted, failed or retired) is resumed from the CLI as above.
+          <strong>Remove watch</strong>, in the page's <strong>More actions</strong> menu, ends it
+          for good.
         </p>
         <p>
-          An agent's watch has a second record, the approved request behind it. Revoking it from the
-          portal stops it waking the agent; when the agent itself revokes it, the watch is removed
-          too. <code>omnesis watches purge &lt;id&gt;</code> (or <code>--all-revoked</code>) then
-          deletes a revoked or expired request with its revisions, firings and answers for good.
+          An agent's watch has a second record, the approved request behind it. Removing the watch,
+          or the agent revoking it, revokes that request: nothing more is sent to the agent, and it
+          can no longer ask about the watch's firings.
+          <code>omnesis watches purge &lt;id&gt;</code> (or <code>--all-revoked</code>) then deletes
+          a revoked or expired request with its revisions, firings and answers for good.
         </p>
 
         <h3 id="watch-config">Configuration reference</h3>

@@ -30,6 +30,8 @@ export const BACKGROUND_RATE_LIMIT_PATIENCE: Readonly<Required<RateLimitPatience
 
 export interface HttpRateLimitRetryOptions extends RateLimitPatience {
   signal?: AbortSignal;
+  /** Statuses to retry; 429 alone when unset. */
+  retryStatuses?: readonly number[];
   baseDelayMs?: number;
   random?: () => number;
   now?: () => number;
@@ -129,8 +131,8 @@ export class RateLimitRetryBudget {
 }
 
 /**
- * Retry an HTTP request only when it returns 429, before any response is
- * consumed. `request` receives the 1-based attempt number, so a caller can give
+ * Retry an HTTP request only when it returns 429, or another status the caller
+ * names as a passing overload, before any response is consumed. `request` receives the 1-based attempt number, so a caller can give
  * each attempt its own deadline.
  */
 export async function retryRateLimitedRequest(
@@ -140,10 +142,11 @@ export async function retryRateLimitedRequest(
   const budget = new RateLimitRetryBudget(options);
   const now = options.now ?? Date.now;
   const sleep = options.sleep ?? abortableRateLimitSleep;
+  const retryStatuses = options.retryStatuses ?? [429];
 
   for (let attempt = 1; ; attempt += 1) {
     const response = await request(attempt);
-    if (response.status !== 429 || attempt >= budget.maxAttempts) return response;
+    if (!retryStatuses.includes(response.status) || attempt >= budget.maxAttempts) return response;
     // A provider's reset time is shared by every request it rejected, so it is
     // jittered upward: concurrent callers that all hit the same quota spread
     // out after the reset instead of colliding with it again at once.

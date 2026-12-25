@@ -845,7 +845,7 @@ changes which npm package publishes and moves its publication after GitHub.
   Each job that moves one decides it again from the remote's tags
   (`pointers --remote`) right before the write, so a rerun after a higher
   release, or two releases pushed close together, never moves one backwards.
-- **desktop**, when `OMNESIS_DESKTOP_RELEASE` is `qa` or `1` — both native architecture jobs
+- **desktop**, when `OMNESIS_DESKTOP_RELEASE` is `qa`, `preview` or `1` — both native architecture jobs
   build, qualify, sign and notarize their complete apps and canonical DMGs.
   Missing credentials or either failed architecture blocks subsequent publication.
   Disabled desktop jobs leave the headless release path unchanged.
@@ -932,7 +932,7 @@ The following switches are independent.
 | `1`          | Off                       | Installer, checksums and eight distribution assets | None                    |
 | `1`          | `1`                       | Same eight assets plus installer and checksums     | Only `@omnesis/omnesis` |
 
-`OMNESIS_DESKTOP_RELEASE=1` additionally attaches both signed DMGs. With both
+Both `preview` and `1` attach signed DMGs. With both
 Desktop and distribution enabled, the tap includes the cask. Image publication
 keeps its existing switch. Enabling distribution alone publishes GitHub assets.
 To rehearse without publishing anything, dispatch `distribution.yml` directly.
@@ -1050,7 +1050,12 @@ the Brew command. The directory needs this run's enabled `desktop-release.json`
 and both `desktop/<arch>` directories with installer and manifest. With only
 the current host's archive, use
 `node scripts/distribution/verify-packages.mjs --input archives` for an
-isolated offline install and setup previews. The Brew option `--test-local-tap`
+isolated offline install and setup previews. Add `--runtime-cli /path/to/omnesis`
+to pair the extracted archive with the npm package in both directions. For
+each fresh npm home the check allows three minutes to verify and unpack the
+archive on first launch. It then removes the archive setting and checks
+`--version` again under the same 90-second limit as the other CLI commands.
+The Brew option `--test-local-tap`
 uses a file URL for a single host's test. Never publish that output.
 
 ### Promote the Homebrew tap
@@ -1131,11 +1136,24 @@ Package installation places the runtime in `/usr/lib/omnesis`. Run
 
 ## Signed macOS desktop releases
 
-For 0.10 use `OMNESIS_DESKTOP_RELEASE=qa` on the product tag. Both Apple Silicon
-and Intel jobs must sign and notarize successfully before package publication.
-The workflow records a disabled desktop publication policy, excludes installers
-from the GitHub Release and omits the cask from the tap archive. The 0.10 line
-rejects public mode. Leave the public Homebrew tap formula-only.
+Set `OMNESIS_DESKTOP_RELEASE` before pushing a stable product tag.
+
+- Unset or `0` skips desktop builds.
+- `qa` signs both installers and keeps them encrypted. The public release omits
+  both DMGs and the tap archive omits the cask.
+- `preview` requires version 0.10.2 or newer and `OMNESIS_DISTRIBUTION_RELEASE=1`.
+  Anyone can download both signed DMGs from GitHub. Keep the product release
+  stable so the in-app updater can discover it. Label Desktop experimental in
+  the release notes. [Promote the Homebrew tap](#promote-the-homebrew-tap)
+  with both the formula and cask. Keep the website, installer menu and agent
+  instructions headless. The 0.10 site omits Mac download redirects too.
+- `1` enables public distribution outside 0.10. Website promotion remains a
+  separate change.
+
+The manual `desktop-preview` dispatch always stays private, even with the
+repository variable set to `preview`. Changing the variable cannot withdraw
+already public downloads. Both architectures must pass signing and notarization
+before any package publishes when desktop builds are enabled.
 
 To retrieve private builds, set the environment secret `OMNESIS_DESKTOP_QA_PUBLIC_KEY` in the protected
 `desktop-release` environment to one ASCII-armored OpenPGP **public** key with an
@@ -1223,6 +1241,69 @@ The unsigned build and unit tests do not qualify Developer ID signing,
 notarization, installed-app permissions, login, relocation or update/rollback.
 Record the exact signed source/artifacts and test those separately before
 announcing an installable release. No Mac App Store eligibility is implied.
+
+### Verify a signed Mac update from the snapshot-based client
+
+Use disposable Mac accounts with default library locations on both architectures.
+Use only invented data, the isolated account fixture and a local relay. Keep
+telemetry disabled. Verify the DMG digest against the release record and its
+Developer ID signature and notarization ticket before opening it. Run the
+following checks from a checkout with dependencies installed. Set
+`OMNESIS_DESKTOP_TEAM_ID` from the trusted release configuration.
+
+Start each case with a linked, encrypted library and an online collector.
+Create the earlier completed update by installing a signed earlier build and
+manually updating to 0.10.3 or 0.10.4. Keep its snapshot. Check that an
+invented local note is searchable, record the collector identity and quit.
+Save this disposable machine state for independent runs.
+
+1. **Manual replacement**, starting separately on 0.10.3 and 0.10.4. With
+   the app stopped, reproduce the leftover links in this fixture only.
+   The commands deliberately fail if the fixture directory already exists.
+
+   ```sh
+   set -eu
+   support="$HOME/Library/Application Support"
+   epoch=$(shasum -a 256 /Applications/Omnesis.app/Contents/Resources/runtime/desktop-runtime.json | cut -d' ' -f1)
+   case "$(uname -m)" in
+     arm64) arch=arm64; triple=aarch64 ;;
+     x86_64) arch=x64; triple=x86_64 ;;
+     *) exit 1 ;;
+   esac
+   target="$support/Omnesis Desktop Runtime/runtime/$epoch/node_modules/@openai/codex-darwin-$arch/vendor/$triple-apple-darwin/bin/codex"
+   test -x "$target"
+   pool="$support/Omnesis Desktop/codex-home/tmp/arg0-macos"
+   mkdir -p -m 700 "$pool"
+   mkdir -m 700 "$pool/codex-arg0ABC123"
+   for name in apply_patch applypatch; do ln -s "$target" "$pool/codex-arg0ABC123/$name"; done
+   method=manual
+   ```
+
+2. **In-app update**. Start from the independent 0.10.4 state and set
+   `method=in-app`. The original sender must offer a strictly newer signed
+   release. Until then record this case as pending. The sender makes one
+   recovery snapshot. The new reader must finish that same v1 operation.
+
+For either case capture the starting state, then replace the app from the
+verified DMG and choose **Finish Update**, or accept the in-app offer.
+Wait for the app to report ready. Set `OMNESIS_EXPECTED_RUNTIME_SHA256`
+to the SHA-256 of `Omnesis.app/Contents/Resources/runtime/desktop-runtime.json`
+on the independently verified target image.
+
+```sh
+receipt=$(mktemp -d)/before.json
+node scripts/desktop/verify-legacy-update.mjs before "$method" "$receipt"
+# Perform the chosen update, then check the installed app.
+node scripts/desktop/verify-legacy-update.mjs after "$method" "$receipt"
+```
+
+The verifier checks the installed signature, active runtime and completed
+journal. Manual replacement must leave the existing snapshot list unchanged.
+Separately confirm the same gateway library and collector resume, the earlier
+note remains searchable and a new note syncs after relaunch. Preserve the
+failure state for diagnosis. Never infer that reverting the app is safe after
+the update journal advances. The portable desktop tests exercise a fixture
+handoff and cannot establish that the signed app installed or relaunched.
 
 ## Native modules and the platform matrix
 

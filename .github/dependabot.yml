@@ -73,6 +73,12 @@ updates:
         patterns:
           - "better-sqlite3"
           - "@types/better-sqlite3"
+      # The Codex pin moves only with a compatibility review (see
+      # packages/agent/src/codex-compat.ts and the runtime lock beside it), so
+      # it gets its own pull request and cannot hold the other bumps back.
+      codex:
+        patterns:
+          - "@openai/codex"
       # Catch-all for everything else minor/patch — keeps the dashboard
       # from drowning in tiny bumps. Named groups above take priority.
       minor-and-patch:

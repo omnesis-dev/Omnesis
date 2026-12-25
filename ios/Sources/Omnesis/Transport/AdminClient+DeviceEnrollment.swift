@@ -8,6 +8,8 @@ public struct DeviceEnrollmentInfo: Decodable, Equatable, Sendable {
     public let method: String?
     public let signIn: String?
     public let joinedAt: Int64?
+    /// The trusted sign-in it joined with; nil when that was not recorded.
+    public var signInId: String?
 
     public init(method: String?, signIn: String? = nil, joinedAt: Int64? = nil) {
         self.method = method

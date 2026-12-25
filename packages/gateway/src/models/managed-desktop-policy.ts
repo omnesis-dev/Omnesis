@@ -3,4 +3,4 @@
 
 /** Why Claude Code is unavailable inside a managed runtime (`runsInManagedRuntime`). */
 export const DESKTOP_CLAUDE_CODE_UNAVAILABLE =
-  "Claude Code is unavailable in the desktop app until its login has independent filesystem and Keychain protection. Use an Anthropic API key instead.";
+  "Claude Code is unavailable in the desktop app until its login has independent protection in the system’s secret store. Use an Anthropic API key instead.";

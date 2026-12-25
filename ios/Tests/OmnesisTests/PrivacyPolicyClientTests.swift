@@ -4,7 +4,7 @@
 @testable import Omnesis
 import XCTest
 
-/// Mobile consumes each policy as a read-only Markdown document.
+/// Reading the policy library: which families exist, and the Markdown each one holds.
 final class PrivacyPolicyClientTests: PrivacyClientTestCase {
     /// A grant names one policy family, and the review it is judged against is
     /// that family's document.

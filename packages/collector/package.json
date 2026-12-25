@@ -1,6 +1,6 @@
 {
   "name": "@omnesis/collector",
-  "version": "0.10.1",
+  "version": "0.10.4",
   "license": "AGPL-3.0-or-later",
   "type": "module",
   "main": "src/index.ts",
@@ -58,16 +58,17 @@
     "jszip": "^3.10.2",
     "linkedom": "^0.18.15",
     "mammoth": "^1.13.1",
-    "postal-mime": "^2.7.4",
+    "postal-mime": "^4.2.1",
     "turndown": "^7.2.5",
-    "unpdf": "^2.2.3",
+    "unpdf": "^3.1.0",
     "word-extractor": "^1.0.4",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@hono/node-server": "^2.1.11",
+    "@hono/node-server": "^2.1.13",
     "@lydell/node-pty": "1.2.0-beta.18",
     "@omnesis/agent-integration": "*",
+    "@omnesis/desktop-ui": "*",
     "@omnesis/extension": "*",
     "@omnesis/gateway": "*",
     "@omnesis/provider-activity-segments-synth": "*",

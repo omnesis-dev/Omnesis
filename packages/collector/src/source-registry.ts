@@ -152,6 +152,11 @@ export class SourceRegistry {
               `Dispose error for ${oldSource.id} during re-register: ${toErrorMessage(err)}`,
             );
           }
+          // The registrations belong to the old instance. Left in place they
+          // mark the source as already wired, and the engine would never
+          // subscribe to the new one.
+          this.clearPushDebounce(newSource.id);
+          this.runTeardowns(newSource.id);
           existing.sources[idx] = newSource;
           replacedIds.push(newSource.id);
         } else {

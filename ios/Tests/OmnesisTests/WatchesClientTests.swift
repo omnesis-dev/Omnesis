@@ -160,7 +160,7 @@ final class WatchesClientTests: XCTestCase {
             delivery: "agent-wake",
             disclosure: disclosure(authoredBy: "integration", integrationName: nil)
         )
-        XCTAssertEqual(watchAskedBy(anonymous), "An integration asked for this")
+        XCTAssertEqual(watchAskedBy(anonymous), "An app asked for this")
     }
 
     func testDeliveryLabelNamesWhereAFiringGoes() {
@@ -186,7 +186,7 @@ final class WatchesClientTests: XCTestCase {
         )
         XCTAssertEqual(
             watchDeliverySentence(watch(delivery: nil)),
-            "Delivers nowhere. Every firing is recorded here and nobody is told."
+            "Tells nobody. Every firing is kept here."
         )
     }
 
@@ -199,7 +199,7 @@ final class WatchesClientTests: XCTestCase {
             watchDisclosureWakeSentence(
                 disclosure(authoredBy: "integration", integrationName: nil, instruction: "   ")
             ),
-            "Wakes an integration: No instruction was recorded."
+            "Wakes an agent."
         )
     }
 

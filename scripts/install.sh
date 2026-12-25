@@ -10103,7 +10103,8 @@ print_telemetry_notice() {
   [ "$CLIENT_ONLY" = 0 ] || return 0
   info "Omnesis includes minimal installation telemetry, enabled by default."
   info "Once a day it shares the gateway version, public Git commit (or custom), OS,"
-  info "CPU architecture and a random identifier derived locally that rotates monthly."
+  info "CPU architecture, installation method and a random identifier derived locally"
+  info "that rotates monthly."
   info "No personal content, connected accounts or conversations are collected."
   info "Disable at any time: omnesis config set /telemetry/enabled false"
   info "or set OMNESIS_TELEMETRY=off in the gateway environment before starting it."

@@ -4,19 +4,17 @@
 import { createHash, randomUUID } from "node:crypto";
 import { rm, unlink } from "node:fs/promises";
 import { homedir } from "node:os";
-import {
-  acquireGatewayLock,
-  invalidateSecretFileKeyCache,
-  assertManagedDesktopDataAuthority,
-} from "@omnesis/core";
+import { acquireGatewayLock, invalidateSecretFileKeyCache } from "@omnesis/core";
 import { purgeConfigDirKeyring, type KeyringPurgeResult } from "../uninstall/keyring-purge.js";
 import { runDesktopEraseOperation } from "./removal-operation.js";
 import { removeDesktopRestoreStaging } from "./restore-staging.js";
 import { acquireDesktopRestoreSessionLease } from "./restore-owner.js";
 import { assertDesktopProcessAuthority } from "./process-authority.js";
 import { readDesktopInstall, withDesktopInstallLease } from "./bootstrap.js";
+import { assertDesktopDataAuthority } from "./data-authority.js";
+import { unregisterDesktopBackgroundService } from "./background-service.js";
 import { acquireDesktopRuntimeLeases } from "./runtime-leases.js";
-import { stopDesktopDaemon } from "./daemon-control.js";
+import { stopDesktopBackgroundDaemon } from "./background-start.js";
 import { purgeDesktopCodexKeyring } from "./codex-keyring.js";
 import {
   desktopRetirementPath,
@@ -26,6 +24,7 @@ import {
   writeDesktopRetirement,
   type DesktopRetirement,
 } from "./retirement.js";
+import { desktopSecretBackend, desktopText } from "./platform/index.js";
 import type { DesktopProfile } from "./environment.js";
 
 export interface DesktopRemovalPlan {
@@ -43,7 +42,8 @@ export interface DesktopRemovalResult {
 }
 export interface DesktopRemovalDependencies {
   readInstall: typeof readDesktopInstall;
-  stopDaemon: typeof stopDesktopDaemon;
+  stopDaemon: typeof stopDesktopBackgroundDaemon;
+  unregister: typeof unregisterDesktopBackgroundService;
   lock: typeof acquireGatewayLock;
   removeData(profile: DesktopProfile): Promise<void>;
   purge(profile: DesktopProfile): Promise<KeyringPurgeResult>;
@@ -53,20 +53,22 @@ export interface DesktopRemovalDependencies {
     signal: AbortSignal,
     dependencies: Partial<DesktopRemovalDependencies>,
   ): Promise<DesktopRemovalResult>;
-  authorize: typeof assertManagedDesktopDataAuthority;
+  authorize: typeof assertDesktopDataAuthority;
 }
 const defaults: DesktopRemovalDependencies = {
   executeErase: runDesktopEraseOperation,
-  authorize: assertManagedDesktopDataAuthority,
+  authorize: assertDesktopDataAuthority,
   readInstall: readDesktopInstall,
-  stopDaemon: stopDesktopDaemon,
+  stopDaemon: stopDesktopBackgroundDaemon,
+  unregister: unregisterDesktopBackgroundService,
   lock: acquireGatewayLock,
-  removeData: (profile) => rm(profile.configDir, { recursive: true, force: true }),
+  removeData: (profile) =>
+    rm(profile.configDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }),
   purge: async (profile) => {
     await purgeDesktopCodexKeyring(profile);
     return purgeConfigDirKeyring(homedir(), profile.configDir, undefined, {
       service: profile.secretService,
-      backend: "macos-keychain",
+      backend: desktopSecretBackend,
       exclusiveService: true,
     });
   },
@@ -87,7 +89,7 @@ export async function previewDesktopRemoval(
       available: false,
       mode,
       confirmationId: null,
-      summary: "This Mac has no managed Omnesis installation to remove.",
+      summary: desktopText("This Mac has no managed Omnesis installation to remove."),
       dataKept: true,
       keyKept: true,
     };
@@ -102,8 +104,12 @@ export async function previewDesktopRemoval(
     mode,
     confirmationId: confirmation(profile, mode, state),
     summary: options.eraseData
-      ? "Stop Omnesis on this Mac and erase its library, saved connections and local copies. Your original sources stay where they are."
-      : "Stop Omnesis on this Mac and keep its library and saved connections for a later installation.",
+      ? desktopText(
+          "Stop Omnesis on this Mac and erase its library, saved connections and local copies. Your original sources stay where they are.",
+        )
+      : desktopText(
+          "Stop Omnesis on this Mac and keep its library and saved connections for a later installation.",
+        ),
     dataKept: !options.eraseData,
     keyKept: !options.eraseData,
   };
@@ -159,6 +165,7 @@ export async function removeDesktopInstall(
         await writeDesktopRetirement(profile, record);
         options.signal.throwIfAborted();
         const stopped = await deps.stopDaemon(profile, options.signal);
+        await deps.unregister(profile);
         if (mode === "erase-data") return { operationId: record.operationId };
         if (!state.root || !state.install)
           throw new Error("The retained library's ownership cannot be verified");

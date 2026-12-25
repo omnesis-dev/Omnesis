@@ -10,11 +10,14 @@ import dagger.hilt.components.SingletonComponent
 import dev.omnesis.android.BuildConfig
 import dev.omnesis.android.feature.recording.OutboxChunk
 import dev.omnesis.android.feature.recording.OutboxSession
+import dev.omnesis.android.feature.recording.RecordingLibraryAccess
+import dev.omnesis.android.feature.recording.RecordingLibraryProvider
 import dev.omnesis.android.feature.recording.RecordingSessionProvider
 import dev.omnesis.android.feature.recording.RecordingsGateway
 import dev.omnesis.android.feature.recording.recordingOwnerKey
 import dev.omnesis.android.feature.recording.ui.RecordingAvailability
 import dev.omnesis.android.session.SessionManager
+import dev.omnesis.android.session.StepUpBrowser
 import dev.omnesis.android.transport.client.GatewayClient
 import dev.omnesis.android.transport.client.RecordingsClient
 import dev.omnesis.android.transport.client.SearchClient
@@ -115,6 +118,23 @@ object RecordingSessionModule {
                     currentSession = { sessionManager.session === session && sessionManager.current() != null })
             }
         }
+
+    /** The recordings the paired gateway keeps; null while unpaired and in an edition without recording. */
+    @Provides
+    fun provideRecordingLibraryProvider(
+        sessionManager: SessionManager,
+        stepUpBrowser: StepUpBrowser,
+    ): RecordingLibraryProvider = RecordingLibraryProvider {
+        if (!BuildConfig.CONVERSATION_RECORDING_ENABLED) return@RecordingLibraryProvider null
+        sessionManager.session?.let { session ->
+            RecordingLibraryAccess(
+                library = session.recordings,
+                deviceId = session.pairing.deviceId,
+                pairing = "${session.pairing.url} ${session.pairing.deviceId}",
+                confirm = stepUpBrowser::confirm,
+            )
+        }
+    }
 
     @Provides
     fun provideRecordingAvailability(sessionManager: SessionManager): RecordingAvailability =

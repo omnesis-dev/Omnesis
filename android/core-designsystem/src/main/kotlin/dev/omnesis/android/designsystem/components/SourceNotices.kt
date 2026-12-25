@@ -129,8 +129,9 @@ fun noticeSinceLabel(since: String?, now: Instant = Instant.now()): String? {
 
 private val SINCE_DATE = DateTimeFormatter.ofPattern("MMM d", Locale.US)
 
+/** The symbol and colour of a [severity]. */
 @Composable
-private fun severityGlyph(severity: NoticeSeverity): Pair<ImageVector, Color> {
+fun severityGlyph(severity: NoticeSeverity): Pair<ImageVector, Color> {
     val c = OmTheme.colors
     return when (severity) {
         NoticeSeverity.INFO -> Icons.Outlined.Info to c.textMuted
@@ -156,9 +157,8 @@ private fun Modifier.occupyAtMost(width: Dp, height: Dp): Modifier = layout { me
 }
 
 /**
- * One button for a device's notices: a glyph per severity present (most severe first),
- * or only the worst when [worstOnly] is set for a row too dense for more. At least 48dp
- * to touch, but it lays out at glyph size so the line it sits in keeps its height.
+ * One button for a device's notices: a glyph per severity present, most severe first. At
+ * least 48dp to touch, but it lays out at glyph size so the line it sits in keeps its height.
  */
 @Composable
 fun NoticeButton(
@@ -166,11 +166,9 @@ fun NoticeButton(
     target: String,
     onOpen: () -> Unit,
     modifier: Modifier = Modifier,
-    worstOnly: Boolean = false,
 ) {
     if (notices.isEmpty()) return
-    val present = NoticeSeverity.entries.reversed().filter { s -> notices.any { it.severity == s } }
-    val shown = if (worstOnly) present.take(1) else present
+    val shown = NoticeSeverity.entries.reversed().filter { s -> notices.any { it.severity == s } }
     val description = noticesDescription(notices, target)
     val visibleWidth = GLYPH * shown.size + GLYPH_GAP * (shown.size - 1) + 8.dp
     Box(

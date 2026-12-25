@@ -8,7 +8,7 @@ export function isGatewayHttpContract(path) {
   // byte-for-byte parity check against the same producer.
   if (
     path === "packages/core/src/wire-fixtures.ts" ||
-    /^(?:ios\/Tests\/OmnesisTests\/|android\/core-transport\/src\/test\/resources\/)?wire-fixtures\/sync-status-page\.json$/.test(
+    /^(?:ios\/Tests\/OmnesisTests\/|android\/core-transport\/src\/test\/resources\/)?wire-fixtures\/(?:sync-status-page|merge-suggestions)\.json$/.test(
       path,
     )
   )

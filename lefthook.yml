@@ -43,10 +43,12 @@ pre-commit:
     prettier:
       tags: format
       glob: "*.{ts,mts,cts,tsx,js,mjs,cjs,json,jsonc,md,yml,yaml,css,html}"
-      # The native Android client is a Kotlin/Gradle tree outside the web tooling;
-      # its docs are symlinked (CLAUDE.md -> AGENTS.md), which prettier rejects.
+      # The native Android client is a Kotlin/Gradle tree outside the web tooling.
+      # Each CLAUDE.md is a symlink to its AGENTS.md, which prettier rejects.
       exclude:
         - "android/**"
+        - "CLAUDE.md"
+        - "**/CLAUDE.md"
       run: npx --no-install prettier --write --ignore-unknown {staged_files}
       stage_fixed: true
 

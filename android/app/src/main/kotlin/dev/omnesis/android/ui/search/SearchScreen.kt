@@ -42,6 +42,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -64,7 +65,10 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import dev.omnesis.android.R
 import dev.omnesis.android.designsystem.components.ErrorView
 import dev.omnesis.android.designsystem.components.FileTypePill
@@ -75,6 +79,7 @@ import dev.omnesis.android.designsystem.theme.OmSpacing
 import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.designsystem.theme.OmnesisTheme
 import dev.omnesis.android.sources.SourceCatalog
+import dev.omnesis.android.transport.dto.DocumentPeople
 import dev.omnesis.android.transport.dto.SearchResponse
 import dev.omnesis.android.transport.dto.SearchResultItem
 import dev.omnesis.android.transport.dto.SearchScoreBreakdown
@@ -91,9 +96,16 @@ fun SearchScreen(
     connection: ConnectionState,
     onOpenMenu: () -> Unit,
     onOpenDocument: (String) -> Unit,
+    onOpenPerson: (id: String, name: String) -> Unit,
+    onOpenModels: () -> Unit,
     vm: SearchViewModel = hiltViewModel(),
+    guideVm: SearchGuideViewModel = hiltViewModel(),
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
+    val guide by guideVm.state.collectAsStateWithLifecycle()
+    LifecycleResumeWatch(guideVm::watchIndexer)
+    val resultIds = (state.status as? SearchViewModel.Status.Results)?.items?.map { it.documentId }.orEmpty()
+    LaunchedEffect(resultIds) { guideVm.loadPeople(resultIds) }
     SearchContent(
         state = state,
         connection = connection,
@@ -103,7 +115,21 @@ fun SearchScreen(
         onOpenDocument = onOpenDocument,
         catalog = vm.catalog,
         onClear = vm::onClear,
+        guide = guide,
+        onToggleSource = vm::toggleSource,
+        onNarrow = vm::narrow,
+        onOpenModels = onOpenModels,
+        onOpenPerson = onOpenPerson,
     )
+}
+
+/** Runs [watch] each time the screen comes to the foreground, and stops it when it leaves. */
+@Composable
+private fun LifecycleResumeWatch(watch: suspend () -> Unit) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(lifecycle, watch) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { watch() }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -117,6 +143,11 @@ fun SearchContent(
     onOpenDocument: (String) -> Unit,
     catalog: SourceCatalog = SourceCatalog(),
     onClear: () -> Unit = {},
+    guide: SearchGuideState = SearchGuideState(),
+    onToggleSource: (String) -> Unit = {},
+    onNarrow: (key: String, value: String) -> Unit = { _, _ -> },
+    onOpenModels: () -> Unit = {},
+    onOpenPerson: (id: String, name: String) -> Unit = { _, _ -> },
 ) {
     val c = OmTheme.colors
     val keyboard = LocalSoftwareKeyboardController.current
@@ -151,8 +182,23 @@ fun SearchContent(
                 focusRequester = focus,
             )
 
+            if (guide.chips.isNotEmpty()) {
+                SearchSourceChipRow(
+                    chips = guide.chips,
+                    query = state.query,
+                    catalog = catalog,
+                    onToggle = { type ->
+                        val alone = state.query.isBlank()
+                        onToggleSource(type)
+                        if (alone) focus.requestFocus()
+                    },
+                )
+            }
+            indexerNotice(guide.indexer)?.let { IndexerReadinessCard(it, onOpenModels = onOpenModels) }
+
             when (val status = state.status) {
-                SearchViewModel.Status.Idle -> TipsState(
+                SearchViewModel.Status.Idle -> SearchHelp(
+                    anchors = guide.anchors,
                     onPick = { onQueryChange(it); onSearch(); keyboard?.hide() },
                 )
 
@@ -171,6 +217,9 @@ fun SearchContent(
                                 response = status.response,
                                 catalog = catalog,
                                 onOpenDocument = onOpenDocument,
+                                onNarrow = onNarrow,
+                                people = guide.people,
+                                onOpenPerson = onOpenPerson,
                             )
                         }
                     }
@@ -262,57 +311,6 @@ private fun SearchField(
     }
 }
 
-private val TIPS = listOf(
-    "dinner with Alex",
-    "flight confirmation",
-    "type:email Northwind",
-    "source:gmail invoice",
-    "after:2025-01-01 meeting notes",
-)
-
-@Composable
-private fun TipsState(onPick: (String) -> Unit) {
-    val c = OmTheme.colors
-    Column(
-        Modifier
-            .fillMaxSize()
-            .padding(OmSpacing.lg),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Icon(Icons.Outlined.Search, contentDescription = null, tint = c.textPrimary, modifier = Modifier.size(17.dp))
-            Text("Search across everything", style = MaterialTheme.typography.titleMedium, color = c.textPrimary)
-        }
-        Text(
-            "Try queries like:",
-            style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp),
-            color = c.textSecondary,
-        )
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            TIPS.forEach { tip ->
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .clickable { onPick(tip) },
-                ) {
-                    Row(
-                        Modifier.padding(vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Icon(Icons.Outlined.Search, contentDescription = null, tint = c.accent, modifier = Modifier.size(18.dp))
-                        Text(tip, fontFamily = FontFamily.Monospace, fontSize = 13.sp, color = c.textPrimary)
-                    }
-                    HorizontalDivider(thickness = 1.dp, color = c.borderLight)
-                }
-            }
-        }
-    }
-}
-
 @Composable
 private fun NoResultsState(lastQuery: String) {
     val c = OmTheme.colors
@@ -340,25 +338,34 @@ private fun ResultsList(
     response: SearchResponse?,
     catalog: SourceCatalog,
     onOpenDocument: (String) -> Unit,
+    onNarrow: (key: String, value: String) -> Unit,
+    people: Map<String, DocumentPeople>,
+    onOpenPerson: (id: String, name: String) -> Unit,
 ) {
+    val facets = remember(items) { searchFacets(items) }
     val visibleContext = searchGraphPanelIds(items)
     LazyColumn(
         Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = OmSpacing.lg, vertical = OmSpacing.sm),
     ) {
+        if (facets.isUseful) {
+            item(key = "search-facets") { SearchFacetRows(facets, catalog, onNarrow) }
+        }
         itemsIndexed(items, key = { _, item -> item.documentId }) { idx, item ->
             SearchResultRow(
                 item = if (item.documentId in visibleContext) item else item.copy(provenance = null),
                 catalog = catalog,
                 onClick = { onOpenDocument(item.documentId) },
                 onOpenDocument = onOpenDocument,
+                people = people[item.documentId],
+                onOpenPerson = onOpenPerson,
                 modifier = Modifier.testTag("search.result").padding(horizontal = OmSpacing.md, vertical = 10.dp),
             )
             if (idx < items.lastIndex) {
                 HorizontalDivider(
                     thickness = 1.dp,
                     color = OmTheme.colors.borderLight,
-                    modifier = Modifier.padding(start = 44.dp),
+                    modifier = Modifier.padding(start = 44.dp, end = OmSpacing.md),
                 )
             }
         }
@@ -377,6 +384,8 @@ private fun SearchResultRow(
     catalog: SourceCatalog,
     onClick: () -> Unit,
     onOpenDocument: (String) -> Unit,
+    people: DocumentPeople?,
+    onOpenPerson: (id: String, name: String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val c = OmTheme.colors
@@ -411,6 +420,7 @@ private fun SearchResultRow(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+            people?.let { DocumentPeopleStrip(it, onOpenPerson) }
             SearchGraphContext(item.provenance, item.documentId, catalog, onOpenDocument)
             item.scoreBreakdown?.let {
                 ScoreBreakdownStrip(it, Modifier.padding(top = 2.dp))

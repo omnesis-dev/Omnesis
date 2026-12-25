@@ -40,6 +40,58 @@ final class DesktopModelSelectionTests: XCTestCase {
         XCTAssertEqual(DesktopModelSelection.choices(for: "embedder", overview: overview).map(\.id), ["saved-api/embed"])
     }
 
+    func testWatchJudgeCanOverrideAnIncompatibleAgentWithAnInstalledModel() {
+        let judge = CapabilityMeta(role: "watch-judge", title: "Watch judge", description: "", icon: "bot", fallbackRole: "agent")
+        let overview = ModelsOverview(
+            assignmentDisplays: [:], capabilities: [judge],
+            inference: InferenceOverview(
+                backends: ["remote": BackendStatus(
+                    type: "http", status: "ok", protocol: "responses", models: ["chat", "other"],
+                    modelRoles: ["chat": ["agent", "watch-judge"], "other": ["agent"]]
+                )],
+                assignments: ["watch-judge": ResolvedAssignment(kind: "unresolved", reason: "Responses only")]
+            ),
+            catalog: [CatalogEntry(kind: "gguf", id: "example", name: "Example", roles: ["agent"])],
+            installed: [ManifestEntry(id: "example")],
+            modelSettings: ["watch-judge": ModelSettings(assignment: nil, values: ModelBehaviorValues())]
+        )
+        XCTAssertEqual(judge.modelChoiceLabel(in: overview), "The Agent model is unavailable for this capability.")
+        XCTAssertEqual(judge.unresolvedModelReason(in: overview), "Responses only")
+        XCTAssertEqual(DesktopModelSelection.allChoices(for: "watch-judge", overview: overview).map(\.id), ["local/example"])
+        for role in ["privacy-reviewer", "background-agent", "watch-compiler", "entailment-verifier"] {
+            XCTAssertEqual(Set(DesktopModelSelection.allChoices(for: role, overview: overview).map(\.id)),
+                           ["local/example", "remote/chat", "remote/other"])
+        }
+    }
+
+    func testModelsBuiltIntoMacOSAreOfferedFirstForTheirRoleOnlyWhileTheyCanRun() throws {
+        func overview(available: Bool) -> ModelsOverview {
+            ModelsOverview(assignmentDisplays: [:], capabilities: [], inference: InferenceOverview(
+                backends: ["saved-api": BackendStatus(
+                    type: "http", status: "ok", url: "https://model.example.com",
+                    models: ["speech"], modelRoles: ["speech": ["transcriber"]]
+                )],
+                assignments: [:],
+                nativeRuntimes: [NativeRuntimeStatus(
+                    id: "apple-speech", role: "transcriber", name: "Apple Speech", available: available,
+                    issue: available ? nil : "macos-too-old"
+                )]
+            ), catalog: [], installed: [])
+        }
+        let choices = DesktopModelSelection.choices(for: "transcriber", overview: overview(available: true))
+        XCTAssertEqual(choices.map(\.id), ["apple-speech", "saved-api/speech"])
+        let speech = try XCTUnwrap(choices.first)
+        XCTAssertTrue(speech.onHost)
+        XCTAssertEqual(speech.apply, .assign("apple-speech"))
+        let groups = DesktopModelSelection.groups(choices)
+        let assigned = ResolvedAssignment(kind: "local", available: true, nativeRuntime: "apple-speech")
+        XCTAssertEqual(DesktopModelSelection.selectedGroup(groups, selected: nil, assignment: assigned)?.id, "apple-speech")
+        XCTAssertEqual(
+            DesktopModelSelection.choices(for: "transcriber", overview: overview(available: false)).map(\.id), ["saved-api/speech"]
+        )
+        XCTAssertTrue(DesktopModelSelection.choices(for: "ocr", overview: overview(available: true)).isEmpty)
+    }
+
     func testSavedSubscriptionCatalogDoesNotOverrideAdvertisedUnavailability() {
         for status in ["unreachable", "probing", "ok"] {
             let overview = ModelsOverview(assignmentDisplays: [:], capabilities: [], inference: InferenceOverview(

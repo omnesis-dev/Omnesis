@@ -1,5 +1,19 @@
 # @omnesis/provider-antigravity
 
+## 0.10.4
+
+### Patch Changes
+
+- @omnesis/source-sdk@0.10.4
+  - @omnesis/types@0.10.4
+
+## 0.10.3
+
+### Patch Changes
+
+- @omnesis/source-sdk@0.10.3
+  - @omnesis/types@0.10.3
+
 ## 0.10.1
 
 ### Patch Changes

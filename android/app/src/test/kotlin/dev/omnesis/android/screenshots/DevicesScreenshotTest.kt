@@ -32,11 +32,12 @@ import dev.omnesis.android.transport.dto.DeviceRecord
 import dev.omnesis.android.transport.dto.AwayFromHomeHint
 import dev.omnesis.android.transport.dto.PairingAddressOption
 import dev.omnesis.android.transport.dto.PairingAddressPlan
+import dev.omnesis.android.transport.dto.BrowserCertificateVerdict
 import dev.omnesis.android.transport.dto.PendingPairing
 import dev.omnesis.android.transport.dto.AgentIntegrationCapability
 import dev.omnesis.android.transport.dto.TokenRecord
 import dev.omnesis.android.ui.common.Loadable
-import dev.omnesis.android.ui.devices.DeviceCard
+import dev.omnesis.android.ui.devices.DevicePage
 import dev.omnesis.android.ui.devices.DevicesContent
 import dev.omnesis.android.ui.devices.DevicesViewModel
 import dev.omnesis.android.ui.devices.PairDeviceContent
@@ -61,7 +62,7 @@ class DevicesScreenshotTest {
 
     private companion object {
         // Wall-clock "now" captured once per fixture build. Recent timestamps are
-        // small offsets from this, and each DeviceCard is rendered at this same
+        // small offsets from this, and each DevicePage is rendered at this same
         // instant (`now = NOW`), so TimeFormat.relative() buckets them stably
         // ("just now", "Nm/Nh/Nd ago") however long the suite takes to reach it.
         val NOW: Long = System.currentTimeMillis()
@@ -143,8 +144,7 @@ class DevicesScreenshotTest {
     )
 
     // A laptop CLI whose access was revoked: the row and its sources stay, so
-    // it renders with a Revoked badge, a revoked status line, and repair/forget
-    // actions. Every timestamp is older than 7 days → pinned
+    // it renders with a revoked status line and the repair and forget actions. Every timestamp is older than 7 days → pinned
     // absolute dates, stable across record and verify.
     private fun revokedDevice(): DeviceRecord = DeviceRecord(
         id = "dev-cli-old",
@@ -192,8 +192,7 @@ class DevicesScreenshotTest {
 
     @Test
     fun devices_list_this_device_dark() = capture("devices_list_this_device_dark", dark = true) {
-        // The current device pinned: a "This device" group (accent border +
-        // badge), then Live connections, then a collapsed Other devices group.
+        // The current device has its own group first, then those online now.
         DevicesContent(
             devices = Loadable.Content(devices()),
             // Deliberately pin the phone fixture with no live socket: rendering this
@@ -207,23 +206,20 @@ class DevicesScreenshotTest {
 
     @Test
     fun devices_list_revoked_dark() = capture("devices_list_revoked_dark", dark = true) {
-        // A revoked device counts in the stats bar and sits last in the (opened)
-        // Other devices group, never under Live connections.
+        // A revoked device sits in a group of its own at the end, never among those online.
         DevicesContent(
             devices = Loadable.Content(devices() + revokedDevice()),
             thisDeviceId = "dev-android-1",
             tokens = tokens(),
             onBack = {},
             onRetry = {},
-            otherExpanded = true,
         )
     }
 
     @Test
     fun devices_forget_refused_dark() = capture("devices_forget_refused_dark", dark = true) {
         // The gateway refused to forget a device that still hosts sources. The
-        // refusal lands on the revoked card the Forget menu sits on, at the
-        // bottom of the list, rather than on a banner pinned to the top of it.
+        // refusal is on the device's page, where forgetting it was asked for.
         // The copy names a remedy this phone actually offers.
         DevicesContent(
             devices = Loadable.Content(devices() + revokedDevice()),
@@ -234,9 +230,9 @@ class DevicesScreenshotTest {
                 text = "This device still hosts sources. Remove them from the Sources screen first, then forget it.",
                 deviceId = revokedDevice().id,
             ),
+            focusedDeviceId = revokedDevice().id,
             onBack = {},
             onRetry = {},
-            otherExpanded = true,
         )
     }
 
@@ -310,55 +306,43 @@ class DevicesScreenshotTest {
 
     @Test
     fun device_card_expanded_dark() = capture("device_card_expanded_dark", dark = true) {
-        ThemedCardSurface {
-            DeviceCard(
-                device = devices()[0],
-                tokens = tokens()["dev-collector-1"],
-                startExpanded = true,
-                now = NOW,
-            )
-        }
+        DevicePage(
+            device = devices()[0],
+            tokens = tokens()["dev-collector-1"],
+            advanced = true,
+            now = NOW,
+        )
     }
 
     @Test
     fun device_card_no_tokens_dark() = capture("device_card_no_tokens_dark", dark = true) {
-        ThemedCardSurface {
-            DeviceCard(
-                device = devices()[2],
-                tokens = Loadable.Content(emptyList()),
-                startExpanded = true,
-                now = NOW,
-            )
-        }
+        DevicePage(
+            device = devices()[2],
+            tokens = Loadable.Content(emptyList()),
+            advanced = true,
+            now = NOW,
+        )
     }
 
     @Test
     fun device_card_loading_dark() = capture("device_card_loading_dark", dark = true) {
-        // The credential fetch has not resolved: the spinner row stands in for
-        // the list, and the CLI footnote waits for the list it belongs under
-        // rather than sitting beside the spinner.
-        ThemedCardSurface {
-            DeviceCard(
-                device = devices()[1],
-                tokens = Loadable.Loading,
-                startExpanded = true,
-                now = NOW,
-            )
-        }
+        // The tokens have not been read yet: a row that says so stands in for them.
+        DevicePage(
+            device = devices()[1],
+            tokens = Loadable.Loading,
+            advanced = true,
+            now = NOW,
+        )
     }
 
     @Test
     fun device_card_revoked_dark() = capture("device_card_revoked_dark", dark = true) {
-        ThemedCardSurface {
-            DeviceCard(device = revokedDevice(), tokens = Loadable.Content(emptyList()), startExpanded = true, now = NOW)
-        }
+        DevicePage(device = revokedDevice(), tokens = Loadable.Content(emptyList()), advanced = true, now = NOW)
     }
 
     @Test
     fun device_card_revoked_light() = capture("device_card_revoked_light", dark = false) {
-        ThemedCardSurface {
-            DeviceCard(device = revokedDevice(), tokens = Loadable.Content(emptyList()), startExpanded = true, now = NOW)
-        }
+        DevicePage(device = revokedDevice(), tokens = Loadable.Content(emptyList()), advanced = true, now = NOW)
     }
 
     // --- Pair-a-device sheet ------------------------------------------------
@@ -556,13 +540,46 @@ class DevicesScreenshotTest {
         )
     }
 
-    /** A single card on the app background, padded — isolates the expanded-card layout. */
+    private val untrustedCertificate = BrowserCertificateVerdict(
+        status = "untrusted",
+        title = "The Chrome extension cannot connect to this gateway",
+        message = "The gateway serves a self-signed certificate, and the extension cannot click through a certificate warning the way a browser tab can.",
+        remedy = "Run `omnesis tls provision` on the gateway host, then pair again.",
+        docsUrl = "https://omnesis.dev/docs/setup#browser-extension",
+    )
+
+    /** A device that scans nothing gets the steps for the chosen address. */
     @Composable
-    private fun ThemedCardSurface(content: @Composable () -> Unit) {
-        androidx.compose.foundation.layout.Box(
-            Modifier.fillMaxSize().background(OmTheme.colors.bgPrimary).padding(OmSpacing.lg),
-        ) { content() }
+    private fun stepsPairResult(kind: String, certificate: BrowserCertificateVerdict? = null) {
+        ThemedSurface {
+            PairDeviceContent(
+                pending = PendingPairing(pairingCode = "FICTION-2486", expiresAt = NOW + 540_000L, browserCertificate = certificate),
+                kind = kind,
+                qrPayload = null,
+                qrError = null,
+                submitting = false,
+                error = null,
+                onPair = {},
+                addressPlan = PairingAddressPlan(null, listOf(tailscaleName, lanAddress), recommendedUrl = tailscaleName.gatewayUrl),
+                selectedUrl = tailscaleName.gatewayUrl,
+            )
+        }
     }
+
+    @Test
+    fun pair_collector_result_light() = capture("pair_collector_result_light", dark = false) { stepsPairResult("collector") }
+
+    @Test
+    fun pair_cli_result_dark() = capture("pair_cli_result_dark", dark = true) { stepsPairResult("cli") }
+
+    @Test
+    fun pair_portal_result_light() = capture("pair_portal_result_light", dark = false) { stepsPairResult("portal") }
+
+    @Test
+    fun pair_browser_result_light() = capture("pair_browser_result_light", dark = false) { stepsPairResult("browser", untrustedCertificate) }
+
+    @Test
+    fun pair_browser_result_dark() = capture("pair_browser_result_dark", dark = true) { stepsPairResult("browser", untrustedCertificate) }
 
     /** Full-bleed app-background surface for the pair sheet contents. */
     @Composable

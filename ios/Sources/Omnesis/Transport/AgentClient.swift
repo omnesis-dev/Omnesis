@@ -934,10 +934,16 @@ public struct ConversationSummary: Decodable, Sendable, Equatable, Identifiable 
     /// What opened the conversation, when it did not start as a blank chat.
     /// A summary's daily-brief origin carries no brief references.
     public let origin: ConversationOrigin?
+    /// The passage a search matched. Nil outside a search, and for a match on the title alone.
+    public let matchSnippet: String?
 
     enum CodingKeys: String, CodingKey {
         case sessionId = "id"
-        case title, model, backend, createdAt, updatedAt, messageCount, pinned, unread, origin
+        case title, model, backend, createdAt, updatedAt, messageCount, pinned, unread, origin, match
+    }
+
+    private struct SearchMatch: Decodable {
+        let snippet: String?
     }
 
     public init(from decoder: Decoder) throws {
@@ -953,6 +959,7 @@ public struct ConversationSummary: Decodable, Sendable, Equatable, Identifiable 
         unread = try container.decodeIfPresent(Bool.self, forKey: .unread) ?? false
         // An origin this build cannot read leaves a plain conversation.
         origin = try? container.decodeIfPresent(ConversationOrigin.self, forKey: .origin)
+        matchSnippet = container.lenient(SearchMatch.self, forKey: .match)?.snippet
     }
 
     public init(
@@ -965,7 +972,8 @@ public struct ConversationSummary: Decodable, Sendable, Equatable, Identifiable 
         messageCount: Int,
         pinned: Bool = false,
         unread: Bool = false,
-        origin: ConversationOrigin? = nil
+        origin: ConversationOrigin? = nil,
+        matchSnippet: String? = nil
     ) {
         self.sessionId = sessionId
         self.title = title
@@ -977,6 +985,7 @@ public struct ConversationSummary: Decodable, Sendable, Equatable, Identifiable 
         self.pinned = pinned
         self.unread = unread
         self.origin = origin
+        self.matchSnippet = matchSnippet
     }
 
     /// Whether the conversation can be deleted. The Morning brief
@@ -998,7 +1007,8 @@ public struct ConversationSummary: Decodable, Sendable, Equatable, Identifiable 
             messageCount: messageCount,
             pinned: pinned,
             unread: unread,
-            origin: origin
+            origin: origin,
+            matchSnippet: matchSnippet
         )
     }
 
@@ -1016,7 +1026,8 @@ public struct ConversationSummary: Decodable, Sendable, Equatable, Identifiable 
             messageCount: messageCount,
             pinned: pinned,
             unread: false,
-            origin: origin
+            origin: origin,
+            matchSnippet: matchSnippet
         )
     }
 }

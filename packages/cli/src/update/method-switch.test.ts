@@ -5,12 +5,13 @@ import { mkdtempSync, rmSync, readFileSync, writeFileSync, existsSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, expect, describe } from "vitest";
+import { CliError, isFetchConnectionError } from "@omnesis/cli-shared";
 import { buildServiceSpec, generateLaunchdPlist, generateSystemdUnit } from "../service/units.js";
 import { COMPONENT_ARGV } from "../service/types.js";
 import { commitEdits, commitSwitch, checkRecovery } from "./method-files.js";
 import { rebindUnit } from "./method-switch.js";
 import { serviceStoreEnvironment } from "./service-definitions.js";
-import { checkVersion, methodName } from "./method-target.js";
+import { checkVersion, launcherVersion, methodName } from "./method-target.js";
 import { captureRegularFile } from "./package-migration-files.js";
 
 const config = "/private/test library";
@@ -140,3 +141,29 @@ test("recovery refuses a second transaction and never follows recovery file path
     rmSync(config, { recursive: true, force: true });
   }
 });
+
+// Switching methods rebinds systemd and launchd services, so its launchers are POSIX programs;
+// Windows cannot run the shell-script launcher this needs to hang.
+test.skipIf(process.platform === "win32")(
+  "a launcher that never reports its version is named, not taken for an unreachable gateway",
+  () => {
+    const dir = mkdtempSync(join(tmpdir(), "omnesis-launcher-"));
+    try {
+      const launcher = join(dir, "omnesis");
+      writeFileSync(launcher, "#!/bin/sh\nexec sleep 30\n", { mode: 0o755 });
+      let failure: unknown;
+      try {
+        launcherVersion(launcher, dir, dir, 200);
+      } catch (error) {
+        failure = error;
+      }
+      expect(failure).toBeInstanceOf(CliError);
+      expect((failure as Error).message).toContain(
+        `${launcher} --version did not finish within 0.2`,
+      );
+      expect(isFetchConnectionError(failure)).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  },
+);

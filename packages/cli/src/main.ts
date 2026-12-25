@@ -17,6 +17,7 @@ import { GATEWAY_REQUEST_URL, GATEWAY_URL } from "./utils.js";
 import { isDefaultGatewayTrustExempt } from "./trust-preflight.js";
 import { SUB_COMMANDS, visibleSubCommands } from "./subcommands.js";
 import { assertKnownFlags } from "./unknown-flags.js";
+import { runsUntilStopped } from "./invocation.js";
 import { installUpdateSignalHandlers, updateInterruptionRouter } from "./update/interruption.js";
 
 const CLI_VERSION = readPackageVersion(import.meta.url);
@@ -49,10 +50,7 @@ const rawArgs = process.argv.slice(2).filter((a) => a !== "--");
 // exit(130)-on-SIGINT would preempt them, so it's disabled for these.
 // The desktop group runs the app's managed lifecycle, which owns its processes and its trust.
 const isDaemonGroup = ["gateway", "collector", "desktop"].includes(rawArgs[0] ?? "");
-const isDaemonInvocation =
-  (rawArgs[0] === "gateway" && rawArgs[1] === "serve") ||
-  (rawArgs[0] === "collector" && rawArgs[1] === "run") ||
-  rawArgs[0] === "desktop";
+const isDaemonInvocation = runsUntilStopped(rawArgs);
 const isUpdateInvocation = rawArgs[0] === "update";
 
 // Commands that never call the default gateway (or do so only best-effort)

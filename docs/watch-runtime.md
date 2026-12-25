@@ -888,8 +888,8 @@ if the second call would exceed the budget. Durable judge diagnostics omit the
 body excerpt and body-backed rationale, so a later corpus deletion does not
 leave copied body text in the watch ledger.
 
-It carries a judge, so it needs a single-shot completion model assigned to the
-independent `watch-judge` role: Codex, Claude Code, local GGUF, Anthropic, or an OpenAI-compatible
+It carries a judge, so it needs a single-shot completion model for the
+`watch-judge` role, inherited from Agent or explicitly selected: Codex, Claude Code, local GGUF, Anthropic, or an OpenAI-compatible
 HTTP backend using Chat Completions. Replay and Responses-only HTTP
 backends cannot serve that leaf call. Without a usable model the judge fails closed and the canary is
 silent — which looks exactly like the failure it exists to detect. Check that
@@ -1307,17 +1307,10 @@ recorded like every other internal model call. It is not routed through the
 cognition queue — a judgement is one proposition and one document, and giving it
 a queue would couple two subsystems' latency and failure modes for nothing.
 
-Natural-language Watch compilation is different: it remains an agent session
-on the `background-agent` role because the compiler needs read-only tools and a
-longer reasoning turn. Hand-written definitions need neither model unless they
-contain a semantic judge.
-
-Upgrading does not silently copy `background-agent` into `watch-judge`. Assign
-the new role explicitly; until then, semantic nominations stay parked without
-spending judge budget or calling a provider. This deliberate cutover gives
-Watch a separate assignment, accounting, and budget from Brain. If both roles
-are deliberately pointed at the same backend, they still share that provider's
-capacity, rate limits, and outages.
+Natural-language Watch compilation uses `watch-compiler` for a longer session with read-only tools.
+Both `watch-compiler` and `watch-judge` follow `agent` unless individually overridden.
+The Brain agent override affects neither role. Both require Watches in Omnesis Lab.
+Roles using the same provider share its capacity and outages while keeping separate accounting.
 
 It fails closed. A reply that does not parse, a model that errors, or a spent
 budget produces no decision and leaves the nomination parked. A judge that

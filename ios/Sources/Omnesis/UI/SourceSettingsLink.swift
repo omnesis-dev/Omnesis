@@ -15,34 +15,23 @@ struct SourceSettingsLink: View {
     let source: SourceRecord
 
     var body: some View {
-        if SourceSettingsEditing.isOffered(
-            for: source,
-            capabilities: store.statusSnapshot?.capabilities,
-            isInternal: store.isInternalSource(source.id)
-        ) {
+        if store.offersSettings(of: source) {
             NavigationLink {
                 SourceSettingsScreen(sourceId: source.id, canResync: SourceSettingsEditing.canResync(source))
             } label: {
-                HStack(spacing: Theme.Spacing.sm) {
-                    Image(systemName: "slider.horizontal.3")
-                        .font(.system(size: 14))
-                        .foregroundStyle(Theme.textPrimary)
-                        .frame(width: 20)
-                    Text(String(localized: "Settings"))
-                        .scaledFont(size: 14)
-                        .foregroundStyle(Theme.textPrimary)
-                    Spacer()
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 11))
-                        .foregroundStyle(Theme.textMuted)
-                }
-                .padding(.horizontal, Theme.Spacing.md)
-                .padding(.vertical, 12)
-                .contentShape(Rectangle())
+                GroupedRow(title: SourceDetailCopy.settings, symbol: "slider.horizontal.3")
             }
-            .buttonStyle(.plain)
-            Divider().background(Theme.borderLight)
         }
+    }
+}
+
+@available(iOS 17.0, *)
+extension AppStore {
+    /// Whether the gateway serves the settings of `source`.
+    func offersSettings(of source: SourceRecord) -> Bool {
+        SourceSettingsEditing.isOffered(
+            for: source, capabilities: statusSnapshot?.capabilities, isInternal: isInternalSource(source.id)
+        )
     }
 }
 

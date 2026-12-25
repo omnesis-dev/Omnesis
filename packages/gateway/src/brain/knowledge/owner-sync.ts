@@ -13,7 +13,7 @@ import {
   getKnowledgeDependencies,
   getKnowledgeNode,
   purgeKnowledgeNode,
-  resolveKnowledgeReference,
+  readKnowledgeReferenceRevision,
   saveKnowledgeNode,
 } from "./storage.js";
 import { markKnowledgeOwnerForReview } from "./storage-invalidation.js";
@@ -140,7 +140,7 @@ export function reconcileKnowledgeOwner(
       const inputVersions: Record<string, KnowledgeRevision> = {};
       for (const claim of parsed.claims)
         for (const ref of claim.refs)
-          inputVersions[ref.raw] = resolveKnowledgeReference(db, ref).revision;
+          inputVersions[ref.raw] = readKnowledgeReferenceRevision(db, ref);
       const dependencies = getKnowledgeDependencies(db, node.id);
       saveKnowledgeNode(
         db,

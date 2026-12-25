@@ -7,7 +7,6 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { hostname as osHostname, totalmem } from "node:os";
-import { EventEmitter } from "node:events";
 import {
   startGatewayCloudTunnel,
   createGatewayAcmeController,
@@ -16,14 +15,14 @@ import {
   GatewayCloudRelayManagement,
 } from "@omnesis/cloud-relay";
 import { CONFIG_DEFAULTS, DEFAULT_PUSH_WAKE_RETRY_SETTINGS, scaffoldDotEnv } from "@omnesis/config";
-import { getRequestListener } from "@hono/node-server";
-import { createNodeWebSocket } from "@hono/node-ws";
+import { getRequestListener, upgradeWebSocket } from "@hono/node-server";
 import {
   GATEWAY_SHUTDOWN_BUDGET_MS,
   SCOPE_ADMIN,
   assertNever,
   makeEvent,
   createLogger,
+  exitStoppedProcess,
   experimentalEnabled,
   GATEWAY_PREVIEW_STORE_FILE,
   loadManifest,
@@ -135,6 +134,7 @@ import { DeviceWsServer } from "./ws.js";
 import { mountDeviceWsRoute } from "./device-ws-route.js";
 import { RealtimeService } from "./realtime/service.js";
 import { mountRealtimeRoutes } from "./realtime/route.js";
+import { createUpgradeDispatcher } from "./http/websocket-upgrades.js";
 import { lookupToken, listDeviceIdsWithActiveScope } from "./data/repositories/TokenRepository.js";
 import { PairingNotifier } from "./push/pairing-notifier.js";
 import { TailscaleJoinNotifier } from "./tailscale-embed/notifier.js";
@@ -175,6 +175,7 @@ import {
   createTranscriptionVocabularyTask,
   scheduleTranscriptionVocabulary,
 } from "./scheduler/tasks/transcription-vocabulary.js";
+import { appleRuntimes } from "./apple/native-runtimes.js";
 import { OcrService } from "./ocr/index.js";
 import { ConfigBootError, ConfigStore, defaultConfigPath } from "./config-store.js";
 import { ManagedInstallationService } from "./http/services/ManagedInstallationService.js";
@@ -190,7 +191,7 @@ import {
   getUsearchBackfillCursor,
   getIndexEmbedModel,
 } from "./indexer/db.js";
-import { describeMemoryBudget } from "./memory-budget.js";
+import { describeMemoryBudget, graphAdmissionReserve, spareMemory } from "./memory-budget.js";
 import { encryptSidecar, tryUnlink as tryUnlinkSidecar } from "./indexer/usearch-sidecar-crypto.js";
 import { IndexerStatusReporter } from "./indexer/indexer-status.js";
 import { IndexerLifecycle } from "./indexer/indexer-lifecycle.js";
@@ -227,6 +228,7 @@ import {
 import { resolveSqlTimeoutMs, SqlQueryRunner } from "./sql-query-runner.js";
 import { PublicAddress } from "./public-address.js";
 import { SearchPipeline } from "./search/pipeline.js";
+import { RowReaderPool } from "./workers/row-reader-pool.js";
 import { SearchWorkerPool } from "./workers/search-pool.js";
 import { startSearchCacheWarm, type SearchCacheWarm } from "./workers/search-warm.js";
 import { startLexicalIndexBuild } from "./workers/lexical-index-build.js";
@@ -388,6 +390,7 @@ import { resolveStoragePolicy, type StoragePressureManager } from "./storage/pre
 import { DeferredStartupTasks } from "./startup/deferred-tasks.js";
 import { createStartupShutdown } from "./startup/shutdown.js";
 import { initializeGatewayDatabase, initializeGatewayIndex } from "./startup/storage.js";
+import { telemetryInstallMethod } from "./telemetry/install-method.js";
 import { runtimeInstallationTelemetry } from "./telemetry/service.js";
 import type { WatchDefinition } from "@omnesis/watch";
 import type { SourceDocCount } from "./search/source-isf-prior.js";
@@ -514,6 +517,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     configDir,
     configStore,
     version: GATEWAY_VERSION,
+    installMethod: telemetryInstallMethod({ configDir }),
   });
   boot.ownCleanup({ receipt: () => undefined, settle: async () => installationTelemetry?.stop() });
 
@@ -687,6 +691,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
         ...(storageEncryption.indexDbKeyHex ? { keyHex: storageEncryption.indexDbKeyHex } : {}),
       },
       backgroundWorkerNice: runtime.backgroundWorkerNice,
+      interactiveWorkers: runtime.ioReservedUserSlots,
       cacheSizeBytes: runtime.ioReadCacheSizeBytes,
       // The canonical path: the workers start before boot settles the journal,
       // and open it only when the Watch engine first asks.
@@ -1271,6 +1276,8 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     inflightSummary: () => scheduler.inflightSummary(),
   });
   searchPipeline.setGatewayDb(db);
+  // New background tasks give way for as long as somebody waits for a search.
+  searchPipeline.setBackgroundHold(() => scheduler.beginUserAdmission());
   // Search fences its candidate pool for knowledge readability, walks agent
   // search provenance and reads its results' links on the io worker.
   searchPipeline.setKnowledgeReadability(ioGate);
@@ -1288,6 +1295,21 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
   // `runCandidateGen` inline on main, so search is never failed by a worker fault.
   let searchWorkerPool: SearchWorkerPool | undefined;
   if (runtime.searchWorkerConcurrency > 0) {
+    const rowReaders =
+      runtime.rowReaderMaxThreads > 0
+        ? new RowReaderPool({
+            entry: resolveWorkerEntry(
+              "./workers/row-reader-worker.ts",
+              import.meta.url,
+              "./workers/register-strip-types.mjs",
+            ),
+            indexDbPath,
+            indexDbKeyHex: storageEncryption.indexDbKeyHex,
+            maxThreads: runtime.rowReaderMaxThreads,
+            headroom: () => spareMemory(memoryBudget),
+            reserveBytes: graphAdmissionReserve(memoryBudget),
+          })
+        : undefined;
     const pool = new SearchWorkerPool({
       indexDbPath,
       indexDbKeyHex: storageEncryption.indexDbKeyHex,
@@ -1296,7 +1318,6 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
       concurrency: runtime.searchWorkerConcurrency,
       maxInflightBeforeFallback: runtime.searchWorkerMaxInflight,
       filteredTimeoutMs: runtime.searchWorkerFilteredTimeoutMs,
-      backgroundWorkerNice: runtime.backgroundWorkerNice,
       workerUrl: searchWorker.url,
       workerExecArgv: searchWorker.execArgv,
       // The workers read each query's temporal intent, so they, not the main
@@ -1307,6 +1328,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
       onLexicalIndexAlert: (alert, worker) =>
         lexicalIndexService?.report(alert, `search worker ${worker}`),
       lexicalDeltaMaxPostings,
+      rowReaders,
     });
     searchWorkerPool = pool;
     searchPipeline.setSearchPool(pool);
@@ -1425,7 +1447,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     // manager bring the gateway back.
     onFatal: () => requestShutdown(1),
   });
-  await analyticsDb.open();
+  await withActivity("startup.analytics", () => analyticsDb.open());
   complete("analytics");
   // A rekey changes temporal projection ids in DuckDB; the annotations linking
   // them live in SQLite and follow through the move ledger. Draining it at boot
@@ -1590,7 +1612,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
   // server starts. Establish its first immutable revision before mounting any
   // route so overview, consent, token issuance, and invocation all observe the
   // same initialized authorization state on a fresh gateway.
-  await subscriptionsPolicyStore.get();
+  await withActivity("startup.privacyPolicy", () => subscriptionsPolicyStore.get());
 
   // Decision model — typed judgements (TypeSafe, a local or HTTP chat model read
   // through its token probabilities, or recorded replay). The Brain's worth gate
@@ -1692,6 +1714,8 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     // `temporal_query` reads its window's store half off the main loop.
     temporalStoreReads: ioGate,
     sourceBrowseReads: ioGate,
+    // The maintained pages a conversation opens with, judged off the main loop.
+    knowledgeContextReads: ioGate,
     // The Privacy page's exchange pages read off the main loop.
     privacyExchangeReads: ioGate,
     scopeHistoryReads: ioGate,
@@ -1734,7 +1758,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
   boot.ownCleanup(new OptionalServiceCleanup("Storage history cleanup", () => historyCleanupOwner));
   // Restore only the small set of unfinished ownership fences before any
   // AgentService can admit a resume; deletion remains background work.
-  await historyCleanup.initialize();
+  await withActivity("startup.historyCleanup", () => historyCleanup.initialize());
   phase("agent");
   const conversationCleanupOwner = {
     cleanupFailure: (): unknown => {
@@ -1763,7 +1787,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
   );
   try {
     boot.signal.throwIfAborted();
-    await agentLifecycle.bootAgent();
+    await withActivity("startup.agent", () => agentLifecycle.bootAgent());
   } finally {
     // The lifecycle may install its service asynchronously. Enroll only after
     // that operation settles, so partial cleanup cannot memoize an empty owner.
@@ -1899,7 +1923,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     }
   };
 
-  // The Brain uses its independent model assignment.
+  // A Brain override never affects owner-triggered turns.
   // Owner-triggered Tell Omnesis turns use the interactive Agent assignment.
   const resolveBackgroundAgentBackend = backgroundAgentBackendResolver({
     inferenceRegistry,
@@ -1911,7 +1935,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     claudeCodeService,
   });
   // Resolve fresh for each bounded Tell Omnesis runtime. Preserve existing model
-  // assignments without copying or falling back between owner and Brain roles.
+  // assignments without using a Brain override for an owner request.
   const resolveOwnerAgentBackend = () =>
     resolveRoleBackend("agent", {
       inferenceRegistry,
@@ -1922,8 +1946,9 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
       codexRuntimeService,
       claudeCodeService,
     });
-  const resolveWatchCompilerBackend = () =>
-    resolveRoleBackend("watch-compiler", {
+  const resolveWatchCompilerBackend = () => {
+    if (!labFeatureEnabled(db, "watches")) return null;
+    return resolveRoleBackend("watch-compiler", {
       inferenceRegistry,
       configDir,
       db,
@@ -1932,6 +1957,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
       codexRuntimeService,
       claudeCodeService,
     });
+  };
   /**
    * The one way a watch reaches a phone. Holds the live APNs client so a
    * `gateway.apns` change takes without a restart, and hands out the current
@@ -2453,7 +2479,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
 
   // Entailment verifier — the annotation write gate's entailment firewall.
   // Resolves through the InferenceRegistry and self-heals on assignment change
-  // like the transcriber/OCR services; unset role resolves to null and the
+  // like the transcriber/OCR services. Without a usable override or Agent the
   // gate stays absent. Every verifier call's token usage is folded into
   // `cognition_spend` under the `entailment-gate` mechanism via the write gate.
   const entailmentService = new EntailmentVerifierService({
@@ -2746,6 +2772,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
       tunables: watchTunables,
       getEmbedder: () => getSemanticEmbedder(),
       getCompleter: () => {
+        if (!labFeatureEnabled(db, "watches")) return null;
         const provider = loadCompletionFromResolved(inferenceRegistry.resolve("watch-judge"), {
           health: inferenceRegistry.health,
           configDir,
@@ -2901,15 +2928,17 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
               `compile-time replay ${timing.outcome} in ${Math.round(timing.wallMs / 1000)}s`,
             ),
         ),
-        backend: () =>
-          loadCompletionFromResolved(inferenceRegistry.resolve("watch-compiler"), {
+        backend: () => {
+          if (!labFeatureEnabled(db, "watches")) return null;
+          return loadCompletionFromResolved(inferenceRegistry.resolve("watch-compiler"), {
             health: inferenceRegistry.health,
             configDir,
             codexRuntimeService,
             claudeCodeService,
             getBackendApiKey: (key) => inferenceRegistry.getBackendApiKey(key),
             timeoutMs: compileTimeoutMs,
-          }),
+          });
+        },
         people: () => promptPeopleDirectory(db, watchTunables?.promptPeople),
         // The compiler runs as an ordinary agent turn holding the gateway's read
         // surface, so it can resolve the people a request names and find out what
@@ -3497,6 +3526,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     },
     getSystemInfo: () => getSystemInfo(MODELS_DIR),
     getInferenceOverview: inferenceOverviewWithRuntimes,
+    getNativeRuntimes: () => appleRuntimes(),
     getLocalModelSetup: () => localModelSetup?.status() ?? {},
     getRecentModels: (capability) =>
       computeRecentModels({
@@ -3694,7 +3724,13 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     db,
     writeGate,
     getSettings: () => resolveBrainSettings(configStore.get().brain),
-    getEntailmentVerifier: (signal) => entailmentService.get(signal),
+    // Explicit verification of owner-directed memory predates Lab. Do not
+    // introduce extra Agent calls for it on installations with Brain off.
+    getEntailmentVerifier: (signal) =>
+      inferenceRegistry.assignmentValue("entailment-verifier") != null ||
+      labFeatureEnabled(db, "brain")
+        ? entailmentService.get(signal)
+        : Promise.resolve(null),
     validateAnnotationEvidence,
     log: log.child("memory"),
   });
@@ -3902,8 +3938,9 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
       // gateway's transcript before the Brain reads it.
       contentPending: (docIds) => documentsAwaitingTranscription(db, docIds),
       activeDerivationStages,
-      resolveBackend: resolveBackgroundAgentBackend,
-      getDecision: () => decisionService.get(),
+      resolveBackend: () =>
+        labFeatureEnabled(db, "brain") ? resolveBackgroundAgentBackend() : null,
+      getDecision: () => (labFeatureEnabled(db, "brain") ? decisionService.get() : null),
       interest: interestEngine,
       getOperatorInstructions: () => operatorInstructions.promptText(),
       getLocale: gatewayLocale,
@@ -3920,11 +3957,14 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
         personLookupGate: ioGate,
         // The knowledge engine's per-tick ledger scans, off the main event loop.
         knowledgeSelectionReads: ioGate,
+        // The orientation page each run opens with, off the main event loop.
+        knowledgeContextReads: ioGate,
         // The collision sweep's ledger-wide candidate selection, off the main event loop.
         collisionSweepReads: ioGate,
         // The background agent's temporal window reads, off the main event loop.
         temporalStoreReads: ioGate,
-        getEntailmentVerifier: (signal) => entailmentService.get(signal),
+        getEntailmentVerifier: (signal) =>
+          labFeatureEnabled(db, "brain") ? entailmentService.get(signal) : Promise.resolve(null),
         validateAnnotationEvidence,
         policyStore: subscriptionsPolicyStore,
       },
@@ -4018,11 +4058,10 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
   // The bootstrap resolved TLS before createServer, so pairing advertises the
   // same certificate fingerprint that the listener already serves.
 
-  // Wire WebSocket support into the Hono app. `createNodeWebSocket` returns
-  // `upgradeWebSocket` (a Hono middleware) and `injectWebSocket` (attaches
-  // the `upgrade` handler to the underlying node:http server). The route
-  // must be registered before the startup dispatcher activates this app.
-  const { injectWebSocket, upgradeWebSocket } = createNodeWebSocket({ app });
+  // WebSocket routes are ordinary app routes, so they are registered before the
+  // startup dispatcher activates this app. Each listener hands its upgrades to
+  // one dispatcher, which runs them through those routes.
+  const dispatchUpgrade = createUpgradeDispatcher((request, env) => app.fetch(request, env));
 
   mountDeviceWsRoute(app, wsServer, upgradeWebSocket);
   const realtimeService = new RealtimeService({
@@ -4051,14 +4090,10 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
   if (tailscaleEmbed) {
     // The helper forwards to a private socket served by the same app, with the
     // same WebSocket routes and drain tracking as the main listener.
-    const tailnetUpgrades = new EventEmitter();
-    injectWebSocket(tailnetUpgrades as unknown as Parameters<typeof injectWebSocket>[0]);
     await tailscaleEmbed.attach({
       listener: getRequestListener((request, env) => boot.listener.handle(request, env)),
       upgrade: (req, socket, head) =>
-        boot.listener.admitUpgrade(req, socket, () => {
-          tailnetUpgrades.emit("upgrade", req, socket, head);
-        }),
+        boot.listener.admitUpgrade(req, socket, () => dispatchUpgrade(req, socket, head)),
       onServer: (tailnetServer) => httpShutdown.attach(tailnetServer),
     });
   }
@@ -5083,6 +5118,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     ownedProcessShutdown.releaseLock(gatewayLock);
   };
 
+  let storesClosed = false;
   const shutdown = createStartupShutdown({
     timeoutMs: SHUTDOWN_TIMEOUT_MS,
     async drain() {
@@ -5095,8 +5131,13 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
       wsServer.stop();
       deferredStartupTasks.stop();
       await doShutdown();
+      storesClosed = true;
     },
-    finish: (exitCode) => ownedProcessShutdown.finish(() => process.exit(exitCode)),
+    // A drain that failed or ran out of time may leave a store open; the ordinary exit joins it.
+    finish: (exitCode) =>
+      ownedProcessShutdown.finish(() =>
+        storesClosed ? exitStoppedProcess(exitCode) : process.exit(exitCode),
+      ),
     onFailure: (error) =>
       log.error(
         `Gateway shutdown failed: ${error instanceof Error ? error.message : String(error)}`,
@@ -5115,7 +5156,10 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
   boot.signal.throwIfAborted();
   complete("services");
   phase("portal");
-  boot.listener.activate((request, env) => app.fetch(request, env), injectWebSocket);
+  boot.listener.activate(
+    (request, env) => app.fetch(request, env),
+    (mainServer) => mainServer.on("upgrade", dispatchUpgrade),
+  );
   // Plain HTTP on loopback alone, so an agent on this computer needs no certificate step.
   // Never in a container, whose loopback is not the host's; a busy port is reported, not fatal.
   localMcp = inContainer

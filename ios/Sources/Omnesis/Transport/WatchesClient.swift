@@ -5,14 +5,12 @@ import Foundation
 
 /// Client for the gateway's `/admin/watch/*` surface.
 ///
-/// Reads, on purpose, plus one decision. A watch is authored as a DSL document
-/// and installed by the operator at a terminal; the phone is where you find out
-/// what a watch has been doing, which is a different job from writing one.
-/// Editing a watch from a phone would mean rendering a graph editor for a
-/// language whose whole point is that it is exact. The one write is the
-/// owner's answer to a change an agent asked for to what its watch does when it
-/// fires (`WatchInstructionChange.swift`), which waits for the owner wherever
-/// they are.
+/// A watch is authored as a DSL document, by an agent or at a terminal, so
+/// nothing here writes one. What the owner does with a watch once it exists —
+/// pause it, resume it, re-stamp it, remove it, say where its firings go,
+/// decide a change its agent asked for — is here and in the extensions beside
+/// it (`WatchesClient+Owner.swift`, `WatchInstructionChange.swift`,
+/// `PrivacyWatchTask.swift`).
 ///
 /// Same dispatch helper and error translation as the other admin clients, kept
 /// separate because the two object graphs have nothing to do with each other.
@@ -72,18 +70,14 @@ public final class WatchesClient: Sendable {
     /// it. Nil for a watch that wakes nobody, which is most of them and a
     /// complete answer rather than a missing one.
     public func fetchDisclosure(watchId: String) async throws -> WatchDisclosure? {
-        try await watchReview(watchId: watchId).disclosure
+        try await watchPage(watchId: watchId).disclosure
     }
 
-    struct WatchReview: Decodable, Sendable {
-        let disclosure: WatchDisclosure?
-        let awaitingTaskConfirmation: Bool?
-    }
-
-    func watchReview(watchId: String) async throws -> WatchReview {
+    /// The same read, as everything the watch's page shows.
+    public func watchPage(watchId: String) async throws -> WatchPage {
         let path = "/admin/watch/watches/\(percentEncode(watchId))"
         let (data, _) = try await dispatch(method: "GET", path: path)
-        struct Wrap: Decodable { let watch: WatchReview }
+        struct Wrap: Decodable { let watch: WatchPage }
         return try decodeOrThrow(Wrap.self, from: data).watch
     }
 
@@ -209,6 +203,9 @@ public struct WatchRecord: Decodable, Equatable, Sendable, Identifiable {
     /// The watch's short name, as its definition gives it. Nil when it has
     /// none, and on a gateway that predates the field.
     public let label: String?
+    /// Why Omnesis itself stopped it, when it did: `drifted` when what it reads
+    /// changed. Nil otherwise, and on a gateway that predates the field.
+    public let stoppedCause: String?
 
     public init(
         id: String,
@@ -222,7 +219,8 @@ public struct WatchRecord: Decodable, Equatable, Sendable, Identifiable {
         verdict: WatchVerdict? = nil,
         instructionsChange: WatchInstructionsChangeRef? = nil,
         label: String? = nil,
-        awaitingTaskConfirmation: Bool? = nil
+        awaitingTaskConfirmation: Bool? = nil,
+        stoppedCause: String? = nil
     ) {
         self.id = id
         self.name = name
@@ -236,6 +234,7 @@ public struct WatchRecord: Decodable, Equatable, Sendable, Identifiable {
         self.instructionsChange = instructionsChange
         self.awaitingTaskConfirmation = awaitingTaskConfirmation
         self.label = label
+        self.stoppedCause = stoppedCause
     }
 }
 
@@ -423,6 +422,12 @@ public struct WatchFiringRecord: Decodable, Equatable, Sendable, Identifiable {
     /// What it read to decide. Empty for a firing with nothing behind it — a
     /// clock, a row, a deadline — and for one recorded before these were kept.
     public let documents: [WatchFiringDocument]
+    /// The items it was about, for a watch on items. Empty for every other firing.
+    public let items: [WatchFiringItem]
+    /// Whether it was fired by hand, as a test.
+    public let forced: Bool
+    /// What the connected app it was sent to did with it, when the gateway says.
+    public let receipt: WatchDeliveryReceipt?
 
     public var id: Int {
         seq
@@ -433,20 +438,36 @@ public struct WatchFiringRecord: Decodable, Equatable, Sendable, Identifiable {
         firedAt: String,
         noticedAt: String?,
         delivery: WatchFiringDelivery? = nil,
-        documents: [WatchFiringDocument] = []
+        documents: [WatchFiringDocument] = [],
+        items: [WatchFiringItem] = [],
+        forced: Bool = false,
+        receipt: WatchDeliveryReceipt? = nil
     ) {
         self.seq = seq
         self.firedAt = firedAt
         self.noticedAt = noticedAt
         self.delivery = delivery
         self.documents = documents
+        self.items = items
+        self.forced = forced
+        self.receipt = receipt
     }
 
     /// A firing recorded before the gateway carried documents omits the key
     /// entirely, and an older gateway never sends it. Decoding that as a
     /// failure would empty the whole screen over an absent list.
     private enum CodingKeys: String, CodingKey {
-        case seq, firedAt, noticedAt, delivery, documents
+        case seq, firedAt, noticedAt, delivery, documents, items, forced
+    }
+
+    private enum DeliveryKeys: String, CodingKey { case received }
+
+    /// The receipt as the runtime's own record of a firing names its instants.
+    private struct Received: Decodable {
+        let state: String
+        let receivedAt: Int64?
+        let askedAt: Int64?
+        let gaveUpAt: Int64?
     }
 
     public init(from decoder: Decoder) throws {
@@ -456,5 +477,17 @@ public struct WatchFiringRecord: Decodable, Equatable, Sendable, Identifiable {
         noticedAt = try container.decodeIfPresent(String.self, forKey: .noticedAt)
         delivery = try container.decodeIfPresent(WatchFiringDelivery.self, forKey: .delivery)
         documents = try container.decodeIfPresent([WatchFiringDocument].self, forKey: .documents) ?? []
+        items = container.lenient([LenientElement<WatchFiringItem>].self, forKey: .items)?.compactMap(\.value) ?? []
+        forced = container.lenient(Bool.self, forKey: .forced) ?? false
+        receipt = (try? container.nestedContainer(keyedBy: DeliveryKeys.self, forKey: .delivery))?
+            .lenient(Received.self, forKey: .received)
+            .map {
+                WatchDeliveryReceipt(
+                    state: $0.state,
+                    deliveredAt: $0.receivedAt,
+                    handledAt: $0.askedAt,
+                    gaveUpAt: $0.gaveUpAt
+                )
+            }
     }
 }

@@ -237,6 +237,8 @@ export interface PairFlowOptions {
   socketFactory?: SocketFactory;
   /** Called with QR code data instead of rendering to terminal */
   onQrCode?: (qr: string) => void;
+  /** Called once WhatsApp accepts the scan, before the link is finished. */
+  onScanned?: () => void;
 }
 
 export async function pairFlow(
@@ -267,7 +269,13 @@ export async function pairFlow(
   const tempDir = join(dir, "whatsapp", stagingAccount);
   mkdirSync(join(tempDir, "auth"), { recursive: true });
 
-  const provider = new WhatsAppProvider(stagingAccount, dir, opts.socketFactory, opts.onQrCode);
+  const provider = new WhatsAppProvider(
+    stagingAccount,
+    dir,
+    opts.socketFactory,
+    opts.onQrCode,
+    opts.onScanned,
+  );
   let disconnected = false;
   let preserveStagingOnFailure = false;
   let promotedToPermanent = false;
@@ -308,7 +316,15 @@ export async function pairFlow(
       // other source-owned file, especially the durable message store.
       log.info("Replacing existing WhatsApp credentials");
     }
-    await promoteOmnesisMultiFileAuthState(stagingAuthDir, permanentAuthDir, dir, pairingOrder);
+    try {
+      await promoteOmnesisMultiFileAuthState(stagingAuthDir, permanentAuthDir, dir, pairingOrder);
+    } catch (err) {
+      if (err instanceof WhatsAppPairingSupersededError) throw err;
+      throw new AuthFailure("credential-persist-failed", "Could not save the WhatsApp link", {
+        remedy:
+          "WhatsApp accepted the scan, but Omnesis couldn’t save the link. In WhatsApp’s Linked Devices, remove only the device added by this attempt, then scan a new code.",
+      });
+    }
     rmSync(tempDir, { recursive: true, force: true });
     preserveStagingOnFailure = false;
     promotedToPermanent = true;
@@ -407,6 +423,7 @@ export class WhatsAppProvider implements Provider {
   private _accountId: string;
   private socketFactory: SocketFactory | undefined;
   private onQrCode: ((qr: string) => void) | undefined;
+  private onScanned: (() => void) | undefined;
   private connectionErrorHandler?: (error: string) => void;
   // Set once the bounded fast-retry loop has exhausted and surfaced a degraded
   // state to the operator, to the message it surfaced. Gates the one-time
@@ -456,6 +473,7 @@ export class WhatsAppProvider implements Provider {
     configDir?: string,
     socketFactory?: SocketFactory,
     onQrCode?: (qr: string) => void,
+    onScanned?: () => void,
   ) {
     this._accountId = accountId;
     // A provider built on a staging account exists only to obtain credentials.
@@ -465,6 +483,7 @@ export class WhatsAppProvider implements Provider {
     this.configDir = configDir ?? DEFAULT_CONFIG_DIR;
     this.socketFactory = socketFactory;
     this.onQrCode = onQrCode;
+    this.onScanned = onScanned;
     this.store = new MessageStore(join(this.configDir, "whatsapp", accountId));
   }
 
@@ -821,7 +840,7 @@ export class WhatsAppProvider implements Provider {
       // Reconstruct a minimal proto.IWebMessageInfo for downloadMediaMessage
       const fakeProto: proto.IWebMessageInfo = {
         key: {
-          remoteJid: msg.chatJid,
+          remoteJid: msg.addressJid ?? msg.chatJid,
           id: msg.id,
           fromMe: msg.fromMe,
         },
@@ -955,14 +974,13 @@ export class WhatsAppProvider implements Provider {
   private createDefaultSocketFactory(): SocketFactory {
     log.info("Connecting to WhatsApp");
 
-    // Pair as a macOS desktop companion. Baileys only unlocks full-history
-    // sync when the `browser` tuple is "Mac OS"/"Desktop" (upstream maps that
-    // exact tuple to the DARWIN web sub-platform; every other tuple gets only a
-    // recent-message window). WhatsApp shows the linked device as "Mac OS".
-    // NB: this tuple only pairs because of the vendored Baileys patch in
-    // patches/ (WhatsApp 428-rejects WEB+DARWIN registrations; the patch
-    // advertises the native MACOS platform instead — upstream PR
-    // WhiskeySockets/Baileys#2693). Keep the patch until that ships.
+    // Pair as a macOS desktop companion: the "Mac OS"/"Desktop" `browser` tuple
+    // with full history on is what WhatsApp answers with the whole history
+    // rather than a recent-message window. WhatsApp shows the linked device as
+    // "Mac OS". The vendored Baileys patch in patches/ sends this tuple as the
+    // native MACOS platform with the DARWIN web sub-platform (WhatsApp
+    // 428-rejects a WEB client that claims DARWIN). Upstream Baileys sends it
+    // as a plain WEB browser client instead.
     const browser = Browsers.macOS("Desktop");
 
     let advertised: string | null = null;
@@ -1128,7 +1146,9 @@ export class WhatsAppProvider implements Provider {
           // suspend/disconnect or replaced by a newer connect) must not act on
           // late events — Baileys flushes a close asynchronously after end().
           if (isStale()) return;
-          const { connection, lastDisconnect, qr } = update;
+          const { connection, lastDisconnect, qr, isNewLogin } = update;
+
+          if (isNewLogin) this.onScanned?.();
 
           if (qr) {
             if (this.onQrCode) {
@@ -1529,10 +1549,11 @@ export class WhatsAppProvider implements Provider {
       // as `system` messages the normalizer already skips.
       if (type !== "notify" && type !== "append") return;
 
-      const stored = messages
-        .map((m) => extractMessage(m))
-        .filter((m): m is NonNullable<typeof m> => m !== null);
-      this.store.addMessages(stored);
+      const stored = this.store.addMessages(
+        messages
+          .map((m) => extractMessage(m))
+          .filter((m): m is NonNullable<typeof m> => m !== null),
+      );
 
       // Grab fresh media now, while the sender's upload is freshest and the CDN
       // blob is guaranteed present — so the drain reads cached bytes instead of

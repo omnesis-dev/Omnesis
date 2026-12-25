@@ -4,18 +4,25 @@
 import {
   chmodSync,
   cpSync,
+  existsSync,
   lstatSync,
   mkdirSync,
   readFileSync,
   readdirSync,
   readlinkSync,
   realpathSync,
+  renameSync,
+  rmdirSync,
   writeFileSync,
 } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { nodeDistribution } from "./node-runtime.mjs";
 
-/** Only declared workspace aliases outside the compiled production closure may be omitted. */
-export function createRuntimeDependencyPlan(inputRoot, entries, lock) {
+/**
+ * Only declared workspace aliases outside the compiled production closure may be omitted. An
+ * `inline` plan carries no alias at all: `inlineWorkspaces` puts the packages where they point.
+ */
+export function createRuntimeDependencyPlan(inputRoot, entries, lock, { inline = false } = {}) {
   const links = new Map();
   const local = new Map();
   const selected = new Map(entries.map((entry) => [entry.pkg.name, entry]));
@@ -50,7 +57,35 @@ export function createRuntimeDependencyPlan(inputRoot, entries, lock) {
       }
     }
   }
-  return { inputRoot: resolve(inputRoot), entries, links };
+  return { inputRoot: resolve(inputRoot), entries, links, inline };
+}
+
+/** The command line, which no other package imports. */
+const PROGRAM = "omnesis";
+
+/** Where a runtime holds one of its workspace packages. */
+export function workspaceDirectory(plan, name) {
+  const entry = plan.entries.find(({ pkg }) => pkg.name === name);
+  if (!entry) throw new Error(`The runtime does not contain ${name}`);
+  return plan.inline && name !== PROGRAM ? `node_modules/${name}` : entry.dir;
+}
+
+/**
+ * Moves the staged packages to the names others import them by. Windows has no relative link to a
+ * folder that an ordinary account can create, and an absolute one does not survive installation.
+ */
+export function inlineWorkspaces(target, plan) {
+  for (const { dir, pkg } of plan.entries) {
+    const directory = workspaceDirectory(plan, pkg.name);
+    if (directory === dir) continue;
+    if (existsSync(join(target, directory)))
+      throw new Error("A dependency occupies the place of a runtime workspace");
+    mkdirSync(dirname(join(target, directory)), { recursive: true });
+    renameSync(join(target, dir), join(target, directory));
+  }
+  const program = plan.entries.find(({ pkg }) => pkg.name === PROGRAM).dir.split("/")[1];
+  for (const name of readdirSync(join(target, "packages")))
+    if (name !== program) rmdirSync(join(target, "packages", name));
 }
 
 /** Fail before native compilation if dependency aliases do not survive relocation. */
@@ -65,6 +100,7 @@ export function assertRuntimeDependencyLinks(target, plan) {
     for (const entry of readdirSync(directory, { withFileTypes: true })) {
       const path = join(directory, entry.name);
       if (entry.isSymbolicLink()) {
+        if (plan.inline) throw new Error("A runtime without aliases contains a link");
         if (isAbsolute(readlinkSync(path)))
           throw new Error("A runtime dependency link is absolute");
         within(realpathSync(path));
@@ -73,8 +109,13 @@ export function assertRuntimeDependencyLinks(target, plan) {
   };
   visit(root);
   for (const entry of plan.entries) {
-    const alias = join(root, "node_modules", entry.pkg.name);
-    if (!lstatSync(alias).isSymbolicLink() || realpathSync(alias) !== join(root, entry.dir))
+    const alias = plan.inline
+      ? join(root, workspaceDirectory(plan, entry.pkg.name))
+      : join(root, "node_modules", entry.pkg.name);
+    if (
+      !plan.inline &&
+      (!lstatSync(alias).isSymbolicLink() || realpathSync(alias) !== join(root, entry.dir))
+    )
       throw new Error("A runtime workspace alias is missing or changed");
     const manifest = JSON.parse(readFileSync(join(alias, "package.json"), "utf8"));
     if (manifest.name !== entry.pkg.name)
@@ -93,20 +134,24 @@ export function copyProductionDependencies(source, target, plan, nativeFilter) {
       if (!workspace) return nativeFilter ? nativeFilter(path) : true;
       if (
         !lstatSync(path).isSymbolicLink() ||
-        isAbsolute(readlinkSync(path)) ||
+        // npm makes junctions on Windows, which are always absolute.
+        (!plan.inline && isAbsolute(readlinkSync(path))) ||
         resolve(dirname(path), readlinkSync(path)) !== resolve(plan.inputRoot, workspace.directory)
       )
         throw new Error("An installed workspace alias does not match its lock");
-      return workspace.selected;
+      return workspace.selected && !plan.inline;
     },
   });
 }
 
 /** Ship the same private Node and npm for model management without a system installation. */
-export function copyNodeDistribution(distribution, target, nodePath) {
-  mkdirSync(join(target, "lib/node_modules"), { recursive: true });
-  cpSync(join(distribution, "bin/node"), join(target, nodePath));
-  cpSync(join(distribution, "lib/node_modules/npm"), join(target, "lib/node_modules/npm"), {
+export function copyNodeDistribution(distribution, target, nodePath, platform = "darwin") {
+  const source = nodeDistribution(distribution, platform);
+  const npm = nodeDistribution(target, platform).npm;
+  if (existsSync(npm)) throw new Error("A dependency occupies the place of npm");
+  mkdirSync(dirname(npm), { recursive: true });
+  cpSync(source.node, join(target, nodePath));
+  cpSync(source.npm, npm, {
     recursive: true,
     verbatimSymlinks: true,
     filter: (path) => basename(path) !== "__pycache__",

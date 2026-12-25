@@ -14,14 +14,30 @@ import java.util.Locale
 enum class AppLanguageMode(val tag: String?, val label: String) {
     AUTO(null, "Auto"),
     ENGLISH("en", "English"),
+    GERMAN("de", "Deutsch"),
+    SPANISH("es", "Español"),
+    FRENCH("fr", "Français"),
     ITALIAN("it", "Italiano"),
+    JAPANESE("ja", "日本語"),
+    KOREAN("ko", "한국어"),
+    PORTUGUESE("pt", "Português"),
+    RUSSIAN("ru", "Русский"),
+    CHINESE("zh", "中文"),
     ;
 
     companion object {
         fun fromTag(tag: String?): AppLanguageMode =
             when (tag?.lowercase()?.substringBefore('-')?.substringBefore('_')) {
                 "en" -> ENGLISH
+                "de" -> GERMAN
+                "es" -> SPANISH
+                "fr" -> FRENCH
                 "it" -> ITALIAN
+                "ja" -> JAPANESE
+                "ko" -> KOREAN
+                "pt" -> PORTUGUESE
+                "ru" -> RUSSIAN
+                "zh" -> CHINESE
                 else -> AUTO
             }
     }

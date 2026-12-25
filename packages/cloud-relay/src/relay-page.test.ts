@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { generateKeyPairSync, randomBytes } from "node:crypto";
+import { generateKeyPairSync, randomBytes, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test } from "vitest";
@@ -99,5 +99,24 @@ test("every page a person sees carries the mark before the name, under an unchan
     loopback.close();
     await relay.close();
     accounts.close();
+  }
+});
+
+test("the page a sign-in ends on sends the person back to whichever Omnesis started it", async () => {
+  const loopback = await listenForCompletion();
+  try {
+    const operationId = randomUUID(),
+      completion = randomBytes(32).toString("base64url");
+    loopback.expect(operationId);
+    const page = await fetch(
+      `http://127.0.0.1:${loopback.port}/omnesis/callback?${new URLSearchParams({ operationId, completion })}`,
+    );
+    expect(page.status).toBe(200);
+    expect(loopback.completion()).toBe(completion);
+    const text = await page.text();
+    expect(text).toContain("go back to Omnesis");
+    expect(text).not.toContain("terminal");
+  } finally {
+    loopback.close();
   }
 });

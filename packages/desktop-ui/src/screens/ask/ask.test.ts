@@ -1,0 +1,737 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AgentLibrary, testModel } from "../../testing/agent-library.js";
+import { openTestApp, type ShownNode, type TestApplication } from "../../testing/harness.js";
+import { readyState, refusal } from "../../testing/library-stub.js";
+import { askQuestion, showConversation } from "../links.js";
+import type { App } from "../../app/app.js";
+
+let library: AgentLibrary;
+let app: App;
+let ui: TestApplication;
+
+const open = async (): Promise<void> => {
+  ({ app, ui } = await openTestApp(readyState));
+};
+const kinds = (kind: string): ShownNode[] => ui.all().filter((node) => node.kind === kind);
+const questions = (): unknown[] => kinds("userMessage").map((node) => node.props.text);
+const answers = (): ShownNode[] => kinds("answer");
+const dots = (): boolean => answers().some((node) => node.props.thinking === true);
+const eventually = (check: () => void, timeout = 4_000): Promise<void> =>
+  vi.waitFor(
+    async () => {
+      await ui.settle();
+      check();
+    },
+    { timeout, interval: 20 },
+  );
+const until = eventually;
+
+const ask = async (text: string): Promise<void> => {
+  await ui.act("chat-input", "change", text);
+  await ui.act("chat-input", "submit", text);
+};
+const begin = async (text = "When is the spring concert?"): Promise<void> => {
+  await open();
+  await ask(text);
+  library.emit("agent.user.message", { userMessageId: "u1", text });
+  library.emit("agent.message.start", { messageId: "m1" });
+  await ui.settle();
+};
+const say = async (delta: string): Promise<void> => {
+  library.emit("agent.text.delta", { messageId: "m1", delta });
+  await ui.settle();
+};
+const finish = async (payload: Record<string, unknown> = { stopReason: "end_turn" }) => {
+  library.emit("agent.message.end", { messageId: "m1", ...payload });
+  await ui.settle();
+};
+
+const document = (id: string, extra: object = {}) => ({
+  documentId: id,
+  sourceId: "maildir:one",
+  title: `Letter ${id}`,
+  ts: Date.UTC(2025, 8, 1, 9, 30),
+  ...extra,
+});
+const stored = (count: number) =>
+  Array.from({ length: count }, (_, index) => ({
+    role: index % 2 === 0 ? "user" : "assistant",
+    parts: [{ kind: "text", text: `Message ${index}` }],
+  }));
+
+beforeEach(() => {
+  library = new AgentLibrary();
+  library.on("GET", "/admin/sources", {
+    items: [{ id: "s", type: "maildir", accountId: "one", enabled: true, deviceId: "d" }],
+  });
+});
+afterEach(async () => {
+  await app.close();
+  library.restore();
+});
+
+describe("a new conversation", () => {
+  it("starts on the landing page with the model that answers", async () => {
+    await open();
+    const landing = ui.get("chat-empty-title");
+    expect(landing.kind).toBe("landing");
+    expect(landing.props.message).toBeUndefined();
+    expect(ui.get("chat-input").props.focus).toBe(true);
+    await eventually(() => expect(ui.text()).toContain("Example · example-1"));
+  });
+
+  it("offers a first source when there is none", async () => {
+    library.on("GET", "/admin/sources", { items: [] });
+    await open();
+    expect(ui.get("chat-empty-title").props.message).toContain("Add your first source");
+    await ui.act("library-source-setup");
+    expect(app.nav.place).toBe("sources");
+  });
+
+  it("offers to collect on a computer that only uses the library", async () => {
+    library.on("GET", "/admin/sources", { items: [] });
+    ({ app, ui } = await openTestApp({ ...readyState, mode: "joined", collecting: false }));
+    await ui.act("library-source-setup");
+    expect(ui.get("collecting-off")).toBeDefined();
+  });
+
+  it("shows the question before the library has answered anything", async () => {
+    let created = (_: unknown): void => undefined;
+    library.on("POST", "/agent/sessions", () => new Promise((resolve) => (created = resolve)));
+    await open();
+    await ask("When is the spring concert?");
+    expect(questions()).toEqual(["When is the spring concert?"]);
+    expect(dots()).toBe(true);
+    expect(ui.get("chat-input").props).toMatchObject({ value: "", sending: true });
+    const shown = kinds("userMessage")[0]!.id;
+    const waiting = answers()[0]!.id;
+
+    created(library.answerSession("c1"));
+    await ui.settle();
+    library.emit("agent.user.message", {
+      userMessageId: "u1",
+      text: "When is the spring concert?",
+    });
+    library.emit("agent.message.start", { messageId: "m1" });
+    await say("In May.");
+    expect(questions()).toHaveLength(1);
+    // Neither is drawn again, so nothing on the page moves.
+    expect(kinds("userMessage")[0]!.id).toBe(shown);
+    expect(answers().map((node) => node.id)).toEqual([waiting]);
+    expect(library.to("POST", "/agent/sessions/c1/messages")[0]!.body).toEqual({
+      text: "When is the spring concert?",
+    });
+  });
+
+  it("puts a question back when the library refuses it", async () => {
+    library.on("POST", "/agent/sessions/c1/messages", () => {
+      throw refusal(500);
+    });
+    await open();
+    await ask("When is the spring concert?");
+    expect(questions()).toEqual([]);
+    expect(ui.get("chat-input").props.value).toBe("When is the spring concert?");
+    expect(ui.get("chat-notice").props.title).toContain("couldn’t send your message");
+    await ui.act("chat-notice", "close");
+    expect(ui.find("chat-notice")).toBeUndefined();
+  });
+
+  it("keeps the question and what was typed after it when the conversation cannot start", async () => {
+    let refuse = (_: Error): void => {};
+    library.on("POST", "/agent/sessions", () => new Promise((_, reject) => (refuse = reject)));
+    await open();
+    await ask("When is the spring concert?");
+    expect(questions()).toHaveLength(1);
+    await ui.act("chat-input", "change", "And who plays?");
+    refuse(refusal(500));
+    await ui.settle();
+    expect(questions()).toEqual([]);
+    expect(ui.get("chat-input").props.value).toBe("When is the spring concert?\nAnd who plays?");
+    expect(ui.get("chat-notice").props.title).toContain("couldn’t start the conversation");
+    library.on("POST", "/agent/sessions", library.answerSession("c1"));
+    await ui.act("chat-input", "submit", "When is the spring concert?\nAnd who plays?");
+    expect(library.to("POST", "/agent/sessions/c1/messages")).toHaveLength(1);
+  });
+
+  it("starts again from the toolbar and keeps what was typed", async () => {
+    await begin();
+    await ui.act("chat-input", "change", "And the");
+    await ui.act("chat-new");
+    expect(ui.get("chat-empty-title").kind).toBe("landing");
+    expect(ui.get("chat-input").props.value).toBe("");
+    library.session = { messages: stored(2) };
+    showConversation(app, "c1");
+    await ui.settle();
+    expect(ui.get("chat-input").props.value).toBe("And the");
+  });
+});
+
+describe("a question from outside the page", () => {
+  it("is sent at once, exactly once", async () => {
+    await open();
+    askQuestion(app, "Where is the tent?");
+    await ui.settle();
+    expect(questions()).toEqual(["Where is the tent?"]);
+    await ui.settle();
+    expect(library.to("POST", "/agent/sessions/c1/messages")).toHaveLength(1);
+    await ui.act("chat-new");
+    await ui.settle();
+    expect(library.to("POST", "/agent/sessions/c1/messages")).toHaveLength(1);
+    expect(ui.get("chat-input").props.value).toBe("");
+  });
+
+  it("names the chosen model when it does not respond", async () => {
+    library.on("GET", "/agent/model", { ...testModel, available: false });
+    await open();
+    const { title, message } = ui.get("chat-empty-title").props;
+    expect(title).toBe("Omnesis can’t answer right now");
+    expect(message).toContain("isn’t responding");
+  });
+
+  it("waits for a model, wherever the owner goes to choose one", async () => {
+    library.on("GET", "/agent/model", { ...testModel, configured: false });
+    await open();
+    askQuestion(app, "Where is the tent?");
+    await ui.settle();
+    expect(ui.get("chat-held-question").props.message).toBe("Where is the tent?");
+    expect(ui.get("chat-empty-title").props.title).toContain("Choose an AI model");
+    await ui.act("chat-setup-model");
+    expect(app.nav.place).toBe("settings");
+    expect(library.to("POST", "/agent/sessions/c1/messages")).toHaveLength(0);
+
+    library.on("GET", "/agent/model", testModel);
+    app.show("ask");
+    await eventually(() =>
+      expect(library.to("POST", "/agent/sessions/c1/messages")).toHaveLength(1),
+    );
+    app.show("ask");
+    await ui.settle();
+    expect(library.to("POST", "/agent/sessions/c1/messages")).toHaveLength(1);
+  });
+
+  it("does not ask for the agent’s events while no model can answer", async () => {
+    library.on("GET", "/agent/model", { ...testModel, configured: false });
+    await open();
+    const before = library.to("GET", "/agent/events").length;
+    app.show("ask");
+    await ui.settle();
+    expect(library.to("GET", "/agent/events")).toHaveLength(before);
+  });
+
+  it("can be taken back while it waits", async () => {
+    library.on("GET", "/agent/model", { ...testModel, available: false });
+    await open();
+    await ask("Where is the tent?");
+    expect(ui.get("chat-input").props.value).toBe("");
+    await ui.act("chat-held-edit");
+    expect(ui.get("chat-input").props.value).toBe("Where is the tent?");
+    expect(ui.find("chat-held-question")).toBeUndefined();
+  });
+});
+
+describe("an answer being written", () => {
+  it("changes only the paragraph that grows", async () => {
+    await begin();
+    await say(`${"A long first paragraph. ".repeat(40)}\n\n${"A second one. ".repeat(40)}\n\nAnd`);
+    ui.operations.length = 0;
+    await say(" then");
+    const sent = JSON.stringify(ui.operations);
+    expect(ui.operations).toHaveLength(1);
+    expect(sent).toContain("And then");
+    expect(sent).not.toContain("second one");
+    expect(sent.length).toBeLessThan(200);
+  });
+
+  it("shows dots only while neither text nor a tool shows", async () => {
+    await begin();
+    expect(dots()).toBe(true);
+    library.emit("agent.tool.start", {
+      toolCallId: "t1",
+      tool: "search_documents",
+      args: { query: "concert" },
+    });
+    await ui.settle();
+    expect(dots()).toBe(false);
+    const card = ui.get("ask-tool-activity-t1-0");
+    expect(card.props).toMatchObject({ title: "Search", detail: "concert", state: "running" });
+
+    library.emit("agent.tool.result", {
+      toolCallId: "t1",
+      tool: "search_documents",
+      result: { kind: "search.results", results: [document("a"), document("b")] },
+    });
+    await ui.settle();
+    expect(ui.get("ask-tool-activity-t1-0").props).toMatchObject({
+      current: "Letter a",
+      state: "done",
+    });
+    // The text waits until the card was seen, and then it leaves.
+    await say("In May.");
+    expect(ui.text()).not.toContain("In May.");
+    expect(dots()).toBe(false);
+    await until(() => expect(ui.text()).toContain("In May."));
+    expect(ui.find("ask-tool-activity-t1-0")).toBeUndefined();
+    expect(dots()).toBe(false);
+    await until(() => expect(dots()).toBe(true));
+    await finish();
+    expect(dots()).toBe(false);
+  });
+
+  it("shows what the model thinks until it says something", async () => {
+    await begin();
+    library.emit("agent.thinking.delta", { messageId: "m1", delta: "**Looking** at the calendar" });
+    await ui.settle();
+    const [thought] = kinds("toolActivity");
+    expect(thought!.props).toMatchObject({ title: "Thinking", detail: "Looking at the calendar" });
+    expect(dots()).toBe(false);
+    await say("In May.");
+    expect(kinds("toolActivity")).toEqual([]);
+  });
+
+  it("draws tables, and opens only safe links", async () => {
+    await begin();
+    await say(
+      "| Week | Distance |\n|---|---|\n| 1 | 12 km |\n\nSee [the page](https://example.com/run).",
+    );
+    await finish();
+    const blocks = kinds("richText").flatMap((node) => node.props.blocks as { kind: string }[]);
+    expect(blocks.map(({ kind }) => kind)).toEqual(["table", "paragraph"]);
+    expect(JSON.stringify(blocks)).toContain("https://example.com/run");
+  });
+
+  it("shows the plan and the researchers of an in-depth question", async () => {
+    await open();
+    await ui.act("chat-input", "change", "/deep");
+    await ui.act("chat-command-deep-research");
+    expect(ui.get("chat-deep-research").kind).toBe("chips");
+    await ask("Compare the venues");
+    expect(library.to("POST", "/agent/sessions/c1/messages")[0]!.body).toEqual({
+      text: "Compare the venues",
+      deepResearch: true,
+    });
+    library.emit("agent.message.start", { messageId: "m1" });
+    library.emit("agent.tool.result", {
+      toolCallId: "p",
+      tool: "plan",
+      result: {
+        kind: "plan.updated",
+        items: [
+          { id: "1", label: "List the venues", status: "done" },
+          { id: "2", label: "Compare prices", status: "in_progress" },
+        ],
+      },
+    });
+    library.emit("agent.subagent.spawned", { subagentId: "r1", title: "Prices" });
+    library.emit("agent.subagent.event", {
+      subagentId: "r1",
+      event: {
+        type: "agent.tool.result",
+        payload: { result: { kind: "search.results", results: [document("a")] } },
+      },
+    });
+    await ui.settle();
+    expect(ui.get("chat-plan").props.title).toBe("Plan · 1 of 2 done");
+    expect(ui.get("chat-research").kind).toBe("group");
+    expect(ui.text()).toContain("Reading 1 document");
+    library.emit("agent.subagent.result", { subagentId: "r1", status: "complete" });
+    await finish();
+    expect(ui.find("chat-research")).toBeUndefined();
+    expect(ui.find("chat-plan")).toBeUndefined();
+    expect(ui.text()).toContain("Done · 1 document");
+  });
+
+  it("keeps the card of a watch it made", async () => {
+    await begin();
+    library.emit("agent.tool.start", { toolCallId: "w", tool: "watch_create", args: {} });
+    await ui.settle();
+    expect(ui.text()).toContain("Setting up a watch…");
+    library.emit("agent.tool.result", {
+      toolCallId: "w",
+      tool: "watch_create",
+      result: {
+        kind: "watch.upserted",
+        action: "created",
+        name: "Concert tickets",
+        summary: "When tickets go on sale",
+      },
+    });
+    await finish();
+    expect(ui.text()).toContain("Created watch");
+    expect(ui.text()).toContain("Concert tickets");
+  });
+});
+
+describe("stopping and following up", () => {
+  it("stops an answer and says it is incomplete", async () => {
+    await begin();
+    await say("In M");
+    await ui.act("chat-input", "stop");
+    expect(ui.get("chat-input").props.sending).toBe(false);
+    expect(library.to("POST", "/agent/sessions/c1/cancel")).toHaveLength(1);
+    await finish({ stopReason: "canceled" });
+    expect(ui.text()).toContain("Response stopped. This answer is incomplete.");
+    expect(ui.calls.filter(({ method }) => method === "announce")).toHaveLength(1);
+  });
+
+  it("stops a question that is still on its way", async () => {
+    let created = (_: unknown): void => undefined;
+    library.on("POST", "/agent/sessions", () => new Promise((resolve) => (created = resolve)));
+    await open();
+    await ask("Hello");
+    await ui.act("chat-input", "stop");
+    expect(library.to("POST", "/agent/sessions/c1/cancel")).toHaveLength(0);
+    created(library.answerSession("c1"));
+    await eventually(() => expect(library.to("POST", "/agent/sessions/c1/cancel")).toHaveLength(1));
+  });
+
+  it("says so when an answer cannot be stopped", async () => {
+    library.on("POST", "/agent/sessions/c1/cancel", () => {
+      throw refusal(500);
+    });
+    await begin();
+    await ui.act("chat-input", "stop");
+    expect(ui.get("chat-notice").props.title).toContain("couldn’t be stopped");
+    expect(ui.get("chat-input").props.sending).toBe(true);
+  });
+
+  it("lets a question wait behind the answer, or sends it now", async () => {
+    await begin();
+    library.controls = {
+      ...library.controls,
+      queuedMessages: [{ id: "q1", text: "And where?", status: "queued" }],
+    };
+    await ask("And where?");
+    expect(library.to("POST", "/agent/sessions/c1/submissions")[0]!.body).toMatchObject({
+      text: "And where?",
+      mode: "queue",
+    });
+    expect(questions()).toEqual(["When is the spring concert?", "And where?"]);
+    expect(ui.text()).toContain("Sends when this answer finishes");
+    await ui.act("chat-send-now");
+    expect(library.to("POST", "/agent/sessions/c1/queue/send-now")[0]!.body).toEqual({
+      submissionIds: ["q1"],
+    });
+  });
+
+  it("can end the answer to ask something else", async () => {
+    await begin();
+    await ui.act("chat-input", "change", "Never mind");
+    await ui.act("chat-interrupt");
+    expect(library.to("POST", "/agent/sessions/c1/submissions")[0]!.body).toMatchObject({
+      text: "Never mind",
+      mode: "interrupt",
+    });
+  });
+
+  it("answers what the assistant asks with one press", async () => {
+    await begin();
+    library.controls = {
+      ...library.controls,
+      pendingClarification: {
+        id: "k1",
+        question: "Which concert?",
+        choices: [{ label: "The school one" }, { label: "The city one" }],
+      },
+    };
+    await finish();
+    await eventually(() => expect(ui.text()).toContain("Which concert?"));
+    await ui.act("chat-clarification-choice-1");
+    expect(library.to("POST", "/agent/sessions/c1/submissions")[0]!.body).toMatchObject({
+      text: "The city one",
+      clarificationId: "k1",
+    });
+  });
+});
+
+describe("a failed answer", () => {
+  it("keeps the technical reason out of sight and asks again", async () => {
+    await begin();
+    await finish({
+      stopReason: "error",
+      failure: { code: "http_api_error", message: "upstream overloaded" },
+    });
+    const card = kinds("statusCard").find((node) => node.props.kind === "failed")!;
+    expect(card.props).toMatchObject({ detailsTitle: "Details", expanded: false });
+    expect(card.props.title).not.toContain("upstream");
+    await ui.act("chat-ask-again");
+    expect(questions()).toEqual(["When is the spring concert?", "When is the spring concert?"]);
+  });
+
+  it("offers another model when that is what helps", async () => {
+    await begin();
+    await finish({ stopReason: "error", failure: { code: "model_unavailable" } });
+    expect(ui.text()).toContain("Choose a Model");
+    expect(ui.find("chat-ask-again")).toBeUndefined();
+  });
+
+  it("ends a conversation that became too long", async () => {
+    await begin();
+    await finish({ stopReason: "error", failure: { code: "context_window_exceeded" } });
+    expect(ui.get("chat-input").props.disabled).toBe(true);
+    await ui.act("chat-start-new");
+    expect(ui.get("chat-empty-title").kind).toBe("landing");
+  });
+});
+
+describe("the sources of an answer", () => {
+  const cite = (id: string, extra: object, annotation: object = {}): void => {
+    const args = { documentId: id };
+    library.emit("agent.tool.start", { toolCallId: `cite-${id}`, tool: "annotate", args });
+    library.emit("agent.tool.result", {
+      toolCallId: `cite-${id}`,
+      tool: "annotate",
+      result: {
+        kind: "annotate.recorded",
+        documentId: id,
+        ref: document(id, extra),
+        ...annotation,
+      },
+    });
+  };
+
+  it("are a timeline with quotations, opened from the answer", async () => {
+    await begin();
+    await say("In May.");
+    const written = ui.get("chat-transcript").id;
+    cite("late", { ts: Date.UTC(2025, 9, 2, 8) }, { note: "The final date" });
+    cite(
+      "early",
+      { documentType: "conversation", url: "https://example.com/early" },
+      { quote: "It is in May", quoteAuthor: "Maya" },
+    );
+    await finish();
+    // The answer stays where it is when the sources appear beside it.
+    expect(ui.get("chat-transcript").id).toBe(written);
+    const items = kinds("timelineItem");
+    expect(items.map((node) => node.name)).toEqual(["chat-document-early", "chat-document-late"]);
+    expect(items[0]!.props).toMatchObject({ group: "Mon · 1 Sept 2025", time: "10:30" });
+    expect(kinds("quotation")[0]!.props).toMatchObject({
+      text: "It is in May",
+      author: "Maya",
+      spoken: true,
+    });
+    expect(ui.find("chat-document-source-late")).toBeUndefined();
+    await ui.act("chat-document-source-early");
+    expect(ui.calls.at(-1)).toMatchObject({
+      method: "openUrl",
+      params: { url: "https://example.com/early" },
+    });
+
+    const pill = ui.all().find((node) => node.name?.startsWith("chat-citations-"))!;
+    expect(pill.props.title).toBe("2 citations");
+    await ui.act(pill.name!);
+    expect(kinds("split")[0]!.props.secondaryOpen).toBe(true);
+    await ui.act("chat-document-late");
+    expect(ui.find("chat-document-late")).toBeDefined();
+    expect(kinds("page")).toHaveLength(2);
+  });
+
+  it("copies an answer and says so", async () => {
+    await begin();
+    await say("In **May**.");
+    await finish();
+    const copy = kinds("button").find((node) => node.props.symbol === "copy")!;
+    ui.runtime.receive({ type: "event", seq: 99, node: copy.id, name: "activate" });
+    await ui.settle();
+    expect(ui.calls.at(-1)).toMatchObject({
+      method: "copyText",
+      params: { text: "In **May**." },
+    });
+    expect(ui.text()).toContain("Copied");
+    await until(() => expect(ui.text()).not.toContain("Copied"));
+  });
+});
+
+describe("a stored conversation", () => {
+  it("replaces the one before it at once and then shows from the top", async () => {
+    await begin();
+    let opened = (_: unknown): void => undefined;
+    library.serve("c2");
+    library.on("POST", "/agent/sessions", () => new Promise((resolve) => (opened = resolve)));
+    showConversation(app, "c2");
+    await ui.settle();
+    expect(ui.text()).not.toContain("spring concert");
+    expect(ui.get("chat-history-loading").props.shape).toBe("conversation");
+    library.session = { messages: stored(4), messageCount: 4 };
+    opened(library.answerSession("c2"));
+    await ui.settle();
+    expect(questions()).toEqual(["Message 0", "Message 2"]);
+    expect(ui.get("chat-transcript").props.conversation).toBe("c2");
+    expect(library.to("POST", "/agent/conversations/c2/seen")).toHaveLength(1);
+    expect(app.library.conversations.open).toBe("c2");
+  });
+
+  it("reads earlier messages when the reader reaches the start", async () => {
+    library.session = {
+      messages: stored(2),
+      messageCount: 4,
+      messagePageInfo: { nextCursor: "older" },
+    };
+    library.on("GET", "/agent/conversations/c1/messages", {
+      messages: [
+        { role: "user", parts: [{ kind: "text", text: "Earlier" }] },
+        { role: "assistant", parts: [{ kind: "text", text: "Earlier answer" }] },
+      ],
+    });
+    await open();
+    showConversation(app, "c1");
+    await ui.settle();
+    const first = kinds("userMessage")[0]!.id;
+    await ui.act("chat-transcript", "reachStart");
+    expect(questions()).toEqual(["Earlier", "Message 0"]);
+    expect(kinds("userMessage")[1]!.id).toBe(first);
+    expect(ui.get("chat-transcript").events).not.toContain("reachStart");
+  });
+
+  it("goes on with an answer that is still being written", async () => {
+    library.session = { messages: stored(2), busy: true };
+    await open();
+    showConversation(app, "c1");
+    await ui.settle();
+    expect(ui.get("chat-input").props.sending).toBe(true);
+    library.emit("agent.text.delta", { delta: " goes on" });
+    await ui.settle();
+    expect(ui.text()).toContain("Message 1 goes on");
+    expect(answers()).toHaveLength(1);
+  });
+
+  it("says when it is gone", async () => {
+    library.on("POST", "/agent/sessions", () => {
+      throw refusal(404);
+    });
+    await open();
+    showConversation(app, "gone");
+    await ui.settle();
+    expect(ui.text()).toContain("no longer in your library");
+    expect(ui.find("chat-input")).toBeUndefined();
+    await ui.act("chat-start-new");
+    expect(ui.get("chat-empty-title").kind).toBe("landing");
+  });
+
+  it("keeps trying to open while the library cannot be reached", async () => {
+    let reachable = false;
+    library.on("POST", "/agent/sessions", () => {
+      if (!reachable) throw new Error("socket hang up");
+      library.session = { messages: stored(2) };
+      return library.answerSession("c1");
+    });
+    await open();
+    showConversation(app, "c1");
+    await ui.settle();
+    expect(ui.get("chat-notice").props.title).toContain("couldn’t be opened");
+    reachable = true;
+    await until(() => expect(questions()).toEqual(["Message 0"]));
+    expect(ui.find("chat-notice")).toBeUndefined();
+  });
+
+  it("can be read without a model, and says what to do", async () => {
+    library.on("GET", "/agent/model", { ...testModel, configured: false });
+    library.on("POST", "/agent/sessions", () => {
+      throw refusal(503);
+    });
+    library.on("GET", "/agent/conversations/c1/messages", { messages: stored(2) });
+    await open();
+    showConversation(app, "c1");
+    await ui.settle();
+    expect(questions()).toEqual(["Message 0"]);
+    expect(ui.text()).toContain("You can still read this conversation.");
+    expect(ui.get("chat-setup-model").props.title).toBe("Choose a Model");
+  });
+
+  it("shows what it was started from", async () => {
+    library.session = {
+      messages: stored(2),
+      origin: { kind: "task", task: { title: "Book the hall", state: "open", sourceCount: 2 } },
+    };
+    await open();
+    showConversation(app, "c1");
+    await ui.settle();
+    expect(ui.get("chat-origin").kind).toBe("card");
+    expect(ui.text()).toContain("Open · 2 documents");
+    expect(ui.get("chat-input").props.placeholder).toBe("Ask about this task…");
+  });
+
+  it("edits an earlier question as a new one", async () => {
+    library.session = { messages: stored(2) };
+    await open();
+    showConversation(app, "c1");
+    await ui.settle();
+    const [question] = kinds("userMessage");
+    ui.runtime.receive({ type: "event", seq: 9, node: question!.id, name: "menu", value: "edit" });
+    await ui.settle();
+    expect(ui.get("chat-input").props.value).toBe("Message 0");
+    await ui.act("chat-cancel-edit");
+    expect(ui.get("chat-input").props.value).toBe("");
+  });
+
+  it("gives back what was half written when the edit is cancelled", async () => {
+    library.session = { messages: stored(4) };
+    await open();
+    showConversation(app, "c1");
+    await ui.settle();
+    await ui.act("chat-input", "change", "What about the");
+    const edit = async (index: number): Promise<void> => {
+      const { id } = kinds("userMessage")[index]!;
+      ui.runtime.receive({ type: "event", seq: 9, node: id, name: "menu", value: "edit" });
+      await ui.settle();
+    };
+    await edit(0);
+    await ui.act("chat-input", "change", "Message 0, changed");
+    await edit(1);
+    expect(ui.get("chat-input").props.value).toBe("Message 2");
+    await ui.act("chat-cancel-edit");
+    expect(ui.get("chat-input").props.value).toBe("What about the");
+    expect(ui.find("chat-cancel-edit")).toBeUndefined();
+  });
+
+  it("keeps a question that could not be sent apart from an edit begun meanwhile", async () => {
+    library.session = { messages: stored(2) };
+    await open();
+    showConversation(app, "c1");
+    await ui.settle();
+    let refuse = (_: Error): void => undefined;
+    library.on(
+      "POST",
+      "/agent/sessions/c1/messages",
+      () => new Promise((_resolve, reject) => (refuse = reject)),
+    );
+    await ask("Where is the tent?");
+    const { id } = kinds("userMessage")[0]!;
+    ui.runtime.receive({ type: "event", seq: 9, node: id, name: "menu", value: "edit" });
+    await ui.settle();
+    refuse(refusal(500));
+    await ui.settle();
+    await ui.act("chat-cancel-edit");
+    expect(ui.get("chat-input").props.value).toBe("Where is the tent?");
+  });
+});
+
+describe("a connection that drops", () => {
+  it("goes on from the last event it saw", async () => {
+    await begin();
+    await say("In ");
+    library.drop();
+    await ui.settle();
+    expect(ui.get("chat-notice").props.title).toContain("Reconnecting");
+    const connections = library.connections.length;
+    await until(() => expect(library.connections.length).toBe(connections + 1));
+    expect(Number(library.connections.at(-1)!.after)).toBeGreaterThan(0);
+    await say("May.");
+    expect(ui.text()).toContain("In May.");
+    expect(ui.find("chat-notice")).toBeUndefined();
+  });
+
+  it("reads the conversation again when events are gone", async () => {
+    await begin("Message 0");
+    const question = kinds("userMessage")[0]!.id;
+    library.session = { messages: stored(2) };
+    library.emit("agent.resync");
+    await ui.settle();
+    expect(ui.text()).toContain("Message 1");
+    expect(kinds("userMessage").map((node) => node.id)).toEqual([question]);
+    expect(ui.get("chat-input").props.sending).toBeFalsy();
+  });
+});

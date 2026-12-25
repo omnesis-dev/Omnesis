@@ -1,6 +1,6 @@
 {
   "name": "@omnesis/provider-maildir",
-  "version": "0.10.1",
+  "version": "0.10.4",
   "license": "AGPL-3.0-or-later",
   "type": "module",
   "main": "src/index.ts",
@@ -13,7 +13,7 @@
     "@omnesis/source-sdk": "*",
     "@omnesis/types": "*",
     "picomatch": "^4.0.2",
-    "postal-mime": "^2.7.4"
+    "postal-mime": "^4.2.1"
   },
   "files": [
     "dist"

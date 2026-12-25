@@ -170,6 +170,7 @@ export default defineProvider<GoogleContext>({
       name: "Gmail",
       description: "Emails from your Gmail account",
       unitName: "emails",
+      catalogRank: 10,
       readsAttachments: true,
       urlPatterns: [{ regex: "mail\\.google\\.com/mail/.*#[^/]*/([a-f0-9]+)$" }],
       // Gmail's web app — already ingested here, so the browser-capture
@@ -274,6 +275,7 @@ export default defineProvider<GoogleContext>({
       name: "Google Calendar",
       description: "Events from your Google Calendar",
       unitName: "events",
+      catalogRank: 50,
       urlPatterns: [{ regex: "calendar\\.google\\.com/calendar/.*[?&]eid=([^&]+)" }],
       // Google Calendar's web app — already ingested here, so the
       // browser-capture source skips the calendar UI.
@@ -321,6 +323,7 @@ export default defineProvider<GoogleContext>({
       name: "Google Drive",
       description: "Files from your Google Drive",
       unitName: "files",
+      catalogRank: 70,
       readsAttachments: true,
       urlPatterns: [
         { regex: "docs\\.google\\.com/(?:document|spreadsheets|presentation)/d/([^/]+)" },

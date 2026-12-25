@@ -88,10 +88,10 @@ final class AdminCoordinatorPendingAccessTests: XCTestCase {
         let coord = AdminCoordinator()
         let url = try XCTUnwrap(URL(string: "https://gateway.example"))
         coord.installPrivacyPreviewClient(PrivacyClient(baseURL: url, token: "test", session: session))
-        let before = Task { await coord.refreshPrivacyPendingCount() }
+        let before = Task { await coord.refreshPendingDecisions() }
         let first = await waitFor { session.arrived == 1 }
         XCTAssertTrue(first)
-        let after = Task { await coord.refreshPrivacyPendingCount() }
+        let after = Task { await coord.refreshPendingDecisions() }
         let second = await waitFor { session.arrived == 2 }
         XCTAssertTrue(second)
 
@@ -100,15 +100,15 @@ final class AdminCoordinatorPendingAccessTests: XCTestCase {
         await after.value
         session.answer(0, with: #"{"approvals":[],"nextCursor":null,"totalCount":0}"#)
         await before.value
-        XCTAssertEqual(coord.privacyPendingCount, 2)
+        XCTAssertEqual(coord.pendingDecisions.total, 2)
 
-        let last = Task { await coord.refreshPrivacyPendingCount() }
+        let last = Task { await coord.refreshPendingDecisions() }
         let third = await waitFor { session.arrived == 3 }
         XCTAssertTrue(third)
         coord.stopAdmin()
         session.answer(2, with: pending)
         await last.value
-        XCTAssertEqual(coord.privacyPendingCount, 0)
+        XCTAssertEqual(coord.pendingDecisions.total, 0)
     }
 
     /// Reads that do not overlap each land in turn, and a read that fails

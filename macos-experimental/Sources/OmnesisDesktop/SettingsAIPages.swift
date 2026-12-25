@@ -356,10 +356,8 @@ struct DesktopAIMoreServicesPage: View {
             if providers.isEmpty {
                 DesktopEmptyState(symbol: "magnifyingglass", title: "No service matches “\(query)”")
             } else {
-                DesktopTileGrid(minimum: 150) {
-                    ForEach(providers) { provider in
-                        DesktopAIProviderTile(provider: provider, context: model.context) { route = provider }
-                    }
+                DesktopRowList(items: providers) { provider in
+                    DesktopAIProviderRow(provider: provider, context: model.context) { route = provider }
                 }
             }
         }

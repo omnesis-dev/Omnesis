@@ -50,13 +50,18 @@ export {
 export { createKnowledgeTables } from "./schema.js";
 export {
   getKnowledgeNode,
+  getKnowledgeNodeContent,
   getKnowledgeClaims,
   getKnowledgeDependencies,
   listKnowledgeNodes,
   listKnowledgeChanges,
   ackKnowledgeChanges,
 } from "./storage-read.js";
-export { knowledgeClaimFingerprint, resolveKnowledgeReference } from "./storage-validation.js";
+export {
+  knowledgeClaimFingerprint,
+  readKnowledgeReferenceRevision,
+  resolveKnowledgeReference,
+} from "./storage-validation.js";
 export { isKnowledgeNodeReadable, knowledgeNodeFence } from "./storage-fence.js";
 export {
   advanceKnowledgeCascade,
