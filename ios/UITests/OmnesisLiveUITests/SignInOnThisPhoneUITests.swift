@@ -40,7 +40,7 @@ final class SignInOnThisPhoneUITests: XCTestCase {
 
     override func tearDownWithError() throws {
         if let app, app.state != .notRunning {
-            if testRun?.hasSucceeded == false { shoot("failed") }
+            if let testRun, testRun.failureCount > 0 { shoot("failed") }
             app.terminate()
         }
         app = nil
@@ -63,7 +63,9 @@ final class SignInOnThisPhoneUITests: XCTestCase {
         shoot("3-added")
         XCTAssertTrue(try hasSource(), "the gateway does not list \(Self.sourceId)")
 
-        tap(app.buttons["Done"], "Done")
+        retap(until: app.buttons["sources.add"], has: "exists == true AND hittable == true", or: "Done did not go back to Sources") {
+            if app.buttons["Done"].exists { app.buttons["Done"].tap() }
+        }
         let row = element(containing: Self.account)
         XCTAssertTrue(row.waitForExistence(timeout: 30), "Sources does not list the account")
         row.tap()
@@ -126,16 +128,17 @@ final class SignInOnThisPhoneUITests: XCTestCase {
         waitForAccount()
     }
 
-    /// The person looks up a code in another app for long enough that iOS
-    /// suspends this one, then comes back and approves.
+    /// The person looks up a code in another app, comes back and approves. The
+    /// app listens anew when it is back in front; under a UI test the system
+    /// does not suspend it in between.
     func testApprovingAfterATimeInAnotherAppWorks() {
         openExampleFiles()
         openPage()
         XCUIDevice.shared.press(.home)
         let other = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
         other.launch()
-        _ = app.wait(for: .runningBackgroundSuspended, timeout: 60)
-        Thread.sleep(forTimeInterval: 20)
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 15), "the app never went to the background")
+        Thread.sleep(forTimeInterval: 5)
         app.activate()
         shoot("back-in-front")
         tapLink("Approve")
