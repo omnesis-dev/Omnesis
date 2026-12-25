@@ -41,7 +41,6 @@ import dev.omnesis.android.transport.settings.HostUpdateTracker
 import dev.omnesis.android.transport.settings.PhoneRoute
 import dev.omnesis.android.transport.settings.StandingInstructionsEditor
 import dev.omnesis.android.transport.settings.SweepDraft
-import dev.omnesis.android.ui.models.AnthropicCatalogRow
 import dev.omnesis.android.ui.models.ClaudeCodeCard
 import dev.omnesis.android.ui.models.CodexRuntimeContent
 import dev.omnesis.android.ui.models.EnclaveProofContent
@@ -364,7 +363,6 @@ class GatewaySettingsScreenshotTest {
                 busy = false,
                 onRefresh = {},
             )
-            AnthropicCatalogRow(busy = false, onRefresh = {})
             EnclaveProofContent(
                 read<BackendAttestation>(
                     """{"state":"verified","enclaveHost":"inference.example.org","configRepo":"example/enclave","releaseTag":"v1.8.2",

@@ -90,7 +90,12 @@ const fixtureReads = {
     "ios/Tests/OmnesisTests/wire-fixtures/*.json",
     "android/core-transport/src/test/resources/wire-fixtures/*.json",
   ],
-  "packages/gateway/package.json": ["wire-fixtures/*.json"],
+  "packages/gateway/package.json": [
+    "wire-fixtures/*.json",
+    "ios/Tests/OmnesisTests/wire-fixtures/privacy-policy-sections.json",
+    "android/core-transport/src/test/resources/wire-fixtures/privacy-policy-sections.json",
+  ],
+  "packages/desktop-ui/package.json": ["wire-fixtures/*.json"],
 };
 
 /** The reach of the project whose manifest is at `manifestPath`, or [] when it reaches nothing. */

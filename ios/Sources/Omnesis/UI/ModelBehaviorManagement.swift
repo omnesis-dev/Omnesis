@@ -86,11 +86,12 @@ extension ModelManagement {
             effortUnknown ||
             (values.reasoningBudgetTokens != nil && (budget == nil || budgetOutOfRange))
         else { return nil }
-        return metadata.controls.isEmpty
-            ? "This model no longer advertises inference settings. Reset to use its model default."
-            : requiresExplicitReset(metadata: metadata, values: values)
-            ? "A saved setting is no longer offered for this model. Reset to model default."
-            : "A saved value is no longer offered for this model. Choose an offered value or Default."
+        return requiresExplicitReset(metadata: metadata, values: values)
+            ?
+            String(
+                localized: "This model no longer offers some of the saved reasoning settings. Reset to the model's default to clear them."
+            )
+            : String(localized: "This model no longer offers some of the saved reasoning settings. Choose another value, or the default.")
     }
 
     /// Offered controls can clear themselves with Default (or a blank budget).

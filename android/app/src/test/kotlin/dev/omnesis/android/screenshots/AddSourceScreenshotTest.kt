@@ -31,6 +31,7 @@ import dev.omnesis.android.ui.sources.add.AddSourceCatalogue
 import dev.omnesis.android.ui.sources.add.AddSourceFlow
 import dev.omnesis.android.ui.sources.add.AddSourceFlowContent
 import dev.omnesis.android.ui.sources.add.AddSourceFrame
+import dev.omnesis.android.ui.sources.add.AddedSources
 import dev.omnesis.android.ui.sources.add.AttentionNames
 import dev.omnesis.android.ui.sources.add.RemediationGroup
 import dev.omnesis.android.ui.sources.add.ScriptedSetupGateway
@@ -162,7 +163,7 @@ class AddSourceScreenshotTest {
     }
 
     private fun captureFlow(name: String, flow: AddSourceFlow) {
-        capture(name) { AddSourceFrame(flow.offer.name, {}) { AddSourceFlowContent(flow, null, {}, {}, {}, {}) } }
+        capture(name) { AddSourceFrame(flow.offer.name, {}) { AddSourceFlowContent(flow, null, {}, {}, {}, {}, {}) } }
         flow.leave()
     }
 
@@ -171,6 +172,13 @@ class AddSourceScreenshotTest {
         for ((name, shown) in listOf("add_source_catalogue" to catalogue, "add_source_catalogue_empty" to SetupCatalogue())) {
             capture(name) { AddSourceFrame("Add a source", {}) { AddSourceCatalogue(Loadable.Content(shown), "", {}, {}, {}, {}, {}, {}) } }
         }
+    }
+
+    @Test
+    fun `the accounts of a type that has several`() {
+        val mailbox = catalogue.sources.first()
+        val shown = catalogue.copy(sources = catalogue.sources + mailbox.copy(id = "example-mail:archive@example.net", accountId = "archive@example.net", enabled = false))
+        capture("add_source_added_accounts") { AddSourceFrame(mail.name, {}) { AddedSources(mail, shown, {}, {}) } }
     }
 
     @Test

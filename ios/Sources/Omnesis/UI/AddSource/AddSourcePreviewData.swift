@@ -76,6 +76,15 @@ enum AddSourcePreviewData {
         ]
     )
 
+    /// The same, with a third mail account that is paused.
+    static let severalAccounts: SourceCatalogue = {
+        var catalogue = Self.catalogue
+        var archive = source("example-mail:archive@example.net")
+        archive.enabled = false
+        catalogue.sources.append(archive)
+        return catalogue
+    }()
+
     static let credentials = SourceCredentialsSpec(
         fileKey: "example-app",
         required: true,
@@ -266,6 +275,18 @@ struct AddSourceCataloguePreview: View {
                 .background(Theme.bgPrimary.ignoresSafeArea())
                 .navigationTitle(AddSourceCopy.title)
                 .navigationBarTitleDisplayMode(.inline)
+        }
+        .environment(AddSourcePreviewData.store)
+        .omnesisColorScheme()
+    }
+}
+
+struct AddedSourcesPreview: View {
+    var body: some View {
+        NavigationStack {
+            AddedSourcesView(
+                offer: AddSourcePreviewData.mail, catalogue: AddSourcePreviewData.severalAccounts, onAddAnother: {}, onDone: {}
+            )
         }
         .environment(AddSourcePreviewData.store)
         .omnesisColorScheme()

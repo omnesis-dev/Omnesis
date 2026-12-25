@@ -325,7 +325,7 @@ final class DesktopSettingsRenderTests: XCTestCase {
         }
     }
 
-    func testAIReadyWithChatGPTSaysSoAtTheTop() async throws {
+    func testAIReadyWithChatGPTShowsItsModelInTheAnswersRowAndNoNotice() async throws {
         let store = try store()
         try await render(
             DesktopModelsView(
@@ -334,11 +334,12 @@ final class DesktopSettingsRenderTests: XCTestCase {
             ),
             store: store, name: "ai-ready-chatgpt"
         ) { view in
-            XCTAssertTrue(try self.text("Omnesis can answer questions", in: view))
-            XCTAssertTrue(try self.text("ChatGPT", in: view))
-            XCTAssertTrue(try self.text("Ready", in: view))
-            XCTAssertNotNil(try? DesktopAccessibilityDriver.element("ai-hero-change", in: view))
-            XCTAssertTrue(try self.text("Change model or service", in: view))
+            let answers = try DesktopAccessibilityDriver.element("model-capability-agent", in: view)
+            XCTAssertTrue(try XCTUnwrap(answers.accessibilityTextValue()).contains("fictional-chat-5 · ChatGPT"))
+            let chatGPT = try DesktopAccessibilityDriver.element("ai-provider-chatgpt", in: view)
+            XCTAssertEqual(chatGPT.accessibilityTextValue(), "Connected")
+            XCTAssertNil(try? DesktopAccessibilityDriver.element("ai-hero", in: view))
+            XCTAssertNil(try? DesktopAccessibilityDriver.element("ai-hero-change", in: view))
         }
     }
 
@@ -510,7 +511,7 @@ final class DesktopSettingsRenderTests: XCTestCase {
         let capabilities = [
             ("privacy-reviewer", "Privacy reviewer"), ("background-agent", "Brain agent"), ("watch-compiler", "Watch compiler"),
             ("watch-judge", "Watch judge"), ("entailment-verifier", "Entailment verifier"),
-        ].map { CapabilityMeta(role: $0.0, title: $0.1, description: "Uses the Agent model by default.", icon: "bot", fallbackRole: "agent") }
+        ].map { CapabilityMeta(role: $0.0, title: $0.1, description: "Fictional background work.", icon: "bot", fallbackRole: "agent") }
         let base = try Self.overview(chatGPTSignedIn: true, answering: true)
         for overridden in [false, true] {
             var displays = base.assignmentDisplays
@@ -622,6 +623,35 @@ final class DesktopSettingsRenderTests: XCTestCase {
             XCTAssertNotNil(try? DesktopAccessibilityDriver.element("settings-collecting", in: view))
             XCTAssertFalse(try self.text("Nearby connection", in: view))
             XCTAssertFalse(try self.text("Looking for your library", in: view))
+        }
+    }
+
+    func testGeneralLinksToTheAccountOnlyWhenTheLibraryIsConnectedToOne() async throws {
+        func status(_ json: String) throws -> CloudRelayStatus {
+            try Self.decode(CloudRelayStatus.self, json)
+        }
+        let relay = #""config":{"relayUrl":"https://relay.example.com"}"#
+        XCTAssertNil(DesktopGeneralSettingsView.accountPage(nil))
+        XCTAssertNil(try DesktopGeneralSettingsView.accountPage(status(#"{"enabled":true,\#(relay)}"#)))
+        XCTAssertNil(try DesktopGeneralSettingsView.accountPage(status(#"{"enabled":true,"account":{"linked":true}}"#)))
+        let insecure = #"{"enabled":true,"account":{"linked":true},"config":{"relayUrl":"http://relay.example.com"}}"#
+        XCTAssertNil(try DesktopGeneralSettingsView.accountPage(status(insecure)))
+        let linked = #"{"enabled":true,"account":{"linked":true},\#(relay)}"#
+        XCTAssertEqual(
+            try DesktopGeneralSettingsView.accountPage(status(linked))?.absoluteString, "https://relay.example.com/_relay/account"
+        )
+        try await exercise { _ in
+            DesktopGeneralSettingsView()
+        } check: { hosting in
+            let request = try await next("GET", "/admin/cloud-relay")
+            XCTAssertNil(try? DesktopAccessibilityDriver.element("settings-manage-account", in: hosting))
+            request.reply(linked)
+            try await waitFor { (try? DesktopAccessibilityDriver.element("settings-manage-account", in: hosting)) != nil }
+            XCTAssertTrue(try self.text("Manage my account", in: hosting))
+        }
+        let store = try store()
+        try await render(DesktopGeneralSettingsView(relay: status(linked)), store: store, name: "general-account") { view in
+            XCTAssertNotNil(try? DesktopAccessibilityDriver.element("settings-manage-account", in: view))
         }
     }
 

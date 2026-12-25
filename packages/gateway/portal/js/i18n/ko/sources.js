@@ -126,6 +126,11 @@ export const sources = {
   "sources.recent.deleteDocLabel": "문서 삭제",
   "sources.menu.recent": "최근 항목 보기",
   "sources.menu.joinDevice": "기기 참여…",
+  "sources.menu.addAnother": "다른 계정 추가",
+  "sources.menu.setUpElsewhere": "다른 기기에서 설정",
+  "sources.menu.move": "다른 기기로 옮기기…",
+  "sources.menu.share": "다른 컴퓨터와 공유…",
+  "sources.menu.deviceSettings": "기기 설정…",
   "sources.menu.detachDevice": "기기 분리…",
   "sources.menu.debug": "디버그",
   "sources.menu.remove": "제거",
@@ -258,17 +263,11 @@ export const sources = {
   "sources.add.joinExclusive": "{name}이(가) 두 번째 호스트가 되는데, 이 유형은 이를 허용하지 않습니다.",
   "sources.add.moveSentence": "{toName}이(가) {id}을(를) 이어받고 {fromName}은(는) 동기화를 중지합니다. 색인된 문서는 유지되지만 자격 증명은 이동하지 않습니다. 소스에 로그인이 필요하면 이후 {toName}에서 로그인하세요.",
   "sources.add.tile.add": "추가",
-  "sources.add.tile.singleInstance": "{count}개 구성됨 · 다른 기기에서 설정",
-  "sources.add.tile.accountsPaused": "{count}개 구성됨 · {paused}개 일시중지",
-  "sources.add.tile.accounts": "{count}개 구성됨",
-  "sources.add.tile.paused": "재개 · {hostName}에서 일시중지됨",
-  "sources.add.tile.join": "참여 · {hostName}에 구성됨",
-  "sources.add.tile.exclusive": "이동… · 단독, {hostName}에 있음",
-  "sources.add.tile.enable": "{mode} 모드 켜기",
-  "sources.add.tile.configure": {
-    "other": "기기 {count}대에 구성됨"
+  "sources.add.tile.added": "추가됨",
+  "sources.add.tile.accounts": {
+    "other": "계정 {count}개 추가됨"
   },
-  "sources.add.tile.default": "{hostName}에 구성됨",
+  "sources.add.tile.paused": "일시중지됨",
   "sources.add.loading": "소스 불러오는 중…",
   "sources.add.moveTitle": "{id}을(를) {name}(으)로 이동할까요?",
   "sources.add.moveConfirm": "이동",
@@ -279,17 +278,12 @@ export const sources = {
   "sources.add.noCollectorTitle": "연결된 collector 없음",
   "sources.add.noCollectorBody": "소스는 실행 중인 collector가 알려 줍니다. collector를 시작하면 이 gateway와 자동으로 페어링됩니다.",
   "sources.add.noCollectorRunFrom": "Omnesis 프로젝트 디렉터리에서 실행하세요",
-  "sources.add.tileTitleConfigured": "{name}은(는) 이미 {hostName}에 설정되어 있으며 계정 하나만 지원합니다.",
-  "sources.add.tileTitleJoin": "{name}은(는) {hostName}에 구성되어 있습니다. 다른 기기가 참여할 수 있습니다.",
-  "sources.add.tileTitleConfigure": "{name}은(는) collector마다 설정이 다릅니다. 편집할 것을 선택하세요.",
-  "sources.add.tileTitleExclusive": "{name}은(는) {hostName}에 있으며, 이 유형은 한 번에 호스트 하나만 허용합니다.",
-  "sources.add.tileTitlePaused": "{name}은(는) {hostName}에 구성되어 있고 일시중지되어 있습니다. 선택하면 재개됩니다.",
-  "sources.add.alreadyConfiguredBadge": "이미 구성됨",
   "sources.add.filterPlaceholder": "소스 필터…",
   "sources.add.filterLabel": "소스 필터",
   "sources.add.noMatch": "\"{filter}\"와 일치하는 소스가 없습니다.",
+  "sources.add.accountsHint": "계정을 열면 수집한 내용을 볼 수 있습니다.",
   "sources.add.configuredCount": {
-    "other": "소스 {count}개가 이미 구성되어 있습니다."
+    "other": "소스 {count}개 추가됨."
   },
   "sources.add.multiCollector": "여러 collector가 {name}을(를) 호스팅합니다. 하나를 선택하세요:",
   "sources.add.back": "뒤로",

@@ -153,7 +153,8 @@ class ModelsViewModel @Inject constructor(
     }
 
     fun load() {
-        _state.update { Loadable.Loading }
+        // What is on screen stays there while it is read again.
+        _state.update { if (it is Loadable.Content) it else Loadable.Loading }
         viewModelScope.launch {
             runCatching { overviewReader.read() }.fold(
                 onSuccess = { overview ->
@@ -291,6 +292,8 @@ class ModelsViewModel @Inject constructor(
     fun dismissNotice() = _notice.update { null }
 
     fun openPicker(role: String) {
+        // What happened before is not about this capability.
+        _notice.update { null }
         _picker.update { role }
         val embedded = (_state.value as? Loadable.Content)?.value?.recentModels?.get(role)
         _recent.update { embedded.orEmpty() }

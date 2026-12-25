@@ -398,7 +398,7 @@ private fun MergedPersonPage(
 ) {
     val open = remember(identity.id) { mutableStateListOf<String>() }
     val view = stringResource(R.string.merge_view_person, identity.name)
-    val decided = stringResource(R.string.merge_how_decided)
+    val technical = stringResource(R.string.watch_technical)
     val undoTitle = stringResource(if (identity.sources.size == 1) R.string.merge_undo_this else R.string.merge_undo_these)
     val error = undo.error?.let { peopleActionError(it) }
     GroupedPage {
@@ -410,12 +410,9 @@ private fun MergedPersonPage(
             identity.sources.forEach { source ->
                 row { MergedSourceRow(source, iconFor, actions.onOpenPerson) }
                 source.judgement?.let { judgement ->
-                    details(decided, source.ruleId in open, icon = null) { if (!open.remove(source.ruleId)) open.add(source.ruleId) }
+                    details(technical, source.ruleId in open, icon = null) { if (!open.remove(source.ruleId)) open.add(source.ruleId) }
                     if (source.ruleId in open) {
-                        row {
-                            val people = stringResource(R.string.merge_pair, identity.name, source.name ?: source.alias)
-                            GroupedContent { MergeJudgementDetails(judgement, people, loadDecision = actions.loadDecision) }
-                        }
+                        row { GroupedContent { MergeJudgementDetails(judgement, actions.loadDecision) } }
                     }
                 }
             }
@@ -442,7 +439,9 @@ private fun MergedSourceRow(source: MergeIdentity.Source, iconFor: (String) -> S
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(source.name ?: source.alias, style = MaterialTheme.typography.bodyLarge, color = c.textPrimary)
             if (source.name != null) Text(source.alias, style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
-            source.reason?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = c.textSecondary) }
+            // An automatic merge's own reason is made of scores, which are under the technical details.
+            val why = if (source.judgement == null) source.reason else stringResource(R.string.judge_merge_sentence)
+            why?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = c.textSecondary) }
         }
         if (source.sourceIds.isNotEmpty()) PersonSourceStrip(sourceIds = source.sourceIds, iconFor = iconFor, max = 4, size = 16.dp)
         if (personId != null) {

@@ -245,89 +245,25 @@ private struct OverviewCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-            indexingPill
-
+            status
             statsGrid
-
-            if let model = store.indexStats?.model?.name, !model.isEmpty {
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 8) { embeddingModelLabel
-                        embeddingModelName(model).fixedSize()
-                    }
-                    VStack(alignment: .leading, spacing: 2) { embeddingModelLabel
-                        embeddingModelName(model)
-                    }
-                }
-            }
         }
     }
 
-    private var embeddingModelLabel: some View {
-        Text("EMBEDDING MODEL")
-            .scaledFont(size: 10, weight: .semibold)
-            .tracking(0.5)
-            .foregroundStyle(Theme.textMuted)
-            .fixedSize()
-    }
-
-    private func embeddingModelName(_ model: String) -> some View {
-        Text(model)
-            .scaledFont(size: 11, design: .monospaced)
-            .foregroundStyle(Theme.textSecondary)
-    }
-
-    /// Top status pill: "INDEXING 99%" / "UP TO DATE" / "INDEXER OFF".
-    /// Mirrors portal's `OverviewBar`.
-    @ViewBuilder
-    private var indexingPill: some View {
+    /// How the index is doing, as the portal's header says it.
+    private var status: some View {
         // A document is "done" once the indexer has reached a terminal state
         // for it: indexed, or terminally errored (an un-embeddable/unreachable
-        // doc). Folding the errored docs into completion lets the pill reach
-        // 100% / UP TO DATE once the indexer has caught up, instead of stalling
-        // a hair under it forever on the handful it can never embed.
-        let indexed = store.indexStats?.totalIndexed ?? 0
-        let errored = store.indexStats?.totalIndexErrors ?? 0
-        let done = indexed + errored
-        let corpusTotal = store.statusSnapshot?.documents.total ?? 0
-        let denom = max(corpusTotal, 1)
-        let pct = Int(Double(done) / Double(denom) * 100)
-        let cappedPct = min(max(pct, 0), 100)
-        let state = store.indexStats?.state ?? "running"
-        let isOff = !(store.indexStats?.enabled ?? false) || state == "disabled"
-        let isUpToDate = done >= corpusTotal && done > 0
-
-        HStack(spacing: 8) {
-            if isOff {
-                statusDot(color: Theme.textMuted)
-                Text("INDEXER OFF")
-                    .scaledFont(size: 12, weight: .semibold)
-                    .tracking(0.5)
-                    .foregroundStyle(Theme.textMuted)
-            } else if isUpToDate {
-                statusDot(color: Theme.success)
-                Text("UP TO DATE")
-                    .scaledFont(size: 12, weight: .semibold)
-                    .tracking(0.5)
-                    .foregroundStyle(Theme.success)
-            } else {
-                statusDot(color: Theme.warning)
-                Text("INDEXING")
-                    .scaledFont(size: 12, weight: .semibold)
-                    .tracking(0.5)
-                    .foregroundStyle(Theme.warning)
-                Text("\(cappedPct)%")
-                    .scaledFont(size: 12, weight: .bold)
-                    .foregroundStyle(Theme.warning)
-            }
-            Spacer()
-        }
-    }
-
-    private func statusDot(color: Color) -> some View {
-        Circle()
-            .fill(color)
-            .frame(width: 8, height: 8)
-            .shadow(color: color.opacity(0.6), radius: 4)
+        // doc). Folding the errored docs into completion lets this reach
+        // 100% and "Up to date" once the indexer has caught up, instead of
+        // stalling a hair under it forever on the handful it can never embed.
+        let done = (store.indexStats?.totalIndexed ?? 0) + (store.indexStats?.totalIndexErrors ?? 0)
+        let total = store.statusSnapshot?.documents.total ?? 0
+        let isOff = store.indexStats?.enabled != true || store.indexStats?.state == "disabled"
+        if isOff { return StatusLine(text: SourcesOverviewCopy.indexerOff, color: Theme.textMuted) }
+        if done >= total, done > 0 { return StatusLine(text: SourcesOverviewCopy.upToDate, color: Theme.success) }
+        let percent = min(max(Int(Double(done) / Double(max(total, 1)) * 100), 0), 100)
+        return StatusLine(text: SourcesOverviewCopy.indexing(percent), color: Theme.warning)
     }
 
     /// One row of figures while they fit; two columns once larger text makes
@@ -345,11 +281,12 @@ private struct OverviewCard: View {
     }
 
     @ViewBuilder private var statItems: some View {
-        stat(value: "\(store.sources.count + store.internalSources.count)", label: "sources")
-        stat(value: formatCount(store.statusSnapshot?.documents.total ?? 0), label: "docs")
-        stat(value: formatCount(store.indexStats?.totalChunks ?? 0), label: "chunks")
+        let sources = store.sources.count + store.internalSources.count
+        let documents = store.statusSnapshot?.documents.total ?? 0
+        stat(value: "\(sources)", label: SourcesOverviewCopy.sources(sources))
+        stat(value: formatCount(documents), label: SourcesOverviewCopy.documents(documents))
         if let bytes = store.statusSnapshot?.onDiskBytes, bytes > 0 {
-            stat(value: formatBytes(bytes), label: "on disk")
+            stat(value: formatBytes(bytes), label: SourcesOverviewCopy.onDisk)
         }
     }
 

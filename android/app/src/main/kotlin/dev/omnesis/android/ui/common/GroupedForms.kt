@@ -3,6 +3,7 @@
 
 package dev.omnesis.android.ui.common
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -23,6 +25,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.UnfoldMore
 import androidx.compose.material3.Button
@@ -31,6 +34,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -46,6 +50,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.error
@@ -58,6 +63,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import dev.omnesis.android.R
 import dev.omnesis.android.designsystem.theme.OmRadius
 import dev.omnesis.android.designsystem.theme.OmSpacing
 import dev.omnesis.android.designsystem.theme.OmTheme
@@ -110,6 +116,42 @@ internal fun GroupedSheetBody(
             TextButton(onClick = onCancel, modifier = Modifier.heightIn(min = 48.dp)) { Text(cancelTitle, color = c.textSecondary) }
             confirm?.let { GroupedConfirmButton(it, Modifier.weight(1f)) }
         }
+    }
+}
+
+/**
+ * The content of a [GroupedSheet] whose rows act at once, so it has nothing to confirm: a title and groups that
+ * scroll. With [onBack] it is a page opened from another one in the same sheet.
+ */
+@Composable
+internal fun GroupedSheetPage(
+    title: String,
+    modifier: Modifier = Modifier,
+    detail: String? = null,
+    mark: (@Composable () -> Unit)? = null,
+    onBack: (() -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    onBack?.let { BackHandler(onBack = it) }
+    Column(
+        modifier
+            .fillMaxWidth()
+            .imePadding()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = OmSpacing.lg)
+            .padding(bottom = OmSpacing.xl),
+        verticalArrangement = Arrangement.spacedBy(OmSpacing.xl),
+    ) {
+        Column {
+            onBack?.let {
+                // Its symbol lines up with the title under it.
+                IconButton(onClick = it, modifier = Modifier.offset(x = (-8).dp)) {
+                    Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.gateway_settings_back), tint = OmTheme.colors.textPrimary)
+                }
+            }
+            PageHeader(title, detail = detail, mark = mark)
+        }
+        content()
     }
 }
 

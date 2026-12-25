@@ -154,7 +154,9 @@ export class HealthMonitor extends Model {
 
 const counted = z.record(z.string(), z.number()).nullish().catch(null);
 const statusCounts = z.looseObject({
-  documents: z.looseObject({ bySource: counted, unitCountBySource: counted }).nullish(),
+  documents: z
+    .looseObject({ total: z.number().nullish(), bySource: counted, unitCountBySource: counted })
+    .nullish(),
   analyticsCountByType: counted,
   latestActivityBySource: z
     .record(z.string(), z.looseObject({ latestActivityAt: z.string().nullish() }))
@@ -183,6 +185,11 @@ export class CountsMonitor extends Model {
 
   get loaded(): boolean {
     return this.#status !== undefined;
+  }
+
+  /** Every document in the library, whatever its source counts in. */
+  get documents(): number | undefined {
+    return this.#status?.documents?.total ?? undefined;
   }
 
   /** In the unit the source counts in, when it says which of its records are the items. */

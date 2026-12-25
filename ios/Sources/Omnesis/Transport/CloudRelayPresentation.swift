@@ -233,7 +233,6 @@ public enum CloudRelayPresentation {
 
     public static let turnOffFootnote = "Turning it off stops access from outside your home network. "
         + "This gateway keeps its address and stays in your Omnesis account."
-    public static let turnOnFootnote = "Turn it on to reach this gateway from outside your home network again, at the same address."
 
     // MARK: - New devices
 

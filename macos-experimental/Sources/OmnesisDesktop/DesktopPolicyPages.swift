@@ -15,6 +15,7 @@ struct DesktopPolicyReviewView: View {
         DesktopPage(title: "Review changes", subtitle: model.name, width: DesktopDesignTokens.Layout.readingWidth) {
             Text("Check what assistants may share in answers. Lines marked + will be added. Lines marked − will be removed.")
                 .font(DesktopDesignTokens.Typography.body).foregroundStyle(DesktopTheme.secondary)
+            DesktopPolicyCredentialReview(model: model)
             DesktopPolicyDiffView(before: model.document?.policy ?? "", after: model.draft)
             DesktopSection(title: "Who this changes") {
                 if !usageRead {

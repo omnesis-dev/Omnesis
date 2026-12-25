@@ -298,6 +298,8 @@ struct ListedSource: Decodable, Equatable, Identifiable {
     var multiDeviceMode = "exclusive"
     /// The devices the gateway would admit. Nil from one that does not say.
     var joinCandidates: [String]?
+    /// Kept as history: every device that collected it was forgotten.
+    var archived = false
 
     func isHosted(by deviceId: String) -> Bool {
         self.deviceId == deviceId || members.contains(deviceId)
@@ -306,7 +308,7 @@ struct ListedSource: Decodable, Equatable, Identifiable {
 
 extension ListedSource {
     private enum CodingKeys: String, CodingKey {
-        case id, type, accountId, deviceId, enabled, members, multiDeviceMode, joinCandidates
+        case id, type, accountId, deviceId, enabled, members, multiDeviceMode, joinCandidates, archived
     }
 
     init(from decoder: Decoder) throws {
@@ -319,6 +321,7 @@ extension ListedSource {
         members = values.readable([String].self, .members) ?? []
         multiDeviceMode = values.readable(String.self, .multiDeviceMode) ?? "exclusive"
         joinCandidates = values.readable([String].self, .joinCandidates)
+        archived = values.readable(Bool.self, .archived) ?? false
     }
 }
 

@@ -21,8 +21,7 @@ struct MergeCandidatesList: View {
     /// Why the last answer to a suggestion did not go through, by suggestion.
     @State var failures: [String: String] = [:]
 
-    /// Everyone starts ticked, so only the people the owner unticked are kept.
-    @State private var unticked: [String: Set<String>] = [:]
+    @State private var ticks = MergeTicks()
     @State private var busy: Set<String> = []
     @State private var folded: Set<String> = []
     @State private var dismissing: MergeCandidateCluster?
@@ -107,7 +106,7 @@ struct MergeCandidatesList: View {
     private var controls: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.md) {
             if isPending {
-                Text(String(localized: "Untick anyone who isn’t the same person, then merge the rest."))
+                Text(String(localized: "Tick the people who are the same person and untick anyone who isn’t, then merge them."))
                     .font(.subheadline)
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -138,7 +137,7 @@ struct MergeCandidatesList: View {
                 MergeCandidateMemberRow(
                     member: member,
                     ticked: isPending ? ticked.contains(member.id) : nil,
-                    onToggle: { toggle(cluster.id, member.id) },
+                    onToggle: { ticks.set([member.id], in: cluster.id, ticked: !ticked.contains(member.id)) },
                     onOpen: { opened = member }
                 )
                 .disabled(isBusy)
@@ -184,7 +183,7 @@ struct MergeCandidatesList: View {
             if isPending, cluster.members.count > 2, !isFolded {
                 let all = ticked == cluster.members.count
                 Button(all ? String(localized: "Untick all") : String(localized: "Tick all")) {
-                    unticked[cluster.id] = all ? Set(cluster.members.map(\.id)) : []
+                    ticks.set(cluster.members.map(\.id), in: cluster.id, ticked: !all)
                 }
                 .font(.subheadline)
                 .foregroundStyle(Theme.accent)
@@ -206,11 +205,7 @@ struct MergeCandidatesList: View {
     }
 
     private func tickedIds(_ cluster: MergeCandidateCluster) -> [String] {
-        cluster.members.map(\.id).filter { unticked[cluster.id]?.contains($0) != true }
-    }
-
-    private func toggle(_ clusterId: String, _ personId: String) {
-        unticked[clusterId, default: []].formSymmetricDifference([personId])
+        ticks.ticked(cluster.members.map(\.id), in: cluster.id, startsTicked: cluster.startsTicked)
     }
 
     // MARK: Answering
@@ -237,6 +232,7 @@ struct MergeCandidatesList: View {
             defer { busy.remove(cluster.id) }
             do {
                 try await send()
+                ticks.forget(cluster.id)
                 settled.append(SettledSuggestion(id: cluster.id, position: position, text: text))
             } catch GatewayClient.Error.notFound {
                 failures[cluster.id] = String(localized: "This suggestion is no longer there. Pull down to refresh.")
@@ -316,7 +312,7 @@ private struct MergeCandidateMemberRow: View {
     private var words: some View {
         let identifiers = mergeIdentifiers(member)
         return VStack(alignment: .leading, spacing: 2) {
-            Text(name).foregroundStyle(ticked == false ? Theme.textSecondary : Theme.textPrimary)
+            Text(name).foregroundStyle(Theme.textPrimary)
             Group {
                 ForEach(identifiers.prefix(Self.shownIdentifiers), id: \.self) { Text(verbatim: $0) }
                 if identifiers.count > Self.shownIdentifiers {

@@ -4,46 +4,47 @@
 import Omnesis
 import SwiftUI
 
-/// The merge judge's newest verdict on a suggestion or a merge it made, from the decision ledger.
+/// The automatic check's newest verdict on a suggestion or a merge it made, from the decision ledger.
 struct DesktopMergeJudgement: Decodable, Equatable {
     let lane: String?
     let verdict: String
     let score: Double?
     let threshold: Double?
     let enforced: Bool
-    /// Milliseconds since 1970, when the judge decided.
+    /// Milliseconds since 1970, when the check decided.
     let createdAt: Double?
 
-    /// The verdict in words: "Judge: same person (0.92, needs 0.80)".
-    var summary: String {
-        let word: String
-        switch (lane, verdict) {
-        case (_, "unavailable"): word = "not judged yet"
-        case ("merge", _): word = enforced ? "same person" : "would merge"
-        case ("distinct", _): word = enforced ? "different people" : "would dismiss"
-        case ("merge-held", _): word = "same person, held back by a safeguard"
-        case ("distinct-held", _): word = "different, not applied"
-        default: word = "unsure"
+    var modelId: String?
+
+    /// What the check answered and what came of it, its score and its model, one per line.
+    var technicalLines: [String] {
+        let answer = switch lane {
+        case "merge": enforced ? "Same person, merged" : "Same person, not acted on"
+        case "distinct": enforced ? "Different people, dismissed" : "Different people, not acted on"
+        case "merge-held": "Same person, held back by a safeguard"
+        case "distinct-held": "Different people, held back by a safeguard"
+        case "unavailable": "The model did not answer"
+        default: "Unsure"
         }
-        var scores: [String] = []
-        if let score { scores.append(String(format: "%.2f", score)) }
-        if let threshold { scores.append(String(format: "needs %.2f", threshold)) }
-        return "Judge: \(word)" + (scores.isEmpty ? "" : " (\(scores.joined(separator: ", ")))")
+        var lines = ["Automatic check: \(answer)"]
+        if let score { lines.append(String(format: "Score: %.2f", score)) }
+        if let threshold { lines.append(String(format: "Threshold: %.2f", threshold)) }
+        if let modelId { lines.append("Model: \(modelId)") }
+        return lines
     }
 }
 
 /// One possible duplicate from `GET /people/merge-candidates`, with what the assistant and the
-/// merge judge said about it, which the shared `MergeCandidate` leaves out.
+/// automatic check said about it.
 struct DesktopMergeSuggestion: Decodable, Equatable {
     let candidate: MergeCandidate
     let adjudicationVerdict: String?
     let adjudicationReason: String?
     let adjudicatedAt: String?
-    let needsOperator: Bool
     let judgement: DesktopMergeJudgement?
 
     private enum CodingKeys: String, CodingKey {
-        case adjudicationVerdict, adjudicationReason, adjudicatedAt, needsOperator, judgement
+        case adjudicationVerdict, adjudicationReason, adjudicatedAt, judgement
     }
 
     init(from decoder: Decoder) throws {
@@ -52,38 +53,41 @@ struct DesktopMergeSuggestion: Decodable, Equatable {
         adjudicationVerdict = try container.decodeIfPresent(String.self, forKey: .adjudicationVerdict)
         adjudicationReason = try container.decodeIfPresent(String.self, forKey: .adjudicationReason)
         adjudicatedAt = try container.decodeIfPresent(String.self, forKey: .adjudicatedAt)
-        needsOperator = try container.decodeIfPresent(Bool.self, forKey: .needsOperator) ?? false
         judgement = try container.decodeIfPresent(DesktopMergeJudgement.self, forKey: .judgement)
     }
 
-    init(candidate: MergeCandidate, verdict: String? = nil, reason: String? = nil, needsOperator: Bool = false,
+    init(candidate: MergeCandidate, verdict: String? = nil, reason: String? = nil,
          judgement: DesktopMergeJudgement? = nil, adjudicatedAt: String? = nil) {
         self.candidate = candidate
         adjudicationVerdict = verdict
         adjudicationReason = reason
         self.adjudicatedAt = adjudicatedAt
-        self.needsOperator = needsOperator
         self.judgement = judgement
     }
 
-    /// The assistant's take in words, or nil when it has none or the judge's own verdict says it.
-    var assistantNote: (label: String, reason: String, yourCall: Bool)? {
-        guard let verdict = adjudicationVerdict, let reason = adjudicationReason, !reason.isEmpty else { return nil }
-        if stampedByJudge { return nil }
-        // A pending suggestion with a "merge" verdict is one a safeguard held back.
-        let label = verdict == "merge" ? "same person, but held back for you" : verdict
-        return (label, reason, needsOperator)
+    /// What Omnesis makes of the pair, or nil when nothing has looked at it.
+    var stance: MergeStance? {
+        MergeStance(verdict: adjudicationVerdict, status: candidate.status, judged: judgement != nil,
+                    lane: judgement?.lane)
     }
 
-    /// Whether the verdict on the suggestion is the judge's own, which `judgeNote` already says: the
-    /// judge enforced it and nothing adjudicated the suggestion after the judge decided.
-    var stampedByJudge: Bool {
+    /// Why the assistant thinks so, unless its reason is the automatic check's own, made of scores.
+    var reason: String? {
+        guard let reason = adjudicationReason, !reason.isEmpty, !stampedByCheck else { return nil }
+        return reason
+    }
+
+    /// An acting check writes its decision into the assistant's fields too.
+    private var stampedByCheck: Bool {
         guard let judgement, judgement.enforced, let decided = judgement.createdAt,
               let adjudicated = DesktopFriendlyDate.parse(adjudicatedAt) else { return false }
         return adjudicated.timeIntervalSince1970 * 1000 <= decided
     }
 
-    var judgeNote: String? { judgement.map(\.summary) }
+    /// The two people, as "Maya Reeves and M. Reeves".
+    var pair: String {
+        [candidate.resolvedSideA, candidate.resolvedSideB].map { $0.first?.canonicalName ?? "Unknown" }.joined(separator: " and ")
+    }
 }
 
 /// One group of people Omnesis thinks are the same, built from the suggestions that share a cluster.
@@ -112,8 +116,7 @@ final class DesktopMergeCandidatesModel {
     var counts: MergeCandidateCounts?
     var loaded = false
     var failure: String?
-    /// Per cluster, the people left out of its merge. Everyone is included until unticked.
-    var excluded: [String: Set<String>] = [:]
+    private var ticks = MergeTicks()
     var notice: String?
     private var nextCursor: String?
     private var generation = UUID()
@@ -154,18 +157,15 @@ final class DesktopMergeCandidatesModel {
     }
 
     func included(_ cluster: DesktopMergeCluster) -> [String] {
-        let left = excluded[cluster.id] ?? []
-        return cluster.people.map(\.id).filter { !left.contains($0) }
+        ticks.ticked(cluster.people.map(\.id), in: cluster.id, startsTicked: MergeStance.startsTicked(cluster.notes.map(\.stance)))
     }
 
     func toggle(_ personId: String, in cluster: DesktopMergeCluster) {
-        var left = excluded[cluster.id] ?? []
-        if left.contains(personId) { left.remove(personId) } else { left.insert(personId) }
-        excluded[cluster.id] = left
+        ticks.set([personId], in: cluster.id, ticked: !included(cluster).contains(personId))
     }
 
     func toggleAll(_ cluster: DesktopMergeCluster) {
-        excluded[cluster.id] = included(cluster).count == cluster.people.count ? Set(cluster.people.map(\.id)) : []
+        ticks.set(cluster.people.map(\.id), in: cluster.id, ticked: included(cluster).count != cluster.people.count)
     }
 
     private struct Page: Decodable {
@@ -184,14 +184,12 @@ final class DesktopMergeCandidatesModel {
             clusters = Self.clusters(page.items)
             counts = page.counts ?? counts
             nextCursor = page.pageInfo?.nextCursor
-            excluded = [:]
             failure = nil
         } catch {
             guard generation == current, !Task.isCancelled, context.isCurrent, !DesktopPlainFailure.isCancellation(error) else { return }
             if displayed != request {
                 clusters = []
                 nextCursor = nil
-                excluded = [:]
             }
             failure = DesktopPlainFailure.message(error, fallback: "Possible duplicates could not be loaded.")
         }
@@ -238,6 +236,7 @@ final class DesktopMergeCandidatesModel {
         }
         guard current == generation, context.isCurrent else { return }
         clusters.removeAll { $0.id == cluster.id }
+        ticks.forget(cluster.id)
         notice = same ? "Merged \(ids.count) people. It shows everywhere within a few seconds."
             : "Dismissed. These \(cluster.people.count) won’t be suggested as one person again."
     }

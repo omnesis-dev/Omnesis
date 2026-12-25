@@ -97,6 +97,7 @@ struct SourceDetailView: View {
                     devices(source)
                 }
                 Section {
+                    if setup.next == .account { setupLink(NextSetup.account.label, symbol: "plus") }
                     NavigationLink { SourceAboutView(source: source) } label: {
                         GroupedRow(title: SourceDetailCopy.about, symbol: "info.circle")
                     }
@@ -147,8 +148,9 @@ struct SourceDetailView: View {
                 }
             }
             SourceSettingsLink(source: source)
+            if setup.coversSettings { setupLink(SourceDetailCopy.settings, symbol: "slider.horizontal.3") }
             pauseRow(source)
-            if problemSignIn(source) == nil, admin.hasSignIn, let group = store.signInBehind(source) {
+            if problemSignIn(source) == nil, admin.hasSignIn(source.type), let group = store.signInBehind(source) {
                 GroupedActionRow(title: AddSourceCopy.signInAgain, symbol: "person.badge.key") { signingIn = group }
                     .disabled(isBusy())
             }
@@ -197,12 +199,14 @@ struct SourceDetailView: View {
     @ViewBuilder
     private func devices(_ source: SourceRecord) -> some View {
         let entries = store.hostNoticeEntries(for: source)
-        let changes = adminOptions?.hostChanges ?? []
-        if !changes.isEmpty || entries.count > 1 {
+        let changes = (adminOptions?.hostChanges ?? []).filter { $0 != .join || !setup.coversJoin }
+        let addsDevice = setup.next == .device
+        if !changes.isEmpty || addsDevice || entries.count > 1 {
             Section {
                 ForEach(entries) { entry in
                     SourceHostRow(source: source, entry: entry, device: admin.devices.first { $0.id == entry.id })
                 }
+                if addsDevice { setupLink(NextSetup.device.label) }
                 ForEach(changes) { change in
                     GroupedActionRow(title: change.menuTitle) { hostChange = change }.disabled(isBusy())
                 }
@@ -216,6 +220,16 @@ struct SourceDetailView: View {
             }
             .textCase(nil)
             .groupedRows()
+        }
+    }
+
+    /// Opens the setup of this source's type.
+    @ViewBuilder
+    private func setupLink(_ title: String, symbol: String? = nil) -> some View {
+        if let catalogue = admin.catalogue {
+            NavigationLink { SourceSetupView(type: sourceType, catalogue: catalogue) } label: {
+                GroupedRow(title: title, symbol: symbol)
+            }
         }
     }
 
@@ -277,6 +291,16 @@ extension SourceDetailView {
             devices: admin.devices,
             thisDeviceId: store.pairing?.deviceId
         )
+    }
+
+    /// What the setup of its type does for it; nothing until the catalogue is read.
+    private var setup: SourcePageSetup {
+        guard let source, !store.isInternalSource(sourceId) else { return SourcePageSetup() }
+        return admin.catalogue?.pageSetup(
+            type: source.type,
+            canMove: adminOptions?.hostChanges.contains(.move) == true,
+            hasSettings: store.offersSettings(of: source)
+        ) ?? SourcePageSetup()
     }
 
     private var deviceNames: [String: String] {

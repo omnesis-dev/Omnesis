@@ -5,8 +5,8 @@ import Foundation
 #if canImport(SwiftUI) && canImport(UIKit)
 import SwiftUI
 
-/// What the automatic check made of a pair: its answer in a sentence, the two people, why, and how likely it found each
-/// possibility. Its scores, its model and the exact question are for whoever looks into the check itself, one row down.
+/// Everything behind an automatic check's opinion of a pair: what came of it, how likely it found each possibility, its
+/// scores, its model and the exact question. It opens under "Technical details".
 @available(iOS 17.0, *)
 struct MergeJudgementDetails: View {
     enum Record {
@@ -18,10 +18,7 @@ struct MergeJudgementDetails: View {
 
     @Environment(AppStore.self) private var store
     let judgement: MergeJudgement
-    /// The two people as the page above names them.
-    let people: String
     @State var record = Record.loading
-    @State var showsTechnical = false
 
     private var outcome: JudgementOutcome? {
         JudgementOutcome(judgement)
@@ -33,10 +30,8 @@ struct MergeJudgementDetails: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(outcome?.sentence ?? judgement.verdict ?? judgement.lane ?? "").foregroundStyle(Theme.textPrimary)
-                Text(verbatim: people).foregroundStyle(Theme.textSecondary)
-            }
+            // The page above already says that a merge was made.
+            if let outcome, outcome != .merged { Text(outcome.sentence).foregroundStyle(Theme.textPrimary) }
             switch record {
             case .loading:
                 HStack(spacing: Theme.Spacing.sm) {
@@ -50,16 +45,12 @@ struct MergeJudgementDetails: View {
             case .loaded:
                 ForEach(payload?.answers ?? [], id: \.id) { MergeLikelihoods(answer: $0) }
             }
+            technical
         }
         .font(.subheadline)
         .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)
         .task(id: judgement.id) { await load() }
-        GroupedDisclosure(
-            title: String(localized: "Technical details"),
-            identifier: "merge.judgement.technical",
-            isExpanded: $showsTechnical
-        ) { technical }
     }
 
     private var technical: some View {
@@ -229,7 +220,7 @@ struct MergeOpinionRow: View {
                     .font(.footnote)
                     .foregroundStyle(Theme.textSecondary)
             }
-            Text(opinion.sentence).foregroundStyle(Theme.textPrimary)
+            Text(opinion.stance.sentence).foregroundStyle(Theme.textPrimary)
             if let reason = opinion.reason {
                 Text(reason).foregroundStyle(Theme.textSecondary)
             }
@@ -237,12 +228,11 @@ struct MergeOpinionRow: View {
         .font(.subheadline)
         .fixedSize(horizontal: false, vertical: true)
         if let judgement = opinion.judgement {
-            GroupedDisclosure(title: String(localized: "Details"), identifier: "merge.judgement", isExpanded: $open) {
-                MergeJudgementDetails(
-                    judgement: judgement,
-                    people: String(localized: "\(opinion.firstName) and \(opinion.secondName)")
-                )
-            }
+            GroupedDisclosure(
+                title: String(localized: "Technical details"),
+                identifier: "merge.judgement",
+                isExpanded: $open
+            ) { MergeJudgementDetails(judgement: judgement) }
         }
     }
 }

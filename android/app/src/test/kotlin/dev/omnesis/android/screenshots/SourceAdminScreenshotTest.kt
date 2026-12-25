@@ -52,6 +52,8 @@ import dev.omnesis.android.ui.sources.SourceHostDeviceUi
 import dev.omnesis.android.ui.sources.WebCaptureContent
 import dev.omnesis.android.ui.sources.WebCaptureNote
 import dev.omnesis.android.ui.sources.WebCaptureUi
+import dev.omnesis.android.ui.sources.add.NextSetup
+import dev.omnesis.android.ui.sources.add.SourcePageSetup
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -121,7 +123,7 @@ class SourceAdminScreenshotTest {
         SourceActionResult(SourceDetailAction.Pause, error = "Couldn't reach Omnesis. Check the connection and try again."),
     ).copy(
         label = "Example Mail and Calendar Archive", accountId = "maya.reeves.archive@example.com", syncState = "needs-auth",
-        percentIndexed = 64.0, settingsAvailable = true,
+        percentIndexed = 64.0, settingsAvailable = true, setup = SourcePageSetup(NextSetup.Account),
     )
 
     @Composable
@@ -148,7 +150,7 @@ class SourceAdminScreenshotTest {
     @Test fun a_source_one_device_hosts() = both("source_admin_one_device") {
         val admin = SourceAdminUi(canSync = false, members = listOf(studio), move = listOf(home), capturesPages = true)
         SourceDetailContent(
-            Loadable.Content(detail(admin, listOf(SourceHostDeviceUi(studio.id, studio.name)))),
+            Loadable.Content(detail(admin, listOf(SourceHostDeviceUi(studio.id, studio.name))).copy(setup = SourcePageSetup(NextSetup.Device))),
             onBack = {}, onRetry = {}, onOpenRecent = {},
         )
     }

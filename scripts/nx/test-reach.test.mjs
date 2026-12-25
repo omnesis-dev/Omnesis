@@ -77,7 +77,7 @@ describe("unit config reach", () => {
     const taskGraph = createTaskGraph(
       graph,
       {},
-      ["@omnesis/cloud-relay", "@omnesis/core", "@omnesis/gateway"],
+      ["@omnesis/cloud-relay", "@omnesis/core", "@omnesis/desktop-ui", "@omnesis/gateway"],
       ["nx-unit"],
       undefined,
       {},
@@ -106,8 +106,16 @@ describe("unit config reach", () => {
         "android/core-transport/src/test/resources/wire-fixtures/coverage-complete.json",
       ]),
     );
-    expect((await hash("@omnesis/gateway")).inputs.files).toContain(
-      "wire-fixtures/source-account-family.json",
+    expect((await hash("@omnesis/gateway")).inputs.files).toEqual(
+      expect.arrayContaining([
+        "wire-fixtures/source-account-family.json",
+        "wire-fixtures/privacy-policy-sections.json",
+        "ios/Tests/OmnesisTests/wire-fixtures/privacy-policy-sections.json",
+        "android/core-transport/src/test/resources/wire-fixtures/privacy-policy-sections.json",
+      ]),
+    );
+    expect((await hash("@omnesis/desktop-ui")).inputs.files).toContain(
+      "wire-fixtures/privacy-policy-sections.json",
     );
   });
 });

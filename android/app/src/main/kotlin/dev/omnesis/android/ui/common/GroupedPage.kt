@@ -48,16 +48,25 @@ import dev.omnesis.android.designsystem.theme.OmTheme
  * inset, and none after the last. What cannot be undone is alone in the last group.
  */
 @Composable
-internal fun PageHeader(title: String, modifier: Modifier = Modifier, detail: String? = null, status: @Composable () -> Unit = {}) {
+internal fun PageHeader(
+    title: String,
+    modifier: Modifier = Modifier,
+    detail: String? = null,
+    /** A small symbol right after the title. */
+    mark: (@Composable () -> Unit)? = null,
+    status: @Composable () -> Unit = {},
+) {
     val c = OmTheme.colors
     Column(modifier.fillMaxWidth().padding(horizontal = OmSpacing.xs), verticalArrangement = Arrangement.spacedBy(OmSpacing.sm)) {
-        Text(
-            title,
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.SemiBold,
-            color = c.textPrimary,
-            modifier = Modifier.semantics { heading() },
-        )
+        Marked(mark) {
+            Text(
+                title,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = c.textPrimary,
+                modifier = it.semantics { heading() },
+            )
+        }
         status()
         detail?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = c.textSecondary) }
     }

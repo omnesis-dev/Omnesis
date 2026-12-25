@@ -12,6 +12,10 @@ extension PreviewSnapshotTests {
     func testAddSourceCatalogue() {
         snapshot(AddSourceCataloguePreview(), name: "add-source-catalogue")
         snapshot(AddSourceCataloguePreview(catalogue: SourceCatalogue()), name: "add-source-catalogue-empty")
+        snapshot(AddedSourcesPreview(), name: "add-source-added-accounts")
+        snapshot(
+            AddedSourcesPreview().environment(\.dynamicTypeSize, .accessibility2), name: "add-source-added-accounts-large-text"
+        )
     }
 
     func testAddSourceStages() {
