@@ -39,13 +39,16 @@ class SignInCatcher private constructor(
         Thread(work, "sign-in-answer").apply { isDaemon = true }
     }
 
-    init {
-        sockets.forEach { socket -> thread(isDaemon = true, name = "sign-in-return") { accept(socket) } }
-    }
+    private val accepting = sockets.map { socket -> thread(isDaemon = true, name = "sign-in-return") { accept(socket) } }
 
-    /** Stops listening. An answer that is on its way to the browser still gets there. */
+    /**
+     * Stops listening; the address is free for the next sign-in once this returns. An answer that is
+     * on its way to the browser still gets there.
+     */
     override fun close() {
         sockets.forEach { runCatching { it.close() } }
+        // The system holds a closed socket's address for as long as a thread waits on it.
+        accepting.forEach { it.join(CLOSE_TIMEOUT_MS) }
         answering.shutdown()
     }
 
@@ -133,6 +136,7 @@ class SignInCatcher private constructor(
         private const val MAX_HEAD = 16_384
         private const val READ_TIMEOUT_MS = 10_000L
         private const val ACCEPT_PAUSE_MS = 50L
+        private const val CLOSE_TIMEOUT_MS = 1_000L
 
         /**
          * Starts listening for [plan], or answers null when its address is taken. [onReturn] is

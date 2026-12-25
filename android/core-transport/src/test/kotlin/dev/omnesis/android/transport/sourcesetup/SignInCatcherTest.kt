@@ -134,6 +134,11 @@ class SignInCatcherTest {
     }
 
     @Test
+    fun `the address can be listened on again as soon as it is closed`() = repeat(500) {
+        checkNotNull(listen()) { "refused after closing $it times" }.close()
+    }
+
+    @Test
     fun `closing frees the address at once`() {
         repeat(3) {
             val catcher = checkNotNull(listen())
