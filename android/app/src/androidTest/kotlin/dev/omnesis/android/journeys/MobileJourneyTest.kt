@@ -215,7 +215,9 @@ class MobileJourneyTest {
         compose.onNodeWithText("Keep original on gateway").performScrollTo().performClick()
         compose.onNodeWithText("Add a note (optional)").performScrollTo().performTextInput(annotation)
         compose.onNodeWithText("Save").performClick()
-        waitForTag("agentComposer")
+        val saveError = hasText("Could not queue this share", substring = true)
+        waitFor(hasTestTag("agentComposer") or saveError, "saving never returned to the app")
+        assertFalse("the mixed share could not be queued", onScreen(saveError))
 
         val (id, items) = awaitShare(annotation)
         assertEquals(listOf("application/pdf", "image/jpeg"), items.map { it.getValue("mimeType").jsonPrimitive.content })
@@ -223,7 +225,7 @@ class MobileJourneyTest {
         assertEquals(200, gateway.originalStatus(id, 0))
         assertEquals("false", items.last().getValue("hasOriginal").jsonPrimitive.content)
         assertEquals(404, gateway.originalStatus(id, 1))
-        compose.waitUntil(PAIRING_TIMEOUT_MS) { gateway.hasIndexedNote("Willowglassworkshop") }
+        compose.waitUntil(PAIRING_TIMEOUT_MS) { gateway.indexedNoteTitle("Willowglassworkshop") != null }
         tap("menu.toggle")
         tap("menu.notes")
         waitFor(hasText(annotation), "the saved share never appeared in Notes")
@@ -289,9 +291,14 @@ class MobileJourneyTest {
         assertEquals(id, savedId)
         assertEquals(url, items.single().getValue("url").jsonPrimitive.content)
         assertEquals("ready", items.single().getValue("status").jsonPrimitive.content)
-        compose.waitUntil(PAIRING_TIMEOUT_MS) { gateway.hasIndexedNote(term) }
+        // A note is searchable through its day document. Its title is the day and
+        // only the first 240 characters of the matching chunk appear in Search.
+        compose.waitUntil(PAIRING_TIMEOUT_MS) { gateway.indexedNoteTitle(term) != null }
+        val title = checkNotNull(gateway.indexedNoteTitle(term))
+        compose.onNodeWithText("Done").performClick()
+        waitForTag("agentComposer")
         search(term)
-        waitFor(searchResult(term), "search did not list the shared note")
+        waitFor(searchResult(title), "search did not list the day containing the shared note")
     }
 
     private fun shareFiles(directory: String): List<File> {

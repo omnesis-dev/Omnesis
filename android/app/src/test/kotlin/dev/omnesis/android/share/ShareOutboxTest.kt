@@ -73,6 +73,25 @@ class ShareOutboxTest {
         assertEquals(2, sent.size)
     }
 
+    @Test fun queuedBytesAreIndependentOfAnOpenDraftFile() = runTest {
+        val store = outbox()
+        val draft = store.newDraft()
+        val file = File(draft, UUID.randomUUID().toString()).apply { writeText("Original") }
+        val item = DraftItem(ShareItem.Attachment("Guide.txt", "text/plain"), file, file.length())
+        java.io.RandomAccessFile(file, "rw").use { writer ->
+            store.save(draft, "first", listOf(item), "Workshop")
+            assertFalse(draft.exists())
+            writer.writeBytes("Modified")
+        }
+        reply = { note, files ->
+            assertEquals("Original", files.getValue(0).readText())
+            ShareReceipt(note.id, "ready")
+        }
+        assertFalse(store.deliver(draft.name))
+        assertEquals(draft.name, sent.single().id)
+        assertTrue(store.waiting.value.isEmpty())
+    }
+
     @Test fun previouslyQueuedUnsupportedBytesAreHeldBeforeUpload() = runTest {
         val store = outbox()
         val id = queue(store)

@@ -94,9 +94,9 @@ class JourneyGateway private constructor(
         return http.newCall(request).execute().use { it.code }
     }
 
-    fun hasIndexedNote(term: String): Boolean =
+    fun indexedNoteTitle(term: String): String? =
         request(Request.Builder().url("$url/documents/search?q=$term").get()).getValue("results").jsonArray
-            .any { it.jsonObject.string("source_id") == "omnesis-notes" }
+            .firstOrNull { it.jsonObject.string("source_id") == "omnesis-notes" }?.jsonObject?.string("title")
 
     data class Pairing(val code: String, val payload: String)
 

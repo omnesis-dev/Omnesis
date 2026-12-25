@@ -110,8 +110,12 @@ internal class ShareOutbox(
                 val ready = File(draftRoot, UUID.randomUUID().toString())
                 check(ready.mkdir())
                 try {
-                    files.values.forEach { name ->
-                        java.nio.file.Files.createLink(File(ready, name).toPath(), File(folder, name).toPath())
+                    // Android denies hard links in app data. Sync independent copies before publication.
+                    files.forEach { (index, name) ->
+                        val expected = items[index].size
+                        File(folder, name).inputStream().use { input ->
+                            check(copyBounded(input, File(ready, name), expected) == expected)
+                        }
                     }
                     val body = OmnesisJson.encodeToString(StoredShare(owner, note, files))
                     File(ready, "manifest").outputStream().use { it.write(body.toByteArray()); it.fd.sync() }
