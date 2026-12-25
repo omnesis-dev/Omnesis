@@ -303,6 +303,56 @@ describe("pinned Node runtime", () => {
     });
   });
 
+  const connectTimeout = new TypeError("fetch failed", {
+    cause: { code: "UND_ERR_CONNECT_TIMEOUT" },
+  });
+
+  test("connection retries still require the official URL and pinned checksum", async () => {
+    const cache = await temporary();
+    const wait = vi.fn();
+    const fetchArchive = vi
+      .fn()
+      .mockRejectedValueOnce(connectTimeout)
+      .mockResolvedValue(new Response("unverified bytes"));
+    await expect(acquireNodeArchive("x64", cache, fetchArchive, "darwin", wait)).rejects.toThrow(
+      "Node archive checksum mismatch",
+    );
+    const request = [nodeArchiveSpec("x64").url, { redirect: "error" }];
+    expect(fetchArchive.mock.calls).toEqual([request, request]);
+    expect(wait.mock.calls).toEqual([[5_000]]);
+    expect(await readdir(cache)).toEqual([]);
+  });
+
+  test("persistent connection timeouts stop after the longer backoff", async () => {
+    const cache = await temporary();
+    const wait = vi.fn();
+    const fetchArchive = vi.fn().mockRejectedValue(connectTimeout);
+    await expect(acquireNodeArchive("x64", cache, fetchArchive, "darwin", wait)).rejects.toBe(
+      connectTimeout,
+    );
+    expect(fetchArchive).toHaveBeenCalledTimes(4);
+    expect(wait.mock.calls).toEqual([[5_000], [20_000], [60_000]]);
+    expect(await readdir(cache)).toEqual([]);
+  });
+
+  test("a rejected redirect or HTTP refusal ends the download immediately", async () => {
+    const cache = await temporary();
+    const wait = vi.fn();
+    const redirect = new TypeError("redirect refused");
+    const fetchArchive = vi
+      .fn()
+      .mockRejectedValueOnce(redirect)
+      .mockResolvedValueOnce(new Response(null, { status: 403 }));
+    await expect(acquireNodeArchive("x64", cache, fetchArchive, "darwin", wait)).rejects.toBe(
+      redirect,
+    );
+    await expect(acquireNodeArchive("x64", cache, fetchArchive, "darwin", wait)).rejects.toThrow(
+      "Node archive download failed: 403",
+    );
+    expect(wait).not.toHaveBeenCalled();
+    expect(await readdir(cache)).toEqual([]);
+  });
+
   test("rejects corrupt downloads before publishing a cache entry", async () => {
     const cache = await temporary();
     await expect(

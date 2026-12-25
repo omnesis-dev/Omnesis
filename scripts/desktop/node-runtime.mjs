@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { hashFile } from "./native-inventory.mjs";
 
 export const NODE_RUNTIME = JSON.parse(
@@ -27,12 +28,33 @@ export function nodeArchiveSpec(architecture, platform = "darwin") {
   };
 }
 
+// Intel builders can lose connectivity through several short attempts. Match
+// the connection backoff for desktop analytics sources. Only repeat a GET
+// that failed to connect, never a redirect, HTTP response or checksum failure.
+const CONNECT_RETRY_DELAYS_MS = [5_000, 20_000, 60_000];
+
+async function fetchNodeArchive(url, fetchArchive, wait) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await fetchArchive(url, { redirect: "error" });
+    } catch (error) {
+      if (
+        error?.cause?.code !== "UND_ERR_CONNECT_TIMEOUT" ||
+        attempt >= CONNECT_RETRY_DELAYS_MS.length
+      )
+        throw error;
+      await wait(CONNECT_RETRY_DELAYS_MS[attempt]);
+    }
+  }
+}
+
 /** Download only the official pinned archive; cached files are verified again. */
 export async function acquireNodeArchive(
   architecture,
   cache,
   fetchArchive = fetch,
   platform = "darwin",
+  wait = delay,
 ) {
   const spec = nodeArchiveSpec(architecture, platform);
   await mkdir(cache, { recursive: true });
@@ -45,7 +67,7 @@ export async function acquireNodeArchive(
   }
   const temporary = `${path}.download-${randomUUID()}`;
   try {
-    const response = await fetchArchive(spec.url, { redirect: "error" });
+    const response = await fetchNodeArchive(spec.url, fetchArchive, wait);
     if (!response.ok) throw new Error(`Node archive download failed: ${response.status}`);
     await writeFile(temporary, Buffer.from(await response.arrayBuffer()), { flag: "wx" });
     if ((await hashFile(temporary)) !== spec.sha256)
