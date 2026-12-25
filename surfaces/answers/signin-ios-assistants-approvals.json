@@ -1,9 +1,9 @@
 {
   "journeys": ["assistants/approvals"],
   "notNeeded": {
-    "portal": "Only the iPhone app shows a provider's sign-in page inside its own window, where an approval that opens by itself would replace it. The others open that page in a browser or a window of its own.",
-    "android": "Only the iPhone app shows a provider's sign-in page inside its own window, where an approval that opens by itself would replace it. The others open that page in a browser or a window of its own.",
-    "macos": "Only the iPhone app shows a provider's sign-in page inside its own window, where an approval that opens by itself would replace it. The others open that page in a browser or a window of its own.",
-    "linux-windows": "Only the iPhone app shows a provider's sign-in page inside its own window, where an approval that opens by itself would replace it. The others open that page in a browser or a window of its own."
+    "portal": "No approval opens by itself over a provider's sign-in page here: that page is in a browser, outside the application's own window.",
+    "android": "Android holds the decision back in its home screen (shell) instead: ui/home/HomeScaffold.kt waits while a source is being set up.",
+    "macos": "No approval opens by itself over a provider's sign-in page here: that page is in a browser, outside the application's own window.",
+    "linux-windows": "No approval opens by itself over a provider's sign-in page here: that page is in a browser, outside the application's own window."
   }
 }
