@@ -101,10 +101,13 @@ run() {
     adb shell settings put global "$scale" 0
   done
   adb shell settings put global hide_error_dialogs 1
+  # A phone's keyboard comes up over the app; an emulator with a hardware one hides it.
+  adb shell settings put secure show_ime_with_hard_keyboard 1
   adb shell input keyevent KEYCODE_WAKEUP
   adb shell wm dismiss-keyguard || true
-  # Chrome reads its command line only while it is the app being debugged.
-  adb shell "echo 'chrome --disable-fre --no-first-run --no-default-browser-check' > /data/local/tmp/chrome-command-line"
+  # Chrome reads its command line only while it is the app being debugged. The last two
+  # ask it to describe its pages to other apps, such as these tests.
+  adb shell "echo 'chrome --disable-fre --no-first-run --no-default-browser-check --force-renderer-accessibility --disable-features=AutoDisableAccessibility' > /data/local/tmp/chrome-command-line"
   adb shell am set-debug-app --persistent com.android.chrome
   adb shell am force-stop com.android.chrome
   # The sign-in page is served on the host's loopback, where a browser takes plain http.

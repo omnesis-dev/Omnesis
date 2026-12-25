@@ -10,6 +10,7 @@ import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketException
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.SynchronousQueue
 import java.util.concurrent.ThreadPoolExecutor
@@ -35,6 +36,9 @@ class SignInCatcher private constructor(
     data class Pages(val done: Page, val refused: Page)
 
     private val hasReturned = AtomicBoolean()
+
+    /** The connections that have not asked for anything yet. */
+    private val waiting: MutableSet<Socket> = ConcurrentHashMap.newKeySet()
     private val answering = ThreadPoolExecutor(0, MAX_CONNECTIONS, 5, TimeUnit.SECONDS, SynchronousQueue()) { work ->
         Thread(work, "sign-in-answer").apply { isDaemon = true }
     }
@@ -49,6 +53,9 @@ class SignInCatcher private constructor(
         sockets.forEach { runCatching { it.close() } }
         // The system holds a closed socket's address for as long as a thread waits on it.
         accepting.forEach { it.join(CLOSE_TIMEOUT_MS) }
+        // A browser keeps the spare connections it opened, and would send the next sign-in's redirect
+        // down one of them, to be turned away as not being this one's.
+        waiting.forEach { if (waiting.remove(it)) runCatching { it.close() } }
         answering.shutdown()
     }
 
@@ -61,9 +68,11 @@ class SignInCatcher private constructor(
                 if (!socket.isClosed) Thread.sleep(ACCEPT_PAUSE_MS)
                 continue
             }
+            waiting += connection
             try {
                 answering.execute { connection.use(::answer) }
             } catch (_: RejectedExecutionException) {
+                waiting -= connection
                 runCatching { connection.close() }
             }
         }
@@ -71,7 +80,11 @@ class SignInCatcher private constructor(
 
     private fun answer(connection: Socket) {
         try {
-            val head = connection.readHead() ?: return
+            val head = try {
+                connection.readHead()
+            } finally {
+                waiting -= connection
+            } ?: return
             val back = head.signInReturn()
             val output = connection.getOutputStream()
             output.write(response(back))

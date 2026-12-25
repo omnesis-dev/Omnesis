@@ -3,6 +3,7 @@
 
 package dev.omnesis.android.signin
 
+import android.util.Log
 import android.view.KeyEvent
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
@@ -93,6 +94,7 @@ class Phone(private val gateway: JourneyGateway) {
     fun pair() {
         shell("pm clear $APP")
         for (permission in listOf("CAMERA", "POST_NOTIFICATIONS")) shell("pm grant $APP android.permission.$permission")
+        waitForGateway()
         val pairing = gateway.mintPairing("Sign-in phone")
         open()
         // A tap that lands while the launch screen is still leaving is dropped.
@@ -106,14 +108,33 @@ class Phone(private val gateway: JourneyGateway) {
         }
         tap(manual)
         see(By.pkg(APP).clazz("android.widget.EditText")).text = pairing.payload
-        tap("Pair from payload")
-        see(gateway.hostAndPort)
+        confirmPayload()
         tap("Pair")
         see("Connection verified", LONG_MS)
         tap("Choose what to add")
         tap("Skip for now")
         see(By.pkg(APP).desc("Menu"), LONG_MS)
     }
+
+    /** Opens the confirmation. The field grows with what is put in it, so a tap can land in the field instead of on the button. */
+    private fun confirmPayload() {
+        val deadline = System.currentTimeMillis() + LONG_MS
+        do {
+            check(System.currentTimeMillis() < deadline) { "the pairing was never there to confirm; on screen: ${texts()}" }
+            hideKeyboard()
+            tap("Pair from payload")
+        } while (look(By.pkg(APP).text("Confirm pairing"), 5_000) == null)
+    }
+
+    /** Puts the on-screen keyboard away. Without one, Back would leave the screen, so nothing is pressed. */
+    private fun hideKeyboard() {
+        if (!isKeyboardUp) return
+        device.pressBack()
+        val deadline = System.currentTimeMillis() + 5_000
+        while (isKeyboardUp && System.currentTimeMillis() < deadline) Thread.sleep(250)
+    }
+
+    private val isKeyboardUp: Boolean get() = "mInputShown=true" in shell("dumpsys input_method")
 
     fun open() {
         shell("am start -W -n $APP/dev.omnesis.android.MainActivity -a android.intent.action.MAIN -c android.intent.category.LAUNCHER")
@@ -151,14 +172,23 @@ class Phone(private val gateway: JourneyGateway) {
 
     // The browser
 
-    /** Waits for the provider's page, past whatever Chrome asks the first time it is opened. */
+    /**
+     * Waits for the provider's page, past whatever Chrome asks the first time it is opened. Chrome
+     * describes some of the pages it opens to other apps by their title alone, for as long as they
+     * are open; such a page is closed and opened again.
+     */
     fun seeConsent(): UiObject2 {
         val approve = By.pkg(CHROME).text("Approve")
         val deadline = System.currentTimeMillis() + LONG_MS
         while (System.currentTimeMillis() < deadline) {
-            look(approve, 2_000)?.let { return it }
+            look(approve, 8_000)?.let { return it }
             for (text in listOf("Use without an account", "Accept & continue", "No thanks", "Got it")) {
                 device.findObject(By.pkg(CHROME).text(text))?.let { runCatching { it.click() } }
+            }
+            if (device.hasObject(By.pkg(CHROME).text(PAGE_TITLE)) && !device.hasObject(approve)) {
+                Log.i("SignInReturnTest", "Chrome shows the page's title alone; opening it again")
+                device.pressBack()
+                tap(OPEN)
             }
         }
         error("the provider's page never appeared; on screen: ${texts()}")
@@ -185,11 +215,15 @@ class Phone(private val gateway: JourneyGateway) {
     /** Takes the phone off every network, or puts it back; its own address goes on working. */
     fun connect(isConnected: Boolean) {
         shell("cmd connectivity airplane-mode ${if (isConnected) "disable" else "enable"}")
-        if (!isConnected) return
+        if (isConnected) waitForGateway()
+    }
+
+    /** Waits until the phone reaches the gateway; an emulator has no network yet when it says it has started. */
+    private fun waitForGateway() {
         val (host, port) = gateway.hostAndPort.split(':')
         val deadline = System.currentTimeMillis() + LONG_MS
         while (runCatching { Socket().use { it.connect(InetSocketAddress(host, port.toInt()), 2_000) } }.isFailure) {
-            check(System.currentTimeMillis() < deadline) { "the network never came back" }
+            check(System.currentTimeMillis() < deadline) { "the phone never reached the gateway" }
             Thread.sleep(500)
         }
     }
@@ -208,6 +242,8 @@ class Phone(private val gateway: JourneyGateway) {
 
     companion object {
         const val CHROME = "com.android.chrome"
+        const val OPEN = "Open the sign-in page"
+        private const val PAGE_TITLE = "Example sign-in"
         val APP: String = InstrumentationRegistry.getArguments().getString("app") ?: "dev.omnesis.android"
         const val STEP_MS = 30_000L
         const val LONG_MS = 90_000L

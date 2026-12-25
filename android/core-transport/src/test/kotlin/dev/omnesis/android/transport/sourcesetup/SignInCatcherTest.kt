@@ -15,6 +15,7 @@ import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
+import java.net.SocketTimeoutException
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 
@@ -136,6 +137,18 @@ class SignInCatcherTest {
     @Test
     fun `the address can be listened on again as soon as it is closed`() = repeat(500) {
         checkNotNull(listen()) { "refused after closing $it times" }.close()
+    }
+
+    @Test
+    fun `a spare connection ends with the listener it was opened to`() {
+        val catcher = checkNotNull(listen())
+        Socket(InetAddress.getByName("127.0.0.1"), plan.port).use { spare ->
+            // Answered after the spare one was taken.
+            get("/favicon.ico")
+            catcher.close()
+            spare.soTimeout = 2_000
+            assertTrue(runCatching { spare.getInputStream().read() }.getOrElse { if (it is SocketTimeoutException) 0 else -1 } == -1)
+        }
     }
 
     @Test
