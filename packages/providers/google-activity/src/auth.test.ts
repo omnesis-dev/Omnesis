@@ -321,8 +321,14 @@ test("reconnecting before the access ends finishes once Google reports it extend
   const waiting = { fetch: google.fetch, renewalPollMs: 5, timeoutMs: 20 };
   expect((await failureOf(authenticateWith(session, waiting))).code).toBe("timeout");
 
+  // The owner extends the access once the renewal page is in front of them,
+  // never before the flow has checked the current end date.
+  const show = session.show;
+  session.show = (challenge) => {
+    show(challenge);
+    if (challenge.kind === "redirect") google.refreshResponse = refreshed(180);
+  };
   const run = authenticateWith(session, { ...waiting, timeoutMs: 5000 });
-  setTimeout(() => (google.refreshResponse = refreshed(180)), 30);
   expect((await run).accounts[0]?.state).toEqual({
     status: "connected",
     expiresAt: "2027-06-18T12:00:00.000Z",
