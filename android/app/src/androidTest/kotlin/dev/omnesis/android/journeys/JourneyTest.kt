@@ -21,7 +21,9 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.rule.GrantPermissionRule
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.BySelector
+import androidx.test.uiautomator.StaleObjectException
 import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.Until
 import dev.omnesis.android.DebugPairingSeed
 import dev.omnesis.android.MainActivity
 import java.util.UUID
@@ -109,6 +111,20 @@ abstract class JourneyTest {
         device.findObject(selector).click()
     }
 
+    /** Taps [selector] until [next] shows: Android's settings drop a tap that lands while their page is still being drawn. */
+    protected fun tapSystemUntil(selector: BySelector, next: BySelector) {
+        tapSystem(selector)
+        waitUntil(STEP_TIMEOUT_MS, { "tapping $selector never led to $next" }) {
+            device.wait(Until.hasObject(next), SETTINGS_PAGE_MS) ||
+                try {
+                    device.findObject(selector)?.click()
+                    false
+                } catch (_: StaleObjectException) {
+                    false
+                }
+        }
+    }
+
     protected fun onScreen(matcher: SemanticsMatcher): Boolean =
         runCatching { compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty() }.getOrDefault(false)
 
@@ -122,5 +138,6 @@ abstract class JourneyTest {
     protected companion object {
         const val STEP_TIMEOUT_MS = 30_000L
         const val PAIRING_TIMEOUT_MS = 60_000L
+        private const val SETTINGS_PAGE_MS = 3_000L
     }
 }

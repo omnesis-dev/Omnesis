@@ -30,6 +30,7 @@ import org.junit.runner.RunWith
 @SdkSuppress(minSdkVersion = Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
 class ChosenPhotosJourneyTest : JourneyTest() {
     private val photos = PhonePhotos(device)
+    private val allowEveryPhoto = By.res(Pattern.compile(".*:id/allow(_always)?_radio_button"))
 
     @After
     fun leaveThePhoneAsItWas() = photos.deleteAll()
@@ -61,7 +62,7 @@ class ChosenPhotosJourneyTest : JourneyTest() {
             syncUntilIndexed(setOf(newest, oldest))
         }
 
-        inAndroidsPhotoSettings { tapSystem(By.res(Pattern.compile(".*:id/allow(_always)?_radio_button"))) }
+        inAndroidsPhotoSettings { tapSystem(allowEveryPhoto) }
         syncUntilIndexed(setOf(newest, oldest, middle))
     }
 
@@ -92,8 +93,9 @@ class ChosenPhotosJourneyTest : JourneyTest() {
     private fun inAndroidsPhotoSettings(change: () -> Unit) {
         tapNode(hasContentDescription("Manage Photos"))
         tapNode(hasText("Choose more photos in Settings"))
-        tapSystem(By.text("Permissions"))
-        tapSystem(By.text("Photos and videos"))
+        val photosRow = By.text("Photos and videos")
+        tapSystemUntil(By.text("Permissions"), photosRow)
+        tapSystemUntil(photosRow, allowEveryPhoto)
         change()
         val app = InstrumentationRegistry.getInstrumentation().targetContext.packageName
         waitUntil(STEP_TIMEOUT_MS, { "Back never led from Android's settings to the app" }) {
