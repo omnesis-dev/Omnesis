@@ -53,13 +53,17 @@ The Plaud source reads recordings through the unofficial API Plaud's own web app
 
 The Omamobile Messages and Phone sources read the local stores of the omatel apps on an Omamobile phone and make no use of Omamobile's or Omarchy's marks. They use generic [Lucide](https://lucide.dev) `message-square` and `phone-call` glyphs (ISC-licensed) tinted teal.
 
+### Google Activity
+
+The Google Activity source reads an account's own data through Google's Data Portability API. It uses the names Google, Google Search, YouTube, Google Maps, Google Play, Google Shopping and Chrome descriptively, to say which product a record came from, and uses none of Google's logos: its icon is a generic [Lucide](https://lucide.dev) `history` glyph (ISC-licensed) tinted blue.
+
 ### Slack
 
 Slack is a trademark of Slack Technologies, LLC / Salesforce. The Slack provider uses the name descriptively and embeds the four-colour Slack mark as an inline SVG in its source descriptor to identify the source; this is nominative use, the mark remains the property of Slack Technologies, LLC, and no endorsement, partnership, or sponsorship is implied.
 
 ## Lucide
 
-Several source packages bundle [Lucide](https://lucide.dev) icons (compass, hourglass, list-checks, message-square, contact-round, notebook-pen, calendar, phone-call, voicemail, globe, heart-pulse, footprints, image, map-pin, inbox, audio-lines). Lucide is licensed under the [ISC license](https://github.com/lucide-icons/lucide/blob/main/LICENSE).
+Several source packages bundle [Lucide](https://lucide.dev) icons (compass, hourglass, list-checks, message-square, contact-round, notebook-pen, calendar, phone-call, voicemail, globe, heart-pulse, footprints, image, map-pin, inbox, audio-lines, history). Lucide is licensed under the [ISC license](https://github.com/lucide-icons/lucide/blob/main/LICENSE).
 
 ## AI model provider marks
 
