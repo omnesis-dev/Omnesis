@@ -571,7 +571,7 @@ describe("a sign-in that comes back by itself", () => {
     const field = { name: "sign_in_page", help: "Add the address." };
     const descriptor = { credentials: { fileKey: "files", fields: [field] } };
     const state = { offeredPage: true, challenge: loopback };
-    expect(signInPageHelp(descriptor, state)).toBe("Add the address.");
+    expect(signInPageHelp(descriptor, state)).toMatchObject({ help: "Add the address." });
     expect(signInPageHelp(descriptor, { ...state, offeredPage: false })).toBeNull();
     const throughPage = { ...state, challenge: { ...loopback, via: "page" } };
     expect(signInPageHelp(descriptor, throughPage)).toBeNull();

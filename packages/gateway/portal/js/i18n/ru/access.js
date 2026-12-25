@@ -1239,6 +1239,7 @@ export const access = {
   "access.authFlow.sendAgain": "Отправить ещё раз",
   "access.authFlow.comesBackWith": "В приложении Omnesis на этом устройстве или с расширением Omnesis для браузера этот вход возвращается сам.",
   "access.authFlow.pageSetup": "Сделать так, чтобы вход возвращался сам",
+  "access.authFlow.pageSetupNewClient": "Создали новый клиент? Вставьте его данные. Оставьте поля пустыми, чтобы сохранить прежние.",
   "access.authFlow.pageSetupDone": "Адрес добавлен, войти снова",
   "access.authFlow.copy": "копировать",
   "access.authFlow.open": "открыть",

@@ -320,7 +320,7 @@ export class SignIn extends Model {
 
   /** The provider sent the browser back without an account. */
   #refuse(denied: boolean): void {
-    this.#cancel(denied ? { reason: "denied" } : undefined);
+    this.#cancel({ reason: denied ? "denied" : "failed" });
     const message = denied
       ? "You declined it, so nothing was connected."
       : "The provider ended the sign-in. Try again.";
@@ -753,7 +753,7 @@ export class SignIn extends Model {
     return `/admin/auth-flows/${pathPart(this.#flowId!)}`;
   }
 
-  #cancel(body?: { reason: "denied" }): void {
+  #cancel(body?: { reason: "denied" | "failed" }): void {
     if (this.#flowId === undefined) return;
     const path = `${this.#path()}/cancel`;
     this.#flowId = undefined;

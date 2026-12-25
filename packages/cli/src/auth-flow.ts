@@ -68,11 +68,12 @@ async function listenForReturn(url: string): Promise<SignInCatcher | null> {
   if (!plan) return null;
   return catchSignIn(plan, {
     done: { title: "Signed in", text: "You can close this tab and go back to the terminal." },
-    refused: { title: "Sign-in declined", text: "Go back to the terminal to try again." },
+    refused: { title: "Nothing was connected", text: "Go back to the terminal to try again." },
   });
 }
 
-const RETURN_POST_ATTEMPTS = 4;
+/** Long enough for a gateway to restart; the provider gives the code only once. */
+const RETURN_POST_ATTEMPTS = 60;
 const RETURN_POST_DELAY_MS = 1_000;
 
 /**
@@ -564,7 +565,7 @@ export async function runAuthFlowDetailed(
       const [route, body] =
         returned.kind === "code"
           ? ["code", { code: returned.code, ...(returned.scope ? { scope: returned.scope } : {}) }]
-          : ["cancel", returned.denied ? { reason: "denied" } : {}];
+          : ["cancel", { reason: returned.denied ? "denied" : "failed" }];
       let problem = "";
       for (let attempt = 1; attempt <= RETURN_POST_ATTEMPTS && !terminalSeen; attempt++) {
         try {
@@ -586,7 +587,8 @@ export async function runAuthFlowDetailed(
       }
       if (terminalSeen) return;
       console.error(
-        `\n${c.red}The sign-in came back but did not reach the gateway: ${problem}${c.reset}`,
+        `\n${c.red}The sign-in came back but did not reach the gateway: ${problem}${c.reset}\n` +
+          "Paste the address of the browser's last page here to send it again.",
       );
     });
     return true;

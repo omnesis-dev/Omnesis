@@ -1287,6 +1287,7 @@ export const access = {
   "access.authFlow.sendAgain": "Send again",
   "access.authFlow.comesBackWith": "In the Omnesis app on this device, or with the Omnesis browser extension, this sign-in comes back by itself.",
   "access.authFlow.pageSetup": "Make this sign-in come back by itself",
+  "access.authFlow.pageSetupNewClient": "Made a new client? Paste its details. Leave these empty to keep the saved ones.",
   "access.authFlow.pageSetupDone": "I added it, sign in again",
   "access.authFlow.copy": "copy",
   "access.authFlow.open": "open",

@@ -1227,6 +1227,7 @@ export const access = {
   "access.authFlow.sendAgain": "もう一度送信",
   "access.authFlow.comesBackWith": "このデバイスのOmnesisアプリ、またはOmnesisブラウザ拡張機能を使うと、このサインインは自動的に戻ります。",
   "access.authFlow.pageSetup": "このサインインが自動的に戻るようにする",
+  "access.authFlow.pageSetupNewClient": "新しいクライアントを作成した場合は、その情報を貼り付けてください。空欄のままにすると、保存済みの情報を使います。",
   "access.authFlow.pageSetupDone": "追加したので、もう一度サインイン",
   "access.authFlow.copy": "コピー",
   "access.authFlow.open": "開く",

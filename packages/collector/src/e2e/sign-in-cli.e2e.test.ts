@@ -116,7 +116,7 @@ describe("a sign-in started with the omnesis command", () => {
   test("declining at the provider ends the command and adds nothing", async () => {
     const { signIn, output, exit } = await start();
     const landed = await fetch(await choose(signIn, "decline"));
-    expect(await landed.text()).toContain("Sign-in declined");
+    expect(await landed.text()).toContain("Nothing was connected");
     expect(await exit, output()).not.toBe(0);
     expect(await sourceIds()).not.toContain(ADDED);
   });

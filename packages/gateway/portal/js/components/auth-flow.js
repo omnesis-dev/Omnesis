@@ -236,6 +236,8 @@ export function useAuthFlow({ deviceId, onAccount, onError, onMissingCredentials
   const startedWithRef = useRef(null);
   // The browser extension's watch over the running sign-in, when it keeps one.
   const watchRef = useRef(null);
+  // Credentials the sign-in page was just added to, until a sign-in through it works.
+  const addedPageRef = useRef(null);
 
   // Hold the latest callbacks in a ref so the long-lived SSE event handler
   // always invokes the freshest version. Without this, the handler would
@@ -295,7 +297,7 @@ export function useAuthFlow({ deviceId, onAccount, onError, onMissingCredentials
     show({ sending: true });
     try {
       if (answer.kind === "code") await submitAuthFlowCode(flowId, answer.code, answer.scope);
-      else await cancelAuthFlow(flowId, answer.denied ? "denied" : undefined);
+      else await cancelAuthFlow(flowId, answer.denied ? "denied" : "failed");
     } catch (err) {
       // The flow moved on by itself; its own events say how it ended.
       if (err?.status === 409) return;
@@ -388,6 +390,7 @@ export function useAuthFlow({ deviceId, onAccount, onError, onMissingCredentials
       if (sideEffect) {
         closeStream();
         flowIdRef.current = null;
+        if (sideEffect.kind === "account") addedPageRef.current = null;
         endWatch(
           sideEffect.kind === "account" ? "done" : payload.code === "denied" ? "refused" : "failed",
         );
@@ -433,6 +436,7 @@ export function useAuthFlow({ deviceId, onAccount, onError, onMissingCredentials
     closeStream();
     endWatch();
     setAuthState(null);
+    await withdrawPage().catch(() => {});
   }
 
   function reset() {
@@ -444,22 +448,45 @@ export function useAuthFlow({ deviceId, onAccount, onError, onMissingCredentials
     setAuthState(null);
   }
 
-  /** Start the running sign-in again without the provider's sign-in page. */
-  function startWithoutPage() {
-    const options = startedWithRef.current;
-    if (options) void start({ ...options, signInPage: false });
+  /**
+   * Take back a sign-in page no sign-in came through. The provider refuses an
+   * address its client does not list on its own page, so nothing reports it
+   * here, and every later sign-in would meet the same refusal.
+   */
+  async function withdrawPage() {
+    const added = addedPageRef.current;
+    addedPageRef.current = null;
+    if (added) {
+      await setProviderCredentials({
+        ...added,
+        fields: { [SIGN_IN_PAGE_FIELD]: "" },
+        keepSaved: true,
+      });
+    }
   }
 
-  /** Save the sign-in page the operator just registered, then start again through it. */
-  async function startWithNewPage(fileKey) {
+  /** Start the running sign-in again without the provider's sign-in page. */
+  async function startWithoutPage() {
     const options = startedWithRef.current;
     if (!options) return;
+    await withdrawPage().catch(() => {});
+    if (startedWithRef.current === options) await start({ ...options, signInPage: false });
+  }
+
+  /**
+   * Save the sign-in page the operator just registered, with the details of a
+   * new client if they made one, then start again through it.
+   */
+  async function startWithNewPage(fileKey, client = {}) {
+    const options = startedWithRef.current;
+    if (!options) return;
+    const target = { fileKey, deviceId: options.deviceId ?? deviceId };
     await setProviderCredentials({
-      fileKey,
-      deviceId: options.deviceId ?? deviceId,
-      fields: { [SIGN_IN_PAGE_FIELD]: DEFAULT_SIGN_IN_PAGE },
+      ...target,
+      fields: { ...client, [SIGN_IN_PAGE_FIELD]: DEFAULT_SIGN_IN_PAGE },
       keepSaved: true,
     });
+    addedPageRef.current = target;
     if (startedWithRef.current === options) await start(options);
   }
 
@@ -714,30 +741,38 @@ function LoopbackSignIn({ flowId, url, machine, acceptsPaste, pageHelp, onNewPag
       <a class="btn-tiny" href=${url} target="_blank" rel="noreferrer">${t("access.authFlow.openSignInHere")}</a>
       ${acceptsPaste && html`<${AuthCodePasteForm} flowId=${flowId} />`}
     </details>
-    ${pageHelp && html`<${SignInPageSetup} help=${pageHelp} onDone=${onNewPage} />`}
+    ${pageHelp && html`<${SignInPageSetup} ...${pageHelp} onDone=${onNewPage} />`}
   `;
 }
 
 /**
- * Where the provider's console takes the sign-in page's address, when this
- * flow could have used the page but the saved credentials do not name it.
+ * Where the provider's console takes the sign-in page's address, and the
+ * credentials a new client there would change, when this flow could have used
+ * the page but the saved credentials do not name it.
  */
 export function signInPageHelp(descriptor, state) {
   if (state?.offeredPage !== true || state.challenge?.via !== "loopback") return null;
   const spec = descriptor?.credentials;
   if (!spec || spec.perAccount) return null;
-  return spec.fields?.find((field) => field.name === SIGN_IN_PAGE_FIELD)?.help ?? null;
+  const help = spec.fields?.find((field) => field.name === SIGN_IN_PAGE_FIELD)?.help;
+  if (!help) return null;
+  return { help, fields: spec.fields.filter((field) => field.name !== SIGN_IN_PAGE_FIELD) };
 }
 
-/** Adds the sign-in page to credentials saved without it, keeping the client secret as it is. */
-function SignInPageSetup({ help, onDone }) {
+/**
+ * Adds the sign-in page to credentials saved without it. The saved client stays
+ * as it is unless the operator had to make another one to register the page.
+ */
+function SignInPageSetup({ help, fields, onDone }) {
+  const [client, setClient] = useState({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   async function done() {
     setBusy(true);
     setError(null);
     try {
-      await onDone();
+      const typed = Object.entries(client).map(([name, value]) => [name, value.trim()]);
+      await onDone(Object.fromEntries(typed.filter(([, value]) => value)));
     } catch (err) {
       setError(String(err?.message || err));
       setBusy(false);
@@ -747,6 +782,22 @@ function SignInPageSetup({ help, onDone }) {
     <details class="add-source-continue-here">
       <summary>${t("access.authFlow.pageSetup")}</summary>
       <${SetupMarkdown} className="add-source-qr-note" text=${help} />
+      <p>${t("access.authFlow.pageSetupNewClient")}</p>
+      ${fields.map((field) => html`
+        <label class="creds-wizard-field" key=${field.name}>
+          <span class="creds-wizard-field-label">${field.label}</span>
+          <input
+            class="creds-wizard-field-input"
+            type=${field.secret ? "password" : "text"}
+            placeholder=${field.placeholder ?? ""}
+            value=${client[field.name] ?? ""}
+            disabled=${busy}
+            autocomplete="off"
+            spellcheck="false"
+            onInput=${(e) => setClient((prev) => ({ ...prev, [field.name]: e.target.value }))}
+          />
+        </label>
+      `)}
       <button class="btn-tiny" disabled=${busy} onClick=${done}>${t("access.authFlow.pageSetupDone")}</button>
       ${error && html`<div class="sources-banner-v2 error" role="alert">${error}</div>`}
     </details>
@@ -1097,7 +1148,7 @@ export function AuthStep({ descriptor, state, collectorName, onOtherWay, onNewPa
       collectorName=${collectorName}
       pageHelp=${signInPageHelp(descriptor, state)}
       onOtherWay=${onOtherWay}
-      onNewPage=${() => onNewPage(descriptor.credentials.fileKey)}
+      onNewPage=${(client) => onNewPage(descriptor.credentials.fileKey, client)}
       onCancel=${onCancel}
     />`;
   }

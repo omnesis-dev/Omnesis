@@ -997,7 +997,15 @@ export function createSourceWsHandlers(deps: SourceWsHandlerDeps): SourceWsHandl
     const saved = body.keepSaved ? await readProviderCredentials(body.fileKey, configDir) : null;
     const result = validateCredentialFields({ ...saved, ...body.fields }, entry.spec);
     if (!result.ok) throw new Error(result.error);
-    await writeProviderCredentials(body.fileKey, result.cleaned, configDir);
+    // Providers also read values no wizard asks for, such as a callback address set by hand.
+    const undeclared = Object.entries(saved ?? {}).filter(
+      ([name]) => !entry.spec.fields.some((field) => field.name === name),
+    );
+    await writeProviderCredentials(
+      body.fileKey,
+      { ...Object.fromEntries(undeclared), ...result.cleaned },
+      configDir,
+    );
     log.info(`Credentials written for ${body.fileKey}`);
     return { ok: true, fileKey: body.fileKey };
   }

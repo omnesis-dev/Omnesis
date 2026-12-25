@@ -462,7 +462,7 @@ describe("a sign-in caught on this computer", () => {
   test("reports a refusal at the provider as declined", async () => {
     const { redirect, sse, run, posts } = await begin(() => new Response("{}"));
     const page = await fetch(`${redirect}?state=s1&error=access_denied`);
-    expect(await page.text()).toContain("Sign-in declined");
+    expect(await page.text()).toContain("Nothing was connected");
     await vi.waitFor(() =>
       expect(posts).toEqual([
         { path: "/admin/auth-flows/flow-1/cancel", body: { reason: "denied" } },

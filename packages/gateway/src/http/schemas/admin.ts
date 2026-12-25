@@ -427,7 +427,7 @@ export type AuthCodeBody = z.infer<typeof authCodeBody>;
 // POST /admin/auth-flows/:id/cancel. `denied` is for a client that caught the
 // provider's refusal; without a body the operator stopped the flow.
 export const authCancelBody = z.object({
-  reason: z.enum(["cancelled", "denied"]).optional(),
+  reason: z.enum(["cancelled", "denied", "failed"]).optional(),
 });
 
 // POST /admin/auth-flows/:id/widget-result — hosted-widget (`link-widget`)

@@ -13,7 +13,9 @@ which stays on the collector. Outlook does not use the page because its client h
 
 `public/providers.js` lists the only sign-in pages it opens. To host your own copy, serve `public/`
 over https and enter its `/return` address in the provider's credentials in Omnesis and in the
-provider's console.
+provider's console. The host has to answer `/start` with `start.html` and `/return` with
+`return.html`, and send the headers in `public/_headers`, a format Cloudflare reads and other hosts
+may not.
 
 `npx wrangler deploy --config signin-page/wrangler.jsonc` publishes it. The `signin-page` workflow
 checks it on pull requests and deploys only when started by hand.

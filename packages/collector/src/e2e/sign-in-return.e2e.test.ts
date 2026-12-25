@@ -75,6 +75,11 @@ const CREDENTIALS = {
     client_id: "555011-fictional.apps.googleusercontent.com",
     client_secret: "GOCSPX-fictional_secret_000000001",
   },
+  /** Google lets this kind of client end a sign-in on `localhost` only. */
+  desktop: {
+    client_id: "555012-fictional.apps.googleusercontent.com",
+    client_secret: "GOCSPX-fictional_secret_000000002",
+  },
   notion: { client_id: "fictional-integration", client_secret: "secret_fictional" },
   strava: { client_id: "555010", client_secret: "ab".repeat(20) },
 };
@@ -93,6 +98,7 @@ function makeProviders() {
       [
         client("google", "http://localhost:3000/oauth2callback", page),
         client("google-activity", "http://localhost:3004/oauth2callback", page),
+        client("desktop", "http://localhost:3000/oauth2callback"),
       ],
       { refresh_token_expires_in: 180 * 86_400 },
     ),
@@ -506,6 +512,39 @@ describe.skipIf(!browserAvailable)("a sign-in brought back to the portal", () =>
       sign_in_page: DEFAULT_SIGN_IN_PAGE,
     });
   });
+
+  test("a Google client that cannot take the page goes back to localhost, or is replaced", async () => {
+    await call("/admin/credentials/google", {
+      method: "POST",
+      body: JSON.stringify({ fields: CREDENTIALS.desktop }),
+    });
+    const portal = await openPortal(await profile(away));
+    await startAdding(portal, "google-calendar");
+    const offer = portal.getByText("Make this sign-in come back by itself");
+    await offer.click();
+    await portal.getByRole("button", { name: "I added it, sign in again" }).click();
+    const refused = await signIn(portal);
+    await refused.getByText("redirect_uri_mismatch").waitFor();
+    await portal.getByText("It did not come back?").click();
+    await portal.getByRole("button", { name: "Sign in another way" }).click();
+    await portal.getByText("Continue here anyway").waitFor();
+    expect(await readProviderCredentials("google", configDir())).toEqual(CREDENTIALS.desktop);
+
+    // Through the page again, this time with a client that lists it.
+    await portal.getByRole("button", { name: "Cancel" }).click();
+    await startAdding(portal, "google-calendar");
+    await offer.click();
+    await portal.getByLabel("Client ID").fill(CREDENTIALS.google.client_id);
+    await portal.getByLabel("Client secret").fill(CREDENTIALS.google.client_secret);
+    await portal.getByRole("button", { name: "I added it, sign in again" }).click();
+    const tab = await signIn(portal);
+    await tab.locator("#approve").click();
+    await expectAdded(`google-calendar:${GOOGLE_ACCOUNT}`);
+    expect(await readProviderCredentials("google", configDir())).toEqual({
+      ...CREDENTIALS.google,
+      sign_in_page: DEFAULT_SIGN_IN_PAGE,
+    });
+  }, 60_000);
 
   test.each([
     ["outlook-email", undefined, `outlook-email:${OUTLOOK_ACCOUNT}`],

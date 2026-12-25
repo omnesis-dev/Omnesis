@@ -1231,6 +1231,7 @@ export const access = {
   "access.authFlow.sendAgain": "Renvoyer",
   "access.authFlow.comesBackWith": "Dans l’app Omnesis de cet appareil, ou avec l’extension de navigateur Omnesis, cette connexion revient toute seule.",
   "access.authFlow.pageSetup": "Faire revenir cette connexion toute seule",
+  "access.authFlow.pageSetupNewClient": "Vous avez créé un nouveau client ? Collez ses informations. Laissez vide pour garder celles enregistrées.",
   "access.authFlow.pageSetupDone": "Je l’ai ajoutée, se reconnecter",
   "access.authFlow.copy": "copier",
   "access.authFlow.open": "ouvrir",

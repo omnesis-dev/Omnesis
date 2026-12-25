@@ -1227,6 +1227,7 @@ export const access = {
   "access.authFlow.sendAgain": "重新发送",
   "access.authFlow.comesBackWith": "在此设备的 Omnesis 应用中，或使用 Omnesis 浏览器扩展时，此登录会自动返回。",
   "access.authFlow.pageSetup": "让此登录自动返回",
+  "access.authFlow.pageSetupNewClient": "创建了新客户端？请粘贴其信息。留空则保留已保存的信息。",
   "access.authFlow.pageSetupDone": "已添加，重新登录",
   "access.authFlow.copy": "复制",
   "access.authFlow.open": "打开",

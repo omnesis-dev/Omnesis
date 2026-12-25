@@ -134,7 +134,7 @@ function callbackFailure(error: string): AuthFailure {
   return new AuthFailure("unknown", `Google refused the authorization: ${error}.`, {
     remedy:
       "Check that the Data Portability API is enabled in your Google Cloud project, that its " +
-      "consent screen is published, and that the OAuth client is a Desktop app. This access " +
+      "consent screen is published, and that the OAuth client lists the address Omnesis signs in through. This access " +
       "is offered to accounts in the European Economic Area, Switzerland and the United " +
       "Kingdom.",
   });
@@ -227,7 +227,7 @@ function exchangeFailure(status: number, body: TokenResponse): AuthFailure {
       "Google refused the OAuth client this install presents.",
       {
         remedy:
-          "Check the client ID and client secret against the Desktop-app client in your " +
+          "Check the client ID and client secret against the OAuth client in your " +
           "Google Cloud project.",
       },
     );

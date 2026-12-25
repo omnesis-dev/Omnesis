@@ -48,7 +48,8 @@ export const googleActivityCredentialsSpec: ProviderCredentialsSpec = {
         "On the [Credentials page](https://console.cloud.google.com/apis/credentials), open your " +
         "client and add `https://signin.omnesis.app/return` and " +
         "`http://localhost:3004/oauth2callback` under **Authorized redirect URIs**. A **Desktop " +
-        "app** client has no such list: it needs replacing with a **Web application** client.",
+        "app** client has no such list: it needs replacing with a **Web application** client, " +
+        "and accounts already connected through the old one then need signing in again.",
     },
   ],
   wizard: {

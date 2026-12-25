@@ -365,21 +365,27 @@ describe("POST /admin/auth-flows", () => {
 });
 
 describe("a client that catches the provider's redirect itself", () => {
-  test("its refusal ends the flow the way a refusal at the gateway does", async () => {
-    const flow = startFlow("awaiting-user");
-    const res = await postCancel(flow.id, JSON.stringify({ reason: "denied" }));
-    expect(res.status).toBe(200);
-    expect(authFlows.get(flow.id)).toMatchObject({
-      state: "error",
-      errorDetail: { code: "denied" },
-    });
-    expect(sendCommand).toHaveBeenCalledWith(
-      COLLECTOR_DEVICE_ID,
-      "auth.cancel",
-      { flowId: flow.id, reason: "denied", detail: friendlyOauthError("access_denied") },
-      expect.any(Number),
-    );
-  });
+  test.each([
+    ["denied", "access_denied"],
+    ["failed", "an error the gateway has no words for"],
+  ])(
+    "its %s sign-in ends the flow the way the gateway's own address does",
+    async (reason, error) => {
+      const flow = startFlow("awaiting-user");
+      const res = await postCancel(flow.id, JSON.stringify({ reason }));
+      expect(res.status).toBe(200);
+      expect(authFlows.get(flow.id)).toMatchObject({
+        state: "error",
+        errorDetail: { code: "denied" },
+      });
+      expect(sendCommand).toHaveBeenCalledWith(
+        COLLECTOR_DEVICE_ID,
+        "auth.cancel",
+        { flowId: flow.id, reason: "denied", detail: friendlyOauthError(error) },
+        expect.any(Number),
+      );
+    },
+  );
 
   test.each([undefined, "{}", "not json", JSON.stringify({ reason: "cancelled" })])(
     "a cancel with the body %j is the person's own",

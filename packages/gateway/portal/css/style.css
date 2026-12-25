@@ -14413,7 +14413,7 @@ div.source-activity-popover-link:hover {
 .creds-wizard-link:hover { background: var(--bg-tertiary, var(--bg-secondary)); }
 
 .creds-wizard-form { margin: 0; }
-.creds-wizard-field { margin-bottom: 14px; }
+.creds-wizard-field { display: block; margin-bottom: 14px; }
 .creds-wizard-field .form-hint { margin-top: 6px; font-size: 12px; line-height: 1.5; }
 .creds-wizard-field-label {
   display: block;

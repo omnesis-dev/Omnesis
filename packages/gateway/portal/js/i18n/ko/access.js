@@ -1227,6 +1227,7 @@ export const access = {
   "access.authFlow.sendAgain": "다시 보내기",
   "access.authFlow.comesBackWith": "이 기기의 Omnesis 앱이나 Omnesis 브라우저 확장 프로그램을 사용하면 이 로그인이 자동으로 돌아옵니다.",
   "access.authFlow.pageSetup": "이 로그인이 자동으로 돌아오게 하기",
+  "access.authFlow.pageSetupNewClient": "새 클라이언트를 만들었나요? 해당 정보를 붙여넣으세요. 비워 두면 저장된 정보를 그대로 사용합니다.",
   "access.authFlow.pageSetupDone": "추가했습니다. 다시 로그인",
   "access.authFlow.copy": "복사",
   "access.authFlow.open": "열기",

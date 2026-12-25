@@ -2560,7 +2560,8 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
           receive the one-time code the provider issues, which is of no use without the client
           secret that stays on your collector. To use your own copy, serve the
           <code>signin-page/public</code> directory of the source repository over https and enter
-          its <code>/return</code> address in both places.
+          its <code>/return</code> address in both places. The server has to answer
+          <code>/start</code> and <code>/return</code> with the matching <code>.html</code> files.
         </p>
 
         <h3 id="adding-without-a-terminal">Adding a source from a script or an agent</h3>
