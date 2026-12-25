@@ -158,6 +158,18 @@ describe("the merge judge's verdicts on the people merge views", () => {
     id, canonicalName: name, aliases: [{ aliasType: "email", alias: email }], sourceIds: [],
   });
 
+  /** The check's card, with its scores and model, is only inside a closed "Technical details". */
+  const expectFolded = () => {
+    for (const card of cards()) {
+      const fold = card.closest(".merge-technical");
+      expect(fold.hasAttribute("open")).toBe(false);
+      expect(fold.querySelector("summary").textContent).toBe("Technical details");
+    }
+    const visible = host.cloneNode(true);
+    for (const card of visible.querySelectorAll(".decision-card")) card.remove();
+    expect(visible.textContent).not.toMatch(/judge|shadow|verdict|candidate|entit|cluster|score|threshold|jev-test/i);
+  };
+
   it("a pending candidate the judge left, with its request and answer from the people route", async () => {
     api.listMergeCandidates.mockResolvedValue({
       items: [{
@@ -177,8 +189,11 @@ describe("the merge judge's verdicts on the people merge views", () => {
     });
     await mount(h(MergeCandidatesView, {}));
     expectShared(["dec_judge"]);
+    const opinion = host.querySelector(".mc-opinion");
+    expect(opinion.querySelector(".mc-opinion-sentence").textContent).toBe("Omnesis isn’t sure and leaves this to you.");
     // The judge's own stamp is shown by its card, not repeated as a bare line.
-    expect(host.querySelector(".mc-adjudication")).toBeNull();
+    expect(opinion.querySelector(".mc-opinion-reason")).toBeNull();
+    expectFolded();
     const card = cards()[0]!;
     expect(card.textContent).toContain("Merge judge");
     expect(card.textContent).toContain("Left for you to decide.");
@@ -207,7 +222,7 @@ describe("the merge judge's verdicts on the people merge views", () => {
     });
     await mount(h(MergeCandidatesView, {}));
     expectShared(["dec_judge"]);
-    expect(host.querySelector(".mc-adjudication")?.textContent).toContain("The background agent could not tell.");
+    expect(host.querySelector(".mc-opinion-reason")?.textContent).toBe("The background agent could not tell.");
   });
 
   it("a rule the judge created", async () => {
@@ -227,7 +242,8 @@ describe("the merge judge's verdicts on the people merge views", () => {
     expectShared(["dec_merge"]);
     expect(cards()[0]!.textContent).toContain("Merged as an undoable rule.");
     const reasons = [...host.querySelectorAll(".mr-card-source-reason")].map((node) => node.textContent);
-    expect(reasons).toEqual(["exact-name auto-detect"]);
+    expect(reasons).toEqual(["Omnesis merged them. You can undo it.", "exact-name auto-detect"]);
+    expectFolded();
   });
 });
 

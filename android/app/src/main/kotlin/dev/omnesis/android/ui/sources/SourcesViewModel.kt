@@ -38,7 +38,7 @@ import javax.inject.Inject
 /**
  * Overview hero stats for the Sources screen. Ported from the iOS `OverviewCard`: the
  * indexing pill word/percent is derived from [enabled] + [totalIndexed] vs [totalDocs],
- * and the stat cells read [sourceCount]/[totalDocs]/[totalChunks]/[diskBytes].
+ * and the stat cells read [sourceCount]/[totalDocs]/[diskBytes].
  *
  * [indexLabel] and [diskSize] are retained pre-formatted strings for older call sites; the
  * screen prefers the structured fields when rendering the three-state pill / stat grid.
@@ -46,9 +46,7 @@ import javax.inject.Inject
 data class SourcesOverview(
     val sourceCount: Int,
     val totalDocs: Int?,
-    val totalChunks: Int?,
     val diskSize: String?,
-    val embeddingModel: String?,
     val indexLabel: String,
     val enabled: Boolean = true,
     val totalIndexed: Int? = null,
@@ -331,9 +329,7 @@ class SourcesViewModel @Inject constructor(
         val overview = SourcesOverview(
             sourceCount = snap.sources.size + snap.inner.size,
             totalDocs = total,
-            totalChunks = index?.totalChunks,
             diskSize = formatBytes(status?.onDiskBytes),
-            embeddingModel = index?.model?.name?.takeIf { it.isNotBlank() },
             indexLabel = when {
                 index == null || !index.enabled -> "Indexer off"
                 index.state == "running" -> "Indexing"

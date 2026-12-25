@@ -91,7 +91,6 @@
     <string name="watch_failed_pause">The watch could not be paused.</string>
     <string name="watch_failed_resume">The watch could not be resumed.</string>
     <string name="watch_failed_remove">The watch could not be removed.</string>
-    <string name="watch_failed_purge">The record could not be deleted.</string>
     <string name="watch_failed_test">The test could not be sent.</string>
     <string name="watch_failed_hook_load">The watch\'s hook could not be loaded.</string>
     <string name="watch_failed_hook_save">The hook could not be saved.</string>
@@ -119,11 +118,7 @@
     <string name="watch_more_actions">More actions for this watch</string>
     <string name="watch_remove">Remove watch</string>
     <string name="watch_remove_title">Remove this watch?</string>
-    <string name="watch_remove_message">It stops watching, and every firing it recorded goes with it. This cannot be undone.</string>
-    <string name="watch_purge">Delete this record permanently</string>
-    <string name="watch_purge_title">Delete this record permanently?</string>
-    <string name="watch_purge_message">The watch stays. What goes is the record of what you approved and what it sent. This cannot be undone.</string>
-    <string name="watch_delete">Delete</string>
+    <string name="watch_remove_message">It stops watching, and any app it worked for can no longer ask about what it found. The matches it recorded are deleted; what was already shared stays on record. This can’t be undone.</string>
     <string name="watch_cancel">Cancel</string>
     <string name="watches_drift_one">1 watch needs your OK to continue</string>
     <string name="watches_drift_many">%1$d watches need your OK to continue</string>
@@ -216,11 +211,6 @@
     <string name="watch_notifies_you">Notifies you</string>
     <string name="watch_recorded_only_detail">This watch tells nobody.</string>
     <string name="watch_records_only">Records only</string>
-    <string name="watch_revoke">Revoke this watch\'s access</string>
-    <string name="watch_revoke_confirm">Revoke</string>
-    <string name="watch_revoke_failed">Revoke failed: %1$s</string>
-    <string name="watch_revoke_message">The watch stays but stops waking the app. What it already sent is kept.</string>
-    <string name="watch_revoke_title">Revoke this watch\'s access?</string>
     <string name="watch_secret_close_message">It cannot be shown again. Without it the receiver can\'t check your firings.</string>
     <string name="watch_secret_close_title">Close without copying the secret?</string>
     <string name="watch_secret_copy">Copy secret</string>

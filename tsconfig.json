@@ -41,6 +41,7 @@
     { "path": "packages/providers/enable-banking" },
     { "path": "packages/providers/github" },
     { "path": "packages/providers/google" },
+    { "path": "packages/providers/google-activity" },
     { "path": "packages/providers/granola" },
     { "path": "packages/providers/paperless" },
     { "path": "packages/providers/plaud" },

@@ -52,6 +52,14 @@ test("the application is tested and driven through its journeys", () => {
   expect(order).not.toContain(-1);
   expect(order).toEqual([...order].sort((one, other) => one - other));
   for (const { uses } of steps) if (uses) expect(uses).toMatch(/@[a-f0-9]{40}$/u);
+  // A failed run uploads the library's logs, and only its logs folder.
+  const keep = steps.findIndex(({ name }) => name === "Keep the library's logs");
+  const upload = steps.findIndex(({ uses }) => uses?.startsWith("actions/upload-artifact@"));
+  expect(keep).toBeGreaterThan(-1);
+  expect(steps[keep].if).toBe("${{ failure() }}");
+  expect(steps[keep].run).toContain("/library/logs");
+  expect(steps[keep].run).toContain("/journeys/library-logs");
+  expect(keep).toBeLessThan(upload);
   // Elsewhere the pinned .NET version does not apply.
   for (const step of steps)
     if (step.run?.includes("dotnet ")) expect(step["working-directory"]).toBe("desktop");

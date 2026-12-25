@@ -17,6 +17,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.History
@@ -89,6 +90,7 @@ import dev.omnesis.android.ui.common.Loadable
 import dev.omnesis.android.ui.common.RowGroup
 import dev.omnesis.android.ui.common.SheetConfirm
 import dev.omnesis.android.ui.common.StatusLine
+import dev.omnesis.android.ui.sources.add.NextSetup
 import dev.omnesis.android.ui.sources.add.SignInAgainHost
 import dev.omnesis.android.ui.sources.add.SignInAgainViewModel
 
@@ -100,6 +102,11 @@ fun SourceDetailScreen(
     onOpenSourceSettings: (String) -> Unit = {},
     onOpenPageCapture: (String) -> Unit = {},
     onOpenAbout: (String) -> Unit = {},
+    /** Opens the setup of one type of source. */
+    onSetUp: (type: String) -> Unit = {},
+    /** A source was added or changed since this page was last in view. */
+    hasChanged: Boolean = false,
+    onChangeSeen: () -> Unit = {},
     vm: SourceDetailViewModel = hiltViewModel(),
     historyImport: HistoryImportViewModel = hiltViewModel(),
     signInAgain: SignInAgainViewModel = hiltViewModel(),
@@ -109,6 +116,12 @@ fun SourceDetailScreen(
     var importing by rememberSaveable { mutableStateOf(false) }
     val detail = (state as? Loadable.Content)?.value
     LaunchedEffect(detail?.signIn != null) { if (detail?.signIn != null) signInAgain.loadOffers() }
+    LaunchedEffect(hasChanged) {
+        if (hasChanged) {
+            vm.refresh()
+            onChangeSeen()
+        }
+    }
     SourceDetailContent(
         state = state,
         onBack = onBack,
@@ -128,6 +141,7 @@ fun SourceDetailScreen(
         importRunning = importPhase is HistoryImportPhase.Running,
         onOpenPageCapture = { onOpenPageCapture(vm.sourceId) },
         onOpenAbout = { onOpenAbout(vm.sourceId) },
+        onSetUp = { detail?.let { onSetUp(it.type) } },
         onSignInAgain = detail?.signIn
             ?.takeIf { detail.needsSignIn || signInAgain.offers.any { it.id == detail.type && it.hasAuthFlow } }
             ?.let { group -> { signInAgain.open(group, detail.signInNames, onChange = vm::load) } },
@@ -165,6 +179,8 @@ fun SourceDetailContent(
     importRunning: Boolean = false,
     onOpenPageCapture: () -> Unit = {},
     onOpenAbout: () -> Unit = {},
+    /** Opens the setup of this source's type. */
+    onSetUp: () -> Unit = {},
     onRemove: () -> Unit = {},
     /** Null when the source does not run on a sign-in. */
     onSignInAgain: (() -> Unit)? = null,
@@ -196,6 +212,7 @@ fun SourceDetailContent(
                 importRunning = importRunning,
                 onOpenPageCapture = onOpenPageCapture,
                 onOpenAbout = onOpenAbout,
+                onSetUp = onSetUp,
                 onRemove = onRemove,
                 onSignInAgain = onSignInAgain,
             )
@@ -277,6 +294,7 @@ private fun DetailBody(
     importRunning: Boolean,
     onOpenPageCapture: () -> Unit,
     onOpenAbout: () -> Unit,
+    onSetUp: () -> Unit,
     onRemove: () -> Unit,
     onSignInAgain: (() -> Unit)?,
 ) {
@@ -316,6 +334,8 @@ private fun DetailBody(
                 }
                 if (detail.settingsAvailable) {
                     link(text(R.string.source_detail_settings), icon = Icons.Outlined.Tune, onClick = onOpenSourceSettings)
+                } else if (detail.setup.coversSettings) {
+                    link(text(R.string.source_detail_settings), icon = Icons.Outlined.Tune, onClick = onSetUp)
                 }
                 if (live) {
                     action(
@@ -358,9 +378,13 @@ private fun DetailBody(
                 outcome = outcome(SourceDetailAction.Hosts),
                 onOpenNotices = { noticesFor = NoticeSheetKey.Device(it) },
                 onChange = { hostChange = it },
+                onSetUp = onSetUp,
             )
         }
-        RowGroup { link(text(R.string.source_detail_about), icon = Icons.Outlined.Info, onClick = onOpenAbout) }
+        RowGroup {
+            if (detail.setup.next == NextSetup.Account) link(text(NextSetup.Account.label), icon = Icons.Outlined.Add, onClick = onSetUp)
+            link(text(R.string.source_detail_about), icon = Icons.Outlined.Info, onClick = onOpenAbout)
+        }
         if (!detail.isInternal) {
             val removal = outcome(SourceDetailAction.Remove)
             RowGroup(outcome = removal, footer = if (removal == null) stringResource(R.string.source_detail_remove_footer) else null) {
@@ -521,15 +545,17 @@ private fun ProblemText(notice: NoticeUi, device: String?, onSignInAgain: (() ->
 
 /** The devices that read the source and what each is doing, with what changes them. */
 @Composable
-private fun HostGroup(detail: SourceDetailUi, outcome: ActionOutcome?, onOpenNotices: (String) -> Unit, onChange: (HostChange) -> Unit) {
-    val changes = detail.admin.hostChanges
-    if (changes.isEmpty() && detail.hostDevices.size < 2) return
+private fun HostGroup(detail: SourceDetailUi, outcome: ActionOutcome?, onOpenNotices: (String) -> Unit, onChange: (HostChange) -> Unit, onSetUp: () -> Unit) {
+    val changes = detail.admin.hostChanges.filterNot { it == HostChange.Join && detail.setup.coversJoin }
+    val addsDevice = detail.setup.next == NextSetup.Device
+    if (changes.isEmpty() && !addsDevice && detail.hostDevices.size < 2) return
     val running = detail.running == SourceDetailAction.Hosts
     RowGroup(
         header = stringResource(if (detail.archived) R.string.source_detail_data_from else R.string.source_detail_devices),
         outcome = outcome,
     ) {
         detail.hostDevices.forEach { device -> row { HostRow(device) { onOpenNotices(device.id) } } }
+        if (addsDevice) link(text(NextSetup.Device.label), onClick = onSetUp)
         changes.forEach { change ->
             action(text(change.menu), enabled = detail.running == null, running = running && change == changes.first()) { onChange(change) }
         }

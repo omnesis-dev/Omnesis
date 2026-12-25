@@ -64,6 +64,7 @@ import {
   finishedConnect,
   freshAccountSignIn,
   passkeyIds,
+  requireLinked,
   sha256Hex,
   waitFor,
   type CloudRelayStatus,
@@ -326,8 +327,7 @@ describe.skipIf(!browserReady)("a sign-in made to link a gateway never enrolls a
       // The account is created with Google on home, which pins that Google account.
       world.google!.signInAs(OWNER_GOOGLE);
       const linked = await link(home, owner, "create", "Google");
-      if (linked.connect?.state !== "done")
-        throw new Error(`Link failed: ${JSON.stringify(linked.connect)}`);
+      requireLinked(home, linked);
 
       // A passkey added on the account page, vouched for by the Google account.
       const page = owner.page;
@@ -347,8 +347,7 @@ describe.skipIf(!browserReady)("a sign-in made to link a gateway never enrolls a
       // Cabin is linked with the passkey, which the owner confirms on cabin's own page: that one
       // assertion countersigns the Google account, which cabin then suggests.
       const second = await link(cabin, owner, "existing", "Passkey");
-      if (second.connect?.state !== "done")
-        throw new Error(`Link failed: ${JSON.stringify(second.connect)}`);
+      requireLinked(cabin, second);
       await confirmPasskeyHere(cabin, owner);
       if (!(await pins(cabin)).some((pin) => pin.id === FakeGoogle.digest(OWNER_GOOGLE)))
         throw new Error("Cabin should suggest the Google account its passkey countersigned");

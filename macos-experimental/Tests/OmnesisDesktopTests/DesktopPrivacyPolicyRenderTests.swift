@@ -4,6 +4,7 @@
 import AppKit
 import DesktopCore
 import Foundation
+import Omnesis
 @testable import OmnesisDesktop
 import SwiftUI
 import XCTest
@@ -53,6 +54,14 @@ final class DesktopPrivacyPolicyRenderTests: XCTestCase {
         ]
     }
 
+    private func policyModel(text: String) -> DesktopPrivacyPolicyModel {
+        DesktopPrivacyPolicyModel(
+            familyId: household, name: "Household assistants",
+            document: DesktopPolicyDocument(policy: text, revision: revision, generation: 2, familyId: household,
+                                            familyName: "Household assistants", familyVersion: 2, updatedAt: now - 3_600_000)
+        )
+    }
+
     private func policyModel(draft: String? = nil) throws -> DesktopPrivacyPolicyModel {
         let document = DesktopPolicyDocument(policy: text, revision: revision, generation: 2, familyId: household,
                                              familyName: "Household assistants", familyVersion: 2, updatedAt: now - 3_600_000)
@@ -98,6 +107,44 @@ final class DesktopPrivacyPolicyRenderTests: XCTestCase {
         try await render(DesktopPrivacyPolicyView(familyId: household, name: "Household assistants", model: edited), "policy-page-edited") { hosting in
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Review and save", in: hosting))
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Discard changes", in: hosting))
+        }
+    }
+
+    func testEditingBySection() async throws {
+        let text = try DesktopPolicyFixture.text("guarded")
+        let model = policyModel(text: text)
+        defer { model.discard() }
+        let page = DesktopPrivacyPolicyView(familyId: household, name: model.name, model: model)
+        try await render(page, "policy-sections") { hosting in
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("What may leave", in: hosting))
+            XCTAssertNoThrow(try DesktopAccessibilityDriver.element("policy-rule-0", in: hosting))
+            XCTAssertNoThrow(try DesktopAccessibilityDriver.element("policy-editing", in: hosting))
+            XCTAssertFalse(try DesktopAccessibilityDriver.contains("Review and save", in: hosting), "nothing to save before an edit")
+        }
+        let rows = try XCTUnwrap(PrivacyPolicySections(text).rows)
+        let row = try XCTUnwrap(rows.first { !$0.isCredentials })
+        try await render(DesktopPolicyRulePage(model: model, label: row.label), "policy-rule") { hosting in
+            XCTAssertNoThrow(try DesktopAccessibilityDriver.element("policy-rule-exact", in: hosting))
+        }
+        let credentials = try XCTUnwrap(rows.first(where: \.isCredentials))
+        try await render(DesktopPolicyRulePage(model: model, label: credentials.label), "policy-rule-credentials") { hosting in
+            XCTAssertNoThrow(try DesktopAccessibilityDriver.element("policy-rule-credentials", in: hosting))
+        }
+        let opening = try DesktopPolicyFixture.credentialSection(text)
+        try await render(DesktopPolicySectionPage(model: model, opening: opening), "policy-section") { hosting in
+            XCTAssertNoThrow(try DesktopAccessibilityDriver.element("policy-section-text", in: hosting))
+            XCTAssertNoThrow(try DesktopAccessibilityDriver.element("policy-section-note", in: hosting))
+        }
+        let writing = DesktopPolicySectionWriting(opening, model: model)
+        writing.type("## Always requires approval\n\n- Ask me.")
+        try await render(DesktopPolicySectionPage(model: model, opening: opening, writing: writing), "policy-section-credentials") { hosting in
+            XCTAssertNoThrow(try DesktopAccessibilityDriver.element("policy-section-align", in: hosting))
+        }
+        try await render(page, "policy-sections-disagree") { hosting in
+            XCTAssertNoThrow(try DesktopAccessibilityDriver.element("policy-agree", in: hosting))
+        }
+        try await render(DesktopPolicyReviewView(model: model), "policy-review-credentials") { hosting in
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("won’t be able to approve them", in: hosting))
         }
     }
 

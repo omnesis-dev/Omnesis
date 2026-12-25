@@ -13,6 +13,10 @@ enum SourceDetailCopy {
         String(localized: "Recent items")
     }
 
+    static var settings: String {
+        String(localized: "Settings")
+    }
+
     static var pause: String {
         String(localized: "Pause syncing")
     }

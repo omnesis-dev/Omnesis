@@ -16,7 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
-import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Computer
 import androidx.compose.material.icons.outlined.PhoneAndroid
 import androidx.compose.material3.Icon
@@ -37,6 +37,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.omnesis.android.R
 import dev.omnesis.android.designsystem.components.LoadingStyle
@@ -71,25 +72,46 @@ fun AddSourceScreen(
     pairing: DevicesViewModel = hiltViewModel(),
 ) {
     LaunchedEffect(vm.hasChanged) { if (vm.hasChanged) onChange() }
+    LifecycleResumeEffect(Unit) {
+        vm.refresh()
+        onPauseOrDispose {}
+    }
     val flow = vm.flow
-    if (flow == null) {
+    val listed = vm.listed
+    val catalogue = (vm.catalogue as? Loadable.Content)?.value
+    if (flow != null) {
+        val leave = if (vm.isSingleSetup) onBack else vm::close
+        BackHandler(onBack = leave)
+        AddSourceFrame(flow.offer.name, leave) {
+            AddSourceFlowContent(
+                flow, vm.widgetHost,
+                onLeave = leave, onAddAnother = if (vm.isSingleSetup) null else vm::showCatalogue, onDone = onBack, onOpenSource = onOpenSource, onPair = pairing::openPair,
+            )
+        }
+    } else if (listed != null && catalogue != null) {
+        BackHandler(onBack = vm::closeList)
+        AddSourceFrame(listed.name, vm::closeList) {
+            AddedSources(listed, catalogue, onOpenSource, onSetUp = { vm.open(listed) })
+        }
+    } else {
         PairingEnds(pairing, vm::load)
         AddSourceFrame(stringResource(R.string.add_source_title), onBack) {
             AddSourceCatalogue(
-                state = vm.catalogue,
+                state = if (vm.isOpening) Loadable.Loading else vm.catalogue,
                 filter = vm.filter,
                 onFilter = { vm.filter = it },
-                onPick = vm::open,
+                onPick = { tile ->
+                    when (tile.sources.size) {
+                        0 -> vm.open(tile.offer)
+                        1 -> onOpenSource(tile.sources.single().id)
+                        else -> vm.list(tile.offer)
+                    }
+                },
                 onOpenPhoneSources = onOpenPhoneSources,
                 onConnect = pairing::openPair,
                 onRetry = vm::load,
                 onOpenSettings = onOpenSettings,
             )
-        }
-    } else {
-        BackHandler(onBack = vm::close)
-        AddSourceFrame(flow.offer.name, vm::close) {
-            AddSourceFlowContent(flow, vm.widgetHost, onLeave = vm::close, onDone = onBack, onOpenSource = onOpenSource, onPair = pairing::openPair)
         }
     }
     PairDeviceHost(pairing)
@@ -116,7 +138,7 @@ internal fun AddSourceCatalogue(
     state: Loadable<SetupCatalogue>,
     filter: String,
     onFilter: (String) -> Unit,
-    onPick: (SourceOffer) -> Unit,
+    onPick: (SetupCatalogue.Tile) -> Unit,
     onOpenPhoneSources: () -> Unit,
     /** Opens the pairing of a computer. */
     onConnect: () -> Unit,
@@ -152,10 +174,28 @@ internal fun AddSourceCatalogue(
                     }
                     tiles.isEmpty() -> RowGroup { note(text(R.string.add_source_no_match, filter.trim())) }
                     else -> RowGroup(header = stringResource(R.string.add_source_more_sources)) {
-                        tiles.forEach { tile -> row(hasIcon = true) { CatalogueRow(tile) { onPick(tile.offer) } } }
+                        tiles.forEach { tile -> row(hasIcon = true) { CatalogueRow(tile) { onPick(tile) } } }
                     }
                 }
             }
+        }
+    }
+}
+
+/** The sources of one type that has several, each opening its page, and what another setup would add. */
+@Composable
+internal fun AddedSources(offer: SourceOffer, catalogue: SetupCatalogue, onOpenSource: (String) -> Unit, onSetUp: () -> Unit) {
+    SourcePageColumn(Modifier) {
+        RowGroup(header = stringResource(R.string.add_source_accounts)) {
+            catalogue.added(offer).forEach { source ->
+                link(
+                    source.accountId.takeUnless { it.isEmpty() || it == "local" } ?: offer.name,
+                    caption = if (source.enabled) catalogue.deviceName(source.deviceId) else text(R.string.add_source_tile_paused),
+                ) { onOpenSource(source.id) }
+            }
+        }
+        catalogue.nextSetup(offer)?.let { next ->
+            RowGroup { link(text(next.label), icon = Icons.Outlined.Add, onClick = onSetUp) }
         }
     }
 }
@@ -169,27 +209,26 @@ internal fun OfferIcon(offer: SourceOffer, size: Dp = 28.dp) {
 @Composable
 private fun CatalogueRow(tile: SetupCatalogue.Tile, onClick: () -> Unit) {
     val c = OmTheme.colors
-    val isSettled = tile.state is SourceTileState.Configured
     val state = listOfNotNull(
         stringResource(R.string.add_source_experimental).takeIf { tile.offer.experimental },
-        tile.state.label?.text(),
+        tile.label?.text(),
     ).joinToString(" · ")
     Row(
         Modifier
             .fillMaxWidth()
-            .clickable(enabled = !isSettled, role = Role.Button, onClick = onClick)
+            .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = OmSpacing.lg, vertical = OmSpacing.md),
         horizontalArrangement = Arrangement.spacedBy(OmSpacing.md),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         OfferIcon(tile.offer, size = 22.dp)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(tile.offer.name, style = MaterialTheme.typography.bodyLarge, color = if (isSettled) c.textSecondary else c.textPrimary)
+            Text(tile.offer.name, style = MaterialTheme.typography.bodyLarge, color = c.textPrimary)
             if (tile.offer.summary.isNotEmpty()) Text(tile.offer.summary, style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
             if (state.isNotEmpty()) Text(state, style = MaterialTheme.typography.bodySmall, color = c.textMuted)
         }
         Icon(
-            if (isSettled) Icons.Outlined.Check else Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+            Icons.AutoMirrored.Outlined.KeyboardArrowRight,
             contentDescription = null,
             tint = c.textMuted,
             modifier = Modifier.size(20.dp),

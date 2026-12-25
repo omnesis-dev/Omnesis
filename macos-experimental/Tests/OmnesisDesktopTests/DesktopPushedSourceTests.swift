@@ -97,6 +97,28 @@ final class DesktopPushedSourceTests: XCTestCase {
         XCTAssertEqual(menu.detachable, [])
     }
 
+    /// What setting a type up again adds, from the source of it there is.
+    func testAnotherSetupIsOfferedWhereItAddsSomething() throws {
+        func next(_ extra: String, _ source: DesktopSource) throws -> DesktopNextSetup? {
+            let descriptor = try decode(
+                DesktopDescriptor.self,
+                #"{"id":"notes","name":"Notes","description":"Invented","hasAuthFlow":false,"hasDiscover":false,"# + extra + "}"
+            )
+            return try DesktopSourceMenu(source: source, devices: devices([("local", true), ("studio", true)]), descriptor: descriptor)
+                .nextSetup(among: [source])
+        }
+        let hosts = #""devices":[{"id":"local","name":"Local"},{"id":"studio","name":"Studio"}]"#
+        let mine = try source(#""members":["local"]"#)
+        XCTAssertEqual(try next(hosts, mine), .account)
+        XCTAssertEqual(try next(hosts + #","singleInstance":true"#, mine), .device, "The other computer has none yet")
+        XCTAssertNil(try next(#""devices":[{"id":"local"}],"singleInstance":true"#, mine), "One for each computer, and it has one")
+        let joinable = try source(#""members":["local"],"multiDeviceMode":"replicated","joinCandidates":["studio"]"#)
+        XCTAssertNil(try next(hosts + #","singleInstance":true"#, joinable), "Offered by name instead")
+        XCTAssertNil(try next(#""pushBased":true"#, mine), "Only its own app sets it up")
+        XCTAssertEqual(try next(#""pushBased":true,"setupGuide":"browser-extension""#, mine), .device)
+        XCTAssertNil(try next(hosts, source(#""archived":true"#)), "Only its history is left")
+    }
+
     func testPushedSourceCannotBeAskedToCollectOrReadAgain() throws {
         let menu = try DesktopSourceMenu(
             source: decode(DesktopSource.self, Self.phoneSource),

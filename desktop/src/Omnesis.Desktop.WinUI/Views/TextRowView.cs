@@ -25,7 +25,7 @@ internal sealed class TextRowView : WinView<TextRowProps>
     private readonly PanelSlot trailing = PanelSlot.Line(8);
     private TextField? field;
     private TextRowProps? shown;
-    private string value = "";
+    private readonly TypedText typed = new();
 
     public TextRowView(TextRowEvents events, Kit kit)
     {
@@ -52,8 +52,7 @@ internal sealed class TextRowView : WinView<TextRowProps>
     {
         shown = props;
         if (field is null) Create(props.Input ?? TextInput.Text);
-        value = props.Value;
-        if (field!.Text != value) field.Text = value;
+        if (typed.Show(props.Value, field!.Text) is { } text) field.Text = text;
         field.Placeholder = props.Placeholder ?? "";
         AutomationProperties.SetName(field.Input, props.Label);
         AutomationProperties.SetHelpText(field.Input, props.Error ?? props.Help ?? "");
@@ -117,9 +116,7 @@ internal sealed class TextRowView : WinView<TextRowProps>
 
         void TakeText()
         {
-            if (field.Text == value) return;
-            value = field.Text;
-            events.Change(value);
+            if (typed.Take(field.Text)) events.Change(typed.Agreed);
         }
     }
 }

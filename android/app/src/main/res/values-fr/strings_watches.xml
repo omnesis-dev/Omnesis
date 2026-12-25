@@ -91,7 +91,6 @@
     <string name="watch_failed_pause">Impossible de mettre la Watch en pause.</string>
     <string name="watch_failed_resume">Impossible de reprendre la Watch.</string>
     <string name="watch_failed_remove">Impossible de supprimer la Watch.</string>
-    <string name="watch_failed_purge">Impossible de supprimer l’enregistrement de la Watch.</string>
     <string name="watch_failed_test">Impossible d’envoyer le test.</string>
     <string name="watch_failed_hook_load">Impossible de charger le hook de la Watch.</string>
     <string name="watch_failed_hook_save">Impossible d’enregistrer le hook.</string>
@@ -119,11 +118,7 @@
     <string name="watch_more_actions">Autres actions pour cette watch</string>
     <string name="watch_remove">Retirer la watch</string>
     <string name="watch_remove_title">Supprimer cette Watch ?</string>
-    <string name="watch_remove_message">Elle cesse de surveiller, et tous les déclenchements enregistrés disparaissent avec elle. Cette action est irréversible.</string>
-    <string name="watch_purge">Supprimer définitivement cet historique</string>
-    <string name="watch_purge_title">Supprimer définitivement cet enregistrement ?</string>
-    <string name="watch_purge_message">La Watch reste. Seule disparaît la trace de ce que vous avez approuvé et de ce qu’elle a envoyé. Cette action est irréversible.</string>
-    <string name="watch_delete">Supprimer</string>
+    <string name="watch_remove_message">Elle cesse de surveiller, et aucune app pour laquelle elle travaillait ne peut plus demander ce qu’elle a trouvé. Les correspondances enregistrées sont supprimées ; ce qui a déjà été partagé reste consigné. Cette action est irréversible.</string>
     <string name="watch_cancel">Annuler</string>
     <string name="watches_drift_one">1 Watch attend votre accord pour continuer</string>
     <string name="watches_drift_many">%1$d Watches attendent votre accord pour continuer</string>
@@ -216,11 +211,6 @@
     <string name="watch_notifies_you">Vous notifie</string>
     <string name="watch_recorded_only_detail">Cette Watch ne prévient personne.</string>
     <string name="watch_records_only">Enregistre seulement</string>
-    <string name="watch_revoke">Révoquer l’accès de cette Watch</string>
-    <string name="watch_revoke_confirm">Révoquer</string>
-    <string name="watch_revoke_failed">Échec de la révocation : %1$s</string>
-    <string name="watch_revoke_message">La Watch reste, mais ne réveille plus l’application. Ce qu’elle a déjà envoyé est conservé.</string>
-    <string name="watch_revoke_title">Révoquer l’accès de cette Watch ?</string>
     <string name="watch_secret_close_message">Il ne peut plus être affiché. Sans lui, le destinataire ne peut pas vérifier vos déclenchements.</string>
     <string name="watch_secret_close_title">Fermer sans copier le secret ?</string>
     <string name="watch_secret_copy">Copier le secret</string>

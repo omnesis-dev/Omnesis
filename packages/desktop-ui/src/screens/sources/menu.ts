@@ -3,6 +3,7 @@
 
 import { memberParamNames } from "../../library/descriptors.js";
 import { policyOf, type SourceActions } from "./actions.js";
+import { nextSetup, nextSetupTitles } from "./choices.js";
 import { HistoryImportScreen } from "./history.js";
 import { deviceInSentence } from "./identity.js";
 import { RecentItemsScreen } from "./recent.js";
@@ -15,6 +16,7 @@ import type { MenuItem } from "../../protocol/shapes.js";
 export function sourceMenu(app: App, source: SourceRow): MenuItem[] {
   const policy = policyOf(app, source);
   const history = app.library.descriptors.get(source.type)?.historyImport;
+  const next = policy.historical ? undefined : nextSetup(app, source.type, policy.joinable);
   const items: (MenuItem | false | undefined)[] = [
     { id: "recent", title: "Recent items", symbol: "clock" },
     policy.pulled &&
@@ -33,6 +35,7 @@ export function sourceMenu(app: App, source: SourceRow): MenuItem[] {
       title: `Also collect on ${deviceInSentence(app, id)}`,
       symbol: "add" as const,
     })),
+    next && { id: "set-up", title: nextSetupTitles[next], symbol: "add" },
     ...policy.detachable.map((id) => ({
       id: `detach:${id}`,
       title: `Stop collecting on ${deviceInSentence(app, id)}…`,
@@ -69,6 +72,8 @@ export function chooseInMenu(
       return actions.setEnabled(source, command === "resume");
     case "join":
       return joinSource(app, actions, source, deviceId);
+    case "set-up":
+      return app.nav.push(new SourceSetupScreen(app, source.type));
     case "detach":
       return app.run(actions.detach(source, deviceId));
     case "read-again":

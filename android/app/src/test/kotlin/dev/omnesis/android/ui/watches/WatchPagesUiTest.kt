@@ -5,6 +5,7 @@ package dev.omnesis.android.ui.watches
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -13,6 +14,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import dev.omnesis.android.designsystem.theme.OmnesisTheme
 import dev.omnesis.android.transport.dto.WatchAgentRequestDto
+import dev.omnesis.android.transport.dto.WatchDisclosureDto
 import dev.omnesis.android.transport.dto.WatchFiringDocumentDto
 import dev.omnesis.android.transport.dto.WatchFiringDto
 import dev.omnesis.android.transport.dto.WatchHook
@@ -22,6 +24,7 @@ import dev.omnesis.android.transport.dto.WatchPageDelivery
 import dev.omnesis.android.transport.dto.WatchRecordDto
 import dev.omnesis.android.transport.dto.WatchRoute
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -56,6 +59,73 @@ class WatchPagesUiTest {
         compose.onNodeWithText("Replace the signing secret?").assertIsDisplayed()
         compose.onNodeWithText("Replace secret").performClick()
         assertEquals(1, replaced)
+    }
+
+    @Test fun `a watch is ended only by removing it, after a confirmation`() {
+        var removed = 0
+        show { WatchPageMenu(enabled = true, onRemove = { removed++ }) }
+        compose.onNodeWithTag("watch-menu").performClick()
+        compose.onNodeWithText("Delete this record permanently").assertDoesNotExist()
+        compose.onNodeWithText("Remove watch").performClick()
+        assertEquals(0, removed)
+        compose.onNodeWithText("Remove this watch?").assertIsDisplayed()
+        compose.onNodeWithText("Remove watch").performClick()
+        assertEquals(1, removed)
+    }
+
+    @Test fun `a watch that tells an app offers no separate way to end its access`() {
+        show {
+            WatchDetailContent(
+                WatchDetailUiState(
+                    loading = false, watch = WatchRecordDto(id = "w", name = "w", status = "active"), page = page,
+                    disclosure = WatchDisclosureDto(subscriptionId = "sub_example", status = "active", integrationName = "Studio assistant"),
+                ),
+                onRetry = {},
+            )
+        }
+        compose.onNodeWithText("Revoke", substring = true).assertDoesNotExist()
+    }
+
+    @Test fun `the app that asked is one of the destinations, and choosing it asks first`() {
+        var usesApp = 0
+        show {
+            WatchHookEditor(
+                app = "Studio assistant", hook = hook, askConnections = emptyList(), ui = WatchManageUi(canEditHook = true),
+                onSave = {}, onUseApp = { usesApp++ },
+            )
+        }
+        compose.onNodeWithTag("watch-destination-signed").assertExists()
+        compose.onNodeWithTag("watch-destination-app").performClick()
+        compose.onNodeWithTag("watch-hook-save").performClick()
+        assertEquals(0, usesApp)
+        compose.onNodeWithText("Remove hook").performClick()
+        assertEquals(1, usesApp)
+    }
+
+    @Test fun `a gateway that takes no hook from the app still goes back to the app that asked`() {
+        val ui = WatchManageUi(canEditHook = false, hook = WatchHookResponse(hook))
+        var edited = 0
+        show { WatchDeliveryContent(page, ui, WatchDeliveryActions(editHook = { edited++ })) }
+        compose.onNodeWithTag("watch-hook-change").performScrollTo().performClick()
+        assertEquals(1, edited)
+        assertFalse("without a hook there is nothing to change", ui.copy(hook = WatchHookResponse()).canChangeDestination)
+        assertFalse(
+            "a task the agent proposed is answered on the watch's page",
+            ui.copy(canEditHook = true, hook = WatchHookResponse(hook.copy(awaitingOwner = true))).canChangeDestination,
+        )
+    }
+
+    @Test fun `without hooks from the app its editor offers only the app that asked`() {
+        show {
+            WatchHookEditor(
+                app = "Studio assistant", hook = hook, askConnections = emptyList(), ui = WatchManageUi(canEditHook = false),
+                onSave = {}, onUseApp = {},
+            )
+        }
+        compose.onNodeWithTag("watch-destination-app").assertExists()
+        compose.onNodeWithTag("watch-destination-signed").assertDoesNotExist()
+        compose.onNodeWithTag("watch-destination-claude_task").assertDoesNotExist()
+        compose.onNodeWithTag("watch-hook-save").assertIsEnabled()
     }
 
     @Test fun `closing the secret without copying it asks first`() {

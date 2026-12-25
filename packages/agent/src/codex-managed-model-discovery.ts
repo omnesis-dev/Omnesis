@@ -16,6 +16,7 @@ import {
   type NodeCommandInvocation,
 } from "@omnesis/core";
 import { MANAGED_CODEX_QUALIFIED_VERSION } from "./codex-managed-policy-version.js";
+import { isOwnerPrivate } from "./codex-managed-private-path.js";
 import {
   managedCodexCatalogFromCache,
   readManagedCodexCatalogFile,
@@ -117,8 +118,7 @@ async function privateDirectory(path: string): Promise<void> {
     (await realpath(path)) !== resolve(path) ||
     !file.isDirectory() ||
     file.isSymbolicLink() ||
-    (file.mode & 0o077) !== 0 ||
-    (process.getuid && file.uid !== process.getuid())
+    !(await isOwnerPrivate(path, "directory", file))
   )
     throw refused();
 }

@@ -3,6 +3,7 @@
 
 import {
   codexKeyringAccount,
+  codexKeyringEntry,
   codexPaths,
   CODEX_KEYRING_SERVICE,
   confirmOsSecretEntriesAbsent,
@@ -61,21 +62,16 @@ export async function purgeDesktopCodexKeyring(
   profile: DesktopProfile,
   execute: Run = runDesktopCodexKeyringCommand,
 ): Promise<void> {
-  const accounts = [
-    ...new Set(
-      [
-        codexPaths(profile.configDir, profile.instance).home,
-        ...ownedCodexHomes(profile.configDir),
-      ].map(codexKeyringAccount),
-    ),
+  const homes = [
+    ...new Set([
+      codexPaths(profile.configDir, profile.instance).home,
+      ...ownedCodexHomes(profile.configDir),
+    ]),
   ];
   if (desktopSecretBackend !== "macos-keychain") {
-    const store = {
-      backend: desktopSecretBackend,
-      service: CODEX_KEYRING_SERVICE,
-      layout: "keyring-crate",
-    } as const;
-    for (const account of accounts) {
+    for (const home of homes) {
+      const { service, account } = codexKeyringEntry(home);
+      const store = { backend: desktopSecretBackend, service, layout: "keyring-crate" } as const;
       await createSecretStore(store).delete(account);
       if (!(await confirmOsSecretEntriesAbsent([account], store)))
         throw new Error(
@@ -84,8 +80,8 @@ export async function purgeDesktopCodexKeyring(
     }
     return;
   }
-  for (const account of accounts) {
-    const selector = ["-a", account, "-s", CODEX_KEYRING_SERVICE];
+  for (const home of homes) {
+    const selector = ["-a", codexKeyringAccount(home), "-s", CODEX_KEYRING_SERVICE];
     const deleted = await execute(["delete-generic-password", ...selector]);
     if (deleted !== 0 && deleted !== NOT_FOUND)
       throw new Error(

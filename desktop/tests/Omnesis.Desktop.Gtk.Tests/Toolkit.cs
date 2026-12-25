@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+using Omnesis.Desktop.Gnome.Application;
 using Xunit;
 
 [assembly: CollectionBehavior(DisableTestParallelization = true)]
@@ -20,6 +21,7 @@ public sealed class Toolkit
         if (!GLib.MainContext.Default().Acquire()) throw new InvalidOperationException("Another thread owns the main loop.");
         if (!Gtk.Functions.InitCheck()) throw new InvalidOperationException("These tests need a display.");
         Adw.Functions.Init();
+        ReleaseGuard.Start();
     }
 }
 

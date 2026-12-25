@@ -7,8 +7,8 @@ import { AuditScreen } from "./audit-page.js";
 import type { App } from "../../app/app.js";
 import type { Screen } from "../../app/navigator.js";
 
-export { waitingGroup, type ShowsRequests } from "./approvals-page.js";
-export { ApprovalNotices, approvalStrip } from "./notices.js";
+export { approvalsTitle, openApprovals, showsApprovals, waitingGroup } from "./approvals-page.js";
+export { ApprovalNotices } from "./notices.js";
 export { HoldWatch } from "./relay.js";
 export { securityHoldBanner } from "./security-hold.js";
 

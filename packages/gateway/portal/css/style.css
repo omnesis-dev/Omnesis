@@ -9110,6 +9110,83 @@ p.privacy-diff-note {
 }
 .privacy-policy-code-editor .text-editor { flex: 1; min-width: 0; display: flex; }
 
+/* A policy a part at a time: the rules table, then the sections in words. */
+.policy-sections { display: grid; gap: 24px; }
+.policy-sections h3 { margin: 0 0 8px; color: var(--text-primary); font-size: 14px; font-weight: 600; }
+.policy-sections .privacy-banner { align-items: center; margin-bottom: 0; }
+.privacy-banner p { margin: 0; }
+.privacy-banner p + p { margin-top: 6px; }
+.policy-section-note { margin: 0 0 10px; color: var(--text-secondary); font-size: 12.5px; line-height: 1.5; max-width: 75ch; }
+.policy-rules-table { table-layout: fixed; }
+.portal-table.policy-rules-table th:first-child { width: 37%; }
+.portal-table.policy-rules-table td { vertical-align: middle; overflow-wrap: anywhere; }
+.policy-rule-row { cursor: pointer; }
+.policy-rule-open {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-primary);
+  font: inherit;
+  font-weight: 500;
+  text-align: start;
+  cursor: pointer;
+}
+.policy-rule-row:hover .policy-rule-open { color: var(--accent); }
+.policy-decision { color: var(--text-secondary); }
+.policy-section-list {
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  list-style: none;
+}
+.policy-section-list li + li { border-top: 1px solid var(--border); }
+.policy-section-list button {
+  display: grid;
+  gap: 3px;
+  width: 100%;
+  padding: 11px 14px;
+  border: 0;
+  background: none;
+  color: var(--text-primary);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.policy-section-list button:hover { background: var(--bg-tertiary); }
+.policy-section-list button:focus-visible { outline-offset: -2px; }
+.policy-section-list strong { font-size: 13px; font-weight: 500; }
+.policy-section-list span {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.5;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.policy-rule-dialog, .policy-section-dialog { display: grid; gap: 18px; }
+.policy-rule-dialog .policy-section-note, .policy-section-dialog .policy-section-note { margin: 0; }
+.policy-rule-choices { display: grid; gap: 10px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.policy-rule-choices legend { padding: 0; color: var(--text-primary); font-size: 13px; font-weight: 600; }
+.policy-rule-choices > p { margin: 3px 0 0; color: var(--text-secondary); font-size: 12px; }
+.policy-rule-choices label { display: flex; align-items: flex-start; gap: 9px; cursor: pointer; }
+.policy-rule-choices input { margin: 2px 0 0; }
+.policy-rule-choices label strong { display: block; color: var(--text-primary); font-size: 12.5px; font-weight: 500; }
+.policy-rule-choices label small { color: var(--text-secondary); font-size: 12px; }
+.policy-credential-question p { margin: 0; }
+.policy-credential-question p + p { margin-top: 8px; }
+/* On a phone each kind of information is a block that names its own columns. */
+@media (max-width: 640px) {
+  .policy-rules-table thead { display: none; }
+  .policy-rules-table, .policy-rules-table tbody { display: block; }
+  .policy-rule-row { display: grid; gap: 3px; padding: 10px 0; border-bottom: 1px solid var(--border); }
+  .policy-rules-table .policy-rule-row:last-child { border-bottom: 0; }
+  .portal-table.policy-rules-table .policy-rule-row td { display: flex; gap: 8px; padding: 0 4px; border: 0; }
+  .policy-rule-row td[data-column]::before { content: attr(data-column); flex: 0 0 45%; color: var(--text-muted); }
+}
+
 /* Version history sits under the editor as a plain section — no rule above
    it, the editor's own frame is the divider — and spans the editor's width so
    the two share one left and right edge. */
@@ -10865,7 +10942,6 @@ div.source-activity-popover-link:hover {
   border: 1px solid var(--border);
   font-size: 12px;
   font-weight: 600;
-  letter-spacing: 0.5px;
   flex-shrink: 0;
 }
 .overview-pill-dot {
@@ -10882,7 +10958,6 @@ div.source-activity-popover-link:hover {
 .overview-pill-pct {
   font-variant-numeric: tabular-nums;
   font-weight: 700;
-  letter-spacing: 0;
 }
 .overview-pill-eta {
   font-size: 11px;
@@ -10929,7 +11004,6 @@ div.source-activity-popover-link:hover {
 .overview-stat-error { color: var(--danger); }
 .overview-stat-error strong { color: var(--danger); }
 .overview-stat-muted { color: var(--text-muted); }
-.overview-stat-muted strong { color: var(--text-secondary); font-weight: 500; }
 .overview-stat-sub { color: var(--text-muted); font-size: 12px; }
 
 /* "On disk" total — hover or keyboard focus opens the per-store breakdown
@@ -10984,17 +11058,6 @@ div.source-activity-popover-link:hover {
   border-top: 1px solid var(--border);
   font-weight: 600;
 }
-
-.overview-model {
-  flex-basis: 100%;
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  font-size: 11px;
-  color: var(--text-muted);
-}
-.overview-model-label { text-transform: uppercase; letter-spacing: 0.5px; }
-.overview-model-path { font-family: var(--font-mono); color: var(--text-secondary); }
 
 /* Index migration / build readout (epic #1011) — a separate background-progress
    element for a graceful embedder swap. Sits below the OverviewBar, which keeps
@@ -11208,8 +11271,7 @@ div.source-activity-popover-link:hover {
   overflow-wrap: break-word;
   max-width: 100%;
 }
-/* The state line under a tile's name: what the gateway already lists of the
-   source, and what picking the tile does about it (add, join, move). */
+/* The line under a tile's name: add it, or what is added already. */
 .add-source-tile-state {
   font-size: 10px;
   line-height: 1.2;
@@ -11221,34 +11283,21 @@ div.source-activity-popover-link:hover {
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
-/* States whose line says the tile does something other than add — the reader
-   has to notice them, so they lift out of the muted default. `is-add` and
-   `is-accounts` keep the muted colour by design: for those the tile does the
-   obvious thing and the line is only a count. */
-.add-source-tile.is-join .add-source-tile-state,
-.add-source-tile.is-paused .add-source-tile-state,
-.add-source-tile.is-exclusive .add-source-tile-state {
-  color: var(--text-secondary);
+/* A type already added opens a page instead of starting a setup: the arrow
+   and the stronger line tell it from the tiles that add. */
+.add-source-tile.is-added .add-source-tile-state { color: var(--text-secondary); }
+.add-source-accounts {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
 }
-/* A single-instance source that is already set up. Left in the grid rather
-   than filtered out, so the catalogue stays stable and the user can see the
-   source is present and configured — but not clickable, because there is no
-   second instance to add. */
-.add-source-tile.is-configured {
-  cursor: default;
-  opacity: 0.55;
-}
-.add-source-tile.is-configured:hover {
-  border-color: var(--border);
-  background: var(--bg-secondary);
-}
-.add-source-tile-check {
+.add-source-account-arrow { flex-shrink: 0; color: var(--text-muted); }
+.add-source-account-further { color: var(--accent); }
+.add-source-tile-arrow {
   position: absolute;
-  top: 4px;
-  right: 5px;
-  font-size: 11px;
-  line-height: 16px;
-  color: var(--success);
+  top: 8px;
+  right: 8px;
+  color: var(--text-muted);
 }
 /* Subtle amber pill flagging a not-yet-battle-tested source — used in the
    breadcrumb header once an experimental source is selected. In the picker
@@ -11373,6 +11422,8 @@ div.source-activity-popover-link:hover {
   z-index: 200;
   backdrop-filter: blur(2px);
 }
+/* A question asked from inside a dialog stands in front of it. */
+.modal-backdrop ~ .confirm-modal-backdrop { z-index: 1000; }
 .confirm-modal {
   background: var(--bg-secondary);
   border: 1px solid var(--border);
@@ -11832,7 +11883,17 @@ div.source-activity-popover-link:hover {
   border-radius: 3px;
   padding: 1px 4px;
 }
-.source-recent-actions { margin-left: auto; }
+.source-recent-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-left: auto;
+}
+@media (max-width: 720px) {
+  .source-recent-header { flex-wrap: wrap; }
+  .source-recent-actions { flex-basis: 100%; justify-content: flex-start; }
+}
 .source-recent-limit {
   font-size: 12px;
   color: var(--text-secondary);
@@ -13388,7 +13449,7 @@ div.source-activity-popover-link:hover {
 }
 
 .mr-chevron {
-  /* Matches the Candidates tab's cluster collapse arrow (.mc-collapse-btn). */
+  /* Matches the Possible duplicates tab's cluster collapse arrow (.mc-collapse-btn). */
   color: var(--text-muted);
   font-size: 12px;
   width: 18px;
@@ -13526,7 +13587,7 @@ div.source-activity-popover-link:hover {
   text-decoration: underline;
 }
 
-/* ───── Merge candidates — duplicate-cluster triage queue ─────────── */
+/* ───── Possible duplicates ───────────────────────────────────────── */
 
 .mc-explainer {
   font-size: 12.5px;
@@ -13571,8 +13632,9 @@ div.source-activity-popover-link:hover {
 }
 .mc-cluster-header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 8px 10px;
   padding: 12px 14px;
   border-bottom: 1px solid var(--border-light);
 }
@@ -13587,6 +13649,9 @@ div.source-activity-popover-link:hover {
   font-size: 15px;
   font-weight: 600;
   color: var(--text-primary);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 .mc-cluster-count {
@@ -13620,7 +13685,7 @@ div.source-activity-popover-link:hover {
   flex: 0 0 auto;
 }
 
-/* Candidate Merge / Dismiss buttons (green / red outline). */
+/* Merge / Dismiss buttons (green / red outline). */
 .candidate-accept-btn,
 .candidate-reject-btn {
   font-size: 12.5px;
@@ -13663,41 +13728,29 @@ div.source-activity-popover-link:hover {
   flex-direction: column;
   padding: 4px 14px 10px;
 }
-/* The background agent's recorded take on a still-pending cluster — normally
-   an "unsure" verdict with the model's reason, shown so the operator's manual
-   review starts from what the assistant already weighed. */
-.mc-adjudication {
-  display: flex;
-  gap: 8px;
-  align-items: baseline;
-  padding: 6px 14px 10px;
-  border-top: 1px dashed var(--border-light);
-  font-size: 11px;
+/* What Omnesis makes of a pair in the group: a sentence, why, and the check
+   behind it folded under "Technical details". */
+.mc-opinion {
+  padding: 10px 14px;
+  border-top: 1px solid var(--border-light);
+  font-size: 13px;
+  line-height: 1.5;
 }
-.mc-adjudication-verdict {
-  color: var(--text-secondary);
-  font-weight: 600;
-  white-space: nowrap;
-}
-/* The assistant has said all it can about the current evidence and will not
-   re-judge this pair; the decision is the operator's. */
-.mc-adjudication-await {
-  color: var(--warning, var(--text-secondary));
-  border: 1px solid currentColor;
-  border-radius: 3px;
-  padding: 0 5px;
-  font-weight: 600;
-  white-space: nowrap;
-}
-.mc-adjudication-reason {
+.mc-opinion-pair {
+  font-size: 12px;
   color: var(--text-muted);
-  font-style: italic;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
 }
+.mc-opinion-sentence { color: var(--text-primary); }
+.mc-opinion-reason { color: var(--text-secondary); }
+.merge-technical { margin-top: 4px; }
+.merge-technical > summary {
+  width: fit-content;
+  color: var(--text-secondary);
+  font-size: 12px;
+  cursor: pointer;
+}
+.merge-technical > summary:hover { color: var(--text-primary); }
+.merge-technical > .decision-card { margin-top: 8px; }
 .mc-member {
   display: flex;
   gap: 12px;
@@ -13751,7 +13804,6 @@ div.source-activity-popover-link:hover {
   white-space: nowrap;
 }
 .mc-member-title:hover { text-decoration: underline; }
-.mc-member.unchecked .mc-member-title { color: var(--text-muted); }
 
 .mc-attr-line {
   display: flex;
@@ -14456,11 +14508,14 @@ div.source-activity-popover-link:hover {
 .models-overview {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
   gap: 16px;
 }
-.models-overview .cap-grid {
-  align-self: stretch;
+.models-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
 }
 
 .cap-card {
@@ -20335,7 +20390,7 @@ summary.decision-card-head {
   flex-shrink: 0;
 }
 .config-tab .warning-triangle { margin-left: 5px; }
-/* Something waiting for the owner's decision, beside a sidebar item or a tab. */
+/* Something waiting for the owner's decision, beside a tab or a watch. */
 .attention-icon { color: var(--accent); display: inline-flex; vertical-align: middle; flex-shrink: 0; }
 /* A tab's mark sits on the label's line without growing it, so a marked tab's label stays level with its neighbours. */
 .config-tab .attention-icon { margin: -2px 0 -2px 5px; }
@@ -20740,11 +20795,9 @@ a.approval-link-source:hover .approval-link-source-title { text-decoration: unde
 .relay-step-up-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 16px; }
 @media (min-width: 601px) { .relay-step-up-sheet { align-items: center; } }
 /* The waiting strip above every page. It is part of the page flow, so it never covers content. */
-.cloud-pairing-notice { flex: none; }
-.cloud-pairing-notice .access-pending-client { color: var(--text-primary); font-size: 13px; }
 /* The landing page bleeds over the page padding; below a strip or notice it starts under it
-   instead. An empty announcement region is hidden and does not count. */
-.app-main > :not(:empty) ~ .agent-page-hero { margin-top: 0; }
+   instead. An announcement only a screen reader hears takes no room and does not count. */
+.app-main > :not(:empty, .sr-only) ~ .agent-page-hero { margin-top: 0; }
 .cloud-pairing-login { margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--border); }
 .cloud-pairing-login h2 { font-size: 1.1rem; }
 .cloud-pairing-login .btn-secondary { margin-top: 10px; }
@@ -21720,4 +21773,43 @@ div.privacy-watch-audit-row:hover {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   line-height: 1.5;
+}
+
+/* What waits for the owner: the count on the sidebar's row and on the page it opens. */
+.approvals-count {
+  flex-shrink: 0;
+  min-width: 20px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.approvals-list { margin: 0; padding: 0; max-width: 640px; list-style: none; border: 1px solid var(--border); border-radius: 9px; }
+.approvals-list li + li { border-top: 1px solid var(--border); }
+.approvals-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  padding: 10px 14px;
+  color: var(--text-primary);
+  font-size: 14px;
+}
+.approvals-row:hover { background: var(--bg-tertiary); text-decoration: none; }
+.approvals-list li:first-child .approvals-row { border-radius: 8px 8px 0 0; }
+.approvals-list li:last-child .approvals-row { border-radius: 0 0 8px 8px; }
+.approvals-list li:only-child .approvals-row { border-radius: 8px; }
+.approvals-row-label { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+/* The sidebar's own row says it instead: always in view above 700px, and in the
+   open menu below that. */
+.approvals-strip { display: none; flex: none; margin-bottom: 16px; }
+.approvals-strip .access-pending-client { color: var(--text-primary); font-size: 13px; }
+.approvals-strip .access-pending-review { min-height: 44px; }
+@media (max-width: 700px) {
+  .approvals-strip { display: grid; }
+  .app-sidebar:has(.global-navigation-panel.is-open) ~ .app-main .approvals-strip { display: none; }
 }

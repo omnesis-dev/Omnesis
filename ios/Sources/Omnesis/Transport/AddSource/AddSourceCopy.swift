@@ -35,32 +35,29 @@ enum AddSourceCopy {
         )
     }
 
-    static func tileAccounts(_ count: String) -> String {
-        String(format: NSLocalizedString("%@ added", comment: ""), count)
+    static var added: String {
+        NSLocalizedString("Added", comment: "")
     }
 
-    static func tileAccountsPaused(_ count: String, _ paused: String) -> String {
-        String(format: NSLocalizedString("%1$@ added · %2$@ paused", comment: ""), count, paused)
+    /// For two accounts or more.
+    static func accountsAdded(_ count: Int) -> String {
+        String(format: NSLocalizedString("%lld accounts added", comment: ""), count)
     }
 
-    static func tileSingle(_ count: String) -> String {
-        String(format: NSLocalizedString("%@ added · on another device", comment: ""), count)
+    static var paused: String {
+        NSLocalizedString("Paused", comment: "")
     }
 
-    static func tilePaused(_ host: String) -> String {
-        String(format: NSLocalizedString("Paused on %@", comment: ""), host)
+    static var accounts: String {
+        NSLocalizedString("Accounts", comment: "")
     }
 
-    static func tileJoin(_ host: String) -> String {
-        String(format: NSLocalizedString("On %@ · add another device", comment: ""), host)
+    static var anotherAccount: String {
+        NSLocalizedString("Add another account", comment: "")
     }
 
-    static var tileEnable: String {
-        NSLocalizedString("Can be shared with another computer", comment: "")
-    }
-
-    static func tileConfigured(_ host: String) -> String {
-        String(format: NSLocalizedString("Already on %@", comment: ""), host)
+    static var anotherDevice: String {
+        NSLocalizedString("Set up on another device", comment: "")
     }
 
     static func alreadySetUp(_ name: String, _ host: String) -> String {

@@ -70,8 +70,9 @@ export const libraryJourneys: readonly Journey[] = [
     starts: "library",
     async run(stage) {
       await stage.click("sidebar-place-people");
-      await stage.fill("people-search", "Emma");
-      const person = await stage.titled("person-", "Emma Park");
+      await stage.fill("people-search", "Daniel");
+      // The sources know one identity of theirs, so the library merges nobody while this runs.
+      const person = await stage.titled("person-", "Daniel Harper");
       await stage.click(person);
       await stage.see("person-documents");
       await stage.picture("person");
@@ -111,7 +112,8 @@ export const libraryJourneys: readonly Journey[] = [
         await stage.fill("people-search", name);
         return stage.titled("person-", name);
       };
-      await stage.click(await find("Carol Nakamura"));
+      // The sources know one identity of each, so the library merges neither by itself meanwhile.
+      await stage.click(await find("River Example"));
       await stage.click("person-merge");
       await stage.fill("merge-search", "Noor");
       await stage.click(await stage.titled("merge-with-", "Noor Haddad"));
@@ -125,7 +127,7 @@ export const libraryJourneys: readonly Journey[] = [
       await stage.click("people-merges");
       await stage.click("people-merges", { part: "rules" });
       // The library keeps the name of whichever of the two it saw first.
-      const decision = await stage.titled("merge-rule-expand-", ["Carol Nakamura", "Noor Haddad"]);
+      const decision = await stage.titled("merge-rule-expand-", ["River Example", "Noor Haddad"]);
       await stage.picture("decisions");
       await stage.click(decision.replace("expand", "undo"));
       await stage.click("merge-rules-confirm", { part: "confirm" });

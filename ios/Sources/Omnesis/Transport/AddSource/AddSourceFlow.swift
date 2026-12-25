@@ -106,7 +106,7 @@ final class AddSourceFlow: SignInHost {
         show(catalogue.state(of: offer))
     }
 
-    private func show(_ state: SourceTileState) {
+    private func show(_ state: SourceSetupState) {
         switch state {
         case .add: pick(from: offer.hosts)
         case .accounts(_, _, let free): pick(from: free ?? offer.hosts)

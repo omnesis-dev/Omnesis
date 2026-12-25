@@ -406,15 +406,16 @@ the wording of messages. Bridge commands and their results are the same on
 every system. Only tests running from source can select another system's rules,
 with `OMNESIS_DESKTOP_TEST_PLATFORM`.
 
-|                    | Linux                                                    | Windows                                               |
-| ------------------ | -------------------------------------------------------- | ----------------------------------------------------- |
-| Library            | `$XDG_DATA_HOME/omnesis-desktop`                         | `%LOCALAPPDATA%\Omnesis Desktop`                      |
-| Logs               | `$XDG_STATE_HOME/omnesis-desktop/logs`                   | `%LOCALAPPDATA%\Omnesis Desktop Logs`                 |
-| Root key           | Secret Service, `login` collection                       | Credential Manager, this account and computer only    |
-| Control endpoint   | Unix socket in a private folder under `$XDG_RUNTIME_DIR` | Named pipe with a random name recorded in the profile |
-| Background service | `omnesis-desktop-<id>.service` of the user's systemd     | A keeper process, started at sign-in by the `Run` key |
-| Local network      | Offered                                                  | Not offered until the installer adds a firewall rule  |
-| Private files      | Mode bits, owner and `O_NOFOLLOW`                        | Access lists checked through `packages/platform`      |
+|                    | Linux                                                    | Windows                                                         |
+| ------------------ | -------------------------------------------------------- | --------------------------------------------------------------- |
+| Library            | `$XDG_DATA_HOME/omnesis-desktop`                         | `%LOCALAPPDATA%\Omnesis Desktop`                                |
+| Logs               | `$XDG_STATE_HOME/omnesis-desktop/logs`                   | `%LOCALAPPDATA%\Omnesis Desktop Logs`                           |
+| Root key           | Secret Service, `login` collection                       | Credential Manager, this account and computer only              |
+| ChatGPT sign-in    | Secret Service, one entry                                | An encrypted file in the library; its key in Credential Manager |
+| Control endpoint   | Unix socket in a private folder under `$XDG_RUNTIME_DIR` | Named pipe with a random name recorded in the profile           |
+| Background service | `omnesis-desktop-<id>.service` of the user's systemd     | A keeper process, started at sign-in by the `Run` key           |
+| Local network      | Offered                                                  | Not offered until the installer adds a firewall rule            |
+| Private files      | Mode bits, owner and `O_NOFOLLOW`                        | Access lists checked through `packages/platform`                |
 
 None of these names collides with a headless installation, whose service, data
 and keys the desktop never reads or stops.
@@ -424,6 +425,10 @@ starts may open the desktop's unlock prompt once. The background service polls
 the store without prompting and starts the library when it opens. Nothing falls
 back to a file or a plaintext store. Secret Service has no atomic
 create-if-absent, so exclusive creation relies on the installation lease.
+
+A ChatGPT sign-in is longer than the 2,560 bytes one Credential Manager entry
+holds, so on Windows Codex runs with `secret_auth_storage`. Its own logout keeps
+the file's key: signing out in Omnesis and erasing the library delete it.
 
 Where systemd does not manage the home folder, a detached keeper runs the
 daemon. It restarts a failed daemon and survives the app, but does not start
@@ -566,12 +571,15 @@ An update closes the window with `Omnesis.exe --quit`, drains the library, ends
 what still runs from the folder and sets the folder aside as a whole. A failed
 or cancelled update puts it back. What was open, hidden or running in the
 background before is started again. Removing Omnesis stops it the same way and
-removes its start at sign-in; the library, its logs and its key stay.
+removes its start at sign-in; the library, its logs and its key stay. Windows
+moves no folder that a running program works in, so the application works in the
+owner's profile folder and what it opens, the installer included, inherits that.
 
 `scripts/desktop/windows/verify-installer.mjs --installer <installer>` installs
-Omnesis, opens it, installs again under the open window and removes it, in the
-account that runs it. Use a disposable one. `windows-desktop.yml` runs it for
-both processors and publishes nothing.
+Omnesis, opens it, installs again under the open window, from the folder the
+application works in, and removes it, in the account that runs it. Use a
+disposable one. `windows-desktop.yml` runs it for both processors and publishes
+nothing.
 
 ## Resource defaults and remediation
 

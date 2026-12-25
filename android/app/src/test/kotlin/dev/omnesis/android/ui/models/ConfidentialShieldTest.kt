@@ -55,8 +55,8 @@ class ConfidentialShieldTest {
         compose.onNodeWithContentDescription(explanation).performClick()
         compose.waitForIdle()
         compose.onAllNodesWithText(explanation).assertCountEquals(1)
-        // The card's own action opens the form; the tap on the shield must not.
-        compose.onAllNodesWithText("Configuring Tinfoil", substring = true).assertCountEquals(0)
+        // The row's own action opens the form; the tap on the shield must not.
+        compose.onAllNodesWithText("Choose a provider").assertCountEquals(1)
     }
 
     @Test fun long_pressing_the_shield_explains_it_too() {
@@ -64,7 +64,7 @@ class ConfidentialShieldTest {
         compose.onNodeWithContentDescription(explanation).performTouchInput { longClick() }
         compose.waitForIdle()
         compose.onAllNodesWithText(explanation).assertCountEquals(1)
-        compose.onAllNodesWithText("Configuring Tinfoil", substring = true).assertCountEquals(0)
+        compose.onAllNodesWithText("Choose a provider").assertCountEquals(1)
     }
 
     @Test fun tapping_a_backend_rows_shield_does_not_open_the_backend() {

@@ -126,8 +126,8 @@ class SourceNoticesMappingTest {
     fun `a live rebuild of the list keeps the refresh-failure banner`() {
         val error = IllegalStateException("offline")
         val overview = SourcesOverview(
-            sourceCount = 0, totalDocs = null, totalChunks = null, diskSize = null,
-            embeddingModel = null, indexLabel = "Indexer off",
+            sourceCount = 0, totalDocs = null, diskSize = null,
+            indexLabel = "Indexer off",
         )
         val shown = Loadable.Content(SourcesContent(overview, emptyList(), refreshError = error))
         val rebuilt = rebuiltContent(SourcesContent(overview, emptyList()), shown)

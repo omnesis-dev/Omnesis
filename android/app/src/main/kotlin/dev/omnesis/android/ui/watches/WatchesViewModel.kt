@@ -19,12 +19,10 @@ import dev.omnesis.android.transport.dto.WatchPage
 import dev.omnesis.android.transport.dto.WatchRecordDto
 import dev.omnesis.android.transport.dto.WatchRestampReport
 import dev.omnesis.android.ui.privacy.PrivacySubscriptionResolutionBus
-import dev.omnesis.android.ui.privacy.PrivacySubscriptionRevokeOutcome
 import dev.omnesis.android.ui.privacy.WatchTaskActionsUi
 import dev.omnesis.android.ui.privacy.WatchTaskAnswer
 import dev.omnesis.android.ui.privacy.WatchTaskChoice
 import dev.omnesis.android.ui.privacy.choiceFor
-import dev.omnesis.android.ui.privacy.revokeSubscriptionAndReconcile
 import dev.omnesis.android.ui.privacy.watchTaskFailure
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
@@ -173,8 +171,6 @@ data class WatchDetailUiState(
      * left" must not look the same.
      */
     val egressUnavailable: Boolean = false,
-    val revoking: Boolean = false,
-    val actionError: Throwable? = null,
     /** The watch request that waits for the owner before this watch runs, when one does. */
     val pendingApprovalId: String? = null,
     val task: PrivacyWatchTaskDestination? = null,
@@ -185,9 +181,9 @@ data class WatchDetailUiState(
 /**
  * Orders the detail's reads so a slower one cannot land on top of a newer one.
  *
- * The screen can have two reloads in flight at once — a revoke finishes and reloads while the
+ * The screen can have two reloads in flight at once — a decision lands and reloads while the
  * reader has already pulled to retry — and each read is several sequential requests long, so
- * "whichever finishes last wins" is not the same as "the newest wins". A revoke also
+ * "whichever finishes last wins" is not the same as "the newest wins". Answering a task also
  * invalidates whatever is already in flight, because its result is what the screen must show.
  */
 /**
@@ -250,7 +246,7 @@ class WatchDetailViewModel @Inject constructor(
     fun answerTask(answer: WatchTaskAnswer) {
         val ui = _state.value
         val task = ui.task ?: return
-        if (ui.revoking || ui.loading || ui.taskActions.answering != null) return
+        if (ui.loading || ui.taskActions.answering != null) return
         val gateway = session.session ?: return
         if (gateway !== loadedSession || !session.watchTaskConfirm.value) return reload()
         gate.invalidate()
@@ -281,10 +277,7 @@ class WatchDetailViewModel @Inject constructor(
 
     fun reload() = read(showSpinner = true)
 
-    private fun refresh() {
-        if (_state.value.revoking) return
-        read(showSpinner = _state.value.watch == null)
-    }
+    private fun refresh() = read(showSpinner = _state.value.watch == null)
 
     private fun read(showSpinner: Boolean) {
         if (_state.value.taskActions.answering != null) return
@@ -360,42 +353,6 @@ class WatchDetailViewModel @Inject constructor(
                     return@launch
                 }
                 _state.value = WatchDetailUiState(loading = false, error = error)
-            }
-        }
-    }
-
-    /**
-     * Withdraw the integration's access, then re-read.
-     *
-     * The watch itself stays and simply stops waking anybody. Re-reading rather than patching
-     * the state locally keeps the screen showing what the gateway actually recorded, including
-     * the egress ledger, which is deliberately not emptied: a ledger with the record removed
-     * would describe disclosures nothing accounts for.
-     */
-    fun revoke() {
-        val subscriptionId = _state.value.disclosure?.subscriptionId?.takeIf { it.isNotBlank() } ?: return
-        if (_state.value.revoking || _state.value.taskActions.answering != null) return
-        val generation = gate.invalidate()
-        viewModelScope.launch {
-            _state.value = _state.value.copy(revoking = true, actionError = null)
-            // Reconciling rather than trusting the call's own result: a revoke that fails
-            // because the subscription was already revoked elsewhere has done what was asked,
-            // and reporting it as an error would leave the operator pressing a button that can
-            // never succeed.
-            val outcome = revokeSubscriptionAndReconcile(
-                revoke = { session.requireSession().admin.revokePrivacySubscription(subscriptionId) },
-                reload = { session.requireSession().admin.privacySubscription(subscriptionId) },
-            )
-            if (!gate.ownsLoad(generation)) return@launch
-            when (outcome) {
-                is PrivacySubscriptionRevokeOutcome.Accepted,
-                is PrivacySubscriptionRevokeOutcome.Reconciled,
-                -> {
-                    _state.value = _state.value.copy(revoking = false, actionError = null)
-                    reload()
-                }
-                is PrivacySubscriptionRevokeOutcome.Failed ->
-                    _state.value = _state.value.copy(revoking = false, actionError = outcome.error)
             }
         }
     }

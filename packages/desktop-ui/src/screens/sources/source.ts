@@ -5,6 +5,7 @@ import { Screen } from "../../app/navigator.js";
 import { CountsMonitor, type MemberHealth, type SourceHealth } from "../../library/health.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import { policyOf, SourceActions } from "./actions.js";
+import { nextSetup, nextSetupTitles } from "./choices.js";
 import {
   problemKind,
   progressFraction,
@@ -291,8 +292,12 @@ export class SourceScreen extends Screen {
               id !== source.deviceId && library.devices?.some((device) => device.id === id),
           )
         : [];
+    const another = !historical && nextSetup(app, source.type, joinable) === "device";
     // One device with nothing to change is already named above.
-    if (historical || (members.length === 1 && joinable.length + targets.length === 0)) {
+    if (
+      historical ||
+      (members.length === 1 && joinable.length + targets.length === 0 && !another)
+    ) {
       return false;
     }
     const known = health ? reports(health) : [];
@@ -324,6 +329,13 @@ export class SourceScreen extends Screen {
           onActivate: () => joinSource(app, this.#actions, source, id),
         }),
       ),
+      another &&
+        ui.row({
+          name: "source-settings-another-device",
+          icon: { symbol: "add" },
+          title: nextSetupTitles.device,
+          onActivate: () => app.nav.push(new SourceSetupScreen(app, source.type)),
+        }),
       members.length === 0 &&
         targets.length + joinable.length === 0 &&
         ui.text({
@@ -394,6 +406,9 @@ export class SourceScreen extends Screen {
         history &&
           !policy.historical &&
           this.#button(source, "history", `${history.label}…`, "download"),
+        !policy.historical &&
+          nextSetup(this.#app, source.type) === "account" &&
+          this.#button(source, "set-up", nextSetupTitles.account, "add"),
         this.#button(source, "remove", "Remove…", "delete", { style: "destructive" }),
       ),
     );
@@ -428,6 +443,7 @@ const commandNames = {
   resume: "source-settings-resume",
   "read-again": "source-settings-read-again",
   history: "source-settings-history",
+  "set-up": "source-settings-another-account",
   remove: "source-settings-remove",
 };
 

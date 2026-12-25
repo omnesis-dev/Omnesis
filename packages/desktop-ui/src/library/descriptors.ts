@@ -123,6 +123,8 @@ export const sourceDescriptor = z.looseObject({
   acceptsAuthCode: z.boolean().nullish(),
   experimental: z.boolean().nullish(),
   multiDeviceMode: z.string().nullish(),
+  /** Each computer has at most one. */
+  singleInstance: z.boolean().nullish(),
   pushBased: z.boolean().nullish(),
   gatewayHosted: z.boolean().nullish(),
   hasAuthFlow: z.boolean().nullish(),

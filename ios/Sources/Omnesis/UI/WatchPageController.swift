@@ -6,7 +6,7 @@ import Observation
 
 /// What the owner can do on a watch's page.
 enum WatchPageAction: Equatable {
-    case pause, resume, restamp, remove, purge
+    case pause, resume, restamp, remove
     case testRoute, saveHook, rotateHook, testHook, removeHook
 }
 
@@ -118,17 +118,6 @@ final class WatchPageController {
                 // A gateway without the route answers the same way as one
                 // without the watch.
                 if try await client.listWatches().contains(where: { $0.id == watchId }) { throw GatewayClient.Error.notFound }
-            }
-            return nil
-        }
-    }
-
-    func purge(subscriptionId: String, client: WatchesClient) async -> Bool {
-        await run(.purge, fallback: String(localized: "The record could not be deleted.")) {
-            do {
-                try await client.purgeSubscription(id: subscriptionId)
-            } catch GatewayClient.Error.notFound {
-                return nil
             }
             return nil
         }

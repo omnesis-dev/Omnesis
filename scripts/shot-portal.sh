@@ -29,7 +29,7 @@
 #
 # Routes are the portal's nav routes: "" and agent (both the Ask landing),
 # search, people, sources (with sources/add and sources/add/<type> for the Add a
-# source page), capture, privacy, watches, debug, and settings.
+# source page), approvals, capture, privacy, watches, debug, and settings.
 # The last two are tabbed pages, whose tabs are addressed as debug/data,
 # debug/sql, debug/graph, debug/metrics, debug/background-jobs,
 # debug/calendar, debug/cognition, debug/doctor, and settings/config, settings/models,

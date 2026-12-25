@@ -1,14 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import {
   CODEX_KEYRING_SERVICE,
+  codexEncryptedSignIn,
   codexKeyringAccount,
+  codexKeyringEntry,
   codexPaths,
+  createSecretStore,
   type SecretCommandRunner,
 } from "@omnesis/core";
 import { managedRuntimeEnv } from "../testing/managed-runtime.js";
@@ -32,10 +35,15 @@ function library() {
 
 function signOut(
   paths: ReturnType<typeof library>,
-  runKeychainCommand: SecretCommandRunner,
+  runKeychainCommand?: SecretCommandRunner,
 ): Promise<void> {
   return clearCodexAuthentication({
-    env: managedRuntimeEnv(),
+    env: {
+      ...managedRuntimeEnv(),
+      ...(process.platform === "win32"
+        ? { OMNESIS_SECRET_STORE: "windows-credential-manager" }
+        : {}),
+    },
     home: paths.current.home,
     legacyHome: codexPaths(paths.configDir).home,
     poolHome: paths.current.poolHomeBase,
@@ -96,3 +104,32 @@ describe.skipIf(process.platform === "win32")("ChatGPT sign-out on the Mac app",
     await expect(signOut(paths, run)).rejects.toThrow(/Keychain/);
   });
 });
+
+test.runIf(process.platform === "win32")(
+  "ChatGPT sign-out on Windows deletes every home's key and encrypted sign-in",
+  async () => {
+    const paths = library();
+    const homes = [paths.current.home, codexPaths(paths.configDir).home, paths.earlier.home];
+    const { service } = codexKeyringEntry(paths.current.home);
+    const store = createSecretStore({
+      backend: "windows-credential-manager",
+      service,
+      layout: "keyring-crate",
+    });
+    try {
+      for (const home of homes) {
+        mkdirSync(dirname(codexEncryptedSignIn(home)), { recursive: true });
+        writeFileSync(codexEncryptedSignIn(home), "invented encrypted sign-in");
+        await store.write(codexKeyringEntry(home).account, "invented key");
+      }
+      await signOut(paths);
+      for (const home of homes) {
+        expect(await store.read(codexKeyringEntry(home).account)).toBeNull();
+        expect(existsSync(codexEncryptedSignIn(home))).toBe(false);
+      }
+    } finally {
+      for (const home of homes) await store.delete(codexKeyringEntry(home).account);
+    }
+  },
+  120_000,
+);

@@ -84,6 +84,14 @@ jobs:
         run: |
           eval "$(OMNESIS_CONFIG_DIR="$(cygpath -ml "$LOCALAPPDATA")/library" scripts/dev-instance.sh info | grep '^export')"
           node --import tsx packages/desktop-ui/journeys/local-windows.ts "$(cygpath -m "$RUNNER_TEMP")/journeys"
+      - name: Keep the library's logs
+        # Only the logs folder: the library's token and keys stay out of the artifact.
+        if: ${{ failure() }}
+        shell: bash
+        run: |
+          logs="$(cygpath -u "$LOCALAPPDATA")/library/logs"
+          kept="$(cygpath -u "$RUNNER_TEMP")/journeys/library-logs"
+          if [[ -d "$logs" ]]; then mkdir -p "$kept" && cp -R "$logs/." "$kept/"; fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: ${{ !cancelled() }}
         with:

@@ -87,11 +87,11 @@ final class AdminCoordinator {
     /// does not serve Tasks or the read fails. In-app only — never an OS
     /// app-icon badge.
     private(set) var tasksTodayCount: Int = 0
-    /// Count of privacy decisions waiting on the owner — drives the badge on
-    /// the drawer's Privacy entry. Refreshed when the menu opens; 0 whenever
-    /// the count read fails or the app is unpaired. In-app only — never an OS
-    /// app-icon badge.
-    private(set) var privacyPendingCount: Int = 0
+    /// Decisions waiting on the owner in the privacy and watch ledgers, which
+    /// the menu's Approvals waiting row counts. Refreshed when the menu opens;
+    /// empty whenever the read fails or the app is unpaired. In-app only —
+    /// never an OS app-icon badge.
+    private(set) var pendingDecisions = PendingDecisions()
     /// Authorization requests waiting on the owner, newest first — drives the
     /// banner at the top of the home screen. Refreshed on every foreground
     /// and after a review sheet closes; empty whenever the read fails, the
@@ -147,7 +147,7 @@ final class AdminCoordinator {
     @ObservationIgnored
     private var pendingAccessRequestsGeneration = 0
     @ObservationIgnored
-    private var privacyCountGeneration = 0
+    private var pendingDecisionsGeneration = 0
 
     @ObservationIgnored
     private var onError: @MainActor (String?) -> Void = { _ in }
@@ -287,20 +287,20 @@ final class AdminCoordinator {
 
     /// The drawer, an incoming approval and a closing sheet can ask at
     /// once. Only the newest read on the current pairing may update the
-    /// badge. An unpaired app or a failed read shows no count.
+    /// counts. An unpaired app or a failed read shows no count.
     /// Watch decisions count only where the gateway offers Watches.
     /// The badge stays in the app and never changes the Home Screen icon.
-    func refreshPrivacyPendingCount() async {
-        privacyCountGeneration += 1
-        let generation = privacyCountGeneration
+    func refreshPendingDecisions() async {
+        pendingDecisionsGeneration += 1
+        let generation = pendingDecisionsGeneration
         guard let client = privacyClient else {
-            privacyPendingCount = 0
+            pendingDecisions = PendingDecisions()
             return
         }
         let watches = statusSnapshot?.watchesEnabled == true ? watchesClient : nil
-        let count = try? await privacyPendingDecisionTotal(client: client, watches: watches)
-        guard generation == privacyCountGeneration, client === privacyClient else { return }
-        privacyPendingCount = count ?? 0
+        let decisions = try? await readPendingDecisions(client: client, watches: watches)
+        guard generation == pendingDecisionsGeneration, client === privacyClient else { return }
+        pendingDecisions = decisions ?? PendingDecisions()
     }
 
     /// Refresh `pendingAccessRequests` from the access overview. Any failure
@@ -409,7 +409,7 @@ final class AdminCoordinator {
         privacyClient = nil
         accessClient = nil
         tasksTodayCount = 0
-        privacyPendingCount = 0
+        pendingDecisions = PendingDecisions()
         pendingAccessRequests = []
         // A read still in flight answers for the pairing just dropped.
         pendingAccessRequestsGeneration += 1
@@ -1201,7 +1201,7 @@ extension AdminCoordinator {
         sourceBgColorByType: [String: String] = [:],
         sourceAccentColorByType: [String: String] = [:],
         tasksTodayCount: Int = 0,
-        privacyPendingCount: Int = 0,
+        pendingDecisions: PendingDecisions = PendingDecisions(),
         pendingAccessRequests: [AccessPendingRequest] = [],
         localDeviceId: String? = nil,
         pendingSourceRemovals: [PendingSourceRemoval] = []
@@ -1214,7 +1214,7 @@ extension AdminCoordinator {
         self.statusSnapshot = statusSnapshot
         self.indexStats = indexStats
         self.tasksTodayCount = tasksTodayCount
-        self.privacyPendingCount = privacyPendingCount
+        self.pendingDecisions = pendingDecisions
         self.pendingAccessRequests = pendingAccessRequests
         self.localDeviceId = localDeviceId
         let resolvedState: DeviceSocket.ConnectionState = wsState

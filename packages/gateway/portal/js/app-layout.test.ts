@@ -232,18 +232,17 @@ describe("portal Settings actions", () => {
     focus.mockRestore();
   });
 
-  test("marks Audit while answers wait for review, with the count in words", () => {
-    const privacyItem = [...host.querySelectorAll(".sidebar-item")]
-      .find((item) => item.textContent?.includes("Audit"));
-    const mark = privacyItem?.querySelector(".attention-icon");
-    // The sentence is the mark's accessible name, so it is part of the link's.
-    expect(mark?.getAttribute("role")).toBe("img");
-    expect(mark?.getAttribute("aria-label")).toBe("3 answers are waiting for your review.");
-    expect(privacyItem?.getAttribute("href")).toBe("/portal/audit");
+  test("answers waiting for review get their own sidebar row, and Audit stays unmarked", () => {
+    const row = host.querySelector("a.sidebar-approvals");
+    expect(row?.querySelector(".sidebar-label")?.textContent).toBe("Approvals waiting");
+    expect(row?.querySelector(".approvals-count")?.textContent).toBe("3");
+    expect(row?.getAttribute("href")).toBe("/portal/audit");
+    expect(host.querySelector(".sidebar-item")).toBe(row);
+    expect(host.querySelector(".app-sidebar .attention-icon")).toBeNull();
   });
 });
 
-describe("decisions waiting, marked on the nav item where each is decided", () => {
+describe("what the sidebar shows: Approvals waiting, warnings and labels", () => {
   let host: HTMLElement;
   let originalDocument: typeof globalThis.document | undefined;
   let originalWindow: typeof globalThis.window | undefined;
@@ -275,6 +274,12 @@ describe("decisions waiting, marked on the nav item where each is decided", () =
 
   function itemNamed(label: string) {
     return [...host.querySelectorAll(".sidebar-item")].find((item) => item.textContent?.includes(label));
+  }
+
+  /** The Approvals waiting row, or null while there is none. */
+  function approvalsRow() {
+    const row = host.querySelector("a.sidebar-approvals");
+    return row && { count: row.querySelector(".approvals-count")?.textContent, href: row.getAttribute("href") };
   }
 
   // app.js renders itself on import, so each case is a fresh import into a
@@ -336,48 +341,21 @@ describe("decisions waiting, marked on the nav item where each is decided", () =
     await vi.waitFor(() => expect(itemNamed("Settings")?.getAttribute("href")).toBe("/portal/settings/models"));
   });
 
-  test("keeps storage warnings visible while an expiring device approval leads Settings", async () => {
+  test("a waiting device has the Approvals waiting row, and Settings keeps leading to its own warnings", async () => {
     joins.tailscaleJoinRequests.mockResolvedValue({ requests: [{
       id: "waiting-storage-device", name: "Example collector", kind: "collector", machine: "example-machine",
       login: "maya@example.com", requestedAt: new Date().toISOString(),
       expiresAt: new Date(Date.now() + 600_000).toISOString(),
     }] });
-    getStatus.mockResolvedValue({ tailscaleEmbed: true, storagePressure: {state: "blocked"},
-      modelHealth: {warnings: [{role: "agent"}]} } as never);
+    getStatus.mockResolvedValue({ tailscaleEmbed: true, storagePressure: {state: "blocked"} } as never);
     await mount();
-    await vi.waitFor(() => expect(itemNamed("Settings")?.getAttribute("href")).toBe("/portal/settings/devices"));
+    await vi.waitFor(() => expect(approvalsRow()).toEqual({ count: "1", href: "/portal/settings/devices" }));
+    expect(itemNamed("Settings")?.getAttribute("href")).toBe("/portal/settings/storage");
     expect(itemNamed("Settings")?.querySelector('[aria-label="Storage needs attention"]')).not.toBeNull();
-    expect(itemNamed("Settings")?.querySelector(".attention-icon")).not.toBeNull();
+    // The next read finds nothing waiting: the row goes.
     joins.tailscaleJoinRequests.mockResolvedValue({ requests: [] });
     await act(async () => { document.dispatchEvent(new window.Event("visibilitychange")); });
-    await vi.waitFor(() => expect(itemNamed("Settings")?.getAttribute("href")).toBe("/portal/settings/storage"));
-    expect(itemNamed("Settings")?.querySelector('[aria-label="Storage needs attention"]')).not.toBeNull();
-  });
-
-  test("flags Settings and its route with devices waiting for approval, and clears when none wait", async () => {
-    const waiting = {
-      id: "j1",
-      name: "studio-mac",
-      kind: "collector",
-      machine: "studio-mac",
-      login: "maya@example.com",
-      requestedAt: new Date().toISOString(),
-      expiresAt: new Date(Date.now() + 600_000).toISOString(),
-    };
-    joins.tailscaleJoinRequests.mockResolvedValue({ requests: [waiting] });
-    getStatus.mockResolvedValue({ experimental: false, developer: false, tailscaleEmbed: true } as never);
-    await mount();
-    await vi.waitFor(() => expect(itemNamed("Settings")?.querySelector(".attention-icon")).not.toBeNull());
-    const settings = itemNamed("Settings");
-    expect(
-      settings?.querySelector('[aria-label="A device is waiting for your approval to pair to this gateway."]'),
-    ).not.toBeNull();
-    expect(settings?.getAttribute("href")).toBe("/portal/settings/devices");
-    // The next read finds nothing waiting: the mark and the shortcut go.
-    joins.tailscaleJoinRequests.mockResolvedValue({ requests: [] });
-    await act(async () => { document.dispatchEvent(new window.Event("visibilitychange")); });
-    await vi.waitFor(() => expect(itemNamed("Settings")?.querySelector(".attention-icon")).toBeNull());
-    expect(itemNamed("Settings")?.getAttribute("href")).toBe("/portal/settings");
+    await vi.waitFor(() => expect(approvalsRow()).toBeNull());
   });
 
   test("without either way for devices to ask, nothing is read for them", async () => {
@@ -385,7 +363,7 @@ describe("decisions waiting, marked on the nav item where each is decided", () =
     getStatus.mockResolvedValue({ experimental: false, developer: false } as never);
     await mount();
     expect(joins.tailscaleJoinRequests).not.toHaveBeenCalled();
-    expect(itemNamed("Settings")?.querySelector(".attention-icon")).toBeNull();
+    expect(approvalsRow()).toBeNull();
   });
 
   test("refreshes authoritative status after Models reads instead of accepting an old overview", async () => {
@@ -400,35 +378,20 @@ describe("decisions waiting, marked on the nav item where each is decided", () =
     await vi.waitFor(() => expect(itemNamed("Settings")?.querySelector(".warning-triangle")).toBeNull());
   });
 
-  test("nothing waiting, nothing marked", async () => {
-    listPrivacyApprovals.mockResolvedValue({ totalCount: 0 });
+  test("nothing waiting, no row", async () => {
     await mount();
-    expect(host.querySelector(".attention-icon")).toBeNull();
+    expect(approvalsRow()).toBeNull();
+    expect(host.querySelector(".approvals-strip")).toBeNull();
   });
 
-  test("agents waiting for access mark Settings, which then opens Access", async () => {
+  test("apps waiting for access open Access, and leave Settings to its own problems", async () => {
+    getStatus.mockResolvedValue({ experimental: false, developer: false, modelHealth: { warnings: [{ role: "agent" }] } } as never);
     getPendingAccessRequests.mockResolvedValue({
       pendingRequests: [{ id: "r1", clientName: "Fictional planner", expiresAt: Date.now() + 300_000 }],
     });
     await mount();
-    await vi.waitFor(() => expect(itemNamed("Settings")?.querySelector(".attention-icon")).not.toBeNull());
-    expect(itemNamed("Settings")?.querySelector(".attention-icon")?.getAttribute("aria-label"))
-      .toBe("An agent is waiting for your approval to connect.");
-    expect(itemNamed("Settings")?.getAttribute("href")).toBe("/portal/settings/access");
-  });
-
-  test("a waiting decision leads Settings ahead of a model problem, which keeps its triangle", async () => {
-    getStatus.mockResolvedValue({
-      experimental: false, developer: false,
-      modelHealth: { warnings: [{ role: "agent" }] },
-    } as never);
-    getPendingAccessRequests.mockResolvedValue({
-      pendingRequests: [{ id: "r1", clientName: "Fictional planner", expiresAt: Date.now() + 300_000 }],
-    });
-    await mount();
-    await vi.waitFor(() => expect(itemNamed("Settings")?.querySelector(".attention-icon")).not.toBeNull());
-    expect(itemNamed("Settings")?.querySelector(".warning-triangle")).not.toBeNull();
-    expect(itemNamed("Settings")?.getAttribute("href")).toBe("/portal/settings/access");
+    await vi.waitFor(() => expect(approvalsRow()).toEqual({ count: "1", href: "/portal/settings/access" }));
+    expect(itemNamed("Settings")?.getAttribute("href")).toBe("/portal/settings/models");
   });
 
   test("normal gateways have no test card", async () => {
@@ -530,35 +493,33 @@ describe("decisions waiting, marked on the nav item where each is decided", () =
     expect(host.querySelector(".app-sidebar")?.textContent).not.toMatch(/unavailable|error/i);
   });
 
-  const markOn = (label: string) => itemNamed(label)?.querySelector(".attention-icon")?.getAttribute("aria-label");
-
-  test("one answer reads in the singular", async () => {
-    listPrivacyApprovals.mockResolvedValue({ totalCount: 1 });
+  test("the row carries the true count, however many", async () => {
+    listPrivacyApprovals.mockResolvedValue({ totalCount: 1400 });
     await mount();
-    await vi.waitFor(() => expect(markOn("Audit")).toBe("An answer is waiting for your review."));
+    await vi.waitFor(() => expect(approvalsRow()).toEqual({ count: "1,400", href: "/portal/audit" }));
   });
 
-  test("the mark's sentence carries the true count, however many", async () => {
-    listPrivacyApprovals.mockResolvedValue({ totalCount: 140 });
-    await mount();
-    await vi.waitFor(() => expect(markOn("Audit")).toBe("140 answers are waiting for your review."));
-  });
-
-  test("a gateway without the privacy boundary shows no mark and no error", async () => {
+  test("a gateway without the privacy boundary shows no row and no error", async () => {
     listPrivacyApprovals.mockRejectedValue({ status: 503 });
     await mount();
-    expect(host.querySelector(".attention-icon")).toBeNull();
+    expect(approvalsRow()).toBeNull();
     expect(host.querySelector(".app-sidebar")?.textContent).not.toMatch(/503|error/i);
   });
 
-  test("watch requests mark Watches, not Audit, and only where watches are on", async () => {
+  test("several kinds waiting are counted together and open the Approvals waiting page", async () => {
     getStatus.mockResolvedValue({ experimental: true, developer: false, lab: { brain: false, tasks: false, watches: true } });
     listPrivacyApprovals.mockResolvedValue({ totalCount: 2 });
     listSubscriptionApprovals.mockResolvedValue({ totalCount: 5 });
     await mount();
-    await vi.waitFor(() => expect(markOn("Watches")).toBe("5 watch decisions are waiting for your approval."));
-    await vi.waitFor(() => expect(markOn("Audit")).toBe("2 answers are waiting for your review."));
-    expect(itemNamed("Watches")?.getAttribute("href")).toBe("/portal/watches");
+    await vi.waitFor(() => expect(approvalsRow()).toEqual({ count: "7", href: "/portal/approvals" }));
+    expect(host.querySelector(".app-sidebar .attention-icon")).toBeNull();
+  });
+
+  test("watch requests are neither read nor counted where watches are off", async () => {
+    listPrivacyApprovals.mockResolvedValue({ totalCount: 2 });
+    listSubscriptionApprovals.mockResolvedValue({ totalCount: 5 });
+    await mount();
+    await vi.waitFor(() => expect(approvalsRow()).toEqual({ count: "2", href: "/portal/audit" }));
   });
 
   test("one endpoint failing cannot hide the other's waiting decisions", async () => {
@@ -566,9 +527,9 @@ describe("decisions waiting, marked on the nav item where each is decided", () =
     listPrivacyApprovals.mockResolvedValue({ totalCount: 3 });
     listSubscriptionApprovals.mockRejectedValue({ status: 503 });
     await mount();
-    await vi.waitFor(() => expect(markOn("Audit")).toBe("3 answers are waiting for your review."));
-    expect(markOn("Watches")).toBeUndefined();
+    await vi.waitFor(() => expect(approvalsRow()).toEqual({ count: "3", href: "/portal/audit" }));
   });
+
   test("experimental mode alone does not offer Tasks or Watches", async () => {
     getStatus.mockResolvedValue({ experimental: true, tasks: { available: true }, lab: { brain: false, tasks: false, watches: false } });
     await mount();

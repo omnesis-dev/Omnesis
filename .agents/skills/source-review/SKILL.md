@@ -118,6 +118,14 @@ run it here.
   that sits **beside** a working background sync, never instead of it. A
   source that fails this rule is a "Won't implement" row on the source
   roadmap, not a code review.
+- **A stated, renewable end date is not a manual path.** A platform that ends
+  the authorization on a date it announces at consent time and lets the user
+  renew it (a PSD2 bank consent, Google's Data Portability access) passes the
+  rule above, on two conditions: nothing is asked of the user between
+  renewals, and the source reports the date on every page
+  (`consentExpiresAt`) and from `credentialState` (`expiresAt`), so the host
+  warns ahead of the lapse. A source that only discovers the lapse as an auth
+  failure fails this point.
 - **Terms of service.** Read the platform's developer / API terms and its
   acceptable-use policy (web fetch; cite the URL and the date read).
   Record in the review: (a) whether a user-run local application may retrieve

@@ -200,7 +200,8 @@ export class GatewaySignupClient {
       new URL("/_relay/v3/account-keys", this.origin),
       { redirect: "error", signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]) },
     );
-    if (!keysResponse.ok) throw new Error("Account verification is unavailable");
+    if (!keysResponse.ok)
+      throw new Error(`Account verification is unavailable (${keysResponse.status})`);
     const keys = createLocalJWKSet(accountPublicKeys.parse(await readBoundedJson(keysResponse)));
     const { ownerPublicKey } = await this.owner();
     const identity = await new AccountGatewayLinkVerifier(

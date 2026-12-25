@@ -53,7 +53,6 @@ import dev.omnesis.android.session.SessionManager
 import dev.omnesis.android.session.SessionManager.GatewaySession
 import dev.omnesis.android.session.StepUpBrowser
 import dev.omnesis.android.transport.dto.PrivacySubscriptionApprovalDetail
-import dev.omnesis.android.transport.dto.PrivacySubscriptionDetail
 import dev.omnesis.android.transport.http.GatewayStepUpException
 import dev.omnesis.android.ui.common.GatewayErrorView
 import dev.omnesis.android.ui.common.StepUpRefusal
@@ -135,41 +134,6 @@ internal suspend fun resolveSubscriptionApprovalAndReconcile(
             PrivacySubscriptionResolutionOutcome.Reconciled(latest)
         } else {
             PrivacySubscriptionResolutionOutcome.Failed(error, latest)
-        }
-    }
-}
-
-internal sealed interface PrivacySubscriptionRevokeOutcome {
-    data class Accepted(val detail: PrivacySubscriptionDetail) : PrivacySubscriptionRevokeOutcome
-
-    data class Reconciled(val detail: PrivacySubscriptionDetail) : PrivacySubscriptionRevokeOutcome
-
-    data class Failed(
-        val error: Throwable,
-        val latest: PrivacySubscriptionDetail?,
-    ) : PrivacySubscriptionRevokeOutcome
-}
-
-internal suspend fun revokeSubscriptionAndReconcile(
-    revoke: suspend () -> PrivacySubscriptionDetail,
-    reload: suspend () -> PrivacySubscriptionDetail,
-): PrivacySubscriptionRevokeOutcome {
-    try {
-        return PrivacySubscriptionRevokeOutcome.Accepted(revoke())
-    } catch (error: CancellationException) {
-        throw error
-    } catch (error: Throwable) {
-        val latest = try {
-            reload()
-        } catch (reloadCancellation: CancellationException) {
-            throw reloadCancellation
-        } catch (_: Throwable) {
-            null
-        }
-        return if (latest?.status in setOf("revoked", "expired")) {
-            PrivacySubscriptionRevokeOutcome.Reconciled(requireNotNull(latest))
-        } else {
-            PrivacySubscriptionRevokeOutcome.Failed(error, latest)
         }
     }
 }
@@ -660,9 +624,6 @@ internal fun watchRequestDecidedLine(detail: PrivacySubscriptionApprovalDetail):
         PrivacyWatchDecision.POLICY_ASKED, PrivacyWatchDecision.WAITING, PrivacyWatchDecision.UNKNOWN,
         -> null
     }
-
-internal fun canRevokePrivacySubscription(status: String): Boolean =
-    status == "pending_approval" || status == "active" || status == "paused"
 
 @Composable
 private fun TrustedTextCard(title: String, text: String, footnote: String? = null) {

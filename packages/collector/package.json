@@ -26,6 +26,7 @@
     "@omnesis/provider-enable-banking": "*",
     "@omnesis/provider-github": "*",
     "@omnesis/provider-google": "*",
+    "@omnesis/provider-google-activity": "*",
     "@omnesis/provider-granola": "*",
     "@omnesis/provider-hermes": "*",
     "@omnesis/provider-imap": "*",

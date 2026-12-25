@@ -37,9 +37,21 @@ export interface WindowsJobResult {
   failureMessage?: string;
   /** Present when owned-process join failed; a rejected promise may carry an undefined reason. */
   cleanupFailure?: unknown;
+  /**
+   * On a timeout, when the helper process had itself exited: milliseconds from
+   * spawn to its exit. A timeout with this set means the helper finished but its
+   * output pipes stayed open, held by another process.
+   */
+  helperExitedAfterMs?: number;
 }
 
 const STDERR_LIMIT = 4_000;
+/**
+ * After the helper exits, its output is complete once no byte has arrived for
+ * this long and nothing is left unread. Its pipes can stay open after that when
+ * another process inherited their handles.
+ */
+const EXITED_OUTPUT_QUIET_MS = 250;
 const helpers = new Map<number, ChildProcess>();
 
 /** Request cooperative termination through a retained owner; join proof is asynchronous. */
@@ -56,7 +68,18 @@ export type WindowsJobProcess = ChildProcessWithoutNullStreams & {
   /** Native JOINED, helper close and all authenticated control/input cleanup. */
   jobClosed: Promise<void>;
 };
-type JobProcess = ChildProcess & { jobReady: Promise<void>; jobClosed: Promise<void> };
+type JobProcess = ChildProcess & {
+  jobReady: Promise<void>;
+  jobClosed: Promise<void>;
+  /**
+   * Destroy this side of the helper's output pipes. A process spawned elsewhere at the
+   * same moment can inherit the helper's pipe handles and hold them open after
+   * the helper exits, and `close` waits for every output pipe to end.
+   */
+  releaseOutput: () => void;
+  /** Bytes received on the helper's output pipes and not yet read. */
+  outputBuffered: () => number;
+};
 type SpawnOptions = Pick<WindowsJobOptions, "cwd" | "env" | "stdout" | "captureStdout">;
 
 export interface WindowsOwnedInvocation {
@@ -107,9 +130,21 @@ export function spawnWindowsOwnedProcess(
   const jobClosed =
     control?.closed ?? new Promise<void>((resolve) => child.once("close", () => resolve()));
   void jobClosed.catch(() => {});
-  const proc: JobProcess = Object.assign(child, { jobReady, jobClosed });
+  const rawInput = child.stdin!;
+  const rawStderr = child.stderr!;
+  const rawStdout = child.stdout;
+  const releaseOutput = (): void => {
+    rawStdout?.destroy();
+    rawStderr.destroy();
+  };
+  const outputBuffered = (): number => (rawStdout?.readableLength ?? 0) + rawStderr.readableLength;
+  const proc: JobProcess = Object.assign(child, {
+    jobReady,
+    jobClosed,
+    releaseOutput,
+    outputBuffered,
+  });
   void control?.failed.catch((error: unknown) => rejectReady(error));
-  const rawInput = proc.stdin!;
   const gatedInput = control ? new PassThrough() : undefined;
   if (control && gatedInput) {
     proc.stdin = gatedInput;
@@ -122,7 +157,6 @@ export function spawnWindowsOwnedProcess(
     });
     rawInput.on("error", () => gatedInput.destroy());
   }
-  const rawStderr = proc.stderr!;
   const stderr = new PassThrough();
   proc.stderr = stderr;
   proc.stdio[2] = stderr;
@@ -246,10 +280,15 @@ export function runWindowsOwnedProcess(
     let publicationFailed = false;
     let proc: JobProcess | undefined;
     let inputStopTimer: NodeJS.Timeout | undefined;
+    const spawnedAt = process.hrtime.bigint();
+    let helperExitedAfterMs: number | undefined;
+    let stderrBytes = 0;
+    let exitedOutputTimer: NodeJS.Timeout | undefined;
     const finish = (code: number | null, signal: string | null): void => {
       if (finished) return;
       finished = true;
       clearTimeout(inputStopTimer);
+      clearTimeout(exitedOutputTimer);
       opts.inputStream?.removeListener("error", onInputError);
       if (proc?.stdin && opts.inputStream) opts.inputStream.unpipe(proc.stdin);
       if (publicationFailed) {
@@ -279,6 +318,9 @@ export function runWindowsOwnedProcess(
           ...(failure ? { failure } : {}),
           ...(failureMessage ? { failureMessage } : {}),
           ...(cleanupFailed ? { cleanupFailure } : {}),
+          ...(failure === "timeout" && helperExitedAfterMs !== undefined
+            ? { helperExitedAfterMs }
+            : {}),
         });
       });
     };
@@ -286,6 +328,7 @@ export function runWindowsOwnedProcess(
       failure ??= reason;
       output.stop();
       if (!finished) proc?.kill("SIGKILL");
+      if (reason === "timeout" && !finished) proc?.releaseOutput();
     };
     const onAbort = (): void => stop("aborted");
     const onInputError = (): void => {
@@ -365,6 +408,7 @@ export function runWindowsOwnedProcess(
     );
     output.attach(proc.stdout);
     proc.stderr?.on("data", (bytes: Buffer) => {
+      stderrBytes += bytes.length;
       if (opts.onStdout) stderr = (stderr + bytes.toString("utf8")).slice(-STDERR_LIMIT);
       else stderr += bytes.toString("utf8").slice(0, STDERR_LIMIT - stderr.length);
       opts.onStderr?.(bytes);
@@ -372,6 +416,30 @@ export function runWindowsOwnedProcess(
     proc.on("error", (error) => {
       failure ??= "spawn";
       failureMessage = error.message;
+    });
+    // The helper's exit ends its output once every byte it wrote has been read,
+    // whether or not its pipes have ended. The check runs after the poll phase
+    // so a loop that was busy reads what arrived before the check counts it.
+    const endExitedOutput = (lastBytes: number): void => {
+      exitedOutputTimer = setTimeout(
+        () =>
+          setImmediate(() => {
+            if (finished || failure !== undefined) return;
+            const { bytes, delivering } = output.progress();
+            const seen = bytes + stderrBytes;
+            if (seen === lastBytes && !delivering && proc!.outputBuffered() === 0) {
+              output.markComplete();
+              proc!.releaseOutput();
+            } else endExitedOutput(seen);
+          }),
+        EXITED_OUTPUT_QUIET_MS,
+      );
+    };
+    proc.once("exit", () => {
+      // Only an exit before the deadline: a kill at the deadline proves nothing.
+      if (failure !== undefined) return;
+      helperExitedAfterMs = Number((process.hrtime.bigint() - spawnedAt) / 1_000_000n);
+      endExitedOutput(-1);
     });
     proc.on("close", (code, signal) => {
       void proc!.jobClosed.then(

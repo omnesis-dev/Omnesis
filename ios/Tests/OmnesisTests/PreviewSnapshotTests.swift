@@ -3146,8 +3146,7 @@ final class PreviewSnapshotTests: XCTestCase {
                     onRetry: {},
                     disclosure: PreviewMocks.watchDisclosure,
                     disclosed: true,
-                    egress: PreviewMocks.subscriptionFirings,
-                    onRevoke: {}
+                    egress: PreviewMocks.subscriptionFirings
                 )
                 .navigationTitle("invoice-due")
                 .navigationBarTitleDisplayMode(.inline)
@@ -3171,8 +3170,7 @@ final class PreviewSnapshotTests: XCTestCase {
                     loadError: nil,
                     onRetry: {},
                     disclosure: PreviewMocks.watchDisclosureUnapproved,
-                    disclosed: true,
-                    onRevoke: {}
+                    disclosed: true
                 )
                 .navigationTitle("invoice-due")
                 .navigationBarTitleDisplayMode(.inline)
@@ -3197,8 +3195,7 @@ final class PreviewSnapshotTests: XCTestCase {
                     onRetry: {},
                     disclosure: PreviewMocks.watchDisclosureRevoked,
                     disclosed: true,
-                    egress: PreviewMocks.subscriptionFirings,
-                    onRevoke: {}
+                    egress: PreviewMocks.subscriptionFirings
                 )
                 .navigationTitle("invoice-due")
                 .navigationBarTitleDisplayMode(.inline)
@@ -7789,7 +7786,6 @@ final class PreviewSnapshotTests: XCTestCase {
         // The pure capability list (no nav chrome) — exercises every card state.
         let view = NavigationStack {
             ModelsContent(overview: ModelsPreviewData.overview())
-                .background(Theme.bgPrimary.ignoresSafeArea())
                 .navigationTitle("Models")
                 .navigationBarTitleDisplayMode(.inline)
         }
@@ -7824,6 +7820,26 @@ final class PreviewSnapshotTests: XCTestCase {
         decisionFormSnapshots(store)
         decisionFormErrorSnapshots(store)
         decisionUnifiedBackendSnapshots(store)
+    }
+
+    func testDecisionModelLargeText() {
+        let store = AppStore.preview()
+        let pages: [(String, AnyView)] = [
+            ("home", AnyView(DecisionModelSheet(
+                overview: DecisionPreviewData.typesafeOverview(),
+                previewVerify: DecisionVerifyResult(ok: true, answeredBy: "jev-1.14.0", latencyMs: 240)
+            ))),
+            ("providers", AnyView(NavigationStack {
+                DecisionProviderList(overview: DecisionPreviewData.hostedOverview())
+            })),
+            ("form", AnyView(NavigationStack {
+                DecisionBackendForm(choice: .preset(DecisionPreviewData.ollama), overview: DecisionPreviewData.typesafeOverview())
+            })),
+        ]
+        for (name, page) in pages {
+            let view = page.environment(store).environment(\.dynamicTypeSize, .accessibility3)
+            snapshot(view, name: "111s-decision-large-text-\(name)", size: CGSize(width: 393, height: 1900))
+        }
     }
 
     private static let decisionTallCanvas = CGSize(width: 393, height: 1100)
@@ -8051,76 +8067,68 @@ final class PreviewSnapshotTests: XCTestCase {
         )
     }
 
+    private func groupedRowsPage(_ rows: some View) -> some View {
+        Form { Section { rows }.groupedRows() }.groupedPage()
+    }
+
     func testModelBehaviorEditorSavedOverrides() {
-        let view = ModelBehaviorEditor(
+        let view = groupedRowsPage(ModelBehaviorEditor(
             assignment: "openai/gpt-example-frontier",
             metadata: PreviewMocks.modelReasoningControls,
             initialValues: PreviewMocks.modelReasoningValues
-        )
-        .padding()
-        .background(Theme.bgPrimary)
+        ))
         snapshot(view, name: "111g-model-behavior-saved", size: CGSize(width: 393, height: 620))
     }
 
     func testModelBehaviorEditorProviderDefaults() {
-        let view = ModelBehaviorEditor(
+        let view = groupedRowsPage(ModelBehaviorEditor(
             assignment: "openai/gpt-example-frontier",
             metadata: PreviewMocks.modelReasoningControls,
             initialValues: ModelBehaviorValues()
-        )
-        .padding()
-        .background(Theme.bgPrimary)
+        ))
         snapshot(view, name: "111h-model-behavior-defaults", size: CGSize(width: 393, height: 620))
     }
 
     func testModelBehaviorEditorSaveError() {
-        let view = ModelBehaviorEditor(
+        let view = groupedRowsPage(ModelBehaviorEditor(
             assignment: "openai/gpt-example-frontier",
             metadata: PreviewMocks.modelReasoningControls,
             initialValues: PreviewMocks.modelReasoningValues,
             previewError: "The model changed while these settings were open. Reload and try again."
-        )
-        .padding()
-        .background(Theme.bgPrimary)
+        ))
         snapshot(view, name: "111i-model-behavior-error", size: CGSize(width: 393, height: 620))
     }
 
     func testModelBehaviorEditorLightAppearance() {
-        let view = ModelBehaviorEditor(
+        let view = groupedRowsPage(ModelBehaviorEditor(
             assignment: "openai/gpt-example-frontier",
             metadata: PreviewMocks.modelReasoningControls,
             initialValues: PreviewMocks.modelReasoningValues
-        )
-        .padding()
-        .background(Theme.bgPrimary)
+        ))
         .preferredColorScheme(.light)
         snapshot(view, name: "111j-model-behavior-light", size: CGSize(width: 393, height: 620))
     }
 
     func testModelBehaviorEditorExclusiveOptions() {
-        let view = ModelBehaviorEditor(
+        let view = groupedRowsPage(ModelBehaviorEditor(
             assignment: "openrouter/fictional-reasoning-model",
             metadata: PreviewMocks.modelExclusiveReasoningControls,
             initialValues: ModelBehaviorValues(reasoningEffort: "high")
-        )
-        .padding()
-        .background(Theme.bgPrimary)
+        ))
         snapshot(view, name: "111k-model-behavior-exclusive", size: CGSize(width: 393, height: 620))
     }
 
     func testModelBehaviorEditorOffDisablesCompactEffort() {
-        let view = ModelBehaviorEditor(
+        let view = groupedRowsPage(ModelBehaviorEditor(
             assignment: "openai/gpt-example-frontier",
             metadata: ModelBehaviorEditor.previewCompactControls,
             initialValues: ModelBehaviorValues(reasoningEnabled: false)
-        )
-        .padding()
-        .background(Theme.bgPrimary)
+        ))
         snapshot(view, name: "111p-model-behavior-off-compact", size: CGSize(width: 393, height: 460))
     }
 
     func testModelBehaviorEditorMissingSavedControlDisablesOfferedControls() {
-        let view = ModelBehaviorEditor(
+        let view = groupedRowsPage(ModelBehaviorEditor(
             assignment: "openai/gpt-example-frontier",
             metadata: ModelControls(
                 providerId: "openai",
@@ -8129,27 +8137,23 @@ final class PreviewSnapshotTests: XCTestCase {
                 controls: [ModelControl(key: "reasoningEnabled", type: "boolean", label: "Reasoning")]
             ),
             initialValues: ModelBehaviorValues(reasoningEffort: "retired-option")
-        )
-        .padding()
-        .background(Theme.bgPrimary)
+        ))
         snapshot(view, name: "111r-model-behavior-disabled-until-reset", size: CGSize(width: 393, height: 460))
     }
 
     func testModelBehaviorEditorConflictKeepsDraftAndDisablesControls() {
-        let view = ModelBehaviorEditor(
+        let view = groupedRowsPage(ModelBehaviorEditor(
             assignment: "openai/gpt-example-frontier",
             metadata: ModelBehaviorEditor.previewCompactControls,
             initialValues: ModelBehaviorValues(reasoningEffort: "high"),
             previewConflict: true,
             previewEffortChoice: "medium"
-        )
-        .padding()
-        .background(Theme.bgPrimary)
+        ))
         snapshot(view, name: "111s-model-behavior-conflict", size: CGSize(width: 393, height: 490))
     }
 
     func testAssignedModelCardKeepsControlsWhenBackendUnavailable() {
-        let view = AssignedModelBehaviorCard(
+        let view = groupedRowsPage(AssignedModelRows(
             behavior: ModelManagement.ActiveBehavior(
                 assignment: "openai/gpt-example-frontier",
                 metadata: ModelBehaviorEditor.previewCompactControls,
@@ -8162,15 +8166,14 @@ final class PreviewSnapshotTests: XCTestCase {
                 available: false,
                 configured: true
             ),
+            unavailable: true,
             unavailableReason: "Backend unreachable"
-        )
-        .padding()
-        .background(Theme.bgPrimary)
+        ))
         snapshot(view, name: "111q-assigned-model-unavailable-controls", size: CGSize(width: 393, height: 540))
     }
 
     func testAssignedModelCardWithoutConfigurableControls() {
-        let view = AssignedModelBehaviorCard(
+        let view = groupedRowsPage(AssignedModelRows(
             behavior: ModelManagement.ActiveBehavior(
                 assignment: "northstar/chat-v1",
                 metadata: ModelControls(providerId: "unknown", source: "unknown", reasoning: nil, controls: []),
@@ -8183,44 +8186,37 @@ final class PreviewSnapshotTests: XCTestCase {
                 available: true,
                 configured: true
             ),
+            unavailable: false,
             unavailableReason: nil
-        )
-        .padding()
-        .background(Theme.bgPrimary)
+        ))
         snapshot(view, name: "111t-assigned-model-without-controls", size: CGSize(width: 393, height: 220))
     }
 
     func testModelBehaviorEditorNoBudgetEnforcement() {
-        let view = ModelBehaviorEditor(
+        let view = groupedRowsPage(ModelBehaviorEditor(
             assignment: "nvidia/nemotron-example",
             metadata: PreviewMocks.modelUnlimitedBudgetControls,
             initialValues: ModelBehaviorValues(reasoningBudgetTokens: -1)
-        )
-        .padding()
-        .background(Theme.bgPrimary)
+        ))
         snapshot(view, name: "111m-model-behavior-no-budget-enforcement", size: CGSize(width: 393, height: 620))
     }
 
     func testModelBehaviorEditorCanResetMissingCatalogOptions() {
-        let view = ModelBehaviorEditor(
+        let view = groupedRowsPage(ModelBehaviorEditor(
             assignment: "openai/gpt-example-frontier",
             metadata: ModelControls(providerId: "unknown", source: "unknown", reasoning: nil, controls: []),
             initialValues: ModelBehaviorValues(reasoningEffort: "retired-option")
-        )
-        .padding()
-        .background(Theme.bgPrimary)
+        ))
         snapshot(view, name: "111n-model-behavior-reset-missing", size: CGSize(width: 393, height: 400))
     }
 
     func testModelBehaviorEditorBlocksSaveForRetiredEffort() {
-        let view = ModelBehaviorEditor(
+        let view = groupedRowsPage(ModelBehaviorEditor(
             assignment: "openai/gpt-example-frontier",
             metadata: PreviewMocks.modelReasoningControls,
             initialValues: ModelBehaviorValues(reasoningEffort: "retired-option"),
             previewReasoningChoice: "on"
-        )
-        .padding()
-        .background(Theme.bgPrimary)
+        ))
         snapshot(view, name: "111o-model-behavior-retired-effort", size: CGSize(width: 393, height: 620))
     }
 
@@ -9231,7 +9227,7 @@ final class PreviewSnapshotTests: XCTestCase {
         snapshot(view, name: "111uk-privacy-policy-refresh-failed", size: CGSize(width: 393, height: 900))
     }
 
-    // MARK: - Model picker — two-level flow (backend grid → model list)
+    // MARK: - Model picker — the sheet and each provider's page
 
     func testAgentModelDefaultsAndOverrides() {
         for overridden in [false, true] {
@@ -9268,9 +9264,8 @@ final class PreviewSnapshotTests: XCTestCase {
         snapshot(view.environment(AppStore.preview()), name: "111-reviewer-override", size: CGSize(width: 393, height: 1300))
     }
 
-    /// Pane 1: the backend grid. Tiles for Local, Anthropic, and each HTTP
-    /// backend (count or URL subtitle), the "+ Add HTTP backend" button, and the
-    /// Clear-assignment affordance.
+    /// The sheet: the model in use with its settings, every provider, Add
+    /// backend, and Clear assignment alone at the end.
     func testModelPickerBackendGrid() throws {
         let view = try ModelPickerSheet(
             cap: XCTUnwrap(ModelsPreviewData.capabilities.first { $0.role == "agent" }),
@@ -9281,8 +9276,8 @@ final class PreviewSnapshotTests: XCTestCase {
         snapshot(view.environment(AppStore.preview()), name: "111c-model-picker-backend-grid")
     }
 
-    /// Pane 2: the model list for an HTTP backend — the Back row, the search
-    /// field, the role-matching options, and the custom-model-id "Use" affordance.
+    /// An HTTP backend's page: the search field, the role-matching models, and
+    /// a model id typed by hand.
     func testModelPickerModelList() throws {
         let view = try ModelPickerSheet(
             cap: XCTUnwrap(ModelsPreviewData.capabilities.first { $0.role == "agent" }),
@@ -9294,7 +9289,7 @@ final class PreviewSnapshotTests: XCTestCase {
         snapshot(view.environment(AppStore.preview()), name: "111d-model-picker-model-list")
     }
 
-    /// A gateway on a Mac: the built-in model's card, its pane, and the pane when it needs setup.
+    /// A gateway on a Mac: the built-in model's row, its page, and the page when it needs setup.
     func testModelPickerNativeRuntimes() throws {
         for (name, role, issue, selected) in [
             ("111v-model-picker-native-grid", "transcriber", String?.none, String?.none),
@@ -9311,8 +9306,7 @@ final class PreviewSnapshotTests: XCTestCase {
         }
     }
 
-    /// Pane 1 with "Recently used": the flat provider-glyph + model + Use rows
-    /// above the backend grid (not cards). A render smoke test — `snapshot()`
+    /// The sheet with "Recently used" over the providers. A render smoke test — `snapshot()`
     /// writes PNGs for the self-critique loop and asserts nothing, so the
     /// mapping itself is pinned by `ModelManagementTests` instead.
     func testModelPickerRecentlyUsed() throws {
@@ -9327,6 +9321,54 @@ final class PreviewSnapshotTests: XCTestCase {
         snapshot(view.environment(AppStore.preview()), name: "111f-model-picker-recently-used")
     }
 
+    /// What was asked for last is said on the sheet it was asked on, and the sheet still reads at the largest text.
+    func testModelPickerOutcomeAndLargeText() throws {
+        let agent = try XCTUnwrap(ModelsPreviewData.capabilities.first { $0.role == "agent" })
+        let failed = ModelPickerSheet(
+            cap: agent,
+            overview: ModelsPreviewData.overview(),
+            currentlyConfigured: true,
+            outcome: ActionOutcome(text: "Assign failed: the gateway could not be reached.", failed: true),
+            previewSelectedBackend: nil,
+            previewRecent: ModelsPreviewData.recentEntries()
+        )
+        snapshot(failed.environment(AppStore.preview()), name: "111y-model-picker-outcome", size: CGSize(width: 393, height: 1300))
+        snapshot(
+            failed.environment(AppStore.preview()).environment(\.dynamicTypeSize, .accessibility3),
+            name: "111y-model-picker-large-text",
+            size: CGSize(width: 393, height: 2600)
+        )
+        for (role, provider) in [("agent", "vllm"), ("embedder", "local")] {
+            let page = try ModelPickerSheet(
+                cap: XCTUnwrap(ModelsPreviewData.capabilities.first { $0.role == role }),
+                overview: ModelsPreviewData.overview(),
+                system: ModelsPreviewData.systemInfo(),
+                currentlyConfigured: true,
+                previewSelectedBackend: provider
+            )
+            snapshot(
+                page.environment(AppStore.preview()).environment(\.dynamicTypeSize, .accessibility3),
+                name: "111y-model-provider-\(provider)-large-text",
+                size: CGSize(width: 393, height: 1500)
+            )
+        }
+    }
+
+    func testModelsLargeText() {
+        for health in [ModelHealth?.none, PreviewMocks.modelHealth] {
+            let view = NavigationStack {
+                ModelsView(previewOverview: ModelsPreviewData.overview(health: health))
+            }
+            .environment(AppStore.preview())
+            .environment(\.dynamicTypeSize, .accessibility3)
+            snapshot(
+                view,
+                name: health == nil ? "111z-models-large-text" : "111z-models-health-large-text",
+                size: CGSize(width: 393, height: 2400)
+            )
+        }
+    }
+
     func testModelPickerAssignedWithoutControls() throws {
         let view = try ModelPickerSheet(
             cap: XCTUnwrap(ModelsPreviewData.capabilities.first { $0.role == "agent" }),
@@ -9339,9 +9381,8 @@ final class PreviewSnapshotTests: XCTestCase {
         snapshot(view.environment(AppStore.preview()), name: "111u-model-picker-assigned-without-controls")
     }
 
-    /// Pane 2, the Local backend: the install/cancel/uninstall + use list, with
-    /// one model installed (Use/Remove), one downloading (progress + Cancel), and
-    /// one available with a fit warning (Install).
+    /// The local models' page: one on the gateway's computer (use, remove), one
+    /// downloading (progress, Cancel), and one to install with a fit warning.
     func testModelPickerLocalLifecycle() throws {
         let view = try ModelPickerSheet(
             cap: XCTUnwrap(ModelsPreviewData.capabilities.first { $0.role == "embedder" }),
@@ -9363,7 +9404,6 @@ final class PreviewSnapshotTests: XCTestCase {
                 backends: BackendsPreviewData.backends(),
                 presets: BackendsPreviewData.presets()
             )
-            .background(Theme.bgPrimary.ignoresSafeArea())
             .navigationTitle("Backends")
             .navigationBarTitleDisplayMode(.inline)
         }
@@ -9373,7 +9413,6 @@ final class PreviewSnapshotTests: XCTestCase {
     func testBackendsEmpty() {
         let view = NavigationStack {
             BackendsContent(backends: [], presets: BackendsPreviewData.presets())
-                .background(Theme.bgPrimary.ignoresSafeArea())
                 .navigationTitle("Backends")
                 .navigationBarTitleDisplayMode(.inline)
         }
@@ -9381,8 +9420,8 @@ final class PreviewSnapshotTests: XCTestCase {
     }
 
     func testAddBackendSheet() {
-        // The add-backend preset grid (first step): one card per provider in
-        // `presets` — those with decision models say so — plus the "Custom" card.
+        // One row per provider in `presets` — those with decision models say so —
+        // plus "Custom".
         let view = AddBackendSheet(presets: DecisionPreviewData.presets)
         snapshot(view.environment(AppStore.preview()), name: "112c-add-backend-preset-grid")
     }
@@ -9401,7 +9440,6 @@ final class PreviewSnapshotTests: XCTestCase {
     func testConfidentialModelsCapabilityList() {
         let view = NavigationStack {
             ModelsContent(overview: ConfidentialPreviewData.overview())
-                .background(Theme.bgPrimary.ignoresSafeArea())
                 .navigationTitle("Models")
                 .navigationBarTitleDisplayMode(.inline)
         }
@@ -9412,7 +9450,6 @@ final class PreviewSnapshotTests: XCTestCase {
     func testConfidentialBackendsList() {
         let view = NavigationStack {
             BackendsContent(backends: ConfidentialPreviewData.backendRows(), presets: ConfidentialPreviewData.presets)
-                .background(Theme.bgPrimary.ignoresSafeArea())
                 .navigationTitle("Backends")
                 .navigationBarTitleDisplayMode(.inline)
         }
@@ -9483,11 +9520,9 @@ final class PreviewSnapshotTests: XCTestCase {
     }
 
     func testBackendsServingChatAndDecisionModels() {
-        // One list: each row says whether it serves chat models, decision
-        // models or both; a decision-only row has no Test button.
+        // One list: a server that answers only decisions says so.
         let view = NavigationStack {
             BackendsContent(backends: DecisionPreviewData.backendRows(), presets: DecisionPreviewData.presets)
-                .background(Theme.bgPrimary.ignoresSafeArea())
                 .navigationTitle("Backends")
                 .navigationBarTitleDisplayMode(.inline)
         }
@@ -9495,15 +9530,16 @@ final class PreviewSnapshotTests: XCTestCase {
     }
 
     func testBackendsWithProviderCredentials() {
-        // The full Backends screen body: HTTP backends + the provider-credential
-        // section (one configured, one not).
+        // The full page: the coding agents, the model servers, and the providers'
+        // keys (one set, one not).
         let view = NavigationStack {
             BackendsContent(
                 backends: BackendsPreviewData.backends(),
+                codex: BackendsPreviewData.populatedOverview().inference.codex,
+                claudeCode: PreviewMocks.claudeCodeSignedOut,
                 credentials: BackendsPreviewData.credentials(),
                 presets: BackendsPreviewData.presets()
             )
-            .background(Theme.bgPrimary.ignoresSafeArea())
             .navigationTitle("Backends")
             .navigationBarTitleDisplayMode(.inline)
         }
@@ -9515,63 +9551,119 @@ final class PreviewSnapshotTests: XCTestCase {
         snapshot(view.environment(AppStore.preview()), name: "112e-set-credential-form")
     }
 
-    func testCodexSetupPendingLogin() {
-        let view = CodexSetupSheet(
-            status: CodexBackendStatus(
-                configured: true,
-                status: "unreachable",
-                loggedIn: false,
-                models: [],
-                reason: "OpenAI login pending."
-            ),
-            flow: CodexLoginFlow(
-                id: "flow_1",
-                status: "pending",
-                verificationUri: "https://auth.openai.com/codex/device",
-                userCode: "ABCD-12345",
-                expiresAt: "2026-07-03T12:15:00Z"
-            ),
-            autoChecking: true
+    // MARK: - The pages the Backends list opens
+
+    /// Codex waiting for its sign-in, signed out, connected with a program to update, and after a failure.
+    func testCodexPages() {
+        let store = AppStore.preview()
+        func shot(
+            _ name: String,
+            _ status: CodexBackendStatus?,
+            flow: CodexLoginFlow? = nil,
+            runtime: GatewaySettingsResource<CodexRuntimeUpdate>? = nil,
+            outcome: ActionOutcome? = nil
+        ) {
+            let view = NavigationStack {
+                CodexPage(status: status, flow: .constant(flow), runtime: runtime, outcome: outcome)
+            }
+            snapshot(view.environment(store), name: name)
+        }
+        let connected = BackendsPreviewData.populatedOverview().inference.codex
+        shot("112h-codex-pending-login", BackendsPreviewData.codexSignedOut, flow: BackendsPreviewData.codexLogin)
+        shot("112h-codex-signed-out", BackendsPreviewData.codexSignedOut)
+        shot("112h-codex-connected", connected, runtime: PreviewMocks.codexRuntime)
+        shot(
+            "112h-codex-failed",
+            BackendsPreviewData.codexSignedOut,
+            outcome: ActionOutcome(text: "Codex login failed: the code expired.", failed: true)
         )
-        snapshot(view.environment(AppStore.preview()), name: "112h-codex-setup-pending-login")
     }
 
-    // MARK: - Behavioral capability verify
-
-    /// The pushed backend detail: the backend header + the "Verify capabilities"
-    /// section, one (model, role) row idle, one with an in-verdict supported
-    /// result. The verify rows live here now, not inline on the summary card.
-    func testBackendDetailVerify() throws {
-        let backend = try XCTUnwrap(BackendsPreviewData.backends().first { $0.key == "northstar" })
-        let view = NavigationStack {
-            BackendDetailView(
-                row: backend,
-                verifyStates: [
-                    "northstar/llama-vision-8b/agent": .verdict(
-                        supported: true,
-                        detail: "Chat completion returned 1 choice."
-                    ),
-                ]
-            )
-            .environment(AppStore.preview())
-        }
-        snapshot(view.environment(AppStore.preview()), name: "112f-backend-detail-verify")
+    func testClaudeCodePage() {
+        let view = NavigationStack { ClaudeCodePage(status: PreviewMocks.claudeCodeSignedOut) }
+        snapshot(view.environment(AppStore.preview()), name: "112n-claude-code-signed-out")
     }
 
-    /// The four verify states side by side, each a standalone `VerifyRow`:
-    /// verified-supported, verified-unsupported, in-flight, and error.
-    func testVerifyRowStates() {
-        let target = BackendsPreviewData.verifyTarget()
-        let view = VStack(alignment: .leading, spacing: 12) {
-            VerifyRow(target: target, state: .verdict(supported: true, detail: "embeddings endpoint · dim 1024"))
-            VerifyRow(target: target, state: .verdict(supported: false, detail: "HTTP 404: model not found"))
-            VerifyRow(target: target, state: .verifying)
-            VerifyRow(target: target, state: .error("network error"))
+    func testProviderKeyPages() {
+        for entry in BackendsPreviewData.credentials() {
+            let view = NavigationStack { ProviderKeyPage(entry: entry) }
+            snapshot(view.environment(AppStore.preview()), name: "112o-provider-key-\(entry.configured ? "set" : "not-set")")
         }
-        .padding(Theme.Spacing.lg)
-        .frame(width: 380)
-        .background(Theme.bgSecondary)
-        snapshot(view.environment(AppStore.preview()), name: "112g-verify-row-states")
+    }
+
+    func testAddBackendForms() {
+        for (name, choice) in [("custom", AddBackendSheet.Choice.custom), ("both-apis", .preset("fireworks"))] {
+            let view = AddBackendSheet(presets: DecisionPreviewData.presets, previewChoice: choice)
+            snapshot(view.environment(AppStore.preview()), name: "112p-add-backend-\(name)")
+        }
+    }
+
+    /// One server's page: tested with its models checked, one that could not be reached and could not be removed, a
+    /// confidential one with its proof, and one that serves only decision models.
+    func testBackendPages() throws {
+        let store = AppStore.preview()
+        let servers = BackendsPreviewData.backends()
+        let checks = BackendChecks(
+            probes: ["northstar": .ok(2), "studio-local": .fail("Connection refused")],
+            verifies: [
+                "northstar/llama-vision-8b/agent": .verdict(supported: true, detail: "Chat completion returned 1 choice."),
+                "deepseek/example-embed-v1/embedder": .verdict(supported: false, detail: "HTTP 404: model not found"),
+                "deepseek/example-chat-v1/agent": .error("network error"),
+            ]
+        )
+        func shot(
+            _ row: ModelManagement.BackendRow,
+            _ name: String,
+            proof: GatewaySettingsResource<BackendAttestation>? = nil,
+            failure: String? = nil,
+            height: CGFloat = 852
+        ) {
+            let view = NavigationStack {
+                BackendPage(
+                    name: row.key, row: row, checks: .constant(checks), proof: proof, evidenceOpen: proof != nil, failure: failure
+                )
+            }
+            snapshot(view.environment(store), name: name, size: CGSize(width: 393, height: height))
+        }
+        try shot(XCTUnwrap(servers.first { $0.key == "northstar" }), "112f-backend-tested")
+        try shot(XCTUnwrap(servers.first { $0.key == "deepseek" }), "112f-backend-checks-failed", height: 1000)
+        try shot(
+            XCTUnwrap(servers.first { $0.key == "studio-local" }),
+            "112f-backend-unreachable",
+            failure: "Remove failed: the gateway could not be reached."
+        )
+        try shot(
+            XCTUnwrap(ConfidentialPreviewData.backendRows().first(where: \.status.isConfidential)),
+            "112f-backend-confidential",
+            proof: PreviewMocks.attestation,
+            height: 1700
+        )
+        try shot(
+            XCTUnwrap(DecisionPreviewData.backendRows().first { !$0.status.servesOpenAI }), "112f-backend-decisions-only"
+        )
+    }
+
+    func testBackendPagesLargeText() throws {
+        let store = AppStore.preview()
+        let row = try XCTUnwrap(BackendsPreviewData.backends().first { $0.key == "northstar" })
+        let pages: [(String, AnyView)] = [
+            ("list", AnyView(BackendsContent(
+                backends: BackendsPreviewData.backends(),
+                codex: BackendsPreviewData.codexSignedOut,
+                claudeCode: PreviewMocks.claudeCodeSignedOut,
+                credentials: BackendsPreviewData.credentials()
+            ))),
+            ("server", AnyView(BackendPage(
+                name: row.key, row: row, checks: .constant(BackendChecks(probes: [row.key: .ok(2)]))
+            ))),
+            ("codex", AnyView(CodexPage(
+                status: BackendsPreviewData.codexSignedOut, flow: .constant(BackendsPreviewData.codexLogin)
+            ))),
+        ]
+        for (name, page) in pages {
+            let view = NavigationStack { page }.environment(store).environment(\.dynamicTypeSize, .accessibility3)
+            snapshot(view, name: "112q-backends-large-text-\(name)", size: CGSize(width: 393, height: 1900))
+        }
     }
 
     func testProviderGlyphs() {
@@ -9877,11 +9969,11 @@ final class PreviewSnapshotTests: XCTestCase {
 
     // MARK: - Main menu drawer
 
-    /// Privacy is an ungated row, and carries the count of decisions waiting
-    /// on the owner so a held answer is not found only by going looking.
-    func testMainMenuDrawerPrivacyBadge() {
+    /// The first row counts what waits for the owner's approval, so a held
+    /// answer is not found only by going looking.
+    func testMainMenuDrawerApprovalsWaiting() {
         let store = AppStore.preview(
-            privacyPendingCount: 2,
+            pendingDecisions: PreviewMocks.pendingDecisions,
             agentPreview: PreviewMocks.agentConversationsRich
         )
         let view = ZStack(alignment: .leading) {
@@ -9893,7 +9985,7 @@ final class PreviewSnapshotTests: XCTestCase {
             )
             .frame(width: MenuReveal.menuWidth(forContainerWidth: 393), alignment: .leading)
         }
-        snapshot(view.environment(store), name: "99a-main-menu-drawer-privacy-badge")
+        snapshot(view.environment(store), name: "99a-main-menu-drawer-approvals")
     }
 
     // MARK: - Quick capture ("Tell Omnesis")

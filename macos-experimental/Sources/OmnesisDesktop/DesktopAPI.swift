@@ -231,6 +231,8 @@ struct DesktopDescriptor: Decodable, Equatable, Identifiable {
     let hasResolveAccountId: Bool?
     let acceptsAuthCode: Bool?
     let multiDeviceMode: String?
+    /// Each computer has at most one.
+    let singleInstance: Bool?
     let authType: String?
     let experimental: Bool?
     let provider: Provider?

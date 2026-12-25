@@ -472,7 +472,7 @@ internal sealed class ComposerView : WinView<ComposerProps>
     private readonly Button send = NewTool(Symbols.Up, "Send", "AccentButtonStyle");
     private readonly Button stop = NewTool(Symbols.GlyphOf(SymbolName.Stop), "Stop", "DefaultButtonStyle");
     private ComposerProps? shown;
-    private string value = "";
+    private readonly TypedText typed = new();
     private bool focused;
     private bool dropping;
     private bool landing;
@@ -568,12 +568,11 @@ internal sealed class ComposerView : WinView<ComposerProps>
     public override void Update(ComposerProps props, PropertyChanges changes)
     {
         shown = props;
-        value = props.Value;
-        if (Text != value)
+        if (typed.Show(props.Value, Text) is { } text)
         {
             int caret = box.SelectionStart;
             bool atEnd = caret == box.Text.Length;
-            box.Text = value;
+            box.Text = text;
             box.SelectionStart = atEnd ? box.Text.Length : Math.Min(caret, box.Text.Length);
         }
 
@@ -683,14 +682,12 @@ internal sealed class ComposerView : WinView<ComposerProps>
         if (!CanSubmit()) return;
         // The field reports a change a little later than the key that made it, which can be after this one.
         TakeText();
-        events.Submit(value);
+        events.Submit(typed.Agreed);
     }
 
     private void TakeText()
     {
-        if (Text == value) return;
-        value = Text;
-        events.Change(value);
+        if (typed.Take(Text)) events.Change(typed.Agreed);
     }
 
     private bool CanSubmit() =>

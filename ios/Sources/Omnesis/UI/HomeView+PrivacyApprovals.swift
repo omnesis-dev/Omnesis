@@ -6,8 +6,36 @@ import Foundation
 #if canImport(SwiftUI) && canImport(UIKit)
 import SwiftUI
 
+/// One waiting privacy decision, opened by the app rather than by the owner.
+@available(iOS 17.0, *)
+struct PrivacyApprovalPresentation: Identifiable {
+    let id: String
+    var approvalKind: NotificationApprovalKind = .answer
+    /// Set for a change an agent asked for to a watch's instructions: the
+    /// watch whose page opens on it.
+    var instructionChangeWatchId: String?
+    var taskWatchId: String?
+}
+
 @available(iOS 17.0, *)
 extension HomeView {
+    /// Open the place that decides one kind of waiting approval. A single request to connect opens itself, and of
+    /// several the newest does: each review closes back onto what is left.
+    func openApproval(_ kind: WaitingApprovalKind) {
+        switch kind {
+        case .devices:
+            invalidateAutomaticForegroundWork()
+            PendingPairingRequests.shared.requestOpen()
+            settingsDestination = .devices
+        case .access:
+            let now = Int64(Date().timeIntervalSince1970 * 1000)
+            let waiting = accessLivePendingRequests(store.pendingAccessRequests, nowMillis: now)
+            if let newest = accessNewestPendingRequest(waiting) { reviewPendingAccessRequest(newest) }
+        case .answers: selection = .privacy
+        case .watches, .changes, .tasks: selection = .watches
+        }
+    }
+
     /// Offer a waiting privacy decision on foreground entry or an approval invalidation.
     /// `PrivacyApprovalAutoOpenPolicy` carries the rule. The gate is re-checked
     /// after the ledger read because a notification tap can land while that

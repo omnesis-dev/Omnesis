@@ -13,6 +13,7 @@
     { "path": "../attachments" },
     { "path": "../gateway-client" },
     { "path": "../providers/google" },
+    { "path": "../providers/google-activity" },
     { "path": "../providers/screen-time" }
   ]
 }

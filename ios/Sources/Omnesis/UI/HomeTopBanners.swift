@@ -12,11 +12,14 @@ import UIKit
 struct HomeTopBanners: View {
     @Environment(AppStore.self) private var store
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.menuPresentation) private var menu
     /// Which waiting access requests the banner was dismissed for.
     @State private var accessBannerState = AccessPendingRequestBannerState()
     /// Which waiting pairing requests the banner was dismissed for.
     @State private var pairingBannerState = PairingRequestBannerState()
     private let pairingRequests = PendingPairingRequests.shared
+    /// Off while the section below already lists what waits for the owner.
+    var showsApprovals = true
     /// Opens the review sheet on a request the access banner named.
     let onReviewAccess: (AccessPendingRequest) -> Void
     let onOpenSettings: (SettingsDestination) -> Void
@@ -51,8 +54,13 @@ struct HomeTopBanners: View {
             )) { await watchPairingRequests() }
     }
 
-    /// Everything there is to say, the most urgent first.
+    /// Everything there is to say, the most urgent first. What waits for approval is left to the menu's own row while
+    /// that is on screen beside the section.
     private var notices: [HomeNotice] {
+        (showsApprovals && !menu.showsSidebar ? approvalNotices : []) + problemNotices
+    }
+
+    private var approvalNotices: [HomeNotice] {
         var notices: [HomeNotice] = []
         if let offer = accessBannerState.offer(from: store.pendingAccessRequests, nowMillis: Int64(nowMillis)) {
             notices.append(HomeNotice(id: "access") {
@@ -70,6 +78,11 @@ struct HomeTopBanners: View {
         ) {
             notices.append(HomeNotice(id: "pairing") { pairingBanner(offer) })
         }
+        return notices
+    }
+
+    private var problemNotices: [HomeNotice] {
+        var notices: [HomeNotice] = []
         if !store.degradedSourcePermissions.isEmpty {
             notices.append(HomeNotice(id: "permissions") {
                 attentionBanner(problems: store.degradedSourcePermissions, warning: nil)

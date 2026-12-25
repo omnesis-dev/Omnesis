@@ -90,7 +90,7 @@ class WatchPageClientTest {
             """{"restamped":[{"id":"a","resumed":true},{"id":"b","resumed":false}],"refused":[{"id":"c"}]}""",
             """{"test":{"route":{"kind":"webhook"},"results":[{"host":"a.example.com","delivered":false,"failure":"timeout"},{}]}}""",
         )
-        repeat(2) { server.enqueue(MockResponse().setResponseCode(204)) }
+        server.enqueue(MockResponse().setResponseCode(204))
         val api = client()
         assertEquals("owner", api.setPaused("w1", true).pausedBy)
         api.setPaused("w1", false)
@@ -100,13 +100,12 @@ class WatchPageClientTest {
         val test = api.testRoute("w1")
         assertEquals(listOf("timeout"), test.results.map { it.failure })
         api.remove("w1")
-        api.purgeRecord("sub_1")
         assertEquals(
             listOf(
                 "POST $root/pause", "POST $root/resume", "POST $root/restamp", "POST /admin/watch/restamp",
-                "POST $root/route-test", "DELETE $root", "DELETE /admin/privacy/subscriptions/sub_1",
+                "POST $root/route-test", "DELETE $root",
             ),
-            List(7) { sent() },
+            List(6) { sent() },
         )
     }
 

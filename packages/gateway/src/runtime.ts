@@ -1447,7 +1447,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     // manager bring the gateway back.
     onFatal: () => requestShutdown(1),
   });
-  await analyticsDb.open();
+  await withActivity("startup.analytics", () => analyticsDb.open());
   complete("analytics");
   // A rekey changes temporal projection ids in DuckDB; the annotations linking
   // them live in SQLite and follow through the move ledger. Draining it at boot
@@ -1612,7 +1612,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
   // server starts. Establish its first immutable revision before mounting any
   // route so overview, consent, token issuance, and invocation all observe the
   // same initialized authorization state on a fresh gateway.
-  await subscriptionsPolicyStore.get();
+  await withActivity("startup.privacyPolicy", () => subscriptionsPolicyStore.get());
 
   // Decision model — typed judgements (TypeSafe, a local or HTTP chat model read
   // through its token probabilities, or recorded replay). The Brain's worth gate
@@ -1758,7 +1758,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
   boot.ownCleanup(new OptionalServiceCleanup("Storage history cleanup", () => historyCleanupOwner));
   // Restore only the small set of unfinished ownership fences before any
   // AgentService can admit a resume; deletion remains background work.
-  await historyCleanup.initialize();
+  await withActivity("startup.historyCleanup", () => historyCleanup.initialize());
   phase("agent");
   const conversationCleanupOwner = {
     cleanupFailure: (): unknown => {
@@ -1787,7 +1787,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
   );
   try {
     boot.signal.throwIfAborted();
-    await agentLifecycle.bootAgent();
+    await withActivity("startup.agent", () => agentLifecycle.bootAgent());
   } finally {
     // The lifecycle may install its service asynchronously. Enroll only after
     // that operation settles, so partial cleanup cannot memoize an empty owner.

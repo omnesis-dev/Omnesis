@@ -65,9 +65,6 @@ enum DecisionModelSetup {
         }
     }
 
-    /// What a key typed while adding decisions to a backend becomes.
-    static let sharedKeyNote = "It becomes this backend's key for its OpenAI-compatible and decision APIs."
-
     /// The provider list's line under a backend that can add decision models.
     static func enableSummary(_ backend: ExistingBackend) -> String {
         let provider = backend.preset?.name ?? backend.key
@@ -218,9 +215,6 @@ enum DecisionModelSetup {
     static func typesafeNeedsRemoteConsent(in overview: ModelsOverview) -> Bool {
         overview.inference.allowRemoteInference != true && overview.inference.typesafe?.onHost != true
     }
-
-    static let consentTitle = "Enable cloud inference?"
-    static let consentConfirm = "Enable cloud inference"
 
     /// The portal's cloud-inference consent wording (`cloud-inference-consent.js`).
     static func consentMessage(model: String, provider: String) -> String {

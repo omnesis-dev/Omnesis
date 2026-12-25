@@ -139,6 +139,8 @@ export class DesktopCoordinator {
   private appDeviceBackoffMs = 0;
   /** The owner stopped Omnesis on this Mac; nothing starts it again until they ask. */
   private ownerStopped = false;
+  /** Whether the last status found the library open, so one outage is recorded once. */
+  private wasReady = false;
   /** Whether this app session already started a background service it found not running. */
   private startTried = false;
   /**
@@ -526,6 +528,7 @@ export class DesktopCoordinator {
       const removed = await this.currentLifecycleBlock();
       if (removed) return removed;
       signal.throwIfAborted();
+      this.wasReady = true;
       return {
         phase: "ready",
         installationId: this.profile.instance,
@@ -542,6 +545,10 @@ export class DesktopCoordinator {
       };
     } catch (error) {
       if (signal.aborted) throw error;
+      if (this.wasReady) {
+        this.wasReady = false;
+        log.warn(`The open library did not answer as expected: ${(error as Error).message}`);
+      }
       await this.startOnce(signal);
       return {
         phase: "waiting",

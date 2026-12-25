@@ -147,6 +147,7 @@
         "@omnesis/provider-github",
         "@omnesis/provider-github-synth",
         "@omnesis/provider-google",
+        "@omnesis/provider-google-activity",
         "@omnesis/provider-google-synth",
         "@omnesis/provider-granola",
         "@omnesis/provider-granola-synth",

@@ -1862,9 +1862,133 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
                   source's document and keep the captured page attached to it.
                 </td>
               </tr>
+              <tr>
+                <td>
+                  Google Activity<br /><span class="pill">any collector</span>
+                  <span class="pill">OAuth</span> <span class="pill">experimental</span>
+                </td>
+                <td>
+                  What Google keeps for an account in the European Economic Area, Switzerland or the
+                  United Kingdom: Search, YouTube, Maps, Play and Shopping activity, Chrome history
+                  and bookmarks, starred and labeled places, saved lists, My Maps, Maps reviews,
+                  YouTube subscriptions and playlists, and Play purchases, as analytics tables plus
+                  documents. Offered only when the collector runs with
+                  <code>OMNESIS_EXPERIMENTAL=1</code>. See
+                  <a href="#google-activity">Google Activity</a>.
+                </td>
+              </tr>
             </tbody>
           </table>
         </div>
+
+        <h3 id="google-activity">Google Activity</h3>
+        <p>
+          Google Activity reads what Google holds for your account and offers for export. It is
+          experimental, and the collector offers it only with
+          <code>OMNESIS_EXPERIMENTAL=1</code>. It uses Google's Data Portability API, which Google
+          provides only to accounts in the European Economic Area, Switzerland and the United
+          Kingdom, and not to child accounts, accounts in Advanced Protection, or work and school
+          accounts whose administrator has not enabled it.
+        </p>
+        <div class="term">
+          <pre><span class="t-p">$ </span><span class="t-cmd">omnesis sources add google-activity</span></pre>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>What it reads</th>
+                <th>Analytics table</th>
+                <th>Documents</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>
+                  Activity from
+                  <a href="https://myactivity.google.com/">My Activity</a> (Search, YouTube, Maps,
+                  Play, Shopping) and Chrome's browsing history
+                </td>
+                <td><code>google_activity</code></td>
+                <td>One per product and day</td>
+              </tr>
+              <tr>
+                <td>
+                  Chrome bookmarks, starred places, labeled places (such as Home and Work), saved
+                  lists, places on maps you drew in My Maps, YouTube subscriptions and playlists
+                </td>
+                <td><code>google_saved_items</code></td>
+                <td>One per bookmark folder, list, map layer or playlist</td>
+              </tr>
+              <tr>
+                <td>Reviews you wrote on Google Maps</td>
+                <td><code>google_place_reviews</code></td>
+                <td>One per review</td>
+              </tr>
+              <tr>
+                <td>Google Play purchases</td>
+                <td><code>google_play_purchases</code></td>
+                <td>One per month</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p>
+          Google exports a playlist's videos by their ids, without titles, so a playlist lists links
+          to its videos. Google documents what each export contains but not how its files are laid
+          out; when an export holds no file the source can read, the source says so and names the
+          files it found.
+        </p>
+        <ul>
+          <li>
+            <strong>Your own Google Cloud project.</strong> As with Gmail and Calendar, you supply
+            an OAuth client of your own; the wizard walks through it. You can reuse the project
+            behind <a href="#google-oauth-client">Google's OAuth client</a>, but this source needs
+            the Data Portability API enabled, a billing account linked to the project (the API has
+            no charge), and the consent screen published to Production. It keeps its client ID and
+            secret separately from the Gmail ones, and is a separate connection: Google does not
+            allow this access to be combined with any other in one sign-in.
+          </li>
+          <li>
+            <strong>Signing in.</strong> You enter the account's email address, because Google does
+            not tell an app which account granted this kind of access. On Google's screen you choose
+            what to share and for how long. Choose <strong>180 days</strong>. To add something you
+            left unticked, sign in again; Google then lists only what is not shared yet. Omnesis
+            refuses a consent for a single export, which could not keep anything up to date.
+          </li>
+          <li>
+            <strong>Renewal.</strong> Google ends the access on the date you chose, at most 180 days
+            out. The source shows that date and a notice ahead of it, with a link to the page in
+            your Google account where you can extend the access without signing in again. Once the
+            date passes, the source asks you to sign in again; what it already imported stays.
+          </li>
+          <li>
+            <strong>Freshness.</strong> Google has no way to read any of this as it happens. Omnesis
+            asks Google to build an export of each kind of data, which takes from minutes to a few
+            hours and occasionally days, and Google allows one export per kind per day. For
+            activity, Chrome history and purchases, the first export covers everything Google holds,
+            or everything since the source's age limit, and later ones cover what was added since.
+            Bookmarks, places, lists, maps, reviews, subscriptions and playlists are exported whole
+            each time. Expect a change to appear about a day after it happens.
+          </li>
+          <li>
+            <strong>What is kept.</strong> Only what Google still holds can be exported: activity
+            from before a history setting was turned on, or that Google's auto-delete has removed,
+            is not available. Anything you delete at Google after Omnesis imported it (an activity,
+            a bookmark, a starred place) stays in Omnesis until you delete it there or remove the
+            source.
+          </li>
+          <li>
+            <strong>What is left out.</strong> Addresses and titles are stored without the
+            credentials browsing leaves in them, such as access tokens, one-time codes and
+            password-reset links. The page itself stays in your history.
+          </li>
+          <li>
+            <strong>What a day shows.</strong> In Chrome history and Maps, a page or place that
+            comes up several times in a day is one line with a count. Pages on your own device or a
+            private network are counted but not listed. The analytics table keeps every record.
+          </li>
+        </ul>
 
         <h2 id="phone-device-activity">Phone &amp; device activity</h2>
         <div class="table-wrap">
@@ -2293,6 +2417,13 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
           source type directly. The add flow walks you through the sign-in, API key, QR code or
           operating-system permission the source needs, then starts the first sync.
         </p>
+        <p>
+          In the portal and the phone apps, a source type you have already added reads
+          <strong>Added</strong>, <strong>2 accounts added</strong> or <strong>Paused</strong> in
+          that list. Choosing it opens the source's page, or the list of its accounts when there are
+          several. From there, <strong>Add another account</strong> adds one more, and
+          <strong>Set up on another device</strong> adds a type that keeps one source per machine.
+        </p>
         <div class="term">
           <div class="term-bar"><span></span><span></span><span></span></div>
           <div class="term-body">
@@ -2398,15 +2529,16 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
           portal.
         </p>
         <p>
-          Most sources take <strong>several accounts</strong>. Run the add flow again and sign in
-          with a different account: two mailboxes, two Notion workspaces, or two phone numbers each
-          become their own source, identified as <code>&lt;type&gt;:&lt;account&gt;</code> (for
-          example <code>gmail:maya@example.com</code>) and synced, paused, and removed
-          independently. Your browser may need to be signed out of the platform, or signed in to the
-          account you want, for its account chooser to offer it. Sources that read one local store —
-          the Apple sources, Things, Screen Time, Local Files, and the coding-agent sources — take
-          one account per machine, and show as already configured once set up on that collector. The
-          Apple sources take the Apple Account macOS reports. When
+          Most sources take <strong>several accounts</strong>. Choose
+          <strong>Add another account</strong> on the source's page, or run the CLI's add again, and
+          sign in with a different account: two mailboxes, two Notion workspaces, or two phone
+          numbers each become their own source, identified as
+          <code>&lt;type&gt;:&lt;account&gt;</code> (for example
+          <code>gmail:maya@example.com</code>) and synced, paused, and removed independently. Your
+          browser may need to be signed out of the platform, or signed in to the account you want,
+          for its account chooser to offer it. Sources that read one local store — the Apple
+          sources, Things, Screen Time, Local Files, and the coding-agent sources — take one account
+          per machine. The Apple sources take the Apple Account macOS reports. When
           <code>MobileMeAccounts</code> names no account, discovery reads
           <code>~/Library/Accounts</code>, which needs the collector to have Full Disk Access. A
           named source pauses if its account cannot be verified, is signed out, or is ambiguous; its
@@ -2771,9 +2903,8 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
               <tr>
                 <td>Move</td>
                 <td>
-                  <strong>+ Add source</strong> on the other machine, which offers
-                  <strong>Move</strong>; <strong>Move to another device</strong> on the source's
-                  page in the phone apps; or<br />
+                  <strong>Move to another device</strong>, in the source's menu and on its page in
+                  the portal, or on its page in the phone apps; or<br />
                   <code>omnesis sources move &lt;id&gt; --device &lt;collector&gt;</code>.<br />
                   Hands a source to another collector. Indexed data stays; the old collector stops
                   syncing it, and the new one signs in with its own credentials if the source needs
@@ -2947,19 +3078,20 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
 
         <h3 id="adding-a-device">Adding a device to a source</h3>
         <p>
-          Start <strong>+ Add source</strong> for the source type and pick the new machine as the
-          destination. The flow first discovers which account that machine has. If the account is
-          already configured on another device and the type allows several members, it offers to
-          <strong>join</strong>; a different account becomes a separate source. On a second Mac, for
+          On the source's page, choose <strong>Set up on another device</strong> and pick the new
+          machine. The flow first discovers which account that machine has. If the account is
+          already configured on another device and the type allows several members, that machine
+          joins the source; a different account becomes a separate source. On a second Mac, for
           example, the same iCloud account joins Apple Notes, while a different iCloud account
-          becomes a second Apple Notes source. For a type that allows one machine at a time, the
-          flow names the current host and offers to move the source.
+          becomes a second Apple Notes source. A type that allows one machine at a time is moved
+          instead, with <strong>Move to another device</strong>.
         </p>
         <p>
           From the CLI, <code>omnesis sources join &lt;id&gt; --device &lt;device&gt;</code> adds a
-          member, and <strong>Join a device…</strong> in the source's menu in the portal, or
-          <strong>Add another device</strong> on the source's page in the phone apps, does the same.
-          Each member syncs with its own credentials, so if the source needs a sign-in, run
+          member, and <strong>Join a device…</strong> in the source's menu or on its page in the
+          portal, or <strong>Add another device</strong> on the source's page in the phone apps,
+          does the same. Each member syncs with its own credentials, so if the source needs a
+          sign-in, run
           <code
             >omnesis sources reauth &lt;provider&gt;:&lt;account&gt; --device &lt;device&gt;</code
           >
@@ -2970,10 +3102,9 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
         <p>
           A source that reads a folder on each machine — Claude Code, Codex, and Pi sessions, or a
           custom Things database — asks for that path once the destination is chosen, and the path
-          belongs to that member only. Where <strong>+ Add source</strong> offers
-          <strong>Configure &lt;device&gt;</strong>, use it to change one member's path without
-          touching the others. The shorter <code>omnesis sources join</code> uses the source's
-          default path.
+          belongs to that member only. In the portal, <strong>Settings…</strong> in the source's
+          menu changes one member's path without touching the others. The shorter
+          <code>omnesis sources join</code> uses the source's default path.
         </p>
         <p>
           Phones are different: each phone and tablet is paired separately, and phone sources are

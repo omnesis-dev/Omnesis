@@ -19,14 +19,14 @@ data class MergeCandidate(
     val id: String,
     /** Connected-component id; pairs sharing it are one cluster decision. */
     val clusterId: String? = null,
+    /** `pending`, `accepted` or `denied`. */
+    val status: String? = null,
     val resolvedSideA: List<MergeRulePerson> = emptyList(),
     val resolvedSideB: List<MergeRulePerson> = emptyList(),
     val adjudicationVerdict: String? = null,
     val adjudicationReason: String? = null,
     /** ISO-8601. */
     val adjudicatedAt: String? = null,
-    /** The assistant left this pair for the owner to decide. */
-    val needsOperator: Boolean? = null,
     @Serializable(with = LenientMergeJudgementSerializer::class)
     val judgement: MergeJudgement? = null,
 )

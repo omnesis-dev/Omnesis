@@ -33,6 +33,7 @@ export const shell = {
   "shell.nav.recordings": "녹음",
   "shell.nav.tasks": "작업",
   "shell.nav.watches": "Watch",
+  "shell.nav.approvals": "승인 대기 중",
   "shell.nav.privacy": "감사",
   "shell.nav.debug": "디버그",
   "shell.nav.settings": "설정",

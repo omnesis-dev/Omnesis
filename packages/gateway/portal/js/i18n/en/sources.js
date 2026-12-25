@@ -125,6 +125,11 @@ export const sources = {
   "sources.recent.deleteDocLabel": "Delete document",
   "sources.menu.recent": "See recent",
   "sources.menu.joinDevice": "Join a device…",
+  "sources.menu.addAnother": "Add another account",
+  "sources.menu.setUpElsewhere": "Set up on another device",
+  "sources.menu.move": "Move to another device…",
+  "sources.menu.share": "Share with another computer…",
+  "sources.menu.deviceSettings": "Device settings…",
   "sources.menu.detachDevice": "Detach a device…",
   "sources.menu.debug": "Debug",
   "sources.menu.remove": "Remove",
@@ -255,16 +260,13 @@ export const sources = {
   "sources.add.joinExclusive": "{name} would become a second host, which the type does not allow.",
   "sources.add.moveSentence": "{toName} takes over {id}; {fromName} stops syncing it. Indexed documents stay, but credentials do not travel — if the source needs a sign-in, sign in on {toName} afterwards.",
 
-  "sources.add.tile.add": "add",
-  "sources.add.tile.singleInstance": "{count} configured · set up on another device",
-  "sources.add.tile.accountsPaused": "{count} configured · {paused} paused",
-  "sources.add.tile.accounts": "{count} configured",
-  "sources.add.tile.paused": "resume · paused on {hostName}",
-  "sources.add.tile.join": "join · configured on {hostName}",
-  "sources.add.tile.exclusive": "move… · exclusive, lives on {hostName}",
-  "sources.add.tile.enable": "enable {mode} mode",
-  "sources.add.tile.configure": { one: "configured on {count} device", other: "configured on {count} devices" },
-  "sources.add.tile.default": "configured on {hostName}",
+  "sources.add.tile.add": "Add",
+  "sources.add.tile.added": "Added",
+  "sources.add.tile.accounts": {
+    "one": "{count} account added",
+    "other": "{count} accounts added"
+  },
+  "sources.add.tile.paused": "Paused",
 
   "sources.add.loading": "Loading sources…",
   "sources.add.moveTitle": "Move {id} to {name}?",
@@ -277,16 +279,14 @@ export const sources = {
   "sources.add.noCollectorBody": "Sources are advertised by a running collector. Start one and it will pair with this gateway automatically.",
   "sources.add.noCollectorRunFrom": "Run from the Omnesis project directory",
 
-  "sources.add.tileTitleConfigured": "{name} is already set up on {hostName} — it supports one account.",
-  "sources.add.tileTitleJoin": "{name} is configured on {hostName}; another device can join it.",
-  "sources.add.tileTitleConfigure": "{name} has separate settings on each collector; pick it to edit one.",
-  "sources.add.tileTitleExclusive": "{name} lives on {hostName}; its type allows one host at a time.",
-  "sources.add.tileTitlePaused": "{name} is configured on {hostName} and paused; picking it resumes it.",
-  "sources.add.alreadyConfiguredBadge": "already configured",
   "sources.add.filterPlaceholder": "Filter sources…",
   "sources.add.filterLabel": "Filter sources",
   "sources.add.noMatch": "No sources match \"{filter}\".",
-  "sources.add.configuredCount": { one: "{count} source already configured.", other: "{count} sources already configured." },
+  "sources.add.accountsHint": "Open an account to see what it collects.",
+  "sources.add.configuredCount": {
+    "one": "{count} source added.",
+    "other": "{count} sources added."
+  },
 
   "sources.add.multiCollector": "Multiple collectors host {name}. Pick one:",
   "sources.add.back": "Back",

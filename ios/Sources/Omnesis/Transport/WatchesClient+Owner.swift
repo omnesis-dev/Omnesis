@@ -127,10 +127,4 @@ extension WatchesClient {
         let (data, _) = try await dispatch(method: "GET", path: path)
         return try decodeOrThrow(Wrap.self, from: data).firing
     }
-
-    /// `DELETE /admin/privacy/subscriptions/:id` — delete an ended watch's
-    /// record for good. 409 while it is neither revoked nor expired.
-    public func purgeSubscription(id: String) async throws {
-        _ = try await dispatch(method: "DELETE", path: "/admin/privacy/subscriptions/\(percentEncode(id))")
-    }
 }

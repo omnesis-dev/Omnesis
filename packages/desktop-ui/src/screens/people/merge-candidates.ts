@@ -7,7 +7,13 @@ import { plainFailure } from "../../app/plain-failure.js";
 import { isAbort, pathPart } from "../../library/api.js";
 import { sourceIdentity } from "../../library/catalog.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
-import { judgeNote, judgement } from "./judgement.js";
+import {
+  judgement,
+  stanceOf,
+  startsTicked,
+  STANCE_SENTENCES,
+  technicalDetails,
+} from "./judgement.js";
 import { MergeRules } from "./merge-rules.js";
 import { PagedSearch, parameters } from "./paged-search.js";
 import {
@@ -34,12 +40,12 @@ type MergePerson = z.infer<typeof mergePerson>;
 const suggestion = z.looseObject({
   id: z.string(),
   clusterId: z.string().nullish(),
+  status: z.string().nullish(),
   resolvedSideA: z.array(mergePerson).nullish(),
   resolvedSideB: z.array(mergePerson).nullish(),
   adjudicationVerdict: z.string().nullish(),
   adjudicationReason: z.string().nullish(),
   adjudicatedAt: z.string().nullish(),
-  needsOperator: z.boolean().nullish(),
   judgement: judgement.nullish(),
 });
 type Suggestion = z.infer<typeof suggestion>;
@@ -85,26 +91,23 @@ const clusterTitle = ({ people }: Cluster): string =>
     people[0]!
   ).canonicalName;
 
-/** The assistant's view, unless it only repeats what the judge decided. */
-function assistantNote(item: Suggestion): { text: string; yourCall: boolean } | undefined {
-  const { adjudicationVerdict: verdict, adjudicationReason: reason, judgement: judged } = item;
-  if (!verdict || !reason) return undefined;
-  const byJudge =
-    judged?.enforced &&
-    typeof judged.createdAt === "number" &&
-    Date.parse(item.adjudicatedAt ?? "") <= judged.createdAt;
-  if (byJudge) return undefined;
-  // A suggestion still waiting after a "merge" verdict was held back by a safeguard.
-  const view = verdict === "merge" ? "same person, but held back for you" : verdict;
-  return { text: `Assistant: ${view}. ${reason}`, yourCall: item.needsOperator === true };
+/** Why the assistant thinks so, unless its reason is the automatic check's own, in scores. */
+function assistantReason(item: Suggestion): string | undefined {
+  const { adjudicationReason: reason, judgement: check } = item;
+  const byCheck =
+    check?.enforced &&
+    typeof check.createdAt === "number" &&
+    Date.parse(item.adjudicatedAt ?? "") <= check.createdAt;
+  return byCheck ? undefined : (reason ?? undefined);
 }
 
 /** People who may be the same, to merge or to keep apart. */
 export class MergeCandidates extends Screen {
   readonly #app: App;
   readonly #clusters: PagedSearch<Cluster>;
-  /** The people left out of the merge of each group. Everyone starts in. */
-  readonly #left = new Map<string, Set<string>>();
+  /** The ticks and unticks made here, by group and person. The rest follow what Omnesis thinks. */
+  readonly #chosen = new Map<string, ReadonlyMap<string, boolean>>();
+  readonly #technical = new Set<string>();
   readonly #deciding = new Map<string, "same" | "different">();
   readonly #failures = new Map<string, string>();
   #counts: { pending: number; denied: number } | undefined;
@@ -137,16 +140,16 @@ export class MergeCandidates extends Screen {
     void this.#clusters.reload();
   }
 
-  #included({ id, people }: Cluster): string[] {
-    const left = this.#left.get(id);
-    return people.map((person) => person.id).filter((person) => !left?.has(person));
+  #included({ id, people, suggestions: pairs }: Cluster): string[] {
+    const chosen = this.#chosen.get(id);
+    const ticked = startsTicked(pairs);
+    return people.map((person) => person.id).filter((person) => chosen?.get(person) ?? ticked);
   }
 
-  #tick(cluster: Cluster, person: string, included: boolean): void {
-    const left = new Set(this.#left.get(cluster.id));
-    if (included) left.delete(person);
-    else left.add(person);
-    this.#left.set(cluster.id, left);
+  #tick(cluster: Cluster, people: readonly string[], included: boolean): void {
+    const chosen = new Map(this.#chosen.get(cluster.id));
+    for (const person of people) chosen.set(person, included);
+    this.#chosen.set(cluster.id, chosen);
     this.changed();
   }
 
@@ -180,6 +183,7 @@ export class MergeCandidates extends Screen {
         };
       }
       this.#clusters.remove(cluster.id);
+      this.#chosen.delete(cluster.id);
     } catch (error) {
       if (isAbort(error) || this.disposed) return;
       this.#failures.set(
@@ -210,6 +214,11 @@ export class MergeCandidates extends Screen {
           onActivate: () => app.nav.push(new MergeRules(app)),
         }),
       },
+      list.filter === "pending" &&
+        ui.text({
+          key: "hint",
+          text: "Tick the people who are the same person and untick anyone who isn’t, then merge them.",
+        }),
       ui.searchField({
         name: "merge-candidates-search",
         value: list.query,
@@ -302,10 +311,12 @@ export class MergeCandidates extends Screen {
             title: all ? "Untick All" : "Tick All",
             style: "link",
             disabled: deciding !== undefined,
-            onActivate: () => {
-              this.#left.set(id, new Set(all ? people.map((person) => person.id) : []));
-              this.changed();
-            },
+            onActivate: () =>
+              this.#tick(
+                cluster,
+                people.map((person) => person.id),
+                !all,
+              ),
           }),
           ui.button({
             name: `merge-candidate-dismiss-${id}`,
@@ -317,7 +328,7 @@ export class MergeCandidates extends Screen {
           }),
           ui.button({
             name: `merge-candidate-merge-${id}`,
-            title: all ? "Same Person" : `Merge ${included.length}`,
+            title: all ? "Same Person" : included.length < 2 ? "Merge" : `Merge ${included.length}`,
             busy: deciding === "same",
             disabled: included.length < 2 || deciding === "different",
             onActivate: () => app.run(this.#decide(cluster, "same")),
@@ -332,7 +343,7 @@ export class MergeCandidates extends Screen {
           title: failure,
         }),
       people.map((person) => this.#member(cluster, person, included.includes(person.id))),
-      cluster.suggestions.map((item) => this.#notes(item)),
+      cluster.suggestions.map((item) => this.#opinion(cluster, item)),
     );
   }
 
@@ -362,25 +373,36 @@ export class MergeCandidates extends Screen {
       icon,
       value: included,
       disabled: this.#deciding.has(cluster.id),
-      onChange: (value) => this.#tick(cluster, person.id, value),
+      onChange: (value) => this.#tick(cluster, [person.id], value),
     });
   }
 
-  #notes(item: Suggestion): Children {
-    const assistant = assistantNote(item);
+  #opinion({ suggestions: pairs }: Cluster, item: Suggestion): Children {
+    const stance = stanceOf(item);
+    if (!stance) return null;
+    const { id, judgement: check } = item;
+    const names = [item.resolvedSideA?.[0], item.resolvedSideB?.[0]].map(
+      (person) => person?.canonicalName || "Unnamed person",
+    );
     return [
-      assistant &&
-        ui.row({
-          key: `assistant-${item.id}`,
-          title: assistant.text,
-          icon: { symbol: "sparkle" },
-          badge: assistant.yourCall ? "Your call" : undefined,
-        }),
-      item.judgement &&
-        ui.row({
-          key: `judge-${item.id}`,
-          title: judgeNote(this.#app.formats, item.judgement),
-          icon: { symbol: "info" },
+      ui.row({
+        name: `merge-candidate-opinion-${id}`,
+        title: STANCE_SENTENCES[stance],
+        subtitle:
+          [pairs.length > 1 && names.join(" and "), assistantReason(item)]
+            .filter(Boolean)
+            .join(" · ") || undefined,
+        icon: { symbol: "sparkle" },
+      }),
+      check &&
+        technicalDetails(this.#app.formats, check, {
+          name: `merge-candidate-technical-${id}`,
+          expanded: this.#technical.has(id),
+          onToggle: (open) => {
+            if (open) this.#technical.add(id);
+            else this.#technical.delete(id);
+            this.changed();
+          },
         }),
     ];
   }

@@ -284,7 +284,7 @@ class WatchesScreenshotTest {
         }
     }
 
-    /** Already withdrawn: the section still accounts for what was sent, minus the way out. */
+    /** Access already withdrawn, by an older app or the gateway: the page still accounts for what was sent. */
     @Test fun watchDetailWithRevokedAccess() {
         capture("watch-detail-disclosure-revoked", dark = true) {
             WatchDetailContent(
@@ -293,22 +293,6 @@ class WatchesScreenshotTest {
                     watch = watches()[1],
                     firings = emptyList(),
                     disclosure = disclosure(status = "revoked", instruction = null),
-                ),
-                onRetry = {},
-            )
-        }
-    }
-
-    /** A revoke that did not land must say so without losing the button. */
-    @Test fun watchDetailWhenRevokeFailed() {
-        capture("watch-detail-revoke-failed", dark = true) {
-            WatchDetailContent(
-                state = WatchDetailUiState(
-                    loading = false,
-                    watch = watches()[1],
-                    firings = emptyList(),
-                    disclosure = disclosure(),
-                    actionError = java.io.IOException("fictional gateway unavailable"),
                 ),
                 onRetry = {},
             )

@@ -11,7 +11,7 @@ import SwiftUI
 ///
 /// Layout (top → bottom):
 ///   - Header: the "Omnesis" wordmark.
-///   - Navigation rows: Search, Tasks when the gateway offers it, Notes
+///   - Navigation rows: Approvals waiting while something is, Search, Tasks when the gateway offers it, Notes
 ///     with an immediate-capture microphone, Sources, People, and gated destinations.
 ///   - Conversations list: prior agent sessions with the active one
 ///     highlighted.
@@ -42,6 +42,8 @@ struct MainMenuDrawer: View {
     @Binding var selection: HomeTab
     let onOpenSettings: () -> Void
     var onSelectDestination: (() -> Void)?
+    /// Opens the place that decides one kind of waiting approval.
+    var onOpenApproval: (WaitingApprovalKind) -> Void = { _ in }
     @State private var showPendingNotes: Bool = false
     @State private var warningClock = Date()
     @State private var warningDeadlineTask: Task<Void, Never>?
@@ -65,9 +67,9 @@ struct MainMenuDrawer: View {
             // cadence for both surfaces the drawer shows, no live push:
             //   - The Tasks count. The store's refresh zeroes it against a
             //     gateway that does not serve Tasks.
-            //   - The Privacy badge. A held answer expires, so the count has to
-            //     be read afresh rather than carried from whenever the Privacy
-            //     screen was last visited.
+            //   - What waits for approval. A held answer expires, so the count
+            //     has to be read afresh rather than carried from whenever it was
+            //     last looked at.
             //   - The conversation list. The agent SSE feed is scoped to the
             //     active session's transcript, so a conversation created or
             //     advanced on another device never pushes to us; re-fetching on
@@ -245,6 +247,7 @@ struct MainMenuDrawer: View {
     /// unless the mode is active.
     private var menuSection: some View {
         VStack(spacing: 0) {
+            approvalsRow
             row(id: "search", icon: "magnifyingglass", label: "Search", isActive: selection == .search) {
                 select(.search)
             }
@@ -267,18 +270,7 @@ struct MainMenuDrawer: View {
             row(id: "people", icon: "person.2", label: "People", isActive: selection == .people) {
                 select(.people)
             }
-            // Privacy is a standard control surface, not an experimental one:
-            // an integration asking a question can require an owner decision
-            // in ordinary operation, and the badge is how the owner learns a
-            // decision is waiting without opening the screen.
-            row(
-                id: "audit",
-                icon: "checkmark.shield",
-                label: "Audit",
-                isActive: selection == .privacy,
-                badge: store.privacyPendingCount,
-                badgeDescription: "decisions waiting for you"
-            ) {
+            row(id: "audit", icon: "checkmark.shield", label: "Audit", isActive: selection == .privacy) {
                 select(.privacy)
             }
 
@@ -292,6 +284,30 @@ struct MainMenuDrawer: View {
                     isActive: selection == .watches
                 ) {
                     select(.watches)
+                }
+            }
+        }
+    }
+
+    /// Everything that waits for the owner's decision, there only while something does. One kind waiting opens itself;
+    /// several open the page that lists them.
+    @ViewBuilder
+    private var approvalsRow: some View {
+        let waiting = store.waitingApprovals()
+        if !waiting.entries.isEmpty {
+            row(
+                id: "approvals",
+                icon: "tray",
+                label: String(localized: "Approvals waiting"),
+                isActive: selection == .approvals,
+                badge: waiting.total
+            ) {
+                if let kind = waiting.onlyKind {
+                    onSelectDestination?()
+                    onOpenApproval(kind)
+                    close()
+                } else {
+                    select(.approvals)
                 }
             }
         }
@@ -324,7 +340,7 @@ struct MainMenuDrawer: View {
     private func refreshOnShow() {
         Task { await store.refreshGatewayStats() }
         Task { await store.refreshTasksTodayCount() }
-        Task { await store.refreshPrivacyPendingCount() }
+        Task { await store.refreshWaitingApprovals() }
         Task { await store.agent.refreshConversations() }
         // Siri and Watch capture can enqueue through separate store instances
         // while the app is alive. Disk is the queue authority, so refresh
@@ -369,7 +385,6 @@ struct MainMenuDrawer: View {
         label: String,
         isActive: Bool,
         badge: Int = 0,
-        badgeDescription: String = MenuBadge.unreadDescription,
         warning: RowWarning? = nil,
         trailingAction: RowAction? = nil,
         action: @escaping () -> Void
@@ -390,7 +405,7 @@ struct MainMenuDrawer: View {
                         .foregroundStyle(Theme.textPrimary)
                     Spacer()
                     if badge > 0 {
-                        MenuBadge(count: badge, describing: badgeDescription)
+                        MenuBadge(count: badge)
                     }
                     if let warning, warning.onTap == nil {
                         warningGlyph
@@ -489,12 +504,7 @@ struct MainMenuDrawer: View {
 /// badge or a push. Caps at `99+` so a large backlog never widens the row.
 @available(iOS 17.0, *)
 private struct MenuBadge: View {
-    /// What the number counts, spoken after it. The pill itself is a bare
-    /// digit, so without this VoiceOver announces a number and nothing else.
-    static let unreadDescription = "unread"
-
     let count: Int
-    var describing: String = unreadDescription
 
     var body: some View {
         Text(count > 99 ? "99+" : "\(count)")
@@ -504,7 +514,6 @@ private struct MenuBadge: View {
             .padding(.horizontal, 7)
             .padding(.vertical, 2)
             .background(Capsule().fill(Theme.accent))
-            .accessibilityLabel("\(count) \(describing)")
     }
 }
 
@@ -569,7 +578,7 @@ private struct MenuBadge: View {
 }
 
 @available(iOS 17.0, *)
-#Preview("MainMenuDrawer — Privacy decisions waiting") {
+#Preview("MainMenuDrawer — Approvals waiting") {
     @Previewable @State var isOpen = true
     @Previewable @State var selection: HomeTab = .agent
     return ZStack(alignment: .leading) {
@@ -577,7 +586,7 @@ private struct MenuBadge: View {
         MainMenuDrawer(isOpen: $isOpen, selection: $selection, onOpenSettings: {})
             .frame(width: MenuReveal.menuWidth(forContainerWidth: 393), alignment: .leading)
             .environment(AppStore.preview(
-                privacyPendingCount: 2,
+                pendingDecisions: PendingDecisions(heldAnswers: 1, watchRequests: 1),
                 agentPreview: PreviewMocks.agentConversationsRich
             ))
     }

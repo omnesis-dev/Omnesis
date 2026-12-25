@@ -12,8 +12,21 @@ struct AddSourceCatalogueView: View {
     @State private var catalogue: SourceCatalogue?
     @State private var error: Error?
     @State private var filter = ""
-    @State private var picked: String?
+    @State private var picked: Pick?
     @State private var showsPairing = false
+
+    /// What a row opens, by how many sources of its type there are.
+    private enum Pick: Hashable {
+        case setup(String), source(String), accounts(String)
+
+        init(_ tile: SourceCatalogue.Tile) {
+            self = switch tile.sources.count {
+            case 0: .setup(tile.id)
+            case 1: .source(tile.sources[0].id)
+            default: .accounts(tile.id)
+            }
+        }
+    }
 
     var body: some View {
         content
@@ -22,14 +35,18 @@ struct AddSourceCatalogueView: View {
             .navigationBarTitleDisplayMode(.inline)
             .task { await load() }
             .sheet(isPresented: $showsPairing, onDismiss: { Task { await load() } }, content: { PairDeviceView() })
-            .navigationDestination(item: $picked) { id in
-                if let catalogue, let gateway = store.admin, let offer = catalogue.offers.first(where: { $0.id == id }) {
-                    AddSourceFlowView(
-                        flow: AddSourceFlow(offer: offer, catalogue: catalogue, gateway: gateway) {
-                            Task { await store.refreshSources() }
-                        },
-                        onDone: onDone
-                    )
+            .phoneSetupCover(store.phoneSetup, presentations: [.addSource])
+            .navigationDestination(item: $picked) { pick in
+                switch pick {
+                case .source(let id): SourceDetailView(sourceId: id)
+                case .setup(let type):
+                    if let catalogue {
+                        SourceSetupView(type: type, catalogue: catalogue, onAddAnother: { picked = nil }, onDone: onDone)
+                    }
+                case .accounts(let type):
+                    if let catalogue, let offer = catalogue.offers.first(where: { $0.id == type }) {
+                        AddedSourcesView(offer: offer, catalogue: catalogue, onAddAnother: { picked = nil }, onDone: onDone)
+                    }
                 }
             }
     }
@@ -41,10 +58,10 @@ struct AddSourceCatalogueView: View {
                 catalogue: catalogue,
                 filter: $filter,
                 phoneSources: store.pairing.map { pairing in
-                    { store.phoneSetup.presentFromSettings(deviceId: pairing.deviceId) }
+                    { store.phoneSetup.presentFromAddSource(deviceId: pairing.deviceId) }
                 },
                 onConnect: { showsPairing = true },
-                onPick: { picked = $0 }
+                onPick: { picked = Pick($0) }
             )
             .refreshable { await load() }
         } else if let error {
@@ -56,11 +73,8 @@ struct AddSourceCatalogueView: View {
 
     private func load() async {
         guard let gateway = store.admin else { return }
-        async let sources = try? gateway.listedSources()
-        async let devices = try? gateway.hostDevices()
         do {
-            let offers = try await gateway.sourceOffers()
-            catalogue = await SourceCatalogue(offers: offers, sources: sources ?? [], devices: devices ?? [])
+            catalogue = try await gateway.catalogue()
             error = nil
         } catch {
             if !Task.isCancelled, catalogue == nil { self.error = error }
@@ -76,7 +90,7 @@ struct AddSourceCatalogueList: View {
     let phoneSources: (() -> Void)?
     /// Opens the pairing of a computer.
     let onConnect: () -> Void
-    let onPick: (String) -> Void
+    let onPick: (SourceCatalogue.Tile) -> Void
 
     var body: some View {
         let tiles = catalogue.tiles(matching: filter)
@@ -90,6 +104,7 @@ struct AddSourceCatalogueList: View {
                             )
                         }
                     }
+                    .accessibilityIdentifier("addSource.phoneSources")
                 }
                 .groupedRows()
             }
@@ -121,16 +136,15 @@ struct AddSourceCatalogueList: View {
     }
 
     private func row(_ tile: SourceCatalogue.Tile) -> some View {
-        Button { onPick(tile.id) } label: {
-            opening(!tile.state.isConfigured) {
+        Button { onPick(tile) } label: {
+            opening {
                 Label {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(tile.offer.name)
-                            .foregroundStyle(tile.state.isConfigured ? Theme.textSecondary : Theme.textPrimary)
+                        Text(tile.offer.name).foregroundStyle(Theme.textPrimary)
                         if !tile.offer.summary.isEmpty {
                             Text(tile.offer.summary).font(.footnote).foregroundStyle(Theme.textSecondary)
                         }
-                        if let state = [tile.offer.experimental ? AddSourceCopy.experimental : nil, tile.state.label]
+                        if let state = [tile.offer.experimental ? AddSourceCopy.experimental : nil, tile.label]
                             .compactMap({ $0 }).joined(separator: " · ").nonEmpty {
                             Text(state).font(.footnote).foregroundStyle(Theme.textMuted)
                         }
@@ -141,16 +155,15 @@ struct AddSourceCatalogueList: View {
                 }
             }
         }
-        .disabled(tile.state.isConfigured)
     }
 
-    /// A row's content, with a chevron when a page opens and a checkmark when there is nothing left to add.
-    private func opening(_ opens: Bool = true, @ViewBuilder _ content: () -> some View) -> some View {
+    /// A row's content, with the chevron of a row that opens a page.
+    private func opening(@ViewBuilder _ content: () -> some View) -> some View {
         HStack(spacing: Theme.Spacing.md) {
             content().frame(maxWidth: .infinity, alignment: .leading)
-            Image(systemName: opens ? "chevron.right" : "checkmark")
+            Image(systemName: "chevron.right")
                 .font(.footnote.weight(.semibold))
-                .foregroundStyle(opens ? Color(.tertiaryLabel) : Theme.textMuted)
+                .foregroundStyle(Color(.tertiaryLabel))
                 .accessibilityHidden(true)
         }
         .multilineTextAlignment(.leading)

@@ -58,6 +58,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Density
@@ -151,13 +152,21 @@ internal fun GroupedRow(
     icon: ImageVector? = null,
     value: String? = null,
     modifier: Modifier = Modifier,
+    /** When the value says that something needs attention. */
+    valueColor: Color? = null,
     titleColor: Color = OmTheme.colors.textPrimary,
     titleWeight: FontWeight? = null,
     iconColor: Color = OmTheme.colors.accent,
+    /** Keeps the icon beside the title when the row holds a paragraph. */
+    iconOnTop: Boolean = false,
     /** When the caption says that something needs attention. */
     captionColor: Color? = null,
     /** A dot before the caption, for a thing that is live. */
     dot: Color? = null,
+    /** A small symbol right after the title. */
+    titleMark: (@Composable () -> Unit)? = null,
+    /** A small symbol right after the caption. */
+    captionMark: (@Composable () -> Unit)? = null,
     /** A second line under the caption, for what needs attention. */
     note: String? = null,
     noteColor: Color = OmTheme.colors.warning,
@@ -179,30 +188,37 @@ internal fun GroupedRow(
             .then(if (onClick == null) Modifier else Modifier.clickable(enabled = enabled, role = Role.Button, onClick = onClick))
             .heightIn(min = 52.dp)
             .padding(horizontal = OmSpacing.lg, vertical = OmSpacing.md),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalAlignment = if (iconOnTop) Alignment.Top else Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(OmSpacing.md),
     ) {
         leading?.invoke()
-        icon?.let { Icon(it, contentDescription = null, tint = iconColor, modifier = Modifier.size(RowIconSize)) }
+        icon?.let { Icon(it, contentDescription = null, tint = iconColor, modifier = (if (iconOnTop) Modifier.onFirstLine(RowIconSize, MaterialTheme.typography.bodyLarge) else Modifier).size(RowIconSize)) }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = titleWeight, color = titleColor)
+            Marked(titleMark) { Text(title, it, style = MaterialTheme.typography.bodyLarge, fontWeight = titleWeight, color = titleColor) }
             caption?.let {
                 Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     // Centred on the first line of the caption, whatever the text size.
                     dot?.let { color ->
-                        val line = with(LocalDensity.current) { MaterialTheme.typography.bodySmall.lineHeight.toDp() }
-                        Box(Modifier.padding(top = (line - 7.dp) / 2).size(7.dp).clip(CircleShape).background(color))
+                        Box(Modifier.onFirstLine(7.dp, MaterialTheme.typography.bodySmall).size(7.dp).clip(CircleShape).background(color))
                     }
-                    Text(it, style = MaterialTheme.typography.bodySmall, color = captionColor ?: c.textSecondary)
+                    Marked(captionMark) { modifier ->
+                        Text(it, modifier, style = MaterialTheme.typography.bodySmall, color = captionColor ?: c.textSecondary)
+                    }
                 }
             }
             extra?.invoke()
             note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = noteColor) }
-            if (valueBelow) value?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = c.textSecondary) }
+            if (valueBelow) value?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = valueColor ?: c.textSecondary) }
         }
         if (!valueBelow) {
             value?.let {
-                Text(it, Modifier.widthIn(max = 180.dp), style = MaterialTheme.typography.bodyMedium, color = c.textSecondary, textAlign = TextAlign.End)
+                Text(
+                    it,
+                    Modifier.widthIn(max = 180.dp),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = valueColor ?: c.textSecondary,
+                    textAlign = TextAlign.End,
+                )
             }
         }
         trailing?.invoke()
@@ -212,10 +228,31 @@ internal fun GroupedRow(
     }
 }
 
-/** Content of a group that is not a plain row, on the same insets. */
+/** Moves a symbol of [size] down to the middle of the first line of the text beside it, whatever the text size. */
 @Composable
-internal fun GroupedContent(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) = Column(
-    modifier.fillMaxWidth().padding(horizontal = OmSpacing.lg, vertical = OmSpacing.md),
+internal fun Modifier.onFirstLine(size: Dp, style: TextStyle): Modifier {
+    val line = with(LocalDensity.current) { style.lineHeight.toDp() }
+    return padding(top = ((line - size) / 2).coerceAtLeast(0.dp))
+}
+
+/** Words with a small symbol right after them. The words wrap; the symbol keeps its place beside them. */
+@Composable
+internal fun Marked(mark: (@Composable () -> Unit)?, words: @Composable (Modifier) -> Unit) {
+    if (mark == null) return words(Modifier)
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        words(Modifier.weight(1f, fill = false))
+        mark()
+    }
+}
+
+/**
+ * Content of a group that is not a plain row, on the same insets. When [joined], it continues the row over it: no
+ * hairline and no space of its own between the two.
+ */
+@Composable
+internal fun GroupedContent(modifier: Modifier = Modifier, joined: Boolean = false, content: @Composable ColumnScope.() -> Unit) = Column(
+    (if (joined) modifier.joinedAbove() else modifier).fillMaxWidth()
+        .padding(start = OmSpacing.lg, end = OmSpacing.lg, top = if (joined) 0.dp else OmSpacing.md, bottom = OmSpacing.md),
     verticalArrangement = Arrangement.spacedBy(OmSpacing.sm),
     content = content,
 )
@@ -338,6 +375,10 @@ internal fun PickRow(
     note: String? = null,
     extra: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier,
+    /** A small symbol right after the title. */
+    titleMark: (@Composable () -> Unit)? = null,
+    /** Something else to do with this answer, at the end of its row. */
+    trailing: (@Composable () -> Unit)? = null,
     onPick: () -> Unit,
 ) {
     val c = OmTheme.colors
@@ -350,11 +391,14 @@ internal fun PickRow(
     ) {
         RadioButton(selected, onClick = null, Modifier.size(22.dp), enabled, RadioButtonDefaults.colors(selectedColor = c.accent, unselectedColor = c.textMuted))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge, color = if (enabled) c.textPrimary else c.textMuted)
+            Marked(titleMark) {
+                Text(title, it, style = MaterialTheme.typography.bodyLarge, color = if (enabled) c.textPrimary else c.textMuted)
+            }
             caption?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = c.textSecondary) }
             extra?.invoke()
             note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = c.warning) }
         }
+        trailing?.invoke()
     }
 }
 
@@ -373,7 +417,7 @@ internal fun GroupedOutcome(text: String, failed: Boolean, modifier: Modifier = 
             if (failed) Icons.Outlined.ErrorOutline else Icons.Outlined.CheckCircle,
             contentDescription = null,
             tint = if (failed) c.danger else c.success,
-            modifier = Modifier.padding(top = 1.dp).size(16.dp),
+            modifier = Modifier.onFirstLine(16.dp, MaterialTheme.typography.bodySmall).size(16.dp),
         )
         Text(text, style = MaterialTheme.typography.bodySmall, color = if (failed) c.danger else c.textSecondary)
     }

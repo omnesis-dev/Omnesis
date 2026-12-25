@@ -27,7 +27,7 @@ export function plainNavigation(href) {
 }
 
 const LABEL_KEYS = {
-  agent: "nav.label.agent", search: "nav.label.search", document: "nav.label.document", people: "nav.label.people",
+  agent: "nav.label.agent", approvals: "shell.nav.approvals", search: "nav.label.search", document: "nav.label.document", people: "nav.label.people",
   sources: "nav.label.sources", "source-recent": "nav.label.sourceRecent", capture: "nav.label.capture",
   tasks: "nav.label.tasks", watches: "nav.label.watches", recordings: "nav.label.recordings", privacy: "nav.label.privacy", debug: "nav.label.debug", settings: "nav.label.settings",
   "browser-find": "nav.label.browserFind", "browser-notes": "nav.label.browserNotes",

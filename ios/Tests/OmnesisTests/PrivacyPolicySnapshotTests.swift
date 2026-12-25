@@ -45,6 +45,50 @@ extension PreviewSnapshotTests {
         )
     }
 
+    func testPolicyEditorBySection() {
+        policyShot(
+            PrivacyPolicyEditorSheet(model: PreviewMocks.privacyPolicyGuarded()),
+            "111uo1-policy-editor-sections",
+            height: 1300
+        )
+        policyShot(PrivacyPolicyEditorSheet(model: PreviewMocks.privacyPolicyGuarded(), asText: true), "111uo2-policy-editor-text")
+        policyShot(
+            PrivacyPolicyEditorSheet(model: PreviewMocks.privacyPolicyGuarded()).dynamicTypeSize(.accessibility3),
+            "111uo3-policy-editor-sections-largest-text",
+            height: 1800
+        )
+        let contradiction = PreviewMocks.privacyPolicyGuardedText
+            .replacingOccurrences(of: PrivacyPolicySections.Credentials.clause.policyString, with: "- Ask me about credentials.")
+        policyShot(
+            PrivacyPolicyEditorSheet(model: PreviewMocks.privacyPolicyGuarded(draft: contradiction)),
+            "111uo4-policy-editor-disagrees",
+            height: 1000
+        )
+        policyShot(
+            NavigationStack { PrivacyPolicyReviewView(previewModel: PreviewMocks.privacyPolicyGuarded(draft: contradiction)) },
+            "111uo5-policy-review-credentials"
+        )
+    }
+
+    func testPolicyRuleAndSection() {
+        policyShot(
+            NavigationStack { PrivacyPolicyRulePage(model: PreviewMocks.privacyPolicyGuarded(), label: "Health") },
+            "111uo6-policy-rule",
+            height: 1100
+        )
+        policyShot(NavigationStack { PreviewMocks.privacyPolicyCredentialsRule() }, "111uo7-policy-rule-credentials", height: 1100)
+        policyShot(
+            NavigationStack { PreviewMocks.privacyPolicySectionPage("Always requires approval") },
+            "111uo8-policy-section",
+            height: 700
+        )
+        policyShot(
+            NavigationStack { PreviewMocks.privacyPolicyCredentialsRule() }.dynamicTypeSize(.accessibility3),
+            "111uo9-policy-rule-largest-text",
+            height: 1800
+        )
+    }
+
     func testPolicyReview() {
         policyShot(
             NavigationStack { PrivacyPolicyReviewView(previewModel: PreviewMocks.privacyPolicyModelWithDraft()) },
