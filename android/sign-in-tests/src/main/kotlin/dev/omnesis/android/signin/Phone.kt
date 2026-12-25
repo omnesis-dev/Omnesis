@@ -3,7 +3,7 @@
 
 package dev.omnesis.android.signin
 
-import android.view.accessibility.AccessibilityNodeInfo
+import android.view.KeyEvent
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.BySelector
@@ -126,8 +126,14 @@ class Phone(private val gateway: JourneyGateway) {
 
     val appProcess: String get() = shell("pidof $APP")
 
-    /** Whether the browser's page is still open over the app. */
-    val isTabOpen: Boolean get() = "CustomTabActivity" in shell("dumpsys activity activities")
+    /** Checks that the browser's page is gone; Android forgets a closed one only once it is idle. */
+    fun seeNoTab() {
+        val deadline = System.currentTimeMillis() + STEP_MS
+        while ("CustomTabActivity" in shell("dumpsys activity activities")) {
+            check(System.currentTimeMillis() < deadline) { "the browser's page is still open" }
+            Thread.sleep(500)
+        }
+    }
 
     // The browser
 
@@ -149,15 +155,17 @@ class Phone(private val gateway: JourneyGateway) {
         tap(By.pkg(CHROME).text(text))
     }
 
-    /** Where a link of the page in front leads. */
-    fun addressOf(link: String): String {
+    /** Copies where a link of the page in front leads, from what Chrome offers when it is held. */
+    fun copyAddressOf(link: String) {
         seeConsent()
-        return checkNotNull(instrumentation.uiAutomation.windows.firstNotNullOfOrNull { it.root?.linkNamed(link) }) { "the page has no link \"$link\"" }
+        see(By.pkg(CHROME).text(link)).longClick()
+        tap(By.pkg(CHROME).text("Copy link address"))
     }
 
-    private fun AccessibilityNodeInfo.linkNamed(text: String): String? {
-        extras.getCharSequence("AccessibilityNodeInfo.targetUrl")?.takeIf { this.text?.toString() == text }?.let { return it.toString() }
-        return (0 until childCount).firstNotNullOfOrNull { getChild(it)?.linkNamed(text) }
+    /** Pastes what was copied last into the app's one field. */
+    fun paste() {
+        tap(By.pkg(APP).clazz("android.widget.EditText"))
+        device.pressKeyCode(KeyEvent.KEYCODE_PASTE)
     }
 
     /** Has Android destroy every activity as soon as it is out of sight, as it does when memory is short. */
