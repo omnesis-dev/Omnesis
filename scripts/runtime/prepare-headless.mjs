@@ -39,6 +39,22 @@ export function installHeadlessTools(distribution, target) {
   });
 }
 
+/** Reuse this build's pinned input without adding host binaries to the npm package. */
+export function installHeadlessExtensions({ target, input, node, env }) {
+  const gateway = join(target, "packages/gateway");
+  execFileSync(
+    node,
+    [
+      join(gateway, "duckdb-extensions.mjs"),
+      "--package-dir",
+      gateway,
+      "--reuse-from",
+      join(input, "packages/gateway"),
+    ],
+    { cwd: target, env, stdio: "inherit" },
+  );
+}
+
 function qualifyHeadless(target, scratch, version) {
   for (const { path, sha256, patch } of patchedFiles(repo)) {
     if (
@@ -88,13 +104,8 @@ export async function prepareHeadless({ archive, ...options }) {
   if (archive && existsSync(archive)) throw new Error("Archive output must not already exist");
   return assembleRuntime(
     options,
-    async ({ target, distribution, node, env, scratch, staged, tailscaleHelperPresent }) => {
-      const gateway = join(target, "packages/gateway");
-      execFileSync(node, [join(gateway, "duckdb-extensions.mjs"), "--package-dir", gateway], {
-        cwd: target,
-        env,
-        stdio: "inherit",
-      });
+    async ({ target, distribution, input, node, env, scratch, staged, tailscaleHelperPresent }) => {
+      installHeadlessExtensions({ target, input, node, env });
       installHeadlessTools(distribution, target);
       const metadata = {
         format: 1,
