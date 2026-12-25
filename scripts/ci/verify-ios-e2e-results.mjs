@@ -49,7 +49,14 @@ if (isEntryScript(import.meta.url)) {
   } catch (error) {
     if (error.code !== "ENOENT") throw error;
   }
-  const messages = verifyIOSE2EResults(JSON.parse(readFileSync(reportPath, "utf8")), {
+  const report = JSON.parse(readFileSync(reportPath, "utf8"));
+  const marker = gatewaySources.indexOf("--share");
+  if (marker !== -1) {
+    const [, shareReport, shareSource] = gatewaySources.splice(marker);
+    report.testNodes.push(...JSON.parse(readFileSync(shareReport, "utf8")).testNodes);
+    gatewaySources.push(shareSource);
+  }
+  const messages = verifyIOSE2EResults(report, {
     ...Object.fromEntries(
       gatewaySources.map((source) => [
         basename(source, ".swift"),

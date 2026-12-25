@@ -10,14 +10,20 @@ struct ShareImageEditor: View {
     let part: SharePart
     let apply: (SharePart) -> Void
     @Environment(\.dismiss) private var dismiss
-    @State private var left = 0.0
-    @State private var top = 0.0
-    @State private var right = 0.0
-    @State private var bottom = 0.0
+    @State private var left = 0.25
+    @State private var top = 0.25
+    @State private var right = 0.25
+    @State private var bottom = 0.25
     @State private var turns = 0
-    @State private var redact = false
+    @State private var redact: Bool
     @State private var problem = false
     @State private var thumbnail: UIImage?
+
+    init(part: SharePart, redact: Bool = false, apply: @escaping (SharePart) -> Void) {
+        self.part = part
+        self.apply = apply
+        _redact = State(initialValue: redact)
+    }
 
     var body: some View {
         NavigationStack {
@@ -33,29 +39,26 @@ struct ShareImageEditor: View {
                     Text(String(localized: "Couldn’t read this image. Try sharing a screenshot instead.")).foregroundStyle(.red)
                 }
                 Section {
-                    Picker("Adjustment", selection: $redact) {
-                        Text(String(localized: "Crop")).tag(false)
-                        Text(String(localized: "Black out")).tag(true)
+                    Button("Rotate right", systemImage: "rotate.right") { turns = (turns + 1) % 4 }
+                    Toggle("Black out an area", isOn: $redact)
+                }
+                if redact {
+                    Section("Blackout edges") {
+                        edge("Top", $top, opposite: bottom)
+                        edge("Bottom", $bottom, opposite: top)
+                        edge("Left", $left, opposite: right)
+                        edge("Right", $right, opposite: left)
                     }
-                    .pickerStyle(.segmented)
-                } footer: {
-                    Text(redact ? "Cover private details inside the selected area." : "Keep only the selected area.")
                 }
-                Section("Edges") {
-                    edge("Top", $top, opposite: bottom)
-                    edge("Bottom", $bottom, opposite: top)
-                    edge("Left", $left, opposite: right)
-                    edge("Right", $right, opposite: left)
-                }
-                Button("Rotate right", systemImage: "rotate.right") { turns = (turns + 1) % 4 }
                 Button("Reset") {
                     redact = false
                     turns = 0
-                    left = 0
-                    top = 0
-                    right = 0
-                    bottom = 0
+                    left = 0.25
+                    top = 0.25
+                    right = 0.25
+                    bottom = 0.25
                 }
+                .disabled(!redact && turns == 0)
             }
             .navigationTitle("Adjust image")
             .navigationBarTitleDisplayMode(.inline)
@@ -64,7 +67,7 @@ struct ShareImageEditor: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Apply") {
                         do {
-                            try apply(Self.cleaned(part, crop: crop, turns: turns, redact: redact))
+                            try apply(Self.cleaned(part, mask: mask, turns: turns))
                             dismiss()
                         } catch { problem = true }
                     }
@@ -73,15 +76,16 @@ struct ShareImageEditor: View {
             }
             .task(id: [left, top, right, bottom, Double(turns), redact ? 1 : 0]) {
                 if let source = part.source {
-                    thumbnail = Self.thumbnail(source, maxSize: 550, crop: crop, turns: turns, redact: redact)
+                    thumbnail = Self.thumbnail(source, maxSize: 550, mask: mask, turns: turns)
                 }
                 problem = thumbnail == nil
             }
         }
     }
 
-    private var crop: CGRect {
-        CGRect(x: left, y: top, width: 1 - left - right, height: 1 - top - bottom)
+    private var mask: CGRect? {
+        guard redact else { return nil }
+        return CGRect(x: left, y: top, width: 1 - left - right, height: 1 - top - bottom)
     }
 
     private func edge(_ label: LocalizedStringKey, _ value: Binding<Double>, opposite: Double) -> some View {
@@ -91,7 +95,7 @@ struct ShareImageEditor: View {
         }
     }
 
-    nonisolated static func thumbnail(_ source: URL, maxSize: Int, crop: CGRect? = nil, turns: Int = 0, redact: Bool = false) -> UIImage? {
+    nonisolated static func thumbnail(_ source: URL, maxSize: Int, mask: CGRect? = nil, turns: Int = 0) -> UIImage? {
         let options = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,
@@ -99,27 +103,20 @@ struct ShareImageEditor: View {
         ] as CFDictionary
         guard let image = CGImageSourceCreateWithURL(source as CFURL, nil),
               let pixels = CGImageSourceCreateThumbnailAtIndex(image, 0, options) else { return nil }
-        let rect = crop?.applying(CGAffineTransform(scaleX: CGFloat(pixels.width), y: CGFloat(pixels.height)))
-        guard let selected = (!redact ? rect : nil).map({ pixels.cropping(to: $0) }) ?? pixels else { return nil }
-        if redact, let rect {
-            let format = UIGraphicsImageRendererFormat()
-            format.scale = 1
-            format.opaque = true
-            let image = UIImage(cgImage: pixels)
-            let masked = UIGraphicsImageRenderer(size: image.size, format: format).image { context in
-                image.draw(at: .zero)
-                UIColor.black.setFill()
-                context.fill(rect.integral)
-            }
-            guard let result = masked.cgImage else { return nil }
-            return oriented(result, turns: turns)
-        }
-        return oriented(selected, turns: turns)
-    }
-
-    private nonisolated static func oriented(_ selected: CGImage, turns: Int) -> UIImage {
         let orientations: [UIImage.Orientation] = [.up, .right, .down, .left]
-        return UIImage(cgImage: selected, scale: 1, orientation: orientations[turns])
+        let frame = UIImage(cgImage: pixels, scale: 1, orientation: orientations[turns])
+        guard let mask else { return frame }
+
+        // Draw the rotated frame first so Top always controls the visible top edge.
+        let rect = mask.applying(CGAffineTransform(scaleX: frame.size.width, y: frame.size.height))
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        return UIGraphicsImageRenderer(size: frame.size, format: format).image { context in
+            frame.draw(at: .zero)
+            UIColor.black.setFill()
+            context.fill(rect.integral)
+        }
     }
 
     nonisolated static func code(_ source: URL) -> String? {
@@ -130,11 +127,11 @@ struct ShareImageEditor: View {
         return request.results?.first?.payloadStringValue
     }
 
-    /// A freshly rendered bitmap drops metadata, hidden thumbnails and all
-    /// pixels outside the crop. Limit the decode before creating the bitmap.
-    nonisolated static func cleaned(_ part: SharePart, crop: CGRect? = nil, turns: Int = 0, redact: Bool = false) throws -> SharePart {
+    /// Re-encode the full frame without source metadata or embedded thumbnails.
+    /// Redacted pixels are overwritten before encoding.
+    nonisolated static func cleaned(_ part: SharePart, mask: CGRect? = nil, turns: Int = 0) throws -> SharePart {
         guard part.isImage, let source = part.source,
-              let image = thumbnail(source, maxSize: redact ? 1800 : 2400, crop: crop, turns: turns, redact: redact)
+              let image = thumbnail(source, maxSize: mask == nil ? 2400 : 1800, mask: mask, turns: turns)
         else { throw ShareError.unsupported }
         let target = source.deletingLastPathComponent().appendingPathComponent(UUID().uuidString)
         guard let jpeg = image.jpegData(compressionQuality: 0.9) else { throw ShareError.unsupported }

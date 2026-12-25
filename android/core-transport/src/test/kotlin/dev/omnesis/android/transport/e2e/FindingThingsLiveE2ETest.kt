@@ -141,6 +141,42 @@ class FindingThingsLiveE2ETest {
     }
 
     @Test
+    fun appendRetryKeepsOneNoteAndNeverRetainsPixelsEvenForAStaleClient() = runBlocking<Unit> {
+        val notes = NotesClient(live.http)
+        val note = ShareNote(
+            UUID.randomUUID().toString(), Instant.now().toString(), "android-share",
+            listOf(ShareItem.Quote("The doorway faces east.")), text = "Visit the studio",
+        )
+        val extra = note.copy(
+            id = UUID.randomUUID().toString(), appendTo = note.id, text = "Bring a tripod",
+            items = listOf(
+                ShareItem.Link("https://127.0.0.1/studio", LinkDepth.OFF, offsetSeconds = 83),
+                ShareItem.Attachment("ticket.png", "image/png", keepOriginal = true),
+            ),
+        )
+        val file = java.nio.file.Files.createTempFile("ticket", ".png").toFile()
+        try {
+            // One gray pixel. No external media or image processor needed.
+            file.writeBytes(java.util.Base64.getDecoder().decode(
+                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+            ))
+            notes.share(note, emptyMap())
+            try {
+                repeat(2) { assertEquals(note.id, notes.share(extra, mapOf(1 to file)).id) }
+                val receipt = eventually("appended image", { notes.shareReceipt(note.id) }) { it.status != "pending" }
+                assertEquals(listOf("text", "url", "file"), receipt.items.map { it.kind })
+                assertEquals("The doorway faces east.", receipt.items.first().text)
+                assertEquals(83, receipt.items[1].offsetSeconds)
+                assertEquals(false, receipt.items.last().hasOriginal)
+                failure<GatewayException.NotFound> { notes.shareOriginal(note.id, 2) }
+                val saved = notes.history().entries.single { it.id == note.id || it.id == extra.id }
+                assertEquals("Visit the studio\n\nBring a tripod", saved.text)
+            } finally { notes.delete(note.id) }
+            failure<GatewayException.NotFound> { notes.shareReceipt(note.id) }
+        } finally { file.delete() }
+    }
+
+    @Test
     fun aNoteIsFoundOnItsDay() = runBlocking<Unit> {
         val notes = NotesClient(live.http)
         val now = Instant.now()

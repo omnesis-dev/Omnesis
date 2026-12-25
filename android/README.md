@@ -190,12 +190,18 @@ WorkManager upload tied to the original gateway and device. A successful receipt
 removes the queued bytes. To view extracted text, retry a lookup or download a
 retained original, open the note in Notes. Screenshots and standard images are always
 sent for OCR as still images without camera metadata. The gateway discards the
-pixels after processing. A crop or rotation replaces the image before transfer.
+pixels after processing. Rotation applies to the preview and the copy sent for OCR.
 Camera RAW and general archives are skipped. Other supported documents and
 audio can be retained explicitly, including any embedded metadata.
 Contact cards include only selected fields.
 
 The Android tests cover the receiving manifest, foreground composer, content
 grants, privacy controls, queue restart, pairing changes and HTTP contract.
-`ShareScreenshotTest` records the composer, receipt and settings views.
-`FindingThingsLiveE2ETest` exercises a share through the paired synthetic gateway.
+`ShareScreenshotTest` and `ShareImageScreenshotTest` record the composer, image
+preview, receipt and settings views. `FindingThingsLiveE2ETest` checks retries,
+appending and original retention through the paired synthetic gateway.
+
+Run `scripts/run-mobile-journeys.sh android` on an emulator to drive the system
+chooser, cancellation, offline saving and reconnect, and a mixed batch from
+the test APK with temporary read grants. The journeys check the gateway receipt,
+download permissions, Notes and search. They do not require an OCR model.

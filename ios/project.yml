@@ -528,6 +528,40 @@ targets:
       companionBundleId: $(OMNESIS_BUNDLE_ID).demo
       profile: Omnesis Demo Watch Widgets App Store
 
+  # Isolated system share sender. This app has no Omnesis data access or
+  # extension of its own and only builds in the simulator journey scheme.
+  ShareSender:
+    type: application
+    platform: iOS
+    sources:
+      - path: UITests/ShareSender
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.omnesis.fixture.sender
+        SUPPORTED_PLATFORMS: iphonesimulator
+        TARGETED_DEVICE_FAMILY: "1"
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_FILE: ""
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        CODE_SIGN_ENTITLEMENTS: ""
+
+  ShareJourneyTests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: UITests/ShareJourneyTests
+      - path: UITests/OmnesisDemoUITests/JourneyGateway.swift
+    dependencies:
+      - target: ShareSender
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.omnesis.fixture.journey
+        SUPPORTED_PLATFORMS: iphonesimulator
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_FILE: ""
+        CODE_SIGN_ENTITLEMENTS: ""
+        TEST_TARGET_NAME: ShareSender
+
   OmnesisTests:
     type: bundle.unit-test
     platform: iOS
@@ -613,6 +647,14 @@ targets:
         TEST_TARGET_NAME: Omnesis
 
 schemes:
+  ShareSender:
+    build:
+      targets:
+        ShareSender: all
+    test:
+      targets:
+        - ShareJourneyTests
+
   # The push-spike UI-test scheme references the production target, so
   # XcodeGen does not autocreate a separate production app scheme. Keep an
   # explicit shared scheme for headless CI and TestFlight archives.

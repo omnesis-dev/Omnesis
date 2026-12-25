@@ -35,6 +35,7 @@ internal data class DraftItem(
     val offset: String = "",
     val details: Boolean = false,
     val contacts: List<ContactField> = emptyList(),
+    val quarterTurns: Int = 0,
 )
 
 internal fun offsetSeconds(value: String): Int? {

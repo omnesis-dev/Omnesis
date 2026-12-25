@@ -66,7 +66,7 @@ final class ShareDraft {
 
 struct ShareComposer: View {
     @Bindable var draft: ShareDraft
-    @State private var cropping: SharePart?
+    @State private var editingImage: SharePart?
     @State private var confirmSkip = false
     @State private var explain = false
     @State private var addLink = false
@@ -151,7 +151,7 @@ struct ShareComposer: View {
                     localized: "Sites see the link and your gateway’s IP address. Change the default in Omnesis → Settings → Share sheet."
                 ))
             }
-            .sheet(item: $cropping) { part in
+            .sheet(item: $editingImage) { part in
                 ShareImageEditor(part: part) { updated in
                     if let index = draft.parts.firstIndex(where: { $0.id == part.id }) {
                         draft.parts[index] = updated
@@ -179,6 +179,7 @@ struct ShareComposer: View {
                 }
                 HStack(alignment: .top) {
                     TextField("Why save this? (optional)", text: $draft.annotation, axis: .vertical)
+                        .accessibilityIdentifier("share.annotation")
                         .lineLimit(3 ... 10)
                     Menu {
                         Button("Add screenshot or photo", systemImage: "photo", action: draft.addImage)
@@ -262,7 +263,7 @@ struct ShareComposer: View {
                 }
             } else if part.kind == .file {
                 if part.isImage {
-                    Button("Crop, redact or rotate") { cropping = part }
+                    Button("Rotate or redact") { editingImage = part }
                     Button("Read QR code as text") { Task { await readCode(part) } }
                         .disabled(draft.parts.count >= ShareCapture.maxItems)
                 }

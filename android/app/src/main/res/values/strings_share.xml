@@ -59,15 +59,9 @@
     <string name="share_android">Android share</string>
     <string name="share_more">Show more</string>
     <string name="share_less">Show less</string>
-    <string name="share_crop">Crop image</string>
-    <string name="share_apply">Apply crop</string>
-    <string name="share_crop_hint">Drag the handles to keep only the highlighted area. The cropped copy replaces this attachment.</string>
-    <string name="share_image_error">Could not edit this image. Try cropping it in your gallery.</string>
     <string name="share_qr">Read QR code</string>
     <string name="share_no_qr">No readable QR code found.</string>
     <string name="share_length">%1$d / 8192</string>
-    <string name="share_width">Left and right</string>
-    <string name="share_height">Top and bottom</string>
     <string name="share_large">Reduce file sizes to 32 MiB or less.</string>
     <string name="share_file_bytes">%1$s · %2$s</string>
     <string name="share_append">Add to my last share (%1$s)</string>

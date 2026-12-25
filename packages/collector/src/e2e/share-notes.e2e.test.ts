@@ -3,6 +3,8 @@
 
 import "./synth-env.js";
 import { randomUUID } from "node:crypto";
+import { readdir } from "node:fs/promises";
+import { join } from "node:path";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import { SyntheticE2EHarness } from "./synth-harness.js";
 import { gatewayBootBudgetMs } from "./gateway-env.js";
@@ -43,16 +45,18 @@ function upload(id: string, annotation: string) {
   return new Response(form);
 }
 async function send(id: string, text: string) {
-  const encoded = upload(id, text);
+  return submit(upload(id, text));
+}
+async function submit(encoded: Response) {
   return harness.gatewayFetch("/notes/share", {
     method: "POST",
     headers: { "Content-Type": encoded.headers.get("content-type")! },
     body: await encoded.arrayBuffer(),
   });
 }
-async function search() {
+async function search(word = "Jadegreenworkshop") {
   const result = await harness.gatewayJson<{ results: { source_id: string }[] }>(
-    "/documents/search?q=Jadegreenworkshop&limit=10",
+    `/documents/search?q=${word}&limit=10`,
   );
   return result.results.filter((r) => r.source_id === "omnesis-notes").length;
 }
@@ -100,6 +104,109 @@ test(
   },
   gatewayBootBudgetMs() * 2 + 60000,
 );
+// Simulate a file manager that supplies generic MIME types. The server must
+// verify the bytes rather than trusting the file provider or a stale client.
+function files(id: string, parts: [string, string | Uint8Array][], appendTo?: string) {
+  const form = new FormData();
+  const items = parts.map(([name, value], i) => {
+    const mimeType = "application/octet-stream";
+    const data = typeof value === "string" ? value : new Uint8Array(value);
+    form.set(`item${i}`, new Blob([data], { type: mimeType }), name);
+    return { kind: "file", name, mimeType, keepOriginal: name.endsWith(".md") };
+  });
+  form.set(
+    "note",
+    JSON.stringify({
+      id,
+      appendTo,
+      capturedAt: appendTo ? "2026-05-04T09:00:00Z" : "2026-05-03T09:00:00Z",
+      surface: "android-share",
+      text: appendTo ? "Bring the guide" : "Workshop details",
+      items,
+    }),
+  );
+  return submit(new Response(form));
+}
+
+test("Android mixed share and cross-day append preserve order, field privacy, downloads and retries", async () => {
+  const id = randomUUID();
+  const guide = "# Indigo workshops";
+  const first = await files(id, [
+    [
+      "schedule.ics",
+      "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nSUMMARY:Printmaking\r\nDTSTART:20270105T080000Z\r\nDTEND:20270105T090000Z\r\nDESCRIPTION:PrivateDialIn\r\nEND:VEVENT\r\nEND:VCALENDAR",
+    ],
+    [
+      "host.vcf",
+      "BEGIN:VCARD\nVERSION:3.0\nFN:example.org\nNOTE:PrivateBiography\nPHOTO:PrivateAvatar\nEND:VCARD",
+    ],
+    ["agenda.md", guide],
+  ]);
+  expect(first.status, await first.clone().text()).toBe(202);
+  const op = randomUUID();
+  const append = () =>
+    files(
+      op,
+      [["notice.eml", "Subject: Date\r\nContent-Type: text/plain\r\n\r\nAquamarineweekend"]],
+      id,
+    );
+  for (const response of await Promise.all([append(), append()])) {
+    expect(response.status).toBe(202);
+    expect(await response.json()).toMatchObject({ id });
+  }
+  await vi.waitFor(
+    async () => {
+      const receipt = await harness.gatewayJson("/notes/share/" + id);
+      expect(receipt).toMatchObject({
+        status: "ready",
+        items: [
+          { text: expect.stringContaining("Printmaking"), hasOriginal: false },
+          { text: expect.stringContaining("example.org"), hasOriginal: false },
+          { text: expect.stringContaining("Indigo"), hasOriginal: true },
+          { text: expect.stringContaining("Aquamarineweekend"), hasOriginal: false },
+        ],
+      });
+      expect(JSON.stringify(receipt)).not.toMatch(/PrivateDialIn|PrivateBiography|PrivateAvatar/);
+      expect(await search("Aquamarineweekend")).toBe(1);
+      expect(await readdir(join(harness.getConfigDir(), "share-cache", "incoming"))).toEqual([]);
+    },
+    { timeout: 45000, interval: 300 },
+  );
+  const day = await harness.gatewayJson<{ entries: { id: string; text: string }[] }>(
+    "/notes?day=2026-05-03",
+  );
+  expect(day.entries.filter((e) => e.id === id)).toMatchObject([
+    { text: "Workshop details\n\nBring the guide" },
+  ]);
+  const original = "/notes/share/" + id + "/original/2";
+  const download = await harness.gatewayFetch(original);
+  expect(download.headers.get("cache-control")).toContain("no-store");
+  expect(await download.text()).toBe(guide);
+  expect((await harness.gatewayFetch("/notes/" + id, { method: "DELETE" })).status).toBe(204);
+  expect((await harness.gatewayFetch(original)).status).toBe(404);
+  expect((await append()).status).toBe(409);
+  await vi.waitFor(async () => expect(await search("Aquamarineweekend")).toBe(0), {
+    timeout: 15000,
+  });
+}, 75000);
+
+test.each([
+  ["negative.dng", "II*\x00"],
+  ["movie.mov", "\x00\x00\x00\x18ftypqt  "],
+  ["renamed.txt", "\x00\x00\x00\x18ftypmp42"],
+  ["renamed.jpg", "FUJIFILMCCD-RAW "],
+  ["archive.zip", "PK\x03\x04"],
+])("rejects %s without staging a partial share", async (name, bytes) => {
+  const id = randomUUID();
+  const response = await files(id, [
+    ["first.txt", "Should never be committed"],
+    [name, bytes],
+  ]);
+  expect(response.status).toBe(400);
+  expect((await harness.gatewayFetch("/notes/share/" + id)).status).toBe(404);
+  expect(await readdir(join(harness.getConfigDir(), "share-cache", "incoming"))).toEqual([]);
+});
+
 function createMinimalPdf(text: string): Uint8Array {
   const escaped = text.replace(/\\/g, "\\\\").replace(/\(/g, "\\(").replace(/\)/g, "\\)");
   const stream = `BT /F1 12 Tf 100 700 Td (${escaped}) Tj ET`;

@@ -15,9 +15,12 @@ import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ActivityScenario
@@ -31,9 +34,13 @@ import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import dev.omnesis.android.DebugPairingSeed
 import dev.omnesis.android.MainActivity
+import java.io.File
 import java.util.UUID
 import java.util.regex.Pattern
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -188,6 +195,117 @@ class MobileJourneyTest {
             setAirplaneMode(false)
         }
         waitFor(hasText("Connected"), "the app did not reconnect on the same pairing", RECONNECT_TIMEOUT_MS)
+    }
+
+    /** Share from another UID, including duplicate ClipData grants and an unsupported archive. */
+    @Test
+    fun aMixedShareBecomesOneSearchableNoteWithNoRetainedImage() {
+        launchPaired()
+        waitForTag("agentComposer")
+        val annotation = "Check workshop details ${UUID.randomUUID().toString().take(8)}"
+        val testPackage = InstrumentationRegistry.getInstrumentation().context.packageName
+        checkNotNull(scenario).onActivity {
+            it.startActivity(Intent().setClassName(testPackage, JourneyShareSender::class.java.name))
+        }
+        waitFor(hasText("Guide.pdf"), "the temporary PDF grant was not readable")
+        waitFor(hasText("Schedule.png"), "the temporary image grant was not readable")
+        waitFor(hasText("Skipped 1 ", substring = true), "the archive was not skipped")
+        waitFor(hasText("Rotate 90°"), "the image preview never decoded")
+        compose.onNodeWithText("Rotate 90°").performScrollTo().performClick()
+        compose.onNodeWithText("Keep original on gateway").performScrollTo().performClick()
+        compose.onNodeWithText("Add a note (optional)").performScrollTo().performTextInput(annotation)
+        compose.onNodeWithText("Save").performClick()
+        waitForTag("agentComposer")
+
+        val (id, items) = awaitShare(annotation)
+        assertEquals(listOf("application/pdf", "image/jpeg"), items.map { it.getValue("mimeType").jsonPrimitive.content })
+        assertTrue(items.first().getValue("text").jsonPrimitive.content.contains("Willowglassworkshop"))
+        assertEquals(200, gateway.originalStatus(id, 0))
+        assertEquals("false", items.last().getValue("hasOriginal").jsonPrimitive.content)
+        assertEquals(404, gateway.originalStatus(id, 1))
+        compose.waitUntil(PAIRING_TIMEOUT_MS) { gateway.hasIndexedNote("Willowglassworkshop") }
+        tap("menu.toggle")
+        tap("menu.notes")
+        waitFor(hasText(annotation), "the saved share never appeared in Notes")
+        compose.onNodeWithText(annotation).performClick()
+        waitFor(hasText("Willowglassworkshop", substring = true), "the receipt omitted extracted PDF text")
+        waitFor(hasText("Schedule.jpg"), "the receipt omitted the image")
+    }
+
+    /** Drive the platform chooser. Android may open the sole matching target directly. */
+    @Test
+    fun cancellingAShareDiscardsTheDraftAndTheAnnotation() {
+        launchPaired()
+        waitForTag("agentComposer")
+        val annotation = "Cancelled share ${UUID.randomUUID()}"
+        checkNotNull(scenario).onActivity {
+            val send = Intent(Intent.ACTION_SEND).setType("text/plain").setPackage(it.packageName)
+                .putExtra(Intent.EXTRA_TEXT, "A line from a workshop guide")
+            it.startActivity(Intent.createChooser(send, null))
+        }
+        compose.waitUntil(STEP_TIMEOUT_MS) {
+            if (onScreen(hasText("Save to Omnesis"))) true
+            else {
+                device.findObject(By.text("Omnesis"))?.click()
+                false
+            }
+        }
+        waitFor(hasText("Add a note (optional)"), "the chooser did not pass through the excerpt")
+        compose.onNodeWithText("Add a note (optional)").performTextInput(annotation)
+        compose.onNodeWithContentDescription("Cancel").performClick()
+        waitForTag("agentComposer")
+        compose.waitUntil(STEP_TIMEOUT_MS) { shareFiles("draft").isEmpty() }
+        assertTrue(shareFiles("pending").isEmpty())
+        assertTrue(gateway.notesWithAnnotation(annotation).isEmpty())
+    }
+
+    @Test
+    fun aLinkSavedOfflineUploadsOnceAfterReconnect() {
+        launchPaired()
+        tap("menu.toggle")
+        tap("menu.settings")
+        waitFor(hasText("Connected"), "Settings never connected", PAIRING_TIMEOUT_MS)
+        val term = "Frostglass${UUID.randomUUID().toString().take(8)}"
+        val annotation = "Revisit $term"
+        val url = "https://127.0.0.1:18051/guide"
+        val id = try {
+            setAirplaneMode(true)
+            waitFor(hasText("Waiting for network"), "Settings never went offline", PAIRING_TIMEOUT_MS)
+            checkNotNull(scenario).onActivity {
+                it.startActivity(Intent(Intent.ACTION_SEND).setType("text/plain").setPackage(it.packageName)
+                    .putExtra(Intent.EXTRA_TEXT, url))
+            }
+            waitFor(hasText(url), "the link never reached the share composer")
+            compose.onNodeWithText("Enrich this link").performScrollTo().performClick()
+            compose.onNodeWithText("Add a note (optional)").performScrollTo().performTextInput(annotation)
+            compose.onNodeWithText("Save").performClick()
+            compose.waitUntil(STEP_TIMEOUT_MS) { shareFiles("pending").size == 1 }
+            shareFiles("pending").single().name
+        } finally {
+            setAirplaneMode(false)
+        }
+        waitFor(hasText("Connected"), "Settings did not reconnect", PAIRING_TIMEOUT_MS)
+        val (savedId, items) = awaitShare(annotation)
+        assertEquals(id, savedId)
+        assertEquals(url, items.single().getValue("url").jsonPrimitive.content)
+        assertEquals("ready", items.single().getValue("status").jsonPrimitive.content)
+        compose.waitUntil(PAIRING_TIMEOUT_MS) { gateway.hasIndexedNote(term) }
+        search(term)
+        waitFor(searchResult(term), "search did not list the shared note")
+    }
+
+    private fun shareFiles(directory: String): List<File> {
+        val root = InstrumentationRegistry.getInstrumentation().targetContext.noBackupFilesDir
+        return File(root, "shared-notes/$directory").listFiles()?.toList().orEmpty()
+    }
+
+    private fun awaitShare(annotation: String): Pair<String, List<JsonObject>> {
+        compose.waitUntil(PAIRING_TIMEOUT_MS) {
+            shareFiles("pending").isEmpty() && gateway.notesWithAnnotation(annotation).isNotEmpty()
+        }
+        val id = gateway.notesWithAnnotation(annotation).single()
+        compose.waitUntil(PAIRING_TIMEOUT_MS) { gateway.finalShareReceipt(id) != null }
+        return id to checkNotNull(gateway.finalShareReceipt(id))
     }
 
     // --- steps ---

@@ -228,7 +228,7 @@ private fun SharedItemCard(draft: ShareDraft, index: Int, onEdit: (ShareDraft) -
             }
             is ShareItem.Attachment -> {
                 if (item.mimeType.startsWith("image/") && data.file != null) {
-                    ImageReview(data, !draft.saving && draft.items.size < MAX_ITEMS,
+                    ImageReview(data, enabled = !draft.saving, canAdd = draft.items.size < MAX_ITEMS,
                         replace = { onEdit(draft.replace(index, it)) },
                         addQuote = { onEdit(draft.copy(items = draft.items + DraftItem(ShareItem.Quote(it)))) })
                 }

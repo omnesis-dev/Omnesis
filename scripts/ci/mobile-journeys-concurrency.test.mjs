@@ -71,3 +71,23 @@ describe("mobile journey concurrency", () => {
     );
   });
 });
+
+test("both platforms run on a change to the gateway share contract alone", () => {
+  const paths = workflow.on.pull_request.paths;
+  const selection = workflow.jobs.changes.steps.find((step) => step.id === "paths").run;
+  const shared = new RegExp(selection.match(/shared='([^']+)'/u)[1], "u");
+  for (const path of [
+    "packages/gateway/src/shares/service.ts",
+    "packages/gateway/src/http/routes/shares.ts",
+    "packages/gateway/src/http/schemas/notes.ts",
+  ]) {
+    expect(
+      paths.some((pattern) =>
+        pattern.endsWith("/**") ? path.startsWith(pattern.slice(0, -2)) : path === pattern,
+      ),
+      path,
+    ).toBe(true);
+    expect(path).toMatch(shared);
+  }
+  expect("packages/gateway/src/http/routes/unrelated.ts").not.toMatch(shared);
+});

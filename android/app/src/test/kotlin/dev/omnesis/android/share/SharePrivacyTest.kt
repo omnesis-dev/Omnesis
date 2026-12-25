@@ -34,19 +34,21 @@ class SharePrivacyTest {
         assertTrue(runCatching { contactFile(fields.map { it.copy(selected = false) }) }.isFailure)
     }
 
-    @Test fun cropAndOcrCopyNeverContainTheOriginalExif() {
+    @Test fun rotationMatchesPreviewAndOcrCopyNeverContainsTheOriginalExif() {
         val file = temp.newFile()
         val source = Bitmap.createBitmap(220, 100, Bitmap.Config.ARGB_8888)
         source.eraseColor(android.graphics.Color.GREEN)
         file.outputStream().use { assertTrue(source.compress(Bitmap.CompressFormat.JPEG, 95, it)) }
         ExifInterface(file.path).apply { setAttribute(ExifInterface.TAG_MAKE, "Example"); saveAttributes() }
         val item = DraftItem(ShareItem.Attachment("image.jpg", "image/jpeg"), file, file.length())
-        val rotated = rotateShareImage(source)
-        assertEquals(100, rotated.width)
-        assertEquals(220, rotated.height)
-        val crop = cropShareImage(item, source, 0f..0.5f, 0f..1f)
-        assertEquals(110, decodeShareImage(crop.file!!, 2400).width)
-        val washed = preparePrivateCopy(item)
+        val rotated = item.copy(quarterTurns = 1)
+        val preview = decodeShareImage(rotated, 360)
+        assertEquals(100, preview.width)
+        assertEquals(220, preview.height)
+        val washed = preparePrivateCopy(rotated)
+        val uploaded = decodeShareImage(washed, 3200)
+        assertEquals(preview.width, uploaded.width)
+        assertEquals(preview.height, uploaded.height)
         assertNotEquals(file, washed.file)
         assertNull(ExifInterface(washed.file!!.path).getAttribute(ExifInterface.TAG_MAKE))
         assertEquals("Example", ExifInterface(file.path).getAttribute(ExifInterface.TAG_MAKE))

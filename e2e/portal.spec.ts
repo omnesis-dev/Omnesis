@@ -166,6 +166,48 @@ test.describe("Portal", () => {
     await seedDocuments();
   });
 
+  test("shared note receipts download only retained originals", async ({ page, request }) => {
+    const id = crypto.randomUUID();
+    const text = `Review workshop files ${id}`;
+    const headers = { Authorization: `Bearer ${getToken()}` };
+    const files = ["agenda.txt", "schedule.txt"];
+    const mimeType = "application/octet-stream";
+    const agenda = Buffer.from("Build a paper kite");
+    const response = await request.post("/notes/share", {
+      headers,
+      multipart: {
+        note: JSON.stringify({
+          id,
+          text,
+          surface: "android-share",
+          capturedAt: new Date().toISOString(),
+          items: files.map((name, i) => ({ kind: "file", name, mimeType, keepOriginal: i === 0 })),
+        }),
+        item0: { name: files[0], mimeType, buffer: agenda },
+        item1: { name: files[1], mimeType, buffer: Buffer.from("Meet at sunrise") },
+      },
+    });
+    expect(response.status()).toBe(202);
+    try {
+      await loginToPortal(page);
+      await page.goto("/portal/capture");
+      const row = page.locator(".note-row").filter({ hasText: text });
+      await row.locator(".shared-items > button").click();
+      const items = row.locator(".shared-item");
+      await expect(items).toHaveCount(2);
+      await expect(items.first()).toContainText(agenda.toString(), { timeout: 20000 });
+      await expect(items.last()).toContainText("Meet at sunrise", { timeout: 20000 });
+      await expect(items.last().locator("a[download]")).toHaveCount(0);
+      const download = page.waitForEvent("download");
+      await items.first().locator("a[download]").click();
+      const original = await download;
+      expect(original.suggestedFilename()).toBe(files[0]);
+      expect(readFileSync(await original.path())).toEqual(agenda);
+    } finally {
+      await request.delete(`/notes/${id}`, { headers });
+    }
+  });
+
   test("collection suggestions keep readable copy at laptop and phone widths", async ({ page }) => {
     await page.route("**/admin/sources", (route) => route.fulfill({ json: { items: [] } }));
     await page.route("**/admin/access", (route) =>

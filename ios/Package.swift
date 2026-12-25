@@ -100,6 +100,7 @@ let package = Package(
                 "GatewayLiveE2EFindingTests.swift",
                 "GatewayLiveE2EPoliciesTests.swift",
                 "GatewayLiveE2ESettingsTests.swift",
+                "GatewayLiveE2EShareTests.swift",
                 "GatewayLiveE2ESourceAdminTests.swift",
                 "GatewayLiveE2EWatchesTests.swift",
                 // Opt-in microphone capture needs a hosted iOS audio session.

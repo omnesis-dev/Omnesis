@@ -4174,6 +4174,9 @@ final class PreviewSnapshotTests: XCTestCase {
         let editor = ShareImageEditor(part: photo) { _ in }
         renderInWindow(editor, name: "share-edit")
         renderInWindow(editor, name: "share-edit-light", scheme: .light)
+        let redaction = ShareImageEditor(part: photo, redact: true) { _ in }
+        renderInWindow(redaction, name: "share-redaction")
+        renderInWindow(redaction, name: "share-redaction-light", scheme: .light)
         snapshot(ShareComposer(draft: PreviewMocks.shareDraft(files: true)), name: "share-files")
         snapshot(ShareComposer(draft: PreviewMocks.shareDraft(ask: true)), name: "share-ask")
         snapshot(ShareComposer(draft: PreviewMocks.shareDraft(phase: .unavailable)), name: "share-unavailable")

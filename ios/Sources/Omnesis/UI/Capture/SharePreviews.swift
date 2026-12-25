@@ -14,6 +14,10 @@ import SwiftUI
 #Preview("Saved") { ShareComposer(draft: PreviewMocks.shareDraft(phase: .sent)) }
 #Preview("Contact") { ShareComposer(draft: PreviewMocks.shareContact) }
 #Preview("Recording") { ShareComposer(draft: PreviewMocks.shareRecording) }
+#Preview("Image redaction") {
+    ShareImageEditor(part: PreviewMocks.sharePhoto, redact: true) { _ in }
+}
+
 #Preview("Image editor") {
     ShareImageEditor(part: PreviewMocks.sharePhoto) { _ in }
 }

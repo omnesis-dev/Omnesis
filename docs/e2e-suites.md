@@ -6,7 +6,9 @@ One suite, or one group of related suites, per entry, each on its own line, so t
 
 - `replay-scenarios.e2e.test.ts` (drives every replay-agent scenario via HTTP/SSE).
 
-- `share-notes.e2e.test.ts` (a stable gateway ingests a mixed mobile share with PDF text, a quote, a link and recorded speech, detects duplicate and conflicting retries, and preserves both searchable content and deletion across restarts).
+- `share-notes.e2e.test.ts` (a stable gateway ingests a mixed mobile share with PDF text, a quote, a link and recorded speech, detects duplicate and conflicting retries, and preserves both searchable content and deletion across restarts. Android file-provider uploads cover generic MIME types, contact and calendar privacy, concurrent appends, original-file retrieval, and atomic rejection of unsupported files).
+
+- `ocr.e2e.test.ts` (replay and loopback vision backends. JPEG and generic PNG uploads through the mobile share route yield searchable text. The gateway removes staged bytes and refuses original downloads after success, empty OCR or backend rejection, even with a stale retention flag).
 
 - `golden-corpus.e2e.test.ts` (snapshot-based ranking/people/search regression net over the LIKE-based `/documents/search`).
 

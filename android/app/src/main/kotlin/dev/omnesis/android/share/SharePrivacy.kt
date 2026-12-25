@@ -54,7 +54,7 @@ internal fun preparePrivateCopy(draft: DraftItem): DraftItem {
             item.copy(name = "contact.vcf")
         }
         item.mimeType.startsWith("image/") -> {
-            val image = decodeShareImage(file, 3200)
+            val image = decodeShareImage(draft, 3200)
             try {
                 target.outputStream().use {
                     check(image.compress(Bitmap.CompressFormat.JPEG, 96, it))

@@ -271,9 +271,9 @@ const nativeWireWords = new Set([
   "compat",
 ]);
 // Wire contracts whose names carry none of those words: push payloads, the
-// tool-card table, and the cross-device auth-flow events.
+// tool-card table, cross-device auth-flow events and share receipts.
 const nativeWireFiles =
-  /^packages\/(?:core\/src\/(?:push\/|agent-tool-cards\.ts$)|gateway\/src\/auth-flows\.ts$)/;
+  /^packages\/(?:core\/src\/(?:push\/|agent-tool-cards\.ts$)|gateway\/src\/(?:auth-flows\.ts$|shares\/service\.ts$))/;
 
 /**
  * Whether a change can alter what a native client decodes. The portal is not a
@@ -409,7 +409,19 @@ const areas = [
       /(?:project\.yml|\.xcconfig|Info\.plist|Package\.swift|GatewayLiveE2E)/.test(p),
     bundles: ["ios-build", "ios-e2e"],
   },
+  {
+    test: (p) => /^ios\/Sources\/(?:Omnesis\/Share\/|OmnesisShareExtension\/)/.test(p),
+    bundles: ["ios-snapshot", "ios-e2e"],
+  },
+  {
+    test: (p) => /^ios\/UITests\/(?:ShareSender|ShareJourneyTests)\//.test(p),
+    bundles: ["ios-e2e"],
+  },
   { test: (p) => p.startsWith("android/"), bundles: ["android-logic"] },
+  {
+    test: (p) => p.startsWith("android/app/src/main/kotlin/dev/omnesis/android/share/"),
+    bundles: ["android-render", "android-e2e"],
+  },
   {
     test: (p) => p.startsWith("android/") && /(?:ui|screen|compose|screenshot)/i.test(p),
     bundles: ["android-render"],
@@ -468,6 +480,16 @@ const areas = [
   {
     test: (p) => p.startsWith("packages/providers/") || p.startsWith("packages/providers-synth/"),
     bundles: ["ingestion-providers", "source-lifecycle"],
+  },
+  {
+    // The share and OCR round trips live in ingestion, even when a parser,
+    // upload route or receipt change doesn't touch a collector.
+    test: (p) =>
+      p.startsWith("packages/attachments/src/") ||
+      /^packages\/gateway\/src\/(?:shares\/|share-links\/|http\/(?:routes\/shares|schemas\/notes)\.ts$)/.test(
+        p,
+      ),
+    bundles: ["ingestion-providers"],
   },
   {
     // The gateway's own audio intake: recorded conversations, transcription and

@@ -150,6 +150,7 @@ LIVE_SUITES=(
   GatewayLiveE2EWatchesTests
   GatewayLiveE2EAccessTests
   GatewayLiveE2ESettingsTests
+  GatewayLiveE2EShareTests
   GatewayLiveE2EFindingTests
   GatewayLiveE2EAddSourceTests
   GatewayLiveE2ESourceAdminTests
@@ -164,7 +165,8 @@ echo "→ Running the live suites against the gateway…"
 # this wrapper script skips the suite cleanly.
 CONFIG_FILE=/tmp/omnesis-ios-e2e-config.json
 # Pair a real owner phone; the helper writes its short-lived config owner-only.
-node "$ROOT/scripts/ci/native-e2e-pair.mjs" "$URL" "$OMNESIS_CONFIG_DIR/token" "$OMNESIS_CONFIG_DIR/tls/cert.pem" ios "$CONFIG_FILE"
+FINGERPRINT="$(openssl x509 -fingerprint -sha256 -noout -in "$OMNESIS_CONFIG_DIR/tls/cert.pem" | cut -d= -f2 | tr -d ':')"
+node "$ROOT/scripts/ci/native-e2e-pair.mjs" "$URL" "$OMNESIS_CONFIG_DIR/token" "$OMNESIS_CONFIG_DIR/tls/cert.pem" ios "$CONFIG_FILE" "$FINGERPRINT"
 "$ROOT/scripts/ci/native-live-fixture.sh" seed "$URL" "$CONFIG_FILE"
 RESULT_DIR="$(mktemp -d)"
 trap 'cleanup; rm -f "$CONFIG_FILE"; rm -rf "$RESULT_DIR"' EXIT
@@ -182,7 +184,7 @@ for attempt in 1 2; do
   status=0
   xcodebuild test \
     -project Omnesis.xcodeproj \
-    -scheme Omnesis \
+    -scheme Omnesis OMNESIS_BUNDLE_ID=dev.omnesis.sharefixture -parallel-testing-enabled NO \
     -destination "$DEST" \
     "${PACKAGE_FLAGS[@]}" \
     -resultBundlePath "$RESULT_DIR/live.xcresult" \
@@ -204,9 +206,18 @@ done
 LIVE_SOURCES=("${LIVE_SUITES[@]/#/Tests/OmnesisTests/}")
 xcrun xcresulttool get test-results tests --path "$RESULT_DIR/live.xcresult" \
   >"$RESULT_DIR/tests.json"
+# The hosted app tests above installed the extension and published the
+# synthetic owner credential. Run the independent sender on that same phone.
+xcodebuild test -project Omnesis.xcodeproj -scheme ShareSender \
+  -destination "$DEST" -parallel-testing-enabled NO "${PACKAGE_FLAGS[@]}" \
+  -resultBundlePath "$RESULT_DIR/share.xcresult" \
+  -only-testing:ShareJourneyTests/ShareJourneyTests
+xcrun xcresulttool get test-results tests --path "$RESULT_DIR/share.xcresult" \
+  >"$RESULT_DIR/share.json"
 node "$ROOT/scripts/ci/verify-ios-e2e-results.mjs" \
   "$RESULT_DIR/tests.json" \
   Tests/OmnesisTests/RealtimeAudioCaptureDeviceTests.swift \
   /tmp/omnesis-ios-audio-capture-test.json \
-  "${LIVE_SOURCES[@]/%/.swift}"
+  "${LIVE_SOURCES[@]/%/.swift}" \
+  --share "$RESULT_DIR/share.json" UITests/ShareJourneyTests/ShareJourneyTests.swift
 echo "✓ iOS live-gateway E2E complete."

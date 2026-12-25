@@ -1073,11 +1073,18 @@ describe.skipIf(process.platform === "win32")("iOS live gateway wrapper", () => 
         fi
       `,
       );
+      executable(join(bin, "openssl"), 'echo "Fingerprint=12:34"');
       executable(join(bin, "curl"), `echo '{"items":[{"id":"person"}]}'`);
       executable(
         join(bin, "xcodebuild"),
         `
         [[ "$1" == test ]]
+        if [[ "$*" == *" -scheme ShareSender "* ]]; then
+          [[ "$*" == *"-only-testing:ShareJourneyTests/ShareJourneyTests"* ]]
+          echo "sender" >> "$TEST_CALLS"
+          exit 0
+        fi
+        [[ "$*" == *"OMNESIS_BUNDLE_ID=dev.omnesis.sharefixture"* ]]
         while [[ "$1" != -resultBundlePath ]]; do shift; done
         bundle="$2"
         attempt="$(( $(grep -c '^test:' "$TEST_CALLS" || true) + 1 ))"
@@ -1217,6 +1224,8 @@ describe.skipIf(process.platform === "win32")("iOS live gateway wrapper", () => 
       ...beforeTests,
       "test:passed",
       "results",
+      "sender",
+      "results",
       "verify",
       "stop:300",
       "fixture:stop",
@@ -1232,6 +1241,8 @@ describe.skipIf(process.platform === "win32")("iOS live gateway wrapper", () => 
       "test:lost",
       discovered,
       "test:passed",
+      "results",
+      "sender",
       "results",
       "verify",
       "stop:300",
@@ -1364,6 +1375,7 @@ function bootstrap(failedFeature = "") {
       fi
     `,
     );
+    executable(join(bin, "openssl"), 'echo "Fingerprint=12:34"');
     executable(join(bin, "xcodebuild"), 'echo xcodebuild >> "$TEST_CALLS"; exit 59');
     const result = spawnSync("bash", [join(scripts, "run-ios-e2e.sh")], {
       env: {
