@@ -35,6 +35,7 @@ struct AddSourceCatalogueView: View {
             .navigationBarTitleDisplayMode(.inline)
             .task { await load() }
             .sheet(isPresented: $showsPairing, onDismiss: { Task { await load() } }, content: { PairDeviceView() })
+            .phoneSetupCover(store.phoneSetup, presentations: [.addSource])
             .navigationDestination(item: $picked) { pick in
                 switch pick {
                 case .source(let id): SourceDetailView(sourceId: id)
@@ -57,7 +58,7 @@ struct AddSourceCatalogueView: View {
                 catalogue: catalogue,
                 filter: $filter,
                 phoneSources: store.pairing.map { pairing in
-                    { store.phoneSetup.presentFromSettings(deviceId: pairing.deviceId) }
+                    { store.phoneSetup.presentFromAddSource(deviceId: pairing.deviceId) }
                 },
                 onConnect: { showsPairing = true },
                 onPick: { picked = Pick($0) }
@@ -103,6 +104,7 @@ struct AddSourceCatalogueList: View {
                             )
                         }
                     }
+                    .accessibilityIdentifier("addSource.phoneSources")
                 }
                 .groupedRows()
             }
