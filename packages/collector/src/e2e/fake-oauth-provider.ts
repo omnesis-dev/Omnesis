@@ -12,7 +12,8 @@
 
 import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { createServer, type Server } from "node:http";
+import { createServer, type RequestListener, type Server } from "node:http";
+import { createServer as createSecureServer } from "node:https";
 import { networkInterfaces } from "node:os";
 import { extname } from "node:path";
 import type { AddressInfo } from "node:net";
@@ -173,12 +174,20 @@ export interface TestServer {
   close(): Promise<void>;
 }
 
+/** A certificate and its key, for a client that opens a provider's page only over HTTPS. */
+export interface ServerTls {
+  cert: string;
+  key: string;
+}
+
 async function serve(
   host: string,
   answer: (request: { method: string; url: URL; body: string }, headers: Headers) => FakeAnswer,
+  tls?: ServerTls,
 ): Promise<TestServer> {
   const requests: string[] = [];
-  const server: Server = createServer((req, res) => {
+  const scheme = tls ? "https" : "http";
+  const listener: RequestListener = (req, res) => {
     const chunks: Buffer[] = [];
     req.on("data", (chunk: Buffer) => chunks.push(chunk));
     req.on("end", () => {
@@ -186,7 +195,7 @@ async function serve(
       const result = answer(
         {
           method: req.method ?? "GET",
-          url: new URL(req.url ?? "/", `http://${req.headers.host ?? "localhost"}`),
+          url: new URL(req.url ?? "/", `${scheme}://${req.headers.host ?? "localhost"}`),
           body: Buffer.concat(chunks).toString(),
         },
         new Headers(req.headers as Record<string, string>),
@@ -194,13 +203,14 @@ async function serve(
       res.writeHead(result.status, result.headers);
       res.end(result.body);
     });
-  });
+  };
+  const server: Server = tls ? createSecureServer(tls, listener) : createServer(listener);
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
     server.listen(0, host, resolve);
   });
   return {
-    origin: `http://${host}:${(server.address() as AddressInfo).port}`,
+    origin: `${scheme}://${host}:${(server.address() as AddressInfo).port}`,
     requests,
     close: () =>
       new Promise((resolve) => {
@@ -211,14 +221,18 @@ async function serve(
 }
 
 /** Serves `provider` at `/authorize` and `/token` on an address that is not loopback. */
-export function serveProvider(provider: FakeOAuthProvider): Promise<TestServer> {
-  return serve(lanAddress(), ({ method, url, body }, headers) => {
-    if (url.pathname === "/authorize") return provider.authorize(url.toString());
-    if (url.pathname === "/token" && method === "POST") {
-      return provider.exchange(body, Object.fromEntries(headers));
-    }
-    return html(404, "");
-  });
+export function serveProvider(provider: FakeOAuthProvider, tls?: ServerTls): Promise<TestServer> {
+  return serve(
+    lanAddress(),
+    ({ method, url, body }, headers) => {
+      if (url.pathname === "/authorize") return provider.authorize(url.toString());
+      if (url.pathname === "/token" && method === "POST") {
+        return provider.exchange(body, Object.fromEntries(headers));
+      }
+      return html(404, "");
+    },
+    tls,
+  );
 }
 
 const PAGE_ROOT = new URL("../../../../signin-page/public/", import.meta.url);

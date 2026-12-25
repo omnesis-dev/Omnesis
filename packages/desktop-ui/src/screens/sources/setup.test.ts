@@ -427,9 +427,7 @@ describe("a source with accounts", () => {
     expect(ui.get("source-auth-submit").props.disabled).toBe(true);
     await ui.act("source-auth-answer", "change", " http://127.0.0.1:3000/?code=abc ");
     await ui.act("source-auth-submit");
-    expect(library.to("POST", `${FLOW}/code`)[0]!.body).toEqual({
-      code: "http://127.0.0.1:3000/?code=abc",
-    });
+    expect(library.to("POST", `${FLOW}/code`)[0]!.body).toEqual({ code: "abc" });
   });
 
   it("asks for a code, refuses one that looks wrong and sends it as declared", async () => {

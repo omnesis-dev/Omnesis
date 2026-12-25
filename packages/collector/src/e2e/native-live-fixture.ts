@@ -16,6 +16,9 @@
  *     sockets once `seed` asks for them; writes the gateway's
  *     `omnesis.json` that names them, `fixture.env` (what the gateway's
  *     environment needs) and `fixture.json` (what `seed` needs).
+ *     `OMNESIS_FIXTURE_PROVIDER_TLS` names a PEM file with a certificate and
+ *     its key that put the provider of `example-files` on HTTPS, which the
+ *     Linux and Windows applications require of a page they open.
  *   native-live-fixture.ts seed <directory> <gateway url> <token file> <native config>
  *     Makes the records on the running gateway and adds a `fixture` object
  *     naming them to the config the native tests read.
@@ -114,7 +117,13 @@ interface Received {
 function webhookReceiver(): Server {
   const answer = async (path: string | undefined, body: Received): Promise<object> => {
     if (path === "/collectors" && body.url && body.token) {
-      return startFixtureCollectors(body.url, body.token);
+      const file = process.env.OMNESIS_FIXTURE_PROVIDER_TLS;
+      const pem = file ? readFileSync(file, "utf8") : undefined;
+      return startFixtureCollectors(
+        body.url,
+        body.token,
+        pem ? { cert: pem, key: pem } : undefined,
+      );
     }
     return body.challenge === undefined ? {} : { challenge: body.challenge };
   };

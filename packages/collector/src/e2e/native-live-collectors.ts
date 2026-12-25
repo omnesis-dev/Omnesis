@@ -22,7 +22,12 @@
 import { hostname } from "node:os";
 import { GatewayWsClient } from "@omnesis/gateway-client";
 import { readPackageVersion, type DeviceCapability } from "@omnesis/core";
-import { FakeOAuthProvider, serveProvider, serveSignInPage } from "./fake-oauth-provider.js";
+import {
+  FakeOAuthProvider,
+  serveProvider,
+  serveSignInPage,
+  type ServerTls,
+} from "./fake-oauth-provider.js";
 
 const ACCOUNT = "maya.reeves@example.com";
 const HOSTABLE = [
@@ -166,14 +171,14 @@ interface FilesSignIn {
   close(): Promise<unknown>;
 }
 
-async function startFilesSignIn(): Promise<FilesSignIn> {
+async function startFilesSignIn(tls?: ServerTls): Promise<FilesSignIn> {
   const client = {
     id: "fictional-files",
     secret: "fictional-secret",
     redirectUris: [FILES_REDIRECT],
   };
   const provider = new FakeOAuthProvider([client]);
-  const providerServer = await serveProvider(provider);
+  const providerServer = await serveProvider(provider, tls);
   const pageServer = await serveSignInPage([providerServer.origin]);
   const page = `${pageServer.origin}/return`;
   client.redirectUris.push(page);
@@ -473,12 +478,16 @@ export interface FixtureCollectors {
   close(): Promise<void>;
 }
 
-/** Pairs both computers and leaves the study's sign-in to Example lapsed. */
+/**
+ * Pairs both computers and leaves the study's sign-in to Example lapsed. With
+ * `tls`, the provider of `example-files` is on HTTPS.
+ */
 export async function startFixtureCollectors(
   gatewayUrl: string,
   adminToken: string,
+  tls?: ServerTls,
 ): Promise<FixtureCollectors> {
-  const files = await startFilesSignIn();
+  const files = await startFilesSignIn(tls);
   const study = await pair(gatewayUrl, adminToken, "study computer", files);
   const hall = await pair(gatewayUrl, adminToken, "hall computer", files);
   const lapsed = await host(
