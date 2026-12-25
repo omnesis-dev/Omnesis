@@ -46,6 +46,12 @@ export interface WindowsJobResult {
 }
 
 const STDERR_LIMIT = 4_000;
+/**
+ * After the helper exits, its output is complete once no byte has arrived for
+ * this long and nothing is left unread. Its pipes can stay open after that when
+ * another process inherited their handles.
+ */
+const EXITED_OUTPUT_QUIET_MS = 250;
 const helpers = new Map<number, ChildProcess>();
 
 /** Request cooperative termination through a retained owner; join proof is asynchronous. */
@@ -71,6 +77,8 @@ type JobProcess = ChildProcess & {
    * the helper exits, and `close` waits for every output pipe to end.
    */
   releaseOutput: () => void;
+  /** Bytes received on the helper's output pipes and not yet read. */
+  outputBuffered: () => number;
 };
 type SpawnOptions = Pick<WindowsJobOptions, "cwd" | "env" | "stdout" | "captureStdout">;
 
@@ -129,7 +137,13 @@ export function spawnWindowsOwnedProcess(
     rawStdout?.destroy();
     rawStderr.destroy();
   };
-  const proc: JobProcess = Object.assign(child, { jobReady, jobClosed, releaseOutput });
+  const outputBuffered = (): number => (rawStdout?.readableLength ?? 0) + rawStderr.readableLength;
+  const proc: JobProcess = Object.assign(child, {
+    jobReady,
+    jobClosed,
+    releaseOutput,
+    outputBuffered,
+  });
   void control?.failed.catch((error: unknown) => rejectReady(error));
   const gatedInput = control ? new PassThrough() : undefined;
   if (control && gatedInput) {
@@ -268,10 +282,13 @@ export function runWindowsOwnedProcess(
     let inputStopTimer: NodeJS.Timeout | undefined;
     const spawnedAt = process.hrtime.bigint();
     let helperExitedAfterMs: number | undefined;
+    let stderrBytes = 0;
+    let exitedOutputTimer: NodeJS.Timeout | undefined;
     const finish = (code: number | null, signal: string | null): void => {
       if (finished) return;
       finished = true;
       clearTimeout(inputStopTimer);
+      clearTimeout(exitedOutputTimer);
       opts.inputStream?.removeListener("error", onInputError);
       if (proc?.stdin && opts.inputStream) opts.inputStream.unpipe(proc.stdin);
       if (publicationFailed) {
@@ -391,6 +408,7 @@ export function runWindowsOwnedProcess(
     );
     output.attach(proc.stdout);
     proc.stderr?.on("data", (bytes: Buffer) => {
+      stderrBytes += bytes.length;
       if (opts.onStdout) stderr = (stderr + bytes.toString("utf8")).slice(-STDERR_LIMIT);
       else stderr += bytes.toString("utf8").slice(0, STDERR_LIMIT - stderr.length);
       opts.onStderr?.(bytes);
@@ -399,10 +417,29 @@ export function runWindowsOwnedProcess(
       failure ??= "spawn";
       failureMessage = error.message;
     });
+    // The helper's exit ends its output once every byte it wrote has been read,
+    // whether or not its pipes have ended. The check runs after the poll phase
+    // so a loop that was busy reads what arrived before the check counts it.
+    const endExitedOutput = (lastBytes: number): void => {
+      exitedOutputTimer = setTimeout(
+        () =>
+          setImmediate(() => {
+            if (finished || failure !== undefined) return;
+            const { bytes, delivering } = output.progress();
+            const seen = bytes + stderrBytes;
+            if (seen === lastBytes && !delivering && proc!.outputBuffered() === 0) {
+              output.markComplete();
+              proc!.releaseOutput();
+            } else endExitedOutput(seen);
+          }),
+        EXITED_OUTPUT_QUIET_MS,
+      );
+    };
     proc.once("exit", () => {
       // Only an exit before the deadline: a kill at the deadline proves nothing.
-      if (failure === undefined)
-        helperExitedAfterMs = Number((process.hrtime.bigint() - spawnedAt) / 1_000_000n);
+      if (failure !== undefined) return;
+      helperExitedAfterMs = Number((process.hrtime.bigint() - spawnedAt) / 1_000_000n);
+      endExitedOutput(-1);
     });
     proc.on("close", (code, signal) => {
       void proc!.jobClosed.then(

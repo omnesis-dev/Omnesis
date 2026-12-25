@@ -63,9 +63,10 @@ function invocation(control: WindowsJobControl, crash = false) {
   };
 }
 
-// Reports a started job, then exits while a process it started keeps its
-// stdout and stderr open: what a process spawned elsewhere looks like when it
-// inherited the helper's pipe handles.
+// Reports a started job and writes its result while a process it started keeps
+// its stdout and stderr open: what a process spawned elsewhere looks like when
+// it inherited the helper's pipe handles. With HELPER_STAY it then waits to be
+// killed instead of exiting.
 const pipeHolderSource = String.raw`
 const { spawn } = require('node:child_process');
 const { writeFileSync } = require('node:fs');
@@ -76,34 +77,58 @@ const holder = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], {
 });
 writeFileSync(process.env.HOLDER_PID_FILE, String(holder.pid));
 holder.unref();
-process.exit(0);
+process.stdout.write(Buffer.alloc(200000, 65), () => {
+  if (process.env.HELPER_STAY === '1') setInterval(() => {}, 1000);
+  else process.exit(0);
+});
 `;
 
+async function withPipeHolder<T>(
+  stay: boolean,
+  run: (env: NodeJS.ProcessEnv) => Promise<T>,
+): Promise<T> {
+  const pidFile = join(mkdtempSync(join(tmpdir(), "omnesis-pipe-holder-")), "pid");
+  try {
+    return await run({ ...process.env, HOLDER_PID_FILE: pidFile, HELPER_STAY: stay ? "1" : "0" });
+  } finally {
+    const holder = Number(readFileSync(pidFile, "utf8"));
+    if (holder > 0) {
+      try {
+        process.kill(holder, "SIGKILL");
+      } catch {
+        // Already gone.
+      }
+    }
+    rmSync(dirname(pidFile), { recursive: true, force: true });
+  }
+}
+
 describe("owned process pipes held by another process", () => {
-  it("settles at its deadline once the helper exited, naming the open output", async () => {
-    const pidFile = join(mkdtempSync(join(tmpdir(), "omnesis-pipe-holder-")), "pid");
-    const env = { ...process.env, HOLDER_PID_FILE: pidFile };
-    try {
-      // Without releasing its output the run settles only when the holder exits,
-      // a minute later, so the test's own timeout fails it.
-      const result = await runWindowsOwnedProcess(
+  it("ends with the helper's exit and every byte it wrote", async () => {
+    // Waiting for the pipes to end would last until the holder exits, a minute
+    // later, so the test's own timeout fails it.
+    const result = await withPipeHolder(false, (env) =>
+      runWindowsOwnedProcess(
+        { command: process.execPath, args: ["-e", pipeHolderSource] },
+        Buffer.alloc(0),
+        { env, timeoutMs: 60_000 },
+      ),
+    );
+    expect(result.failure).toBeUndefined();
+    expect(result.exitCode).toBe(0);
+    expect(Buffer.from(result.stdout).equals(Buffer.alloc(200000, 65))).toBe(true);
+  }, 30_000);
+
+  it("settles at its deadline when the helper is still running", async () => {
+    const result = await withPipeHolder(true, (env) =>
+      runWindowsOwnedProcess(
         { command: process.execPath, args: ["-e", pipeHolderSource] },
         Buffer.alloc(0),
         { env, timeoutMs: 5_000 },
-      );
-      expect(result.failure).toBe("timeout");
-      expect(result.helperExitedAfterMs).toBeGreaterThanOrEqual(0);
-    } finally {
-      const holder = Number(readFileSync(pidFile, "utf8"));
-      if (holder > 0) {
-        try {
-          process.kill(holder, "SIGKILL");
-        } catch {
-          // Already gone.
-        }
-      }
-      rmSync(dirname(pidFile), { recursive: true, force: true });
-    }
+      ),
+    );
+    expect(result.failure).toBe("timeout");
+    expect(result.helperExitedAfterMs).toBeUndefined();
   }, 30_000);
 });
 
