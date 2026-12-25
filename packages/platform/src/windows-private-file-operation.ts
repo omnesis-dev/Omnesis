@@ -113,7 +113,7 @@ export function privateFileInvocation(
   };
 }
 /** How a helper run ended without a native verdict, for the error a caller logs. */
-export function describeHelperFailure(result: WindowsJobResult): string {
+function describeHelperFailure(result: WindowsJobResult): string {
   if (result.failure !== "timeout") return `helper ${result.failure}`;
   return result.helperExitedAfterMs === undefined
     ? "helper timed out while still running"
