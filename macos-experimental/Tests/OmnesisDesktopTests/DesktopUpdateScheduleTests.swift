@@ -125,6 +125,21 @@ final class DesktopUpdateScheduleTests: XCTestCase {
         }
     }
 
+    func testUpdateNoticeOffersReviewAndDismissal() async throws {
+        var responses: [Bool] = []
+        try await DesktopSnapshotRenderer.render(
+            DesktopTheme.canvas.overlay(alignment: .bottomTrailing) {
+                DesktopUpdateNotice(version: "2.1.0") { responses.append($0) }.padding()
+            },
+            name: "update-notice", size: CGSize(width: 520, height: 220)
+        ) { view in
+            responses.removeAll()
+            try DesktopAccessibilityDriver.press("available-update-action", in: view)
+            try DesktopAccessibilityDriver.press("available-update-dismiss", in: view)
+            XCTAssertEqual(responses, [true, false])
+        }
+    }
+
     func testAutomaticUpdateSettingsExposeNamedIndependentControls() async throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

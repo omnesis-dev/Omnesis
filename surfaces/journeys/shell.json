@@ -58,6 +58,7 @@
           "OmnesisDesktop/ApplicationDelegate.swift",
           "OmnesisDesktop/DesktopCollectionPause.swift",
           "OmnesisDesktop/DesktopStore.swift",
+          "OmnesisDesktop/DesktopUpdateNotice.swift",
           "OmnesisDesktop/OmnesisDesktopApp.swift"
         ],
         "linux-windows": ["app/", "screens/*"]

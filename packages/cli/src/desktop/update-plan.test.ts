@@ -18,6 +18,7 @@ function metadata(
   return {
     format: 1,
     bundleIdentifier: "dev.omnesis.desktop",
+    handoffVersion: 2,
     productVersion,
     architecture: "arm64",
     compat: {
@@ -114,6 +115,18 @@ test("observed newer database or configuration refuses downgrade even when produ
     planDesktopUpdate({ ...options, observed: { mainDbVersion: 4, configVersion: 3 } }),
   ).toThrow(expect.objectContaining({ code: "UPDATE_DATA_NEWER" }));
 });
+test("a newer release must explicitly support the journal before the library pauses", () => {
+  const options = fixture();
+  for (const handoffVersion of [undefined, 1, 3]) {
+    const candidate = { ...options.candidate, handoffVersion };
+    expect(() => planDesktopUpdate({ ...options, candidate })).toThrow(
+      expect.objectContaining({ code: "UPDATE_HANDOFF_INCOMPATIBLE" }),
+    );
+  }
+  const current = { ...options.current, handoffVersion: undefined };
+  expect(planDesktopUpdate({ ...options, current })).toMatchObject({ backupRequired: false });
+});
+
 test("replayed versions, architecture swaps and metadata disagreement are refused", () => {
   const options = fixture();
   for (const candidate of [

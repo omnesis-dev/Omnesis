@@ -1,0 +1,6 @@
+{
+  "journeys": ["shell/window"],
+  "notNeeded": {
+    "linux-windows": "The shared desktop window already offers the update in screens/strips.ts with review and dismissal, and app/updates.ts remembers the version."
+  }
+}
