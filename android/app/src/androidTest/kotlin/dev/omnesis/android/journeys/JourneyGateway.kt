@@ -10,6 +10,7 @@ import java.util.concurrent.TimeUnit
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -77,19 +78,48 @@ class JourneyGateway private constructor(
         }
     }
 
+    /** The documents the app's Photos source has on the gateway, by the photo's id in MediaStore. */
+    fun photoDocuments(): Map<String, PhotoDocument> {
+        val recent = request(Request.Builder().url("$url/sources/photos:local/recent?limit=100").get())["documents"]?.jsonArray
+        val ids = recent.orEmpty().map { it.jsonObject.string("id") }
+        if (ids.isEmpty()) return emptyMap()
+        val documents = post("/documents/bulk", buildJsonObject { put("ids", JsonArray(ids.map(::JsonPrimitive))) })["docs"]!!.jsonObject
+        return documents.values.map { it.jsonObject }.associate { document ->
+            document.string("external_id") to PhotoDocument(document.string("id"), hasCopy = "preview" in document)
+        }
+    }
+
+    /** The small copy of a photo, as the gateway serves it to every client. */
+    fun photoCopy(document: PhotoDocument): ByteArray =
+        http.newCall(authorized(Request.Builder().url("$url/documents/${document.id}/preview").get())).execute().use { response ->
+            check(response.isSuccessful) { "The gateway answered a photo's copy with HTTP ${response.code}" }
+            check(response.header("Content-Type") == "image/jpeg") { "The copy is ${response.header("Content-Type")}" }
+            response.body!!.bytes()
+        }
+
+    /**
+     * Deletes what the last library snapshots left out now, not at the sweep's own next turn.
+     * A sweep takes turns between documents and structured rows, so it runs twice.
+     */
+    fun sweepAbsentDocuments() = repeat(2) { post("/admin/background/run/absence.sweep", buildJsonObject {}) }
+
+    data class PhotoDocument(val id: String, val hasCopy: Boolean)
+
     data class Pairing(val code: String, val payload: String)
 
     private fun post(path: String, body: JsonObject): JsonObject =
         request(Request.Builder().url("$url$path").post(body.toString().toRequestBody(JSON)))
 
     private fun request(builder: Request.Builder): JsonObject {
-        val request = builder.header("Authorization", "Bearer $token").build()
+        val request = authorized(builder)
         http.newCall(request).execute().use { response ->
             val text = response.body?.string().orEmpty()
             check(response.isSuccessful) { "The gateway answered ${request.url.encodedPath} with HTTP ${response.code}: $text" }
             return Json.parseToJsonElement(text).jsonObject
         }
     }
+
+    private fun authorized(builder: Request.Builder): Request = builder.header("Authorization", "Bearer $token").build()
 
     private fun JsonObject.string(key: String): String =
         checkNotNull(this[key]?.jsonPrimitive?.content) { "The gateway's answer has no $key" }

@@ -3,16 +3,11 @@
 
 package dev.omnesis.android.journeys
 
-import android.Manifest
-import android.content.Intent
-import android.os.Build
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.ComposeTestRule
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
@@ -21,25 +16,16 @@ import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ActivityScenario
-import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.LargeTest
-import androidx.test.platform.app.InstrumentationRegistry
-import androidx.test.rule.GrantPermissionRule
 import androidx.test.uiautomator.By
-import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
-import dev.omnesis.android.DebugPairingSeed
 import dev.omnesis.android.MainActivity
 import java.util.UUID
 import java.util.regex.Pattern
-import org.junit.After
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.rules.RuleChain
-import org.junit.rules.TestRule
 import org.junit.runner.RunWith
 
 /**
@@ -59,24 +45,7 @@ import org.junit.runner.RunWith
  */
 @RunWith(AndroidJUnit4::class)
 @LargeTest
-class MobileJourneyTest {
-    private val compose: ComposeTestRule = createEmptyComposeRule()
-
-    @get:Rule
-    val rules: TestRule = RuleChain
-        .outerRule(notificationPermission())
-        .around(JourneyFailureCapture(compose))
-        .around(compose)
-
-    private val gateway = JourneyGateway.fromInstrumentationArguments()
-    private val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
-    private var scenario: ActivityScenario<MainActivity>? = null
-
-    @After
-    fun closeApp() {
-        scenario?.close()
-    }
-
+class MobileJourneyTest : JourneyTest() {
     /**
      * Onboarding → pairing screen → decline the camera → paste the QR payload
      * the gateway minted → confirm the host → phone setup's "You're connected"
@@ -196,24 +165,6 @@ class MobileJourneyTest {
         device.executeShellCommand("cmd connectivity airplane-mode ${if (enabled) "enable" else "disable"}")
     }
 
-    /**
-     * Launches the app paired through the DEBUG seam, which runs the real code exchange. The
-     * seed is handed over in the app's own process, where this instrumentation runs.
-     */
-    private fun launchPaired() {
-        val pairing = gateway.mintPairing("Journey Android ${UUID.randomUUID().toString().take(8)}")
-        DebugPairingSeed.offer(gateway.url, pairing.code, gateway.fingerprint)
-        val intent = Intent(ApplicationProvider.getApplicationContext(), MainActivity::class.java)
-        scenario = ActivityScenario.launch(intent)
-        waitFor(hasText("Connection verified"), "the seeded pairing never reached phone setup", PAIRING_TIMEOUT_MS)
-        skipPhoneSetup()
-    }
-
-    private fun skipPhoneSetup() {
-        tap("phoneSetup.choose")
-        tap("phoneSetup.skip")
-    }
-
     private fun search(query: String) {
         tap("menu.toggle")
         tap("menu.search")
@@ -225,43 +176,11 @@ class MobileJourneyTest {
     private fun searchResult(title: String): SemanticsMatcher =
         hasTestTag("search.result") and hasText(title, substring = true)
 
-    private fun tap(tag: String) {
-        waitForTag(tag)
-        compose.onAllNodesWithTag(tag).onFirst().performClick()
-    }
-
-    private fun waitForTag(tag: String) = waitFor(hasTestTag(tag), "$tag never appeared")
-
-    /**
-     * Waits until a node matching [matcher] is on screen. While a system window
-     * such as a permission dialog covers the app there is no Compose hierarchy to
-     * search, which counts as "not yet" rather than as a failure.
-     */
-    private fun waitFor(matcher: SemanticsMatcher, failure: String, timeoutMs: Long = STEP_TIMEOUT_MS) {
-        try {
-            compose.waitUntil(timeoutMs) { onScreen(matcher) }
-        } catch (timeout: androidx.compose.ui.test.ComposeTimeoutException) {
-            throw AssertionError(failure, timeout)
-        }
-    }
-
-    private fun onScreen(matcher: SemanticsMatcher): Boolean =
-        runCatching { compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty() }.getOrDefault(false)
-
-    private fun notificationPermission(): TestRule =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            GrantPermissionRule.grant(Manifest.permission.POST_NOTIFICATIONS)
-        } else {
-            RuleChain.emptyRuleChain()
-        }
-
     private companion object {
         const val DOCUMENT_TITLE = "Acme Q3 Planning"
         const val DOCUMENT_LINE = "Draft the migration plan by Friday"
         const val AGENT_QUESTION = "Where was I on September 2?"
         const val AGENT_ANSWER = "Studio Northstar"
-        const val STEP_TIMEOUT_MS = 30_000L
-        const val PAIRING_TIMEOUT_MS = 60_000L
         const val OFFLINE_SOAK_MS = 40_000L
 
         // Well under the 30s backoff the soak earned, on top of the radios coming back.
