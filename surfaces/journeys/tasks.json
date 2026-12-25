@@ -1,0 +1,33 @@
+{
+  "title": "Tasks",
+  "where": {
+    "portal": "yes",
+    "phones": "yes",
+    "desktop": "no: Experimental, and the desktop applications leave experimental features out."
+  },
+  "files": {
+    "portal": ["views/tasks.js", "lib/task-counts.js", "lib/tasks-model.js"],
+    "ios": ["Omnesis/UI/Tasks/", "Omnesis/Tasks/", "Omnesis/Transport/Task*.swift"],
+    "android": [
+      "ui/tasks/",
+      "/android/core-transport/src/main/kotlin/dev/omnesis/android/transport/client/TasksClient.kt",
+      "/android/core-transport/src/main/kotlin/dev/omnesis/android/transport/dto/Tasks.kt"
+    ]
+  },
+  "journeys": {
+    "widget": {
+      "title": "Tasks on the home screen",
+      "where": {
+        "portal": "no: A home screen widget."
+      },
+      "files": {
+        "ios": [
+          "Omnesis/Tasks/Widgets/",
+          "Omnesis/Tasks/TaskWidgetDeepLink.swift",
+          "OmnesisWidgets/"
+        ],
+        "android": ["widgets/"]
+      }
+    }
+  }
+}

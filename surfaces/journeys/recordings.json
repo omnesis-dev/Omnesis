@@ -1,0 +1,17 @@
+{
+  "title": "Conversation recordings",
+  "where": {
+    "portal": "yes",
+    "ios": "no: The iPhone app does not record conversations.",
+    "android": "yes",
+    "desktop": "no: Experimental, and the desktop applications leave experimental features out."
+  },
+  "files": {
+    "portal": ["views/recordings.js"],
+    "android": [
+      "/android/feature-recording/",
+      "/android/core-transport/src/main/kotlin/dev/omnesis/android/transport/client/Recording*.kt",
+      "/android/core-transport/src/main/kotlin/dev/omnesis/android/transport/dto/Recording*.kt"
+    ]
+  }
+}

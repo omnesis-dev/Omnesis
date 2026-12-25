@@ -1,0 +1,65 @@
+{
+  "title": "Recovery key, restoring a backup, removing Omnesis",
+  "where": {
+    "portal": "no: It is about the computer the application runs on.",
+    "phones": "no: It is about the computer the application runs on.",
+    "desktop": "yes"
+  },
+  "files": {
+    "macos": [
+      "DesktopCore/Recovery*.swift",
+      "DesktopCore/PrivateSaveFile.swift",
+      "DesktopCore/RemovalPresentation.swift",
+      "DesktopCore/Restore*.swift",
+      "OmnesisDesktop/Recovery*.swift",
+      "OmnesisDesktop/RemovalView.swift",
+      "OmnesisDesktop/Restore*.swift"
+    ],
+    "linux-windows": ["screens/lifecycle/", "app/lifecycle.ts"]
+  },
+  "journeys": {
+    "backups": {
+      "title": "Backups",
+      "files": {
+        "macos": ["OmnesisDesktop/BackupsView.swift"],
+        "linux-windows": ["screens/settings/backups*.ts", "screens/settings/recovery-copies.ts"]
+      }
+    },
+    "recordings-review": {
+      "title": "Choosing which recordings a restored backup keeps",
+      "where": {
+        "portal": "yes",
+        "ios": "no: The iPhone app does not record conversations.",
+        "android": "yes"
+      },
+      "files": {
+        "portal": ["components/recording-restore-review.js", "lib/recording-restore-review-api.js"],
+        "android": [
+          "/android/feature-recording/src/main/kotlin/dev/omnesis/android/feature/recording/ui/RecordingRestore*.kt"
+        ],
+        "macos": ["OmnesisDesktop/RecordingRestoreReview.swift"],
+        "linux-windows": ["screens/lifecycle/recording-review.ts"]
+      }
+    },
+    "performance": {
+      "title": "Memory the library uses",
+      "files": {
+        "macos": ["DesktopCore/MemoryPresentation.swift", "OmnesisDesktop/MemoryView.swift"],
+        "linux-windows": ["screens/settings/performance.ts"]
+      }
+    },
+    "updates": {
+      "title": "Updating the desktop application and the library it runs",
+      "files": {
+        "macos": [
+          "DesktopCore/UpdatePresentation.swift",
+          "OmnesisDesktop/DesktopUpdateSchedule.swift",
+          "OmnesisDesktop/UpdateInteraction.swift",
+          "OmnesisDesktop/UpdateStep.swift",
+          "OmnesisDesktop/UpdatesView.swift"
+        ],
+        "linux-windows": ["screens/lifecycle/updates.ts", "app/updates.ts"]
+      }
+    }
+  }
+}

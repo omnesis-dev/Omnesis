@@ -1,0 +1,53 @@
+{
+  "title": "Tell Omnesis: writing notes and reading them again",
+  "where": {
+    "all": "yes"
+  },
+  "files": {
+    "portal": [
+      "views/capture.js",
+      "lib/capture-draft.js",
+      "lib/note-agent.js",
+      "lib/notes.js",
+      "components/note-*.js"
+    ],
+    "ios": [
+      "Omnesis/UI/Capture/",
+      "Omnesis/Notes/",
+      "Omnesis/Dictation/",
+      "Omnesis/Transport/NotesClient.swift",
+      "Omnesis/Transport/NoteAgentStatus.swift",
+      "Omnesis/Transport/Dictation*.swift",
+      "Omnesis/Transport/Transcription*.swift",
+      "Omnesis/UI/VoiceSettingsSection.swift",
+      "Omnesis/Location/"
+    ],
+    "android": [
+      "ui/capture/",
+      "ui/notes/",
+      "notes/",
+      "voice/",
+      "/android/core-transport/src/main/kotlin/dev/omnesis/android/transport/client/NotesClient.kt",
+      "/android/core-transport/src/main/kotlin/dev/omnesis/android/transport/client/Transcription*.kt",
+      "/android/core-transport/src/main/kotlin/dev/omnesis/android/transport/TranscriptionVocabularyCache.kt",
+      "/android/core-transport/src/main/kotlin/dev/omnesis/android/transport/dto/Notes.kt",
+      "/android/core-transport/src/main/kotlin/dev/omnesis/android/transport/dto/Dictation.kt"
+    ],
+    "macos": ["OmnesisDesktop/DesktopNotes.swift"],
+    "linux-windows": ["screens/notes/"]
+  },
+  "journeys": {
+    "quick": {
+      "title": "Notes and questions from outside the application: shortcuts, voice assistants, tiles",
+      "where": {
+        "portal": "no: A web page has no system shortcuts.",
+        "linux-windows": "no: Neither system has a shared way to offer an application's actions; the tray opens the application."
+      },
+      "files": {
+        "ios": ["Omnesis/Intents/"],
+        "android": ["assistant/", "tile/"],
+        "macos": ["OmnesisDesktop/DesktopIntents.swift"]
+      }
+    }
+  }
+}

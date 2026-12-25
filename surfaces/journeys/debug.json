@@ -1,0 +1,28 @@
+{
+  "title": "Debug: raw data, SQL, the graph, metrics, jobs, the calendar, the Brain and the doctor",
+  "where": {
+    "portal": "yes",
+    "phones": "no: Tools for looking inside a gateway. They need a large screen and were removed from the phones on purpose.",
+    "desktop": "no: The desktop applications are for people who never look inside; the portal has these tools for those who do."
+  },
+  "files": {
+    "portal": [
+      "views/debug*.js",
+      "views/data.js",
+      "views/sql.js",
+      "views/graph.js",
+      "views/doctor.js",
+      "views/calendar*.js",
+      "views/cognition*.js",
+      "views/knowledge-*.js",
+      "views/watch-debug.js",
+      "views/watch-debug/",
+      "lib/debug-tabs.js",
+      "lib/sql-editor.js",
+      "lib/watch-*.js",
+      "lib/knowledge-*.js",
+      "components/schema-rail.js",
+      "components/data-table.js"
+    ]
+  }
+}

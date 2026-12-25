@@ -1,0 +1,23 @@
+{
+  "title": "Notifications",
+  "where": {
+    "portal": "no: The portal shows what waits while it is open.",
+    "phones": "yes",
+    "desktop": "yes"
+  },
+  "files": {
+    "ios": ["Omnesis/Notifications/", "OmnesisNotificationService/"],
+    "android": [
+      "notifications/",
+      "delivery/",
+      "/android/core-transport/src/main/kotlin/dev/omnesis/android/transport/client/NotificationsClient.kt",
+      "/android/core-transport/src/main/kotlin/dev/omnesis/android/transport/dto/Notifications.kt",
+      "/android/core-transport/src/main/kotlin/dev/omnesis/android/transport/PushHealth.kt",
+      "/android/core-transport/src/main/kotlin/dev/omnesis/android/transport/PushRefusal.kt",
+      "ui/common/Notification*.kt",
+      "ui/common/PushHealthBanner.kt"
+    ],
+    "macos": ["OmnesisDesktop/DesktopApprovalNotices.swift"],
+    "linux-windows": ["screens/assistants/notices.ts"]
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "journeys": ["sources", "sources/add"],
+  "owed": {
+    "macos": "Until a computer has said what it can collect, Add a source and an empty Sources page say that they are still finding sources, and look again every few seconds. The Mac app says so only while it has no descriptor at all, so with only the library's own kinds, such as Web Pages, AddSourcePage.swift and SourcesPage.swift show those as if they were all."
+  }
+}
