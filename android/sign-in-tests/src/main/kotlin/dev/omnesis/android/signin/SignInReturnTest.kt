@@ -53,10 +53,15 @@ class SignInReturnTest {
     /** From the list of sources to the sign-in's own page. */
     private fun startAdding() {
         phone.tap(By.pkg(APP).desc("Add a source"))
+        chooseFiles()
+    }
+
+    private fun chooseFiles() {
         phone.see(By.pkg(APP).clazz("android.widget.EditText")).text = "Files"
         phone.tap("Example Files")
         phone.tap("study computer")
         phone.see(OPEN)
+        phone.isInSetup = true
     }
 
     private fun assertAdded() {
@@ -138,12 +143,11 @@ class SignInReturnTest {
         phone.device.pressBack()
         phone.see(OPEN)
         assertTrue(ask("/").contains("404"))
+        phone.isInSetup = false
         phone.device.pressBack()
-        phone.leaveDecision()
         phone.see(By.pkg(APP).text("Example Files"))
         assertTrue("the address is still held", runCatching { ask("/") }.isFailure)
-        phone.device.pressBack()
-        startAdding()
+        chooseFiles()
         phone.tap(OPEN)
         phone.tapOnPage("Approve")
         assertAdded()
@@ -249,6 +253,8 @@ class SignInReturnTest {
         phone.openSources()
         phone.tapInList("Example Files")
         phone.tapInList("Sign in again")
+        phone.see(OPEN)
+        phone.isInSetup = true
         phone.tap(OPEN)
         phone.tapOnPage("Approve")
         phone.see("Signed in to Files again.", Phone.LONG_MS)

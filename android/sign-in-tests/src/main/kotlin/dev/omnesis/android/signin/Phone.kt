@@ -21,6 +21,14 @@ class Phone(private val gateway: JourneyGateway) {
 
     fun shell(command: String): String = device.executeShellCommand(command).trim()
 
+    /**
+     * Whether a source's setup is open. The app opens a decision that waits for the owner by itself,
+     * but never over a setup; one that does is left there, for the test to fail on.
+     */
+    var isInSetup = false
+
+    private val decision = By.pkg(APP).text("Approve change")
+
     // Looking and touching
 
     fun see(selector: BySelector, timeoutMs: Long = STEP_MS): UiObject2 = checkNotNull(look(selector, timeoutMs)) {
@@ -29,12 +37,16 @@ class Phone(private val gateway: JourneyGateway) {
 
     fun see(text: String, timeoutMs: Long = STEP_MS): UiObject2 = see(By.pkg(APP).textContains(text), timeoutMs)
 
-    /** Waits for [selector], sending away the dialogs an emulator puts over anything. */
+    /** Waits for [selector], sending away what an emulator, or a waiting decision, puts over it. */
     fun look(selector: BySelector, timeoutMs: Long): UiObject2? {
         val deadline = System.currentTimeMillis() + timeoutMs
         do {
             device.findObject(selector)?.let { return it }
             device.findObject(By.res("android", "aerr_wait"))?.let { runCatching { it.click() } }
+            if (!isInSetup && device.hasObject(decision)) {
+                device.pressBack()
+                device.wait(Until.gone(decision), 5_000)
+            }
             Thread.sleep(250)
         } while (System.currentTimeMillis() < deadline)
         return null
@@ -98,13 +110,7 @@ class Phone(private val gateway: JourneyGateway) {
         see("Connection verified", LONG_MS)
         tap("Choose what to add")
         tap("Skip for now")
-        // Other suites leave decisions waiting on the same gateway, and one may open over the home screen.
-        val menu = By.pkg(APP).desc("Menu")
-        val homeDeadline = System.currentTimeMillis() + LONG_MS
-        while (look(menu, 1_000) == null) {
-            check(System.currentTimeMillis() < homeDeadline) { "home never showed; on screen: ${texts()}" }
-            if (device.hasObject(By.pkg(APP).text("Approve change"))) device.pressBack()
-        }
+        see(By.pkg(APP).desc("Menu"), LONG_MS)
     }
 
     fun open() {
@@ -112,22 +118,19 @@ class Phone(private val gateway: JourneyGateway) {
     }
 
     fun close() {
+        isInSetup = false
         shell("am force-stop $APP")
     }
 
-    /** The app opens a decision that waits for the owner by itself; leaves it for later when there is one. */
-    fun leaveDecision() {
-        val decision = By.pkg(APP).text("Approve change")
-        if (look(decision, 10_000) == null) return
-        device.pressBack()
-        device.wait(Until.gone(decision), STEP_MS)
-    }
-
+    /** Opens the app on its sources. A decision that opens meanwhile closes the menu, which is opened again. */
     fun openSources() {
         open()
-        leaveDecision()
-        tap(By.pkg(APP).desc("Menu"), LONG_MS)
-        tap("Sources")
+        val deadline = System.currentTimeMillis() + LONG_MS
+        while (look(By.pkg(APP).desc("Add a source"), 3_000) == null) {
+            check(System.currentTimeMillis() < deadline) { "the sources never opened; on screen: ${texts()}" }
+            val next = device.findObject(By.pkg(APP).text("Sources")) ?: device.findObject(By.pkg(APP).desc("Menu"))
+            runCatching { next?.click() }
+        }
     }
 
     val appProcess: String get() = shell("pidof $APP")
