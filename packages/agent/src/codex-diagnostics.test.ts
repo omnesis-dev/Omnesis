@@ -15,12 +15,6 @@ import { managedRuntimeEnv } from "./test-fixtures/managed-runtime.js";
 import type { AgentEvent } from "@omnesis/core";
 
 const nativePosix = process.platform === "darwin" || process.platform === "linux";
-const platformTestNames = {
-  nativeRuntime: nativePosix
-    ? "POSIX pinned managed runtime refuses unisolated metadata without prompt persistence"
-    : "Windows refuses unsupported managed native startup without provider or prompt activity",
-};
-
 function inheritedHomeEnvironment(): NodeJS.ProcessEnv {
   return {
     ...(process.env.HOME === undefined ? {} : { HOME: process.env.HOME }),
@@ -98,7 +92,7 @@ async function verifyManagedRuntimeInFixture(root: string): Promise<void> {
   const temporary = join(root, "temporary");
   await mkdir(temporary, { mode: 0o700 });
   const runtime = new CodexAppServerRuntime({
-    resolveManagedCommand: nativePosix ? async (info: CodexRuntimeCommandInfo) => info : undefined,
+    resolveManagedCommand: async (info: CodexRuntimeCommandInfo) => info,
     managedCatalogPlatform: {
       invocation: (command, args) => ({ command, args: [...args] }),
       previousSha256: async () => null,
@@ -147,18 +141,6 @@ async function verifyManagedRuntimeInFixture(root: string): Promise<void> {
   }));
   try {
     try {
-      if (!nativePosix) {
-        await expect(runtime.verifyManagedCredentialPolicy()).rejects.toThrow(
-          /lacks verified process ownership/u,
-        );
-        expect(requests).toBe(0);
-        expect(invoke).not.toHaveBeenCalled();
-        await expect(readFile(profileMarker)).rejects.toMatchObject({ code: "ENOENT" });
-        await expect(readFile(gitMarker)).rejects.toMatchObject({ code: "ENOENT" });
-        for (const name of ["owned-home", "workspace", "worker-state"])
-          await expect(readdir(join(root, name))).rejects.toMatchObject({ code: "ENOENT" });
-        return;
-      }
       await runtime.verifyManagedCredentialPolicy();
       const events: AgentEvent[] = [];
       for await (const event of runtime.runTurn({
@@ -233,4 +215,8 @@ async function verifyManagedRuntimeInFixture(root: string): Promise<void> {
   }
 }
 
-test(platformTestNames.nativeRuntime, verifyManagedRuntimeBoundary, 30_000);
+test(
+  "pinned managed runtime refuses unisolated metadata without prompt persistence",
+  verifyManagedRuntimeBoundary,
+  nativePosix ? 30_000 : 120_000,
+);

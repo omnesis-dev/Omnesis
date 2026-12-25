@@ -6,7 +6,13 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
-import { codexKeyringAccount, codexPaths, ownedCodexHomes } from "./codex-paths.js";
+import {
+  CODEX_KEYRING_SERVICE,
+  codexKeyringAccount,
+  codexKeyringEntry,
+  codexPaths,
+  ownedCodexHomes,
+} from "./codex-paths.js";
 
 const roots: string[] = [];
 function configDir(): string {
@@ -25,6 +31,29 @@ describe("owned Codex homes", () => {
     expect(codexKeyringAccount(home)).toBe(`cli|${expected}`);
     expect(codexKeyringAccount(home)).toMatch(/^cli\|[a-f0-9]{16}$/u);
   });
+
+  test("on Windows the entry is the key of an encrypted sign-in, named by the home's canonical path", () => {
+    const home = join(configDir(), "codex-home", "desktop-0123456789abcdef");
+    const digest = createHash("sha256").update(`\\\\?\\${home}`).digest("hex").slice(0, 16);
+    const erased = codexKeyringEntry(home, "win32");
+    expect(erased).toEqual({ service: "codex", account: `secrets|${digest}` });
+    mkdirSync(home, { recursive: true });
+    expect(codexKeyringEntry(home, "win32")).toEqual(erased);
+    for (const platform of ["darwin", "linux"] as const)
+      expect(codexKeyringEntry(home, platform)).toEqual({
+        service: CODEX_KEYRING_SERVICE,
+        account: codexKeyringAccount(home),
+      });
+  });
+
+  test.runIf(process.platform === "win32")(
+    "a home spelled in another case names the same Windows entry",
+    () => {
+      const home = join(configDir(), "codex-home");
+      mkdirSync(home, { recursive: true });
+      expect(codexKeyringEntry(home.toUpperCase())).toEqual(codexKeyringEntry(home));
+    },
+  );
 
   test("a config directory with no Codex state owns only its root home", () => {
     const dir = configDir();

@@ -1,6 +1,0 @@
-{
-  "area": "checklist",
-  "changed": "shared",
-  "status": "settled",
-  "reason": "Setup reads what is wrong with a source through the rule of the sources area, see problem-while-retrying.json, which waits for the macOS app."
-}
