@@ -85,6 +85,31 @@ test("renders setup Markdown and copies every exact value across wizard steps", 
   expect(writeText).toHaveBeenLastCalledWith("localhost");
 });
 
+test("an optional field explains itself and may be left empty", async () => {
+  const saveCredentials = vi.fn(async () => {});
+  await act(async () => { render(h(CredentialsWizard, {
+    entry: { fileKey: "example", providerName: "Example", spec: {
+      fields: [
+        { name: "key", label: "Application key" },
+        { name: "page", label: "Sign-in page", required: false, help: "Add it to your **client**." },
+      ],
+      wizard: { intro: "Configure access", why: "Read documents", estMinutes: 1, steps: [] },
+    } }, saveCredentials, onClose: vi.fn(),
+  }), host); });
+  await click(".creds-wizard-btn-primary");
+  const labels = [...host.querySelectorAll(".creds-wizard-field-label")].map((label) => label.textContent!.trim());
+  expect(labels).toEqual(["Application key", "Sign-in page (optional)"]);
+  expect(host.querySelector(".form-hint strong")!.textContent).toBe("client");
+  const [key, page] = host.querySelectorAll<HTMLInputElement>("input");
+  expect(page!.getAttribute("aria-required")).toBe("false");
+  await click(".creds-wizard-btn-primary");
+  expect(saveCredentials).not.toHaveBeenCalled();
+  expect(host.querySelectorAll(".creds-wizard-field-error")).toHaveLength(1);
+  await act(async () => { key!.value = "invented-key"; key!.dispatchEvent(new window.Event("input")); });
+  await click(".creds-wizard-btn-primary");
+  expect(saveCredentials).toHaveBeenCalledOnce();
+});
+
 test("names the dialog, traps focus, restores its opener, and protects a pending save", async () => {
   let active: Element | null = null;
   const parsedProto = window.HTMLElement.prototype;

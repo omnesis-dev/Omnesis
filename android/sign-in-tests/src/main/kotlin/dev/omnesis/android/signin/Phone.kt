@@ -1,0 +1,172 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+package dev.omnesis.android.signin
+
+import android.view.accessibility.AccessibilityNodeInfo
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.BySelector
+import androidx.test.uiautomator.Direction
+import androidx.test.uiautomator.StaleObjectException
+import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.UiObject2
+import dev.omnesis.android.journeys.JourneyGateway
+
+/** The phone as a person sees it: the app and Chrome, found by what they show. */
+class Phone(private val gateway: JourneyGateway) {
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    val device: UiDevice = UiDevice.getInstance(instrumentation)
+
+    fun shell(command: String): String = device.executeShellCommand(command).trim()
+
+    // Looking and touching
+
+    fun see(selector: BySelector, timeoutMs: Long = STEP_MS): UiObject2 = checkNotNull(look(selector, timeoutMs)) {
+        "$selector never appeared; on screen: ${texts()}"
+    }
+
+    fun see(text: String, timeoutMs: Long = STEP_MS): UiObject2 = see(By.pkg(APP).textContains(text), timeoutMs)
+
+    /** Waits for [selector], sending away the dialogs an emulator puts over anything. */
+    fun look(selector: BySelector, timeoutMs: Long): UiObject2? {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        do {
+            device.findObject(selector)?.let { return it }
+            device.findObject(By.res("android", "aerr_wait"))?.let { runCatching { it.click() } }
+            Thread.sleep(250)
+        } while (System.currentTimeMillis() < deadline)
+        return null
+    }
+
+    fun tap(selector: BySelector, timeoutMs: Long = STEP_MS) {
+        repeat(3) {
+            try {
+                return see(selector, timeoutMs).click()
+            } catch (_: StaleObjectException) {
+                // Redrawn between being found and being touched.
+            }
+        }
+        error("$selector never stood still")
+    }
+
+    fun tap(text: String) = tap(By.pkg(APP).text(text))
+
+    /** Taps [text], scrolling down to it when it is not in view. */
+    fun tapInList(text: String) {
+        val wanted = By.pkg(APP).textContains(text)
+        if (look(wanted, 10_000) == null) {
+            repeat(8) {
+                if (device.findObject(wanted) == null) device.findObject(By.pkg(APP).scrollable(true))?.scroll(Direction.DOWN, 0.6f)
+            }
+        }
+        tap(wanted)
+    }
+
+    private fun texts() = device.findObjects(By.textContains("")).mapNotNull { runCatching { it.text }.getOrNull() }.filter { it.isNotBlank() }
+
+    /** Keeps what is on the screen, for the script to collect. */
+    fun shot(name: String) {
+        shell("mkdir -p $SHOTS")
+        device.waitForIdle(2_000)
+        shell("screencap -p $SHOTS/$name.png")
+    }
+
+    // The app
+
+    /** Clears the app and pairs it the way a person without a camera does. */
+    fun pair() {
+        shell("pm clear $APP")
+        for (permission in listOf("CAMERA", "POST_NOTIFICATIONS")) shell("pm grant $APP android.permission.$permission")
+        val pairing = gateway.mintPairing("Sign-in phone")
+        open()
+        // A tap that lands while the launch screen is still leaving is dropped.
+        val manual = By.pkg(APP).text("Enter code manually")
+        val deadline = System.currentTimeMillis() + LONG_MS
+        while (look(manual, 3_000) == null) {
+            check(System.currentTimeMillis() < deadline) { "pairing never offered a code; on screen: ${texts()}" }
+            for (text in listOf("Pair with your gateway", "Scan the gateway's QR code")) {
+                device.findObject(By.pkg(APP).text(text))?.let { runCatching { it.click() } }
+            }
+        }
+        tap(manual)
+        see(By.pkg(APP).clazz("android.widget.EditText")).text = pairing.payload
+        tap("Pair from payload")
+        see(gateway.hostAndPort)
+        tap("Pair")
+        see("Connection verified", LONG_MS)
+        tap("Choose what to add")
+        tap("Skip for now")
+        see(By.pkg(APP).desc("Menu"), LONG_MS)
+    }
+
+    fun open() {
+        shell("am start -W -n $APP/dev.omnesis.android.MainActivity -a android.intent.action.MAIN -c android.intent.category.LAUNCHER")
+    }
+
+    fun close() {
+        shell("am force-stop $APP")
+    }
+
+    fun openSources() {
+        open()
+        tap(By.pkg(APP).desc("Menu"), LONG_MS)
+        tap("Sources")
+    }
+
+    val appProcess: String get() = shell("pidof $APP")
+
+    /** Whether the browser's page is still open over the app. */
+    val isTabOpen: Boolean get() = "CustomTabActivity" in shell("dumpsys activity activities")
+
+    // The browser
+
+    /** Waits for the provider's page, past whatever Chrome asks the first time it is opened. */
+    fun seeConsent(): UiObject2 {
+        val approve = By.pkg(CHROME).text("Approve")
+        val deadline = System.currentTimeMillis() + LONG_MS
+        while (System.currentTimeMillis() < deadline) {
+            look(approve, 2_000)?.let { return it }
+            for (text in listOf("Use without an account", "Accept & continue", "No thanks", "Got it")) {
+                device.findObject(By.pkg(CHROME).text(text))?.let { runCatching { it.click() } }
+            }
+        }
+        error("the provider's page never appeared; on screen: ${texts()}")
+    }
+
+    fun tapOnPage(text: String) {
+        seeConsent()
+        tap(By.pkg(CHROME).text(text))
+    }
+
+    /** Where a link of the page in front leads. */
+    fun addressOf(link: String): String {
+        seeConsent()
+        return checkNotNull(instrumentation.uiAutomation.windows.firstNotNullOfOrNull { it.root?.linkNamed(link) }) { "the page has no link \"$link\"" }
+    }
+
+    private fun AccessibilityNodeInfo.linkNamed(text: String): String? {
+        extras.getCharSequence("AccessibilityNodeInfo.targetUrl")?.takeIf { this.text?.toString() == text }?.let { return it.toString() }
+        return (0 until childCount).firstNotNullOfOrNull { getChild(it)?.linkNamed(text) }
+    }
+
+    /** Has Android destroy every activity as soon as it is out of sight, as it does when memory is short. */
+    fun keepActivities(keep: Boolean) {
+        val automation = instrumentation.uiAutomation
+        automation.adoptShellPermissionIdentity("android.permission.SET_ALWAYS_FINISH")
+        try {
+            val manager = Class.forName("android.app.ActivityManager").getMethod("getService").invoke(null)!!
+            manager.javaClass.getMethod("setAlwaysFinish", Boolean::class.javaPrimitiveType).invoke(manager, !keep)
+        } finally {
+            automation.dropShellPermissionIdentity()
+        }
+    }
+
+    companion object {
+        const val CHROME = "com.android.chrome"
+        val APP: String = InstrumentationRegistry.getArguments().getString("app") ?: "dev.omnesis.android"
+        const val STEP_MS = 30_000L
+        const val LONG_MS = 90_000L
+        private const val SHOTS = "/data/local/tmp/omnesis-sign-in"
+    }
+}

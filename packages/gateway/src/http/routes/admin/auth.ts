@@ -357,9 +357,14 @@ export function mountAuthRoutes(app: RouteApp, deps: AdminRoutesDeps): void {
     if (flow.state === "completed" || flow.state === "error") return c.json({ ok: true });
     // Clients that only stop a flow send no body at all.
     const body = authCancelBody.safeParse(await c.req.json().catch(() => ({})));
-    const denied = body.success && body.data.reason === "denied";
-    const detail = denied
-      ? friendlyOauthError("access_denied", resolveRequestLocale(c.req.header("accept-language")))
+    // `denied` and `failed`: the provider sent the browser back without a code.
+    const reason = body.success ? body.data.reason : undefined;
+    const refused = reason === "denied" || reason === "failed";
+    const detail = refused
+      ? friendlyOauthError(
+          reason === "denied" ? "access_denied" : "",
+          resolveRequestLocale(c.req.header("accept-language")),
+        )
       : undefined;
     // Latch before awaiting the collector: late success/QR events cannot
     // change a cancellation into a completed connection.
@@ -367,13 +372,13 @@ export function mountAuthRoutes(app: RouteApp, deps: AdminRoutesDeps): void {
       type: "complete",
       ok: false,
       error: detail ?? "cancelled",
-      code: denied ? "denied" : "user-cancelled",
+      code: refused ? "denied" : "user-cancelled",
     });
     try {
       await wsServer.sendCommand(
         flow.deviceId,
         "auth.cancel",
-        { flowId: id, ...(denied ? { reason: "denied", detail } : {}) },
+        { flowId: id, ...(refused ? { reason: "denied", detail } : {}) },
         5_000,
       );
     } catch {

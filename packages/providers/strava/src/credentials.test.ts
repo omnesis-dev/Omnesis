@@ -64,7 +64,11 @@ describe("stravaCredentialsSpec", () => {
   test("required, fileKey strava, two fields", () => {
     expect(stravaCredentialsSpec.required).toBe(true);
     expect(stravaCredentialsSpec.fileKey).toBe("strava");
-    expect(stravaCredentialsSpec.fields.map((f) => f.name)).toEqual(["client_id", "client_secret"]);
+    expect(stravaCredentialsSpec.fields.map((f) => f.name)).toEqual([
+      "client_id",
+      "client_secret",
+      "sign_in_page",
+    ]);
   });
 
   test("client_id pattern accepts numeric strings", () => {
@@ -100,13 +104,13 @@ describe("stravaCredentialsSpec", () => {
     expect(why).toMatch(/\bten\b/);
   });
 
-  test("the callback domain step covers a gateway with a public address", () => {
+  test("the callback domain step names the sign-in page, and a gateway's public address instead", () => {
     // A sign-in the gateway catches lands on its public host, and Strava only
     // redirects inside the app's callback domain — `localhost` alone breaks it.
     const step = stravaCredentialsSpec.wizard.steps.find((s) => s.body.includes("Callback"));
     expect(step?.body).toContain("gateway.publicBaseUrl");
     expect(step?.body).toContain("host name");
-    expect(step?.body).toContain("enter localhost");
+    expect(step?.body).toMatch(/Enter `signin\.omnesis\.app`/);
     expect(step?.body).not.toContain("`localhost`");
   });
 });

@@ -3,8 +3,12 @@
 
 import { describe, test, expect } from "vitest";
 import {
+  canUseSignInPage,
   completedAccountIds,
+  extensionSignIn,
   offersAuthCodePaste,
+  pageSignInUrl,
+  signInPageHelp,
   parseAuthCodeInput,
   reduceAuthEvent,
   redirectsToLoopback,
@@ -533,5 +537,53 @@ describe("a sign-in that resolves several accounts", () => {
     expect(completedAccountIds({ accountId: "a", accountIds: [] })).toEqual(["a"]);
     expect(completedAccountIds({ accountId: "a" })).toEqual(["a"]);
     expect(completedAccountIds({})).toBeNull();
+  });
+});
+
+describe("a sign-in that comes back by itself", () => {
+  const url =
+    "https://provider.example/authorize?state=s1&redirect_uri=http%3A%2F%2Flocalhost%3A3000%2Fcb";
+  const loopback = { id: "c1", kind: "redirect", via: "loopback", url, expectsAnswer: true };
+
+  test("a sign-in page needs an address it can send the browser back to", () => {
+    expect(canUseSignInPage("https://omnesis.example.com")).toBe(true);
+    expect(canUseSignInPage("http://localhost:7600")).toBe(true);
+    expect(canUseSignInPage("http://192.0.2.10:7600")).toBe(false);
+  });
+
+  test("the page carries the gateway and the sign-in after the #", () => {
+    const challenge = { ...loopback, via: "page", page: "https://signin.example.com/return" };
+    const start = new URL(pageSignInUrl(challenge, "https://omnesis.example.com"));
+    expect(start.origin + start.pathname).toBe("https://signin.example.com/start");
+    expect(start.search).toBe("");
+    const link = new URLSearchParams(start.hash.slice(1));
+    expect(link.get("to")).toBe("https://omnesis.example.com");
+    expect(link.get("next")).toBe(url);
+  });
+
+  test("a challenge of another kind, or with an unusable page, opens the provider directly", () => {
+    expect(pageSignInUrl(loopback, "https://omnesis.example.com")).toBeNull();
+    const plain = { ...loopback, via: "page", page: "http://signin.example.com/return" };
+    expect(pageSignInUrl(plain, "https://omnesis.example.com")).toBeNull();
+  });
+
+  test("offers to add the page only when it could have been used and is missing", () => {
+    const field = { name: "sign_in_page", help: "Add the address." };
+    const descriptor = { credentials: { fileKey: "files", fields: [field] } };
+    const state = { offeredPage: true, challenge: loopback };
+    expect(signInPageHelp(descriptor, state)).toMatchObject({ help: "Add the address." });
+    expect(signInPageHelp(descriptor, { ...state, offeredPage: false })).toBeNull();
+    const throughPage = { ...state, challenge: { ...loopback, via: "page" } };
+    expect(signInPageHelp(descriptor, throughPage)).toBeNull();
+    expect(signInPageHelp({ credentials: { fields: [] } }, state)).toBeNull();
+    expect(signInPageHelp({}, state)).toBeNull();
+  });
+
+  test("the extension is asked only about a localhost sign-in that takes a code", () => {
+    expect(extensionSignIn(loopback)).toMatchObject({ url, plan: { port: 3000, state: "s1" } });
+    expect(extensionSignIn({ ...loopback, expectsAnswer: false })).toBeNull();
+    expect(extensionSignIn({ ...loopback, via: "gateway" })).toBeNull();
+    expect(extensionSignIn({ kind: "qr", id: "c1" })).toBeNull();
+    expect(extensionSignIn(undefined)).toBeNull();
   });
 });

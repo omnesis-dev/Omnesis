@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import type { ProviderCredentialsSpec } from "@omnesis/core";
+import { signInPageField, type ProviderCredentialsSpec } from "@omnesis/core";
 
 /**
  * Strava OAuth credentials spec.
@@ -38,6 +38,12 @@ export const stravaCredentialsSpec: ProviderCredentialsSpec = {
       pattern: "^[a-fA-F0-9]{40}$",
       patternHint: "Strava client secrets are 40-character hex strings",
     },
+    {
+      ...signInPageField,
+      help:
+        "On the [API settings page](https://www.strava.com/settings/api), set **Authorization " +
+        "Callback Domain** to `signin.omnesis.app`. Strava accepts localhost whatever it says.",
+    },
   ],
   wizard: {
     intro:
@@ -65,11 +71,14 @@ export const stravaCredentialsSpec: ProviderCredentialsSpec = {
           "Application Name: anything (e.g. Omnesis).\n" +
           "Category: pick anything (e.g. Other).\n" +
           "Website: any URL (e.g. `https://omnesis.dev`).\n" +
-          "**Authorization Callback Domain** — this one matters. If your gateway has a " +
-          "public address (gateway.publicBaseUrl), enter its host name, e.g. " +
-          "`omnesis.example.com`; otherwise enter localhost. No scheme, no port, no path. " +
-          "Strava accepts localhost whatever you enter here, so a sign-in without a public " +
-          "address keeps working.\n\n" +
+          "**Authorization Callback Domain** — this one matters. Enter " +
+          "`signin.omnesis.app`: no scheme, no port, no path. It is a small page that passes the " +
+          "sign-in back to your own Omnesis, so you can sign in from any browser. It never sees " +
+          "your activities or your client secret.\n\n" +
+          "To do without it, empty **Sign-in page** on the next screen and enter the host name " +
+          "of your gateway's public address (gateway.publicBaseUrl) here, e.g. " +
+          "`omnesis.example.com`, or localhost if it has none. Strava always accepts localhost, " +
+          "whatever you enter.\n\n" +
           "Tick the agreement and click **Create**.",
       },
       {

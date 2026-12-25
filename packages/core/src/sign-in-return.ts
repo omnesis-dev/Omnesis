@@ -155,3 +155,28 @@ function isSafeOrigin(origin: string): boolean {
   if (!url || url.origin !== origin) return false;
   return url.protocol === "https:" || (url.protocol === "http:" && LOOPBACK.has(url.hostname));
 }
+
+/** Where one sign-in ends. */
+export type SignInEnd =
+  { via: "page"; page: string } | { via: "gateway"; redirectUri: string } | { via: "loopback" };
+
+/**
+ * Where a provider's sign-in ends, given the page its owner registered.
+ *
+ * A registered page is used when the client can open one, and `localhost`
+ * otherwise: its owner was told to register those two and no others, and a
+ * provider refuses any address it was not given. Without a page the gateway's
+ * own address is used when there is one.
+ */
+export function signInEnd(
+  session: { signInPage?: boolean; publicBaseUrl?: string },
+  registeredPage: string | undefined,
+): SignInEnd {
+  const page = normalizeSignInPage(registeredPage);
+  if (page) return session.signInPage ? { via: "page", page } : { via: "loopback" };
+  if (!session.publicBaseUrl) return { via: "loopback" };
+  return {
+    via: "gateway",
+    redirectUri: `${session.publicBaseUrl.replace(/\/+$/, "")}/oauth/callback`,
+  };
+}

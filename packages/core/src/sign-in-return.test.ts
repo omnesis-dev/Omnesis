@@ -9,11 +9,28 @@ import {
   readReturn,
   readReturnAddress,
   signInPageStart,
+  type CatchPlan,
+  type SignInReturn,
 } from "./sign-in-return.js";
+
+interface Fixture {
+  plans: Array<{ name: string; url: string; plan: CatchPlan | null }>;
+  returns: {
+    plan: CatchPlan;
+    requests: Array<{
+      name: string;
+      method: string;
+      host: string | null;
+      target: string;
+      result: SignInReturn;
+    }>;
+  };
+  starts: Array<{ name: string; page: string; url: string; to: string; start: string | null }>;
+}
 
 const fixture = JSON.parse(
   readFileSync(new URL("../../../wire-fixtures/sign-in-return.json", import.meta.url), "utf8"),
-);
+) as Fixture;
 
 describe("sign-in return rules", () => {
   test.each(fixture.plans)("plan: $name", ({ url, plan }) => {

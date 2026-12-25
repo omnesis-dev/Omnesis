@@ -67,10 +67,14 @@ describe("Google loadClientCredentials", () => {
 });
 
 describe("googleCredentialsSpec", () => {
-  test("required, fileKey google, two fields", () => {
+  test("required, fileKey google, three fields", () => {
     expect(googleCredentialsSpec.required).toBe(true);
     expect(googleCredentialsSpec.fileKey).toBe("google");
-    expect(googleCredentialsSpec.fields.map((f) => f.name)).toEqual(["client_id", "client_secret"]);
+    expect(googleCredentialsSpec.fields.map((f) => f.name)).toEqual([
+      "client_id",
+      "client_secret",
+      "sign_in_page",
+    ]);
   });
 
   test("client_secret is marked secret", () => {

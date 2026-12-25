@@ -67,7 +67,7 @@ class ScriptedSetupGateway(var catalogue: SetupCatalogue = SetupCatalogue()) : S
         signInRequests += request
         call("start")
         whileStarting()
-        return "flow-1"
+        return "flow-${signInRequests.size}"
     }
 
     override suspend fun signIn(flowId: String): SignInRecord {
@@ -77,14 +77,14 @@ class ScriptedSetupGateway(var catalogue: SetupCatalogue = SetupCatalogue()) : S
         return record.getOrThrow()
     }
 
-    override suspend fun sendSignInCode(flowId: String, code: String) = call("code", code)
+    override suspend fun sendSignInCode(flowId: String, code: String, scope: String?) = call("code", listOfNotNull(code, scope).joinToString(" "))
 
     override suspend fun answerSignIn(flowId: String, challengeId: String, answer: Map<String, String>) =
         call("answer", "$challengeId ${text(answer)}")
 
     override suspend fun sendWidgetResult(flowId: String, token: String, metadata: JsonObject) = call("widget", token)
 
-    override suspend fun cancelSignIn(flowId: String) = call("cancel", flowId)
+    override suspend fun cancelSignIn(flowId: String, denied: Boolean) = call("cancel", if (denied) "$flowId denied" else flowId)
 
     override suspend fun finishSigningInAgain(deviceId: String, providerType: String, accountId: String) =
         call("finish", "$deviceId $providerType $accountId")

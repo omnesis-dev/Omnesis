@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -62,14 +63,20 @@ internal fun SignInStepContent(
     widgetOrigins: WidgetOrigins,
     widgetHost: WidgetHost?,
 ) {
+    val context = LocalContext.current
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { signIn.readNow() }
+    LaunchedEffect(signIn.opening) { signIn.opening?.let { signIn.show(it, context) } }
     Column(verticalArrangement = Arrangement.spacedBy(OmSpacing.lg)) {
         if (signIn.isReconnecting) SetupNote(NoteTone.WARNING, text = stringResource(R.string.add_source_reconnecting))
         when (val step = signIn.step) {
             SignInStep.Starting -> SetupWorking(stringResource(R.string.add_source_starting))
             is SignInStep.Waiting -> SetupWorking(step.message ?: stringResource(R.string.add_source_waiting))
             is SignInStep.Finishing -> SetupWorking(step.message ?: stringResource(R.string.add_source_code_submitted))
-            is SignInStep.Page -> key(step.url) { PageStep(signIn, step, providerName, machine) }
+            is SignInStep.Page -> if (signIn.hasReturned) {
+                SetupWorking(stringResource(R.string.add_source_code_submitted))
+            } else {
+                key(step.url) { PageStep(signIn, step, providerName, machine) }
+            }
             is SignInStep.Scan -> ScanStep(step, providerName)
             is SignInStep.Code -> key(step.id) { CodeStep(signIn, step.id, step.challenge) }
             is SignInStep.Fields -> key(step.id) { FieldsStep(signIn, step.id, step.challenge) }
@@ -95,12 +102,14 @@ internal fun UriHandler.openWebPage(address: String) {
 private fun PageStep(signIn: SourceSignIn, page: SignInStep.Page, providerName: String, machine: String?) {
     val browser = LocalUriHandler.current
     SetupHeading(page.title ?: stringResource(R.string.add_source_complete_provider, providerName), page.instructions)
-    if (page.finishesOnCollector) {
+    if (page.finishesOnCollector && !signIn.comesBack) {
         LoopbackHandover(signIn, page, machine ?: stringResource(R.string.add_source_loopback_machine))
         return
     }
-    AccessPrimaryButton(stringResource(R.string.add_source_open_sign_in), enabled = true) { browser.openWebPage(page.url) }
-    SetupLead(stringResource(R.string.add_source_return_here))
+    AccessPrimaryButton(stringResource(R.string.add_source_open_sign_in), enabled = signIn.opening == null) {
+        if (signIn.comesBack) signIn.openPage() else browser.openWebPage(page.url)
+    }
+    SetupLead(stringResource(if (signIn.comesBack) R.string.add_source_comes_back else R.string.add_source_return_here))
     if (page.acceptsPaste) {
         var pastes by rememberSaveable { mutableStateOf(false) }
         SetupFold(stringResource(R.string.add_source_not_back), pastes, { pastes = !pastes }) { PasteForm(signIn) }

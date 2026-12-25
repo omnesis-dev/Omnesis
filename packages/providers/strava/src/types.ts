@@ -24,6 +24,8 @@ export interface StravaContext {
 export interface StravaCredentials {
   client_id: string;
   client_secret: string;
+  /** The sign-in page this client lists among its redirect addresses. */
+  sign_in_page?: string;
 }
 
 /** Tokens persisted to ~/.config/omnesis/strava/{athlete_id}/tokens.json */

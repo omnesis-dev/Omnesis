@@ -104,7 +104,12 @@ function needsUserInteraction(err: unknown): boolean {
   return typeof code === "string" && INTERACTION_REQUIRED_CODES.has(code);
 }
 
-/** Read user-supplied Azure client ID, or fall back to Omnesis's public app. */
+/**
+ * Read user-supplied Azure client ID, or fall back to Omnesis's public app.
+ *
+ * Only an app registration of the operator's own can list their gateway's
+ * address, so {@link isSharedClient} decides whether a sign-in may end there.
+ */
 async function loadOutlookClientId(configDir: string): Promise<string> {
   const fields = await readProviderCredentials("outlook", configDir);
   if (fields?.client_id) {
@@ -112,6 +117,11 @@ async function loadOutlookClientId(configDir: string): Promise<string> {
     return fields.client_id;
   }
   return OMNESIS_PUBLIC_AZURE_CLIENT_ID;
+}
+
+/** Whether this is Omnesis's own app, which Microsoft returns to `localhost` only. */
+function isSharedClient(clientId: string): boolean {
+  return clientId === OMNESIS_PUBLIC_AZURE_CLIENT_ID;
 }
 
 /**
@@ -233,16 +243,13 @@ export async function authFlow(configDirOrOpts?: string | AuthFlowOptions): Prom
   const callbacks = opts.callbacks ?? {};
 
   const clientId = await loadOutlookClientId(dir);
+  const publicBaseUrl = isSharedClient(clientId) ? undefined : callbacks.publicBaseUrl;
   const pca = new PublicClientApplication(getMsalConfig(clientId));
 
   const cryptoProvider = new CryptoProvider();
   const { verifier, challenge } = await cryptoProvider.generatePkceCodes();
-  const redirectUri = callbacks.publicBaseUrl
-    ? gatewayRedirectUri(callbacks.publicBaseUrl)
-    : REDIRECT_URI;
-  const state = callbacks.publicBaseUrl
-    ? publicCallbackState(callbacks, "Microsoft")
-    : randomUUID();
+  const redirectUri = publicBaseUrl ? gatewayRedirectUri(publicBaseUrl) : REDIRECT_URI;
+  const state = publicBaseUrl ? publicCallbackState(callbacks, "Microsoft") : randomUUID();
 
   // Without an explicit prompt, Microsoft reuses whichever account the browser
   // is already signed into, so adding a second mailbox silently re-authorizes
@@ -267,9 +274,7 @@ export async function authFlow(configDirOrOpts?: string | AuthFlowOptions): Prom
   }
   callbacks.onAuthUrl(authUrl);
 
-  const code = callbacks.publicBaseUrl
-    ? await callbacks.receiveCode!()
-    : await waitForAuthCode(state);
+  const code = publicBaseUrl ? await callbacks.receiveCode!() : await waitForAuthCode(state);
 
   const tokenResponse = await pca.acquireTokenByCode({
     code,
@@ -311,8 +316,8 @@ export interface AuthenticateDeps {
  * Connect a personal Microsoft account.
  *
  * Two ways in, chosen by whether this install has an origin a browser can
- * reach. With one, the redirect is caught by the gateway and works from any
- * browser anywhere. Without one, it is caught on this machine — and put to the
+ * reach and an Azure app of its own that can list it. With both, the redirect is caught by the gateway and works from any
+ * browser anywhere. Otherwise it is caught on this machine — and put to the
  * operator as a question at the same time, so a browser on another machine
  * still gets through by bringing the code back by hand. The listener is bound
  * before the URL is shown, so an operator who consents immediately cannot beat
@@ -360,7 +365,7 @@ export async function authenticateWith(
   // withholds the origin when this attempt has no id, so an origin that is
   // present always brings a `flowId` with it — which is what the gateway
   // routes the callback back by.
-  const publicBaseUrl = session.publicBaseUrl;
+  const publicBaseUrl = isSharedClient(clientId) ? undefined : session.publicBaseUrl;
   const viaGateway = publicBaseUrl !== undefined;
   const redirectUri =
     deps.redirectUri ??

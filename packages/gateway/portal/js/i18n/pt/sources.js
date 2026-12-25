@@ -88,6 +88,7 @@ export const sources = {
   "sources.settings.savedResyncRefused": "Salvo. A fonte não foi relida: {reason}",
   "sources.settings.changedElsewhere": "Estas configurações mudaram desde que você as abriu. Os valores atuais estão na tela; salve de novo para aplicar suas alterações.",
   "sources.creds.required": "{label} é obrigatório",
+  "sources.creds.optional": "{label} (opcional)",
   "sources.creds.invalidFormat": "{label} tem formato inválido",
   "sources.creds.estMinutes": {
     "one": "Tempo estimado: ~{count} minuto.",

@@ -7,6 +7,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import dev.omnesis.android.R
+import dev.omnesis.android.session.SignInBrowser
 import dev.omnesis.android.transport.sourcesetup.SignInRecord
 import dev.omnesis.android.transport.sourcesetup.SignInRequest
 import dev.omnesis.android.transport.sourcesetup.SourceHost
@@ -23,6 +24,7 @@ class SignInAgainFlow(
     private val gateway: SourceSetupGateway,
     private val scope: CoroutineScope,
     private val detached: CoroutineScope,
+    private val browser: SignInBrowser,
     /** Called when the account's sources have been renewed. */
     private val onChange: () -> Unit = {},
 ) : SignInHost {
@@ -96,7 +98,7 @@ class SignInAgainFlow(
         }
     }
 
-    private fun newSignIn() = Stage.SigningIn(SourceSignIn(gateway, detached))
+    private fun newSignIn() = Stage.SigningIn(SourceSignIn(gateway, detached, browser))
 
     private fun goTo(next: Stage) {
         stage = next

@@ -198,6 +198,8 @@ export type CreateTokenBody = z.infer<typeof createTokenBody>;
 export const setCredentialsBody = z.object({
   deviceId: z.string().optional(),
   fields: z.record(z.string(), z.string()),
+  // Change only the named fields and keep the rest as saved.
+  keepSaved: z.boolean().optional(),
 });
 export type SetCredentialsBody = z.infer<typeof setCredentialsBody>;
 
@@ -425,7 +427,7 @@ export type AuthCodeBody = z.infer<typeof authCodeBody>;
 // POST /admin/auth-flows/:id/cancel. `denied` is for a client that caught the
 // provider's refusal; without a body the operator stopped the flow.
 export const authCancelBody = z.object({
-  reason: z.enum(["cancelled", "denied"]).optional(),
+  reason: z.enum(["cancelled", "denied", "failed"]).optional(),
 });
 
 // POST /admin/auth-flows/:id/widget-result — hosted-widget (`link-widget`)

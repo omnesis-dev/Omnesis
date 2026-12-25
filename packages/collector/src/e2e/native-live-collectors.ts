@@ -22,7 +22,12 @@
 import { hostname } from "node:os";
 import { GatewayWsClient } from "@omnesis/gateway-client";
 import { readPackageVersion, type DeviceCapability } from "@omnesis/core";
-import { FakeOAuthProvider, serveProvider, serveSignInPage } from "./fake-oauth-provider.js";
+import {
+  FakeOAuthProvider,
+  serveProvider,
+  serveSignInPage,
+  type ServerTls,
+} from "./fake-oauth-provider.js";
 
 const ACCOUNT = "maya.reeves@example.com";
 const HOSTABLE = [
@@ -37,7 +42,7 @@ const CAPABILITIES = {
   version: readPackageVersion(import.meta.url),
   hostableSourceTypes: HOSTABLE,
   multiDeviceModes: { "example-calendar": "replicated", "example-folder": "replicated" },
-  memberScopedParams: { "example-calendar": [], "example-folder": ["folder"] },
+  memberScopedParams: { "example-calendar": [], "example-files": [], "example-folder": ["folder"] },
   syncLease: true,
   deviceDoctor: true,
 } as unknown as DeviceCapability;
@@ -163,19 +168,28 @@ interface FilesSignIn {
   page: string;
   /** The redirect address each open sign-in was started with. */
   redirects: Map<string, string>;
+  close(): Promise<unknown>;
 }
 
-async function startFilesSignIn(): Promise<FilesSignIn> {
+async function startFilesSignIn(tls?: ServerTls): Promise<FilesSignIn> {
   const client = {
     id: "fictional-files",
     secret: "fictional-secret",
     redirectUris: [FILES_REDIRECT],
   };
   const provider = new FakeOAuthProvider([client]);
-  const { origin: providerOrigin } = await serveProvider(provider);
-  const page = `${(await serveSignInPage([providerOrigin])).origin}/return`;
+  const providerServer = await serveProvider(provider, tls);
+  const pageServer = await serveSignInPage([providerServer.origin]);
+  const page = `${pageServer.origin}/return`;
   client.redirectUris.push(page);
-  return { provider, client, providerOrigin, page, redirects: new Map() };
+  return {
+    provider,
+    client,
+    providerOrigin: providerServer.origin,
+    page,
+    redirects: new Map(),
+    close: () => Promise.all([providerServer.close(), pageServer.close()]),
+  };
 }
 
 function filesChallenge(files: FilesSignIn, flowId: string, viaPage: boolean) {
@@ -461,14 +475,19 @@ export interface FixtureCollectors {
   hallDeviceId: string;
   /** The return address of the sign-in page `example-files` can end on. */
   signInPage: string;
+  close(): Promise<void>;
 }
 
-/** Pairs both computers and leaves the study's sign-in to Example lapsed. */
+/**
+ * Pairs both computers and leaves the study's sign-in to Example lapsed. With
+ * `tls`, the provider of `example-files` is on HTTPS.
+ */
 export async function startFixtureCollectors(
   gatewayUrl: string,
   adminToken: string,
+  tls?: ServerTls,
 ): Promise<FixtureCollectors> {
-  const files = await startFilesSignIn();
+  const files = await startFilesSignIn(tls);
   const study = await pair(gatewayUrl, adminToken, "study computer", files);
   const hall = await pair(gatewayUrl, adminToken, "hall computer", files);
   const lapsed = await host(
@@ -478,5 +497,14 @@ export async function startFixtureCollectors(
   await connect(study);
   await connect(hall);
   for (const id of lapsed) report(study, id, "needs-auth");
-  return { studyDeviceId: study.deviceId, hallDeviceId: hall.deviceId, signInPage: files.page };
+  return {
+    studyDeviceId: study.deviceId,
+    hallDeviceId: hall.deviceId,
+    signInPage: files.page,
+    close: async () => {
+      study.ws.disconnect();
+      hall.ws.disconnect();
+      await files.close();
+    },
+  };
 }

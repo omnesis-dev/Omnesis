@@ -1884,6 +1884,13 @@
     <string name="add_source_reconnecting">Al momento Omnesis non è raggiungibile. Questa schermata continua a riprovare.</string>
     <string name="add_source_open_sign_in">Apri la pagina di accesso</string>
     <string name="add_source_return_here">Poi torna qui. Questa schermata prosegue da sola.</string>
+    <string name="add_source_comes_back">Quando hai finito di accedere, questo telefono ti riporta qui.</string>
+    <string name="add_source_declined">Hai rifiutato l’accesso, quindi non è stato collegato nulla.</string>
+    <string name="add_source_refused_by_provider">Il fornitore ha terminato l’accesso senza concedere l’autorizzazione.</string>
+    <string name="sign_in_page_done_title">Torna a Omnesis</string>
+    <string name="sign_in_page_done">Omnesis ha ricevuto l’accesso e lo sta completando. Puoi chiudere questa pagina.</string>
+    <string name="sign_in_page_refused_title">Accesso non effettuato</string>
+    <string name="sign_in_page_refused">Non è stato collegato nulla. Puoi chiudere questa pagina e tornare a Omnesis.</string>
     <string name="add_source_loopback_screen_waits">L’ultima pagina di questo accesso si carica solo su %1$s. Apri questo link lì, in qualsiasi browser. Questa schermata resta in attesa e prosegue da sola.</string>
     <string name="add_source_loopback_waiting">In attesa dell’accesso su %1$s…</string>
     <string name="add_source_share_link">Condividi link</string>

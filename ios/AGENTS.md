@@ -384,6 +384,16 @@ scripts/ios-logic.sh AgentTurnBuilderTests    # one XCTest class (swift test --f
 
 The scratch checkout is kept **warm**: `ios-logic.sh` rsyncs into a persistent dir (default `~/omnesis-ios-logic` on the host, override with `OMNESIS_EPIC_MACOS_IOS_LOGIC_WORKTREE`) and **preserves the SwiftPM `.build` cache** across runs (it excludes `.build` from the up-sync, so the host's compiled cache survives), so a repeat run skips most recompilation. The full suite — snapshot + UI + live tests included — still runs via `xcodebuild test` on the simulator through `ios-snapshot.sh`; use the logic lane while iterating, the snapshot lane to self-critique a UI change.
 
+## Signing in to a source from the app
+
+`scripts/run-ios-e2e.sh` runs `OmnesisLiveUITests` after the transport suites:
+the app itself, in the simulator, signing in to `Example Files` at the live
+fixture's strict provider through the system's browser sheet. A provider that
+ends on `http://localhost:<port>` is caught by the app's own listener
+(`SignInCatcher`); the rules for what counts as a return (`SignInReturn`) run
+the vectors every client shares, `wire-fixtures/sign-in-return.json`.
+Screenshots land in `/tmp/omnesis-snapshots/live-*.png`.
+
 ## Apple Health against the simulator's HealthKit
 
 The logic lane stands `FakeHealthStore` in for HealthKit. What only HealthKit
