@@ -316,16 +316,19 @@ struct SourceSignInStep: View {
     @State private var openedAt: Date?
     /// The browser has had long enough to come back and has not: its redirect most likely failed.
     @State private var redirectStalled = false
+    /// The person asked for the way to finish without the browser coming back.
+    @State private var showingPaste = false
 
     /// How long a sign-in that should finish by itself may take before the step offers to take the
     /// link from the browser's address bar instead.
     static let redirectPatience: Duration = .seconds(60)
 
-    init(flow: DesktopSourceFlow, auth: AuthSnapshot, openedAt: Date? = nil, redirectStalled: Bool = false) {
+    init(flow: DesktopSourceFlow, auth: AuthSnapshot, openedAt: Date? = nil, redirectStalled: Bool = false, showingPaste: Bool = false) {
         self.flow = flow
         self.auth = auth
         _openedAt = State(initialValue: openedAt)
         _redirectStalled = State(initialValue: redirectStalled)
+        _showingPaste = State(initialValue: showingPaste)
     }
 
     var body: some View {
@@ -345,7 +348,9 @@ struct SourceSignInStep: View {
     }
 
     @ViewBuilder private var content: some View {
-        if let widget = auth.widget {
+        if flow.signInReturned {
+            waiting("Finishing the sign-in…")
+        } else if let widget = auth.widget {
             SourceWidgetView(flow: flow, widget: widget)
         } else if let challenge = auth.pendingChallenge?.challenge, challenge.kind == "widget",
                   let renderer = challenge.renderer, let payload = challenge.payload {
@@ -370,14 +375,16 @@ struct SourceSignInStep: View {
     }
 
     /// A browser sign-in that comes back by itself: one button, then a quiet wait that moves on when
-    /// the browser returns. When another computer collects this source the link is handed to it
-    /// instead. The link from the browser's address bar is asked for only when the browser cannot
-    /// return here or plainly did not.
+    /// the browser returns. When another computer collects this source, this Mac listens for the
+    /// browser on its behalf; a sign-in it cannot listen for is handed to that computer instead. The
+    /// link from the browser's address bar is asked for only when the browser cannot return here or
+    /// plainly did not.
     @ViewBuilder private func redirectView(_ pending: AuthSnapshot.Pending, url: URL) -> some View {
         let challenge = pending.challenge
         let provider = flow.descriptor.provider?.name ?? flow.descriptor.name
-        let elsewhere = challenge.via == "loopback" && flow.deviceId != flow.api.connection.collectorDeviceId
-        let askForLink = pending.expectsAnswer && (elsewhere || redirectStalled)
+        let catches = pending.expectsAnswer && challenge.via == "loopback" && flow.catchesReturn(of: url)
+        let elsewhere = challenge.via == "loopback" && flow.deviceId != flow.api.connection.collectorDeviceId && !catches
+        let askForLink = pending.expectsAnswer && !catches && (elsewhere || redirectStalled)
         SourceFieldGroup {
             Text(challenge.title).font(DesktopDesignTokens.Typography.body.weight(.semibold))
             if let instructions = challenge.instructions {
@@ -395,10 +402,10 @@ struct SourceSignInStep: View {
                 .accessibilityIdentifier("source-auth-open")
             } else {
                 waiting("Waiting for you to finish signing in with \(provider) in your browser…")
-                Button("Open the sign-in page again") { open(url) }.buttonStyle(.link)
-                    .accessibilityIdentifier("source-auth-reopen")
+                reopen(url)
             }
         }
+        if catches, openedAt != nil { quietPaste { addressField } }
         if elsewhere || askForLink {
             SourceFieldGroup {
                 Text(elsewhere ? "Continue here anyway" : "Did your browser show an error page?")
@@ -414,6 +421,28 @@ struct SourceSignInStep: View {
                         .accessibilityIdentifier("source-auth-open")
                 }
                 if askForLink { addressField }
+            }
+        }
+    }
+
+    private func reopen(_ url: URL) -> some View {
+        Button("Open the sign-in page again") { open(url) }.buttonStyle(.link)
+            .accessibilityIdentifier("source-auth-reopen")
+    }
+
+    /// The way out when this Mac waits for the browser and it does not come back, folded away until
+    /// someone looks for it.
+    @ViewBuilder private func quietPaste(@ViewBuilder _ field: @escaping () -> some View) -> some View {
+        Button("It didn’t come back?") { showingPaste.toggle() }.buttonStyle(.link)
+            .accessibilityIdentifier("source-auth-paste-instead")
+        if showingPaste {
+            SourceFieldGroup {
+                Text(
+                    "Copy the whole address of the last page from your browser’s address bar, even if that page didn’t load, and paste it here."
+                )
+                .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                field()
             }
         }
     }
@@ -462,9 +491,12 @@ struct SourceSignInStep: View {
     }
 
     private func open(_ url: URL) {
-        store.openBrowser(url)
-        openedAt = Date()
-        redirectStalled = false
+        Task {
+            await flow.catchReturn(of: url)
+            guard flow.auth != nil, store.openBrowser(url) else { return }
+            openedAt = Date()
+            redirectStalled = false
+        }
     }
 
     @ViewBuilder private func otherChallengeView(_ pending: AuthSnapshot.Pending) -> some View {
@@ -510,21 +542,53 @@ struct SourceSignInStep: View {
         }
     }
 
+    /// A sign-in from a source that states only its address.
     @ViewBuilder private var legacy: some View {
+        if flow.descriptor.acceptsAuthCode == true, let url = auth.authUrl, flow.catchesReturn(of: url) {
+            legacyCaught(url)
+        } else {
+            legacyChallenge
+        }
+    }
+
+    @ViewBuilder private func legacyCaught(_ url: URL) -> some View {
+        if let message = auth.message {
+            Text(message).font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+        }
+        if openedAt == nil {
+            Button("Continue in browser") { open(url) }.buttonStyle(DesktopButtonStyle(primary: true))
+                .accessibilityIdentifier("source-auth-open")
+        } else {
+            waiting("Waiting for you to finish in your browser…")
+            reopen(url)
+            quietPaste {
+                legacyAnswerField
+                legacySubmit
+            }
+        }
+    }
+
+    private var legacyAnswerField: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Link from your browser or confirmation code").font(DesktopDesignTokens.Typography.secondary.weight(.medium))
+                .accessibilityIdentifier("source-legacy-auth-answer-label")
+            SecureField("Link from your browser or confirmation code", text: binding("code"))
+                .textFieldStyle(.roundedBorder).accessibilityIdentifier("source-legacy-auth-answer")
+        }
+    }
+
+    private var legacySubmit: some View {
+        Button("Continue") { Task { await flow.submitLegacyCode() } }.buttonStyle(DesktopButtonStyle(primary: true))
+    }
+
+    @ViewBuilder private var legacyChallenge: some View {
         if auth.authUrl != nil || auth.qrData != nil || flow.descriptor.acceptsAuthCode == true {
             SourceFieldGroup {
                 if let message = auth.message {
                     Text(message).font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
                 }
                 if let data = auth.qrData { QRCodeView(payload: data) }
-                if flow.descriptor.acceptsAuthCode == true {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("Link from your browser or confirmation code").font(DesktopDesignTokens.Typography.secondary.weight(.medium))
-                            .accessibilityIdentifier("source-legacy-auth-answer-label")
-                        SecureField("Link from your browser or confirmation code", text: binding("code"))
-                            .textFieldStyle(.roundedBorder).accessibilityIdentifier("source-legacy-auth-answer")
-                    }
-                }
+                if flow.descriptor.acceptsAuthCode == true { legacyAnswerField }
             }
         }
         HStack(spacing: DesktopDesignTokens.Space.medium) {
@@ -533,7 +597,7 @@ struct SourceSignInStep: View {
                     .buttonStyle(DesktopButtonStyle(primary: flow.descriptor.acceptsAuthCode != true))
             }
             if flow.descriptor.acceptsAuthCode == true {
-                Button("Continue") { Task { await flow.submitLegacyCode() } }.buttonStyle(DesktopButtonStyle(primary: true))
+                legacySubmit
             } else if flow.error == nil {
                 waiting(auth.authUrl != nil ? "Waiting for you to finish in your browser…" : "Waiting for confirmation…")
             }
