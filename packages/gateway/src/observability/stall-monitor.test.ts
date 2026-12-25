@@ -12,7 +12,7 @@
  */
 
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, statSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -123,7 +123,10 @@ afterEach(async () => {
   for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
 });
 
-async function startMonitor(profile: StallSettings["profile"] = null): Promise<{
+async function startMonitor(
+  profile: StallSettings["profile"] = null,
+  ongoingReportMs?: number,
+): Promise<{
   monitor: StallMonitor;
   profileDir: string;
 }> {
@@ -135,6 +138,7 @@ async function startMonitor(profile: StallSettings["profile"] = null): Promise<{
     workerEntry: WATCHDOG,
     profileDir,
     codeRoot: CODE_ROOT,
+    ...(ongoingReportMs !== undefined ? { ongoingReportMs } : {}),
   });
   monitors.push(monitor);
   monitor.start();
@@ -232,6 +236,39 @@ describe("StallMonitor", () => {
     // presenting it as where the second one was.
     expect(stall.stack.map((f) => f.functionName)).toContain("firstOfTwoForStallTest");
     expect(stall.codeActivity).toBe("test.first");
+  });
+
+  test("logs a stall in native code while it lasts, naming its activity", async () => {
+    // The watchdog thread writes this line itself, to the log file, because
+    // the blocked main thread cannot.
+    const logDir = mkdtempSync(join(tmpdir(), "omnesis-stalls-log-"));
+    dirs.push(logDir);
+    const logFile = join(logDir, "gateway.log");
+    const previous = process.env.OMNESIS_LOG_FILE;
+    process.env.OMNESIS_LOG_FILE = logFile;
+    try {
+      await startMonitor(null, 500);
+    } finally {
+      if (previous === undefined) delete process.env.OMNESIS_LOG_FILE;
+      else process.env.OMNESIS_LOG_FILE = previous;
+    }
+    let during = "";
+    withActivity("test.waiting", () =>
+      withActivity("test.child", () => {
+        // A child that reports what the log holds while this thread waits on it.
+        during = execFileSync(process.execPath, [
+          "-e",
+          `setTimeout(() => process.stdout.write(require("fs").readFileSync(${JSON.stringify(logFile)}, "utf8")), 1500)`,
+        ]).toString("utf8");
+      }),
+    );
+    expect(during).toMatch(
+      /WARN {2}\[gateway:stalls\] Main thread blocked for \d+s and counting, in test\.child \(within test\.waiting\)/,
+    );
+    // Once at the first bound, once when it doubled: not once per poll.
+    const lines = readFileSync(logFile, "utf8").match(/Main thread blocked for/g) ?? [];
+    expect(lines.length).toBeGreaterThanOrEqual(1);
+    expect(lines.length).toBeLessThanOrEqual(2);
   });
 
   test("does not pin a stall in native code on the code that ran after it", async () => {

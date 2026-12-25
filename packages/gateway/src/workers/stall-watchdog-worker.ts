@@ -18,12 +18,17 @@
  *   - The flight recorder: when stalls recur past its budget, a profile of a
  *     minute, summarised and kept on disk.
  *
- * It imports only Node built-ins and the observability modules beside it,
- * and posts every result to the main thread rather than logging: a worker's
- * console is relayed through the main thread anyway.
+ * It imports only Node built-ins, the observability modules beside it and the
+ * standalone logger, and posts every result to the main thread rather than
+ * logging: a worker's console is relayed through the main thread anyway. The
+ * one exception is a stall that has not ended: the main thread cannot log it,
+ * so this thread names it itself, in the log file it writes directly, once it
+ * has lasted `ongoingReportMs` and each time its length doubles.
  */
 
 import { parentPort, workerData } from "node:worker_threads";
+
+import { createLogger } from "@omnesis/core/logger";
 
 import {
   captureMainThreadProfile,
@@ -38,6 +43,7 @@ import {
   type ProfileFrame,
 } from "../observability/profile-summary.js";
 import {
+  OngoingStallSchedule,
   ProfileTrigger,
   StallDetector,
   type DetectedStall,
@@ -71,6 +77,8 @@ const SNAPSHOT_MAX_ANSWER_WAIT_MS = 250;
 /** Frames of the snapshot's hottest stack a stall keeps. */
 const SNAPSHOT_STACK_FRAMES = 8;
 
+const log = createLogger("gateway:stalls");
+
 if (!parentPort) throw new Error("stall-watchdog-worker must run as a worker thread");
 const port = parentPort;
 
@@ -97,6 +105,20 @@ const detector = new StallDetector(
   epochNowMs(),
 );
 const snapshotAfterMs = Math.max(2 * init.thresholdMs, 500);
+const ongoing = new OngoingStallSchedule(init.ongoingReportMs);
+
+/** Log the stall in progress, naming what the main thread is in right now. */
+function reportOngoing(stalledMs: number): void {
+  const now = sampleActivity(slots);
+  const activity = nameOf(now.inner) ?? "unmarked work";
+  const outer = now.outer !== now.inner ? nameOf(now.outer) : null;
+  const inFlight = now.inFlight.map((id) => nameOf(id)!);
+  log.warn(
+    `Main thread blocked for ${Math.round(stalledMs / 1000)}s and counting, in ${activity}` +
+      (outer ? ` (within ${outer})` : "") +
+      (inFlight.length > 0 ? `; in flight: ${inFlight.join(", ")}` : ""),
+  );
+}
 
 const policy = init.profile;
 const trigger = policy ? new ProfileTrigger(policy) : null;
@@ -240,6 +262,8 @@ setInterval(() => {
   if (taken) snapshot = null;
 
   if (!found) {
+    const ongoingMs = detector.stalledMs(now);
+    if (ongoing.due(lastBeat, ongoingMs)) reportOngoing(ongoingMs!);
     const stalledMs = now - lastBeat - init.heartbeatIntervalMs;
     if (
       stalledMs >= snapshotAfterMs &&
