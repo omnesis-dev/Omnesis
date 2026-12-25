@@ -471,6 +471,9 @@ const credentialsStatusResponse = z.object({
 const credentialsSetRequest = z.object({
   fileKey: z.string().min(1),
   fields: z.record(z.string(), z.string()),
+  // Keep the saved value of every field not named in `fields`. A collector
+  // that predates it refuses the write for the fields that are missing.
+  keepSaved: z.boolean().optional(),
 });
 const credentialsSetResponse = z.object({
   ok: z.literal(true),

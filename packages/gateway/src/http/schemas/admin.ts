@@ -198,6 +198,8 @@ export type CreateTokenBody = z.infer<typeof createTokenBody>;
 export const setCredentialsBody = z.object({
   deviceId: z.string().optional(),
   fields: z.record(z.string(), z.string()),
+  // Change only the named fields and keep the rest as saved.
+  keepSaved: z.boolean().optional(),
 });
 export type SetCredentialsBody = z.infer<typeof setCredentialsBody>;
 

@@ -11679,6 +11679,7 @@ div.source-activity-popover-link:hover {
   line-height: 1.5;
   color: var(--text-secondary);
 }
+.add-source-sign-in { align-self: flex-start; text-decoration: none; }
 .add-source-continue-here a.btn-tiny { display: inline-block; margin-bottom: 10px; }
 
 .add-source-auth-card {

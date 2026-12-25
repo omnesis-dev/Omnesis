@@ -42,7 +42,14 @@ export const googleActivityCredentialsSpec: ProviderCredentialsSpec = {
       pattern: "^GOCSPX-[A-Za-z0-9_-]+$",
       patternHint: "Must start with GOCSPX-",
     },
-    signInPageField,
+    {
+      ...signInPageField,
+      help:
+        "On the [Credentials page](https://console.cloud.google.com/apis/credentials), open your " +
+        "client and add `https://signin.omnesis.app/return` and " +
+        "`http://localhost:3004/oauth2callback` under **Authorized redirect URIs**. A **Desktop " +
+        "app** client has no such list: it needs replacing with a **Web application** client.",
+    },
   ],
   wizard: {
     intro:

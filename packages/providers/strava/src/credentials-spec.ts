@@ -38,7 +38,12 @@ export const stravaCredentialsSpec: ProviderCredentialsSpec = {
       pattern: "^[a-fA-F0-9]{40}$",
       patternHint: "Strava client secrets are 40-character hex strings",
     },
-    signInPageField,
+    {
+      ...signInPageField,
+      help:
+        "On the [API settings page](https://www.strava.com/settings/api), set **Authorization " +
+        "Callback Domain** to `signin.omnesis.app`. Strava accepts localhost whatever it says.",
+    },
   ],
   wizard: {
     intro:

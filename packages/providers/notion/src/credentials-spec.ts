@@ -35,7 +35,13 @@ export const notionCredentialsSpec: ProviderCredentialsSpec = {
       placeholder: "secret_...",
       secret: true,
     },
-    signInPageField,
+    {
+      ...signInPageField,
+      help:
+        "On the [integrations page](https://www.notion.so/profile/integrations), open your " +
+        "integration and add `https://signin.omnesis.app/return` to its redirect URIs, next to " +
+        "`http://localhost:3002/oauth2callback`.",
+    },
   ],
   wizard: {
     intro:

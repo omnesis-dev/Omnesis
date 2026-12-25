@@ -88,6 +88,7 @@ export const sources = {
   "sources.settings.savedResyncRefused": "Gespeichert. Die Quelle wurde nicht erneut gelesen: {reason}",
   "sources.settings.changedElsewhere": "Diese Einstellungen wurden seit dem Öffnen geändert. Die aktuellen Werte werden angezeigt; speichern Sie erneut, um Ihre Änderungen anzuwenden.",
   "sources.creds.required": "{label} ist erforderlich",
+  "sources.creds.optional": "{label} (optional)",
   "sources.creds.invalidFormat": "{label} hat ein ungültiges Format",
   "sources.creds.estMinutes": {
     "one": "Geschätzte Dauer: ~{count} Minute.",
