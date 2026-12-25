@@ -149,6 +149,7 @@ class PhotosIntegration @Inject constructor(
         prepareSync = {
             checkNotNull(deviceId) { "Re-pair this phone before syncing Photos" }
             preparePhotosPartition(admin, deviceId)
+            noticeChosenPhotos(access(), settings, PhotosSource(context.contentResolver, ::analyzeAsset))
         },
         copies = PhotoCopyUploader(
             settings = settings,
@@ -303,6 +304,11 @@ class PhotosIntegration @Inject constructor(
     private companion object {
         const val TAG = "Omnesis:photos"
     }
+}
+
+/** Before a pass reads a partial library: has the owner chosen more photos since the last one? */
+internal suspend fun noticeChosenPhotos(access: PhotosAccess, settings: PhotosSettings, source: PhotosSource) {
+    if (access == PhotosAccess.LIMITED) source.fetchAllExternalIds()?.let(settings::observeSelection)
 }
 
 internal fun photosPermissionSnapshot(

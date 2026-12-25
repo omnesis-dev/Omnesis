@@ -68,6 +68,7 @@ class PhotosSettings(private val store: KeyValueStore) {
         const val PUSH_PREFIX = "omnesis.photos.push"
         const val ACCESS = "omnesis.photos.access"
         const val ACCESS_GENERATION = "omnesis.photos.accessGeneration"
+        const val SELECTION = "omnesis.photos.selection"
         const val COPIES_ENABLED = "omnesis.photos.copiesEnabled"
         const val COPIES_SINCE = "omnesis.photos.copiesSince"
         const val COPIES_HOLD_UNTIL = "omnesis.photos.copiesHoldUntil"
@@ -190,8 +191,24 @@ class PhotosSettings(private val store: KeyValueStore) {
             store.put(Keys.ACCESS_GENERATION, generation.toString())
             lastReconcileAt = null
         }
+        if (access == PhotosAccess.FULL) store.put(Keys.SELECTION, EVERY_PHOTO)
         store.put(Keys.ACCESS, access.name)
         return generation
+    }
+
+    /**
+     * Takes note of [ids], every photo a LIMITED grant lets this phone read. A photo added to the
+     * choice can be older than those already gone through, where no cursor would look again, so a
+     * choice that gained one requires a complete re-baseline, as a FULL expansion does. After FULL
+     * access, whatever is chosen was within the cursor's reach already.
+     */
+    @Synchronized
+    fun observeSelection(ids: Collection<String>) {
+        val before = store.get(Keys.SELECTION)
+        val known = before?.split(' ')?.toSet().orEmpty()
+        val selection = ids.joinToString(" ")
+        if (selection != before) store.put(Keys.SELECTION, selection)
+        if (before != EVERY_PHOTO && ids.any { it !in known }) store.put(Keys.ACCESS_GENERATION, (accessGeneration + 1).toString())
     }
 
     /** Wipe every setting — called on unpair so a fresh pairing starts from defaults. */
@@ -201,6 +218,7 @@ class PhotosSettings(private val store: KeyValueStore) {
         store.put(Keys.LAST_RECONCILE_AT, null)
         store.put(Keys.ACCESS, null)
         store.put(Keys.ACCESS_GENERATION, null)
+        store.put(Keys.SELECTION, null)
         store.put(Keys.COPIES_ENABLED, null)
         store.put(Keys.COPIES_SINCE, null)
         store.put(Keys.COPIES_HOLD_UNTIL, null)
@@ -208,5 +226,10 @@ class PhotosSettings(private val store: KeyValueStore) {
         store.put(Keys.COPIES_DELETION_PENDING, null)
         reportCopyProgress(null)
         pushRefusals.clear()
+    }
+
+    private companion object {
+        /** Stands for the selection while access is FULL. */
+        const val EVERY_PHOTO = "every"
     }
 }

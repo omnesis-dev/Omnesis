@@ -43,7 +43,7 @@ enum class PhotosPhase {
 }
 
 data class PhotosCursor(
-    /** Access epoch; increments when a restricted library expands to FULL. */
+    /** Access epoch; increments when a restricted library shows photos it did not before. */
     val accessGeneration: Long = 0,
     /**
      * A restored FULL grant is a safety re-baseline over documents that may

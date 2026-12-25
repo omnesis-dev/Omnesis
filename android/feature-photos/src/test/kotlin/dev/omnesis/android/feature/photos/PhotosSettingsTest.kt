@@ -108,4 +108,30 @@ class PhotosSettingsTest {
         assertEquals(1L, settings.observeAccess(PhotosAccess.FULL))
         assertEquals(1L, settings.observeAccess(PhotosAccess.FULL))
     }
+
+    @Test fun `a choice that gains a photo advances the generation, one that only loses photos does not`() {
+        val settings = PhotosSettings(InMemoryKeyValueStore())
+        settings.observeAccess(PhotosAccess.LIMITED)
+        settings.observeSelection(listOf("7", "9"))
+        val first = settings.accessGeneration
+
+        settings.observeSelection(listOf("9", "7"))
+        settings.observeSelection(listOf("9"))
+        assertEquals(first, settings.accessGeneration)
+
+        settings.observeSelection(listOf("3", "9"))
+        assertEquals(first + 1, settings.accessGeneration)
+    }
+
+    @Test fun `narrowing full access to a choice is no new generation, adding to that choice is`() {
+        val settings = PhotosSettings(InMemoryKeyValueStore())
+        val full = settings.observeAccess(PhotosAccess.FULL)
+        settings.observeAccess(PhotosAccess.LIMITED)
+
+        settings.observeSelection(listOf("9"))
+        assertEquals(full, settings.accessGeneration)
+
+        settings.observeSelection(listOf("3", "9"))
+        assertEquals(full + 1, settings.accessGeneration)
+    }
 }

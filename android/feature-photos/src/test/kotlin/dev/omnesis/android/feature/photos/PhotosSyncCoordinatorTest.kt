@@ -434,6 +434,33 @@ class PhotosSyncCoordinatorTest {
     }
 
     @Test
+    fun `a photo older than the last one gone through is indexed once the owner adds it to a partial choice`() = runTest {
+        val settings = enabledSettings()
+        settings.observeAccess(PhotosAccess.LIMITED)
+        settings.observeSelection(listOf("9000"))
+        insertImage(1_000)
+        server.enqueue(
+            MockResponse().setBody(
+                """{"cursor":{"accessGeneration":${settings.accessGeneration},"phase":"STEADY","lastAssetDateAddedSec":9000,"lastAssetId":"9000"},"lastSyncedAt":"2026-07-05T12:00:00Z"}""",
+            ),
+        )
+        enqueueOk("""{"ingested":1,"rejected":[]}""")
+        enqueueOk()
+        val source = PhotosSource(ApplicationProvider.getApplicationContext<android.app.Application>().contentResolver) { _, _ -> PhotoAnalysisFragment() }
+
+        val result = coordinator(
+            settings,
+            hasFullAccess = false,
+            accessGeneration = { settings.accessGeneration },
+            prepareSync = { noticeChosenPhotos(PhotosAccess.LIMITED, settings, source) },
+        ).syncNow()
+
+        assertEquals(PhotosSyncCoordinator.SyncResult.Success(1), result)
+        // The stored state, the document and the cursor: a partial library never sends a deletion snapshot.
+        assertEquals(3, server.requestCount)
+    }
+
+    @Test
     fun `an access expansion during a sync cannot persist the old generation cursor`() = runTest {
         insertImage(1_000)
         var generation = 0L
