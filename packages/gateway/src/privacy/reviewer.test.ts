@@ -215,7 +215,7 @@ describe("PrivacyReviewer", () => {
 
     expect(result.decision).toBe("allow");
     expect(result.review).toMatchObject({
-      recipeVersion: "privacy-reviewer-v6",
+      recipeVersion: "privacy-reviewer-v7",
       provider: "review-provider",
       model: "review-model",
       confidence: 0.97,
@@ -930,6 +930,34 @@ describe("PrivacyReviewer", () => {
         db.close();
       }
     });
+  });
+
+  it("tells the reviewer how to judge an answer that was already reduced", async () => {
+    const backend = new JsonBackend(
+      JSON.stringify({
+        decision: "allow",
+        confidence: 0.99,
+        findings: [
+          {
+            category: "no_private_information",
+            detailLevel: "summary",
+            subject: "unknown",
+            disposition: "allow",
+            description: "Nothing restricted remains.",
+          },
+        ],
+        rationale: "Nothing restricted remains.",
+      }),
+    );
+    const result = await new PrivacyReviewer({ resolveBackend: () => backend }).review({
+      ...input,
+      reviewStage: "reduction",
+    });
+    expect(result.decision).toBe("allow");
+    expect(JSON.parse(backend.turns[0]?.userMessage ?? "")).toMatchObject({
+      reviewStage: "reduction",
+    });
+    expect(backend.turns[0]?.systemPrompt).toContain("never for\n  an optional or stylistic");
   });
 
   it("never releases model-authored reduction metadata", async () => {
