@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import type { ProviderCredentialsSpec } from "@omnesis/core";
+import { signInPageField, type ProviderCredentialsSpec } from "@omnesis/core";
 
 /**
  * Google OAuth credentials spec.
@@ -15,7 +15,10 @@ import type { ProviderCredentialsSpec } from "@omnesis/core";
  *
  * The wizard walks the user through creating the project, enabling APIs,
  * configuring the OAuth consent screen (External) and publishing it to
- * Production, and creating a Desktop-app OAuth client. Publishing to
+ * Production, and creating a Web-application OAuth client that can end a
+ * sign-in on `localhost` and on the sign-in page. A Desktop-app client can end
+ * it on `localhost` only, and works with the sign-in page field left empty.
+ * Publishing to
  * Production matters: Google expires the refresh token after 7 days for
  * Testing-status apps that request sensitive scopes, which would force a
  * weekly re-auth. Production status stops that and needs no verification for
@@ -40,6 +43,7 @@ export const googleCredentialsSpec: ProviderCredentialsSpec = {
       pattern: "^GOCSPX-[A-Za-z0-9_-]+$",
       patternHint: "Must start with GOCSPX-",
     },
+    signInPageField,
   ],
   wizard: {
     intro:
@@ -83,7 +87,7 @@ export const googleCredentialsSpec: ProviderCredentialsSpec = {
           "reviews these links only when an app is submitted for verification, which " +
           "Omnesis doesn't need. Enter `https://omnesis.dev` as the home page, " +
           "`https://omnesis.dev/privacy` as the privacy policy, and add `omnesis.dev` " +
-          "under **Authorized domains**, or use any public page you control. Don't " +
+          "and `omnesis.app` under **Authorized domains**. Don't " +
           "submit the app for verification.\n\n" +
           "On the **Scopes** page, leave the defaults: Omnesis asks for the access it needs " +
           "when you sign in.\n\n" +
@@ -102,7 +106,13 @@ export const googleCredentialsSpec: ProviderCredentialsSpec = {
         title: "Create the OAuth client",
         body:
           "Click **+ Create credentials → OAuth client ID**.\n\n" +
-          "Application type: **Desktop app**. Name: anything.\n\n" +
+          "Application type: **Web application**. Name: anything. Under **Authorized redirect " +
+          "URIs**, add these two:\n" +
+          "  • `http://localhost:3000/oauth2callback`\n" +
+          "  • `https://signin.omnesis.app/return`\n\n" +
+          "The second is a small page that passes the sign-in back to your own Omnesis, so you " +
+          "can sign in from any browser. It never sees your mail or your client secret. To do " +
+          "without it, leave it out here and empty **Sign-in page** on the next screen.\n\n" +
           "Click **Create** — you'll get a **Client ID** and **Client secret**. " +
           "Keep that dialog open; you'll paste both on the next screen.",
         url: "https://console.cloud.google.com/apis/credentials",

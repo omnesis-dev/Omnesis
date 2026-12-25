@@ -3,7 +3,13 @@
 
 import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
-import { CredentialPersistError, createLogger, oauthCallbackHost } from "@omnesis/core";
+import {
+  CredentialPersistError,
+  createLogger,
+  createPkcePair,
+  oauthCallbackHost,
+  signInEnd,
+} from "@omnesis/core";
 import { AuthFailure, config as configSchema } from "@omnesis/source-sdk";
 import { SyncError } from "@omnesis/types";
 import { PortabilityClient } from "./portability-api.js";
@@ -31,6 +37,12 @@ const log = createLogger("provider:google-activity");
 const AUTHORIZE_ENDPOINT = "https://accounts.google.com/o/oauth2/v2/auth";
 
 const CALLBACK_PATH = "/oauth2callback";
+/**
+ * The port the wizard registers for an OAuth client that also uses the sign-in
+ * page. Google compares every address of such a client whole; a Desktop-app
+ * client may return to any free port instead.
+ */
+const REGISTERED_PORT = 3004;
 /** How long the loopback listener waits for the browser before giving up. */
 const AUTH_TIMEOUT_MS = 5 * 60 * 1000;
 /** A consent shorter than this is worth a word at connect time. */
@@ -383,13 +395,22 @@ export async function authenticateWith(
     ]);
   }
 
-  const state = randomUUID();
-  const listener = await bindCallbackListener(
-    state,
-    deps.port ?? 0,
-    deps.timeoutMs ?? AUTH_TIMEOUT_MS,
-  );
-  const redirectUri = `http://127.0.0.1:${listener.port}${CALLBACK_PATH}`;
+  const end = signInEnd({ signInPage: session.signInPage }, creds.signInPage);
+  // The gateway finds the sign-in a page returns by its flow id.
+  const state = end.via === "page" ? session.flowId : randomUUID();
+  const listener =
+    end.via === "page"
+      ? null
+      : await bindCallbackListener(
+          state,
+          deps.port ?? (creds.signInPage ? REGISTERED_PORT : 0),
+          deps.timeoutMs ?? AUTH_TIMEOUT_MS,
+        );
+  const redirectUri =
+    end.via === "page"
+      ? end.page
+      : `http://${creds.signInPage ? "localhost" : "127.0.0.1"}:${listener!.port}${CALLBACK_PATH}`;
+  const pkce = createPkcePair();
   const authUrl = `${AUTHORIZE_ENDPOINT}?${new URLSearchParams({
     client_id: creds.clientId,
     redirect_uri: redirectUri,
@@ -402,13 +423,15 @@ export async function authenticateWith(
     prompt: "consent",
     login_hint: accountId,
     state,
+    code_challenge: pkce.challenge,
+    code_challenge_method: "S256",
   }).toString()}`;
 
   let code: string;
   try {
     const delivered = session.ask({
       kind: "redirect",
-      via: "loopback",
+      ...(end.via === "page" ? { via: "page", page: end.page } : { via: "loopback" }),
       title: "Authorize Omnesis in Google",
       instructions:
         `Sign in as ${accountId}. Leave ticked everything you want Omnesis to read, and ` +
@@ -423,7 +446,7 @@ export async function authenticateWith(
     });
     // Only one of the two is awaited to completion; the other needs a reader.
     void delivered.catch(() => {});
-    const answer = await Promise.race([listener.result, delivered]);
+    const answer = await (listener ? Promise.race([listener.result, delivered]) : delivered);
     if (answer.state !== undefined && answer.state !== state) {
       throw new AuthFailure(
         "unknown",
@@ -433,7 +456,7 @@ export async function authenticateWith(
     }
     code = answer.code;
   } finally {
-    listener.close();
+    listener?.close();
   }
 
   session.show({ kind: "wait", title: "Finishing the Google authorization" });
@@ -445,6 +468,7 @@ export async function authenticateWith(
       client_id: creds.clientId,
       client_secret: creds.clientSecret,
       redirect_uri: redirectUri,
+      code_verifier: pkce.verifier,
       grant_type: "authorization_code",
     });
   } catch (err) {

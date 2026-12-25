@@ -21,6 +21,7 @@ import { DEFAULT_CONFIG_DIR } from "./utils.js";
 import { createLogger } from "./logger.js";
 import { readSecretTextFile, writeSecretJsonFile, type SecretFileOptions } from "./secret-file.js";
 import { hasBrokerBinding } from "./credential-broker.js";
+import { DEFAULT_SIGN_IN_PAGE, SIGN_IN_PAGE_FIELD } from "./sign-in-return.js";
 import type { AuthErrorCode } from "./auth-error-codes.js";
 
 const log = createLogger("core:credentials");
@@ -44,6 +45,21 @@ export interface ProviderCredentialsField {
   /** Hint shown on validation failure. */
   patternHint?: string;
 }
+
+/**
+ * The field that says a provider's OAuth client was registered with the
+ * sign-in page as one of its return addresses. Emptied, sign-ins end on
+ * `localhost` as they do for a client registered without it.
+ */
+export const signInPageField: ProviderCredentialsField = {
+  name: SIGN_IN_PAGE_FIELD,
+  label: "Sign-in page",
+  placeholder: DEFAULT_SIGN_IN_PAGE,
+  default: DEFAULT_SIGN_IN_PAGE,
+  required: false,
+  pattern: "^(https://[^/?#@]+|http://(localhost|127\\.0\\.0\\.1)(:[0-9]+)?)/([^?#]*/)?return$",
+  patternHint: "Must be an https address ending in /return, or empty",
+};
 
 /** One step in the wizard sequence. Sequential — each waits for the user. */
 export interface ProviderCredentialsWizardStep {
