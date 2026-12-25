@@ -1,6 +1,0 @@
-{
-  "area": "lifecycle",
-  "changed": "macos",
-  "status": "settled",
-  "reason": "The shared Updates screen already shows Finishing the update when the target version is running. The Mac app also uses that state during its automatic application swap so it avoids flashing Finder instructions."
-}

@@ -7,7 +7,7 @@ export interface Journey {
   readonly id: string;
   /** What the owner sets out to do. */
   readonly title: string;
-  /** Areas of `desktop/parity/areas.json` it proves. None for the gallery, which is no feature. */
+  /** Journeys of `surfaces/journeys/` it proves. None for the gallery, which is no feature. */
   readonly areas: readonly string[];
   /**
    * `fresh`: a computer that never ran Omnesis. `library`: an open library with invented records.

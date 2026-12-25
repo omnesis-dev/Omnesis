@@ -1,6 +1,0 @@
-{
-  "area": "shell",
-  "changed": "macos",
-  "status": "settled",
-  "reason": "The Mac window now shows a dismissible update card. The shared shell already offers the version, review action and dismissal in screens/strips.ts and records the acknowledged version in app/updates.ts."
-}

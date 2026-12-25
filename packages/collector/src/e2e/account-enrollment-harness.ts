@@ -55,6 +55,7 @@ import {
 } from "playwright";
 import { createWindowsPrivateFile, ownedProcessCleanupReceipt } from "@omnesis/core";
 import { E2EHarness, type HarnessOptions } from "./harness.js";
+import { gatewayLogTail } from "./gateway-request.js";
 import { writeNoBrowserPreload } from "./enrollment-browser-fixture.js";
 import { e2eGatewayEnv, e2eTsxCommand, gatewayBootBudgetMs } from "./gateway-env.js";
 import { killSubprocessGroup, registerSubprocessGroup } from "./subprocess-reaper.js";
@@ -1649,6 +1650,19 @@ export async function finishedConnect(gateway: EnrollmentGateway): Promise<Cloud
     },
     "connect to finish",
     60_000,
+  );
+}
+
+/**
+ * Throws unless the connection finished. The status names only a one-word error, so the failure
+ * carries the gateway's log, which names the step and its reason, and the relay's.
+ */
+export function requireLinked(gateway: EnrollmentGateway, status: CloudRelayStatus): void {
+  if (status.connect?.state === "done") return;
+  throw new Error(
+    `Link failed: ${JSON.stringify(status.connect)}` +
+      gatewayLogTail(gateway.harness.gatewayLogPath) +
+      `\n--- relay log (tail) ---\n${gateway.world.relayLog().slice(-4000)}`,
   );
 }
 

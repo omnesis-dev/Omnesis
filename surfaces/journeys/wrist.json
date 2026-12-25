@@ -1,0 +1,24 @@
+{
+  "title": "The watch application: notes and questions from the wrist",
+  "where": {
+    "portal": "no: A watch belongs to a phone.",
+    "phones": "yes",
+    "desktop": "no: A watch belongs to a phone."
+  },
+  "files": {
+    "ios": [
+      "OmnesisWatch/",
+      "OmnesisWatchWidgets/",
+      "Omnesis/Intents/Watch*.swift",
+      "Omnesis/UI/WatchCaptureSettingsSection.swift",
+      "Omnesis/Transport/WatchCaptureClient.swift"
+    ],
+    "android": [
+      "wear/",
+      "ui/settings/WatchSettings*.kt",
+      "/android/wear/",
+      "/android/wear-core/",
+      "/android/core-wear-protocol/"
+    ]
+  }
+}

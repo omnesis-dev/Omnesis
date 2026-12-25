@@ -1,0 +1,191 @@
+{
+  "title": "Assistants: connecting them and what each may do",
+  "where": {
+    "all": "yes"
+  },
+  "files": {
+    "portal": [
+      "views/access.js",
+      "views/access/",
+      "agent-presentation.js",
+      "components/access-pills.js",
+      "components/agent-promo.js",
+      "components/provider-icon.js",
+      "components/provider-brands-data.js"
+    ],
+    "ios": [
+      "Omnesis/UI/Access*.swift",
+      "Omnesis/UI/Agent*.swift",
+      "Omnesis/Transport/Access*.swift",
+      "Omnesis/Transport/AgentBrand.swift",
+      "Omnesis/Intents/AccessAuthorizationDeepLink.swift"
+    ],
+    "android": [
+      "ui/access/",
+      "access/",
+      "ui/privacy/Agent*.kt",
+      "/android/core-transport/src/main/kotlin/dev/omnesis/android/transport/dto/Access*.kt",
+      "/android/core-transport/src/main/kotlin/dev/omnesis/android/transport/client/AccessConnectionsClient.kt"
+    ],
+    "macos": [
+      "OmnesisDesktop/Assistant*.swift",
+      "OmnesisDesktop/Connections*.swift",
+      "OmnesisDesktop/DesktopAssistant*.swift",
+      "OmnesisDesktop/DesktopGrantDraft.swift"
+    ],
+    "linux-windows": ["screens/assistants/"]
+  },
+  "journeys": {
+    "approvals": {
+      "title": "Approvals: requests and held answers that wait for the owner",
+      "files": {
+        "portal": [
+          "views/approvals.js",
+          "views/approve.js",
+          "views/approval-link.js",
+          "components/waiting-*.js",
+          "lib/attention.js",
+          "lib/use-attention.js",
+          "components/attention-icon.js",
+          "components/decision-card.js",
+          "lib/portal-signals.js"
+        ],
+        "ios": [
+          "Omnesis/UI/PrivacyApproval*.swift",
+          "Omnesis/UI/WaitingApprovalsView.swift",
+          "Omnesis/UI/AccessPendingRequestBanner.swift",
+          "Omnesis/UI/HomeView+PrivacyApprovals.swift",
+          "Omnesis/Transport/WaitingApprovals.swift"
+        ],
+        "android": [
+          "ui/home/WaitingApprovals*.kt",
+          "ui/home/PendingApprovalPresentation.kt",
+          "ui/home/PendingDecisionOffer.kt",
+          "ui/access/AccessPendingRequestBanner.kt",
+          "access/AccessPendingRequests.kt"
+        ],
+        "macos": [
+          "OmnesisDesktop/DesktopApproval*.swift",
+          "OmnesisDesktop/DesktopHeldAnswerSources.swift"
+        ],
+        "linux-windows": [
+          "screens/assistants/approvals-page.ts",
+          "screens/assistants/held-answer.ts",
+          "screens/assistants/waiting.ts",
+          "screens/assistants/connection-request.ts",
+          "library/approvals.ts"
+        ]
+      }
+    },
+    "levels": {
+      "title": "Access levels and which items of a source an assistant sees",
+      "files": {
+        "portal": [
+          "views/access/level-*.js",
+          "components/grant-*.js",
+          "components/source-filter-*.js"
+        ],
+        "ios": [
+          "Omnesis/UI/AccessLevel*.swift",
+          "Omnesis/UI/AccessDecision*.swift",
+          "Omnesis/UI/SourceFilter*.swift",
+          "Omnesis/UI/Scope*.swift",
+          "Omnesis/Transport/Scope*.swift"
+        ],
+        "android": [
+          "ui/access/AccessLevel*.kt",
+          "ui/access/Filter*.kt",
+          "ui/access/SourceFilter*.kt",
+          "/android/core-transport/src/main/kotlin/dev/omnesis/android/transport/dto/SourceFilters.kt"
+        ],
+        "macos": [
+          "OmnesisDesktop/DesktopAccessLevels.swift",
+          "OmnesisDesktop/DesktopFilterClient.swift",
+          "OmnesisDesktop/DesktopSourceFilter*.swift"
+        ],
+        "linux-windows": [
+          "screens/assistants/level*.ts",
+          "screens/assistants/filter*.ts",
+          "screens/assistants/sources-page.ts",
+          "screens/assistants/rules*.ts"
+        ]
+      }
+    },
+    "policies": {
+      "title": "Privacy policies",
+      "files": {
+        "portal": ["views/policies.js", "views/policies/", "lib/policy-*.js"],
+        "ios": [
+          "Omnesis/UI/PoliciesListView.swift",
+          "Omnesis/UI/PrivacyPolicy*.swift",
+          "Omnesis/Transport/PrivacyPolicy*.swift",
+          "Omnesis/Transport/PrivacyClient+Policies.swift"
+        ],
+        "android": [
+          "ui/privacy/PoliciesListScreen.kt",
+          "ui/privacy/PrivacyPolicy*.kt",
+          "/android/core-transport/src/main/kotlin/dev/omnesis/android/transport/client/PrivacyPolicyClient.kt",
+          "/android/core-transport/src/main/kotlin/dev/omnesis/android/transport/dto/PrivacyPolicyFamilies.kt"
+        ],
+        "macos": [
+          "DesktopCore/PrivacyPolicy*.swift",
+          "OmnesisDesktop/DesktopPolicy*.swift",
+          "OmnesisDesktop/DesktopPrivacyPolic*.swift"
+        ],
+        "linux-windows": ["screens/assistants/polic*.ts"]
+      }
+    },
+    "activity": {
+      "title": "Activity: what assistants asked and received",
+      "files": {
+        "portal": [
+          "views/privacy.js",
+          "views/audit/",
+          "views/shared/privacy-vocabulary.js",
+          "components/timeline.js"
+        ],
+        "ios": [
+          "Omnesis/UI/AuditTimeline*.swift",
+          "Omnesis/UI/Direct*.swift",
+          "Omnesis/UI/Privacy*.swift",
+          "Omnesis/Transport/AuditTimeline.swift",
+          "Omnesis/Transport/Privacy*.swift"
+        ],
+        "android": [
+          "ui/privacy/",
+          "/android/core-transport/src/main/kotlin/dev/omnesis/android/transport/client/Privacy*.kt",
+          "/android/core-transport/src/main/kotlin/dev/omnesis/android/transport/dto/Privacy*.kt"
+        ],
+        "macos": ["OmnesisDesktop/DesktopAudit*.swift"],
+        "linux-windows": ["screens/assistants/audit*.ts"]
+      }
+    },
+    "approval-hook": {
+      "title": "Telling another program that something waits for approval",
+      "where": {
+        "desktop": "no: It calls a program the owner writes. The portal and the phones have it for those who do."
+      },
+      "files": {
+        "portal": ["views/approval-hook.js"],
+        "ios": [
+          "Omnesis/UI/ApprovalHook*.swift",
+          "Omnesis/Transport/PrivacyClient+ApprovalHook.swift"
+        ],
+        "android": [
+          "ui/privacy/ApprovalHook*.kt",
+          "/android/core-transport/src/main/kotlin/dev/omnesis/android/transport/dto/ApprovalHook.kt"
+        ]
+      }
+    },
+    "browser-access": {
+      "title": "Letting a browser extension take notes or search",
+      "where": {
+        "phones": "no: The request is approved in the browser that makes it.",
+        "desktop": "no: The request is approved in the browser that makes it."
+      },
+      "files": {
+        "portal": ["views/browser-notes.js", "oauth-consent-controller.js"]
+      }
+    }
+  }
+}

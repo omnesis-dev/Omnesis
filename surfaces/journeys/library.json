@@ -1,0 +1,81 @@
+{
+  "title": "Search and documents",
+  "where": {
+    "all": "yes"
+  },
+  "files": {
+    "portal": [
+      "views/search.js",
+      "views/document.js",
+      "lib/search-provenance.js",
+      "lib/search-source-filter.js",
+      "lib/document-*.js",
+      "lib/file-type-icons.js",
+      "lib/graph-*.js",
+      "lib/table-row-click.js",
+      "lib/time-index-labels.js",
+      "components/annotation-list.js",
+      "components/attachment-strip.js",
+      "components/document-*.js",
+      "components/facets.js",
+      "components/indexer-warming-card.js",
+      "components/metadata-panel.js",
+      "components/pipeline-debug.js",
+      "components/result-card.js",
+      "components/score-details.js",
+      "components/search-*.js",
+      "components/time-index-pills.js"
+    ],
+    "ios": [
+      "Omnesis/UI/Annotation*.swift",
+      "Omnesis/UI/Document*.swift",
+      "Omnesis/UI/FileTypeIcon.swift",
+      "Omnesis/UI/Search/",
+      "Omnesis/UI/SearchView.swift",
+      "Omnesis/UI/SearchBreadcrumbsView.swift",
+      "Omnesis/Transport/Document*.swift",
+      "Omnesis/Transport/Search*.swift",
+      "Omnesis/Transport/AnalyticsSchema.swift"
+    ],
+    "android": [
+      "ui/document/",
+      "ui/search/",
+      "ui/common/AnnotationsSection.kt",
+      "/android/core-transport/src/main/kotlin/dev/omnesis/android/transport/client/Documents*.kt",
+      "/android/core-transport/src/main/kotlin/dev/omnesis/android/transport/client/Search*.kt",
+      "/android/core-transport/src/main/kotlin/dev/omnesis/android/transport/client/AnalyticsClient.kt",
+      "/android/core-transport/src/main/kotlin/dev/omnesis/android/transport/dto/Analytics.kt",
+      "/android/core-transport/src/main/kotlin/dev/omnesis/android/transport/dto/Annotation.kt",
+      "/android/core-transport/src/main/kotlin/dev/omnesis/android/transport/dto/Document*.kt",
+      "/android/core-transport/src/main/kotlin/dev/omnesis/android/transport/dto/Search*.kt",
+      "/android/core-transport/src/main/kotlin/dev/omnesis/android/transport/dto/Index.kt",
+      "/android/core-designsystem/src/main/kotlin/dev/omnesis/android/designsystem/components/DeleteDocumentDialog.kt",
+      "/android/core-designsystem/src/main/kotlin/dev/omnesis/android/designsystem/components/FileTypeIcon.kt"
+    ],
+    "macos": [
+      "OmnesisDesktop/DesktopOpenInSource.swift",
+      "OmnesisDesktop/DesktopSearchSourcePicker.swift",
+      "OmnesisDesktop/Document*.swift",
+      "OmnesisDesktop/SearchView.swift"
+    ],
+    "linux-windows": ["screens/library/", "library/pictures.ts", "library/signals.ts"]
+  },
+  "journeys": {
+    "access": {
+      "title": "Which assistants can read a document",
+      "files": {
+        "portal": ["views/document-access.js"],
+        "ios": [
+          "Omnesis/UI/DocumentAccessView.swift",
+          "Omnesis/Transport/DocumentAccessWireTypes.swift"
+        ],
+        "android": [
+          "ui/document/DocumentAccessScreen.kt",
+          "/android/core-transport/src/main/kotlin/dev/omnesis/android/transport/dto/DocumentAccess.kt"
+        ],
+        "macos": ["OmnesisDesktop/DesktopDocumentAccess.swift"],
+        "linux-windows": ["screens/library/document-access.ts"]
+      }
+    }
+  }
+}

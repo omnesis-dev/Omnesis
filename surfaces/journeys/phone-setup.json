@@ -1,0 +1,24 @@
+{
+  "title": "Setting up a phone after it joins: what it may read and send",
+  "where": {
+    "portal": "no: It asks for the phone's own permissions.",
+    "phones": "yes",
+    "desktop": "no: It asks for the phone's own permissions."
+  },
+  "files": {
+    "ios": [
+      "Omnesis/UI/PhoneSetup/",
+      "Omnesis/PhoneSetup/",
+      "Omnesis/Permissions/",
+      "Omnesis/BackgroundRefresh/",
+      "Omnesis/UI/RelayPushConsentSheet.swift"
+    ],
+    "android": [
+      "ui/phonesetup/",
+      "/android/core-setup/",
+      "ui/common/PermissionHealthBanner.kt",
+      "ui/root/RelayConsentSheet.kt",
+      "session/RelayConsentActions.kt"
+    ]
+  }
+}

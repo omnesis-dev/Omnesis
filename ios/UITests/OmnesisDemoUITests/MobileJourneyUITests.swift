@@ -153,6 +153,29 @@ final class MobileJourneyUITests: XCTestCase {
         )
     }
 
+    /// Menu → Sources → Add a source → "Sources this phone collects" → the
+    /// page that turns them on, twice, since closing it must leave the row working.
+    func testAddSourceOpensWhatThisPhoneCollects() throws {
+        try launchPaired()
+        let sources = app.buttons["menu.sources"]
+        openMenu(until: sources)
+        retap(until: sources, has: "enabled == false", or: "tapping Sources never left the menu") {
+            sources.tap()
+        }
+        let row = app.buttons["addSource.phoneSources"]
+        retap(until: row, has: "exists == true", or: "Add a source never listed what this phone collects") {
+            tap(app.buttons["sources.add"], "the Add a source button")
+        }
+        let leave = app.buttons["phoneSetup.skip"]
+        for _ in 1 ... 2 {
+            retap(until: leave, has: "exists == true", or: "the row did not open what this phone collects") {
+                tap(row, "the Sources this phone collects row")
+            }
+            tap(leave, "the button that leaves phone setup")
+            XCTAssertTrue(leave.waitForNonExistence(timeout: 30), "phone setup did not close")
+        }
+    }
+
     /// Ask screen → type a question → send → the agent's answer streams in.
     /// The gateway's replay backend answers from a recorded scenario, so no
     /// model runs.

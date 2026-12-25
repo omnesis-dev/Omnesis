@@ -240,9 +240,9 @@ jobs:
     with:
       target_sha: ${{ github.sha }}
 
-  # A change to one desktop application reaches the others, or says why not.
+  # A change to one application reaches every other it belongs in, or says why not.
   # Cheap and independent of the plan, so it runs every time.
-  desktop-parity:
+  surfaces:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -258,11 +258,15 @@ jobs:
           node-version: "24"
 
       # The merge commit's first parent is the base branch.
-      - name: Compare the desktop applications
+      - name: Compare what the applications do
         env:
-          BASE: ${{ github.event_name == 'pull_request' && '--base HEAD^1 --exact' || '' }}
+          BASE: ${{ github.event_name == 'pull_request' && '--base HEAD^1' || '--no-base' }}
         # shellcheck disable=SC2086 # Separate arguments, or none.
-        run: node scripts/desktop/check-parity.mjs $BASE
+        run: node scripts/surfaces/cli.mjs $BASE
+
+      - name: Compare the controls and colours of the desktop applications
+        if: ${{ !cancelled() }}
+        run: node scripts/desktop/check-parity.mjs
 
   # One result for the whole suite: green only when every lane succeeded. On a
   # lane whose scope switch is explicitly off may be skipped by design;
@@ -288,7 +292,7 @@ jobs:
       - docker-security
       - docker-image
       - security-static
-      - desktop-parity
+      - surfaces
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

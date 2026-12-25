@@ -8,7 +8,7 @@ export const assistantsJourneys: readonly Journey[] = [
   {
     id: "access-level",
     title: "Create an access level that may only save notes, then remove it",
-    areas: ["assistants"],
+    areas: ["assistants/levels"],
     starts: "library",
     async run(stage) {
       // The name must not be taken by an earlier run that stopped halfway.
@@ -50,7 +50,7 @@ export const assistantsJourneys: readonly Journey[] = [
   {
     id: "policy",
     title: "Read the privacy policy answers are checked against",
-    areas: ["assistants"],
+    areas: ["assistants/policies"],
     starts: "library",
     async run(stage) {
       await stage.click("sidebar-place-assistants");
@@ -63,7 +63,7 @@ export const assistantsJourneys: readonly Journey[] = [
   {
     id: "policy-change",
     title: "Write a privacy policy, change it, compare both versions and delete it",
-    areas: ["assistants"],
+    areas: ["assistants/policies"],
     starts: "library",
     async run(stage) {
       const name = `Family ${Date.now() % 100_000}`;

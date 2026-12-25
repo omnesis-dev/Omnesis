@@ -1,0 +1,79 @@
+{
+  "title": "The window: navigation, menus, notices about the whole library",
+  "where": {
+    "all": "yes"
+  },
+  "files": {
+    "portal": [
+      "app.js",
+      "views/*banner.js",
+      "lib/navigation.js",
+      "lib/router*.js",
+      "lib/return-path.js",
+      "components/tab-bar.js",
+      "components/step-nav.js",
+      "components/test-instance-card.js"
+    ],
+    "ios": [
+      "Omnesis/UI/Home*.swift",
+      "Omnesis/UI/MainMenuDrawer.swift",
+      "Omnesis/UI/MenuReveal*.swift",
+      "Omnesis/UI/MenuToolbarButton.swift",
+      "Omnesis/UI/RootContent.swift",
+      "Omnesis/UI/PushHealthBanner.swift",
+      "Omnesis/UI/GatewayConnection*.swift",
+      "Omnesis/UI/GatewayErrorView.swift",
+      "Omnesis/App.swift",
+      "Omnesis/HomeTab.swift"
+    ],
+    "android": [
+      "ui/home/",
+      "ui/root/",
+      "ui/common/*Banner.kt",
+      "ui/common/Gateway*.kt",
+      "MainActivity.kt",
+      "session/GatewayNotices.kt",
+      "session/ReconnectedNotice.kt"
+    ],
+    "macos": [
+      "OmnesisDesktop/DesktopLibraryNavigation.swift",
+      "OmnesisDesktop/DesktopSidebar.swift"
+    ],
+    "linux-windows": [
+      "app/navigator.ts",
+      "screens/links.ts",
+      "screens/places.ts",
+      "screens/sidebar.ts"
+    ]
+  },
+  "journeys": {
+    "window": {
+      "title": "The desktop window and the state of the library behind it",
+      "where": {
+        "portal": "no: The portal is a page of a library that is already open.",
+        "phones": "no: A phone application has no window, and never runs the library."
+      },
+      "files": {
+        "macos": [
+          "OmnesisDesktop/ApplicationDelegate.swift",
+          "OmnesisDesktop/DesktopCollectionPause.swift",
+          "OmnesisDesktop/DesktopStore.swift",
+          "OmnesisDesktop/DesktopUpdateNotice.swift",
+          "OmnesisDesktop/OmnesisDesktopApp.swift"
+        ],
+        "linux-windows": ["app/", "screens/*"]
+      }
+    },
+    "tray": {
+      "title": "The menu bar or tray menu",
+      "where": {
+        "portal": "no: A web page has no place in the menu bar.",
+        "phones": "no: Phones have no menu bar."
+      },
+      "files": {
+        "macos": ["OmnesisDesktop/DesktopStatus*.swift"],
+        "linux-windows": ["screens/tray*.ts"]
+      }
+    }
+  }
+}

@@ -2,70 +2,20 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-// Keeps the macOS application and the Linux and Windows applications doing the same things.
+// The macOS application and the Linux and Windows applications have the same controls and colours.
 // desktop/parity/README.md explains the rules and what to do when this check fails.
 
-import { execFileSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isEntryScript } from "../lib/is-entry-script.mjs";
+import { git, isTest, matches, patterns, placeOf, readMap } from "../surfaces/surfaces.mjs";
 
 const repository = join(dirname(fileURLToPath(import.meta.url)), "../..");
 const MACOS = "macos-experimental/Sources/";
 const PARITY = "desktop/parity/";
-const NOTES = `${PARITY}notes/`;
-const RENDERERS = "renderers";
-const MIN_REASON = 20;
 
 const read = (root, path) => JSON.parse(readFileSync(join(root, path), "utf8"));
-const git = (root, ...args) =>
-  execFileSync("git", ["-C", root, ...args], { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });
-
-const matchers = new Map();
-/** `*` matches within one folder and a trailing `/` everything below. */
-export function matches(pattern, path) {
-  let expression = matchers.get(pattern);
-  if (!expression) {
-    const escaped = pattern.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replaceAll("*", "[^/]*");
-    expression = new RegExp(`^${escaped}${pattern.endsWith("/") ? ".*" : ""}$`);
-    matchers.set(pattern, expression);
-  }
-  return expression.test(path);
-}
-
-const isTest = (path) => /\.test\.[cm]?[jt]s$|\/(?:tests?|testing|bin|obj|Generated)\//i.test(path);
-
-/** Every macOS source file has one place in the map, and every pattern still names a file. */
-export function mapErrors(map, macosFiles) {
-  const places = [
-    ...Object.entries(map.areas).flatMap(([area, { macos }]) =>
-      macos.map((pattern) => [area, pattern]),
-    ),
-    ...map.macosOnly.flatMap(({ reason, files }) =>
-      files.map((pattern) => [`macosOnly (${reason})`, pattern]),
-    ),
-  ];
-  const errors = [];
-  for (const file of macosFiles) {
-    const found = new Set(
-      places.filter(([, pattern]) => matches(pattern, file)).map(([place]) => place),
-    );
-    if (found.size === 0) {
-      errors.push(
-        `${MACOS}${file} is in no area. Add it to ${PARITY}areas.json, and add what it does to the Linux and Windows applications.`,
-      );
-    } else if (found.size > 1) {
-      errors.push(`${MACOS}${file} is in more than one area: ${[...found].join(", ")}.`);
-    }
-  }
-  for (const [place, pattern] of places) {
-    if (!macosFiles.some((file) => matches(pattern, file))) {
-      errors.push(`${PARITY}areas.json: "${pattern}" in ${place} matches no file.`);
-    }
-  }
-  return errors;
-}
 
 /** Names of controls in Swift. One completed at run time is given as its fixed start and `*`. */
 export function macosControls(source) {
@@ -166,157 +116,46 @@ export function paletteErrors(macos, palette) {
     );
 }
 
-export function noteErrors(map, notes) {
-  return notes.flatMap(({ path, note }) => {
-    const known = note.area === RENDERERS || Object.hasOwn(map.areas, note.area);
-    const sides = note.area === RENDERERS ? Object.keys(map.renderers) : ["macos", "shared"];
-    return [
-      !known && `${path}: "${note.area}" is not an area.`,
-      known && !sides.includes(note.changed) && `${path}: "changed" is ${sides.join(" or ")}.`,
-      !["settled", "pending"].includes(note.status) &&
-        `${path}: "status" is "settled" or "pending".`,
-      (note.reason ?? "").trim().length < MIN_REASON &&
-        `${path}: "reason" says what changed and why the other side is right as it is, or what it still needs.`,
-    ].filter(Boolean);
-  });
-}
-
-/** Areas where one side changed alone. `changed` holds the changed files, `notes` the changed notes. */
-export function changeErrors(map, changed, notes) {
-  const pairs = [
-    ...Object.entries(map.areas).map(([area, { title, macos, shared }]) => ({
-      area,
-      title,
-      sides: { macos: macos.map((pattern) => MACOS + pattern), shared },
-    })),
-    {
-      area: RENDERERS,
-      title: "Native controls of the Linux and Windows applications",
-      sides: Object.fromEntries(
-        Object.entries(map.renderers).map(([name, folder]) => [name, [folder]]),
-      ),
-    },
-  ];
-  return pairs.flatMap(({ area, title, sides }) => {
-    const [one, other] = Object.entries(sides).map(([side, patterns]) => ({
-      side,
-      patterns,
-      files: changed.filter(
-        (file) => !isTest(file) && patterns.some((pattern) => matches(pattern, file)),
-      ),
-    }));
-    if (one.files.length > 0 === other.files.length > 0) return [];
-    const [touched, missed] = one.files.length > 0 ? [one, other] : [other, one];
-    if (notes.some(({ note }) => note.area === area && note.changed === touched.side)) return [];
-    return [
-      `${title} (${area}): only the ${touched.side} side changed.\n` +
-        touched.files.map((file) => `      ${file}\n`).join("") +
-        `    Make the same change on the ${missed.side} side (${missed.patterns.slice(0, 3).join(", ")}${missed.patterns.length > 3 ? ", …" : ""})\n` +
-        `    or add ${NOTES}<name>.json: ` +
-        JSON.stringify({ area, changed: touched.side, status: "settled", reason: "…" }),
-    ];
-  });
-}
-
-/** A branch that starts from before the map existed has no earlier agreement to keep. */
-function hasMap(root, base) {
-  return git(root, "ls-tree", "--name-only", base, `${PARITY}areas.json`) !== "";
-}
-
-/** Files with a change to something other than comments and blank lines, committed or not. */
-function changedFiles(root, base) {
-  const files = new Set(
-    git(root, "ls-files", "--others", "--exclude-standard").split("\n").filter(Boolean),
-  );
-  let file;
-  for (const line of git(root, "diff", "--no-ext-diff", "--no-renames", "-w", "-U0", base).split(
-    "\n",
-  )) {
-    if (line.startsWith("diff --git ")) file = line.slice(line.lastIndexOf(" b/") + 3);
-    else if (/^(?:\+\+\+|---) /.test(line)) continue;
-    else if (/^[+-]\s*(?!\/\/|\/?\*|$)\S/.test(line)) files.add(file);
-  }
-  return [...files];
-}
-
-export function readNotes(root = repository) {
-  const folder = join(root, NOTES);
-  if (!existsSync(folder)) return [];
-  return readdirSync(folder)
-    .filter((name) => name.endsWith(".json"))
-    .map((name) => ({ path: NOTES + name, note: read(root, NOTES + name) }));
-}
-
-/** Work that one application still owes the others, repeated by every run until it is done. */
-export const owed = (notes) =>
-  notes
-    .filter(({ note }) => note.status === "pending")
-    .map(({ path, note }) => `${path}: ${note.area} is not the same everywhere. ${note.reason}`);
-
-export function checkDesktopParity({ root = repository, base } = {}) {
-  const map = read(root, `${PARITY}areas.json`);
-  const notes = readNotes(root);
+/** The two applications' controls and colours. `npm run surfaces` compares what they do. */
+export function checkDesktopParity({ root = repository } = {}) {
+  const map = readMap(root);
+  const list = patterns(map);
   const present = (...paths) =>
     git(root, "ls-files", "--cached", "--others", "--exclude-standard", "--", ...paths)
       .split("\n")
       .filter((path) => path && existsSync(join(root, path)));
-  const macosFiles = present(MACOS)
-    .filter((path) => path.endsWith(".swift"))
-    .map((path) => path.slice(MACOS.length));
+  // A control counts where the journey is one that both applications have.
+  const both = (path) => {
+    if (!list.some(({ pattern }) => matches(pattern, path))) return true;
+    const { id } = placeOf(list, path).place;
+    const where = map.journeys.find((journey) => journey.id === id)?.where;
+    return where !== undefined && where["linux-windows"]?.state !== "no";
+  };
   const macos = new Map();
-  for (const file of macosFiles) {
-    if (map.macosOnly.some(({ files }) => files.some((pattern) => matches(pattern, file))))
-      continue;
-    for (const name of macosControls(readFileSync(join(root, MACOS, file), "utf8"))) {
-      macos.set(name, MACOS + file);
-    }
+  for (const path of present(MACOS).filter((file) => file.endsWith(".swift") && both(file))) {
+    for (const name of macosControls(readFileSync(join(root, path), "utf8"))) macos.set(name, path);
   }
   const shared = new Set(
     present("packages/desktop-ui/src/screens", "packages/desktop-ui/src/app")
       .filter((path) => path.endsWith(".ts") && !isTest(path))
       .flatMap((path) => [...sharedNames(readFileSync(join(root, path), "utf8"))]),
   );
-  const errors = [
-    ...mapErrors(map, macosFiles),
+  return [
     ...controlErrors(read(root, `${PARITY}controls.json`), macos, shared),
-    ...noteErrors(map, notes),
     ...(existsSync(join(root, THEME))
       ? paletteErrors(macosPalette(readFileSync(join(root, THEME), "utf8")), read(root, PALETTE))
       : []),
   ];
-  if (base && hasMap(root, base)) {
-    const changed = changedFiles(root, base);
-    errors.push(
-      ...changeErrors(
-        map,
-        changed,
-        notes.filter(({ path }) => changed.includes(path)),
-      ),
-    );
-  }
-  return errors;
 }
 
-function main(args) {
-  const at = args.indexOf("--base");
-  const from = at < 0 ? undefined : args[at + 1];
-  if (at >= 0 && !from) throw new Error("--base needs a commit.");
-  const base =
-    from && (args.includes("--exact") ? from : git(repository, "merge-base", from, "HEAD").trim());
-  const errors = checkDesktopParity({ base });
-  const pending = owed(readNotes());
+if (isEntryScript(import.meta.url)) {
+  const errors = checkDesktopParity();
   if (errors.length === 0) {
-    process.stdout.write(
-      pending.length === 0
-        ? "The macOS, Linux and Windows applications match.\n"
-        : `Still to do (${pending.length}):\n${pending.map((line) => `  - ${line}\n`).join("")}`,
+    process.stdout.write("The desktop applications have the same controls and colours.\n");
+  } else {
+    process.stderr.write(
+      `The desktop applications differ (${errors.length}). ${PARITY}README.md says what to do.\n${errors.map((error) => `  - ${error}\n`).join("")}`,
     );
-    return;
+    process.exitCode = 1;
   }
-  process.stderr.write(
-    `The desktop applications differ (${errors.length}). ${PARITY}README.md says what to do.\n${errors.map((error) => `  - ${error}\n`).join("")}`,
-  );
-  process.exitCode = 1;
 }
-
-if (isEntryScript(import.meta.url)) main(process.argv.slice(2));

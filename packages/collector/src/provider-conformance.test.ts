@@ -143,6 +143,17 @@ const current: Record<string, unknown> = {
     windowHashCounts: { transaction: 1 },
   },
   gmail: { phase: "incremental", historyId: "700", nextPageToken: "page-2" },
+  "google-activity": {
+    resources: {
+      search: {
+        job: { id: "job-2", requestedAt: "2026-01-03T00:00:00.000Z", retries: 0 },
+        storedThrough: "2026-01-02T00:00:00.000Z",
+        nextExportAt: "2026-01-04T00:00:00.000Z",
+      },
+    },
+    pendingDocuments: ["activity|search|2026-01-02"],
+    stored: 12,
+  },
   "google-calendar": { ...calendarLegacy, occurrenceExpansion: false },
   "google-drive": { phase: "incremental", startPageToken: "token" },
   "google-contacts": { syncToken: "sync-token", pageToken: "page-2", processedThisCycle: 12 },

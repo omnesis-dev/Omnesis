@@ -1,0 +1,17 @@
+{
+  "name": "@omnesis/provider-google-activity",
+  "version": "0.10.4",
+  "license": "AGPL-3.0-or-later",
+  "type": "module",
+  "main": "src/index.ts",
+  "dependencies": {
+    "@omnesis/core": "*",
+    "@omnesis/provider-web": "*",
+    "@omnesis/source-sdk": "*",
+    "@omnesis/types": "*",
+    "yauzl": "^2.10.0"
+  },
+  "files": [
+    "dist"
+  ]
+}
