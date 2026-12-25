@@ -16,6 +16,7 @@
         "scripts/desktop/codex-backend-test-fixture.mjs",
         "scripts/desktop/prepare-node-test-fixture.mjs",
         "scripts/desktop/smoke-runtime.mjs",
+        "scripts/desktop/sign-in-live.mjs",
         "scripts/upgrade-compat/*.mjs",
         "scripts/ci/watch-plugin-compat/access.mjs",
         "scripts/ci/watch-plugin-compat/run.mjs",

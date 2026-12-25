@@ -75,7 +75,8 @@
         "macos": [
           "OmnesisDesktop/AddSourcePage.swift",
           "OmnesisDesktop/SourceFlow*.swift",
-          "OmnesisDesktop/SourceWidgetView.swift"
+          "OmnesisDesktop/SourceWidgetView.swift",
+          "DesktopCore/SignIn*.swift"
         ],
         "linux-windows": [
           "screens/sources/add.ts",

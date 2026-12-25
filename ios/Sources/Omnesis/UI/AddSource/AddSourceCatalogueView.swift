@@ -13,6 +13,7 @@ struct AddSourceCatalogueView: View {
     @State private var error: Error?
     @State private var filter = ""
     @State private var picked: Pick?
+    @State private var isLeaving = false
     @State private var showsPairing = false
 
     /// What a row opens, by how many sources of its type there are.
@@ -34,6 +35,7 @@ struct AddSourceCatalogueView: View {
             .navigationTitle(AddSourceCopy.title)
             .navigationBarTitleDisplayMode(.inline)
             .task { await load() }
+            .onAppear { if isLeaving { onDone() } }
             .sheet(isPresented: $showsPairing, onDismiss: { Task { await load() } }, content: { PairDeviceView() })
             .phoneSetupCover(store.phoneSetup, presentations: [.addSource])
             .navigationDestination(item: $picked) { pick in
@@ -41,14 +43,21 @@ struct AddSourceCatalogueView: View {
                 case .source(let id): SourceDetailView(sourceId: id)
                 case .setup(let type):
                     if let catalogue {
-                        SourceSetupView(type: type, catalogue: catalogue, onAddAnother: { picked = nil }, onDone: onDone)
+                        SourceSetupView(type: type, catalogue: catalogue, onAddAnother: { picked = nil }, onDone: leave)
                     }
                 case .accounts(let type):
                     if let catalogue, let offer = catalogue.offers.first(where: { $0.id == type }) {
-                        AddedSourcesView(offer: offer, catalogue: catalogue, onAddAnother: { picked = nil }, onDone: onDone)
+                        AddedSourcesView(offer: offer, catalogue: catalogue, onAddAnother: { picked = nil }, onDone: leave)
                     }
                 }
             }
+    }
+
+    /// The stack keeps a page that is told to go while another lies on top of
+    /// it, so what was picked goes first.
+    private func leave() {
+        isLeaving = true
+        picked = nil
     }
 
     @ViewBuilder

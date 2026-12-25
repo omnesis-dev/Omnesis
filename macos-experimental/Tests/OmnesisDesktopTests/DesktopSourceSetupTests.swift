@@ -233,7 +233,7 @@ final class DesktopSourceSetupTests: XCTestCase {
         let fixture = try fixture { request in
             XCTAssertEqual(request.url?.path, "/admin/auth-flows/flow-1/code")
             let body = try Self.body(request)
-            XCTAssertEqual(body["code"] as? String, "https://callback.example.com/?code=invented")
+            XCTAssertEqual(body["code"] as? String, "invented")
             XCTAssertNil(body["challengeId"])
             return "{}"
         }

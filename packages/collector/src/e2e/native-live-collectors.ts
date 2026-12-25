@@ -45,6 +45,7 @@ const CAPABILITIES = {
   memberScopedParams: { "example-calendar": [], "example-files": [], "example-folder": ["folder"] },
   syncLease: true,
   deviceDoctor: true,
+  sourcePermissions: true,
 } as unknown as DeviceCapability;
 
 function descriptor(id: string, name: string, fields: Record<string, unknown>) {
@@ -262,14 +263,16 @@ async function host(
   return result.sources.map(({ id }) => id);
 }
 
-function accountSources(computer: Computer): string[] {
-  return [...computer.configured].filter((id) => id.endsWith(`:${ACCOUNT}`));
+function accountSources(computer: Computer, account: string): string[] {
+  return [...computer.configured].filter((id) => id.endsWith(`:${account}`));
 }
 
 function report(computer: Computer, sourceId: string, state: "needs-auth" | "completed"): void {
   computer.ws.emitEvent("sync.status", {
     sourceId,
-    providerId: `example:${ACCOUNT}`,
+    providerId: sourceId.startsWith("example-files:")
+      ? `files:${FILES_ACCOUNT}`
+      : `example:${ACCOUNT}`,
     state,
     ...(state === "needs-auth" ? { errorMessage: "Example asks you to sign in again." } : {}),
   });
@@ -312,6 +315,17 @@ async function answer(computer: Computer, type: string, payload: Record<string, 
           [...computer.configured].map((id) => [id, { enabled: true }]),
         ),
       };
+    case "source.permissions":
+      // Nothing here reads files another program guards.
+      return {
+        descriptorId: payload.descriptorId,
+        ...(payload.sourceId ? { sourceId: payload.sourceId } : {}),
+        checkedAt: new Date().toISOString(),
+        scopeDigest: payload.expectedScopeDigest,
+        status: "not-required",
+        requirements: [],
+        target: "unverified",
+      };
     case "source.discover":
       return { accounts: ["notes"] };
     case "source.validate-param":
@@ -320,21 +334,25 @@ async function answer(computer: Computer, type: string, payload: Record<string, 
         : { valid: false, error: "Give the folder's full path." };
     case "source.resolve-account":
       return { accountId: "notes" };
-    case "source.add":
-      return {
-        sourceIds: await host(
-          computer,
-          (payload.accountIds as string[]).map((accountId) => ({
-            type: String(payload.descriptorId),
-            accountId,
-            memberConfig: { params: payload.params ?? {} },
-          })),
-        ),
-      };
+    case "source.add": {
+      const sourceIds = await host(
+        computer,
+        (payload.accountIds as string[]).map((accountId) => ({
+          type: String(payload.descriptorId),
+          accountId,
+          memberConfig: { params: payload.params ?? {} },
+        })),
+      );
+      // The first sync names the provider account a client signs in to again.
+      if (payload.descriptorId === "example-files") {
+        later(() => sourceIds.forEach((id) => report(computer, id, "completed")));
+      }
+      return { sourceIds };
+    }
     case "source.sync":
       return { ok: true, triggered: 1 };
     case "source.reauth-finalize": {
-      const sourceIds = accountSources(computer);
+      const sourceIds = accountSources(computer, String(payload.accountId));
       later(() => sourceIds.forEach((id) => report(computer, id, "completed")));
       return { sourceIds };
     }
