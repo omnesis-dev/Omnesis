@@ -176,7 +176,7 @@ class SourceSetupWireTest {
 
     @Test
     fun `what a browser brought back is passed on, and nothing an older gateway would not know`() = runBlocking {
-        val client = client("""{"flowId":"f"}""", """{"flowId":"f"}""", "{}", "{}", "{}", "{}")
+        val client = client("""{"flowId":"f"}""", """{"flowId":"f"}""", "{}", "{}", "{}", "{}", "{}")
         client.startSignIn(SignInRequest("example", "studio"))
         assertFalse("signInPage" in sent().second)
         client.startSignIn(SignInRequest("example", "studio", signInPage = true))
