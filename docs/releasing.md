@@ -1237,6 +1237,69 @@ notarization, installed-app permissions, login, relocation or update/rollback.
 Record the exact signed source/artifacts and test those separately before
 announcing an installable release. No Mac App Store eligibility is implied.
 
+### Verify a signed Mac update from the snapshot-based client
+
+Use disposable Mac accounts with default library locations on both architectures.
+Use only invented data, the isolated account fixture and a local relay. Keep
+telemetry disabled. Verify the DMG digest against the release record and its
+Developer ID signature and notarization ticket before opening it. Run the
+following checks from a checkout with dependencies installed. Set
+`OMNESIS_DESKTOP_TEAM_ID` from the trusted release configuration.
+
+Start each case with a linked, encrypted library and an online collector.
+Create the earlier completed update by installing a signed earlier build and
+manually updating to 0.10.3 or 0.10.4. Keep its snapshot. Check that an
+invented local note is searchable, record the collector identity and quit.
+Save this disposable machine state for independent runs.
+
+1. **Manual replacement**, starting separately on 0.10.3 and 0.10.4. With
+   the app stopped, reproduce the leftover links in this fixture only.
+   The commands deliberately fail if the fixture directory already exists.
+
+   ```sh
+   set -eu
+   support="$HOME/Library/Application Support"
+   epoch=$(shasum -a 256 /Applications/Omnesis.app/Contents/Resources/runtime/desktop-runtime.json | cut -d' ' -f1)
+   case "$(uname -m)" in
+     arm64) arch=arm64; triple=aarch64 ;;
+     x86_64) arch=x64; triple=x86_64 ;;
+     *) exit 1 ;;
+   esac
+   target="$support/Omnesis Desktop Runtime/runtime/$epoch/node_modules/@openai/codex-darwin-$arch/vendor/$triple-apple-darwin/bin/codex"
+   test -x "$target"
+   pool="$support/Omnesis Desktop/codex-home/tmp/arg0-macos"
+   mkdir -p -m 700 "$pool"
+   mkdir -m 700 "$pool/codex-arg0ABC123"
+   for name in apply_patch applypatch; do ln -s "$target" "$pool/codex-arg0ABC123/$name"; done
+   method=manual
+   ```
+
+2. **In-app update**. Start from the independent 0.10.4 state and set
+   `method=in-app`. The original sender must offer a strictly newer signed
+   release. Until then record this case as pending. The sender makes one
+   recovery snapshot. The new reader must finish that same v1 operation.
+
+For either case capture the starting state, then replace the app from the
+verified DMG and choose **Finish Update**, or accept the in-app offer.
+Wait for the app to report ready. Set `OMNESIS_EXPECTED_RUNTIME_SHA256`
+to the SHA-256 of `Omnesis.app/Contents/Resources/runtime/desktop-runtime.json`
+on the independently verified target image.
+
+```sh
+receipt=$(mktemp -d)/before.json
+node scripts/desktop/verify-legacy-update.mjs before "$method" "$receipt"
+# Perform the chosen update, then check the installed app.
+node scripts/desktop/verify-legacy-update.mjs after "$method" "$receipt"
+```
+
+The verifier checks the installed signature, active runtime and completed
+journal. Manual replacement must leave the existing snapshot list unchanged.
+Separately confirm the same gateway library and collector resume, the earlier
+note remains searchable and a new note syncs after relaunch. Preserve the
+failure state for diagnosis. Never infer that reverting the app is safe after
+the update journal advances. The portable desktop tests exercise a fixture
+handoff and cannot establish that the signed app installed or relaunched.
+
 ## Native modules and the platform matrix
 
 A global package install pulls the gateway, the collector and every provider, so

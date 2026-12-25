@@ -884,11 +884,44 @@ describe.skipIf(!nonce)("actual desktop account onboarding and owned collection"
     expect(await fixture.command("stop")).toMatchObject({ phase: "waiting", mode: "joined" });
   }, 240_000);
 
-  test("a linked populated home finishes an already-installed app update in one action and keeps its library", async () => {
+  test("a linked home finishes a legacy handoff, replaces the app without another snapshot and keeps syncing", async () => {
     if (!linkedReady) throw new Error("The real fixture account was not established");
-    const sources = (await home.request("/admin/sources")) as { items: Array<{ id: string }> };
+    const sources = (await home.request("/admin/sources")) as {
+      items: Array<{ id: string; deviceId: string }>;
+    };
     const sourceId = sources.items.find((row) => row.id.startsWith("maildir:"))?.id;
     if (!sourceId) throw new Error("The independently paired fixture source was not established");
+    const collector = await home.collectorDeviceId();
+    expect(collector).toBeTruthy();
+    const vault = sources.items.find(
+      (row) => row.id.startsWith("obsidian-notes:") && row.deviceId === collector,
+    );
+    if (!vault) throw new Error("The owned collector's vault was not established");
     await proveHeldDesktopUpdate(home, { linkedReady: true, sourceId });
+    expect(await home.collectorDeviceId()).toBe(collector);
+    await waitForCondition(
+      async () => {
+        const devices = (await home.request("/admin/devices")) as {
+          items: Array<{ id: string; online: boolean }>;
+        };
+        return devices.items.some((row) => row.id === collector && row.online);
+      },
+      60_000,
+      "the original collector reconnects after the second handoff",
+    );
+    await writeFile(join(home.root, "invented-vault", "After.md"), "indigoorchardverification", {
+      flag: "wx",
+    });
+    await home.request(`/admin/sources/${encodeURIComponent(vault.id)}/sync`, { method: "POST" });
+    await waitForCondition(
+      async () => {
+        const found = (await home.request(
+          "/documents/search?q=indigoorchardverification&limit=10",
+        )) as { results: Array<{ source_id: string }> };
+        return found.results.some((row) => row.source_id === vault.id);
+      },
+      60_000,
+      "the upgraded gateway can search a note written after the collector resumed",
+    );
   }, 360_000);
 });

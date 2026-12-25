@@ -109,6 +109,21 @@ async function pinnedCodexExecutable(): Promise<string> {
   return native.command;
 }
 
+// A replacement app inspects the previous runtime's temporary command links.
+// Only the epoch may differ. This never authorizes executing or following a link.
+function matchesCodexShim(target: string | null, executable: string): boolean {
+  if (!target || !executable) return false;
+  if (target === executable) return true;
+  const epoch = /\/runtime\/[a-f0-9]{64}(?=\/node_modules\/@openai\/)/u.exec(executable);
+  if (!epoch || target.length !== executable.length) return false;
+  const start = epoch.index + "/runtime/".length;
+  return (
+    target.slice(0, start) === executable.slice(0, start) &&
+    /^[a-f0-9]{64}$/u.test(target.slice(start, start + 64)) &&
+    target.slice(start + 64) === executable.slice(start + 64)
+  );
+}
+
 /** Bounded owned pool traversal; never follow a member alias to other credentials. */
 export async function managedCodexPoolAuthFiles(poolHome: string): Promise<string[]> {
   const pending = [poolHome];
@@ -138,7 +153,7 @@ export async function managedCodexPoolAuthFiles(poolHome: string): Promise<strin
             )
           ) {
             executable ??= await pinnedCodexExecutable().catch(() => "");
-            if (executable && (await readlink(path).catch(() => null)) === executable) continue;
+            if (matchesCodexShim(await readlink(path).catch(() => null), executable)) continue;
           }
           throw new Error("The desktop Codex pool contains an unsafe state alias.");
         }

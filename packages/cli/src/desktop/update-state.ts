@@ -16,6 +16,9 @@ const version = z
 export const desktopUpdateStateSchema = z
   .object({
     format: z.literal(1),
+    // Legacy runtimes reject this key through their strict schema. Absence always
+    // means the original protocol, including its mandatory snapshot at claim.
+    handoffVersion: z.literal(2).optional(),
     owner: z.literal("omnesis-desktop"),
     instance: z.string().min(1),
     secretService: z.string().min(1),
@@ -23,6 +26,7 @@ export const desktopUpdateStateSchema = z
     phase: z.enum([
       "verified",
       "stopping",
+      "quiesced",
       "backed-up",
       "installer-opened",
       "candidate-started",
@@ -57,11 +61,22 @@ export const desktopUpdateStateSchema = z
   .refine((value) => value.oldEpoch !== value.candidateEpoch, "Runtime epochs must differ")
   .refine(
     (value) =>
-      !["backed-up", "installer-opened", "candidate-started", "complete"].includes(value.phase) ||
-      value.backup !== null,
-    "An update cannot open the replacement without its recovery snapshot",
+      value.handoffVersion === 2
+        ? value.backup === null && value.phase !== "backed-up"
+        : value.phase !== "quiesced" &&
+          (!["backed-up", "installer-opened", "candidate-started", "complete"].includes(
+            value.phase,
+          ) ||
+            value.backup !== null),
+    "The update recovery snapshot does not match its handoff protocol",
   );
 export type DesktopUpdateState = z.infer<typeof desktopUpdateStateSchema>;
+
+/** The claim is durable before the candidate may migrate stores. Never undo it without a verified copy. */
+export function desktopUpdateRecovery(state: DesktopUpdateState): "snapshot" | "resume" | "none" {
+  if (state.backup) return "snapshot";
+  return state.phase === "candidate-started" || state.phase === "complete" ? "none" : "resume";
+}
 
 export function desktopUpdateStatePath(profile: DesktopProfile): string {
   return join(`${profile.configDir}.bootstrap`, "update.json");
@@ -84,6 +99,7 @@ export function desktopUpdateEpochDisposition(
     case "stopping":
     case "recovery-required":
       return "block";
+    case "quiesced":
     case "backed-up":
     case "installer-opened":
       return epoch === state.candidateEpoch ? "claim" : "block";

@@ -96,6 +96,54 @@ async function fixture() {
   };
 }
 describe.skipIf(process.platform === "win32")("desktop update recovery", () => {
+  test("a new handoff resumes before claim but never rewinds a claimed epoch", async () => {
+    const f = await fixture();
+    const pending = {
+      ...f.state,
+      operationId: randomUUID(),
+      handoffVersion: 2 as const,
+      backup: null,
+    };
+    const verifyPrevious = vi.fn(async () => {});
+    const operations = {
+      stop: async () => false,
+      executeRollback: f.executeRollback,
+      verifyPrevious,
+      openPrevious: async () => {},
+    };
+    for (const phase of ["candidate-started", "complete"] as const) {
+      const state = { ...pending, phase };
+      await writeDesktopUpdateState(f.profile, state);
+      await expect(
+        recoverDesktopUpdate(
+          f.profile,
+          {
+            ...f.options,
+            confirmationId: desktopUpdateConfirmation((await readDesktopUpdateState(f.profile))!),
+          },
+          operations,
+        ),
+      ).rejects.toMatchObject({ code: "UPDATE_ROLLBACK_UNAVAILABLE" });
+      expect(await readDesktopUpdateState(f.profile)).toEqual(state);
+    }
+    expect(verifyPrevious).not.toHaveBeenCalled();
+    const state = { ...pending, phase: "installer-opened" as const };
+    await writeDesktopActiveRuntime(f.profile, state.oldEpoch, state.oldVersion);
+    await writeDesktopUpdateState(f.profile, state);
+    const resumed = await recoverDesktopUpdate(
+      f.profile,
+      {
+        ...f.options,
+        confirmationId: desktopUpdateConfirmation((await readDesktopUpdateState(f.profile))!),
+      },
+      operations,
+    );
+    expect(resumed.phase).toBe("resumed");
+    expect(resumed).not.toHaveProperty("handoffVersion");
+    expect(await readFile(join(f.profile.configDir, "library.data"), "utf8")).toBe(
+      "invented newer format data",
+    );
+  });
   test("only verified recovery data is restored before selecting and opening the old complete application", async () => {
     const f = await fixture();
     const verifyPrevious = vi.fn(async () => {});

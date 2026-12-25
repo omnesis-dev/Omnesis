@@ -39,6 +39,7 @@ import {
 } from "./update-release.js";
 import {
   desktopRuntimeEpoch,
+  desktopUpdateRecovery,
   readDesktopUpdateState,
   writeDesktopUpdateState,
   type DesktopUpdateState,
@@ -78,11 +79,12 @@ export interface DesktopUpdateResult {
   targetVersion?: string;
   message: string;
   confirmationId?: string;
+  recovery?: ReturnType<typeof desktopUpdateRecovery>;
   codeCleanup?: DesktopCodeCleanupSummary;
 }
 /** Steps the app names while one update action runs from start to finish. */
 export type DesktopUpdateStage =
-  "download" | "verify" | "prepare" | "backup" | "switch" | "start" | "finish";
+  "download" | "verify" | "prepare" | "pause" | "switch" | "start" | "finish";
 interface UpdateOperations {
   dataOperation: typeof runDesktopUpdateDataOperation;
   metadata: typeof readCurrentDesktopMetadata;
@@ -166,6 +168,9 @@ export class DesktopUpdateController {
     const input = confirmation.parse(params);
     if (command === "updateApply") return this.apply(input.confirmationId, context);
     if (command === "updateResume" || command === "updateRestore") {
+      const current = await readDesktopUpdateState(this.profile);
+      if (current && desktopUpdateRecovery(current) === "none")
+        throw new DesktopUpdateFailure("UPDATE_ROLLBACK_UNAVAILABLE");
       await this.deps.closeTransport();
       const state = await recoverDesktopUpdate(
         this.profile,
@@ -216,6 +221,14 @@ export class DesktopUpdateController {
       };
     const state = await readDesktopUpdateState(this.profile);
     const settled = !state || ["complete", "resumed"].includes(state.phase);
+    // A verified download has not stopped collection or changed the library.
+    // If Finder has since replaced the sender, review the installed app instead.
+    if (
+      state?.phase === "verified" &&
+      active.epoch !== epoch &&
+      (state.source !== "current-application" || state.candidateEpoch !== epoch)
+    )
+      return this.replaced(active.productVersion, metadata.productVersion);
     if (!settled && state) return this.result(state);
     if (active.epoch !== epoch)
       return this.replaced(active.productVersion, metadata.productVersion);
@@ -246,7 +259,7 @@ export class DesktopUpdateController {
       message: older
         ? new DesktopUpdateFailure("UPDATE_OLDER_APPLICATION").message
         : activeVersion === applicationVersion
-          ? `A different copy of Omnesis ${applicationVersion} is installed. Verify it and back up your library before switching.`
+          ? `A different copy of Omnesis ${applicationVersion} is installed. Verify it before switching.`
           : `Omnesis was updated to ${applicationVersion}. Finish the update to keep using your library.`,
     };
   }
@@ -275,8 +288,7 @@ export class DesktopUpdateController {
 
   /**
    * One deliberate action carries an update to its end: a release is downloaded, verified and
-   * prepared, then installed; an update already prepared is installed. Installing backs the library
-   * up before any code changes, so no further confirmation is asked.
+   * prepared, then installed; an update already prepared is installed. Collection pauses before the switch.
    */
   private async apply(id: string, context: DesktopProtocolContext): Promise<DesktopUpdateResult> {
     const state = await readDesktopUpdateState(this.profile);
@@ -287,10 +299,14 @@ export class DesktopUpdateController {
     return this.install(prepared, context);
   }
 
-  /** Moves the library to the app now in Applications: verify, prepare, back up, switch, finish. */
+  /** Moves the library to the app now in Applications: verify, prepare, pause, switch, finish. */
   private async applyCurrent(context: DesktopProtocolContext): Promise<DesktopUpdateResult> {
     const pending = await readDesktopUpdateState(this.profile);
-    if (pending?.phase === "verified" && pending.source === "current-application")
+    if (
+      pending?.phase === "verified" &&
+      pending.source === "current-application" &&
+      pending.candidateEpoch === this.deps.epoch()
+    )
       return this.install(pending, context);
     return this.install(await this.prepareCurrent(context), context);
   }
@@ -481,7 +497,11 @@ export class DesktopUpdateController {
       if (receipt.candidateEpoch !== state.candidateEpoch)
         throw new DesktopUpdateFailure("UPDATE_REVIEW_AGAIN");
     }
-    await this.progress(context, "backup");
+    // A verified download may have been staged by an earlier sender.
+    if (state.source !== "current-application" && receipt.metadata.handoffVersion !== 2)
+      throw new DesktopUpdateFailure("UPDATE_HANDOFF_INCOMPATIBLE");
+    // Last unattended readiness check before the daemon stops.
+    await this.progress(context, "pause");
     await this.deps.closeTransport();
     const prepared = receipt;
     const result = await handoffDesktopUpdate(
@@ -540,10 +560,10 @@ export class DesktopUpdateController {
         active?.epoch !== state.candidateEpoch
       )
         throw new DesktopUpdateFailure("UPDATE_REVIEW_AGAIN");
-      if (!state.backup || !sameDesktopRoot(await desktopRootIdentity(this.profile), state.root))
+      if (!sameDesktopRoot(await desktopRootIdentity(this.profile), state.root))
         throw new DesktopUpdateFailure("UPDATE_LIBRARY_CHANGED");
       const complete = { ...state, phase: "complete" as const };
-      await registerVerifiedDesktopSnapshot(this.profile, complete, signal);
+      if (state.backup) await registerVerifiedDesktopSnapshot(this.profile, complete, signal);
       signal.throwIfAborted();
       await writeDesktopUpdateState(this.profile, complete);
       return this.result(complete);
@@ -575,18 +595,21 @@ export class DesktopUpdateController {
   private result(state: DesktopUpdateState): DesktopUpdateResult {
     return {
       kind: "desktopUpdate",
-      phase: state.phase,
+      phase: state.phase === "quiesced" ? "recovery-required" : state.phase,
+      recovery: desktopUpdateRecovery(state),
       currentVersion: state.oldVersion,
       targetVersion: state.candidateVersion,
       confirmationId: desktopUpdateConfirmation(state),
       message:
         state.phase === "complete"
-          ? "The new application opened your protected library. Its verified recovery snapshot is retained. Restoring it replaces changes collected since the update."
+          ? state.backup
+            ? "The new application opened your protected library. Its verified recovery snapshot is retained."
+            : "The new application opened your protected library."
           : state.phase === "verified"
-            ? "The application is verified. Installing stops collection and creates a recovery snapshot before opening replacement code."
+            ? "The application is verified. Installing pauses collection. Make a backup first if you need a copy of your current library."
             : state.phase === "resumed"
               ? "The previous application can use its recovered library."
-              : "This update has reserved the library. Finish installation or explicitly recover the previous application and backup.",
+              : "This update has reserved the library. Finish installing the new version.",
     };
   }
 }

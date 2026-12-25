@@ -7,7 +7,6 @@ import { z } from "zod";
 import { readDesktopInstall } from "./bootstrap.js";
 import { DesktopUpdateFailure } from "./update-errors.js";
 import { probeDesktopRemoteHealth } from "./remote-protection.js";
-import { measureDesktopUpdateSnapshot } from "./update-snapshot.js";
 import type { DesktopProfile } from "./environment.js";
 import type { DesktopUpdateMetadata } from "./update-plan.js";
 
@@ -21,13 +20,12 @@ const remoteHealth = z.object({
 export interface DesktopUpdateObservation {
   mode: "home" | "joined";
   observed: { mainDbVersion: number; configVersion: number; remoteWsVersion?: number };
-  backupBytes: number;
   freeBytes: number;
   separateCodeFreeBytes?: number;
 }
 
 /**
- * What an update must know about the library before it backs it up and switches code.
+ * What an update must know about the library before switching code.
  *
  * A home library is observed from durable state, never from a running gateway: an update is
  * prepared exactly when the library may be held for a new application whose runtime does not start
@@ -66,7 +64,7 @@ export async function observeDesktopUpdate(
     if (!live.success) throw new DesktopUpdateFailure("UPDATE_LIBRARY_UNPROTECTED");
     remoteWsVersion = live.data.compat.ws;
   }
-  const { bytes: backupBytes } = await measureDesktopUpdateSnapshot(profile, signal);
+  signal.throwIfAborted();
   const freeBytes = await volumeFreeBytes(profile.configDir);
   let separateCodeFreeBytes: number | undefined;
   if (profile.localSupportDir) {
@@ -82,7 +80,6 @@ export async function observeDesktopUpdate(
       configVersion: current.compat.stores.config.version,
       ...(remoteWsVersion === undefined ? {} : { remoteWsVersion }),
     },
-    backupBytes,
     freeBytes,
     ...(separateCodeFreeBytes === undefined ? {} : { separateCodeFreeBytes }),
   };

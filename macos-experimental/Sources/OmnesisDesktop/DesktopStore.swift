@@ -148,6 +148,10 @@ final class DesktopStore {
     private(set) var awaitingUpdateRelaunch = false
     private(set) var reopeningUpdate = false
     private(set) var releaseChecked = false
+    var applyingUpdate: Bool {
+        reopeningUpdate || requests.pendingID(for: "updateApply") != nil || requests.pendingID(for: "updateApplyCurrent") != nil
+    }
+
     var checkingForUpdates: Bool { requests.pendingID(for: "updateCheck") != nil }
     /// The step the running update last reported.
     var updateProgress: DesktopUpdateProgress?
@@ -878,9 +882,9 @@ final class DesktopStore {
             if prompt.kind == "desktopUpdateProgress" {
                 if let progress = DesktopUpdateProgress(prompt.payload) {
                     updateProgress = progress
-                    if installingAutomatically, [.download, .verify, .prepare, .backup].contains(progress.stage),
+                    if installingAutomatically, [.download, .verify, .prepare, .pause, .backup].contains(progress.stage),
                        !readyForScheduledUpdates || !DesktopUpdateSchedule.unattended ||
-                       (progress.stage == .backup && !canInstallUnattended) {
+                       ([.pause, .backup].contains(progress.stage) && !canInstallUnattended) {
                         self.command("cancel", params: ["interactionId": .string(prompt.id)])
                         return
                     }

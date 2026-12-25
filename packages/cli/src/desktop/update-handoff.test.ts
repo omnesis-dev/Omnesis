@@ -85,16 +85,13 @@ async function fixture() {
 }
 
 describe.skipIf(process.platform === "win32")("desktop update handoff", () => {
-  test("a missing daemon listener still requires every real owner lease and a verified snapshot", async () => {
+  test("a missing daemon listener still requires every real owner lease before a switch without a copy", async () => {
     const f = await fixture();
     const openInstaller = vi.fn(async (state: DesktopUpdateState) => {
-      expect(state.phase).toBe("backed-up");
-      expect(
-        await readFile(
-          join(desktopUpdateSnapshotPath(f.profile, state.operationId), "files/omnesis.db"),
-          "utf8",
-        ),
-      ).toBe("invented sealed store bytes");
+      expect(state).toMatchObject({ phase: "quiesced", handoffVersion: 2, backup: null });
+      await expect(
+        realpath(desktopUpdateSnapshotPath(f.profile, state.operationId)),
+      ).rejects.toMatchObject({ code: "ENOENT" });
       expect(await desktopEpochMayStart(f.profile, state.oldEpoch)).toBe(false);
     });
     const result = await handoffDesktopUpdate(f.profile, f.options, {
@@ -127,7 +124,7 @@ describe.skipIf(process.platform === "win32")("desktop update handoff", () => {
       gateway.release();
     }
   });
-  test("native failure preserves recovery bytes and never silently restarts old code", async () => {
+  test("native failure preserves library bytes and never silently restarts old code", async () => {
     const f = await fixture();
     await expect(
       handoffDesktopUpdate(f.profile, f.options, {
@@ -141,7 +138,7 @@ describe.skipIf(process.platform === "win32")("desktop update handoff", () => {
     const state = await readDesktopUpdateState(f.profile);
     expect(state).toMatchObject({
       phase: "recovery-required",
-      backup: { bytes: expect.any(Number) },
+      backup: null,
     });
     expect(await readFile(join(f.profile.configDir, "omnesis.db"), "utf8")).toBe(
       "invented sealed store bytes",

@@ -119,9 +119,10 @@ test("sixteen resumed updates on the live epoch can explicitly reclaim a redunda
   expect(
     f.states.every((state) => state.phase === "resumed" && state.oldEpoch === last.oldEpoch),
   ).toBe(true);
-  await expect(retainDesktopUpdateBeforeReplacement(f.profile, last, signal())).rejects.toThrow(
-    "full",
-  );
+  await expect(
+    retainDesktopUpdateBeforeReplacement(f.profile, last, signal()),
+  ).resolves.toBeUndefined();
+  await expect(assertDesktopSnapshotRetentionCapacity(f.profile)).rejects.toThrow("full");
   const before = await readFile(join(f.profile.configDir, "invented.data"));
   await withDesktopInstallLease(f.profile, signal(), async () => {
     const plan = await prepareDesktopSnapshotCleanupLocked(

@@ -310,17 +310,27 @@ database migrations. Never use a native app install as permission to run npm
 update or git operations against an independent headless installation.
 
 The portable update controller exposes one deliberate application action. A
-release's `updateApply` downloads and verifies its installer before preparing the
-recovery copy and switching applications. `updateApplyCurrent` handles an app
-already replaced on disk: its held-library screen verifies the installed app,
-prepares the copy, switches the active epoch and restarts. Progress crosses the
-private bridge; cancellation remains available before backup and switching.
+release's `updateApply` downloads and verifies its installer before switching
+applications. Signed installer metadata must declare `handoffVersion: 2` before
+staging a downloaded update. An older reader that requires a snapshot cannot
+consume the snapshot-free journal, even if its release version is higher. `updateApplyCurrent` verifies an app already replaced on disk,
+switches the active epoch and restarts. Progress crosses the private bridge.
+Cancellation remains available until collection pauses.
+
+Desktop updates do not scan or copy the library. Make a personal backup before
+updating if you need one. The native `update-snapshot` operation retains its wire
+name and exclusive lock. It checks the write reserve and records `quiesced` in
+the update journal with `handoffVersion: 2` and a null backup. A failed switch
+can resume the previous app until the candidate claims the library. The claim
+is recorded before migration. From then on this update only permits forward
+recovery, even if startup fails. Older journals retain their mandatory snapshot
+checks and explicit restore flow. Manual backup and restore remain available.
 
 An external distributor such as a Homebrew cask must deliver the same signed
 application and leave its managed data and login item alone. A formula that
 installs the command-line tools is a separate headless installation. A changed
 runtime at the same product version still needs **Finish Update**, signature
-verification and a backup. An older replacement is rejected before staging or
+verification and a controlled restart. An older replacement is rejected before staging or
 contacting a joined Mac’s home. An unchanged runtime needs no data transition.
 
 Debug shells and background helpers set `NODE_ENV=development` for their native
@@ -331,7 +341,7 @@ unchanged; development QA does not modify the library's telemetry preferences.
 
 A held home library has no running gateway. Preparation reads the persisted
 installation, encryption requirements, verified previous-runtime metadata and
-the same file inventory the recovery snapshot uses. Marker presence is a
+free disk space for code and library writes. Marker presence is a
 requirement check, not proof that stores opened with encryption. Completion
 still requires the real protected ready state and the candidate's claimed epoch.
 Connected Macs continue to verify their home gateway's live protocol.
@@ -503,8 +513,9 @@ Recovery snapshots and personal backups are retained separately. The external pr
 `code-retention.json` ledger records at most sixteen fully verified automatic recovery
 copies, including recovered update and library-restore attempts, before another journal can replace their
 operation binding. A restore records the actual backup runtime epoch and version before
-creating its protective copy; absent legacy evidence remains unknown and kept. Both
-operation kinds share admission before any daemon stop. Each entry binds the profile, library root, manifest and snapshot
+creating its protective copy. Absent legacy evidence remains unknown and kept.
+A restore needs a free slot. An update needs no new slot and still checks pending
+cleanup and the identities of previous copies before replacing a journal. Each entry binds the profile, library root, manifest and snapshot
 inode. `recoveryCopies` and `recoveryCopyPin` expose only bounded metadata and explicit
 pin choices; unregistered or unavailable copies are kept rather than adopted by name.
 An interrupted stage has a durable ownership marker before any payload is copied.
