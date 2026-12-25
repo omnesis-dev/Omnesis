@@ -10,7 +10,10 @@ import picomatch from "picomatch";
 
 export const bundles = {
   "desktop-account": { kind: "e2e", tests: ["desktop-account.e2e.test.ts"] },
-  "desktop-pages": { kind: "e2e", tests: ["desktop-pages.e2e.test.ts"] },
+  "desktop-pages": {
+    kind: "e2e",
+    tests: ["desktop-pages.e2e.test.ts", "desktop-sign-in.e2e.test.ts"],
+  },
   "desktop-runtime": {
     kind: "e2e",
     tests: [
