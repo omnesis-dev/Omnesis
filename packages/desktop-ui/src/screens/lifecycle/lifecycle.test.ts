@@ -123,6 +123,43 @@ describe("updates", () => {
     expect(app.updates.notice).toBeUndefined();
   });
 
+  it("says how to install a downloaded version that no app opened", async () => {
+    const installerPath = "/srv/Maya's files/new.deb";
+    const { ui } = await open(home, updatesScreen, {
+      updateStatus: () => available,
+      updateApply: () => ({ ...available, phase: "verified", installerPath }),
+    });
+    ui.results.set("openInstaller", new Error("No application opens this kind of package."));
+    await ui.act("update-primary");
+    expect(ui.get("update-status").props.message).toContain("no app opened its installer");
+    expect(ui.get("update-install-command").props.text).toBe(
+      "sudo apt install '/srv/Maya'\\''s files/new.deb'",
+    );
+    await ui.act("update-show-installer");
+    expect(ui.calls).toContainEqual({ method: "openPath", params: { path: installerPath } });
+
+    ui.results.delete("openInstaller");
+    await ui.act("update-primary");
+    expect(ui.find("update-install-command")).toBeUndefined();
+    expect(ui.find("update-show-installer")).toBeUndefined();
+  });
+
+  it("opens a downloaded installer only when the owner finishes the update", async () => {
+    const { ui } = await open(home, updatesScreen, {
+      updateStatus: () => ({ ...available, phase: "verified", installerPath: "/srv/new.pkg" }),
+    });
+    expect(ui.get("update-primary").props.title).toBe("Finish Update");
+    expect(ui.calls.map(({ method }) => method)).not.toContain("openInstaller");
+  });
+
+  it("doesn’t announce a version that the page of updates in front already shows", async () => {
+    const { ui, app } = await open(home, updatesScreen, { updateCheck: () => available });
+    await ui.act("update-check");
+    expect(ui.get("update-status").props.title).toBe("Omnesis 1.3.0 is available");
+    expect(ui.find("available-update")).toBeUndefined();
+    expect(app.updates.notice).toBeUndefined();
+  });
+
   it("doesn’t offer a version again once its card was closed", async () => {
     const { ui, app } = await open(home, undefined, { updateStatus: () => available });
     await ui.act("available-update", "close");

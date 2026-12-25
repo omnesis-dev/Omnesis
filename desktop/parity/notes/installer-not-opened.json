@@ -1,0 +1,6 @@
+{
+  "area": "lifecycle",
+  "changed": "shared",
+  "status": "settled",
+  "reason": "When no app opens a downloaded installer, the page of updates shows the file and, on Linux, the command that installs it. The Mac app installs from a disk image itself, which macOS always opens."
+}
