@@ -98,7 +98,13 @@ class Phone(private val gateway: JourneyGateway) {
         see("Connection verified", LONG_MS)
         tap("Choose what to add")
         tap("Skip for now")
-        see(By.pkg(APP).desc("Menu"), LONG_MS)
+        // Other suites leave decisions waiting on the same gateway, and one may open over the home screen.
+        val menu = By.pkg(APP).desc("Menu")
+        val homeDeadline = System.currentTimeMillis() + LONG_MS
+        while (look(menu, 1_000) == null) {
+            check(System.currentTimeMillis() < homeDeadline) { "home never showed; on screen: ${texts()}" }
+            if (device.hasObject(By.pkg(APP).text("Approve change"))) device.pressBack()
+        }
     }
 
     fun open() {
