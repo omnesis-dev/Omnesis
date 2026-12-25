@@ -511,6 +511,41 @@ final class DesktopSourcesPageTests: XCTestCase {
         }
     }
 
+    func testASignInForAnotherComputerComesBackToThisMacAndKeepsPastingFoldedAway() async throws {
+        let library = try SourceRenderFixtures.library()
+        defer { library.close() }
+        let store = await store(library.api)
+        let mail = try XCTUnwrap(store.descriptors.first { $0.id == "mail" })
+        let auth = try decode(
+            AuthSnapshot.self,
+            #"{"state":"awaiting-user","pendingChallenge":{"id":"q","expectsAnswer":true,"challenge":{"kind":"redirect","title":"Allow Omnesis to read your mail","instructions":"Sign in and approve the access Omnesis asks for.","url":"https://accounts.example.com/authorize?state=s&redirect_uri=http%3A%2F%2Flocalhost%3A38518%2Fcb","via":"loopback"}}}"#
+        )
+        let states: [(name: String, openedAt: Date?, paste: Bool, shown: Set<String>)] = [
+            ("start", nil, false, ["source-auth-open"]),
+            ("waiting", Date(), false, ["source-auth-waiting", "source-auth-reopen", "source-auth-paste-instead"]),
+            ("paste", Date(), true, [
+                "source-auth-waiting", "source-auth-reopen", "source-auth-paste-instead", "source-auth-answer", "source-auth-submit",
+            ]),
+        ]
+        for state in states {
+            let flow = DesktopSourceFlow(descriptor: mail, api: library.api, hostId: "studio")
+            flow.auth = auth
+            try await DesktopSnapshotRenderer.render(
+                NavigationStack {
+                    VStack(alignment: .leading, spacing: 16) {
+                        SourceSignInStep(flow: flow, auth: auth, openedAt: state.openedAt, showingPaste: state.paste)
+                    }.frame(width: 600).padding(32).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                }.environment(store),
+                name: "source-sign-in-here-\(state.name)",
+                size: CGSize(width: 700, height: 420)
+            ) { hosting in
+                let shown = try DesktopAccessibilityDriver.elements(in: hosting).compactMap { $0.accessibilityIdentifier() }
+                XCTAssertEqual(Set(shown.filter { $0.hasPrefix("source-auth-") }), state.shown, state.name)
+                XCTAssertFalse(try DesktopAccessibilityDriver.contains("Finish this sign-in on", in: hosting))
+            }
+        }
+    }
+
     func testCredentialStepsOpenEachPageThenAskForTheNamedValues() async throws {
         let library = try SourceRenderFixtures.library()
         defer { library.close() }
