@@ -151,6 +151,10 @@ final class DesktopStore {
     private(set) var awaitingUpdateRelaunch = false
     private(set) var reopeningUpdate = false
     private(set) var releaseChecked = false
+    var applyingUpdate: Bool {
+        reopeningUpdate || requests.pendingID(for: "updateApply") != nil || requests.pendingID(for: "updateApplyCurrent") != nil
+    }
+
     var checkingForUpdates: Bool { requests.pendingID(for: "updateCheck") != nil }
     /// The step the running update last reported.
     var updateProgress: DesktopUpdateProgress?
