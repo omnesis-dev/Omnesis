@@ -10,15 +10,20 @@ export const access = {
 
   "access.attention.devices": { one: "Un dispositivo attende la tua approvazione per abbinarsi a questo gateway.", other: "{number} dispositivi attendono la tua approvazione per abbinarsi a questo gateway." },
   "access.attention.access": { one: "Un agente attende la tua approvazione per connettersi.", other: "{number} agenti attendono la tua approvazione per connettersi." },
-  "access.attention.review.access": "Esamina la connessione",
   "access.attention.answers": { one: "Una risposta attende la tua revisione.", other: "{number} risposte attendono la tua revisione." },
-  "access.attention.review.answers": "Esamina le risposte",
   "access.attention.watches": { one: "Un watch attende la tua approvazione.", other: "{number} decisioni sui watch attendono la tua approvazione." },
-  "access.attention.review.watches": "Esamina i watch",
 
-  // components/waiting-devices-banner.js
-  "access.waitingBanner.label": "Dispositivi in attesa di approvazione",
-  "access.waitingBanner.review": "Verifica",
+  // components/waiting-approvals.js, views/approvals.js
+  "access.approvals.kind.devices": "Dispositivi che chiedono di aggiungersi",
+  "access.approvals.kind.access": "App che chiedono di connettersi",
+  "access.approvals.kind.answers": "Risposte da esaminare",
+  "access.approvals.kind.watches": "Nuovi watch",
+  "access.approvals.kind.changes": "Modifiche alle istruzioni dei watch",
+  "access.approvals.kind.tasks": "Attività Claude da confermare",
+  "access.approvals.emptyTitle": "Niente in attesa",
+  "access.approvals.emptyBody": "Quando un’app o un dispositivo ha bisogno della tua approvazione, compare qui.",
+  "access.attention.all": { one: "Un’approvazione ti attende.", other: "{number} approvazioni ti attendono." },
+  "access.approvals.review": "Verifica",
 
   // components/waiting-devices.js
   "access.waiting.ariaLabel": "Dispositivi in attesa della tua conferma",

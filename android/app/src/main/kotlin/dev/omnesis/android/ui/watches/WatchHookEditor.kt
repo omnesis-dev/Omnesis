@@ -76,7 +76,8 @@ internal fun watchHookDestination(
 
 /**
  * Chooses where a watch's firings go: the app that asked, a Claude scheduled task, or a signed
- * webhook. Choosing the app again removes the hook.
+ * webhook. Choosing the app again removes the hook, and is all there is to choose where the gateway
+ * takes no hook from the app.
  */
 @Composable
 internal fun WatchHookEditor(
@@ -87,7 +88,7 @@ internal fun WatchHookEditor(
     onSave: (WatchHookDestination) -> Unit,
     onUseApp: () -> Unit,
     modifier: Modifier = Modifier,
-    initialChoice: WatchDestinationChoice = WatchDestinationChoice.of(hook),
+    initialChoice: WatchDestinationChoice = if (ui.canEditHook) WatchDestinationChoice.of(hook) else WatchDestinationChoice.APP,
 ) {
     val resources = LocalContext.current.resources
     var choice by rememberSaveable { mutableStateOf(initialChoice) }
@@ -100,16 +101,19 @@ internal fun WatchHookEditor(
     var confirmingRemoval by rememberSaveable { mutableStateOf(false) }
     val busy = ui.busy != null
     val destination = watchHookDestination(choice, url, token, askGrantId)
-    val failure = ui.result?.takeIf { it is WatchActionResult.Failed && it.action == WatchAction.SAVE_HOOK }
-        ?.let { resources.watchActionResultLine(it)?.label }
+    val failed = ui.result as? WatchActionResult.Failed
+    val failure = failed?.takeIf { it.action == WatchAction.SAVE_HOOK }?.let { resources.watchActionResultLine(it)?.label }
+    val removalFailure = failed?.takeIf { it.action == WatchAction.REMOVE_HOOK }?.let { resources.watchActionResultLine(it)?.label }
     GroupedPage(modifier.imePadding()) {
         RowGroup(
             header = stringResource(R.string.watch_send_firings_to),
             footer = if (choice == WatchDestinationChoice.APP) stringResource(R.string.watch_destination_app_note, app) else null,
         ) {
-            WatchDestinationChoice.entries.forEach { option ->
+            val offered = if (ui.canEditHook) WatchDestinationChoice.entries else listOf(WatchDestinationChoice.APP)
+            offered.forEach { option ->
                 row(hasIcon = true) { DestinationRow(option, app, selected = choice == option, enabled = !busy) { choice = option } }
             }
+            removalFailure?.takeIf { choice == WatchDestinationChoice.APP }?.let { outcome(it, failed = true) }
         }
         when (choice) {
             WatchDestinationChoice.APP -> Unit

@@ -26,7 +26,8 @@
     "./credentials-tokens": "./src/subpath/credentials-tokens.ts",
     "./push": "./src/push/index.ts",
     "./mobile-permission-health": "./src/subpath/mobile-permission-health.ts",
-    "./runtime-node": "./src/subpath/runtime-node.ts"
+    "./runtime-node": "./src/subpath/runtime-node.ts",
+    "./logger": "./src/subpath/logger.ts"
   },
   "dependencies": {
     "@omnesis/config": "*",

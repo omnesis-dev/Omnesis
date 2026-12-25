@@ -37,6 +37,7 @@ import {
 import { CONFIG_DEFAULTS, type AgentKnowledgeMode } from "@omnesis/config";
 import { SCOPE_ADMIN } from "@omnesis/types";
 import { labFeatureEnabled } from "../lab/store.js";
+import { withActivity } from "../observability/main-activity.js";
 
 import { resolveAnthropicApiKey } from "../model-credentials.js";
 import { directIndexWriteGate } from "../indexer/index-write-gate.js";
@@ -1114,8 +1115,10 @@ export class AgentLifecycle {
       this.deps;
     if (!this.privacyStateRecovered) {
       const now = Date.now();
-      const recovered = await writeGate.recoverInterruptedAnswerTasks(now);
-      const expired = await writeGate.expirePrivacyApprovals(now);
+      const { recovered, expired } = await withActivity("agent.recoverPrivacyState", async () => ({
+        recovered: await writeGate.recoverInterruptedAnswerTasks(now),
+        expired: await writeGate.expirePrivacyApprovals(now),
+      }));
       if (recovered > 0 || expired > 0) {
         log.info(
           `privacy state recovered at boot: ${recovered} interrupted task(s), ${expired} expired approval(s)`,

@@ -9,7 +9,7 @@ import SwiftUI
 import XCTest
 
 /// Renders what waits for the owner: the Assistants page with every kind waiting, a watch request,
-/// a watch change, the devices waiting to join, and the strip other pages show. Invented data only.
+/// a watch change, the devices waiting to join, the page that lists all of it, and the sidebar's row. Invented data only.
 @MainActor
 final class DesktopApprovalRenderTests: XCTestCase {
     private let size = CGSize(width: 1080, height: 740)
@@ -77,20 +77,28 @@ final class DesktopApprovalRenderTests: XCTestCase {
         }
     }
 
-    func testTheStripOnAnotherPageNamesWhatWaits() async throws {
+    func testTheApprovalsPageListsEverythingThatWaits() async throws {
         let store = try waitingStore()
-        store.destination = .search
-        try await render(VStack(spacing: 0) { DesktopApprovalStrip()
-            Spacer()
-        }, "approvals-strip", store: store) {
-            XCTAssertTrue(try DesktopAccessibilityDriver.contains("6 requests are waiting for your approval.", in: $0))
+        try await render(DesktopApprovalsPage(), "approvals-page", store: store) {
+            for text in ["Approvals waiting", "Claude wants to connect", "ChatGPT wants an answer", "Claude wants a watch",
+                         "Maya's iPhone wants to use your library", "studio-mac wants to collect for your library"] {
+                XCTAssertTrue(try DesktopAccessibilityDriver.contains(text, in: $0), text)
+            }
+            XCTAssertFalse(try DesktopAccessibilityDriver.contains("Waiting for you", in: $0), "The page's title says it already")
         }
-        store.destination = .devices
-        try await render(VStack(spacing: 0) { DesktopApprovalStrip()
-            Spacer()
-        }, "approvals-strip-devices-page", store: store) {
-            XCTAssertTrue(try DesktopAccessibilityDriver.contains("4 requests are waiting for your approval.", in: $0),
-                          "On the Devices page the strip leaves the devices out")
+        let quiet = DesktopStore.preview()
+        try await render(DesktopApprovalsPage(), "approvals-page-empty", store: quiet) {
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Nothing is waiting for you", in: $0))
+        }
+    }
+
+    func testTheSidebarHasOneRowWithTheNumberOnlyWhileSomethingWaits() async throws {
+        let store = try waitingStore()
+        try await render(DesktopSidebar().frame(width: 230), "approvals-sidebar", store: store) {
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Approvals waiting", in: $0))
+        }
+        try await render(DesktopSidebar().frame(width: 230), "approvals-sidebar-none", store: DesktopStore.preview()) {
+            XCTAssertFalse(try DesktopAccessibilityDriver.contains("Approvals waiting", in: $0))
         }
     }
 

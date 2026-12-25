@@ -91,7 +91,6 @@
     <string name="watch_failed_pause">无法暂停该 Watch。</string>
     <string name="watch_failed_resume">无法恢复该 Watch。</string>
     <string name="watch_failed_remove">无法移除该 Watch。</string>
-    <string name="watch_failed_purge">无法删除该记录。</string>
     <string name="watch_failed_test">无法发送测试。</string>
     <string name="watch_failed_hook_load">无法加载此 Watch 的钩子。</string>
     <string name="watch_failed_hook_save">无法保存钩子。</string>
@@ -119,11 +118,7 @@
     <string name="watch_more_actions">此 Watch 的更多操作</string>
     <string name="watch_remove">移除 Watch</string>
     <string name="watch_remove_title">移除此 Watch？</string>
-    <string name="watch_remove_message">它将停止监视，记录的所有触发也会一并删除。此操作无法撤销。</string>
-    <string name="watch_purge">永久删除此记录</string>
-    <string name="watch_purge_title">永久删除此记录？</string>
-    <string name="watch_purge_message">Watch 会保留。删除的是你批准内容和它发送内容的记录。此操作无法撤销。</string>
-    <string name="watch_delete">删除</string>
+    <string name="watch_remove_message">它将停止监视，使用它的应用也不能再询问它找到的内容。记录的匹配会被删除；已分享内容的记录会保留。此操作无法撤销。</string>
     <string name="watch_cancel">取消</string>
     <string name="watches_drift_one">1 个 Watch 需要你确认后才能继续</string>
     <string name="watches_drift_many">%1$d 个 Watch 需要你确认后才能继续</string>
@@ -216,11 +211,6 @@
     <string name="watch_notifies_you">通知你</string>
     <string name="watch_recorded_only_detail">此 Watch 不通知任何人。</string>
     <string name="watch_records_only">仅记录</string>
-    <string name="watch_revoke">撤销此 Watch 的访问权限</string>
-    <string name="watch_revoke_confirm">撤销</string>
-    <string name="watch_revoke_failed">撤销失败：%1$s</string>
-    <string name="watch_revoke_message">此 Watch 会保留，但不再唤醒该应用。已发送的内容会保留。</string>
-    <string name="watch_revoke_title">撤销此 Watch 的访问权限？</string>
     <string name="watch_secret_close_message">它无法再次显示。没有它，接收方无法验证触发。</string>
     <string name="watch_secret_close_title">不复制密钥就关闭？</string>
     <string name="watch_secret_copy">复制密钥</string>

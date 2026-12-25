@@ -144,6 +144,8 @@ export interface StallWatchdogInit {
   thresholdMs: number;
   /** How often the watchdog reads the shared memory. */
   pollIntervalMs: number;
+  /** A stall this long is logged by the watchdog while it continues. */
+  ongoingReportMs: number;
   /** Null when the flight recorder is off. */
   profile: FlightRecorderPolicy | null;
   /** Directory the profile summaries are kept in. */

@@ -10,15 +10,20 @@ export const access = {
 
   "access.attention.devices": { one: "A device is waiting for your approval to pair to this gateway.", other: "{number} devices are waiting for your approval to pair to this gateway." },
   "access.attention.access": { one: "An agent is waiting for your approval to connect.", other: "{number} agents are waiting for your approval to connect." },
-  "access.attention.review.access": "Review access",
   "access.attention.answers": { one: "An answer is waiting for your review.", other: "{number} answers are waiting for your review." },
-  "access.attention.review.answers": "Review answers",
   "access.attention.watches": { one: "A watch is waiting for your approval.", other: "{number} watch decisions are waiting for your approval." },
-  "access.attention.review.watches": "Review watches",
 
-  // components/waiting-devices-banner.js
-  "access.waitingBanner.label": "Devices waiting for approval",
-  "access.waitingBanner.review": "Review",
+  // components/waiting-approvals.js, views/approvals.js
+  "access.approvals.kind.devices": "Devices asking to join",
+  "access.approvals.kind.access": "Apps asking to connect",
+  "access.approvals.kind.answers": "Answers to review",
+  "access.approvals.kind.watches": "New watches",
+  "access.approvals.kind.changes": "Changes to watch instructions",
+  "access.approvals.kind.tasks": "Claude tasks to confirm",
+  "access.approvals.emptyTitle": "Nothing is waiting for you",
+  "access.approvals.emptyBody": "When an app or a device needs your approval, it shows here.",
+  "access.attention.all": { one: "An approval is waiting for you.", other: "{number} approvals are waiting for you." },
+  "access.approvals.review": "Review",
 
   // components/waiting-devices.js
   "access.waiting.ariaLabel": "Devices waiting for your OK",

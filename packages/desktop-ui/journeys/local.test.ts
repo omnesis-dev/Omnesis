@@ -1,0 +1,76 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import { execFileSync } from "node:child_process";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { expect, it } from "vitest";
+
+it.skipIf(process.platform !== "linux")(
+  "waits for the library to finish and gives each journey a fresh home",
+  async () => {
+    const state = mkdtempSync(join(tmpdir(), "omnesis-journeys-"));
+    const script = join(state, "packages/desktop-ui/journeys/local.sh");
+    const app = join(
+      state,
+      "desktop/src/Omnesis.Desktop.Gtk/bin/automation/Debug/net10.0/omnesis-desktop",
+    );
+    const ready = join(state, "ready");
+    const pictures = join(state, "pictures");
+    function run(...args: string[]) {
+      execFileSync(script, args, {
+        env: { ...process.env, OMNESIS_JOURNEYS_STATE: state },
+        timeout: 10000,
+      });
+    }
+    try {
+      mkdirSync(dirname(script), { recursive: true });
+      mkdirSync(dirname(app), { recursive: true });
+      mkdirSync(pictures);
+      copyFileSync(new URL("./local.sh", import.meta.url), script);
+      // The window closes promptly but its child writes under .local during shutdown.
+      writeFileSync(
+        app,
+        `#!/usr/bin/env bash
+(
+  trap 'sleep 0.15; mkdir -p "$XDG_DATA_HOME"; echo "closed $XDG_DATA_HOME"; exit' TERM
+  sleep 10 &
+  echo "$HOME" > "$OMNESIS_JOURNEYS_STATE/home-path"
+  mv "$OMNESIS_JOURNEYS_STATE/home-path" "$OMNESIS_JOURNEYS_STATE/ready"
+  wait
+) &
+wait
+`,
+        { mode: 0o755 },
+      );
+
+      const homes = new Set<string>();
+      for (let i = 0; i < 2; i++) {
+        run("start", "gallery");
+        try {
+          await expect.poll(() => existsSync(ready)).toBe(true);
+        } finally {
+          run("stop", pictures);
+        }
+        const home = readFileSync(ready, "utf8").trim();
+        rmSync(ready);
+        expect(readFileSync(join(pictures, "application.log"), "utf8")).toContain(
+          `closed ${home}/.local/share`,
+        );
+        homes.add(home);
+      }
+      expect(homes.size).toBe(2);
+    } finally {
+      rmSync(state, { recursive: true, force: true });
+    }
+  },
+);

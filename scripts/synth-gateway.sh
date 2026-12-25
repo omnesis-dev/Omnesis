@@ -142,8 +142,43 @@ stop_failed_gateway_start() {
   rm -f "${GATEWAY_PID}"
 }
 
+# What a gateway that is still starting says about its startup: the steps it
+# is running and those it finished, from its public startup status. A gateway
+# whose listener accepts the request but does not answer within a few seconds
+# has a main thread that is blocked outright, not waiting on something.
+startup_status() {
+  local body code=0
+  if [[ ! -f "${CA_CERT}" ]]; then
+    echo "no TLS certificate yet"
+    return 0
+  fi
+  body="$(curl -sS --max-time 5 --cacert "${CA_CERT}" \
+    "${URL}/.well-known/omnesis-startup" 2>/dev/null)" || code=$?
+  if [[ "${code}" == "28" ]]; then
+    echo "no answer within 5s (its main thread is blocked)"
+    return 0
+  elif [[ "${code}" != "0" ]]; then
+    echo "unreachable (curl exit ${code})"
+    return 0
+  fi
+  STARTUP_STATUS="${body}" python3 -c "
+import json, os, sys
+sys.stdout.reconfigure(encoding='utf-8', newline='\\n')
+try:
+    status = json.loads(os.environ['STARTUP_STATUS'])
+    running = [s['id'] for s in status['steps'] if s['state'] == 'running']
+    done = [s['id'] for s in status['steps'] if s['state'] in ('succeeded', 'skipped')]
+    print(f\"{status['state']}; running: {', '.join(running) or 'none'}; finished: {', '.join(done) or 'none'}\")
+except Exception:
+    print('unreadable answer')
+"
+}
+
 # Say why the gateway is not serving: how long the wait lasted, whether the
 # gateway process is still running or how it exited, and the end of its log.
+# A gateway still running gets its startup status and the log file every thread
+# writes directly (a blocked main thread relays nothing to stdout); one that
+# exited gets its stdout, which holds what it printed while failing.
 # Callers often discard this script's stdout, so everything goes to stderr.
 report_gateway_not_ready() {
   local waited="$1" pid="" state status i
@@ -152,6 +187,8 @@ report_gateway_not_ready() {
   if [[ -n "${pid}" ]] && kill -0 "${pid}" 2>/dev/null; then
     state="still running (pid ${pid}) after ${waited}s"
     echo "SYNTH_GATEWAY_NOT_READY: ${URL}/health did not return 200 within ${READY_TIMEOUT}s." >&2
+    echo "  startup: $(startup_status)" >&2
+    [[ -s "${CONFIG_DIR}/logs/gateway.log" ]] && log="${CONFIG_DIR}/logs/gateway.log"
   else
     # The parent records the status a moment after the process ends.
     for ((i = 0; i < 20; i++)); do

@@ -9,7 +9,7 @@
 
 import { describe, expect, test } from "vitest";
 
-import { ProfileTrigger, StallDetector } from "./stall-detector.js";
+import { OngoingStallSchedule, ProfileTrigger, StallDetector } from "./stall-detector.js";
 import type { ActivitySample } from "./stall-protocol.js";
 
 const INTERVAL = 50;
@@ -71,6 +71,8 @@ function harness(thresholdMs = 250) {
       now += ms;
     },
     poll: () => poll({ inner: 0, outer: 0, inFlight: [] }),
+    stalledMs: () => detector.stalledMs(now),
+    beat: () => beat,
   };
 }
 
@@ -171,5 +173,44 @@ describe("ProfileTrigger", () => {
     for (const at of [10, 11, 12]) expect(t.noteStall(1_500, at)).toBe(false); // cooling down
     for (const at of [900_100, 900_101]) expect(t.noteStall(1_500, at)).toBe(false);
     expect(t.noteStall(1_500, 900_102)).toBe(true);
+  });
+});
+
+describe("StallDetector.stalledMs", () => {
+  test("measures a stall while it lasts and forgets it once the loop turns", () => {
+    const h = harness();
+    h.healthy(4);
+    expect(h.stalledMs()).toBeNull();
+    h.stuck(1_000, { inner: 3, outer: 3, inFlight: [] });
+    // Time since the last stamp, less the interval the heartbeat waits anyway.
+    expect(h.stalledMs()).toBe(1_000 - INTERVAL);
+    h.resume();
+    expect(h.stalledMs()).toBeNull();
+  });
+
+  test("does not count a suspended process as stuck", () => {
+    const h = harness();
+    h.healthy(4);
+    h.jumpClock(10_000);
+    h.poll();
+    expect(h.stalledMs()).toBeNull();
+  });
+});
+
+describe("OngoingStallSchedule", () => {
+  test("reports a stall at the first bound, then each time it doubles", () => {
+    const schedule = new OngoingStallSchedule(10_000);
+    const due = [5_000, 9_999, 10_000, 15_000, 20_000, 39_000, 40_500, 70_000, 80_000].filter(
+      (ms) => schedule.due(1, ms),
+    );
+    expect(due).toEqual([10_000, 20_000, 40_500, 80_000]);
+  });
+
+  test("starts over for the next stall and stays quiet without one", () => {
+    const schedule = new OngoingStallSchedule(10_000);
+    expect(schedule.due(1, 25_000)).toBe(true);
+    expect(schedule.due(1, null)).toBe(false);
+    expect(schedule.due(2, 12_000)).toBe(true);
+    expect(schedule.due(2, 15_000)).toBe(false);
   });
 });

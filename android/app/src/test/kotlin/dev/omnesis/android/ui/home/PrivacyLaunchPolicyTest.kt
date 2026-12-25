@@ -9,15 +9,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * What the app does about privacy decisions when it comes forward, and what the menu says
- * about them — the two rules that decide whether an operator ever sees a held answer.
+ * What the app does about privacy decisions when it comes forward: the rule that decides whether
+ * an operator sees a held answer without going to look for it.
  */
 class PrivacyLaunchPolicyTest {
-    @Test fun the_badge_counts_separate_tasks_only_when_watches_are_available() {
-        assertEquals(3, privacyDecisionsWaiting(1, 0, experimental = true, taskConfirmations = 2))
-        assertEquals(1, privacyDecisionsWaiting(1, 0, experimental = false, taskConfirmations = 2))
-    }
-
     @Test
     fun aHeldAnswerIsOpenedWhenTheAppComesForwardWithNothingElseAsked() {
         val presentation = PendingApprovalPresentation()
@@ -114,45 +109,5 @@ class PrivacyLaunchPolicyTest {
         assertEquals("approval-older", presentation.nextUnpresented(listOf("approval-new", "approval-older")))
         presentation.markPresented("approval-older")
         assertEquals(null, presentation.nextUnpresented(listOf("approval-new", "approval-older")))
-    }
-
-    @Test
-    fun theBadgeCountsHeldAnswersOnAStockGateway() {
-        assertEquals(
-            3,
-            privacyDecisionsWaiting(heldAnswers = 3, watchRequests = 4, experimental = false),
-        )
-    }
-
-    @Test
-    fun theBadgeAddsWatchRequestsWhereTheyCanBeSettled() {
-        assertEquals(
-            7,
-            privacyDecisionsWaiting(heldAnswers = 3, watchRequests = 4, experimental = true),
-        )
-    }
-
-    @Test
-    fun theBadgeAddsInstructionChangesBesideWatchRequests() {
-        assertEquals(
-            8,
-            privacyDecisionsWaiting(heldAnswers = 3, watchRequests = 4, experimental = true, instructionChanges = 1),
-        )
-        assertEquals(
-            3,
-            privacyDecisionsWaiting(heldAnswers = 3, watchRequests = 4, experimental = false, instructionChanges = 1),
-        )
-    }
-
-    @Test
-    fun anUnreadableQueueCountsAsNoneRatherThanAWrongNumber() {
-        assertEquals(
-            2,
-            privacyDecisionsWaiting(heldAnswers = 2, watchRequests = null, experimental = true),
-        )
-        assertEquals(
-            0,
-            privacyDecisionsWaiting(heldAnswers = null, watchRequests = null, experimental = true),
-        )
     }
 }

@@ -4,8 +4,8 @@
 @testable import Omnesis
 import XCTest
 
-/// The number on the drawer's Privacy entry. It is the count of decisions that
-/// are genuinely still open, taken from the gateway's own ledger totals — a
+/// What the privacy and watch ledgers add to the menu's Approvals waiting row. It
+/// is the count of decisions that are genuinely still open, taken from the gateway's own ledger totals — a
 /// badge built from a page would under-report the moment the backlog outgrew
 /// one page, and the whole point of the badge is that it is not visited.
 final class PrivacyPendingBadgeTests: PrivacyClientTestCase {
@@ -40,7 +40,7 @@ final class PrivacyPendingBadgeTests: PrivacyClientTestCase {
         }
         let client = PrivacyClient(baseURL: baseURL, token: "omn_test", session: session)
         let watches = WatchesClient(baseURL: baseURL, token: "omn_test", session: session)
-        let count = try await privacyPendingDecisionTotal(client: client, watches: watches)
+        let count = try await readPendingDecisions(client: client, watches: watches).total
         XCTAssertEqual(count, 1)
         var offers = PrivacyApprovalOffers()
         let offer = await offers.next(client: client, watches: watches)
@@ -90,10 +90,10 @@ final class PrivacyPendingBadgeTests: PrivacyClientTestCase {
         }
         let client = PrivacyClient(baseURL: baseURL, token: "omn_test", session: session)
 
-        let total = try await privacyPendingDecisionTotal(
+        let total = try await readPendingDecisions(
             client: client,
             watches: nil
-        )
+        ).total
 
         XCTAssertEqual(total, 7)
         XCTAssertEqual(queryItems(session.requests[0]), ["status": "pending", "limit": "1"])
@@ -114,10 +114,10 @@ final class PrivacyPendingBadgeTests: PrivacyClientTestCase {
         }
         let client = PrivacyClient(baseURL: baseURL, token: "omn_test", session: session)
 
-        let total = try await privacyPendingDecisionTotal(
+        let total = try await readPendingDecisions(
             client: client,
             watches: WatchesClient(baseURL: baseURL, token: "omn_test", session: session)
-        )
+        ).total
 
         XCTAssertEqual(total, 5)
         XCTAssertEqual(
@@ -150,9 +150,9 @@ final class PrivacyPendingBadgeTests: PrivacyClientTestCase {
         let client = PrivacyClient(baseURL: baseURL, token: "omn_test", session: session)
         let watches = WatchesClient(baseURL: baseURL, token: "omn_test", session: session)
 
-        let counted = try await privacyPendingDecisionTotal(client: client, watches: watches)
+        let counted = try await readPendingDecisions(client: client, watches: watches).total
         counts = false
-        let older = try await privacyPendingDecisionTotal(client: client, watches: watches)
+        let older = try await readPendingDecisions(client: client, watches: watches).total
 
         XCTAssertEqual(counted, 6)
         XCTAssertEqual(older, 5)
@@ -172,10 +172,10 @@ final class PrivacyPendingBadgeTests: PrivacyClientTestCase {
         }
         let client = PrivacyClient(baseURL: baseURL, token: "omn_test", session: session)
 
-        let total = try await privacyPendingDecisionTotal(
+        let total = try await readPendingDecisions(
             client: client,
             watches: WatchesClient(baseURL: baseURL, token: "omn_test", session: session)
-        )
+        ).total
 
         XCTAssertEqual(total, 3)
     }
@@ -190,7 +190,7 @@ final class PrivacyPendingBadgeTests: PrivacyClientTestCase {
         let client = PrivacyClient(baseURL: baseURL, token: "omn_test", session: session)
 
         do {
-            _ = try await privacyPendingDecisionTotal(
+            _ = try await readPendingDecisions(
                 client: client,
                 watches: WatchesClient(baseURL: baseURL, token: "omn_test", session: session)
             )

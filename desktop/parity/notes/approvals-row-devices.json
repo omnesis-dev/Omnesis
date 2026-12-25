@@ -1,0 +1,6 @@
+{
+  "area": "devices",
+  "changed": "shared",
+  "status": "settled",
+  "reason": "The pages about devices no longer tell a strip above them which requests they list, because the sidebar's Approvals waiting row replaced it. The Mac app's strip was in the assistants area, where it went as well."
+}

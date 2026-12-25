@@ -14,19 +14,24 @@ export const access = {
     "one": "Um agente aguarda sua aprovação para se conectar.",
     "other": "{number} agentes aguardam sua aprovação para se conectar."
   },
-  "access.attention.review.access": "Revisar acesso",
   "access.attention.answers": {
     "one": "Uma resposta aguarda sua revisão.",
     "other": "{number} respostas aguardam sua revisão."
   },
-  "access.attention.review.answers": "Revisar respostas",
   "access.attention.watches": {
     "one": "Um Watch aguarda sua aprovação.",
     "other": "{number} decisões de Watch aguardam sua aprovação."
   },
-  "access.attention.review.watches": "Revisar Watches",
-  "access.waitingBanner.label": "Dispositivos aguardando aprovação",
-  "access.waitingBanner.review": "Revisar",
+  "access.approvals.kind.devices": "Dispositivos pedindo para entrar",
+  "access.approvals.kind.access": "Apps pedindo para se conectar",
+  "access.approvals.kind.answers": "Respostas para revisar",
+  "access.approvals.kind.watches": "Novos Watches",
+  "access.approvals.kind.changes": "Alterações nas instruções de Watches",
+  "access.approvals.kind.tasks": "Tarefas do Claude para confirmar",
+  "access.approvals.emptyTitle": "Nada esperando por você",
+  "access.approvals.emptyBody": "Quando um app ou dispositivo precisar da sua aprovação, ele aparecerá aqui.",
+  "access.attention.all": { one: "Uma aprovação espera por você.", other: "{number} aprovações esperam por você." },
+  "access.approvals.review": "Revisar",
   "access.waiting.ariaLabel": "Dispositivos aguardando seu OK",
   "access.waiting.title": "Aguardando seu OK",
   "access.cloudConsent.usingModel": "Usando {modelName}",

@@ -46,9 +46,6 @@ struct WatchDetailView: View {
     @State private var askGrantId: String?
     @State private var loadGeneration = 0
     @State private var showingAudit = false
-    @State private var confirmRevoke = false
-    @State private var revoking = false
-    @State private var actionError: Error?
     @State private var instructionChange = WatchInstructionChangeController()
     @State private var page: WatchPage?
     @State private var controller: WatchPageController
@@ -85,8 +82,6 @@ struct WatchDetailView: View {
             egress: egress,
             egressLoading: egressLoading,
             egressError: egressError,
-            actionError: actionError,
-            onRevoke: { confirmRevoke = true },
             instructionChange: instructionChange.presentation(
                 agentName: watchInstructionsAgentName(disclosure ?? watch?.disclosure),
                 decidable: store.watchInstructionsDecidable,
@@ -120,9 +115,10 @@ struct WatchDetailView: View {
         .background(Theme.bgPrimary.ignoresSafeArea())
         .refreshable { await load() }
         .toolbar {
-            if let page {
+            // A watch whose page could not be read can still be removed.
+            if page != nil || watch != nil {
                 ToolbarItem(placement: .topBarTrailing) {
-                    WatchPageMenu(page: page, busy: controller.busy != nil, onRemove: remove, onPurge: purge)
+                    WatchPageMenu(busy: controller.busy != nil, onRemove: remove)
                 }
             }
         }
@@ -150,16 +146,6 @@ struct WatchDetailView: View {
                 .background(Theme.bgPrimary.ignoresSafeArea())
             }
             .omnesisColorScheme()
-        }
-        .confirmationDialog(
-            "Revoke this watch's access?",
-            isPresented: $confirmRevoke,
-            titleVisibility: .visible
-        ) {
-            Button("Revoke", role: .destructive) { Task { await revoke() } }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("The watch stays but stops waking the app. What it already sent is kept.")
         }
         .task(id: store.watches.map(ObjectIdentifier.init)) {
             taskOptions = nil
@@ -204,11 +190,6 @@ struct WatchDetailView: View {
             store.notificationRouter.approvalAvailable()
             dismiss()
         }
-    }
-
-    private func purge() {
-        guard let subscriptionId = page?.disclosure?.subscriptionId else { return }
-        act { await controller.purge(subscriptionId: subscriptionId, client: $0) }
     }
 
     /// Read the definition once, the first time it is opened.
@@ -282,7 +263,7 @@ struct WatchDetailView: View {
             }
             guard store.watches === client else { return }
             taskOptions = nil
-            await store.refreshPrivacyPendingCount()
+            await store.refreshPendingDecisions()
             store.notificationRouter.approvalAvailable()
         } catch {
             taskActions.message = watchTaskActionFailure(error)
@@ -309,38 +290,6 @@ struct WatchDetailView: View {
             egressError = nil
         } catch {
             egressError = error
-        }
-    }
-
-    /// Stop the watch waking the integration, and re-read what it now says.
-    ///
-    /// Re-read rather than patched: the record's standing is the gateway's
-    /// answer, and writing a status this screen computed would state a fact
-    /// nothing verified.
-    private func revoke() async {
-        guard !revoking, let subscriptionId = disclosure?.subscriptionId else { return }
-        guard let client = store.privacy else {
-            actionError = URLError(.cannotConnectToHost)
-            return
-        }
-        revoking = true
-        actionError = nil
-        defer { revoking = false }
-        do {
-            let outcome = try await revokeSubscriptionAndReconcile(
-                revoke: { try await client.revokeSubscription(id: subscriptionId) },
-                reload: { try await client.getSubscription(id: subscriptionId) }
-            )
-            switch outcome {
-            case .accepted, .reconciled:
-                await load()
-            case .failed(let error, _):
-                actionError = error
-            }
-        } catch is CancellationError {
-            return
-        } catch {
-            actionError = error
         }
     }
 }
@@ -375,8 +324,6 @@ struct WatchDetailContent: View {
     var egress: [PrivacySubscriptionFiring] = []
     var egressLoading: Bool = false
     var egressError: Error?
-    var actionError: Error?
-    var onRevoke: (() -> Void)?
     /// A change to the watch's instructions its agent asked for, waiting for
     /// the owner, or the decision just taken on one.
     var instructionChange: WatchInstructionChangePresentation?
@@ -415,7 +362,7 @@ struct WatchDetailContent: View {
     }
 
     /// What it is and how it is doing, then what waits for the owner, then
-    /// what it found, then how it is managed, then what ends it.
+    /// what it found, then how it is managed.
     @ViewBuilder
     private var groups: some View {
         if watch != nil || page != nil {
@@ -442,19 +389,6 @@ struct WatchDetailContent: View {
                     onOpen: onShowDefinition,
                     initiallyExpanded: definitionExpanded
                 )
-            }
-            .groupedRows()
-        }
-        if let disclosure, let onRevoke, canRevokePrivacySubscription(disclosure.status) {
-            Section {
-                GroupedActionRow(title: String(localized: "Revoke this watch's access"), destructive: true, action: onRevoke)
-                    .accessibilityIdentifier("watch-revoke")
-                if let actionError {
-                    GroupedOutcome(
-                        text: String(localized: "Revoke failed: \(GatewayErrorView.classify(actionError).title)"),
-                        failed: true
-                    )
-                }
             }
             .groupedRows()
         }

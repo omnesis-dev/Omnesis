@@ -2,6 +2,9 @@
 // Copyright (c) 2026 Adrien Conrath
 
 @testable import Omnesis
+#if canImport(SwiftUI)
+import SwiftUI
+#endif
 import XCTest
 
 /// What one connection's page, its agent host and an integration's code show and offer.
@@ -68,6 +71,15 @@ final class AccessConnectionManagementTests: XCTestCase {
         XCTAssertNil(detail(overview(devices: [.init(id: "d", name: "Speaker", kind: "integration")]))?.levelLeftUnused(hostUses: [:]))
         XCTAssertNil(detail(overview())?.levelLeftUnused(hostUses: ["level-1": 1]))
     }
+
+    #if canImport(SwiftUI) && canImport(UIKit)
+    /// The level stays unless the owner asks for it to go.
+    func testRemovingKeepsTheLevelByDefault() throws {
+        let sheet = try AccessRemoveConnectionSheet(connection: XCTUnwrap(detail(overview())), level: overview().levels[0]) { _ in }
+        let deletesLevel = Mirror(reflecting: sheet).children.first { $0.label == "_deletesLevel" }?.value as? State<Bool>
+        XCTAssertEqual(try XCTUnwrap(deletesLevel).wrappedValue, false)
+    }
+    #endif
 
     func testAConnectionOnNoListedLevelIsStillListed() {
         XCTAssertTrue(accessUnlistedConnections(overview(), nowMillis: 100).isEmpty)

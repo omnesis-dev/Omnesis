@@ -18,23 +18,28 @@ export const access = {
     "many": "{number} агентов ожидают вашего одобрения для подключения.",
     "other": "{number} агента ожидают вашего одобрения для подключения."
   },
-  "access.attention.review.access": "Проверить доступ",
   "access.attention.answers": {
     "one": "{number} ответ ожидает вашей проверки.",
     "few": "{number} ответа ожидают вашей проверки.",
     "many": "{number} ответов ожидают вашей проверки.",
     "other": "{number} ответа ожидают вашей проверки."
   },
-  "access.attention.review.answers": "Проверить ответы",
   "access.attention.watches": {
     "one": "{number} решение по Watch ожидает вашего одобрения.",
     "few": "{number} решения по Watch ожидают вашего одобрения.",
     "many": "{number} решений по Watch ожидают вашего одобрения.",
     "other": "{number} решения по Watch ожидают вашего одобрения."
   },
-  "access.attention.review.watches": "Проверить Watch",
-  "access.waitingBanner.label": "Устройства, ожидающие одобрения",
-  "access.waitingBanner.review": "Проверить",
+  "access.approvals.kind.devices": "Устройства, которые просят подключиться",
+  "access.approvals.kind.access": "Приложения, которые просят доступ",
+  "access.approvals.kind.answers": "Ответы на проверку",
+  "access.approvals.kind.watches": "Новые Watch",
+  "access.approvals.kind.changes": "Изменения инструкций Watch",
+  "access.approvals.kind.tasks": "Задачи Claude на подтверждение",
+  "access.approvals.emptyTitle": "Ничего не ожидает",
+  "access.approvals.emptyBody": "Когда приложению или устройству понадобится ваше одобрение, это появится здесь.",
+  "access.attention.all": { one: "{number} запрос ожидает вашего одобрения.", few: "{number} запроса ожидают вашего одобрения.", many: "{number} запросов ожидают вашего одобрения.", other: "{number} запроса ожидают вашего одобрения." },
+  "access.approvals.review": "Проверить",
   "access.waiting.ariaLabel": "Устройства, ждущие вашего согласия",
   "access.waiting.title": "Ждут вашего согласия",
   "access.cloudConsent.usingModel": "Использование {modelName}",

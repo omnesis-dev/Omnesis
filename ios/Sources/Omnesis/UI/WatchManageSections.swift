@@ -30,7 +30,7 @@ struct WatchPageControls {
     /// went on the Delivery page.
     var saysHere: Bool {
         switch lastAction {
-        case .pause, .resume, .restamp, .remove, .purge: true
+        case .pause, .resume, .restamp, .remove: true
         default: false
         }
     }
@@ -256,23 +256,16 @@ struct WatchDriftCard: View {
     }
 }
 
-/// The actions that end something, each behind a confirmation that says what
-/// is lost.
+/// What ends the watch, behind a confirmation that says what goes with it.
 @available(iOS 17.0, *)
 struct WatchPageMenu: View {
-    let page: WatchPage
     let busy: Bool
     let onRemove: () -> Void
-    let onPurge: () -> Void
 
     @State private var confirmRemove = false
-    @State private var confirmPurge = false
 
     var body: some View {
         Menu {
-            if canPurgePrivacySubscription(page.disclosure?.status ?? "") {
-                Button("Delete this record permanently", systemImage: "doc.badge.minus", role: .destructive) { confirmPurge = true }
-            }
             Button("Remove watch", systemImage: "trash", role: .destructive) { confirmRemove = true }
         } label: {
             Image(systemName: "ellipsis.circle")
@@ -285,17 +278,8 @@ struct WatchPageMenu: View {
         } message: {
             Text(String(localized:
                 """
-                It stops watching, and every firing it recorded goes with it. This cannot be undone.
-                """
-            ))
-        }
-        .alert("Delete this record permanently?", isPresented: $confirmPurge) {
-            Button("Delete", role: .destructive, action: onPurge)
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text(String(localized:
-                """
-                The watch stays. What goes is the record of what you approved and what it sent. This cannot be undone.
+                It stops watching, and any app it worked for can no longer ask about what it found. The matches it \
+                recorded are deleted; what was already shared stays on record. This can’t be undone.
                 """
             ))
         }

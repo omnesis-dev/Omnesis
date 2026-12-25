@@ -16937,6 +16937,64 @@
         }
       }
     },
+    "Answers to review": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Antworten zum Prüfen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Respuestas por revisar"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Réponses à examiner"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Risposte da esaminare"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "確認が必要な回答"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "검토할 답변"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Respostas para revisar"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ответы на проверку"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "待审核的回答"
+          }
+        }
+      }
+    },
     "Any agent the host says acts for %@ gets this level unless it is named. Name an agent with No access to keep it out.": {
       "localizations": {
         "de": {
@@ -17633,6 +17691,64 @@
         }
       }
     },
+    "Approvals waiting": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Offene Genehmigungen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aprobaciones pendientes"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Approbations en attente"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Approvazioni in attesa"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "承認待ち"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "승인 대기 중"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aprovações pendentes"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ожидают одобрения"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "待批准"
+          }
+        }
+      }
+    },
     "Approve change": {
       "localizations": {
         "de": {
@@ -18035,6 +18151,64 @@
           "stringUnit": {
             "state": "translated",
             "value": "批准时会打开 gateway 自己的页面，由你的 passkey 确认。"
+          }
+        }
+      }
+    },
+    "Apps asking to connect": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apps, die sich verbinden möchten"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apps que piden conectarse"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apps qui demandent à se connecter"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App che chiedono di connettersi"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "接続を求めているアプリ"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "연결을 요청한 앱"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apps pedindo para se conectar"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Приложения, которые просят доступ"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请求连接的应用"
           }
         }
       }
@@ -22679,6 +22853,64 @@
         }
       }
     },
+    "Changes to watch instructions": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Änderungen an Watch-Anweisungen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cambios en las instrucciones de watches"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modifications d’instructions de watches"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modifiche alle istruzioni dei watch"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Watchの指示の変更"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Watch 지침 변경"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alterações nas instruções de Watches"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Изменения инструкций Watch"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Watch 指令的更改"
+          }
+        }
+      }
+    },
     "Change…": {
       "localizations": {
         "de": {
@@ -25163,6 +25395,64 @@
           "stringUnit": {
             "state": "translated",
             "value": "Нужно подтвердить задачу Claude"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "待确认的 Claude 任务"
+          }
+        }
+      }
+    },
+    "Claude tasks to confirm": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Claude-Aufgaben zum Bestätigen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tareas de Claude por confirmar"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tâches Claude à confirmer"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Attività Claude da confermare"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "確認が必要なClaudeタスク"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "확인할 Claude 작업"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tarefas do Claude para confirmar"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Задачи Claude на подтверждение"
           }
         },
         "zh-Hans": {
@@ -32887,122 +33177,6 @@
         }
       }
     },
-    "Delete this record permanently": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Diesen Eintrag dauerhaft löschen"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Eliminar este registro para siempre"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Supprimer définitivement cet historique"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Elimina definitivamente questo registro"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "この記録を完全に削除"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "이 기록 영구 삭제"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Excluir este registro permanentemente"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Удалить запись навсегда"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "永久删除此记录"
-          }
-        }
-      }
-    },
-    "Delete this record permanently?": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Diesen Eintrag dauerhaft löschen?"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "¿Eliminar este registro permanentemente?"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Supprimer définitivement cet enregistrement ?"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Eliminare questo record definitivamente?"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "この記録を完全に削除しますか?"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "이 기록을 영구적으로 삭제하시겠습니까?"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Excluir este registro permanentemente?"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Удалить эту запись навсегда?"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "永久删除此记录？"
-          }
-        }
-      }
-    },
     "Delete this sweep?": {
       "localizations": {
         "de": {
@@ -34391,6 +34565,64 @@
           "stringUnit": {
             "state": "translated",
             "value": "设备"
+          }
+        }
+      }
+    },
+    "Devices asking to join": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Geräte, die beitreten möchten"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dispositivos que piden unirse"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Appareils qui demandent à rejoindre"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dispositivi che chiedono di aggiungersi"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "参加を求めているデバイス"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "연결을 요청한 기기"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dispositivos pedindo para entrar"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Устройства, которые просят подключиться"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请求加入的设备"
           }
         }
       }
@@ -49475,60 +49707,60 @@
         }
       }
     },
-    "It stops watching, and every firing it recorded goes with it. This cannot be undone.": {
+    "It stops watching, and any app it worked for can no longer ask about what it found. The matches it recorded are deleted; what was already shared stays on record. This can’t be undone.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Er überwacht nichts mehr, und alle aufgezeichneten Auslösungen werden mit gelöscht. Das kann nicht rückgängig gemacht werden."
+            "value": "Er überwacht nichts mehr, und keine App, für die er lief, kann noch nach seinen Funden fragen. Die aufgezeichneten Treffer werden gelöscht; was bereits geteilt wurde, bleibt im Protokoll. Das kann nicht rückgängig gemacht werden."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Deja de vigilar y se borran todos los disparos que registró. Esto no se puede deshacer."
+            "value": "Deja de vigilar, y ninguna app para la que trabajaba puede volver a preguntar por lo que encontró. Se borran las coincidencias que registró; lo que ya se compartió queda en el registro. Esto no se puede deshacer."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Elle cesse de surveiller, et tous les déclenchements enregistrés disparaissent avec elle. Cette action est irréversible."
+            "value": "Elle cesse de surveiller, et aucune app pour laquelle elle travaillait ne peut plus demander ce qu’elle a trouvé. Les correspondances enregistrées sont supprimées ; ce qui a déjà été partagé reste consigné. Cette action est irréversible."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Smette di controllare e con lui spariscono tutte le attivazioni registrate. L'operazione non può essere annullata."
+            "value": "Smette di controllare e nessuna app per cui lavorava può più chiedere cosa ha trovato. Le corrispondenze registrate vengono eliminate; ciò che è già stato condiviso resta nel registro. L’operazione non può essere annullata."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "監視を停止し、記録された発火もすべて削除されます。この操作は取り消せません。"
+            "value": "監視を停止し、利用していたアプリは見つかった内容について問い合わせできなくなります。記録された一致は削除されますが、すでに共有された内容の記録は残ります。この操作は取り消せません。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "감시를 멈추고 기록된 모든 발생도 함께 삭제됩니다. 되돌릴 수 없습니다."
+            "value": "감시를 멈추고, 이 Watch를 사용하던 앱은 찾은 내용에 대해 더 이상 물어볼 수 없습니다. 기록된 일치 항목은 삭제되지만 이미 공유된 내용은 기록에 남습니다. 되돌릴 수 없습니다."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ele para de monitorar, e todos os disparos registrados são apagados junto. Isso não pode ser desfeito."
+            "value": "Ele para de monitorar, e nenhum app para o qual trabalhava pode mais perguntar sobre o que encontrou. As correspondências registradas são apagadas; o que já foi compartilhado continua no registro. Isso não pode ser desfeito."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Он перестанет следить, и все записанные срабатывания будут удалены. Отменить это нельзя."
+            "value": "Он перестанет следить, и приложения, для которых он работал, больше не смогут спрашивать о найденном. Записанные совпадения будут удалены, а запись о том, чем уже поделились, сохранится. Отменить это нельзя."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "它将停止监视，记录的所有触发也会一并删除。此操作无法撤销。"
+            "value": "它将停止监视，使用它的应用也不能再询问它找到的内容。记录的匹配会被删除；已分享内容的记录会保留。此操作无法撤销。"
           }
         }
       }
@@ -58987,6 +59219,64 @@
         }
       }
     },
+    "New watches": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Neue Watches"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Watches nuevos"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nouvelles watches"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nuovi watch"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新しいWatch"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "새 Watch"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Novos Watches"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Новые Watch"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新的 Watch"
+          }
+        }
+      }
+    },
     "New watches can't be created": {
       "localizations": {
         "de": {
@@ -64783,6 +65073,64 @@
           "stringUnit": {
             "state": "translated",
             "value": "不会删除任何内容。要清除重复或残留的记录，请从头重新同步整个来源。"
+          }
+        }
+      }
+    },
+    "Nothing is waiting for you": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nichts wartet auf Sie"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No hay nada pendiente"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rien ne vous attend"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Niente in attesa"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "待っているものはありません"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "기다리는 항목이 없습니다"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nada esperando por você"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ничего не ожидает"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有等待你处理的内容"
           }
         }
       }
@@ -83633,122 +83981,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "撤销失败：%@"
-          }
-        }
-      }
-    },
-    "Revoke this watch's access": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Zugriff dieses Watch widerrufen"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Revocar el acceso de este Watch"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Révoquer l’accès de cette Watch"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Revoca l'accesso di questo Watch"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "このWatchのアクセス権を取り消す"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "이 Watch의 접근 권한 해지"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Revogar o acesso deste Watch"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Отозвать доступ этого Watch"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "撤销此 Watch 的访问权限"
-          }
-        }
-      }
-    },
-    "Revoke this watch's access?": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Zugriff dieses Watch widerrufen?"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "¿Revocar el acceso de este Watch?"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Révoquer l’accès de cette Watch ?"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Revocare l'accesso di questo Watch?"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "このWatchのアクセス権を取り消しますか?"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "이 Watch의 접근 권한을 해지하시겠습니까?"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Revogar o acesso deste Watch?"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Отозвать доступ этого Watch?"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "撤销此 Watch 的访问权限？"
           }
         }
       }
@@ -103125,64 +103357,6 @@
         }
       }
     },
-    "The record could not be deleted.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Der Eintrag konnte nicht gelöscht werden."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No se pudo eliminar el registro."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Impossible de supprimer l’enregistrement de la Watch."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Impossibile eliminare il registro."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "記録を削除できませんでした。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "기록을 삭제하지 못했습니다."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Não foi possível excluir o registro."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Не удалось удалить запись о Watch."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "无法删除该记录。"
-          }
-        }
-      }
-    },
     "The running code matches the release, and the enclave's keys are the attested ones": {
       "localizations": {
         "de": {
@@ -104629,122 +104803,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Watch 继续运行，但其触发不再发送到此任务。"
-          }
-        }
-      }
-    },
-    "The watch stays but stops waking the app. What it already sent is kept.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Der Watch bleibt bestehen, weckt die App aber nicht mehr. Was er bereits gesendet hat, bleibt erhalten."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "El Watch se conserva, pero deja de activar la app. Lo que ya envió se conserva."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "La Watch reste, mais ne réveille plus l’application. Ce qu’elle a déjà envoyé est conservé."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Il Watch resta, ma non attiva più l'app. Ciò che ha già inviato viene conservato."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Watchは残りますが、アプリを起動しなくなります。すでに送信した内容は保持されます。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Watch는 남지만 더 이상 앱을 깨우지 않습니다. 이미 보낸 내용은 유지됩니다."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "O Watch continua, mas deixa de acionar o app. O que ele já enviou é mantido."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Watch останется, но больше не будет вызывать приложение. То, что уже отправлено, сохранится."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "此 Watch 会保留，但不再唤醒该应用。已发送的内容会保留。"
-          }
-        }
-      }
-    },
-    "The watch stays. What goes is the record of what you approved and what it sent. This cannot be undone.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Der Watch bleibt. Gelöscht wird die Aufzeichnung darüber, was Sie genehmigt haben und was gesendet wurde. Das kann nicht rückgängig gemacht werden."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "El Watch se queda. Se borra el registro de lo que aprobaste y lo que envió. Esto no se puede deshacer."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "La Watch reste. Seule disparaît la trace de ce que vous avez approuvé et de ce qu’elle a envoyé. Cette action est irréversible."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Il Watch resta. Viene eliminata la registrazione di ciò che hai approvato e di ciò che ha inviato. L'operazione non può essere annullata."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Watchは残ります。削除されるのは、あなたが承認した内容と送信した内容の記録です。この操作は取り消せません。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Watch는 유지됩니다. 승인한 내용과 보낸 내용의 기록만 삭제됩니다. 되돌릴 수 없습니다."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "O Watch permanece. O que some é o registro do que você aprovou e do que ele enviou. Isso não pode ser desfeito."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Watch останется. Удалится запись о том, что вы одобрили и что было отправлено. Отменить это нельзя."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Watch 会保留。删除的是你批准内容和它发送内容的记录。此操作无法撤销。"
           }
         }
       }
@@ -121797,6 +121855,64 @@
           "stringUnit": {
             "state": "translated",
             "value": "当新设备请求加入时"
+          }
+        }
+      }
+    },
+    "When an app or a device needs your approval, it shows here.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wenn eine App oder ein Gerät Ihre Genehmigung braucht, erscheint es hier."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cuando una app o un dispositivo necesite tu aprobación, aparecerá aquí."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quand une app ou un appareil a besoin de votre approbation, cela s’affiche ici."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quando un’app o un dispositivo ha bisogno della tua approvazione, compare qui."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アプリやデバイスがあなたの承認を必要とすると、ここに表示されます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "앱이나 기기에 승인이 필요하면 여기에 표시됩니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quando um app ou dispositivo precisar da sua aprovação, ele aparecerá aqui."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Когда приложению или устройству понадобится ваше одобрение, это появится здесь."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当应用或设备需要你批准时，会显示在这里。"
           }
         }
       }

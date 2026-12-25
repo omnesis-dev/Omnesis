@@ -8,7 +8,9 @@ import { ConnectionRequestScreen } from "./connection-request.js";
 import { deviceIcon, DeviceRequestScreen, JoinRequestScreen } from "./device-request.js";
 import { HeldAnswerScreen } from "./held-answer.js";
 import { expiry, sentence } from "./shared.js";
+import { RequestScreen } from "./waiting.js";
 import { WatchChangeScreen, WatchRequestScreen } from "./watch-request.js";
+import { WatchScreen } from "./watches-page.js";
 import type { App } from "../../app/app.js";
 import type { Waiting } from "../../library/approvals.js";
 
@@ -27,6 +29,12 @@ export function requestScreen(app: App, item: Waiting): Screen {
       return new WatchRequestScreen(app, item);
     case "watchChange":
       return new WatchChangeScreen(app, item);
+    case "watchTask":
+      return new WatchScreen(app, {
+        id: item.request.watchId,
+        name: item.request.name,
+        status: "unread",
+      });
   }
 }
 
@@ -44,6 +52,8 @@ function rowName({ kind, request }: Waiting): string {
       return `approval-watch-request-${request.id}`;
     case "watchChange":
       return `approval-watch-change-${request.watchId}`;
+    case "watchTask":
+      return `approval-watch-task-${request.watchId}`;
     case "device":
       return `approval-device-${request.requestId}`;
     case "join":
@@ -86,6 +96,13 @@ function requestRow(app: App, item: Waiting): UiNode {
         subtitle: "Its assistant asked to change what it does when it fires",
         icon: { symbol: "watch" },
       });
+    case "watchTask":
+      return row({
+        title: `Send matches of “${item.request.name}” to a Claude task?`,
+        subtitle: "The task receives nothing until you confirm it",
+        maxLines: 2,
+        icon: { symbol: "watch" },
+      });
     case "device":
       return row({
         title: `${item.request.name} wants to use your library`,
@@ -102,15 +119,9 @@ function requestRow(app: App, item: Waiting): UiNode {
 }
 
 export type RequestsAbout = "assistants" | "devices" | "all";
-/** A page that lists requests itself, so that the strip above it does not repeat them. */
-export interface ShowsRequests {
-  readonly showsRequests: RequestsAbout;
-}
 
-export function isAbout({ kind }: Waiting, about: RequestsAbout | undefined): boolean {
-  if (about === undefined || about === "all") return about === "all";
-  return (kind === "device" || kind === "join") === (about === "devices");
-}
+const isAbout = ({ kind }: Waiting, about: RequestsAbout): boolean =>
+  about === "all" || (kind === "device" || kind === "join") === (about === "devices");
 
 /** The rows of one page's requests, or nothing while none waits. */
 export function waitingGroup(app: App, about: RequestsAbout): Children {
@@ -118,15 +129,32 @@ export function waitingGroup(app: App, about: RequestsAbout): Children {
   const items = approvals.waiting.filter((item) => isAbout(item, about));
   if (items.length === 0) return undefined;
   return ui.group(
-    { name: `waiting-${about}`, title: "Waiting for you" },
+    { name: `waiting-${about}`, ...(about === "all" ? {} : { title: "Waiting for you" }) },
     items.map((item) => requestRow(app, item)),
   );
 }
 
-/** Everything that waits for the owner, wherever it came from. */
-export class ApprovalsScreen extends Screen implements ShowsRequests {
-  readonly showsRequests = "all";
+export const approvalsTitle = "Approvals waiting";
 
+/** Goes to what waits: to the only request itself, or to the page that lists them all. */
+export function openApprovals(app: App): void {
+  const { nav } = app;
+  const [first, ...more] = app.library.approvals.waiting;
+  if (first && more.length === 0) {
+    const shown = nav.top instanceof RequestScreen && nav.top.item.key === first.key;
+    if (!shown) openRequest(app, first);
+    return;
+  }
+  if (!showsApprovals(app)) return nav.push(new ApprovalsScreen(app));
+  while (!(nav.top instanceof ApprovalsScreen)) nav.back();
+}
+
+/** Whether the page that lists everything is open, itself or behind a request opened from it. */
+export const showsApprovals = (app: App): boolean =>
+  app.nav.stack.some((page) => page instanceof ApprovalsScreen);
+
+/** Everything that waits for the owner, wherever it came from. */
+export class ApprovalsScreen extends Screen {
   constructor(private readonly app: App) {
     super();
     this.own(app.library.approvals.subscribe(() => this.changed()));
@@ -137,7 +165,7 @@ export class ApprovalsScreen extends Screen implements ShowsRequests {
     const { app } = this;
     const { approvals } = app.library;
     return ui.page(
-      { name: "approvals", title: "Waiting for you" },
+      { name: "approvals", title: approvalsTitle },
       approvals.failed &&
         ui.statusCard({
           name: "approvals-failure",
@@ -148,8 +176,8 @@ export class ApprovalsScreen extends Screen implements ShowsRequests {
         (!approvals.failed &&
           ui.empty({
             name: "approvals-none",
-            title: "Nothing waits for you",
-            message: "Requests from assistants and new devices show here as soon as they arrive.",
+            title: "Nothing is waiting for you",
+            message: "When an app or a device needs your approval, it shows here.",
             symbol: "check",
           })),
     );

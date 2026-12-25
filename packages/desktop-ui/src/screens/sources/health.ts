@@ -43,7 +43,7 @@ export function spokenError(text: string): string {
     : text;
 }
 
-export function needsAccess(health: MemberHealth): boolean {
+function needsAccess(health: MemberHealth): boolean {
   return (
     ACCESS_STATES.includes(health.state) ||
     health.remediation?.access?.status === "denied" ||
@@ -52,7 +52,7 @@ export function needsAccess(health: MemberHealth): boolean {
   );
 }
 
-export const needsSignIn = (health: MemberHealth): boolean =>
+const needsSignIn = (health: MemberHealth): boolean =>
   health.state === "needs-auth" ||
   (health.state === "error" && asksForSignIn(health.errorMessage ?? ""));
 const signInExpires = (health: MemberHealth): boolean => health.state === "auth-expiring";
@@ -89,12 +89,21 @@ export function spokenNotices(health: MemberHealth): readonly HealthNotice[] {
   );
 }
 
-export const failed = (health: MemberHealth): boolean =>
+const failed = (health: MemberHealth): boolean =>
   health.state === "stale" || (health.state === "error" && !waitsForConnection(health));
 
-/** Whether a source stopped until its owner does something. */
-export const needsAttention = (health: MemberHealth): boolean =>
-  needsAccess(health) || needsSignIn(health) || failed(health);
+/**
+ * The report that says what is wrong. A new attempt does not mean that a problem is over, so what
+ * was wrong still stands until the attempt ends or brings something in. An attempt needs a sign-in
+ * to start, so a lost one is over by then.
+ */
+function standing(health: MemberHealth): MemberHealth {
+  const { before } = health;
+  if (health.state !== "syncing" || !before || needsAccess(health) || needsSignIn(before)) {
+    return health;
+  }
+  return before.state === "error" && (health.progress?.processed ?? 0) > 0 ? health : before;
+}
 
 /** The report for each device that collects a source. */
 export const reports = (health: SourceHealth): readonly MemberHealth[] =>
@@ -141,9 +150,10 @@ export function sourceStatus(
   if (lost.some(({ id }) => all.some(({ deviceId }) => deviceId === id))) {
     return { kind: "attention", label: "Needs reconnecting" };
   }
-  if (all.some(needsAccess)) return { kind: "attention", label: "Needs permission" };
-  if (all.some(needsSignIn)) return { kind: "attention", label: "Sign in again" };
-  if (all.some(failed)) return { kind: "failed", label: "Needs attention" };
+  const problems = all.map(problemKind);
+  if (problems.includes("access")) return { kind: "attention", label: "Needs permission" };
+  if (problems.includes("signIn")) return { kind: "attention", label: "Sign in again" };
+  if (problems.includes("failure")) return { kind: "failed", label: "Needs attention" };
   if (syncing) {
     const fraction = progressFraction(syncing);
     return {
@@ -154,7 +164,7 @@ export function sourceStatus(
           : `Collecting ${app.formats.number(fraction, { style: "percent", maximumFractionDigits: 0 })}`,
     };
   }
-  if (all.some(signInExpires)) return { kind: "attention", label: "Sign in soon" };
+  if (problems.includes("expiring")) return { kind: "attention", label: "Sign in soon" };
   if (all.some((report) => waitsForConnection(report)) || health.state === "rate-limited") {
     return { kind: "info", label: "Retrying soon" };
   }
@@ -197,11 +207,18 @@ function steps(health: MemberHealth, notice: HealthNotice | undefined): string[]
     : [...list];
 }
 
-export function problemKind(report: MemberHealth): SourceProblem["kind"] | undefined {
+export function problemKind(health: MemberHealth): SourceProblem["kind"] | undefined {
+  const report = standing(health);
   if (needsAccess(report)) return "access";
   if (needsSignIn(report)) return "signIn";
   if (failed(report)) return "failure";
   return signInExpires(report) ? "expiring" : undefined;
+}
+
+/** Whether a source stopped until its owner does something. */
+export function needsAttention(health: MemberHealth): boolean {
+  const kind = problemKind(health);
+  return kind !== undefined && kind !== "expiring";
 }
 
 function technicalText({ remediation, notices, errorMessage }: MemberHealth): string | undefined {
@@ -216,9 +233,10 @@ function technicalText({ remediation, notices, errorMessage }: MemberHealth): st
 /** What stops a source, for each device where it does. */
 export function sourceProblems(source: SourceRow, health: SourceHealth): SourceProblem[] {
   if (!source.enabled) return [];
-  return reports(health).flatMap((report): SourceProblem[] => {
-    const kind = problemKind(report);
+  return reports(health).flatMap((member): SourceProblem[] => {
+    const kind = problemKind(member);
     if (!kind) return [];
+    const report = standing(member);
     const notice =
       report.notices?.find(({ severity }) => severity === "error") ?? report.notices?.[0];
     return [

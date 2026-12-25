@@ -2132,4 +2132,13 @@
     <string name="home_notices_less">表示を減らす</string>
     <string name="judge_same_person_question">同じ人ですか?</string>
     <string name="judge_individuals_question">どちらも人ですか?</string>
+    <string name="approvals_waiting">承認待ち</string>
+    <string name="approvals_devices">参加を求めているデバイス</string>
+    <string name="approvals_access">接続を求めているアプリ</string>
+    <string name="approvals_answers">確認が必要な回答</string>
+    <string name="approvals_watches">新しいWatch</string>
+    <string name="approvals_changes">Watchの指示の変更</string>
+    <string name="approvals_tasks">確認が必要なClaudeタスク</string>
+    <string name="approvals_empty_title">待っているものはありません</string>
+    <string name="approvals_empty_body">アプリやデバイスがあなたの承認を必要とすると、ここに表示されます。</string>
 </resources>

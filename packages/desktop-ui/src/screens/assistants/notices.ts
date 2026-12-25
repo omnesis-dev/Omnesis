@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { ui, type UiNode } from "../../runtime/element.js";
-import { ApprovalsScreen, isAbout, openRequest, type ShowsRequests } from "./approvals-page.js";
+import { openRequest } from "./approvals-page.js";
 import { RequestScreen } from "./waiting.js";
 import type { App } from "../../app/app.js";
 import type { Approvals, Waiting, WaitingKind } from "../../library/approvals.js";
@@ -15,6 +14,7 @@ const notices: { readonly [K in WaitingKind]: string } = {
   join: "A device is asking to use your library.",
   watchRequest: "An assistant is asking to watch for something in your library.",
   watchChange: "An assistant is asking to change what one of its watches does.",
+  watchTask: "An assistant is asking to send what a watch finds to a Claude task.",
 };
 const PREFIX = "omnesis.approval.";
 const kinds = Object.keys(notices) as WaitingKind[];
@@ -138,37 +138,4 @@ export class ApprovalNotices {
       app.run(app.call("toast", { text: "That request was already answered or has expired." }));
     }
   }
-}
-
-/** Whether the owner is already answering a request, or the page in front lists it. */
-function isShown(app: App, item: Waiting): boolean {
-  const { top, stack } = app.nav;
-  if (stack.some((page) => page instanceof RequestScreen && page.item.key === item.key))
-    return true;
-  if (top === undefined || top instanceof RequestScreen) return false;
-  return isAbout(item, (top as Partial<ShowsRequests>).showsRequests);
-}
-
-/** The strip above every page while something waits that the page in front does not show. */
-export function approvalStrip(app: App): UiNode | undefined {
-  const approvals = app.session.library?.approvals;
-  if (!approvals) return undefined;
-  const waiting = approvals.waiting.filter((item) => !isShown(app, item));
-  const [first] = waiting;
-  if (!first) return undefined;
-  const single = waiting.length === 1;
-  return ui.statusCard({
-    key: "approval-strip",
-    name: "approval-strip",
-    kind: "attention",
-    title: single
-      ? notices[first.kind]
-      : `${app.formats.number(waiting.length)} requests are waiting for your approval.`,
-    actions: ui.button({
-      name: "approval-strip-review",
-      title: "Review",
-      style: "suggested",
-      onActivate: () => (single ? openRequest(app, first) : app.nav.push(new ApprovalsScreen(app))),
-    }),
-  });
 }

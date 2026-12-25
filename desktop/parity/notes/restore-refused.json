@@ -1,0 +1,6 @@
+{
+  "area": "lifecycle",
+  "changed": "shared",
+  "status": "pending",
+  "reason": "When a replacement was refused before it began, the shared page says why and offers to choose the backup again. In the Mac app RestoreBackupFlow.swift leaves publicationRequested set while the restore status is idle, so Check restoration status shows the same page again until the owner closes it. The list of choices before the restore names only the models that were chosen; RestoreReviewView.swift also lists every role without one."
+}

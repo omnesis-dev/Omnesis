@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { StubApprovals } from "../../testing/approvals-stub.js";
 import { openTestApp, type TestApplication } from "../../testing/harness.js";
 import { readyState, refusal } from "../../testing/library-stub.js";
-import { approvalsScreen, approvalStrip } from "./index.js";
+import { approvalsScreen } from "./index.js";
 import type { App } from "../../app/app.js";
 
 const soon = Date.now() + 9 * 60_000;
@@ -72,7 +72,7 @@ describe("requests as they arrive", () => {
     answers(answer);
     await arrive("answers");
     expect(ui.get("approval-answer-a1").props.title).toBe("Desk helper wants an answer");
-    expect(app.library.approvals).toMatchObject({ assistantCount: 1, deviceCount: 0 });
+    expect(app.library.approvals.count).toBe(1);
     answers();
     await arrive("answers");
     expect(ui.find("approval-answer-a1")).toBeUndefined();
@@ -234,7 +234,7 @@ describe("a new device", () => {
     });
     await vi.waitFor(() => expect(ui.find("passkey-message")).toBeUndefined(), { timeout: 20_000 });
     expect(decisions().at(-1)?.headers).toEqual({ "x-omnesis-step-up": "s1" });
-    expect(app.library.approvals.deviceCount).toBe(0);
+    expect(app.library.approvals.count).toBe(0);
   });
 
   it("changes nothing when the passkey is cancelled", async () => {
@@ -252,7 +252,7 @@ describe("a new device", () => {
     await ui.act("passkey-cancel");
     expect(decisions()).toHaveLength(1);
     expect(ui.get("decision-failure").props.kind).toBe("info");
-    expect(app.library.approvals.deviceCount).toBe(1);
+    expect(app.library.approvals.count).toBe(1);
   });
 
   it("offers to make every new device ask after one was refused", async () => {
@@ -333,7 +333,26 @@ describe("watches", () => {
   });
 });
 
-describe("notifications and the strip", () => {
+describe("a Claude task an assistant named for its watch", () => {
+  it("waits in the list, and opens the watch that asks to confirm it", async () => {
+    library.on("GET", "/status", { lab: { watches: true } });
+    library.on("GET", "/admin/watch/pending-decisions", {
+      instructionChanges: 0,
+      taskConfirmations: 1,
+      watchIds: ["w9"],
+    });
+    library.on("GET", "/admin/watch/watches", {
+      watches: [{ id: "w9", name: "ferry", label: "Ferry news", awaitingTaskConfirmation: true }],
+    });
+    await open();
+    expect(app.library.approvals.count).toBe(1);
+    expect(ui.get("approval-watch-task-w9").props.title).toContain("Ferry news");
+    await ui.act("approval-watch-task-w9");
+    expect(ui.page).toMatchObject({ name: "watch", props: { title: "Ferry news" } });
+  });
+});
+
+describe("notifications", () => {
   const posted = () => ui.calls.filter(({ method }) => method === "notify");
 
   it("says nothing about what already waited, and tells each new request once", async () => {
@@ -374,7 +393,7 @@ describe("notifications and the strip", () => {
     answers(answer);
     await arrive("answers");
     expect(ui.calls.some(({ method }) => method === "withdrawNotification")).toBe(false);
-    await ui.act("approval-strip-review");
+    await ui.act("sidebar-approvals");
     expect(ui.page.name).toBe("held-answer");
     expect(ui.calls).toContainEqual({
       method: "withdrawNotification",
@@ -417,20 +436,5 @@ describe("notifications and the strip", () => {
     });
     await ui.settle();
     expect(ui.calls.some(({ method }) => method === "toast")).toBe(true);
-  });
-
-  it("draws the strip over pages that do not list the request themselves", async () => {
-    answers(answer);
-    await open();
-    expect(approvalStrip(app)).toBeUndefined();
-    app.show("search");
-    await ui.settle();
-    expect(approvalStrip(app)?.props).toMatchObject({
-      kind: "attention",
-      title: "An assistant is waiting for your approval to receive an answer.",
-    });
-    answers();
-    await arrive("answers");
-    expect(approvalStrip(app)).toBeUndefined();
   });
 });

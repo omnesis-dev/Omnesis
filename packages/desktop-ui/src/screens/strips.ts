@@ -3,7 +3,6 @@
 
 import { z } from "zod";
 import { ui, type UiNode } from "../runtime/element.js";
-import { approvalStrip } from "./assistants/index.js";
 import { updatesScreen } from "./lifecycle/index.js";
 import { showSource } from "./links.js";
 import { accessIssues } from "./sources/index.js";
@@ -13,12 +12,10 @@ const REMINDER_OFF = "powerReminderOff";
 
 /**
  * What needs the owner, above whichever page is in front: at most one matter of this computer, then
- * requests that wait, then the last failure.
+ * the last failure. Requests that wait have their own row in the sidebar.
  */
 export function strips(app: App): UiNode[] {
-  return [matter(app), approvalStrip(app), failureStrip(app)].filter(
-    (strip) => strip !== undefined,
-  );
+  return [matter(app), failureStrip(app)].filter((strip) => strip !== undefined);
 }
 
 function matter(app: App): UiNode | undefined {

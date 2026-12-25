@@ -250,9 +250,6 @@ internal fun Resources.watchPausedByLabel(page: WatchPage): String? = when {
 private fun Resources.watchAgentName(page: WatchPage): String =
     watchAppName(page.externalAgent, page.disclosure) ?: getString(R.string.watch_the_agent)
 
-/** Only a record that already ended can be deleted. */
-internal fun canPurgePrivacySubscription(status: String?): Boolean = status == "revoked" || status == "expired"
-
 /** One line of a watch's story: asked for, decided, changed. [at] is null for an undated one. */
 internal data class WatchDecisionEntry(val id: String, val sentence: String, val at: Long?)
 

@@ -17,10 +17,8 @@ vi.mock("../api.js", () => ({
   listSubscriptionApprovals: vi.fn(),
   listWatchV2Firings: vi.fn(),
   listWatchV2Watches: vi.fn(),
-  purgePrivacySubscription: vi.fn(),
   restampWatchV2Watch: vi.fn(),
   restampWatchV2Watches: vi.fn(),
-  revokePrivacySubscription: vi.fn(),
 }));
 
 // @ts-expect-error — portal is plain JS without sibling declarations.
@@ -31,7 +29,6 @@ import {
   getPrivacySubscriptionFiring,
   getSubscriptionApproval,
   getWatchV2Watch,
-  revokePrivacySubscription,
 } from "../api.js";
 // @ts-expect-error — portal is plain JS without sibling declarations.
 import { DriftedWatchesBanner, resolveWatchDetail } from "./watches.js";
@@ -56,11 +53,8 @@ import {
 // @ts-expect-error — portal is plain JS without sibling declarations.
 import { formatPrivacyTimeOfDay } from "./shared/privacy-vocabulary.js";
 // @ts-expect-error — portal is plain JS without sibling declarations.
-import { revokePrivacySubscriptionRequest } from "./watches/revoke.js";
 // @ts-expect-error — portal is plain JS without sibling declarations.
 import {
-  canPurgePrivacySubscription,
-  canRevokePrivacySubscription,
   displayedWatchStatus,
   installedWatchDelivery,
   installedWatchDocument,
@@ -390,39 +384,6 @@ describe("subscription privacy surfaces", () => {
     ).toBeNull();
   });
 
-  test("reconciles a lost revoke response without repeating the mutation", async () => {
-    vi.mocked(revokePrivacySubscription).mockClear();
-    vi.mocked(getPrivacySubscription).mockClear();
-    vi.mocked(revokePrivacySubscription).mockRejectedValueOnce(
-      new Error("Connection closed before the response arrived."),
-    );
-    vi.mocked(getPrivacySubscription).mockResolvedValueOnce({
-      subscription: { ...SUBSCRIPTION, status: "revoked" },
-    });
-
-    await expect(
-      revokePrivacySubscriptionRequest(SUBSCRIPTION.id),
-    ).resolves.toMatchObject({ id: SUBSCRIPTION.id, status: "revoked" });
-    expect(revokePrivacySubscription).toHaveBeenCalledTimes(1);
-    expect(getPrivacySubscription).toHaveBeenCalledTimes(1);
-  });
-
-  test("preserves the original revoke failure when reconciliation is non-terminal", async () => {
-    vi.mocked(revokePrivacySubscription).mockClear();
-    vi.mocked(getPrivacySubscription).mockClear();
-    const actionFailure = new Error("Revoke response was lost.");
-    vi.mocked(revokePrivacySubscription).mockRejectedValueOnce(actionFailure);
-    vi.mocked(getPrivacySubscription).mockResolvedValueOnce({
-      subscription: { ...SUBSCRIPTION, status: "active" },
-    });
-
-    await expect(
-      revokePrivacySubscriptionRequest(SUBSCRIPTION.id),
-    ).rejects.toBe(actionFailure);
-    expect(revokePrivacySubscription).toHaveBeenCalledTimes(1);
-    expect(getPrivacySubscription).toHaveBeenCalledTimes(1);
-  });
-
   test("renders exact condition and reaction while explaining identifier-only delivery", () => {
     const nodes = expandToHostNodes(SubscriptionApprovalDetail({
       approval: SUBSCRIPTION_APPROVAL,
@@ -573,22 +534,6 @@ describe("subscription privacy surfaces", () => {
       liveness: "empty",
       horizonMs: 30 * DAY_MS,
     }, now)).toBe("Does not match right now · no matching data yet");
-  });
-
-  test("offers revoke for every non-purged-terminal watch status", () => {
-    // Denied included: denial leaves the watch open to revision, so revoking
-    // it is the operator's path to making it purgeable.
-    expect(
-      ["pending_approval", "active", "paused", "denied"].map(canRevokePrivacySubscription),
-    ).toEqual([true, true, true, true]);
-    expect(["revoked", "expired"].map(canRevokePrivacySubscription)).toEqual([false, false]);
-  });
-
-  test("offers permanent delete only once a record is terminal", () => {
-    expect(["revoked", "expired"].map(canPurgePrivacySubscription)).toEqual([true, true]);
-    expect(
-      ["pending_approval", "active", "paused", "denied"].map(canPurgePrivacySubscription),
-    ).toEqual([false, false, false, false]);
   });
 
   test("a firing's page says what happened, where it went and what the agent did, in that order", () => {
@@ -836,8 +781,6 @@ describe("one watch, one page", () => {
         watch: { ...INSTALLED_WATCH, disclosure: WAKE_DISCLOSURE },
         firings: [],
         onRemove: vi.fn(),
-        onRevoke: vi.fn(),
-        onPurge: vi.fn(),
         ...props,
       }),
     );
@@ -912,10 +855,7 @@ describe("one watch, one page", () => {
     for (const tab of ["activity", "delivery"]) {
       const nodes = detail({ tab });
       const menu = nodes.find((node) => node.tag === "<RowActionMenu>");
-      expect(menu?.props.items.map((item: any) => item.label)).toEqual([
-        "Revoke this watch’s access",
-        "Remove watch",
-      ]);
+      expect(menu?.props.items.map((item: any) => item.label)).toEqual(["Remove watch"]);
       const text = nodes.map((node) => node.text).join(" ");
       expect(text).not.toContain("Manage watch");
     }

@@ -28,7 +28,6 @@ export interface DesktopRestoreProtectionIdentity {
   root: DesktopRootIdentity;
   keyDigest: string;
   markerDigest: string;
-  rootChangeTime: string;
 }
 /** No setup, key creation, mirror repair or root replacement is permitted here. */
 export class DesktopRestoreProtection {
@@ -71,7 +70,6 @@ export class DesktopRestoreProtection {
     if (install?.mode !== "home" || install.phase !== "configured")
       throw new Error(desktopText("Restore a backup on this Mac's configured library home"));
     const root = await desktopRootIdentity(profile);
-    const directoryBefore = await lstat(profile.configDir, { bigint: true });
     if (!root) throw new Error("The managed library is unavailable");
     const options = {
       backend: desktopSecretBackend,
@@ -122,16 +120,12 @@ export class DesktopRestoreProtection {
     if (!sameDesktopRoot(root, await desktopRootIdentity(profile)))
       throw new Error("The managed library changed; preview the backup again");
     signal.throwIfAborted();
-    const directoryAfter = await lstat(profile.configDir, { bigint: true });
-    if (directoryBefore.ctimeNs !== directoryAfter.ctimeNs)
-      throw new Error("The managed library changed during inspection");
     const bytes = installRootKeyBytes(key);
     try {
       return new DesktopRestoreProtection(key, {
         root,
         keyDigest: createHash("sha256").update(bytes).digest("hex"),
         markerDigest: markers.digest("hex"),
-        rootChangeTime: String(directoryAfter.ctimeNs),
       });
     } finally {
       bytes.fill(0);
@@ -144,12 +138,11 @@ export class DesktopRestoreProtection {
     if (!this.#key) throw new Error("The library key is no longer held for this restore");
     return this.#key;
   }
+  /**
+   * Whether this is the library the owner reviewed: the same folder, key and salted encryption
+   * markers. Its files may differ, because the library keeps running until the restore stops it.
+   */
   matches(expected: DesktopRestoreProtectionIdentity): boolean {
-    return (
-      this.matchesProtection(expected) && this.#identity.rootChangeTime === expected.rootChangeTime
-    );
-  }
-  matchesProtection(expected: DesktopRestoreProtectionIdentity): boolean {
     return (
       sameDesktopRoot(this.#identity.root, expected.root) &&
       this.#identity.keyDigest === expected.keyDigest &&

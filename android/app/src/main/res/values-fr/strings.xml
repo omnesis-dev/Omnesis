@@ -2146,4 +2146,13 @@
     <string name="home_notices_less">Afficher moins</string>
     <string name="judge_same_person_question">S’agit-il de la même personne ?</string>
     <string name="judge_individuals_question">S’agit-il bien de deux personnes ?</string>
+    <string name="approvals_waiting">Approbations en attente</string>
+    <string name="approvals_devices">Appareils qui demandent à rejoindre</string>
+    <string name="approvals_access">Apps qui demandent à se connecter</string>
+    <string name="approvals_answers">Réponses à examiner</string>
+    <string name="approvals_watches">Nouvelles watches</string>
+    <string name="approvals_changes">Modifications d’instructions de watches</string>
+    <string name="approvals_tasks">Tâches Claude à confirmer</string>
+    <string name="approvals_empty_title">Rien ne vous attend</string>
+    <string name="approvals_empty_body">Quand une app ou un appareil a besoin de votre approbation, cela s’affiche ici.</string>
 </resources>

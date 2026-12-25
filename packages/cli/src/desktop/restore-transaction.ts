@@ -130,11 +130,7 @@ export async function applyDesktopRestoreTransaction(
       mutated = false;
     let intent: DesktopRestoreIntent | undefined;
     try {
-      if (
-        !(plan.adoptedOperationId
-          ? protection.matchesProtection(plan.protection)
-          : protection.matches(plan.protection))
-      )
+      if (!protection.matches(plan.protection))
         throw new Error("The library changed; preview this backup again before restoring");
       if (!plan.adoptedOperationId) await retainDesktopRestoreBeforeReplacement(profile, signal);
       const backupRuntime = await captureDesktopRestoreBackupRuntime(profile);

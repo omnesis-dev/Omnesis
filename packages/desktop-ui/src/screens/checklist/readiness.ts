@@ -3,10 +3,11 @@
 
 import { usesLibraryOnly } from "../../app/lifecycle.js";
 import { Model } from "../../runtime/model.js";
-import { needsAccess, needsAttention, reports } from "../sources/health.js";
+import { needsAttention, problemKind, reports } from "../sources/health.js";
 import { policyOf } from "../sources/actions.js";
 import type { App } from "../../app/app.js";
 import type { LifecycleState } from "../../app/lifecycle.js";
+import type { Library } from "../../library/library.js";
 import type { Readiness } from "../library-status.js";
 import type { ComputerState } from "../../protocol/host.js";
 
@@ -15,6 +16,8 @@ const COMPUTER_MS = 30_000;
 const RENEWAL_MS = 15_000;
 /** How long the background part of this computer may be away before it counts as disconnected. */
 const OFFLINE_MS = 60_000;
+/** The same for one not heard from since the library opened: it starts after the library does. */
+const START_MS = 180_000;
 /** How often to look for it meanwhile: it is usually back within seconds of a start. */
 const RETURN_MS = 3_000;
 
@@ -55,6 +58,8 @@ export class ChecklistReadiness extends Model implements Readiness {
   readonly #known = new Map<RequirementId, Finding>();
   #installation: string | undefined;
   #offlineSince: number | undefined;
+  /** The open library that has already heard from the background part of this computer. */
+  #heardBy: Library | undefined;
   #closedSince: number | undefined;
 
   constructor(app: App) {
@@ -232,7 +237,7 @@ export class ChecklistReadiness extends Model implements Readiness {
       );
     });
     if (id === "access") {
-      return own.some(needsAccess)
+      return own.some((report) => problemKind(report) === "access")
         ? {
             state: "attention",
             title: "Omnesis needs your permission",
@@ -240,14 +245,15 @@ export class ChecklistReadiness extends Model implements Readiness {
           }
         : READY;
     }
-    return own.some((report) => needsAttention(report) && !needsAccess(report))
+    return own.some((report) => needsAttention(report) && problemKind(report) !== "access")
       ? { state: "attention", title: "A source needs you" }
       : READY;
   }
 
   /** Whether the library still hears from the part of Omnesis that collects here. */
   #connected(state: LifecycleState): Finding {
-    const { sources, devices, api } = this.#app.library;
+    const { library } = this.#app;
+    const { sources, devices, api } = library;
     if (usesLibraryOnly(state)) return READY;
     if (!sources || !devices) return CHECKING;
     const local = api.connection.collectorDeviceId;
@@ -258,10 +264,12 @@ export class ChecklistReadiness extends Model implements Readiness {
       local !== undefined && (!device || device.revokedAt != null || device.needsPairing === true);
     if (device && !refused && device.online !== false) {
       this.#offlineSince = undefined;
+      this.#heardBy = library;
       return READY;
     }
     this.#offlineSince ??= Date.now();
-    if (!refused && Date.now() - this.#offlineSince < OFFLINE_MS) return CHECKING;
+    const allowed = this.#heardBy === library ? OFFLINE_MS : START_MS;
+    if (!refused && Date.now() - this.#offlineSince < allowed) return CHECKING;
     return {
       state: "attention",
       title: `${this.#app.words.ThisComputer} needs to reconnect`,
