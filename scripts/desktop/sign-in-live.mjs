@@ -22,6 +22,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import { networkInterfaces, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { setTimeout } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "../..");
@@ -133,6 +134,8 @@ async function main(command) {
     if (existsSync(configDir)) {
       spawnSync(join(ROOT, "scripts/synth-gateway.sh"), ["stop"], { env, stdio: "ignore" });
       spawnSync(join(ROOT, "scripts/ci/native-live-fixture.sh"), ["stop"], { env });
+      // The collector logs its last lines after the script that stopped it has returned.
+      await setTimeout(2_000);
     }
     rmSync(base, { recursive: true, force: true });
   }
