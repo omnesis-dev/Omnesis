@@ -265,6 +265,15 @@ describe("PictureRenderer — HEIC", () => {
     expect(calls.map((call) => call.command)).toEqual(["sips", "heif-convert"]);
   });
 
+  test("is not turned again by the orientation tag the tool leaves on upright pixels", async () => {
+    const upright = await halves(1600, 1200).withMetadata({ orientation: 6 }).jpeg().toBuffer();
+    const runTool: PictureToolRunner = async (_command, args) =>
+      writeFileSync(args.at(-1)!, upright);
+    const rendering = await renderer({ platform: "linux", runTool }).render(heicHeader(1600, 1200));
+    expect(rendering).toMatchObject({ shape: { width: 1600, height: 1200 } });
+    expect(copyOf(rendering)).toMatchObject({ width: 768, height: 576 });
+  });
+
   test("has no copy where the tool is missing, which is not the picture's fault", async () => {
     let runs = 0;
     const without = renderer({

@@ -159,7 +159,7 @@ export class PictureRenderer {
       return converted === "unavailable"
         ? { kind: "unavailable" }
         : converted
-          ? await this.decode(sharp, converted, wanted)
+          ? await this.decode(sharp, converted, wanted, true)
           : { kind: "undecodable" };
     } finally {
       this.release();
@@ -170,6 +170,8 @@ export class PictureRenderer {
     sharp: SharpFactory,
     data: Uint8Array,
     wanted: (shape: PictureShape) => boolean,
+    /** The pixels are upright already, whatever an orientation tag says. */
+    upright = false,
   ): Promise<PictureRendering> {
     const maxPixels = sniffPicture(data) === "jpeg" ? MAX_JPEG_PIXELS : MAX_OTHER_PIXELS;
     const open = (): Sharp =>
@@ -185,8 +187,7 @@ export class PictureRenderer {
         return { kind: "undecodable" };
       }
       const shape: PictureShape = {
-        width: header.autoOrient.width,
-        height: header.autoOrient.height,
+        ...(upright ? { width: header.width, height: header.height } : header.autoOrient),
         // A TIFF's pages are pages; a GIF's or a WebP's are frames.
         animated: (header.pages ?? 1) > 1 && (header.format === "gif" || header.format === "webp"),
       };
@@ -194,8 +195,8 @@ export class PictureRenderer {
       for (const quality of JPEG_QUALITIES) {
         // No `keepMetadata`: without it the output carries no EXIF, XMP or
         // IPTC, and colours are converted to sRGB.
-        const { data: bytes, info } = await open()
-          .autoOrient()
+        const source = upright ? open() : open().autoOrient();
+        const { data: bytes, info } = await source
           .resize({
             width: SMALL_COPY_MAX_SIDE,
             height: SMALL_COPY_MAX_SIDE,
@@ -227,7 +228,11 @@ export class PictureRenderer {
     }
   }
 
-  /** A HEIC or BMP picture as a JPEG, made by a tool outside this process. */
+  /**
+   * A HEIC or BMP picture as a JPEG, made by a tool outside this process. The
+   * tool turns the pixels upright, and `heif-convert` still copies the photo's
+   * orientation tag, so that tag must not be applied to what it wrote.
+   */
   private async convert(
     data: Uint8Array,
     format: "heic" | "bmp",
