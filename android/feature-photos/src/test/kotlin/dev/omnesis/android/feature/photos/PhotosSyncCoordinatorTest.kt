@@ -3,7 +3,9 @@
 
 package dev.omnesis.android.feature.photos
 
+import android.app.job.JobScheduler
 import android.content.ContentValues
+import android.content.Context
 import android.provider.MediaStore
 import androidx.test.core.app.ApplicationProvider
 import dev.omnesis.android.transport.RefusalPolicy
@@ -185,6 +187,23 @@ class PhotosSyncCoordinatorTest {
         advanceUntilIdle()
         assertEquals(0, server.requestCount)
         assertEquals(listOf("syncing", "error"), eventStates())
+    }
+
+    @Test
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun `a session start watches for new photos again only while Photos is on`() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val scheduler = context.getSystemService(JobScheduler::class.java)
+        val settings = PhotosSettings(InMemoryKeyValueStore())
+        val c = coordinator(settings, prepareSync = { error("no gateway in this test") })
+
+        PhotosIntegration(context, settings).launchInitialSync(c, this)
+        assertNull(scheduler.getPendingJob(PhotosMediaObserverJobService.JOB_ID))
+
+        settings.photosEnabled = true
+        PhotosIntegration(context, settings).launchInitialSync(c, this)
+        assertNotNull(scheduler.getPendingJob(PhotosMediaObserverJobService.JOB_ID))
+        advanceUntilIdle()
     }
 
     @Test
