@@ -17,7 +17,6 @@ import androidx.test.filters.LargeTest
 import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
-import androidx.test.uiautomator.BySelector
 import androidx.test.uiautomator.UiObject2
 import java.util.regex.Pattern
 import org.junit.After
@@ -98,11 +97,6 @@ class ChosenPhotosJourneyTest : JourneyTest() {
             (device.currentPackageName == app).also { if (!it) device.pressBack() }
         }
         device.pressBack()
-    }
-
-    private fun tapSystem(selector: BySelector) {
-        waitUntil(STEP_TIMEOUT_MS, { "Android never showed $selector" }) { device.hasObject(selector) }
-        device.findObject(selector).click()
     }
 
     /** One sync asked for on the Settings page, seen through to its end. */

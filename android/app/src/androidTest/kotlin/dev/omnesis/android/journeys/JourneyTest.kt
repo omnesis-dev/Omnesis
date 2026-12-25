@@ -19,6 +19,8 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.rule.GrantPermissionRule
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.BySelector
 import androidx.test.uiautomator.UiDevice
 import dev.omnesis.android.DebugPairingSeed
 import dev.omnesis.android.MainActivity
@@ -91,6 +93,20 @@ abstract class JourneyTest {
         } catch (timeout: ComposeTimeoutException) {
             throw AssertionError(failure(), timeout)
         }
+    }
+
+    /** Taps what Android itself shows: a permission question, its photo picker, its settings. */
+    protected fun tapSystem(
+        selector: BySelector,
+        failure: String = "Android never showed $selector",
+        timeoutMs: Long = STEP_TIMEOUT_MS,
+    ) {
+        waitUntil(timeoutMs, { failure }) {
+            // A system app that stalled while the emulator booted leaves its "isn't responding" window over everything else.
+            device.findObject(By.res("android:id/aerr_wait"))?.click()
+            device.hasObject(selector)
+        }
+        device.findObject(selector).click()
     }
 
     protected fun onScreen(matcher: SemanticsMatcher): Boolean =
