@@ -8,12 +8,26 @@ import XCTest
 /// Managing a source that already exists: its devices, a resync of one of
 /// them, its history import, and page capture.
 extension PreviewSnapshotTests {
-    private func sourceDetail(_ source: SourceRecord) -> some View {
+    private func sourceDetail(
+        _ source: SourceRecord,
+        outcomes: [SourceDetailAction: ActionOutcome] = [:],
+        setup: ((inout SourceOffer) -> Void)? = nil
+    )
+        -> some View {
         let devices = SourceAdminPreviewData.devices
+        let catalogue = setup.map { change in
+            var offer = SourceOffer(id: source.type, name: "Notes", provider: .init(id: "notes", name: "Notes"))
+            change(&offer)
+            let listed = ListedSource(id: source.id, type: source.type, accountId: source.accountId, deviceId: source.deviceId)
+            return SourceCatalogue(offers: [offer], sources: [listed])
+        }
         return NavigationStack {
             SourceDetailView(
                 sourceId: source.id,
-                admin: SourceAdminModel(devices: devices, descriptor: SourceAdminPreviewData.descriptor)
+                admin: SourceAdminModel(
+                    devices: devices, descriptor: SourceAdminPreviewData.descriptor, catalogue: catalogue
+                ),
+                outcomes: outcomes
             )
         }
         .environment(AppStore.preview(
@@ -29,12 +43,70 @@ extension PreviewSnapshotTests {
         snapshot(sourceDetail(SourceAdminPreviewData.exclusive), name: "source-admin-one-device")
     }
 
+    /// What setting the type up again adds, from the page of the source there is.
+    func testSourceSetsUpAnother() {
+        let source = SourceAdminPreviewData.exclusive
+        let wholePage = CGSize(width: 393, height: 1250)
+        snapshot(sourceDetail(source) { _ in }, name: "source-admin-another-account", size: wholePage)
+        snapshot(
+            sourceDetail(source) {
+                $0.singleInstance = true
+                $0.multiDeviceMode = "partitioned"
+            },
+            name: "source-admin-another-device",
+            size: wholePage
+        )
+    }
+
+    func testSourceAdminOutcomesStayBesideWhatWasPressed() {
+        let source = SourceAdminPreviewData.partitioned
+        let outcomes: [SourceDetailAction: ActionOutcome] = [
+            .sync: .init(text: "Sync sent to studio-mac; failed on travel-laptop (offline)", failed: true),
+            .pause: .init(text: "Omnesis did not answer. Try again.", failed: true),
+            .remove: .init(text: "Omnesis did not answer. Try again.", failed: true),
+        ]
+        snapshot(
+            sourceDetail(source, outcomes: outcomes), name: "source-admin-outcomes", size: CGSize(width: 393, height: 1500)
+        )
+        snapshot(
+            sourceDetail(source).environment(\.dynamicTypeSize, .accessibility2),
+            name: "source-admin-large-text",
+            size: CGSize(width: 393, height: 2200)
+        )
+        snapshot(
+            SourcesView(menuOpen: .constant(false))
+                .environment(AppStore.preview(
+                    sources: PreviewMocks.sources,
+                    statusesBySource: PreviewMocks.syncStatuses,
+                    statusSnapshot: PreviewMocks.statusSnapshot,
+                    indexStats: PreviewMocks.indexStats
+                ))
+                .environment(\.dynamicTypeSize, .accessibility2),
+            name: "sources-large-text",
+            size: CGSize(width: 393, height: 2200)
+        )
+    }
+
+    func testSourceAbout() {
+        snapshot(
+            NavigationStack {
+                SourceAboutView(
+                    source: SourceAdminPreviewData.partitioned, coverage: .read(SourceAdminPreviewData.watermark)
+                )
+            }
+            .environment(AppStore.preview(
+                deviceNames: Dictionary(uniqueKeysWithValues: SourceAdminPreviewData.devices.map { ($0.id, $0.name) }),
+                sourceLabelByType: ["notes": "Notes"]
+            )),
+            name: "source-about"
+        )
+    }
+
     func testSourceHostChanges() {
         func sheet(_ change: HostChange, _ options: SourceAdminOptions, _ picked: String?) -> some View {
             HostChangeSheet(
                 change: change,
                 sourceName: "Notes",
-                sourceId: "notes:local",
                 options: options,
                 picked: picked,
                 onConfirm: { _ in }
@@ -76,10 +148,16 @@ extension PreviewSnapshotTests {
     }
 
     func testPageCapture() {
-        func screen(_ policy: WebCapturePolicy, note: String? = nil, error: String? = nil) -> some View {
+        func screen(
+            _ policy: WebCapturePolicy,
+            note: String? = nil,
+            error: String? = nil,
+            acted: WebCaptureSettingsScreen.Place = .add
+        )
+            -> some View {
             NavigationStack {
                 WebCaptureSettingsScreen(
-                    sourceId: "web:local", editor: WebCaptureEditor(policy: policy, note: note, error: error)
+                    sourceId: "web:local", editor: WebCaptureEditor(policy: policy, note: note, error: error), acted: acted
                 )
             }
             .environment(AppStore.preview())
@@ -95,7 +173,8 @@ extension PreviewSnapshotTests {
         snapshot(
             screen(
                 .init(pause: .init(until: nil), screenshots: .init(enabled: false, available: false)),
-                error: "Pair a browser before changing its capture settings"
+                error: "Pair a browser before changing its capture settings",
+                acted: .pause
             ),
             name: "page-capture-paused"
         )

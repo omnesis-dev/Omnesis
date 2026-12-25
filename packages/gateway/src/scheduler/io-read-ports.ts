@@ -10,6 +10,7 @@ import { ANSWER_HISTORY_READS } from "../privacy/context-reads.js";
 import { STORAGE_READS } from "../storage/reads.js";
 import { STATUS_CACHE_READS } from "../http/services/status-cache-reads.js";
 import { ANALYTICS_REPLICA_READS } from "../http/services/analytics-replica-reads.js";
+import { KNOWLEDGE_CONTEXT_READS } from "../brain/knowledge/context-reads.js";
 import { KNOWLEDGE_ENGINE_READS } from "../brain/knowledge/selection-reads.js";
 import { COLLISION_SWEEP_READS } from "../brain/rhythm/collision-sweep-reads.js";
 import { BRAIN_ADMIN_READS } from "../brain/admin-reads.js";
@@ -32,6 +33,7 @@ export const IO_READS = mergeReadPorts(
   FILTER_VALUE_READS,
   ANSWER_HISTORY_READS,
   KNOWLEDGE_ENGINE_READS,
+  KNOWLEDGE_CONTEXT_READS,
   ANALYTICS_REPLICA_READS,
   COLLISION_SWEEP_READS,
   BRAIN_ADMIN_READS,

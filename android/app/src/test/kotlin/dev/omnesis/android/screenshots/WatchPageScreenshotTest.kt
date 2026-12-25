@@ -5,8 +5,12 @@ package dev.omnesis.android.screenshots
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Density
 import com.github.takahirom.roborazzi.captureRoboImage
+import dev.omnesis.android.R
 import dev.omnesis.android.designsystem.theme.OmnesisTheme
 import dev.omnesis.android.transport.GatewayException
 import dev.omnesis.android.transport.dto.PrivacySubscriptionFiring
@@ -20,6 +24,7 @@ import dev.omnesis.android.transport.dto.WatchCompileRecord
 import dev.omnesis.android.transport.dto.WatchDeliveryReceipt
 import dev.omnesis.android.transport.dto.WatchDisclosureDto
 import dev.omnesis.android.transport.dto.WatchDrift
+import dev.omnesis.android.transport.dto.WatchFiringDeliveryDto
 import dev.omnesis.android.transport.dto.WatchFiringDocumentDto
 import dev.omnesis.android.transport.dto.WatchFiringDto
 import dev.omnesis.android.transport.dto.WatchFiringEstimate
@@ -37,6 +42,7 @@ import dev.omnesis.android.ui.watches.WatchAction
 import dev.omnesis.android.ui.watches.WatchActionResult
 import dev.omnesis.android.ui.watches.WatchCompileRecordContent
 import dev.omnesis.android.ui.watches.WatchCompileUi
+import dev.omnesis.android.ui.watches.WatchConfirmDialog
 import dev.omnesis.android.ui.watches.WatchDeliveryContent
 import dev.omnesis.android.ui.watches.WatchDestinationChoice
 import dev.omnesis.android.ui.watches.WatchDetailContent
@@ -72,14 +78,20 @@ class WatchPageScreenshotTest {
     @After fun restoreTimeZone() = TimeZone.setDefault(zone)
 
     private fun both(name: String, content: @Composable () -> Unit) {
-        listOf("dark" to true, "light" to false).forEach { (suffix, dark) ->
-            captureRoboImage(filePath = "src/test/roborazzi/$name-$suffix.png") {
-                CompositionLocalProvider(LocalInspectionMode provides true) {
-                    OmnesisTheme(darkTheme = dark) { content() }
-                }
+        capture("$name-dark", dark = true, content = content)
+        capture("$name-light", dark = false, content = content)
+    }
+
+    private fun capture(name: String, dark: Boolean, fontScale: Float = 1f, content: @Composable () -> Unit) =
+        captureRoboImage(filePath = "src/test/roborazzi/$name.png") {
+            val density = LocalDensity.current
+            CompositionLocalProvider(
+                LocalInspectionMode provides true,
+                LocalDensity provides Density(density.density, fontScale),
+            ) {
+                OmnesisTheme(darkTheme = dark) { content() }
             }
         }
-    }
 
     private val start = 1_900_000_000_000
 
@@ -163,6 +175,35 @@ class WatchPageScreenshotTest {
         )
     }
 
+    @Test fun pageWithLargeText() = capture("watch-page-large-text", dark = true, fontScale = 1.6f, content = detail(page, WatchManageUi(canPause = true)))
+
+    @Test fun pageWithManyFirings() {
+        val titles = listOf(
+            "Invoice 204 from Studio Northstar", "Your March statement is ready", "Riverside Estate: final balance",
+            "Stellar Sound, two sessions", "Reminder: invoice 198", "Workshop deposit", "Studio Northstar, February",
+        )
+        capture("watch-page-many-firings", dark = true) {
+            WatchDetailContent(
+                state = WatchDetailUiState(
+                    loading = false,
+                    watch = record.copy(firings = titles.size),
+                    page = page,
+                    disclosure = disclosure,
+                    firings = titles.mapIndexed { index, title ->
+                        WatchFiringDto(
+                            seq = 50 - index,
+                            firedAt = "2030-03-${17 - index}T09:1${index}:00.000Z",
+                            documents = listOf(WatchFiringDocumentDto("d$index", title)),
+                            delivery = WatchFiringDeliveryDto(kind = "agent-wake", delivered = if (index == 2) 0 else 1, attempted = 1),
+                        )
+                    },
+                ),
+                onRetry = {},
+                manage = WatchManageUi(canPause = true),
+            )
+        }
+    }
+
     private val signed = WatchHook(
         id = "h1", format = "signed", host = "hooks.example.com", url = "https://hooks.example.com/omnesis",
         lastDeliveryAt = start, previousSecretSigning = true,
@@ -216,6 +257,22 @@ class WatchPageScreenshotTest {
                 )
             }
         }
+        both("watch-hook-editor-older-gateway") {
+            WatchHookEditor(
+                app = "Studio assistant", hook = signed, askConnections = connections, ui = WatchManageUi(),
+                onSave = {}, onUseApp = {},
+            )
+        }
+    }
+
+    @Test fun removal() = capture("watch-page-remove", dark = false) {
+        WatchConfirmDialog(
+            title = stringResource(R.string.watch_remove_title),
+            message = stringResource(R.string.watch_remove_message),
+            confirm = stringResource(R.string.watch_remove),
+            onConfirm = {},
+            onDismiss = {},
+        )
     }
 
     @Test fun historyAndCompile() {

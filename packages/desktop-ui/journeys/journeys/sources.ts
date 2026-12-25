@@ -24,7 +24,7 @@ export const sourcesJourneys: readonly Journey[] = [
   },
   {
     id: "source-add",
-    title: "Look for a source to add and open its setup",
+    title: "Open a source from the catalogue, then the setup of one not added yet",
     areas: ["sources"],
     starts: "library",
     async run(stage) {
@@ -34,6 +34,11 @@ export const sourcesJourneys: readonly Journey[] = [
       await stage.gone("add-source-gmail");
       await stage.picture("found");
       await stage.click(await stage.first("add-source-notion"));
+      await stage.read(/^Recently collected$/u);
+      await stage.picture("added");
+      await stage.click("sidebar-place-sources");
+      await stage.click("add-source");
+      await stage.click("add-source-web");
       await stage.gone("add-source-page");
       await stage.picture("setup");
     },
@@ -78,18 +83,36 @@ export const sourcesJourneys: readonly Journey[] = [
     starts: "library",
     async run(stage) {
       await stage.click("sidebar-place-sources");
-      await stage.click("sources-table", {
-        part: await stage.part("sources-table", "Apple Calendar"),
-      });
-      const { props } = await stage.see("source-setting-syncInterval");
-      const before = String(props?.["value"] ?? "");
-      await stage.fill("source-setting-syncInterval", "25m");
+      const interval = "source-setting-syncInterval";
+      const openInterval = async (): Promise<string> => {
+        await stage.click("sources-table", {
+          part: await stage.part("sources-table", "Apple Calendar"),
+        });
+        // The recent events load separately, pushing the editor down when they arrive.
+        await stage.read(/^Recently collected$/u);
+        const { props } = await stage.see(interval);
+        return String(props?.["value"] ?? "").replace(/\n$/, "");
+      };
+      const saveAndCheck = async (expected: string): Promise<void> => {
+        await stage.click("source-settings-omnesis-save");
+        await stage.gone("source-settings-omnesis-banner");
+        await stage.see("source-settings-omnesis-notice");
+        // Saving moves the fields as the notice appears and the footer leaves. Reopen
+        // the source to check the persisted value before targeting the editor again.
+        await stage.click("sidebar-place-search");
+        await stage.see("library-search-input");
+        await stage.click("sidebar-place-sources");
+        if ((await openInterval()) !== expected) {
+          throw new Error("The saved sync interval was not retained when reopening the source.");
+        }
+      };
+      const before = await openInterval();
+      const changed = before === "25m" ? "30m" : "25m";
+      await stage.fill(interval, changed);
       await stage.picture("changed");
-      await stage.click("source-settings-omnesis-save");
-      await stage.gone("source-settings-omnesis-banner");
-      await stage.fill("source-setting-syncInterval", before);
-      await stage.click("source-settings-omnesis-save");
-      await stage.gone("source-settings-omnesis-banner");
+      await saveAndCheck(changed);
+      await stage.fill(interval, before);
+      await saveAndCheck(before);
     },
   },
   {

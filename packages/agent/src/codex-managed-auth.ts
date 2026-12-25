@@ -4,7 +4,7 @@
 import { lstat, opendir, readlink, unlink } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { dirname, join, relative } from "node:path";
-import { runsInManagedRuntime } from "@omnesis/core";
+import { codexEncryptsSignIn, runsInManagedRuntime } from "@omnesis/core";
 import { resolveManagedCodexNativeCommand } from "./codex-managed-native-command.js";
 import { MANAGED_CODEX_QUALIFIED_VERSION } from "./codex-managed-policy-version.js";
 import {
@@ -15,6 +15,8 @@ import {
 /** The credential store as this system names it to a person. */
 export const CODEX_CREDENTIAL_STORE =
   process.platform === "darwin" ? "Keychain" : "the system secret store";
+
+const CODEX_ENCRYPTED_SIGN_IN = codexEncryptsSignIn();
 
 /** Whether Codex keeps its login only in the operating system's secret store; see `runsInManagedRuntime`. */
 export function managedCodexAuth(env: NodeJS.ProcessEnv): boolean {
@@ -30,7 +32,7 @@ export function assertManagedCodexPolicy(value: unknown): void {
   const config = record(record(value)?.config);
   if (
     config?.cli_auth_credentials_store !== "keyring" ||
-    record(config.features)?.secret_auth_storage !== false ||
+    record(config.features)?.secret_auth_storage !== CODEX_ENCRYPTED_SIGN_IN ||
     record(config.history)?.persistence !== "none" ||
     record(config.analytics)?.enabled !== false ||
     record(config.otel)?.log_user_prompt !== false ||
@@ -58,7 +60,7 @@ export function managedCodexArgs(
     "-c",
     'cli_auth_credentials_store="keyring"',
     "-c",
-    "features.secret_auth_storage=false",
+    `features.secret_auth_storage=${CODEX_ENCRYPTED_SIGN_IN}`,
     "-c",
     'history.persistence="none"',
     "-c",
@@ -113,6 +115,21 @@ async function pinnedCodexExecutable(): Promise<string> {
   return native.command;
 }
 
+// A replacement app inspects the previous runtime's temporary command links.
+// Only the epoch may differ. This never authorizes executing or following a link.
+function matchesCodexShim(target: string | null, executable: string): boolean {
+  if (!target || !executable) return false;
+  if (target === executable) return true;
+  const epoch = /\/runtime\/[a-f0-9]{64}(?=\/node_modules\/@openai\/)/u.exec(executable);
+  if (!epoch || target.length !== executable.length) return false;
+  const start = epoch.index + "/runtime/".length;
+  return (
+    target.slice(0, start) === executable.slice(0, start) &&
+    /^[a-f0-9]{64}$/u.test(target.slice(start, start + 64)) &&
+    target.slice(start + 64) === executable.slice(start + 64)
+  );
+}
+
 /** Bounded owned pool traversal; never follow a member alias to other credentials. */
 export async function managedCodexPoolAuthFiles(poolHome: string): Promise<string[]> {
   const pending = [poolHome];
@@ -142,7 +159,7 @@ export async function managedCodexPoolAuthFiles(poolHome: string): Promise<strin
             )
           ) {
             executable ??= await pinnedCodexExecutable().catch(() => "");
-            if (executable && (await readlink(path).catch(() => null)) === executable) continue;
+            if (matchesCodexShim(await readlink(path).catch(() => null), executable)) continue;
           }
           throw new Error("The desktop Codex pool contains an unsafe state alias.");
         }

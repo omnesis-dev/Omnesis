@@ -11,6 +11,7 @@
 import { describe, expect, test } from "vitest";
 
 import {
+  activitiesInFlight,
   activityName,
   activitySharedState,
   httpActivityName,
@@ -78,6 +79,19 @@ describe("withActivity", () => {
     // The release reaction runs after the caller's; give it one turn.
     await Promise.resolve();
     expect(seen().inFlight).toEqual([]);
+  });
+
+  test("lists the activities in flight by name for this thread's own readers", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const pending = withActivity("startup.waiting", () => gate);
+    expect(activitiesInFlight()).toEqual(["startup.waiting"]);
+    release();
+    await pending;
+    await Promise.resolve();
+    expect(activitiesInFlight()).toEqual([]);
   });
 
   test("settles the same way as the work's promise, rejections included", async () => {

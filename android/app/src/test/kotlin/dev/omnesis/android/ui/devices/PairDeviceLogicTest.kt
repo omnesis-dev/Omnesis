@@ -3,6 +3,7 @@
 
 package dev.omnesis.android.ui.devices
 
+import dev.omnesis.android.R
 import dev.omnesis.android.transport.client.AdminClient
 import dev.omnesis.android.transport.dto.PairingAddressOption
 import dev.omnesis.android.transport.dto.PairingAddressPlan
@@ -109,7 +110,7 @@ class PairDeviceLogicTest {
 
     @Test
     fun `each kind's steps name the chosen address and carry the code only where a command redeems it`() {
-        fun copies(kind: String) = pairingSteps(kind, "https://gateway.example:7600/", "FICTION-2486").filterIsInstance<PairingStep.Copy>().map { it.text }
+        fun copies(kind: String) = pairingSteps(kind, "https://gateway.example:7600/", "FICTION-2486").map { it.copy }
         assertEquals(
             listOf(
                 "curl -fsSL https://omnesis.dev/install.sh | sh -s -- --collector --gateway-url https://gateway.example:7600",
@@ -131,15 +132,19 @@ class PairDeviceLogicTest {
     }
 
     @Test
+    fun `a code's time left reads as minutes and seconds until it is used up`() {
+        assertEquals("8:59", pairingTimeLeft(539_900, 0))
+        assertEquals("0:05", pairingTimeLeft(15_000, 10_000))
+        assertEquals(null, pairingTimeLeft(10_000, 10_000))
+    }
+
+    @Test
     fun `every kind the owner sets up by hand is told which address to use, and each is named`() {
         listOf("collector", "cli", "portal", "ios", "android", "agent", "browser").forEach { assertTrue(it, pairingChoosesAddress(it)) }
         assertFalse(pairingChoosesAddress("integration"))
         assertFalse(pairingChoosesAddress(null))
-        assertEquals("an iPhone", pairingWithArticle(pairingNoun("ios")))
-        assertEquals("an Android phone", pairingWithArticle(pairingNoun("android")))
-        assertEquals("a device", pairingWithArticle(pairingNoun("agent")))
-        assertEquals("Use a different address", pairAlternativesTitle(plan))
-        assertEquals("Why other addresses aren't offered", pairAlternativesTitle(PairingAddressPlan("ios", listOf(lan, refused), lan.gatewayUrl)))
+        assertEquals(R.string.pair_alternatives, pairAlternativesTitle(plan))
+        assertEquals(R.string.pair_alternatives_refused, pairAlternativesTitle(PairingAddressPlan("ios", listOf(lan, refused), lan.gatewayUrl)))
         assertEquals(null, pairAlternativesTitle(PairingAddressPlan("ios", listOf(lan), lan.gatewayUrl)))
         // Only a usable address is ever marked as the recommendation.
         assertEquals("Tailscale IP · 100.64.0.7", pairAddressTitle(refused, plan.copy(recommendedUrl = refused.gatewayUrl)))

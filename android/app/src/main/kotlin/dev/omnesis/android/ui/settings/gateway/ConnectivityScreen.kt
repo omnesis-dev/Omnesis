@@ -6,18 +6,16 @@ package dev.omnesis.android.ui.settings.gateway
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -42,11 +40,13 @@ import dev.omnesis.android.transport.settings.NewDeviceAnswer
 import dev.omnesis.android.transport.settings.PhoneRoute
 import dev.omnesis.android.transport.settings.TailscaleDevicePhase
 import dev.omnesis.android.transport.settings.phase
+import dev.omnesis.android.ui.common.GroupedRow
+import dev.omnesis.android.ui.common.GroupedSection
+import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import javax.inject.Inject
 
 /** What the gateway answered to the last thing asked of it, beside its settings. */
 internal data class ConnectivityAnswers(
@@ -213,24 +213,20 @@ internal fun ConnectivityContent(
     onOpen: (ConnectivityPage) -> Unit = {},
 ) = ConnectivityFrame(stringResource(R.string.gateway_settings_connectivity), state, navigation, actions) { value ->
     val free = state.busy == null
-    Section(stringResource(R.string.gateway_settings_away_from_home), stringResource(R.string.gateway_settings_at_home_your_devices_always_connect)) {
+    val host = value.host?.takeUnless { it.state == "unsupported" }
+    GroupedSection(stringResource(R.string.gateway_settings_away_from_home), stringResource(R.string.gateway_settings_at_home_your_devices_always_connect)) {
         WayRow(stringResource(R.string.gateway_settings_omnesis_relay), relaySummary(value), value.relayOn, navigation.onOpenAccount)
         value.tailscale?.let {
-            Divider()
             WayRow(stringResource(R.string.gateway_settings_this_gateways_own_tailscale_device), it.summary(), it.enabled) { onOpen(ConnectivityPage.TAILSCALE_DEVICE) }
         }
-        value.host?.takeUnless { it.state == "unsupported" }?.let {
-            Divider()
-            WayRow(stringResource(R.string.gateway_settings_tailscale_on_the_gateways_computer), it.summary(), it.servesGateway == true) { onOpen(ConnectivityPage.HOST_TAILSCALE) }
-        }
-        Divider()
+        if (host?.servesGateway == true) HostRow(host, onOpen)
         WayRow(stringResource(R.string.gateway_settings_your_own_domain_or_reverse_proxy), value.ownAddress ?: stringResource(R.string.gateway_settings_none), value.ownAddress != null) {
             onOpen(ConnectivityPage.OWN_ADDRESS)
         }
     }
     if (value.tailscale?.enabled == true && value.relayOn) {
         val relay = stringResource(R.string.gateway_settings_omnesis_relay)
-        Section(
+        GroupedSection(
             footer = if (value.remote.first == "relay") {
                 stringResource(R.string.gateway_settings_a_device_that_pairs_gets_the_relay)
             } else {
@@ -254,23 +250,39 @@ internal fun ConnectivityContent(
         }
     }
     val on = (listOfNotNull(value.homeMcp) + value.awayMcp).filter { it.reach != "off" }
-    Section(footer = stringResource(R.string.gateway_settings_agents_like_claude_code_codex_or)) {
+    GroupedSection(stringResource(R.string.gateway_settings_assistants), stringResource(R.string.gateway_settings_agents_like_claude_code_codex_or)) {
         val names = on.map { it.title() }
         WayRow(stringResource(R.string.gateway_settings_mcp_server), if (on.isEmpty()) stringResource(R.string.gateway_settings_the_gateways_computer_only) else names.joinToString(", "), on.isNotEmpty()) {
             onOpen(ConnectivityPage.MCP)
         }
     }
     NewDevices(value, free, actions.newDevices)
+    if (host != null && host.servesGateway != true) {
+        GroupedSection(stringResource(R.string.gateway_settings_advanced)) { HostRow(host, onOpen) }
+    }
 }
 
 @Composable
-private fun WayRow(title: String, detail: String, on: Boolean, onClick: () -> Unit) = LinkRow(onClick) {
-    val c = OmTheme.colors
-    Box(Modifier.size(8.dp).background(if (on) c.success else c.textMuted, CircleShape))
-    Column(Modifier.weight(1f)) {
-        Text(title, style = MaterialTheme.typography.bodyMedium, color = c.textPrimary)
-        Note(detail)
+private fun HostRow(host: HostTailscale, onOpen: (ConnectivityPage) -> Unit) =
+    WayRow(stringResource(R.string.gateway_settings_tailscale_on_the_gateways_computer), host.summary(), host.servesGateway == true) {
+        onOpen(ConnectivityPage.HOST_TAILSCALE)
     }
+
+/** One way in: the dot says whether it is in use. */
+@Composable
+private fun WayRow(title: String, detail: String, on: Boolean, onClick: () -> Unit) {
+    val c = OmTheme.colors
+    GroupedRow(
+        title,
+        detail,
+        leading = {
+            Box(Modifier.size(22.dp), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(8.dp).background(if (on) c.success else c.textMuted, CircleShape))
+            }
+        },
+        opensPage = true,
+        onClick = onClick,
+    )
 }
 
 @Composable
@@ -286,7 +298,15 @@ private fun relaySummary(value: Connectivity): String = when {
 private fun NewDevices(value: Connectivity, free: Boolean, onChoose: (NewDeviceAnswer) -> Unit) {
     val answer = value.policy.answer ?: return
     val held = value.relay?.incidentHold != null
-    Section(stringResource(R.string.gateway_settings_when_a_new_device_asks_to_join)) {
+    GroupedSection(
+        stringResource(R.string.gateway_settings_when_a_new_device_asks_to_join),
+        when (answer) {
+            NewDeviceAnswer.ASK -> stringResource(R.string.gateway_settings_you_approve_each_one_in_devices)
+            NewDeviceAnswer.AUTOMATIC -> stringResource(R.string.gateway_settings_a_device_signed_in_as_you_joins_at_once)
+            NewDeviceAnswer.CODE -> stringResource(R.string.gateway_settings_new_devices_need_a_code_from_devices)
+            NewDeviceAnswer.SPLIT -> stringResource(R.string.gateway_settings_devices_signing_in_with_your_account)
+        },
+    ) {
         ChoiceRow(
             stringResource(R.string.gateway_settings_new_devices),
             value.policy.choices + listOfNotNull(NewDeviceAnswer.SPLIT.takeIf { answer == it }),
@@ -302,18 +322,7 @@ private fun NewDevices(value: Connectivity, free: Boolean, onChoose: (NewDeviceA
             },
             onSelect = onChoose,
         )
-        Note(
-            when (answer) {
-                NewDeviceAnswer.ASK -> stringResource(R.string.gateway_settings_you_approve_each_one_in_devices)
-                NewDeviceAnswer.AUTOMATIC -> stringResource(R.string.gateway_settings_a_device_signed_in_as_you_joins_at_once)
-                NewDeviceAnswer.CODE -> stringResource(R.string.gateway_settings_new_devices_need_a_code_from_devices)
-                NewDeviceAnswer.SPLIT ->
-                    stringResource(R.string.gateway_settings_devices_signing_in_with_your_account)
-            },
-        )
-        if (held) {
-            Note(stringResource(R.string.gateway_settings_every_new_device_waits_for_your), Tone.DANGER)
-        }
+        if (held) NoteRow(stringResource(R.string.gateway_settings_every_new_device_waits_for_your), Tone.DANGER)
     }
 }
 

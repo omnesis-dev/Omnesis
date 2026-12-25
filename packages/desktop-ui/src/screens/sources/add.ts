@@ -3,17 +3,37 @@
 
 import { Screen } from "../../app/navigator.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
-import { alreadyAdded, choiceGroups, groupOf, matchesQuery, sourceChoices } from "./choices.js";
-import { sourceIcon, sourceName } from "./identity.js";
+import { policyOf } from "./actions.js";
+import {
+  addedOf,
+  choiceGroups,
+  groupOf,
+  matchesQuery,
+  nextSetup,
+  nextSetupTitles,
+  sourceChoices,
+} from "./choices.js";
+import { sourceStatus } from "./health.js";
+import { accountLabel, sourceIcon, sourceName } from "./identity.js";
+import { collectedBy } from "./problems.js";
 import { SourceSetupScreen } from "./setup.js";
+import { SourceScreen } from "./source.js";
 import type { App } from "../../app/app.js";
 import type { SourceDescriptor } from "../../library/descriptors.js";
+import type { SourceRow } from "../../library/library.js";
 
 export const TILE_WIDTH = 140;
 
-/** One kind of source, to connect it or one more account of it. */
+/** How much of one kind there is, or nothing when there is none. */
+function addedLabel(app: App, added: readonly SourceRow[]): string | undefined {
+  if (added.length === 0) return undefined;
+  if (added.every(({ enabled }) => !enabled)) return "Paused";
+  return added.length === 1 ? "Added" : `${app.formats.number(added.length)} accounts added`;
+}
+
+/** One kind of source: to connect it, or to open what there is of it. */
 export function choiceTile(app: App, { id: type }: SourceDescriptor, name: string): UiNode {
-  const added = alreadyAdded(app.library.sources ?? [], type);
+  const added = addedOf(app.library.sources ?? [], type);
   const named = { type, accountId: "" };
   return ui.tile({
     key: type,
@@ -21,14 +41,73 @@ export function choiceTile(app: App, { id: type }: SourceDescriptor, name: strin
     title: sourceName(app, named),
     icon: sourceIcon(app, named),
     square: true,
-    detail:
-      added === 0
-        ? undefined
-        : added === 1
-          ? "Added"
-          : `${app.formats.number(added)} accounts added`,
-    onActivate: () => app.nav.push(new SourceSetupScreen(app, type)),
+    detail: addedLabel(app, added),
+    onActivate: () =>
+      app.nav.push(
+        added.length === 0
+          ? new SourceSetupScreen(app, type)
+          : added.length === 1
+            ? new SourceScreen(app, added[0]!.id)
+            : new AddedSourcesScreen(app, type),
+      ),
   });
+}
+
+/** The sources of one kind that has several, each opening its page. */
+class AddedSourcesScreen extends Screen {
+  readonly #app: App;
+  readonly #type: string;
+
+  constructor(app: App, type: string) {
+    super();
+    this.#app = app;
+    this.#type = type;
+  }
+
+  render(): UiNode {
+    const app = this.#app;
+    const named = { type: this.#type, accountId: "" };
+    const next = nextSetup(app, this.#type);
+    return ui.page(
+      {
+        name: "added-sources",
+        title: sourceName(app, named),
+        icon: sourceIcon(app, named),
+        width: "reading",
+      },
+      ui.group(
+        { title: "Accounts" },
+        addedOf(app.library.sources ?? [], this.#type).map((source) => this.#row(source)),
+      ),
+      next &&
+        ui.group(
+          {},
+          ui.row({
+            name: "added-sources-another",
+            icon: { symbol: "add" },
+            title: nextSetupTitles[next],
+            onActivate: () => app.nav.push(new SourceSetupScreen(app, this.#type)),
+          }),
+        ),
+    );
+  }
+
+  #row(source: SourceRow): UiNode {
+    const app = this.#app;
+    const { members, historical } = policyOf(app, source);
+    const name = sourceName(app, source);
+    // An account may have a name of its own, such as the bank behind a connection.
+    const named = name !== sourceName(app, { type: source.type, accountId: "" });
+    return ui.row({
+      key: source.id,
+      name: `added-source-${source.id}`,
+      icon: sourceIcon(app, source),
+      title: named ? name : (accountLabel(app, source) ?? name),
+      subtitle: collectedBy(app, source, members),
+      status: sourceStatus(app, source, historical, app.library.health.get(source.id)),
+      onActivate: () => app.nav.push(new SourceScreen(app, source.id)),
+    });
+  }
 }
 
 /** Shown while no computer has said yet what it can collect. */

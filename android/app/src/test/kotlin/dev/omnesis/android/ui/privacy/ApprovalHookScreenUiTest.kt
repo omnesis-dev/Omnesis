@@ -3,6 +3,7 @@
 
 package dev.omnesis.android.ui.privacy
 
+import org.junit.Assert.assertTrue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -68,11 +69,11 @@ class ApprovalHookScreenUiTest {
     }
 
     @Test
-    fun replacingTheCredentialSaysTheOldOneStops() {
+    fun replacingThePasswordSaysTheOldOneStops() {
         show(ApprovalHookUiState(loading = false).showing(saved))
 
         compose.onNodeWithText(address).assertIsDisplayed()
-        tap("Replace credential")
+        tap("Replace the password…")
         compose.onNodeWithText("stops working at once", substring = true).assertIsDisplayed()
         assertAsked()
         confirm("Replace")
@@ -83,7 +84,7 @@ class ApprovalHookScreenUiTest {
     fun turningItOffSaysWhatStays() {
         show(ApprovalHookUiState(loading = false).showing(saved))
 
-        tap("Turn off")
+        tap("Turn off…")
         compose.onNodeWithText("past decisions stand", substring = true).assertIsDisplayed()
         confirm("Cancel")
         assertAsked()
@@ -101,13 +102,34 @@ class ApprovalHookScreenUiTest {
     }
 
     @Test
-    fun theCredentialStaysUntilItIsSaved() {
+    fun thePasswordStaysUntilItIsSaved() {
         show(ApprovalHookUiState(loading = false).showing(saved).copy(credential = "example-credential"))
 
-        compose.onNodeWithText("example-credential").assertIsDisplayed()
-        compose.onNodeWithText("Turn off").assertDoesNotExist()
+        compose.onNodeWithText("example-credential").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Turn off…").assertDoesNotExist()
         tap("I have saved it")
         assertAsked("saved")
+    }
+
+    /** What went wrong is said under the button that was pressed, once. */
+    @Test
+    fun aHookThatCouldNotBeSavedSaysWhyUnderTheButton() {
+        val form = ApprovalHookForm(url = address, signed = false, trusted = true)
+        val refused = PolicyNotice(PolicyMessage.Gateway("The service did not answer."), failed = true)
+        show(ApprovalHookUiState(loading = false).showing(saved).copy(editing = true, form = form, notice = refused))
+
+        val button = compose.onNodeWithText("Save").performScrollTo().fetchSemanticsNode().boundsInRoot
+        val problem = compose.onNodeWithText("The service did not answer.").fetchSemanticsNode().boundsInRoot
+        assertTrue(problem.top >= button.top)
+    }
+
+    @Test
+    fun thePublicKeyIsOneTapAway() {
+        show(ApprovalHookUiState(loading = false).showing(saved.copy(publicKey = "EXAMPLE KEY")))
+
+        compose.onNodeWithText("EXAMPLE KEY").assertDoesNotExist()
+        tap("Signed decisions")
+        compose.onNodeWithText("EXAMPLE KEY").performScrollTo().assertIsDisplayed()
     }
 
     @Test

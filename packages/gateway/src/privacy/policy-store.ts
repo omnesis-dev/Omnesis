@@ -12,6 +12,7 @@ import {
   type PrivacyPolicyTemplate,
   type PrivacyPolicyVersionAction,
 } from "@omnesis/types/privacy";
+import { withActivity } from "../observability/main-activity.js";
 import { migrateLegacyPrivacyPolicyTable, parsePrivacyPolicySchema } from "./policy-schema.js";
 import {
   currentPrivacyPolicyVersion,
@@ -675,10 +676,14 @@ export class PrivacyPolicyStore {
       await this.history.mirrorWrite(this.path, normalizePolicy(policy));
       return;
     }
-    await atomicWriteFile(this.path, normalizePolicy(policy), {
-      mode: 0o600,
-      ensureDir: true,
-    });
+    // A private file write runs a helper program on Windows; named so a
+    // write that never finishes is visible to the stall and startup reports.
+    await withActivity("privacyPolicy.writeMirror", () =>
+      atomicWriteFile(this.path, normalizePolicy(policy), {
+        mode: 0o600,
+        ensureDir: true,
+      }),
+    );
   }
 
   private async readDiskOrNull(): Promise<{

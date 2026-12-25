@@ -22,6 +22,15 @@ import { lstatSync, readdirSync, realpathSync } from "node:fs";
 
 export const CODEX_KEYRING_SERVICE = "Codex Auth";
 
+/**
+ * Whether Codex keeps a sign-in as an encrypted file in its home, with only the file's key in the
+ * system secret store. A ChatGPT sign-in is longer than the 2,560 bytes one entry of Windows
+ * Credential Manager holds, so Windows always does; elsewhere the entry holds the sign-in itself.
+ */
+export function codexEncryptsSignIn(platform: NodeJS.Platform = process.platform): boolean {
+  return platform === "win32";
+}
+
 /** Pinned Codex direct Keychain namespace, derived only from its owned home. */
 export function codexKeyringAccount(codexHome: string): string {
   if (!isAbsolute(codexHome))
@@ -50,6 +59,48 @@ export function codexKeyringAccount(codexHome: string): string {
       throw error;
   }
   return `cli|${createHash("sha256").update(canonical).digest("hex").slice(0, 16)}`;
+}
+
+/** A path with the case its existing part has on disk; an erased home still names its entry. */
+function caseOnDisk(path: string): string {
+  const removed: string[] = [];
+  for (let existing = path; ; existing = dirname(existing)) {
+    try {
+      return join(realpathSync.native(existing), ...removed);
+    } catch (error) {
+      if (!(error && typeof error === "object" && "code" in error && error.code === "ENOENT"))
+        throw error;
+      if (dirname(existing) === existing) return path;
+      removed.unshift(basename(existing));
+    }
+  }
+}
+
+/** What Codex keeps in the system secret store for the sign-in of one owned home. */
+export interface CodexKeyringEntry {
+  readonly service: string;
+  readonly account: string;
+}
+
+/**
+ * The secret store entry of one owned home's sign-in: the sign-in itself, or on Windows the key of
+ * the encrypted file {@link codexEncryptedSignIn} names. Codex derives that key's name from the
+ * home's canonical Windows path, which starts with `\\?\` and has the case the disk has.
+ */
+export function codexKeyringEntry(
+  codexHome: string,
+  platform: NodeJS.Platform = process.platform,
+): CodexKeyringEntry {
+  const account = codexKeyringAccount(codexHome);
+  if (!codexEncryptsSignIn(platform)) return { service: CODEX_KEYRING_SERVICE, account };
+  const canonical = `\\\\?\\${caseOnDisk(resolve(codexHome))}`;
+  const digest = createHash("sha256").update(canonical).digest("hex");
+  return { service: "codex", account: `secrets|${digest.slice(0, 16)}` };
+}
+
+/** The encrypted sign-in file of a home, on a system where {@link codexEncryptsSignIn} holds. */
+export function codexEncryptedSignIn(codexHome: string): string {
+  return join(codexHome, "secrets", "codex_auth.age");
 }
 
 /** The single runtime's home, and the shared login every pooled member tracks. */

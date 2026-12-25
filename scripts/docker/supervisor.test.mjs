@@ -67,6 +67,8 @@ async function fixture({
     setInterval(() => {}, 1000);
   `,
   );
+  // Daemons that exit on SIGTERM get a deadline a starved host will not reach, so
+  // SIGKILL cannot beat their handler. Only ignoring daemons wait theirs out.
   const runner = join(dir, "runner.mjs");
   await writeFile(
     runner,
@@ -88,7 +90,7 @@ async function fixture({
     };
     const command = (name) => [process.execPath, ${JSON.stringify(daemon)}, name,
       ${JSON.stringify(events)}, ${JSON.stringify(fail || "")}, ${JSON.stringify(String(ignoreTerm))}, ${JSON.stringify(authGrandchild ? auth : "")}];
-    process.exitCode = await supervise({gateway: command('gateway'), collector: command('collector'), drainMs: 150});
+    process.exitCode = await supervise({gateway: command('gateway'), collector: command('collector'), drainMs: ${ignoreTerm ? 1_000 : 10_000}});
   `,
   );
   const child = spawn(process.execPath, [runner], { stdio: "pipe" });

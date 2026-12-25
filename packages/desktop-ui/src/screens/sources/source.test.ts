@@ -86,6 +86,7 @@ describe("the page of a source", () => {
     await open();
     expect(ui.get("source-settings-history-only").props.message).toContain("stays searchable");
     expect(ui.find("source-settings-collect")).toBeUndefined();
+    expect(ui.find("source-settings-another-account")).toBeUndefined();
     expect(ui.find("source-settings-remove")).toBeDefined();
   });
 
@@ -110,6 +111,40 @@ describe("the page of a source", () => {
       expectedRevision: "r3",
     });
     expect(ui.page.props.title).toBe("Notes moved");
+  });
+
+  it("adds another account of its kind", async () => {
+    await open();
+    expect(ui.get("source-settings-another-account").props.title).toBe("Add another account");
+    expect(ui.find("source-settings-another-device")).toBeUndefined();
+    await ui.act("source-settings-another-account");
+    expect(ui.page.props.title).toBe("Connect Notes");
+  });
+
+  it("offers a computer that has none of its own, unless it can join by name", async () => {
+    library.devices.push(computer(THERE, "Studio"));
+    const devices = [
+      { id: HERE, name: "Desk" },
+      { id: THERE, name: "Studio" },
+    ];
+    library.kinds = [kind("notes", "Notes", { singleInstance: true, devices })];
+    library.sources = [source("notes", { multiDeviceMode: "replicated", joinCandidates: [THERE] })];
+    await open();
+    expect(ui.find(`source-settings-join-${THERE}`)).toBeDefined();
+    expect(ui.find("source-settings-another-device")).toBeUndefined();
+    library.sources[0]!.joinCandidates = [];
+    await pass(ui, 30_000);
+    expect(ui.find("source-settings-another-account")).toBeUndefined();
+    await ui.act("source-settings-another-device");
+    expect(ui.page.props.title).toBe("Connect Notes");
+  });
+
+  it("sets up another browser from the page of what browsers send", async () => {
+    library.kinds = [
+      kind("notes", "Web pages", { pushBased: true, singleInstance: true, setupGuide: "browser" }),
+    ];
+    await open();
+    expect(ui.get("source-settings-another-device").props.title).toBe("Set up on another device");
   });
 
   it("shows each computer that collects it, to read again or stop there alone", async () => {

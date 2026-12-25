@@ -15,9 +15,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -46,11 +46,13 @@ import dev.omnesis.android.designsystem.theme.OmSpacing
 import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.transport.GatewayException
 import dev.omnesis.android.transport.dto.PrivacySubscriptionApprovalDetail
-import dev.omnesis.android.transport.dto.WatchAskConnection
-import dev.omnesis.android.transport.dto.WatchHookResponse
 import dev.omnesis.android.transport.dto.PrivacyWatchTaskCopy
 import dev.omnesis.android.transport.dto.PrivacyWatchTaskDestination
+import dev.omnesis.android.transport.dto.WatchAskConnection
+import dev.omnesis.android.transport.dto.WatchHookResponse
 import dev.omnesis.android.transport.http.GatewayStepUpException
+import dev.omnesis.android.ui.common.GroupedContent
+import dev.omnesis.android.ui.common.RowGroup
 import dev.omnesis.android.ui.common.stepUpRefusal
 import kotlinx.coroutines.CancellationException
 
@@ -225,9 +227,18 @@ internal fun PrivacyWatchTaskCard(
     choice: WatchTaskChoice = WatchTaskChoice(),
     onChoose: (String?) -> Unit = {},
     enabled: Boolean = true,
+    /** Drawn as one group of a grouped page, with its answers inside. */
+    inGroup: Boolean = false,
 ) {
     val c = OmTheme.colors
     val copy = PrivacyWatchTaskCopy.of(task)
+    if (inGroup) {
+        RowGroup(header = "Delivers to a Claude scheduled task") {
+            row { GroupedContent { WatchTaskFacts(task, copy, actions, choice, enabled, onChoose) } }
+            actions?.let { row { GroupedContent { WatchTaskActions(it, onAnswer) } } }
+        }
+        return
+    }
     Column(verticalArrangement = Arrangement.spacedBy(OmSpacing.sm)) {
         Text(
             "Delivers to a Claude scheduled task",
@@ -241,27 +252,40 @@ internal fun PrivacyWatchTaskCard(
                 .padding(OmSpacing.md),
             verticalArrangement = Arrangement.spacedBy(OmSpacing.sm),
         ) {
-            Text(
-                task.triggerId,
-                style = MaterialTheme.typography.bodyMedium,
-                fontFamily = FontFamily.Monospace,
-                color = c.textPrimary,
-                modifier = Modifier.testTag("privacy-watch-task-trigger"),
-            )
-            Text(copy.explanation, style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
-            if (task.awaitingOwner && choice.connections.isNotEmpty()) {
-                AskConnectionMenu(task, choice, enabled && actions?.answering == null, onChoose)
-            } else {
-                Text(copy.asker, style = MaterialTheme.typography.bodyMedium, color = c.textPrimary)
-            }
-            Text(
-                if (actions != null) stringResource(R.string.privacy_watch_task_waiting) else copy.state,
-                style = MaterialTheme.typography.bodySmall,
-                color = if (task.awaitingOwner) c.warning else c.textSecondary,
-            )
+            WatchTaskFacts(task, copy, actions, choice, enabled, onChoose)
         }
         actions?.let { WatchTaskActions(it, onAnswer) }
     }
+}
+
+@Composable
+private fun WatchTaskFacts(
+    task: PrivacyWatchTaskDestination,
+    copy: PrivacyWatchTaskCopy,
+    actions: WatchTaskActionsUi?,
+    choice: WatchTaskChoice,
+    enabled: Boolean,
+    onChoose: (String?) -> Unit,
+) {
+    val c = OmTheme.colors
+    Text(
+        task.triggerId,
+        style = MaterialTheme.typography.bodyMedium,
+        fontFamily = FontFamily.Monospace,
+        color = c.textPrimary,
+        modifier = Modifier.testTag("privacy-watch-task-trigger"),
+    )
+    Text(copy.explanation, style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+    if (task.awaitingOwner && choice.connections.isNotEmpty()) {
+        AskConnectionMenu(task, choice, enabled && actions?.answering == null, onChoose)
+    } else {
+        Text(copy.asker, style = MaterialTheme.typography.bodyMedium, color = c.textPrimary)
+    }
+    Text(
+        if (actions != null) stringResource(R.string.privacy_watch_task_waiting) else copy.state,
+        style = MaterialTheme.typography.bodySmall,
+        color = if (task.awaitingOwner) c.warning else c.textSecondary,
+    )
 }
 
 @Composable

@@ -399,7 +399,7 @@ class PeopleParityScreenshotTest {
             merged = mergedFrom(),
             canonicalName = "david.lin@example.com",
             iconFor = iconFor,
-            onDone = {}, onOpenPerson = { _, _ -> },
+            onOpenPerson = { _, _ -> },
         )
     }
 
@@ -409,7 +409,7 @@ class PeopleParityScreenshotTest {
             merged = mergedFrom(),
             canonicalName = "david.lin@example.com",
             iconFor = iconFor,
-            onDone = {}, onOpenPerson = { _, _ -> },
+            onOpenPerson = { _, _ -> },
         )
     }
 }

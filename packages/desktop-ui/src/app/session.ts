@@ -20,6 +20,8 @@ import {
 import { AccountProgress, readSetupProgress, type SetupProgress } from "./progress.js";
 
 const STATUS_INTERVAL_MS = 5_000;
+/** A library that is well can miss two checks in a row on a busy computer, each of them slow to fail. */
+const OUTAGE_MS = 45_000;
 
 export interface SessionHost {
   openUrl(url: string): void;
@@ -40,6 +42,9 @@ export class Session extends Model {
   readonly #handlers = new Map<string, InteractionHandler>();
   #state: LifecycleState | undefined;
   #library: Library | undefined;
+  /** Whose library is open. */
+  #owner: string | undefined;
+  #outageSince: number | undefined;
   #failure: string | undefined;
   #interaction: LifecycleInteraction | undefined;
   #account: AccountProgress | undefined;
@@ -219,7 +224,7 @@ export class Session extends Model {
     if (this.#running !== undefined || this.#interaction || this.#polling) return;
     this.#polling = true;
     try {
-      this.#apply(await this.lifecycle.request("status"));
+      this.#apply(await this.lifecycle.request("status"), true);
     } catch (error) {
       if (!this.disposed) this.fail(error);
     } finally {
@@ -227,7 +232,8 @@ export class Session extends Model {
     }
   }
 
-  #apply(value: unknown): void {
+  /** `polled` marks a routine check, as opposed to the outcome of something the owner did. */
+  #apply(value: unknown, polled = false): void {
     if (this.disposed) return;
     const parsed = lifecycleState.safeParse(value);
     if (!parsed.success) {
@@ -246,20 +252,34 @@ export class Session extends Model {
     if (state.phase !== "error" && previous?.phase === "error" && !state.pendingSignIn) {
       this.#failure = undefined;
     }
-    this.#follow(state, previous);
+    if (!(polled && this.#outlasts(state))) this.#follow(state);
     this.changed();
   }
 
+  /** Whether the open library stays, with every page as it is, while its computer answers late. */
+  #outlasts(state: LifecycleState): boolean {
+    const late =
+      state.phase === "waiting" &&
+      !state.stopped &&
+      !state.retired &&
+      !state.pending &&
+      !state.pendingSignIn;
+    if (!late || !this.#library) return false;
+    this.#outageSince ??= Date.now();
+    return Date.now() - this.#outageSince < OUTAGE_MS;
+  }
+
   /** Opens the library the state names, replacing one at another address or on another installation. */
-  #follow(state: LifecycleState, previous: LifecycleState | undefined): void {
+  #follow(state: LifecycleState): void {
+    this.#outageSince = undefined;
+    const owner = `${state.mode} ${state.installationId}`;
     const connection = canOpenLibrary(state) ? state.connection : undefined;
     const current = this.#library?.api.connection;
     const same =
       connection !== undefined &&
       current?.url === connection.url &&
       current.certificatePEM === connection.certificatePEM &&
-      previous?.installationId === state.installationId &&
-      previous?.mode === state.mode;
+      this.#owner === owner;
     if (same) {
       // A new library gives the application its own credential soon after setup, while it is in use.
       if (!isDeepStrictEqual(current, connection)) this.#library?.renew(connection);
@@ -269,7 +289,7 @@ export class Session extends Model {
     this.#library = undefined;
     if (!connection) return;
     // A library that comes back after an outage still has what the owner was writing.
-    const owner = `${state.mode} ${state.installationId}`;
+    this.#owner = owner;
     if (this.#unsent?.owner !== owner) this.#unsent = { owner, questions: new Unsent() };
     this.#library = this.#open(new Library(new LibraryApi(connection), this.#unsent.questions));
   }

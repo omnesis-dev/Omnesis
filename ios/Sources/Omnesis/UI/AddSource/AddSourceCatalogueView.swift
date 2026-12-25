@@ -12,7 +12,21 @@ struct AddSourceCatalogueView: View {
     @State private var catalogue: SourceCatalogue?
     @State private var error: Error?
     @State private var filter = ""
-    @State private var picked: String?
+    @State private var picked: Pick?
+    @State private var showsPairing = false
+
+    /// What a row opens, by how many sources of its type there are.
+    private enum Pick: Hashable {
+        case setup(String), source(String), accounts(String)
+
+        init(_ tile: SourceCatalogue.Tile) {
+            self = switch tile.sources.count {
+            case 0: .setup(tile.id)
+            case 1: .source(tile.sources[0].id)
+            default: .accounts(tile.id)
+            }
+        }
+    }
 
     var body: some View {
         content
@@ -20,14 +34,18 @@ struct AddSourceCatalogueView: View {
             .navigationTitle(AddSourceCopy.title)
             .navigationBarTitleDisplayMode(.inline)
             .task { await load() }
-            .navigationDestination(item: $picked) { id in
-                if let catalogue, let gateway = store.admin, let offer = catalogue.offers.first(where: { $0.id == id }) {
-                    AddSourceFlowView(
-                        flow: AddSourceFlow(offer: offer, catalogue: catalogue, gateway: gateway) {
-                            Task { await store.refreshSources() }
-                        },
-                        onDone: onDone
-                    )
+            .sheet(isPresented: $showsPairing, onDismiss: { Task { await load() } }, content: { PairDeviceView() })
+            .navigationDestination(item: $picked) { pick in
+                switch pick {
+                case .source(let id): SourceDetailView(sourceId: id)
+                case .setup(let type):
+                    if let catalogue {
+                        SourceSetupView(type: type, catalogue: catalogue, onAddAnother: { picked = nil }, onDone: onDone)
+                    }
+                case .accounts(let type):
+                    if let catalogue, let offer = catalogue.offers.first(where: { $0.id == type }) {
+                        AddedSourcesView(offer: offer, catalogue: catalogue, onAddAnother: { picked = nil }, onDone: onDone)
+                    }
                 }
             }
     }
@@ -40,9 +58,11 @@ struct AddSourceCatalogueView: View {
                 filter: $filter,
                 phoneSources: store.pairing.map { pairing in
                     { store.phoneSetup.presentFromSettings(deviceId: pairing.deviceId) }
-                }
-            ) { picked = $0 }
-                .refreshable { await load() }
+                },
+                onConnect: { showsPairing = true },
+                onPick: { picked = Pick($0) }
+            )
+            .refreshable { await load() }
         } else if let error {
             GatewayErrorView(context: "load sources", error: error) { Task { await load() } }
         } else {
@@ -52,11 +72,8 @@ struct AddSourceCatalogueView: View {
 
     private func load() async {
         guard let gateway = store.admin else { return }
-        async let sources = try? gateway.listedSources()
-        async let devices = try? gateway.hostDevices()
         do {
-            let offers = try await gateway.sourceOffers()
-            catalogue = await SourceCatalogue(offers: offers, sources: sources ?? [], devices: devices ?? [])
+            catalogue = try await gateway.catalogue()
             error = nil
         } catch {
             if !Task.isCancelled, catalogue == nil { self.error = error }
@@ -70,28 +87,45 @@ struct AddSourceCatalogueList: View {
     @Binding var filter: String
     /// Opens the setup of what this phone collects by itself.
     let phoneSources: (() -> Void)?
-    let onPick: (String) -> Void
+    /// Opens the pairing of a computer.
+    let onConnect: () -> Void
+    let onPick: (SourceCatalogue.Tile) -> Void
 
     var body: some View {
         let tiles = catalogue.tiles(matching: filter)
-        List {
-            if catalogue.offers.isEmpty {
-                AddSourceNote(tone: .info, title: AddSourceCopy.noCollectorTitle, text: AddSourceCopy.noCollectorBody)
-                    .plainRow()
-            } else if tiles.isEmpty {
-                AddSourceLead(text: AddSourceCopy.noMatch(filter)).plainRow()
-            } else {
+        Form {
+            if let phoneSources {
                 Section {
-                    ForEach(tiles) { tile in row(tile) }
+                    Button(action: phoneSources) {
+                        opening {
+                            GroupedRow(
+                                title: AddSourceCopy.phoneSourcesTitle, caption: AddSourceCopy.phoneSourcesBody, symbol: "iphone"
+                            )
+                        }
+                    }
                 }
-                .listRowBackground(Theme.bgPrimary)
+                .groupedRows()
             }
-            if let phoneSources, filter.trimmed.isEmpty {
-                Section { phoneRow(phoneSources) }.listRowBackground(Theme.bgPrimary)
+            if catalogue.offers.isEmpty {
+                Section {
+                    GroupedRow(
+                        title: AddSourceCopy.noCollectorTitle, caption: AddSourceCopy.noCollectorBody, symbol: "desktopcomputer"
+                    )
+                    .hairlineFromEdge()
+                    GroupedActionRow(title: AddSourceCopy.connectComputer, action: onConnect)
+                }
+                .groupedRows()
+            } else if tiles.isEmpty {
+                Section { Text(AddSourceCopy.noMatch(filter)).foregroundStyle(Theme.textSecondary) }.groupedRows()
+            } else {
+                Section { ForEach(tiles) { tile in row(tile) } } header: {
+                    if phoneSources != nil { Text(AddSourceCopy.moreSources) }
+                }
+                .textCase(nil)
+                .groupedRows()
             }
         }
-        .listStyle(.plain)
-        .scrollContentBackground(.hidden)
+        .groupedPage()
         .searchable(
             text: $filter, placement: .navigationBarDrawer(displayMode: .always), prompt: Text(verbatim: AddSourceCopy.filter)
         )
@@ -100,59 +134,38 @@ struct AddSourceCatalogueList: View {
     }
 
     private func row(_ tile: SourceCatalogue.Tile) -> some View {
-        Button { onPick(tile.id) } label: {
-            HStack(alignment: .top, spacing: Theme.Spacing.md) {
-                SourceOfferIcon(offer: tile.offer)
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(spacing: Theme.Spacing.sm) {
-                        Text(tile.offer.name).font(.body.weight(.medium)).foregroundStyle(Theme.textPrimary)
-                        if tile.offer.experimental {
-                            OmnesisPill(text: AddSourceCopy.experimental, colors: Theme.PillColor.neutralPill)
+        Button { onPick(tile) } label: {
+            opening {
+                Label {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(tile.offer.name).foregroundStyle(Theme.textPrimary)
+                        if !tile.offer.summary.isEmpty {
+                            Text(tile.offer.summary).font(.footnote).foregroundStyle(Theme.textSecondary)
+                        }
+                        if let state = [tile.offer.experimental ? AddSourceCopy.experimental : nil, tile.label]
+                            .compactMap({ $0 }).joined(separator: " · ").nonEmpty {
+                            Text(state).font(.footnote).foregroundStyle(Theme.textMuted)
                         }
                     }
-                    if !tile.offer.summary.isEmpty {
-                        Text(tile.offer.summary)
-                            .font(.footnote)
-                            .foregroundStyle(Theme.textSecondary)
-                            .lineLimit(2)
-                    }
-                    if let label = tile.state.label {
-                        Text(label.localizedCapitalizedFirst)
-                            .font(.footnote.weight(.medium))
-                            .foregroundStyle(tile.state.isConfigured ? Theme.textMuted : Theme.accent)
-                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                } icon: {
+                    SourceOfferIcon(offer: tile.offer)
                 }
-                Spacer(minLength: 0)
-                Image(systemName: tile.state.isConfigured ? "checkmark" : "chevron.right")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(Theme.textMuted)
-                    .accessibilityHidden(true)
-                    .padding(.top, 4)
             }
-            .multilineTextAlignment(.leading)
-            .padding(.vertical, 4)
-            .contentShape(.rect)
         }
-        .buttonStyle(.plain)
-        .disabled(tile.state.isConfigured)
     }
 
-    private func phoneRow(_ open: @escaping () -> Void) -> some View {
-        Button(action: open) {
-            HStack(spacing: Theme.Spacing.md) {
-                Image(systemName: "iphone").font(.title3).foregroundStyle(Theme.accent).frame(width: 28)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(AddSourceCopy.phoneSourcesTitle).font(.body.weight(.medium)).foregroundStyle(Theme.textPrimary)
-                    Text(AddSourceCopy.phoneSourcesBody).font(.footnote).foregroundStyle(Theme.textSecondary)
-                }
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Theme.textMuted)
-            }
-            .multilineTextAlignment(.leading)
-            .padding(.vertical, 4)
-            .contentShape(.rect)
+    /// A row's content, with the chevron of a row that opens a page.
+    private func opening(@ViewBuilder _ content: () -> some View) -> some View {
+        HStack(spacing: Theme.Spacing.md) {
+            content().frame(maxWidth: .infinity, alignment: .leading)
+            Image(systemName: "chevron.right")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(Color(.tertiaryLabel))
+                .accessibilityHidden(true)
         }
-        .buttonStyle(.plain)
+        .multilineTextAlignment(.leading)
+        .contentShape(.rect)
     }
 }
 
@@ -168,9 +181,9 @@ struct SourceOfferIcon: View {
     }
 }
 
-extension View {
-    fileprivate func plainRow() -> some View {
-        listRowBackground(Theme.bgPrimary).listRowSeparator(.hidden)
+extension String {
+    fileprivate var nonEmpty: String? {
+        isEmpty ? nil : self
     }
 }
 #endif

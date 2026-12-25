@@ -207,6 +207,7 @@ final class DesktopSourcesPageTests: XCTestCase {
             size: CGSize(width: 1000, height: 820)
         ) { hosting in
             XCTAssertNoThrow(try DesktopAccessibilityDriver.element("sources-table", in: hosting))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("5 sources · 74,977 documents", in: hosting))
             let mail = try DesktopAccessibilityDriver.element("source-row-mail:maya", in: hosting).accessibilityLabel() ?? ""
             for fact in [
                 "Mail",
@@ -300,6 +301,48 @@ final class DesktopSourcesPageTests: XCTestCase {
         }
     }
 
+    /// A type that is there opens what there is of it: its one source, or the list of its accounts.
+    func testAddSourceOpensWhatIsThereAlready() async throws {
+        let sources = "[" + [
+            SourceRenderFixtures.source("mail:maya", "mail", account: "maya.reeves@example.com"),
+            SourceRenderFixtures.source("mail:team", "mail", account: "team@example.org"),
+            SourceRenderFixtures.source("notes:local", "notes", account: "local", enabled: false),
+        ].joined(separator: ",") + "]"
+        let library = try SourceRenderFixtures.library(sources: sources)
+        defer { library.close() }
+        let store = await store(library.api)
+        try await DesktopSnapshotRenderer.render(
+            NavigationStack { DesktopAddSourcePage() }.environment(store), name: "add-source-added", size: CGSize(width: 1000, height: 820)
+        ) { hosting in
+            @MainActor func status(_ id: String) throws -> String? {
+                try DesktopAccessibilityDriver.element("add-source-\(id)", in: hosting).accessibilityTextValue()
+            }
+            XCTAssertEqual(try status("mail"), "2 accounts added")
+            XCTAssertEqual(try status("notes"), "Paused")
+            XCTAssertEqual(try status("calendar"), "Add")
+        }
+        let mail = try XCTUnwrap(store.descriptors.first { $0.id == "mail" })
+        let statuses = try SourceRenderFixtures.health(messagesNeedAccess: false)
+        try await DesktopSnapshotRenderer.render(
+            NavigationStack {
+                DesktopAddedSourcesPage(descriptor: mail, health: DesktopSourceHealthMonitor(initialStatuses: statuses))
+            }.environment(store),
+            name: "added-sources",
+            size: CGSize(width: 1000, height: 520)
+        ) { hosting in
+            XCTAssertNoThrow(try DesktopAccessibilityDriver.element("added-source-mail:maya", in: hosting))
+            XCTAssertNoThrow(try DesktopAccessibilityDriver.element("added-source-mail:team", in: hosting))
+            XCTAssertNoThrow(try DesktopAccessibilityDriver.element("added-sources-another", in: hosting))
+        }
+        try await checkDesktopNestedPage(
+            DesktopAddSourcePage(), store: store, action: "add-source-notes", destination: "Notes is paused"
+        )
+        try await checkDesktopNestedPage(
+            DesktopAddSourcePage(), store: store, action: "add-source-mail", destination: "team@example.org",
+            childPages: [("added-source-mail:maya", "Manage")]
+        )
+    }
+
     func testSourceDetailPage() async throws {
         let library = try SourceRenderFixtures.library()
         defer { library.close() }
@@ -325,6 +368,7 @@ final class DesktopSourcesPageTests: XCTestCase {
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Folders to collect", in: hosting))
             XCTAssertNoThrow(try DesktopAccessibilityDriver.element("source-setting-syncInterval", in: hosting))
             XCTAssertNoThrow(try DesktopAccessibilityDriver.element("source-settings-collect", in: hosting))
+            XCTAssertNoThrow(try DesktopAccessibilityDriver.element("source-settings-another-account", in: hosting))
             XCTAssertNoThrow(try DesktopAccessibilityDriver.element("source-settings-remove", in: hosting))
             let buttons = try DesktopAccessibilityDriver.elements(in: hosting).filter { $0.accessibilityRole() == .button }
                 .compactMap { $0.accessibilityTextValue() ?? $0.accessibilityLabel() }

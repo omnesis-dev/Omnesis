@@ -260,7 +260,7 @@ struct PrivacyActivityPane: View {
         await current.refresh()
         // The pinned reviews and the drawer badge describe the same backlog;
         // a fresh page is the moment to make sure the badge agrees with it.
-        Task { await store.refreshPrivacyPendingCount() }
+        Task { await store.refreshPendingDecisions() }
     }
 
     // MARK: Deciding

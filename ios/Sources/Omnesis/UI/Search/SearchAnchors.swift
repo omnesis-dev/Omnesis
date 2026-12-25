@@ -75,8 +75,7 @@ extension AppStore {
     }
 }
 
-/// What the Search tab shows before a search: examples to tap, and the filter
-/// syntax on demand.
+/// What the Search tab shows before a search: examples to tap, and the filters on demand.
 @available(iOS 17.0, *)
 struct SearchHelp: View {
     let anchors: SearchAnchors
@@ -84,148 +83,124 @@ struct SearchHelp: View {
     @State var showsSyntax = false
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-                Text(String(localized: "Find something in your data"))
-                    .font(.headline)
-                    .foregroundStyle(Theme.textPrimary)
-                Text(String(
-                    localized: "Start with a few words, a person or a date. Use filters when you want to narrow it down."
-                ))
-                .font(.subheadline)
-                .foregroundStyle(Theme.textSecondary)
-                VStack(spacing: 0) {
-                    example("after:\"last week\"", String(localized: "From last week"))
-                    if let name = anchors.firstName { example("from:\(name)", String(localized: "From \(name)")) }
-                    example("type:note", String(localized: "Your notes"))
-                }
-                Button { showsSyntax.toggle() } label: {
-                    HStack {
-                        Text(String(localized: "Search filters and syntax"))
-                            .scaledFont(size: 15)
-                        Spacer()
-                        Image(systemName: showsSyntax ? "chevron.up" : "chevron.down")
-                            .font(.system(size: 12, weight: .semibold))
-                    }
-                    .foregroundStyle(Theme.accent)
-                    .frame(minHeight: Theme.tapTarget)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("search.syntax")
-                if showsSyntax { SearchSyntaxList(anchors: anchors) }
+        Form {
+            PageHeader(
+                title: String(localized: "Find something in your data"),
+                detail: String(localized: "Start with a few words, a person or a date.")
+            )
+            Section {
+                example("after:\"last week\"", String(localized: "From last week"))
+                if let name = anchors.firstName { example("from:\(name)", String(localized: "From \(name)")) }
+                example("type:note", String(localized: "Your notes"))
+            } header: {
+                GroupHeading(String(localized: "Try a search"))
             }
-            .padding(Theme.Spacing.lg)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .groupedRows()
+            Section {
+                GroupedDisclosure(
+                    title: String(localized: "Search filters"),
+                    symbol: "line.3.horizontal.decrease",
+                    identifier: "search.syntax",
+                    isExpanded: $showsSyntax
+                ) { EmptyView() }
+            }
+            .groupedRows()
+            if showsSyntax { SearchFilterGuide(anchors: anchors) }
         }
+        .groupedPage()
         .scrollDismissesKeyboard(.interactively)
     }
 
     private func example(_ query: String, _ label: String) -> some View {
         Button { onPick(query) } label: {
-            HStack(spacing: Theme.Spacing.sm) {
-                Image(systemName: "magnifyingglass").foregroundStyle(Theme.accent)
-                Text(label)
-                    .scaledFont(size: 15)
-                    .foregroundStyle(Theme.textPrimary)
-                Spacer(minLength: Theme.Spacing.sm)
-                Text(query)
-                    .scaledFont(size: 12, design: .monospaced)
-                    .foregroundStyle(Theme.textMuted)
-            }
-            .frame(minHeight: Theme.tapTarget)
-            .overlay(alignment: .bottom) { Rectangle().fill(Theme.borderLight).frame(height: 1) }
-            .contentShape(Rectangle())
+            GroupedRow(title: label, caption: query, symbol: "magnifyingglass")
+                .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
+                .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
     }
 }
 
+/// Every filter, one group per thing it narrows by.
 @available(iOS 17.0, *)
-private struct SearchSyntaxList: View {
+private struct SearchFilterGuide: View {
     let anchors: SearchAnchors
 
-    /// The document types a gateway indexes, as `type:` values.
-    private static let types = "email, event, note, conversation, file, attachment, task, contact, bookmark, "
+    /// The document types a gateway indexes, as `type:` values, after the one the example shows.
+    private static let types = "note, event, conversation, file, attachment, task, contact, bookmark, "
         + "webpage, browsing-history, activity, document, reminder, project"
-    private static let phoneExample = "+15550100123"
-    private static let selfWord = "me"
     private static let relativeDates = "today, yesterday, \"last month\", \"last year\""
     private static let dateFormat = "YYYY-MM-DD"
     private static let tagExample = "tag:work"
-    private static let eitherExample = "from:alice from:bob"
-    private static let operators = "AND/OR/NOT"
+    private static let operators = "AND, OR, NOT"
+    private static let selfWord = "me"
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-            people
-            row("type:email", String(localized: "By document type — \(Self.types)"))
-            sources
-            row("after:\"last week\"", String(localized: "Relative date — also \(Self.relativeDates)"))
-            row("before:2024-01-01", String(localized: "Upper bound (ISO \(Self.dateFormat) only — no time/timezone)"))
-            row("#INBOX", String(localized: "Tag — case-insensitive; \(Self.tagExample) is the equivalent explicit form"))
-            Text(
-                String(
-                    // swiftlint:disable:next line_length
-                    localized: "Filters of the same intent OR (\(Self.eitherExample) → either). Different filters AND. Boolean operators (\(Self.operators)) aren't supported — quote a phrase to match it literally."
-                )
-            )
-            .scaledFont(size: 13)
-            .foregroundStyle(Theme.textSecondary)
+        people
+        group(String(localized: "Dates")) {
+            row("after:\"last week\"", String(localized: "Since last week. Also \(Self.relativeDates)."))
+            row("before:2024-01-01", String(localized: "Before a day, written \(Self.dateFormat)."))
+        }
+        group(String(localized: "Document types")) {
+            row("type:email", String(localized: "Only emails. Also \(Self.types)."))
+        }
+        sources
+        group(String(localized: "Combining filters")) {
+            row("from:alice to:bob", String(localized: "Sent by Alice to Bob"))
+            row("from:alice from:bob", String(localized: "Sent by Alice or by Bob"))
+            Text(String(localized: "\(Self.operators) do not work here. Put words in quotes to find them exactly as written."))
+                .font(.footnote)
+                .foregroundStyle(Theme.textSecondary)
         }
     }
 
-    @ViewBuilder
     private var people: some View {
-        if let name = anchors.firstName {
-            row(
-                "from:\(name)",
-                String(localized: "By sender — name fragment (case-insensitive substring match against the people graph)")
-            )
+        group(String(localized: "People")) {
+            if let name = anchors.firstName {
+                row("from:\(name)", String(localized: "Sent by someone whose name contains \(name)"))
+            }
+            if let email = anchors.personEmail {
+                row(
+                    "from:\(email)",
+                    String(localized: "Sent from this address. A phone number works too, and \(Self.selfWord) stands for you.")
+                )
+            }
+            row("to:me", String(localized: "Sent to you, or an event you were invited to"))
+            if let name = anchors.personName {
+                row(
+                    "with:\"\(name)\"",
+                    String(localized: "Involves \(name) in any way. Put a name with spaces in quotes.")
+                )
+            }
         }
-        if let email = anchors.personEmail {
-            row(
-                "from:\(email)",
-                String(localized: "By sender — exact email; phones (\(Self.phoneExample)) and the literal \(Self.selfWord) also resolve")
-            )
-        }
-        row(
-            "to:me",
-            String(localized: "Where you were a recipient or an invited attendee (resolves to the gateway-detected self-person)")
-        )
-        if let name = anchors.personName {
-            row(
-                "with:\"\(name)\"",
-                String(localized: "Any role — sender, recipient, attendee, participant, mention. Quote names with spaces.")
-            )
-        }
-        row(
-            "from:alice to:bob",
-            String(localized: "AND across intents — Alice sent AND Bob received (not \"either one\")")
-        )
     }
 
-    @ViewBuilder
     private var sources: some View {
-        if let id = anchors.sourceId {
-            row("source:\(id)", String(localized: "Full source ID — exact match"))
+        group(String(localized: "Sources and tags")) {
+            if let id = anchors.sourceId {
+                row("source:\(id)", String(localized: "Only this account"))
+            }
+            if let type = anchors.sourceType {
+                row("source:\(type)", String(localized: "Every \(anchors.sourceLabel ?? type) account"))
+            }
+            if let id = anchors.providerId, let name = anchors.providerName {
+                row("source:\(id)", String(localized: "Everything from \(name)"))
+            }
+            row("#INBOX", String(localized: "Has this tag. \(Self.tagExample) does the same."))
         }
-        if let type = anchors.sourceType {
-            row("source:\(type)", String(localized: "Bare source type — every configured \(anchors.sourceLabel ?? type) account"))
-        }
-        if let id = anchors.providerId, let name = anchors.providerName {
-            row("source:\(id)", String(localized: "Provider: every source from \(name)"))
-        }
+    }
+
+    private func group(_ title: String, @ViewBuilder rows: () -> some View) -> some View {
+        Section { rows() } header: { GroupHeading(title) }.groupedRows()
     }
 
     private func row(_ query: String, _ meaning: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(query)
-                .scaledFont(size: 13, design: .monospaced)
+                .font(.subheadline.monospaced())
                 .foregroundStyle(Theme.textPrimary)
                 .textSelection(.enabled)
             Text(meaning)
-                .scaledFont(size: 13)
+                .font(.footnote)
                 .foregroundStyle(Theme.textSecondary)
         }
         .fixedSize(horizontal: false, vertical: true)

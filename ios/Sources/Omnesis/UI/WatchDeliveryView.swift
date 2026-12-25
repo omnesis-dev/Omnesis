@@ -5,9 +5,8 @@
 import SwiftUI
 import UIKit
 
-/// Where a connected app's watch sends its firings, a test of that route, and
-/// the watch's own hook: a webhook or a Claude task that takes the firings
-/// before any other route.
+/// Where a connected app's watch sends its firings, a test of it, and the way
+/// to send them elsewhere: a webhook or a Claude task of the watch's own.
 @available(iOS 17.0, *)
 struct WatchDeliveryView: View {
     let page: WatchPage
@@ -22,14 +21,19 @@ struct WatchDeliveryView: View {
         watchAppName(agent: page.externalAgent, disclosure: page.disclosure) ?? String(localized: "the app")
     }
 
+    private var takesHook: Bool {
+        store.statusSnapshot?.capabilities.supportsOwnerActions == true
+    }
+
     var body: some View {
         WatchDeliveryContent(
             page: page,
             app: app,
             hookState: controller.hookState,
             hookFailure: controller.hookFailure,
-            canEditHook: store.statusSnapshot?.capabilities.supportsOwnerActions == true,
+            canEditHook: takesHook,
             busy: controller.busy,
+            lastAction: controller.lastAction,
             notice: controller.notice,
             failure: controller.failure,
             secret: controller.secret,
@@ -38,7 +42,6 @@ struct WatchDeliveryView: View {
                 editHook: { editing = true },
                 testHook: { run { await controller.testHook(client: $0) } },
                 rotateHook: { run { await controller.rotateHook(client: $0, stepUp: StepUpSystemBrowser.confirm) } },
-                removeHook: { run { _ = await controller.removeHook(client: $0) } },
                 forgetSecret: { controller.forgetSecret() }
             )
         )
@@ -51,6 +54,7 @@ struct WatchDeliveryView: View {
                 app: app,
                 hook: controller.hookState?.hook,
                 askConnections: controller.hookState?.askConnections ?? [],
+                takesNewHook: takesHook,
                 busy: controller.busy != nil,
                 failure: controller.lastAction == .saveHook ? controller.failure : nil,
                 onSave: save,
@@ -92,7 +96,6 @@ struct WatchDeliveryActions {
     var editHook: () -> Void = {}
     var testHook: () -> Void = {}
     var rotateHook: () -> Void = {}
-    var removeHook: () -> Void = {}
     var forgetSecret: () -> Void = {}
 }
 
@@ -104,140 +107,164 @@ struct WatchDeliveryContent: View {
     let hookState: WatchHookState?
     var hookFailure: String?
     /// Whether the gateway takes a hook from the app (`ownerActions`). One
-    /// that does not still removes a hook, which asks for nothing.
+    /// that does not still sends firings back to the app that asked, which asks for nothing.
     var canEditHook = false
     var busy: WatchPageAction?
+    /// The action `notice` or `failure` is about.
+    var lastAction: WatchPageAction?
     var notice: WatchDeliveryLine?
     var failure: String?
     var secret: String?
     var actions = WatchDeliveryActions()
 
-    @State private var confirmRemove = false
+    @State private var confirmRotate = false
+
+    /// The watch's own hook, once it takes the firings. One its owner has not
+    /// confirmed receives nothing yet, so the route is still what counts.
+    private var hook: WatchHook? {
+        hookState?.hook.flatMap { $0.awaitingOwner ? nil : $0 }
+    }
 
     var body: some View {
-        List {
+        Form {
             if let secret {
-                Section { WatchHookSecretCard(secret: secret, onDone: actions.forgetSecret) }
-                    .listRowBackground(Theme.bgSecondary)
+                WatchHookSecretSection(secret: secret, onDone: actions.forgetSecret)
             }
             Section {
-                let summary = watchRouteSummary(page.delivery?.route, app: app)
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(summary.label)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(summary.tone.tint)
-                    Text(watchRouteText(page.delivery?.route))
-                        .font(.subheadline)
-                        .foregroundStyle(Theme.textPrimary)
-                    if page.delivery?.route?.kind == "stream", page.delivery?.route?.open != true,
-                       let last = page.delivery?.lastConnectedAt {
-                        Text(String(localized: "Last connected \(subscriptionDate(last))"))
-                            .font(.caption)
+                destination
+                if let hook { WatchHookFacts(hook: hook, askConnections: hookState?.askConnections ?? []) }
+                everyday
+            } header: {
+                GroupHeading(String(localized: "Where firings go"))
+            } footer: {
+                Text(footer).font(.footnote).foregroundStyle(Theme.textSecondary)
+            }
+            .groupedRows()
+            waitingHook
+            if hook?.format == "signed", canEditHook {
+                Section {
+                    GroupedActionRow(title: String(localized: "New secret"), symbol: "key", running: busy == .rotateHook) {
+                        confirmRotate = true
+                    }
+                    .disabled(busy != nil)
+                    .accessibilityIdentifier("watch-hook-rotate")
+                    outcome(.rotateHook)
+                } header: {
+                    GroupHeading(String(localized: "Signing secret"))
+                } footer: {
+                    if hook?.previousSecretSigning == true {
+                        Text(String(localized: "The previous secret also signs until a day after it was replaced."))
+                            .font(.footnote)
                             .foregroundStyle(Theme.textSecondary)
                     }
                 }
-                .padding(.vertical, 4)
-                if page.delivery?.route?.isTestable == true {
-                    actionButton(String(localized: "Send test"), systemImage: "paperplane", action: .testRoute, perform: actions.testRoute)
-                }
-                WatchActionOutcome(notice: notice, failure: failure)
-            } header: {
-                WatchSectionTitle("Goes to")
+                .groupedRows()
             }
-            .listRowBackground(Theme.bgPrimary)
-            hookSection
-            Section {
-                Text(String(localized:
-                    "Only that the watch fired. What it matched reaches \(app) only as an answer your privacy policy allows."
-                ))
-                .font(.subheadline)
-                .foregroundStyle(Theme.textSecondary)
-            } header: {
-                WatchSectionTitle("What it learns")
-            }
-            .listRowBackground(Theme.bgPrimary)
         }
-        .listStyle(.plain)
-        .scrollContentBackground(.hidden)
-        .background(Theme.bgPrimary.ignoresSafeArea())
-        .alert("Remove this watch's hook?", isPresented: $confirmRemove) {
-            Button("Remove hook", role: .destructive, action: actions.removeHook)
+        .groupedPage(startsWithHeading: true)
+        .alert(String(localized: "Replace the signing secret?"), isPresented: $confirmRotate) {
+            Button(String(localized: "Replace secret"), action: actions.rotateHook)
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text(watchHookRemovalText(hookState?.hook))
+            Text(String(localized: """
+            You get a new secret to give to the receiver. The one it has now keeps working for a day.
+            """))
         }
+    }
+
+    /// Where firings go now, in a few words and one sentence.
+    private var destination: some View {
+        let summary = watchRouteSummary(page.delivery?.route, app: app)
+        return VStack(alignment: .leading, spacing: 4) {
+            Text(summary.label)
+                .font(.headline)
+                .foregroundStyle(summary.tone == .neutral || summary.tone == .good ? Theme.textPrimary : summary.tone.tint)
+            Text(watchRouteText(page.delivery?.route))
+                .font(.subheadline)
+                .foregroundStyle(Theme.textSecondary)
+            if page.delivery?.route?.kind == "stream", page.delivery?.route?.open != true,
+               let last = page.delivery?.lastConnectedAt {
+                Text(String(localized: "Last connected \(subscriptionDate(last))"))
+                    .font(.footnote)
+                    .foregroundStyle(Theme.textSecondary)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.vertical, 2)
     }
 
     @ViewBuilder
-    private var hookSection: some View {
+    private var everyday: some View {
+        if hook != nil, canEditHook {
+            GroupedActionRow(
+                title: String(localized: "Send test"),
+                symbol: "paperplane",
+                running: busy == .testHook,
+                action: actions.testHook
+            )
+            .disabled(busy != nil)
+            outcome(.testHook)
+        } else if page.delivery?.route?.isTestable == true {
+            GroupedActionRow(
+                title: String(localized: "Send test"),
+                symbol: "paperplane",
+                running: busy == .testRoute,
+                action: actions.testRoute
+            )
+            .disabled(busy != nil)
+            outcome(.testRoute)
+        }
         if let hookFailure {
-            Section { WatchActionOutcome(notice: nil, failure: hookFailure) }
-                .listRowBackground(Theme.bgPrimary)
-        } else if let hookState {
-            Section {
-                if let hook = hookState.hook {
-                    WatchHookFacts(hook: hook, askConnections: hookState.askConnections)
-                    if !hook.awaitingOwner, canEditHook {
-                        actionButton(
-                            String(localized: "Send test"),
-                            systemImage: "paperplane",
-                            action: .testHook,
-                            perform: actions.testHook
-                        )
-                        if hook.format == "signed" {
-                            actionButton(
-                                String(localized: "New secret"),
-                                systemImage: "key",
-                                action: .rotateHook,
-                                perform: actions.rotateHook
-                            )
-                        }
-                    }
-                }
-                if canEditHook, hookState.hook?.awaitingOwner != true {
-                    actionButton(
-                        hookState.hook?.suspended == true ? String(localized: "Resume or change…") : String(localized: "Change…"),
-                        systemImage: "arrow.triangle.branch",
-                        action: .saveHook,
-                        perform: actions.editHook
-                    )
-                    .accessibilityIdentifier("watch-hook-change")
-                } else if hookState.hook == nil {
-                    Text(String(localized: "Your gateway needs an update before this app can change where firings go."))
-                        .font(.caption)
-                        .foregroundStyle(Theme.textSecondary)
-                }
-                if hookState.hook != nil {
-                    Button(role: .destructive) { confirmRemove = true } label: {
-                        Label("Remove hook", systemImage: "trash")
-                            .foregroundStyle(Theme.danger)
-                            .frame(minHeight: 44)
-                    }
-                    .disabled(busy != nil)
-                }
-            } header: {
-                WatchSectionTitle("Where firings go")
-            }
-            .listRowBackground(Theme.bgPrimary)
+            GroupedOutcome(text: hookFailure, failed: true)
+        } else if let hookState, canEditHook || hookState.hook != nil, hookState.hook?.awaitingOwner != true {
+            GroupedActionRow(
+                title: hookState.hook?.suspended == true
+                    ? String(localized: "Resume or change…")
+                    : String(localized: "Change…"),
+                symbol: "arrow.triangle.branch",
+                running: busy == .saveHook,
+                action: actions.editHook
+            )
+            .disabled(busy != nil)
+            .accessibilityIdentifier("watch-hook-change")
+            outcome(.removeHook)
         }
     }
 
-    private func actionButton(
-        _ title: String,
-        systemImage: String,
-        action: WatchPageAction,
-        perform: @escaping () -> Void
-    )
-        -> some View {
-        Button(action: perform) {
-            HStack {
-                Label(title, systemImage: systemImage)
-                Spacer()
-                if busy == action { ProgressView().controlSize(.small) }
+    /// A destination the agent supplied, which receives nothing until its
+    /// owner confirms it on the watch's own page.
+    @ViewBuilder
+    private var waitingHook: some View {
+        if let hook = hookState?.hook, hook.awaitingOwner {
+            Section {
+                WatchHookFacts(hook: hook, askConnections: hookState?.askConnections ?? [])
+            } header: {
+                GroupHeading(String(localized: "Waiting for you"))
             }
-            .frame(minHeight: 44)
+            .groupedRows()
         }
-        .disabled(busy != nil)
+    }
+
+    private var footer: String {
+        var lines = [String(localized:
+            "It is told only that the watch fired. What it matched is shared only as your privacy policy allows."
+        )]
+        if hookState?.hook == nil, hookState != nil, !canEditHook {
+            lines.append(String(localized: "Your gateway needs an update before this app can change where firings go."))
+        }
+        return lines.joined(separator: " ")
+    }
+
+    /// How an action went, under the row that ran it.
+    @ViewBuilder
+    private func outcome(_ action: WatchPageAction) -> some View {
+        if lastAction == action {
+            if let failure {
+                GroupedOutcome(text: failure, failed: true)
+            } else if let notice {
+                GroupedOutcome(text: notice.label, failed: notice.tone == .bad)
+            }
+        }
     }
 }
 
@@ -250,22 +277,6 @@ func watchHookRemovalText(_ hook: WatchHook?) -> String {
         : String(localized: "Its firings take the watch's other routes again.")
 }
 
-@available(iOS 17.0, *)
-struct WatchSectionTitle: View {
-    let title: LocalizedStringKey
-
-    init(_ title: LocalizedStringKey) {
-        self.title = title
-    }
-
-    var body: some View {
-        Text(title)
-            .textCase(.uppercase)
-            .font(.caption.weight(.semibold))
-            .foregroundStyle(Theme.textSecondary)
-    }
-}
-
 /// The hook itself: where it points, what kind it is, and how it is doing.
 @available(iOS 17.0, *)
 private struct WatchHookFacts: View {
@@ -273,75 +284,88 @@ private struct WatchHookFacts: View {
     let askConnections: [WatchAskConnection]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(hook.format == "claude_task" ? String(localized: "Claude task") : String(localized: "Signed webhook"))
+                .foregroundStyle(Theme.textPrimary)
             Text(verbatim: (hook.format == "claude_task" ? hook.triggerId : hook.url) ?? hook.host ?? "")
                 .font(.system(.footnote, design: .monospaced))
-                .foregroundStyle(Theme.textPrimary)
+                .foregroundStyle(Theme.textSecondary)
                 .textSelection(.enabled)
-            HStack(spacing: 6) {
-                WatchIndicator(
-                    text: hook.format == "claude_task" ? String(localized: "Claude task") : String(localized: "Signed webhook")
-                )
-                if hook.suspended { WatchStateChip(label: String(localized: "Suspended"), tint: Theme.warning) }
-                if hook.awaitingOwner { WatchStateChip(label: String(localized: "Waiting for you"), tint: Theme.warning) }
-            }
             ForEach(watchHookFacts(hook), id: \.self) { fact in
-                Text(fact)
-                    .font(.caption)
-                    .foregroundStyle(Theme.textSecondary)
+                Text(fact).font(.footnote).foregroundStyle(Theme.textSecondary)
+            }
+            if let error = hook.lastError {
+                Text(String(localized: "Last error: \(error)")).font(.footnote).foregroundStyle(Theme.danger)
             }
             if hook.format == "claude_task", !hook.awaitingOwner {
                 Text(String(localized: "Asks Omnesis through \(watchAskConnectionName(hook, choices: askConnections))."))
-                    .font(.caption)
+                    .font(.footnote)
                     .foregroundStyle(Theme.textSecondary)
             }
         }
-        .padding(.vertical, 4)
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.vertical, 2)
     }
 }
 
-/// A signing secret, answered once: copy it before closing.
+/// A signing secret, answered once. It leaves the page only once copied, or
+/// once the owner says they do not need it.
 @available(iOS 17.0, *)
-private struct WatchHookSecretCard: View {
+private struct WatchHookSecretSection: View {
     let secret: String
     let onDone: () -> Void
 
     @State private var copied = false
+    @State private var confirmClose = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            Text(String(localized: "Signing secret"))
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Theme.textPrimary)
-            Text(String(localized:
-                "Give it to the receiver now: it is not shown again. The receiver checks each firing's Standard Webhooks signature with it."
-            ))
-            .font(.caption)
-            .foregroundStyle(Theme.textSecondary)
-            Text(verbatim: secret)
-                .font(.system(.footnote, design: .monospaced))
-                .foregroundStyle(Theme.textPrimary)
-                .textSelection(.enabled)
-                .privacySensitive()
-            HStack {
-                Button {
-                    // The secret signs what the receiver trusts, so it stays on
-                    // this device and leaves the clipboard on its own.
-                    UIPasteboard.general.setItems(
-                        [["public.utf8-plain-text": secret]],
-                        options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(120)]
-                    )
-                    copied = true
-                } label: {
-                    Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc")
+        Section {
+            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                Text(String(localized: "Save your signing secret")).font(.headline).foregroundStyle(Theme.textPrimary)
+                Text(String(localized: "Give it to the receiver now: it is not shown again. It proves a firing came from Omnesis."))
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.textSecondary)
+                Text(verbatim: secret)
+                    .font(.system(.footnote, design: .monospaced))
+                    .foregroundStyle(Theme.textPrimary)
+                    .textSelection(.enabled)
+                    .privacySensitive()
+                    .padding(.vertical, Theme.Spacing.xs)
+                Button(action: copy) {
+                    HStack(spacing: Theme.Spacing.sm) {
+                        Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                        Text(copied ? String(localized: "Copied") : String(localized: "Copy secret"))
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 32)
                 }
-                .buttonStyle(.bordered)
-                Spacer()
-                Button("Done", action: onDone)
-                    .buttonStyle(.borderedProminent)
+                .buttonStyle(.borderedProminent)
+                .accessibilityIdentifier("watch-secret-copy")
             }
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.vertical, Theme.Spacing.xs)
+            .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
+            GroupedActionRow(title: String(localized: "Done")) {
+                if copied { onDone() } else { confirmClose = true }
+            }
+            .accessibilityIdentifier("watch-secret-done")
         }
-        .padding(.vertical, 6)
+        .groupedRows()
+        .alert(String(localized: "Close without copying the secret?"), isPresented: $confirmClose) {
+            Button(String(localized: "Close"), role: .destructive, action: onDone)
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(String(localized: "It cannot be shown again. Without it the receiver can't check your firings."))
+        }
+    }
+
+    private func copy() {
+        // The secret signs what the receiver trusts, so it stays on this
+        // device and leaves the clipboard on its own.
+        UIPasteboard.general.setItems(
+            [["public.utf8-plain-text": secret]],
+            options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(120)]
+        )
+        copied = true
     }
 }
 

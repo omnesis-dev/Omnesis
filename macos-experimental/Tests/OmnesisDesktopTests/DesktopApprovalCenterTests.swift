@@ -137,6 +137,21 @@ final class DesktopApprovalCenterTests: XCTestCase {
         XCTAssertEqual(center.count, 6)
     }
 
+    func testTheSidebarRowOpensTheOnlyItemItselfAndTheListWhenSeveralWait() {
+        let (center, _) = makeCenter()
+        var shown: [DesktopStore.Destination] = []
+        center.showDestination = { shown.append($0) }
+        center.apply(answers: [Fixture.answer("a1")], now: now)
+        center.openWaiting()
+        XCTAssertEqual(shown, [.assistants])
+        XCTAssertEqual(center.opening, DesktopApprovalTarget(kind: .answer, id: "a1"))
+        XCTAssertNotNil(center.takeOpening([.answer]))
+        center.apply(answers: [Fixture.answer("a1"), Fixture.answer("a2")], now: now)
+        center.openWaiting()
+        XCTAssertEqual(shown, [.assistants, .approvals])
+        XCTAssertNil(center.opening)
+    }
+
     func testExpiredAndDecidedItemsAreLeftOut() throws {
         let (center, _) = makeCenter()
         center.apply(

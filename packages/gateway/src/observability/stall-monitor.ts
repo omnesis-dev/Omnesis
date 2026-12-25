@@ -80,7 +80,15 @@ export interface StallMonitorOptions {
   /** The garbage collection overlapping a span of epoch ms. */
   gcBetween?: (startMs: number, endMs: number) => GcWindow | null;
   heartbeatIntervalMs?: number;
+  /**
+   * How long a stall lasts before the watchdog thread logs it while it
+   * continues, then again each time its length doubles.
+   */
+  ongoingReportMs?: number;
 }
+
+/** See {@link StallMonitorOptions.ongoingReportMs}. */
+const ONGOING_REPORT_MS = 10_000;
 
 /** What the HTTP layer and the doctor read from the monitor. */
 export type StallReportPort = Pick<StallMonitor, "report" | "totals" | "running">;
@@ -183,6 +191,7 @@ export class StallMonitor {
       heartbeatIntervalMs: this.heartbeatIntervalMs,
       thresholdMs: settings.thresholdMs,
       pollIntervalMs: POLL_INTERVAL_MS,
+      ongoingReportMs: this.opts.ongoingReportMs ?? ONGOING_REPORT_MS,
       profile: settings.profile,
       profileDir: this.opts.profileDir,
       codeRoot: this.opts.codeRoot,

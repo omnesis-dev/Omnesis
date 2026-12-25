@@ -48,6 +48,47 @@ describe("the connection to a library", () => {
     expect(() => new LibraryApi({ url, token })).toThrow("requires an encrypted connection");
   });
 
+  it("asks a read again when the library closed its kept-alive connection under it", async () => {
+    // The library drops the second request on a connection, as it does when a request reaches a
+    // connection it is closing for having been idle.
+    const seen: { method: string | undefined; connection: number }[] = [];
+    const connections = new Map<object, number>();
+    const library = createServer((request, response) => {
+      const { socket } = request;
+      if (!connections.has(socket)) connections.set(socket, connections.size + 1);
+      const connection = connections.get(socket)!;
+      seen.push({ method: request.method, connection });
+      if (seen.filter((entry) => entry.connection === connection).length === 2) {
+        socket.resetAndDestroy();
+        return;
+      }
+      response.setHeader("content-type", "application/json");
+      response.end('{"ok":true}');
+    });
+    library.listen(0, "127.0.0.1");
+    await once(library, "listening");
+    const { port } = library.address() as AddressInfo;
+    const api = new LibraryApi({ url: `http://127.0.0.1:${port}`, token });
+    const ok = z.object({ ok: z.boolean() });
+    try {
+      await api.json("GET", "/status", ok);
+      expect(await api.json("GET", "/status", ok)).toEqual({ ok: true });
+      expect(seen).toEqual([
+        { method: "GET", connection: 1 },
+        { method: "GET", connection: 1 },
+        { method: "GET", connection: 2 },
+      ]);
+      // A change may have been carried out before the connection ended, so it is never repeated.
+      await expect(api.json("PATCH", "/status", ok, { body: {} })).rejects.toMatchObject({
+        code: "ECONNRESET",
+      });
+      expect(seen.slice(3)).toEqual([{ method: "PATCH", connection: 2 }]);
+    } finally {
+      api.close();
+      library.close();
+    }
+  });
+
   it("opens web pages at the library's own address, not at the proxy", () => {
     const here = new LibraryApi({ url: "https://localhost:17600", token });
     expect(here.webPage("/portal/watches")).toBe("https://localhost:17600/portal/watches");

@@ -54,7 +54,8 @@ final class DesktopPrivacyPolicyModel {
         }
     }
 
-    var dirty: Bool { document.map { draft != $0.policy } ?? false }
+    /// Compared byte for byte: `==` takes two spellings of an accented letter for the same text.
+    var dirty: Bool { document.map { !draft.utf8.elementsEqual($0.policy.utf8) } ?? false }
     var canSave: Bool { dirty && DesktopPolicyLimits.validText(draft) }
     var currentVersion: Int? { document?.version ?? family?.currentVersion }
     var isDefault: Bool { access?.defaultPolicyFamilyId == familyId }

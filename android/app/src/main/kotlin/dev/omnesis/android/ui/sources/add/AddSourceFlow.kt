@@ -33,11 +33,11 @@ data class AddSourceReport(
 
     fun with(title: Words, detail: Words? = null) = copy(lines = lines + Line(title, detail))
 
-    fun refusing(sourceId: String, reason: Words) =
-        copy(lines = lines + Line(words(R.string.add_source_refused_title, sourceId), reason, isRefusal = true))
+    fun refusing(name: String, reason: Words) =
+        copy(lines = lines + Line(words(R.string.add_source_refused_title, name), reason, isRefusal = true))
 
-    fun joining(source: ListedSource, device: SourceHost, mode: String) =
-        with(words(R.string.add_source_joined_title, device.name, source.id), joinMeaning(mode, device.name))
+    fun joining(name: String, device: SourceHost, mode: String) =
+        with(words(R.string.add_source_joined_title, device.name, name), joinMeaning(mode, device.name))
 }
 
 /**
@@ -65,7 +65,13 @@ class AddSourceFlow(
 
         data class Enable(val source: ListedSource, val mode: String) : Stage
 
-        data class Exclusive(val source: ListedSource, val hostName: String) : Stage
+        /** [problem] is why the source could not move to another computer. */
+        data class Exclusive(
+            val source: ListedSource,
+            val hostName: String,
+            val candidates: List<HostDevice>,
+            val problem: Words? = null,
+        ) : Stage
 
         data class Paused(val source: ListedSource, val hostName: String) : Stage
 
@@ -120,14 +126,14 @@ class AddSourceFlow(
     fun start() {
         stage = when (val state = if (offer.hasSetupGuide) null else catalogue.state(offer)) {
             null -> Stage.Guide(offer.setupGuide)
-            SourceTileState.Add -> return pick(offer.hosts)
-            is SourceTileState.Accounts -> return pick(state.hosts ?: offer.hosts)
-            is SourceTileState.Paused -> Stage.Paused(state.source, state.hostName)
-            is SourceTileState.Join -> Stage.Join(state.source, state.hostName, state.candidates, state.members)
-            is SourceTileState.Enable -> Stage.Enable(state.source, state.mode)
-            is SourceTileState.Exclusive -> Stage.Exclusive(state.source, state.hostName)
-            is SourceTileState.Configure -> Stage.Configure(state.source, state.members)
-            is SourceTileState.Configured -> Stage.Notice(words(R.string.add_source_already_set_up, offer.name, state.hostName))
+            SourceSetupState.Add -> return pick(offer.hosts)
+            is SourceSetupState.Accounts -> return pick(state.hosts ?: offer.hosts)
+            is SourceSetupState.Paused -> Stage.Paused(state.source, state.hostName)
+            is SourceSetupState.Join -> Stage.Join(state.source, state.hostName, state.candidates, state.members)
+            is SourceSetupState.Enable -> Stage.Enable(state.source, state.mode)
+            is SourceSetupState.Exclusive -> Stage.Exclusive(state.source, state.hostName, state.candidates)
+            is SourceSetupState.Configure -> Stage.Configure(state.source, state.members)
+            is SourceSetupState.Configured -> Stage.Notice(words(R.string.add_source_already_set_up, offer.name, state.hostName))
         }
     }
 
@@ -211,12 +217,12 @@ class AddSourceFlow(
             gateway.changeMemberParams(source.id, device.id, form.params)
             onChange()
             return Stage.Done(
-                AddSourceReport().with(words(R.string.add_source_updated_title, source.id, device.name), words(R.string.add_source_updated_tail)),
+                AddSourceReport().with(words(R.string.add_source_updated_title, device.name), words(R.string.add_source_updated_tail)),
             )
         }
         gateway.joinSource(source.id, device.id, form.params)
         onChange()
-        return Stage.Done(AddSourceReport().joining(source, device, source.multiDeviceMode))
+        return Stage.Done(AddSourceReport().joining(named(source.id), device, source.multiDeviceMode))
     }
 
     fun enable(source: ListedSource, mode: String) = perform(checking()) {
@@ -225,9 +231,9 @@ class AddSourceFlow(
         joinAfterEnabling?.let { return@perform joinEnabled(source, it, mode) }
         catalogue = catalogue.copy(sources = gateway.listedSources())
         when (val state = catalogue.state(offer)) {
-            is SourceTileState.Join -> Stage.Join(state.source, state.hostName, state.candidates, state.members)
-            is SourceTileState.Configure -> Stage.Configure(state.source, state.members)
-            else -> Stage.Notice(words(R.string.add_source_now_uses_mode, source.id, mode))
+            is SourceSetupState.Join -> Stage.Join(state.source, state.hostName, state.candidates, state.members)
+            is SourceSetupState.Configure -> Stage.Configure(state.source, state.members)
+            else -> Stage.Notice(words(R.string.add_source_now_shared, named(source.id)))
         }
     }
 
@@ -235,18 +241,34 @@ class AddSourceFlow(
         try {
             gateway.joinSource(source.id, device.id, memberParams)
             onChange()
-            signInReport().joining(source, device, mode)
+            signInReport().joining(named(source.id), device, mode)
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
-            signInReport().with(words(R.string.add_source_now_uses_mode, source.id, mode)).refusing(source.id, failureWords(error))
+            signInReport().with(words(R.string.add_source_now_shared, named(source.id))).refusing(named(source.id), failureWords(error))
         },
     )
 
     fun resume(source: ListedSource, hostName: String) = perform(checking()) {
         gateway.resumeSource(source.id)
         onChange()
-        Stage.Done(AddSourceReport().with(words(R.string.add_source_resumed_title, source.id), words(R.string.add_source_resumed_tail, hostName)))
+        Stage.Done(AddSourceReport().with(words(R.string.add_source_resumed_title, named(source.id)), words(R.string.add_source_resumed_tail, hostName)))
+    }
+
+    /** Hands the one source there can be to another computer. */
+    fun move(source: ListedSource, to: HostDevice) {
+        val before = stage as? Stage.Exclusive ?: return
+        perform(checking()) {
+            try {
+                gateway.moveSource(source.id, to.id)
+                onChange()
+                Stage.Done(AddSourceReport().with(words(R.string.source_admin_move_done, named(source.id), to.name)))
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                before.copy(problem = failureWords(error))
+            }
+        }
     }
 
     // The form, and the accounts it leads to
@@ -456,24 +478,24 @@ class AddSourceFlow(
 
     private suspend fun settle(source: ListedSource, device: SourceHost, report: AddSourceReport): AddSourceReport = try {
         when (val choice = ExistingAccountChoice.of(source, device.id, catalogue)) {
-            is ExistingAccountChoice.Refused -> report.refusing(source.id, choice.reason)
+            is ExistingAccountChoice.Refused -> report.refusing(named(source.id), choice.reason)
             ExistingAccountChoice.Member ->
                 if (signedIn == null) {
-                    report.refusing(source.id, words(R.string.add_source_refused_member, device.name))
+                    report.refusing(named(source.id), words(R.string.add_source_refused_member, device.name))
                 } else {
                     // The computer still runs on the sign-in this one replaced.
                     gateway.finishSigningInAgain(device.id, offer.provider.id, source.accountId)
-                    report.with(words(R.string.add_source_renewed_title, source.id), words(R.string.add_source_renewed_tail))
+                    report.with(words(R.string.add_source_renewed_title, named(source.id)), words(R.string.add_source_renewed_tail))
                 }
             ExistingAccountChoice.Join -> {
                 gateway.joinSource(source.id, device.id, memberParams)
-                report.joining(source, device, source.multiDeviceMode)
+                report.joining(named(source.id), device, source.multiDeviceMode)
             }
         }
     } catch (error: CancellationException) {
         throw error
     } catch (error: Exception) {
-        report.refusing(source.id, failureWords(error))
+        report.refusing(named(source.id), failureWords(error))
     }
 
     private suspend fun add(accounts: List<String>, device: SourceHost, report: AddSourceReport): AddSourceReport = try {
@@ -484,6 +506,6 @@ class AddSourceFlow(
     } catch (error: CancellationException) {
         throw error
     } catch (error: Exception) {
-        accounts.fold(report) { so, account -> so.refusing("${offer.id}:$account", failureWords(error)) }
+        accounts.fold(report) { so, account -> so.refusing(named("${offer.id}:$account"), failureWords(error)) }
     }
 }

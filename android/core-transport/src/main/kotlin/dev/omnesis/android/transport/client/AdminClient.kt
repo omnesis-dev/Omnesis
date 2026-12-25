@@ -92,8 +92,6 @@ import dev.omnesis.android.transport.dto.PrivacyReviewerHealth
 import dev.omnesis.android.transport.dto.PrivacySubscriptionApprovalDetail
 import dev.omnesis.android.transport.dto.PrivacySubscriptionApprovalEnvelope
 import dev.omnesis.android.transport.dto.PrivacySubscriptionApprovalsEnvelope
-import dev.omnesis.android.transport.dto.PrivacySubscriptionDetail
-import dev.omnesis.android.transport.dto.PrivacySubscriptionEnvelope
 import dev.omnesis.android.transport.dto.PrivacySubscriptionFiringPage
 import dev.omnesis.android.transport.dto.RecentModelsResponse
 import dev.omnesis.android.transport.dto.SerializedDescriptor
@@ -133,7 +131,6 @@ import dev.omnesis.android.transport.http.deleteJson
 import dev.omnesis.android.transport.http.deleteSegments
 import dev.omnesis.android.transport.http.getJson
 import dev.omnesis.android.transport.http.getPrivateJson
-import dev.omnesis.android.transport.http.getRaw
 import dev.omnesis.android.transport.http.patchJson
 import dev.omnesis.android.transport.http.post
 import dev.omnesis.android.transport.http.postEmpty
@@ -149,7 +146,6 @@ import dev.omnesis.android.transport.http.StepUpConfirm
 import dev.omnesis.android.transport.http.getBytes
 import okhttp3.RequestBody.Companion.toRequestBody
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import dev.omnesis.android.transport.dto.AccessCapability
@@ -748,16 +744,6 @@ class AdminClient(internal val http: GatewayHttp) : GatewayPairingApproving, Clo
         )
     }
 
-    suspend fun privacySubscription(id: String): PrivacySubscriptionDetail =
-        http.getPrivateJson<PrivacySubscriptionEnvelope>(
-            listOf("admin", "privacy", "subscriptions", id),
-        ).subscription
-
-    suspend fun revokePrivacySubscription(id: String): PrivacySubscriptionDetail =
-        http.postEmptySegments<PrivacySubscriptionEnvelope>(
-            listOf("admin", "privacy", "subscriptions", id, "revoke"),
-        ).subscription
-
     suspend fun privacySubscriptionFirings(
         subscriptionId: String,
         limit: Int = 50,
@@ -1143,18 +1129,6 @@ class AdminClient(internal val http: GatewayHttp) : GatewayPairingApproving, Clo
         http.deleteJson("admin/sources/$sourceId/members/$deviceId")
 
     /**
-     * `GET /admin/sources/:id/debug` — the collector-side debug snapshot (cursor/stats). The
-     * gateway proxies this to the owning device, so the shape is source-defined; we return it
-     * as pretty-printed JSON for the debug sheet rather than decoding per-source.
-     */
-    suspend fun sourceDebug(sourceId: String): String {
-        val raw = http.getRaw("admin/sources/$sourceId/debug")
-        return runCatching {
-            DEBUG_PRETTY.encodeToString(JsonElement.serializer(), OmnesisJson.parseToJsonElement(raw))
-        }.getOrDefault(raw)
-    }
-
-    /**
      * `POST /admin/sources/:id/resync` — read the whole source again in [mode]: in place
      * deletes nothing, from scratch deletes what the source indexed first. Only a gateway whose
      * source listing carries `resyncModes` reads the mode; an older one ignores it and deletes.
@@ -1208,8 +1182,6 @@ class AdminClient(internal val http: GatewayHttp) : GatewayPairingApproving, Clo
         val ROLE_SLUG = Regex("[a-z][a-z0-9-]*")
         val PROVIDER_SLUG = Regex("[a-z0-9][a-z0-9-]*")
         val UUID_PATTERN = Regex("^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$")
-        /** Pretty-printer for the free-form debug payload (display only, never re-sent). */
-        val DEBUG_PRETTY = Json(OmnesisJson) { prettyPrint = true }
 
         /**
          * Percent-encode one URL path segment (parity with the iOS client's

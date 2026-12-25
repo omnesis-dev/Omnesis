@@ -68,28 +68,30 @@ struct IntegrationPairFields: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(String(localized: "Name")).accessText(.label, color: AccessUI.secondary)
+        Section(String(localized: "Name")) {
             TextField(String(localized: "Name"), text: $request.name, prompt: Text(verbatim: ""))
-                .modifier(AccessFieldChrome())
                 .onChange(of: request.name) { request.name = accessConnectionClampedName(request.name) }
-            Text(String(localized: "Access level")).accessText(.label, color: AccessUI.secondary).padding(.top, 8)
+        }
+        .groupedRows()
+        Section {
             ForEach(levels) { level in
-                AccessLevelChoiceCard(level: level, selected: request.level?.id == level.id) { request.level = level }
+                GroupedChoice(selected: request.level?.id == level.id) { request.level = level } label: {
+                    AccessLevelSummaryLabel(level: level)
+                }
             }
-            AccessOptionCard(
-                title: String(localized: "Choose later — questions refused until then"),
-                selected: request.level == nil
-            )
-            .onTapGesture { request.level = nil }
+            GroupedChoice(selected: request.level == nil) { request.level = nil } label: {
+                GroupedRow(title: String(localized: "Choose later"), caption: String(localized: "Its questions are refused until then."))
+            }
+            AccessProblemRow(text: problem)
+        } header: {
+            Text(String(localized: "Access level"))
+        } footer: {
             Text(String(localized: """
             An integration reads your data only through its access level: the sources its answers may use and the privacy \
             policy that reviews them.
             """))
-            .accessText(.rowSecondary, color: AccessUI.secondary)
-            .fixedSize(horizontal: false, vertical: true)
-            AccessProblemText(text: problem, top: 0)
         }
+        .groupedRows()
         .task { await load() }
     }
 
@@ -113,7 +115,7 @@ struct IntegrationRedeemSteps: View {
 
     private var outcome: String {
         guard let levelName else {
-            return String(localized: "Its questions are refused until you choose its access level on its card.")
+            return String(localized: "Its questions are refused until you choose its access level on its page in Devices.")
         }
         return repaired
             ? String(localized: "It comes back on the access level “\(levelName)”.")
@@ -122,21 +124,19 @@ struct IntegrationRedeemSteps: View {
 
     var body: some View {
         let commands = integrationRedeemCommands(gatewayURL: gatewayURL, pairingCode: pairingCode)
-        VStack(alignment: .leading, spacing: 12) {
-            Text(String(localized: "On the machine the integration runs on, redeem the code into a token file it reads:"))
-                .accessText(.rowSecondary)
+        PairingStepGroup(words: String(localized: "On the computer the integration runs on, save its credentials to a file it reads:")) {
             AgentCopyBox(value: commands.cli)
-            Text(String(localized: "No Omnesis CLI there? Redeem the code directly and keep the returned token:"))
-                .accessText(.rowSecondary)
-            AgentCopyBox(value: commands.http)
-            Text(outcome).accessText(.rowSecondary, color: AccessUI.secondary)
         }
-        .fixedSize(horizontal: false, vertical: true)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        PairingStepGroup(
+            words: String(localized: "No Omnesis command there? Use this one, and keep the token it returns:"),
+            note: outcome
+        ) {
+            AgentCopyBox(value: commands.http)
+        }
     }
 }
 
-/// An integration's access level on its device card, and the way to change it.
+/// An integration's access level on its device's page, and the way to change it.
 @available(iOS 17.0, *)
 struct IntegrationLevelRow: View {
     @Environment(AppStore.self) private var store
@@ -162,16 +162,12 @@ struct IntegrationLevelRow: View {
     }
 
     var body: some View {
-        HStack(alignment: .center, spacing: Theme.Spacing.md) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(String(localized: "Access level")).scaledFont(size: 12, weight: .semibold).foregroundStyle(Theme.textSecondary)
-                Text(summary ?? "–").scaledFont(size: 14).foregroundStyle(Theme.textPrimary).fixedSize(horizontal: false, vertical: true)
-            }
+        HStack(spacing: Theme.Spacing.md) {
+            GroupedRow(title: String(localized: "Access level"), caption: summary ?? "–")
             Spacer(minLength: 0)
             Button(String(localized: "Change")) { choosing = true }
-                .scaledFont(size: 14, weight: .medium)
-                .tint(Theme.accent)
-                .frame(minHeight: 44)
+                .buttonStyle(.borderless)
+                .frame(minHeight: Theme.tapTarget)
         }
         .task(id: device.accessLevelId) { await load() }
         .sheet(isPresented: $choosing) {

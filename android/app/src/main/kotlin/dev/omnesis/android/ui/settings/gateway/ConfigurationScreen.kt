@@ -53,9 +53,16 @@ import dev.omnesis.android.transport.settings.parse
 import dev.omnesis.android.transport.settings.sensitive
 import dev.omnesis.android.transport.settings.settings
 import dev.omnesis.android.transport.settings.title
+import dev.omnesis.android.ui.common.ActionRow
+import dev.omnesis.android.ui.common.GroupedContent
+import dev.omnesis.android.ui.common.GroupedRow
+import dev.omnesis.android.ui.common.GroupedSearchField
+import dev.omnesis.android.ui.common.GroupedSection
+import dev.omnesis.android.ui.common.GroupedTextField
+import dev.omnesis.android.ui.common.ValueRow
+import javax.inject.Inject
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonElement
-import javax.inject.Inject
 
 @HiltViewModel
 class ConfigurationViewModel @Inject constructor(private val session: SessionManager) : ViewModel() {
@@ -147,21 +154,20 @@ internal fun ConfigurationContent(
     val draft = state.draft
     if (schema == null || draft == null) {
         return GatewaySettingsUnread(
-            stringResource(R.string.gateway_settings_configuration), "load the configuration", state.loadError, navigation.onBack, actions.retry, navigation.onOpenSettings,
+            stringResource(R.string.gateway_settings_advanced_configuration), "load the configuration", state.loadError, navigation.onBack, actions.retry, navigation.onOpenSettings,
         )
     }
-    GatewaySettingsPage(stringResource(R.string.gateway_settings_configuration), navigation.onBack, bottomBar = { SaveBar(state, actions.review) }) {
+    GatewaySettingsPage(stringResource(R.string.gateway_settings_advanced_configuration), navigation.onBack, bottomBar = { SaveBar(state, actions.review) }) {
         Notices(state, actions.retry)
-        Section {
-            Field(search, { search = it }, placeholder = stringResource(R.string.gateway_settings_name_description_or_config_path))
+        GroupedSearchField(search, stringResource(R.string.gateway_settings_name_description_or_config_path)) { search = it }
+        GroupedSection {
             val all = stringResource(R.string.gateway_settings_all_settings)
             val set = stringResource(R.string.gateway_settings_set_in_config, number(draft.overrides(schema, emptyList())))
             ChoiceRow(stringResource(R.string.gateway_settings_show), listOf(false, true), setOnly, name = { if (it) set else all }, onSelect = { setOnly = it })
         }
         if (search.isBlank() && !setOnly) {
-            Section {
-                schema.editableChildren.forEachIndexed { position, child ->
-                    if (position > 0) Divider()
+            GroupedSection {
+                schema.editableChildren.forEach { child ->
                     NodeRow(child, listOf(child.key.orEmpty()), state, actions, onOpen)
                 }
             }
@@ -169,11 +175,10 @@ internal fun ConfigurationContent(
             val found = remember(schema, search, setOnly, draft) {
                 schema.settings(emptyList(), search.trim()).filter { !setOnly || draft.overrides(it.node, it.path) > 0 }
             }
-            if (found.isEmpty()) Section { Note(stringResource(R.string.gateway_settings_no_settings_match_this_view)) }
+            if (found.isEmpty()) GroupedSection { NoteRow(stringResource(R.string.gateway_settings_no_settings_match_this_view)) }
             found.groupBy { it.path.dropLast(1) }.forEach { (group, settings) ->
-                Section(group.crumbs()) {
-                    settings.forEachIndexed { position, setting ->
-                        if (position > 0) Divider()
+                GroupedSection(group.crumbs()) {
+                    settings.forEach { setting ->
                         NodeRow(setting.node, setting.path, state, actions, onOpen)
                     }
                 }
@@ -191,14 +196,14 @@ private fun Notices(state: ConfigurationEditor.State, onRetry: () -> Unit) {
     state.failure?.let { FailureNotice(it) }
     val saved = state.saved && state.draft?.dirty != true
     if (state.problems.isEmpty() && !state.changedElsewhere && !saved) return
-    Section {
+    GroupedSection {
         state.problems.entries.sortedBy { it.key.joinToString(".") }.forEach { (path, message) ->
-            Note(if (path.isEmpty()) message else "${path.joinToString(".")}: $message", Tone.DANGER)
+            NoteRow(if (path.isEmpty()) message else "${path.joinToString(".")}: $message", Tone.DANGER)
         }
         if (state.changedElsewhere) {
-            Note(stringResource(R.string.gateway_settings_the_configuration_changed_elsewhere), Tone.WARNING)
+            NoteRow(stringResource(R.string.gateway_settings_the_configuration_changed_elsewhere), Tone.WARNING)
         }
-        if (saved) Note(stringResource(R.string.gateway_settings_saved), Tone.SUCCESS)
+        if (saved) NoteRow(stringResource(R.string.gateway_settings_saved), Tone.SUCCESS)
     }
 }
 
@@ -239,14 +244,14 @@ internal fun ConfigurationLevelContent(
     node.description?.let { Note(it) }
     val entry = node.value
     if (entry == null) {
-        node.editableChildren.forEach { child -> Section { NodeRow(child, path + child.key.orEmpty(), state, actions, onOpen) } }
+        GroupedSection { node.editableChildren.forEach { child -> NodeRow(child, path + child.key.orEmpty(), state, actions, onOpen) } }
     } else {
         val keys = state.draft?.keys(path).orEmpty()
-        if (keys.isEmpty()) Section { Note(stringResource(R.string.gateway_settings_no_entries)) }
+        if (keys.isEmpty()) GroupedSection { NoteRow(stringResource(R.string.gateway_settings_no_entries)) }
         keys.forEach { key ->
-            Section(key) {
+            GroupedSection(key) {
                 NodeRow(entry, path + key, state, actions, onOpen)
-                ActionButton(stringResource(R.string.gateway_settings_remove_entry), danger = true) { actions.edit { clear(path + key) } }
+                ActionRow(stringResource(R.string.gateway_settings_remove_entry), danger = true) { actions.edit { clear(path + key) } }
             }
         }
         NewEntry(keys) { key -> actions.edit { set(path + key, entry.emptyValue) } }
@@ -254,17 +259,19 @@ internal fun ConfigurationLevelContent(
 }
 
 @Composable
-private fun NewEntry(taken: List<String>, onAdd: (String) -> Unit) = Section {
+private fun NewEntry(taken: List<String>, onAdd: (String) -> Unit) = GroupedSection {
     var key by remember { mutableStateOf("") }
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OmSpacing.sm)) {
-        Field(key, { key = it }, label = stringResource(R.string.gateway_settings_new_name), modifier = Modifier.weight(1f), keyboard = KeyboardType.Ascii)
-        TextButton(
-            enabled = key.isNotBlank() && key.trim() !in taken,
-            onClick = {
-                onAdd(key.trim())
-                key = ""
-            },
-        ) { Text(stringResource(R.string.gateway_settings_add)) }
+    GroupedContent {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OmSpacing.sm)) {
+            GroupedTextField(stringResource(R.string.gateway_settings_new_name), key, { key = it }, Modifier.weight(1f), keyboardType = KeyboardType.Ascii)
+            TextButton(
+                enabled = key.isNotBlank() && key.trim() !in taken,
+                onClick = {
+                    onAdd(key.trim())
+                    key = ""
+                },
+            ) { Text(stringResource(R.string.gateway_settings_add)) }
+        }
     }
 }
 
@@ -281,13 +288,13 @@ private fun NodeRow(
     onOpen: (ConfigLevel) -> Unit,
 ) {
     if (!node.isGroup) return SettingRow(node, path, state, actions)
-    val c = OmTheme.colors
-    LinkRow({ onOpen(ConfigLevel(node, path)) }) {
-        Text(name(node, path), style = MaterialTheme.typography.bodyMedium, color = c.textPrimary, modifier = Modifier.weight(1f))
-        if (state.problem(path) != null) Icon(Icons.Outlined.ErrorOutline, null, tint = c.danger, modifier = Modifier.size(18.dp))
-        val count = state.draft?.overrides(node, path) ?: 0
-        if (count > 0) Text(number(count), style = MaterialTheme.typography.bodyMedium, color = c.textSecondary)
-    }
+    val count = state.draft?.overrides(node, path) ?: 0
+    GroupedRow(
+        name(node, path),
+        value = if (count > 0) number(count) else null,
+        opensPage = true,
+        trailing = if (state.problem(path) == null) null else ({ Icon(Icons.Outlined.ErrorOutline, null, tint = OmTheme.colors.danger, modifier = Modifier.size(18.dp)) }),
+    ) { onOpen(ConfigLevel(node, path)) }
 }
 
 /** One setting: its value or the default it falls back to, and what it does. */
@@ -297,20 +304,31 @@ private fun SettingRow(node: ConfigNode, path: ConfigPath, state: ConfigurationE
     val label = name(node, path)
     // What is typed, which keeps its own spacing until the draft is read again.
     var text by remember(path, state.generation) { mutableStateOf(state.draft?.rejected?.get(path) ?: configText(value)) }
-    Column(verticalArrangement = Arrangement.spacedBy(OmSpacing.sm)) {
+    Column {
         when {
             node.sensitive -> ValueRow(label, if (value == null) stringResource(R.string.gateway_settings_unset) else stringResource(R.string.gateway_settings_kept_on_the_gateway))
             node.kind == "boolean" -> Choice(label, node, listOf("true", "false"), value, path, actions)
             node.kind == "enum" -> Choice(label, node, node.optionTexts, value, path, actions)
             else -> TextSetting(label, node, path, text, { text = it }, state, actions)
         }
-        node.description?.let { Note(it) }
-        if (value == null && node.defaultValue == null) node.unsetDescription?.let { Note(it) }
-        limits(node)?.let { Note(it) }
-        if (state.draft?.rejected?.containsKey(path) == true) Note(stringResource(R.string.gateway_settings_this_setting_does_not_take_that_value), Tone.DANGER)
-        state.problem(path)?.let { Note(it, Tone.DANGER) }
+        val notes = listOfNotNull(
+            node.description,
+            if (value == null && node.defaultValue == null) node.unsetDescription else null,
+            limits(node),
+        )
+        val refused = if (state.draft?.rejected?.containsKey(path) == true) stringResource(R.string.gateway_settings_this_setting_does_not_take_that_value) else null
+        val problems = listOfNotNull(refused, state.problem(path))
+        if (notes.isNotEmpty() || problems.isNotEmpty()) {
+            Column(
+                Modifier.padding(start = OmSpacing.lg, end = OmSpacing.lg, bottom = OmSpacing.md),
+                verticalArrangement = Arrangement.spacedBy(OmSpacing.xs),
+            ) {
+                notes.forEach { Note(it) }
+                problems.forEach { Note(it, Tone.DANGER) }
+            }
+        }
         if (value != null && node.key != "*" && !node.sensitive) {
-            ActionButton(stringResource(R.string.gateway_settings_reset_to_default)) {
+            ActionRow(stringResource(R.string.gateway_settings_reset_to_default)) {
                 text = ""
                 actions.edit { clear(path) }
             }
@@ -354,21 +372,23 @@ private fun TextSetting(
 ) {
     val list = node.kind == "stringArray"
     val fallback = configText(node.defaultValue)
-    Field(
-        text,
-        { typed ->
-            onText(typed)
-            actions.edit { type(path, node, typed) }
-        },
-        label = label,
-        placeholder = if (fallback.isEmpty()) stringResource(R.string.gateway_settings_unset) else stringResource(R.string.gateway_settings_default_2, fallback),
-        monospace = true,
-        singleLine = !list,
-        // The decimal keyboard has no minus sign.
-        keyboard = if (node.kind == "number" && (node.constraints?.min ?: -1.0) >= 0) KeyboardType.Decimal else KeyboardType.Ascii,
-        error = state.draft?.rejected?.containsKey(path) == true,
-    )
-    if (list) Note(stringResource(R.string.gateway_settings_one_per_line))
+    GroupedContent {
+        GroupedTextField(
+            label,
+            text,
+            { typed ->
+                onText(typed)
+                actions.edit { type(path, node, typed) }
+            },
+            placeholder = if (fallback.isEmpty()) stringResource(R.string.gateway_settings_unset) else stringResource(R.string.gateway_settings_default_2, fallback),
+            monospace = true,
+            multiline = list,
+            // The decimal keyboard has no minus sign.
+            keyboardType = if (node.kind == "number" && (node.constraints?.min ?: -1.0) >= 0) KeyboardType.Decimal else KeyboardType.Ascii,
+            problem = state.draft?.rejected?.get(path)?.let { stringResource(R.string.gateway_settings_this_setting_does_not_take_that_value) },
+        )
+        if (list) Note(stringResource(R.string.gateway_settings_one_per_line))
+    }
 }
 
 /** The bounds the gateway puts on a number. */
@@ -396,7 +416,7 @@ internal fun ConfigurationReviewContent(changes: List<ConfigDraft.Change>, savin
         },
     ) {
         changes.forEach { change ->
-            Section(change.path.crumbs()) {
+            GroupedSection(change.path.crumbs()) {
                 ValueRow(stringResource(R.string.gateway_settings_now), reviewText(change.before))
                 ValueRow(stringResource(R.string.gateway_settings_after_saving), reviewText(change.after))
             }

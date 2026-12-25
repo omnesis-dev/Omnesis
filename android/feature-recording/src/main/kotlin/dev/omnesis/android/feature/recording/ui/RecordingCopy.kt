@@ -10,7 +10,6 @@ import androidx.compose.ui.platform.LocalContext
 import dev.omnesis.android.feature.recording.R
 import dev.omnesis.android.transport.GatewayException
 import dev.omnesis.android.transport.dto.KnownVoice
-import dev.omnesis.android.transport.dto.RecordingChunk
 import dev.omnesis.android.transport.dto.RecordingConversation
 import dev.omnesis.android.transport.dto.RecordingOverview
 import dev.omnesis.android.transport.http.GatewayStepUpException
@@ -92,29 +91,15 @@ internal fun Resources.recordingStateLabel(state: String): String = getString(
     },
 )
 
-internal fun Resources.recordingChunkStatus(chunk: RecordingChunk): String {
-    val status = getString(
-        when (chunk.status) {
-            "pending" -> R.string.recording_chunk_pending
-            "transcribed" -> R.string.recording_chunk_transcribed
-            "failed" -> R.string.recording_chunk_failed
-            "silent" -> R.string.recording_chunk_silent
-            else -> R.string.recording_state_unknown
-        },
-    )
-    return if (chunk.interrupted) getString(R.string.recording_chunk_interrupted, status) else status
-}
-
-/** "3 of 5 chunks · 1 waiting · 1 not transcribed". */
-internal fun Resources.recordingChunkSummary(recording: RecordingOverview): String {
+/** How much of the recording is still on its way or has no transcript, or null when all of it is there. */
+internal fun Resources.recordingPartsSummary(recording: RecordingOverview): String? {
     val received = recording.chunks.received
     val total = maxOf(recording.chunkCount ?: received, received)
-    val all = if (total == 1) getString(R.string.recording_one_chunk) else getString(R.string.recording_chunks, total)
     return listOfNotNull(
-        if (total > received) getString(R.string.recording_chunks_of, received, all) else all,
-        recording.chunks.pending.takeIf { it > 0 }?.let { getString(R.string.recording_chunks_waiting, it) },
-        recording.chunks.failed.takeIf { it > 0 }?.let { getString(R.string.recording_chunks_failed, it) },
-    ).joinToString(" · ")
+        if (total > received) getString(R.string.recording_parts_arrived, received, total) else null,
+        recording.chunks.pending.takeIf { it > 0 }?.let { getString(R.string.recording_parts_waiting, it) },
+        recording.chunks.failed.takeIf { it > 0 }?.let { getString(R.string.recording_parts_failed, it) },
+    ).joinToString(" · ").ifEmpty { null }
 }
 
 /** "10:00 · 12 min": when a conversation started, and how long it went on. */

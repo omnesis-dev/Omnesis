@@ -24,13 +24,13 @@ struct AddSourceReport: Equatable {
         Self(lines: [Line(title: title, detail: detail)])
     }
 
-    mutating func refuse(_ sourceId: String, _ reason: String) {
-        lines.append(Line(title: AddSourceCopy.refusedTitle(sourceId), detail: reason, isRefusal: true))
+    mutating func refuse(_ name: String, _ reason: String) {
+        lines.append(Line(title: AddSourceCopy.refusedTitle(name), detail: reason, isRefusal: true))
     }
 
-    mutating func join(_ source: ListedSource, by device: SourceOffer.Host, mode: String) {
+    mutating func join(_ name: String, by device: SourceOffer.Host, mode: String) {
         lines.append(Line(
-            title: AddSourceCopy.joinedTitle(device.name, source.id),
+            title: AddSourceCopy.joinedTitle(device.name, name),
             detail: AddSourceCopy.joinMeaning(mode, device: device.name)
         ))
     }

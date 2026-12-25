@@ -14,8 +14,8 @@ struct PersonMergeStatus: View {
         if let progress = model.progress {
             HStack(spacing: Theme.Spacing.sm) {
                 ProgressView().controlSize(.small)
-                Text(progress == .applying ? String(localized: "Applying merge…") : String(localized: "Updating merge state…"))
-                    .scaledFont(size: 13)
+                Text(progress == .applying ? String(localized: "Merging…") : String(localized: "Splitting them again…"))
+                    .font(.subheadline)
                     .foregroundStyle(Theme.textSecondary)
             }
         } else if let notice = model.notice {
@@ -24,16 +24,13 @@ struct PersonMergeStatus: View {
                     switch notice {
                     case .stillApplying:
                         lines(
-                            title: String(localized: "Merge recorded — still applying"),
+                            title: String(localized: "Merged, still updating"),
                             tint: Theme.textPrimary,
-                            body: String(
-                                // swiftlint:disable:next line_length
-                                localized: "The merge was recorded, but it has not shown up yet. It should within a minute. Open this page again to check."
-                            )
+                            body: String(localized: "This page should show it within a minute. Open it again to check.")
                         )
                     case .deleteFailed(let error):
                         lines(
-                            title: String(localized: "Couldn't delete the merge rule"),
+                            title: String(localized: "Couldn’t undo the merge"),
                             tint: Theme.danger,
                             body: peopleActionError(error)
                         )
@@ -48,25 +45,25 @@ struct PersonMergeStatus: View {
                 }
                 .accessibilityLabel(String(localized: "Dismiss"))
             }
-            .padding(.leading, Theme.Spacing.md)
-            .padding(.vertical, Theme.Spacing.sm)
-            .mergeCard()
+            .padding(.leading, Theme.Spacing.lg)
+            .padding(.vertical, Theme.Spacing.md)
+            .padding(.trailing, Theme.Spacing.xs)
+            .groupedCard()
         }
     }
 
     @ViewBuilder
     private func lines(title: String, tint: Color, body: String) -> some View {
-        Text(title).scaledFont(size: 13, weight: .semibold).foregroundStyle(tint)
+        Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(tint)
         Text(body)
-            .scaledFont(size: 12)
+            .font(.footnote)
             .foregroundStyle(Theme.textSecondary)
             .fixedSize(horizontal: false, vertical: true)
     }
 }
 
-/// The rules behind a merged-away person, or, on a person nothing is merged
-/// with, the rules that name one of their aliases and match nobody else at the
-/// moment.
+/// Why a person was merged into somebody else, or, for a person merged with nobody, the merges that name them and are
+/// waiting for the other side to turn up.
 @available(iOS 17.0, *)
 struct PersonMergeRules: View {
     let rules: [MergeRule]
@@ -74,86 +71,55 @@ struct PersonMergeRules: View {
     let enabled: Bool
     let onDelete: (MergeRule) -> Void
 
-    private var title: String {
-        if dormant { return String(localized: "Merge rules touching this person") }
-        return rules.count == 1
-            ? String(localized: "Caused by rule:")
-            : String(localized: "Caused by \(rules.count) rules:")
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            Text(title)
-                .scaledFont(size: 13, weight: .semibold)
-                .foregroundStyle(Theme.textPrimary)
-            if dormant {
-                Text(String(
-                    localized: "Rules reference this person's aliases but no other person currently matches the other side (dormant)."
-                ))
-                .scaledFont(size: 11)
+            GroupHeading(dormant ? String(localized: "Waiting to be merged") : String(localized: "Why they were merged"))
+                .font(.headline)
                 .foregroundStyle(Theme.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, Theme.Spacing.lg)
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(Array(rules.enumerated()), id: \.element.id) { index, rule in
+                    if index > 0 { Divider().overlay(Theme.border) }
+                    row(rule)
+                }
             }
-            ForEach(rules) { rule in
-                Divider().overlay(Theme.borderLight)
-                row(rule)
+            .padding(.horizontal, Theme.Spacing.lg)
+            .groupedCard()
+            if dormant {
+                Text(String(localized: "Omnesis will merge them once it finds the other person."))
+                    .font(.footnote)
+                    .foregroundStyle(Theme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, Theme.Spacing.lg)
             }
         }
-        .padding(Theme.Spacing.md)
-        .mergeCard()
     }
 
     private func row(_ rule: MergeRule) -> some View {
         let winnerIsA = rule.winnerSide != "b"
-        return HStack(spacing: Theme.Spacing.sm) {
-            VStack(alignment: .leading, spacing: 2) {
-                MergeRuleSides(loser: winnerIsA ? rule.sideB : rule.sideA, winner: winnerIsA ? rule.sideA : rule.sideB)
-                if let reason = rule.reason?.nilIfBlank {
-                    Text(reason)
-                        .scaledFont(size: 11)
-                        .italic()
-                        .foregroundStyle(Theme.textMuted)
-                        .lineLimit(3)
-                }
+        let loser = winnerIsA ? rule.sideB : rule.sideA
+        let winner = winnerIsA ? rule.sideA : rule.sideB
+        return VStack(alignment: .leading, spacing: 2) {
+            Text(String(localized: "\(loser.alias) is the same person as \(winner.alias)"))
+                .font(.subheadline)
+                .foregroundStyle(Theme.textPrimary)
+            if let reason = rule.reason?.nilIfBlank {
+                Text(reason).font(.footnote).foregroundStyle(Theme.textSecondary)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            // A rule the gateway detected by itself is vetoed, so it is not detected again.
-            Button(rule.kind == "system" ? String(localized: "Veto") : String(localized: "Remove")) { onDelete(rule) }
-                .scaledFont(size: 13, weight: .semibold)
-                .foregroundStyle(enabled ? Theme.danger : Theme.textMuted)
-                .frame(minWidth: Theme.tapTarget, minHeight: Theme.tapTarget)
-                .disabled(!enabled)
-        }
-    }
-}
-
-/// `loser → winner`, one alias per line so long addresses stay readable.
-@available(iOS 17.0, *)
-struct MergeRuleSides: View {
-    let loser: MergeRuleSide
-    let winner: MergeRuleSide
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(loser.alias).foregroundStyle(Theme.textSecondary)
-            HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.xs) {
-                Image(systemName: "arrow.right")
-                    .font(.system(size: 10))
-                    .foregroundStyle(Theme.textMuted)
-                Text(winner.alias).foregroundStyle(Theme.textPrimary)
+            // Omnesis found this one by itself, so taking it back also stops it being found again.
+            Button(rule.kind == "system" ? String(localized: "Not the same person") : String(localized: "Undo this merge")) {
+                onDelete(rule)
             }
+            .buttonStyle(.plain)
+            .font(.subheadline.weight(.medium))
+            .foregroundStyle(enabled ? Theme.danger : Theme.textMuted)
+            .frame(minHeight: Theme.tapTarget)
+            .disabled(!enabled)
         }
-        .scaledFont(size: 12, design: .monospaced)
-    }
-}
-
-@available(iOS 17.0, *)
-extension View {
-    func mergeCard() -> some View {
-        frame(maxWidth: .infinity, alignment: .leading)
-            .background(Theme.bgSecondary)
-            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.large).stroke(Theme.border, lineWidth: 1))
-            .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.large))
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.top, Theme.Spacing.md)
+        .padding(.bottom, Theme.Spacing.xs)
     }
 }
 #endif

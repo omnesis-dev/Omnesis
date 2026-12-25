@@ -16,6 +16,8 @@ struct MarkdownTable: View {
     let rows: [[String]]
     var bodyFont: Font = .system(size: 13)
     let cache: MarkdownCache
+    /// Wraps the cells so that up to four columns share the width there is, with nothing to scroll.
+    var fits = false
     var showsDestinations = false
     var copyValues: Bool = false
     var copyFont: UIFont = .systemFont(ofSize: 13)
@@ -30,7 +32,10 @@ struct MarkdownTable: View {
     }
 
     var body: some View {
-        if columnCount > 0 {
+        if fits, (1 ... 4).contains(columnCount) {
+            fittedGrid
+                .accessibilityRepresentation { accessibilityRows }
+        } else if columnCount > 0 {
             ScrollView(.horizontal, showsIndicators: false) {
                 MarkdownTableLayout(
                     columns: columnCount,
@@ -66,6 +71,33 @@ struct MarkdownTable: View {
                 }
             }
         }
+    }
+
+    private var fittedGrid: some View {
+        Grid(alignment: .topLeading, horizontalSpacing: 12, verticalSpacing: 7) {
+            GridRow {
+                ForEach(0 ..< columnCount, id: \.self) { column in
+                    cellText(cell(headers, column), header: true)
+                        .font(bodyFont.weight(.semibold))
+                        .foregroundStyle(Theme.textSecondary)
+                }
+            }
+            Rectangle()
+                .fill(Theme.borderLight)
+                .frame(height: 1)
+                .gridCellUnsizedAxes(.horizontal)
+            ForEach(Array(rows.enumerated()), id: \.offset) { _, cells in
+                GridRow {
+                    ForEach(0 ..< columnCount, id: \.self) { column in
+                        cellText(cell(cells, column))
+                            .font(bodyFont)
+                            .foregroundStyle(Theme.textPrimary)
+                    }
+                }
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.vertical, 2)
     }
 
     /// What VoiceOver reads: the header as one element, then each row as one

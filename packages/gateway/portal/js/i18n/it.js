@@ -42,8 +42,6 @@ export const it = {
   "watches.status.pausedByAgent": "Messo in pausa da {agent}",
   "watches.status.pausedByOwner": "Messo in pausa da te",
   "watches.manage.remove": "Rimuovi il monitoraggio",
-  "watches.manage.purge": "Elimina definitivamente questo registro",
-  "watches.manage.revoke": "Revoca l’accesso di questo monitoraggio",
   "watches.manage.more": "Altre azioni per questo monitoraggio",
   "watches.manage.resuming": "Ripresa…",
   "watches.manage.resume": "Riprendi",

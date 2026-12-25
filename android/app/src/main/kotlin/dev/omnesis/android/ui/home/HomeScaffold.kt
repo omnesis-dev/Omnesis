@@ -3,23 +3,19 @@
 
 package dev.omnesis.android.ui.home
 
+import dev.omnesis.android.feature.recording.ui.RecordingRestoreNotice
+import dev.omnesis.android.feature.recording.ui.recordingRestoreNotice
 import dev.omnesis.android.session.ReconnectedNotice
 import dev.omnesis.android.notifications.NotificationApprovalKind
 import android.net.Uri
 import dev.omnesis.android.BuildConfig
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.lifecycle.Lifecycle
@@ -37,11 +33,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
@@ -62,7 +54,6 @@ import dev.omnesis.android.ui.common.NotificationSetupIssue
 import dev.omnesis.android.ui.common.showsNotificationIssueGlobally
 import dev.omnesis.android.ui.common.NotificationWarningDismissal
 import dev.omnesis.android.ui.common.notificationSetupIssue
-import dev.omnesis.android.designsystem.theme.OmSpacing
 import dev.omnesis.android.ui.capture.CaptureScreen
 import dev.omnesis.android.ui.capture.CaptureSurface
 import dev.omnesis.android.ui.devannotate.DevAnnotationDialog
@@ -71,15 +62,15 @@ import dev.omnesis.android.ui.devannotate.devTargetForRoute
 import dev.omnesis.android.ui.devices.DevicesScreen
 import dev.omnesis.android.ui.devices.DeviceApprovalsSheet
 import dev.omnesis.android.ui.devices.TailscaleJoinRequestsViewModel
-import dev.omnesis.android.ui.debug.DEBUG_ROUTE
-import dev.omnesis.android.ui.debug.DebugNav
-import dev.omnesis.android.ui.debug.debugScreens
 import dev.omnesis.android.ui.document.DocumentAccessScreen
 import dev.omnesis.android.ui.document.DOCUMENT_ITEM_ARGUMENT
 import dev.omnesis.android.ui.document.DocumentDetailScreen
 import dev.omnesis.android.ui.document.documentRoute
 import dev.omnesis.android.ui.models.BackendDetailScreen
 import dev.omnesis.android.ui.models.BackendsScreen
+import dev.omnesis.android.ui.models.ClaudeCodeScreen
+import dev.omnesis.android.ui.models.CodexScreen
+import dev.omnesis.android.ui.models.ProviderKeyScreen
 import dev.omnesis.android.ui.models.ModelsScreen
 import dev.omnesis.android.ui.notes.NotesHistoryScreen
 import dev.omnesis.android.ui.notes.PendingNotesSheet
@@ -95,7 +86,6 @@ import dev.omnesis.android.ui.privacy.PrivacyExchangeDetailScreen
 import dev.omnesis.android.ui.privacy.ApprovalHookScreen
 import dev.omnesis.android.ui.privacy.PoliciesListScreen
 import dev.omnesis.android.ui.privacy.PrivacyPolicyScreen
-import dev.omnesis.android.feature.recording.ui.RecordingRestoreBanner
 import dev.omnesis.android.feature.recording.ui.RecordingRestoreReviewScreen
 import dev.omnesis.android.feature.recording.ui.RecordingScreen
 import dev.omnesis.android.feature.recording.ui.RecordingSpeakersScreen
@@ -116,11 +106,13 @@ import dev.omnesis.android.ui.settings.gateway.GatewaySettingsScreenHost
 import dev.omnesis.android.ui.settings.SettingsScreen
 import dev.omnesis.android.setup.flow.PhoneSetupEntry
 import dev.omnesis.android.ui.phonesetup.PhoneSetupScreen
+import dev.omnesis.android.ui.sources.SourceAboutScreen
 import dev.omnesis.android.ui.sources.SourceDetailScreen
 import dev.omnesis.android.ui.sources.SourceRecentScreen
 import dev.omnesis.android.ui.sources.SourceSettingsScreen
 import dev.omnesis.android.ui.sources.WebCaptureScreen
 import dev.omnesis.android.ui.sources.SourcesScreen
+import dev.omnesis.android.ui.sources.add.ADD_SOURCE_TYPE
 import dev.omnesis.android.ui.sources.add.AddSourceScreen
 import kotlinx.coroutines.delay
 import java.time.Duration
@@ -156,7 +148,7 @@ fun HomeScaffold(
     val tasksAvailable by vm.tasksAvailable.collectAsStateWithLifecycle()
     val noteAgent by vm.noteAgent.collectAsStateWithLifecycle()
     val tasksTodayCount by vm.tasksTodayCount.collectAsStateWithLifecycle()
-    val privacyPending by vm.privacyPendingCount.collectAsStateWithLifecycle()
+    val pendingDecisions by vm.pendingDecisions.collectAsStateWithLifecycle()
     val pendingApprovalToPresent by vm.pendingApprovalToPresent.collectAsStateWithLifecycle()
     val captureRequest by vm.captureRequest.collectAsStateWithLifecycle()
     val searchRequest by vm.searchRequest.collectAsStateWithLifecycle()
@@ -277,6 +269,8 @@ fun HomeScaffold(
         vm.refreshConversations()
         vm.refreshGatewayStatus()
         vm.refreshPrivacyPending()
+        vm.refreshAccessPending()
+        vm.refreshPairingPending()
         vm.refreshTasksCount()
     }
     fun closeDrawer() {
@@ -573,6 +567,34 @@ fun HomeScaffold(
         showDeviceApprovals = vm.pairingApprovalClient() != null || vm.canReviewTailscaleJoins()
     }
 
+    fun openAccessRequest(requestId: String) {
+        closeDrawer()
+        nav.navigate(
+            accessAuthorizationRoute(
+                code = null,
+                nonce = System.nanoTime(),
+                pairing = vm.accessAuthorizationPairing(),
+                requestId = requestId,
+            ),
+        ) { launchSingleTop = true }
+    }
+
+    val waitingApprovals = WaitingApprovals(
+        devices = pairingPending.waitingCount,
+        access = accessPending.waiting.size,
+        decisions = pendingDecisions,
+    )
+
+    // Where each kind of waiting decision is made. Requests to connect are decided one at a time,
+    // the newest first; the rest stay counted.
+    fun openApproval(kind: WaitingApprovalKind) = when (kind) {
+        WaitingApprovalKind.DEVICES -> openPairingRequests()
+        WaitingApprovalKind.ACCESS ->
+            accessPending.waiting.maxByOrNull { it.createdAt }?.let { openAccessRequest(it.id) } ?: navigateTo(APPROVALS_ROUTE)
+        WaitingApprovalKind.ANSWERS -> navigateTo("privacy")
+        WaitingApprovalKind.WATCHES, WaitingApprovalKind.CHANGES, WaitingApprovalKind.TASKS -> navigateTo("watches")
+    }
+
     // A tap on a pairing-request notification.
     LaunchedEffect(pairingRequestsRequest, setupPresenting) {
         if (vm.setupPresenting.value || pairingRequestsRequest == null) return@LaunchedEffect
@@ -739,12 +761,76 @@ fun HomeScaffold(
                 recordingsVisible = recordingsVisible,
                 tasksAvailable = tasksAvailable,
                 tasksTodayCount = tasksTodayCount,
-                privacyPendingCount = privacyPending,
+                waitingApprovals = waitingApprovals.total,
+                onOpenApprovals = { waitingApprovals.onlyKind?.let(::openApproval) ?: navigateTo(APPROVALS_ROUTE) },
             )
         },
     ) {
+      // Everything there is to say over whichever screen is in front, the most urgent first. A request says nothing
+      // on the page that decides it or on the one that lists every request, and phone setup is left alone.
+      val restoreNotice = if (BuildConfig.CONVERSATION_RECORDING_ENABLED) recordingRestoreNotice() else null
+      val notices = if (currentRoute == PHONE_SETUP_ROUTE_PATTERN) emptyList() else buildList {
+          accessPending.banner?.takeIf { currentRoute != ACCESS_AUTHORIZATION_ROUTE_PATTERN && currentRoute != APPROVALS_ROUTE }?.let { offer ->
+              add(HomeNotice("access") {
+                  AccessPendingRequestBanner(
+                      offer = offer,
+                      onReview = { openAccessRequest(offer.newest.id) },
+                      onDismiss = vm::dismissAccessPending,
+                  )
+              })
+          }
+          // One banner however many devices wait.
+          pairingPending.banner?.takeIf { !showDeviceApprovals && currentRoute != APPROVALS_ROUTE }?.let { offer ->
+              add(HomeNotice("pairing") {
+                  PairingRequestBanner(offer = offer, onReview = ::openPairingRequests, onDismiss = vm::dismissPairingPending)
+              })
+          }
+          if (restoreNotice != null && currentRoute != RECORDING_RESTORE_ROUTE) {
+              add(HomeNotice("recordings") {
+                  RecordingRestoreNotice(
+                      onReview = {
+                          closeDrawer()
+                          nav.navigate(RECORDING_RESTORE_ROUTE) { launchSingleTop = true }
+                      },
+                      onDismiss = restoreNotice,
+                  )
+              })
+          }
+          // Settings lists each of these itself.
+          val permissionIssues = permissionHealth.sumOf { it.actionable.size }
+          if (permissionIssues > 0 && currentRoute != SETTINGS_ROUTE) {
+              add(HomeNotice("permissions") {
+                  GlobalHealthWarningBanner(
+                      notificationNeedsAttention = false,
+                      permissionIssueCount = permissionIssues,
+                      onOpenSettings = openSettings,
+                  )
+              })
+          }
+          if (notificationNeedsAttention && currentRoute != SETTINGS_ROUTE) {
+              add(HomeNotice("notifications") {
+                  GlobalHealthWarningBanner(
+                      notificationNeedsAttention = true,
+                      permissionIssueCount = 0,
+                      onOpenSettings = openSettings,
+                      onDismissNotification = dismissNotificationWarning,
+                  )
+              })
+          }
+          reconnectedNotice?.let { notice ->
+              add(HomeNotice("reconnected") { ReconnectedBanner(notice, onDismiss = onDismissReconnectedNotice) })
+          }
+      }
       Box(Modifier.fillMaxSize()) {
-        NavHost(navController = nav, startDestination = "agent") {
+        Column(Modifier.fillMaxSize()) {
+        HomeNotices(notices)
+        NavHost(
+            navController = nav,
+            startDestination = "agent",
+            // The notices already sit below the status bar, so the screen under them must not clear it again.
+            modifier = Modifier.weight(1f)
+                .then(if (notices.isEmpty()) Modifier else Modifier.consumeWindowInsets(WindowInsets.statusBars)),
+        ) {
             composable("agent") {
                 AgentScreen(
                     onOpenMenu = { openDrawer() },
@@ -756,6 +842,14 @@ fun HomeScaffold(
                         vm.focusTask(taskId)
                         nav.navigate("tasks") { launchSingleTop = true }
                     },
+                )
+            }
+            composable(APPROVALS_ROUTE) {
+                WaitingApprovalsScreen(
+                    waiting = waitingApprovals,
+                    onOpenMenu = { openDrawer() },
+                    onOpen = ::openApproval,
+                    onRefresh = vm::reloadWaitingApprovals,
                 )
             }
             composable("search") {
@@ -779,13 +873,19 @@ fun HomeScaffold(
                     onChangeSeen = { entry.savedStateHandle[SOURCES_CHANGED] = false },
                 )
             }
-            composable("sources/add") {
+            composable(
+                route = "sources/add?$ADD_SOURCE_TYPE={$ADD_SOURCE_TYPE}",
+                arguments = listOf(navArgument(ADD_SOURCE_TYPE) { type = NavType.StringType; nullable = true; defaultValue = null }),
+            ) {
                 AddSourceScreen(
                     onBack = { nav.popBackStack() },
                     onOpenSettings = openSettings,
                     onOpenSource = { nav.navigate("source/${Uri.encode(it)}") },
                     onOpenPhoneSources = { nav.navigate(PHONE_SETUP_ROUTE) { launchSingleTop = true } },
-                    onChange = { nav.previousBackStackEntry?.savedStateHandle?.set(SOURCES_CHANGED, true) },
+                    onChange = {
+                        val list = runCatching { nav.getBackStackEntry("sources") }.getOrNull()
+                        setOfNotNull(nav.previousBackStackEntry, list).forEach { it.savedStateHandle[SOURCES_CHANGED] = true }
+                    },
                 )
             }
             composable("people") {
@@ -905,6 +1005,10 @@ fun HomeScaffold(
             composable(ACCESS_HOME_ROUTE) {
                 dev.omnesis.android.ui.access.AccessHomeScreen(
                     onClose = { nav.returnToSettings() },
+                    onOpenApprovalHook = { nav.navigate(APPROVAL_HOOK_ROUTE) { launchSingleTop = true } },
+                    onOpenConnectivity = {
+                        nav.navigate("$GATEWAY_SETTINGS_ROUTE/${GatewaySettingsScreen.CONNECTIVITY.route}") { launchSingleTop = true }
+                    },
                     // Pushed over Access, so that closing the request returns to the page that opened it.
                     onReview = { requestId ->
                         nav.navigate(
@@ -922,7 +1026,6 @@ fun HomeScaffold(
                 PoliciesListScreen(
                     onBack = { nav.returnToSettings() },
                     onOpenPolicy = openPolicy,
-                    onOpenApprovalHook = { nav.navigate(APPROVAL_HOOK_ROUTE) { launchSingleTop = true } },
                     onOpenSettings = { nav.returnToSettings() },
                 )
             }
@@ -1197,15 +1300,17 @@ fun HomeScaffold(
                 )
             }
             composable("models/backends") { backStackEntry ->
-                // Share one BackendsViewModel between the list and the detail by
-                // scoping it to the "models/backends" nav entry, so a verify
-                // verdict issued on the detail survives navigating back and forth
-                // (verify never mutates config — there's no reload, no staleness).
+                // The list and the pages it opens share one BackendsViewModel, scoped
+                // to the list's nav entry, so what a page found out is still there
+                // when it is opened again.
                 val parentEntry = remember(backStackEntry) { nav.getBackStackEntry("models/backends") }
                 BackendsScreen(
                     vm = hiltViewModel(parentEntry),
                     onBack = { nav.popBackStack() },
                     onOpenDetail = { nav.navigate("models/backends/${Uri.encode(it)}") },
+                    onOpenCodex = { nav.navigate("models/codex") },
+                    onOpenClaudeCode = { nav.navigate("models/claude-code") },
+                    onOpenProviderKey = { nav.navigate("models/provider-keys/${Uri.encode(it)}") },
                     onOpenSettings = { nav.returnToSettings() },
                 )
             }
@@ -1217,6 +1322,34 @@ fun HomeScaffold(
                 val parentEntry = remember(backStackEntry) { nav.getBackStackEntry("models/backends") }
                 BackendDetailScreen(
                     backendKey = key,
+                    vm = hiltViewModel(parentEntry),
+                    onBack = { nav.popBackStack() },
+                    onOpenSettings = { nav.returnToSettings() },
+                )
+            }
+            composable("models/codex") { backStackEntry ->
+                val parentEntry = remember(backStackEntry) { nav.getBackStackEntry("models/backends") }
+                CodexScreen(
+                    vm = hiltViewModel(parentEntry),
+                    onBack = { nav.popBackStack() },
+                    onOpenSettings = { nav.returnToSettings() },
+                )
+            }
+            composable("models/claude-code") { backStackEntry ->
+                val parentEntry = remember(backStackEntry) { nav.getBackStackEntry("models/backends") }
+                ClaudeCodeScreen(
+                    vm = hiltViewModel(parentEntry),
+                    onBack = { nav.popBackStack() },
+                    onOpenSettings = { nav.returnToSettings() },
+                )
+            }
+            composable(
+                route = "models/provider-keys/{key}",
+                arguments = listOf(navArgument("key") { type = NavType.StringType }),
+            ) { backStackEntry ->
+                val parentEntry = remember(backStackEntry) { nav.getBackStackEntry("models/backends") }
+                ProviderKeyScreen(
+                    fileKey = backStackEntry.arguments?.getString("key").orEmpty(),
                     vm = hiltViewModel(parentEntry),
                     onBack = { nav.popBackStack() },
                     onOpenSettings = { nav.returnToSettings() },
@@ -1245,14 +1378,25 @@ fun HomeScaffold(
             composable(
                 route = "source/{id}",
                 arguments = listOf(navArgument("id") { type = NavType.StringType }),
-            ) {
+            ) { entry ->
+                val hasChanged by entry.savedStateHandle.getStateFlow(SOURCES_CHANGED, false).collectAsStateWithLifecycle()
                 SourceDetailScreen(
                     onBack = { nav.popBackStack() },
                     onOpenRecent = { nav.navigate("source/${Uri.encode(it)}/recent") },
                     onOpenSettings = openSettings,
                     onOpenSourceSettings = { nav.navigate("source/${Uri.encode(it)}/settings") },
                     onOpenPageCapture = { nav.navigate("source/${Uri.encode(it)}/capture") },
+                    onOpenAbout = { nav.navigate("source/${Uri.encode(it)}/about") },
+                    onSetUp = { nav.navigate("sources/add?$ADD_SOURCE_TYPE=${Uri.encode(it)}") { launchSingleTop = true } },
+                    hasChanged = hasChanged,
+                    onChangeSeen = { entry.savedStateHandle[SOURCES_CHANGED] = false },
                 )
+            }
+            composable(
+                route = "source/{id}/about",
+                arguments = listOf(navArgument("id") { type = NavType.StringType }),
+            ) {
+                SourceAboutScreen(onBack = { nav.popBackStack() }, onOpenSettings = openSettings)
             }
             composable(
                 route = "source/{id}/capture",
@@ -1301,6 +1445,7 @@ fun HomeScaffold(
             composable("notes") {
                 NotesHistoryScreen(
                     onBack = { nav.popBackStack() },
+                    onOpenMenu = { openDrawer() },
                     onCapture = { openCapture(CaptureSurface.APP) },
                     onOpenTask = { taskId -> vm.focusTask(taskId); nav.navigate("tasks") { launchSingleTop = true } },
                     onOpenConversation = { id ->
@@ -1354,21 +1499,6 @@ fun HomeScaffold(
                 if (labAvailable) dev.omnesis.android.ui.settings.LabScreen(onBack = { nav.returnToSettings() })
                 else LaunchedEffect(Unit) { nav.returnToSettings() }
             }
-            debugScreens(
-                DebugNav(
-                    back = { if (nav.currentDestination?.route == DEBUG_ROUTE) nav.returnToSettings() else nav.popBackStack() },
-                    open = { nav.navigate(it) { launchSingleTop = true } },
-                    openDocument = { nav.navigate(documentRoute(it)) },
-                    openPerson = { id, name -> nav.navigate(personRoute(id, name)) },
-                    openTask = { taskId -> vm.focusTask(taskId); nav.navigate("tasks") { launchSingleTop = true } },
-                    openConversation = { id ->
-                        vm.resumeConversation(id)
-                        vm.refreshConversations()
-                        bringAgentForward()
-                    },
-                    openSettings = openSettings,
-                ),
-            )
             composable(SETTINGS_ROUTE) {
                 SettingsScreen(
                     focusedSourceId = focusedSourcePermissionId,
@@ -1382,7 +1512,6 @@ fun HomeScaffold(
                     onRepair = {},
                     onOpenLab = { openSettingsChild(LAB_ROUTE) },
                     onOpenModels = { openSettingsChild(MODELS_ROUTE) },
-                    onOpenDebug = { openSettingsChild(DEBUG_ROUTE) },
                     onOpenDevices = {
                         focusedSourcePermissionId = null
                         focusedDeviceId = null
@@ -1400,62 +1529,6 @@ fun HomeScaffold(
                 )
             }
         }
-
-        // The app-wide banners sit below each screen's app bar. The access banner names the
-        // newest request waiting on the owner everywhere but inside the wizard that decides
-        // it; the health warning stays bounded here because its detailed list is in Settings.
-        if (currentRoute != PHONE_SETUP_ROUTE_PATTERN) Column(
-            modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(
-                start = OmSpacing.md,
-                top = 56.dp,
-                end = OmSpacing.md,
-            ),
-            verticalArrangement = Arrangement.spacedBy(OmSpacing.sm),
-        ) {
-            reconnectedNotice?.let { notice -> ReconnectedBanner(notice, onDismiss = onDismissReconnectedNotice) }
-            val waitingOffer = accessPending.banner
-            if (waitingOffer != null && currentRoute != ACCESS_AUTHORIZATION_ROUTE_PATTERN) {
-                AccessPendingRequestBanner(
-                    offer = waitingOffer,
-                    onReview = {
-                        closeDrawer()
-                        nav.navigate(
-                            accessAuthorizationRoute(
-                                code = null,
-                                nonce = System.nanoTime(),
-                                pairing = vm.accessAuthorizationPairing(),
-                                requestId = waitingOffer.newest.id,
-                            ),
-                        ) { launchSingleTop = true }
-                    },
-                    onDismiss = vm::dismissAccessPending,
-                )
-            }
-            // One banner however many devices wait; it sits with the access banner, not over it.
-            val pairingOffer = pairingPending.banner
-            if (pairingOffer != null && !showDeviceApprovals) {
-                PairingRequestBanner(
-                    offer = pairingOffer,
-                    onReview = ::openPairingRequests,
-                    onDismiss = vm::dismissPairingPending,
-                )
-            }
-            if (BuildConfig.CONVERSATION_RECORDING_ENABLED && currentRoute != RECORDING_RESTORE_ROUTE) {
-                RecordingRestoreBanner(
-                    onReview = {
-                        closeDrawer()
-                        nav.navigate(RECORDING_RESTORE_ROUTE) { launchSingleTop = true }
-                    },
-                )
-            }
-            if (currentRoute != SETTINGS_ROUTE) {
-                GlobalHealthWarningBanner(
-                    notificationNeedsAttention = notificationNeedsAttention,
-                    permissionIssueCount = permissionHealth.sumOf { it.actionable.size },
-                    onOpenSettings = openSettings,
-                    onDismissNotification = dismissNotificationWarning,
-                )
-            }
         }
 
         if (showDeviceApprovals) {

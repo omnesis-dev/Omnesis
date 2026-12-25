@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 /** Model-facing synthesis boundary. Verification attestations never come from tool arguments. */
+import { setImmediate as yieldToEventLoop } from "node:timers/promises";
 import { labFeatureEnabled } from "../../lab/store.js";
 import { taskDocumentHidden } from "../../lab/document-policy.js";
 import {
@@ -19,7 +20,7 @@ import {
 } from "../../inference/contextual-entailment.js";
 import { raceAbort } from "../decision-call.js";
 import { VERIFIER_FOREGROUND_DEADLINE_MS } from "../../inference/verifier-limits.js";
-import { parseClaimReference } from "./references.js";
+import { parseClaimReference, type ClaimReference } from "./references.js";
 import { assertWikiRepairAssessment } from "./wiki-factual-repair.js";
 import { KnowledgeVerificationTimeoutError, verificationFailure } from "./verification-failure.js";
 import { CONTEXTUAL_VERIFIER, knowledgeClaimContexts } from "./claim-context.js";
@@ -33,15 +34,18 @@ import { readKnowledgeHistory, type KnowledgeHistoryRequest } from "./history-vi
 import { uncoveredKnowledgeSpans } from "./coverage.js";
 import {
   getKnowledgeNode,
+  getKnowledgeNodeContent,
   getKnowledgeClaims,
   getKnowledgeDependencies,
   listKnowledgeNodes,
   knowledgeClaimFingerprint,
+  readKnowledgeReferenceRevision,
 } from "./storage.js";
 import {
   KnowledgeStorageError,
   type KnowledgeClaimState,
   type KnowledgeRelation,
+  type KnowledgeRevision,
   type KnowledgeNode,
   type SaveKnowledgeNodeInput,
 } from "./types.js";
@@ -92,7 +96,7 @@ export class KnowledgeService {
   }
 
   taskNodeHidden(id: string): boolean {
-    return getKnowledgeNode(this.deps.db, id)?.kind === "loop" && !this.tasksEnabled();
+    return getKnowledgeNodeContent(this.deps.db, id)?.kind === "loop" && !this.tasksEnabled();
   }
 
   history(input: KnowledgeHistoryRequest) {
@@ -133,7 +137,23 @@ export class KnowledgeService {
   }
 
   reference(value: string): KnowledgeReferenceView {
+    this.assertReferenceVisible(parseClaimReference(value));
+    const { verifierEvidence: _framing, ...view } = this.verificationReference(value);
+    return view;
+  }
+
+  /** The revision {@link reference} reports, without reading or proving the referenced text. */
+  referenceRevision(value: string): KnowledgeRevision {
     const ref = parseClaimReference(value);
+    this.assertReferenceVisible(ref);
+    return this.currentRevision(ref);
+  }
+
+  private currentRevision(ref: ClaimReference): KnowledgeRevision {
+    return this.deps.db.transaction(() => readKnowledgeReferenceRevision(this.deps.db, ref))();
+  }
+
+  private assertReferenceVisible(ref: ClaimReference): void {
     if (
       !this.tasksEnabled() &&
       (ref.kind === "loop" ||
@@ -142,8 +162,6 @@ export class KnowledgeService {
           : this.taskNodeHidden(ref.id)))
     )
       throw new KnowledgeStorageError("reference_invalid", "Knowledge reference unavailable");
-    const { verifierEvidence: _framing, ...view } = this.verificationReference(value);
-    return view;
   }
 
   private verificationReference(value: string): VerificationReferenceView {
@@ -281,8 +299,11 @@ export class KnowledgeService {
           claim.refs.flatMap((ref) => (ref.kind === "source" ? [ref.id] : [])),
         ),
       ) ?? new Set<string>();
-    const currentRevision = (ref: string) => this.verificationReference(ref).revision;
-    for (const claim of parsed.claims) {
+    const currentRevision = (ref: string) => this.currentRevision(parseClaimReference(ref));
+    for (const [index, claim] of parsed.claims.entries()) {
+      // A page's retained claims are re-proved without a model call, so nothing
+      // else in this loop is sure to give the event loop a turn.
+      if (index > 0) await yieldToEventLoop();
       const previous = previousClaims.get(claim.id);
       const state = effectiveStates.get(claim.id)!;
       const support: VerificationReferenceView[] = [];

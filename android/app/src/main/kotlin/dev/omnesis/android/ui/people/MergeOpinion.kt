@@ -3,58 +3,74 @@
 
 package dev.omnesis.android.ui.people
 
-import androidx.compose.foundation.background
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import dev.omnesis.android.R
-import dev.omnesis.android.designsystem.theme.OmRadius
-import dev.omnesis.android.designsystem.theme.OmSpacing
 import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.transport.dto.MergeCandidate
-import dev.omnesis.android.transport.dto.MergeDecisionInspection
 import dev.omnesis.android.transport.dto.MergeJudgement
 import dev.omnesis.android.transport.dto.MergeRulePerson
+import dev.omnesis.android.ui.common.GroupedContent
 import java.time.Instant
 
-/** What has been said about one candidate pair, by the assistant and by the merge judge. */
+/** What Omnesis makes of two people who may be the same. */
+enum class MergeStance(@StringRes val sentence: Int) {
+    SAME(R.string.merge_opinion_same),
+    DIFFERENT(R.string.merge_opinion_different),
+    UNSURE(R.string.merge_opinion_yours),
+    UNCHECKED(R.string.merge_opinion_unchecked),
+}
+
+/**
+ * Null when nothing has looked at the pair. The judgement's lane is its answer, and a held or unknown lane settled
+ * nothing; its verdict only says whether the model replied. A merge the assistant decided takes the pair out of the
+ * pending ones, so one that is still there was refused and settled nothing. An assistant and a judgement that disagree
+ * leave the pair unsure. The cases every client agrees on are in `wire-fixtures/merge-suggestions.json`.
+ */
+internal fun mergeStance(candidate: MergeCandidate): MergeStance? {
+    val assistant = when (candidate.adjudicationVerdict) {
+        null, "" -> null
+        "merge" -> if (candidate.status in setOf("accepted", "denied")) MergeStance.SAME else MergeStance.UNSURE
+        "distinct" -> MergeStance.DIFFERENT
+        else -> MergeStance.UNSURE
+    }
+    val check = candidate.judgement?.let {
+        when (it.lane) {
+            "merge" -> MergeStance.SAME
+            "distinct" -> MergeStance.DIFFERENT
+            "unavailable" -> MergeStance.UNCHECKED
+            else -> MergeStance.UNSURE
+        }
+    }
+    return if (assistant != null && check != null && assistant != check) MergeStance.UNSURE else assistant ?: check
+}
+
+/** What has been said about one candidate pair, by the assistant and by the automatic check. */
 data class MergeOpinion(
     val names: Pair<String, String>,
-    /** The assistant's verdict and why; null when it has not looked, or the judge's own decision is all there is. */
-    val verdict: String?,
+    val stance: MergeStance,
+    /** Why the assistant thinks so. */
     val reason: String?,
-    /** The assistant has said all it can on the current evidence and left the pair to the owner. */
-    val needsOperator: Boolean,
     val judgement: MergeJudgement?,
 )
 
 /** Null when nothing has looked at the pair. */
-internal fun mergeOpinion(candidate: MergeCandidate): MergeOpinion? {
-    val verdict = candidate.adjudicationVerdict?.takeIf { it.isNotBlank() }
-    val reason = candidate.adjudicationReason?.takeIf { it.isNotBlank() }
-    val hasNote = verdict != null && reason != null && !stampedByJudge(candidate)
-    if (!hasNote && candidate.judgement == null) return null
-    return MergeOpinion(
+internal fun mergeOpinion(candidate: MergeCandidate): MergeOpinion? = mergeStance(candidate)?.let { stance ->
+    MergeOpinion(
         names = pairName(candidate.resolvedSideA) to pairName(candidate.resolvedSideB),
-        verdict = verdict.takeIf { hasNote },
-        reason = reason.takeIf { hasNote },
-        needsOperator = hasNote && candidate.needsOperator == true,
+        stance = stance,
+        reason = candidate.adjudicationReason?.takeIf { it.isNotBlank() && !stampedByJudge(candidate) },
         judgement = candidate.judgement,
     )
 }
 
-/** An acting judge writes its decision into the assistant's fields too; its own card already says it. */
+/** An acting judge writes its decision into the assistant's fields too, with a reason made of its scores. */
 private fun stampedByJudge(candidate: MergeCandidate): Boolean {
     val judgement = candidate.judgement?.takeIf { it.enforced == true } ?: return false
     val judgedAt = judgement.createdAt ?: return false
@@ -68,52 +84,34 @@ private fun pairName(side: List<MergeRulePerson>): String =
         person.canonicalName.ifBlank { person.aliases?.firstOrNull()?.alias.orEmpty() }
     }?.ifBlank { null } ?: "?"
 
+/**
+ * How to tell a person from others of the same name, strongest first: addresses and numbers, then other names. An app's
+ * internal identifier says nothing to a reader, so it only stands in where there is nothing else.
+ */
+internal fun mergeIdentifiers(person: MergeRulePerson): List<String> {
+    val rank = mapOf("email" to 0, "phone" to 1, "name" to 3)
+    val aliases = person.aliases.orEmpty()
+        .filter { it.alias.isNotBlank() && it.alias != person.canonicalName }
+        .sortedWith(compareBy({ rank[it.aliasType] ?: 2 }, { it.alias }))
+    val readable = aliases.filter { it.aliasType != "lid" }
+    return (if (readable.isEmpty() && person.canonicalName.isBlank()) aliases else readable).map { it.alias }
+}
+
+/** What Omnesis makes of a suggested pair, in a sentence. [showPair] is off where the rows above already name both. */
 @Composable
-internal fun MergeOpinionRow(
-    opinion: MergeOpinion,
-    showPair: Boolean,
-    loadDecision: suspend (String) -> MergeDecisionInspection,
-) {
+internal fun MergeOpinionRow(opinion: MergeOpinion, showPair: Boolean) {
     val c = OmTheme.colors
-    Column(
-        Modifier.fillMaxWidth().padding(OmSpacing.md),
-        verticalArrangement = Arrangement.spacedBy(OmSpacing.xs),
-    ) {
-        if (showPair) {
-            Text(
-                opinion.names.toList().joinToString(" · "),
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = c.textPrimary,
-            )
-        }
-        opinion.verdict?.let { verdict ->
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    GroupedContent {
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            if (showPair) {
                 Text(
-                    stringResource(
-                        R.string.merge_assistant_verdict,
-                        // A "merge" still listed here was held back for the owner.
-                        if (verdict == "merge") stringResource(R.string.merge_verdict_blocked) else verdict,
-                    ),
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium,
+                    stringResource(R.string.merge_pair, opinion.names.first, opinion.names.second),
+                    style = MaterialTheme.typography.bodySmall,
                     color = c.textSecondary,
-                    modifier = Modifier.weight(1f, fill = false),
                 )
-                if (opinion.needsOperator) {
-                    Text(
-                        stringResource(R.string.merge_your_call),
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = c.warning,
-                        modifier = Modifier
-                            .background(c.warning.copy(alpha = 0.14f), RoundedCornerShape(OmRadius.small))
-                            .padding(horizontal = 6.dp, vertical = 2.dp),
-                    )
-                }
             }
+            Text(stringResource(opinion.stance.sentence), style = MaterialTheme.typography.bodyMedium, color = c.textPrimary)
+            opinion.reason?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = c.textSecondary) }
         }
-        opinion.reason?.let { Text(it, fontSize = 12.sp, lineHeight = 17.sp, color = c.textPrimary) }
-        opinion.judgement?.let { MergeJudgementCard(it, loadDecision) }
     }
 }

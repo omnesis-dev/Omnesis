@@ -619,6 +619,9 @@ describe("AccessView", () => {
     return host.querySelector(".confirm-modal");
   }
 
+  /** The confirmation's "Also delete the access level" box. */
+  const deleteLevelBox = () => host.querySelector(".confirm-modal input[type='checkbox']") as HTMLInputElement;
+
   async function confirmWith(label: string) {
     const confirm = [...host.querySelectorAll<HTMLButtonElement>(".confirm-modal button")]
       .find((candidate) => candidate.textContent?.trim() === label)!;
@@ -1013,34 +1016,33 @@ describe("AccessView", () => {
     expect(host.querySelector(".access-notice")?.textContent).toBe("“Fictional laptop” removed.");
   });
 
-  test("offers to delete the level with its last connection, checked, and honours unchecking it", async () => {
+  test("keeps the level by default when its last connection goes, and deletes it when the owner ticks the box", async () => {
     api.getAccessOverview.mockResolvedValue(researchUsedBy("Fictional laptop"));
     await mount();
     await chooseAction("Actions for Fictional laptop", "Remove");
-    const box = host.querySelector(".confirm-modal input[type='checkbox']") as HTMLInputElement;
-    expect(box.hasAttribute("checked")).toBe(true);
+    const box = deleteLevelBox();
+    expect(box.hasAttribute("checked")).toBe(false);
     expect(box.closest("label")?.textContent?.trim()).toBe("Also delete the access level “fictional research”");
-
     api.revokeAccess.mockResolvedValue({ revoked: true });
-    api.deleteAccessLevel.mockResolvedValue({ removed: true });
     await confirmWith("Remove");
-    // The connection goes first; the level only once nothing uses it.
     expect(api.revokeAccess).toHaveBeenCalledWith("principal", "principal-laptop");
-    expect(api.deleteAccessLevel).toHaveBeenCalledWith("level-research");
-    expect(api.deleteAccessLevel).toHaveBeenCalledTimes(1);
-    expect(api.revokeAccess.mock.invocationCallOrder[0]).toBeLessThan(api.deleteAccessLevel.mock.invocationCallOrder[0]);
-    expect(host.querySelector(".access-notice")?.textContent)
-      .toBe("“Fictional laptop” and its access level “fictional research” removed.");
+    expect(api.deleteAccessLevel).not.toHaveBeenCalled();
+    expect(host.querySelector(".access-notice")?.textContent).toBe("“Fictional laptop” removed.");
 
     vi.clearAllMocks();
     api.getAccessOverview.mockResolvedValue(researchUsedBy("Fictional laptop"));
     await remount();
     await chooseAction("Actions for Fictional laptop", "Remove");
-    await check(host.querySelector(".confirm-modal input[type='checkbox']") as HTMLInputElement, false);
+    await check(deleteLevelBox(), true);
     api.revokeAccess.mockResolvedValue({ revoked: true });
+    api.deleteAccessLevel.mockResolvedValue({ removed: true });
     await confirmWith("Remove");
-    expect(api.revokeAccess).toHaveBeenCalledWith("principal", "principal-laptop");
-    expect(api.deleteAccessLevel).not.toHaveBeenCalled();
+    // The connection goes first; the level only once nothing uses it.
+    expect(api.deleteAccessLevel).toHaveBeenCalledWith("level-research");
+    expect(api.deleteAccessLevel).toHaveBeenCalledTimes(1);
+    expect(api.revokeAccess.mock.invocationCallOrder[0]).toBeLessThan(api.deleteAccessLevel.mock.invocationCallOrder[0]);
+    expect(host.querySelector(".access-notice")?.textContent)
+      .toBe("“Fictional laptop” and its access level “fictional research” removed.");
   });
 
   test("does not offer to delete a level a device still uses", async () => {
@@ -1060,6 +1062,7 @@ describe("AccessView", () => {
     api.getAccessOverview.mockResolvedValue(researchUsedBy("Fictional laptop"));
     await mount();
     await chooseAction("Actions for Fictional laptop", "Remove");
+    await check(deleteLevelBox(), true);
     api.revokeAccess.mockResolvedValue({ revoked: true });
     api.deleteAccessLevel.mockRejectedValue(Object.assign(new Error("in use"), { status: 409, serverMessage: "level-in-use" }));
     await confirmWith("Remove");
@@ -1201,6 +1204,7 @@ describe("AccessView", () => {
     api.getAccessOverview.mockResolvedValue(researchUsedBy("Fictional laptop"));
     await mount();
     await chooseAction("Actions for Fictional laptop", "Remove");
+    await check(deleteLevelBox(), true);
     api.revokeAccess.mockResolvedValue({ revoked: true });
     api.deleteAccessLevel.mockRejectedValue(Object.assign(new Error("offline"), { status: 500 }));
     await confirmWith("Remove");

@@ -9,6 +9,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
@@ -20,11 +21,9 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import dev.omnesis.android.designsystem.components.NoticeGroup
 import dev.omnesis.android.designsystem.components.NoticeSeverity
 import dev.omnesis.android.designsystem.components.NoticeUi
 import dev.omnesis.android.designsystem.components.SourceIconModel
-import dev.omnesis.android.designsystem.components.worstSeverity
 import dev.omnesis.android.setup.notices.toNoticeUi
 import dev.omnesis.android.designsystem.theme.OmnesisTheme
 import dev.omnesis.android.transport.dto.NoticeLevel
@@ -105,31 +104,16 @@ class SourceNoticesMappingTest {
     }
 
     @Test
-    fun `list rows group notices by device name`() {
-        val status = SourceSyncStatus(
+    fun `a list row takes the most serious notice of any device`() {
+        val shared = SourceSyncStatus(
             sourceId = "s",
             state = "synced",
-            members = listOf(member("studio", info), member("travel-device-0001", issue), member("server")),
+            members = listOf(member("studio", info), member("travel", dispute, issue), member("server")),
         )
-        val groups = noticeGroups(status) { mapOf("studio" to "studio-mac")[it] }
-        assertEquals(
-            listOf(
-                NoticeGroup("studio-mac", listOf(info.toNoticeUi())),
-                NoticeGroup("travel-devic…", listOf(issue.toNoticeUi())),
-            ),
-            groups,
-        )
-        assertEquals(NoticeSeverity.WARNING, worstSeverity(groups.flatMap { it.notices }))
-    }
-
-    @Test
-    fun `a row names the device count when several devices contribute`() {
-        val shared = SourceSyncStatus(sourceId = "s", state = "synced", members = listOf(member("a"), member("b")))
-        assertEquals("2 devices", rowDeviceLabel(shared, "studio-mac"))
-        val single = SourceSyncStatus(sourceId = "s", state = "synced", members = listOf(member("a")))
-        assertEquals("studio-mac", rowDeviceLabel(single, "studio-mac"))
-        assertEquals("studio-mac", rowDeviceLabel(SourceSyncStatus(sourceId = "s"), "studio-mac"))
-        assertEquals(null, rowDeviceLabel(null, null))
+        assertEquals(issue.toNoticeUi(), worstNotice(shared))
+        assertEquals(failed.toNoticeUi(), worstNotice(SourceSyncStatus(sourceId = "s", state = "error", notices = listOf(info, failed))))
+        assertNull(worstNotice(SourceSyncStatus(sourceId = "s", state = "synced", notices = emptyList())))
+        assertNull(worstNotice(null))
     }
 
     @Test
@@ -142,8 +126,8 @@ class SourceNoticesMappingTest {
     fun `a live rebuild of the list keeps the refresh-failure banner`() {
         val error = IllegalStateException("offline")
         val overview = SourcesOverview(
-            sourceCount = 0, totalDocs = null, totalChunks = null, diskSize = null,
-            embeddingModel = null, indexLabel = "Indexer off",
+            sourceCount = 0, totalDocs = null, diskSize = null,
+            indexLabel = "Indexer off",
         )
         val shown = Loadable.Content(SourcesContent(overview, emptyList(), refreshError = error))
         val rebuilt = rebuiltContent(SourcesContent(overview, emptyList()), shown)
@@ -181,17 +165,24 @@ class SourceNoticesUiTest {
     }
 
     @Test
-    fun `tapping a device's icon opens its notices and no text shows before`() {
+    fun `the worst problem is on the page and its steps open from it`() {
         show()
-        compose.onNodeWithText("One folder could not be read").assertDoesNotExist()
-        compose.onNodeWithContentDescription("1 warning for travel-laptop").performClick()
         compose.onNodeWithText("One folder could not be read").assertExists()
         compose.onNodeWithText("Deletion detection is paused for that folder.").assertExists()
+        compose.onNodeWithText("Check the folder's permissions.").assertDoesNotExist()
+        compose.onNodeWithText("How to fix it").performClick()
         compose.onNodeWithText("Check the folder's permissions.").assertExists()
     }
 
     @Test
-    fun `the control is one 48dp button that does not make its line taller`() {
+    fun `a device's icon opens its notices`() {
+        show()
+        compose.onNodeWithContentDescription("1 warning for travel-laptop").performScrollTo().performClick()
+        compose.onNodeWithText("Check the folder's permissions.").assertExists()
+    }
+
+    @Test
+    fun `the control is one 48dp button that does not make its row taller`() {
         show()
         val button = compose.onNodeWithContentDescription("1 warning for travel-laptop")
         val target = button.getUnclippedBoundsInRoot()
@@ -199,20 +190,19 @@ class SourceNoticesUiTest {
         button
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
             .assert(SemanticsMatcher("labelled Show details") { it.config.getOrNull(SemanticsActions.OnClick)?.label == "Show details" })
-        // travel-laptop (with the control) sits above studio-mac (without): the gap
-        // between them is one 24dp line, not a 48dp one.
+        // Both rows keep the height of a plain one.
         val first = compose.onNodeWithText("travel-laptop").getUnclippedBoundsInRoot().top
         val second = compose.onNodeWithText("studio-mac").getUnclippedBoundsInRoot().top
-        assertTrue("line grew to ${second - first}", second - first < 30.dp)
+        assertTrue("row grew to ${second - first}", second - first < 56.dp)
     }
 
     @Test
     fun `the control answers a touch outside its glyphs`() {
         show()
         // 4dp inside the 48dp target's top edge: well above the 16dp glyph.
-        compose.onNodeWithContentDescription("1 warning for travel-laptop").performTouchInput {
+        compose.onNodeWithContentDescription("1 warning for travel-laptop").performScrollTo().performTouchInput {
             click(Offset(centerX, 4.dp.toPx()))
         }
-        compose.onNodeWithText("One folder could not be read").assertExists()
+        compose.onNodeWithText("Check the folder's permissions.").assertExists()
     }
 }

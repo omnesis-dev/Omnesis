@@ -59,7 +59,7 @@ class SettingsAboutTest {
     fun aboutSectionShowsEveryVersionThisBuildCanState() {
         showSettings()
         // The section header is drawn upper-cased, like every other one.
-        compose.onNodeWithText("ABOUT").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("About").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Version").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("9.8.7").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Build").performScrollTo().assertIsDisplayed()

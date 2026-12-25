@@ -47,8 +47,10 @@ data class RecordingSpeakersUiState(
     val saving: Set<Int> = emptySet(),
     /** A change to who was present is on its way to the gateway; the others wait. */
     val savingParticipants: Boolean = false,
-    /** A change that did not save, shown once. */
+    /** A change that did not save, shown with the speaker it is about until the next change. */
     val message: String? = null,
+    /** The speaker [message] is about, or [RecordingSpeakersViewModel.ALSO_PRESENT] for who else was there. */
+    val messageAbout: Int? = null,
     val picker: PersonPickerState? = null,
 ) {
     sealed interface Load {
@@ -150,8 +152,6 @@ class RecordingSpeakersViewModel @Inject constructor(
         ) { gateway -> gateway.removeParticipant(recordingId, key) }
     }
 
-    fun dismissMessage() = _state.update { it.copy(message = null) }
-
     fun openPicker(speaker: Int) {
         _state.update { it.copy(picker = PersonPickerState(speaker)) }
         runSearch("", debounce = false)
@@ -239,6 +239,7 @@ class RecordingSpeakersViewModel @Inject constructor(
                         speakers = s.speakers.map { if (it.speaker == speaker) before else it },
                         saving = s.saving - speaker,
                         message = failure,
+                        messageAbout = speaker,
                     )
                 }
             }
@@ -292,7 +293,12 @@ class RecordingSpeakersViewModel @Inject constructor(
             }
             if (failure != null) {
                 _state.update {
-                    it.copy(participants = before.participants, savingParticipants = false, message = failure)
+                    it.copy(
+                        participants = before.participants,
+                        savingParticipants = false,
+                        message = failure,
+                        messageAbout = ALSO_PRESENT,
+                    )
                 }
             }
         }
@@ -326,14 +332,3 @@ internal fun participantLabel(participant: RecordingParticipantDto): String =
 /** "You", the speaker's name, or "Speaker N". */
 internal fun speakerLabel(speaker: RecordingSpeakerDto): String =
     if (speaker.isSelf) "You" else speaker.name?.takeIf { it.isNotBlank() } ?: "Speaker ${speaker.speaker}"
-
-/** How long someone spoke: "Under a minute", "4 min", "1 h 5 min". */
-internal fun formatTalkTime(ms: Long): String {
-    val minutes = ((ms + 30_000) / 60_000).coerceAtLeast(0)
-    return when {
-        ms < 60_000 -> "Under a minute"
-        minutes < 60 -> "$minutes min"
-        minutes % 60 == 0L -> "${minutes / 60} h"
-        else -> "${minutes / 60} h ${minutes % 60} min"
-    }
-}

@@ -396,33 +396,30 @@ class ScreensScreenshotTest {
         )
     }
 
-    /**
-     * Decisions waiting: Privacy carries a count pill, the way Briefs carries its unread
-     * count. This is the state that makes the row worth glancing at.
-     */
+    /** Something waits for the owner: the row that counts it comes first. */
     @Test
-    fun main_menu_drawer_privacy_pending_light() =
-        capture("main_menu_drawer_privacy_pending_light", dark = false) {
+    fun main_menu_drawer_approvals_light() =
+        capture("main_menu_drawer_approvals_light", dark = false) {
             MainMenuDrawer(
                 currentRoute = "agent",
                 conversations = sampleConversations,
                 conversationsLoading = false,
                 onNewConversation = {}, onNavigate = {}, onResumeConversation = {},
                 onDeleteConversation = {}, onOpenSettings = {},
-                privacyPendingCount = 2,
+                waitingApprovals = 2,
             )
         }
 
     @Test
-    fun main_menu_drawer_privacy_pending_dark() =
-        capture("main_menu_drawer_privacy_pending_dark", dark = true) {
+    fun main_menu_drawer_approvals_dark() =
+        capture("main_menu_drawer_approvals_dark", dark = true) {
             MainMenuDrawer(
-                currentRoute = "privacy",
+                currentRoute = "approvals",
                 conversations = sampleConversations,
                 conversationsLoading = false,
                 onNewConversation = {}, onNavigate = {}, onResumeConversation = {},
                 onDeleteConversation = {}, onOpenSettings = {},
-                privacyPendingCount = 12,
+                waitingApprovals = 12,
             )
         }
 
@@ -519,21 +516,21 @@ class ScreensScreenshotTest {
 
     private fun sampleSources() = SourcesContent(
         overview = SourcesOverview(
-            sourceCount = 3, totalDocs = 1280, totalChunks = 5840, diskSize = "42.1 MB",
-            embeddingModel = "nomic-embed-text-v1.5", indexLabel = "Up to date",
+            sourceCount = 3, totalDocs = 1280, diskSize = "42.1 MB",
+            indexLabel = "Up to date",
         ),
         sources = listOf(
             SourceRowUi(
                 "gmail:maya@example.com", "Gmail", "maya@example.com", SourceIconModel(fallbackInitial = "G"),
-                "842 emails", "synced", 100.0, "studio-northstar", "Re: Q4 budget review", null, null,
+                "synced", percentIndexed = 100.0,
             ),
             SourceRowUi(
-                "files:local", "Files", "local", SourceIconModel(fallbackInitial = "F"),
-                "318 files", "syncing", 64.0, "studio-northstar", null, 64.0, "Indexing page 7…",
+                "files:local", "Files", null, SourceIconModel(fallbackInitial = "F"),
+                "syncing", percentIndexed = 64.0, progressPercent = 64.0, progressMessage = "Reading files",
             ),
             SourceRowUi(
-                "notes:local", "Notes", "local", SourceIconModel(fallbackInitial = "N"),
-                "120 notes", "synced", 100.0, "studio-northstar", "Marathon training plan", null, null,
+                "notes:local", "Notes", null, SourceIconModel(fallbackInitial = "N"),
+                "synced", percentIndexed = 100.0,
             ),
         ),
     )

@@ -12,9 +12,7 @@ import dev.omnesis.android.transport.dto.WatchAskConnection
 import dev.omnesis.android.transport.dto.WatchCompileRecord
 import dev.omnesis.android.transport.dto.WatchDeliveryReceipt
 import dev.omnesis.android.transport.dto.WatchDisclosureDto
-import dev.omnesis.android.transport.dto.WatchFiringDocumentDto
 import dev.omnesis.android.transport.dto.WatchFiringEstimate
-import dev.omnesis.android.transport.dto.WatchFiringItem
 import dev.omnesis.android.transport.dto.WatchHook
 import dev.omnesis.android.transport.dto.WatchHookTest
 import dev.omnesis.android.transport.dto.WatchPage
@@ -232,13 +230,13 @@ internal fun watchDrifted(status: String, stoppedCause: String?, note: String?):
 }
 
 /**
- * Whether the owner may pause or resume this watch: it runs, or it is held by the owner or the
- * agent rather than by Omnesis.
+ * Whether the owner may pause or resume this watch: it runs, or the owner or its agent paused it.
+ * One that Omnesis stopped names another cause, and takes more than a resume.
  */
 internal fun watchOwnerPausable(page: WatchPage): Boolean = when {
     page.disclosure?.status == WATCH_PENDING_APPROVAL -> false
     page.status == "active" -> true
-    else -> page.status == "paused" && page.stoppedCause == null && !watchDrifted(page.status, null, page.note)
+    else -> page.status == "paused" && (page.stoppedCause == null || page.stoppedCause == "held") && !watchDrifted(page.status, null, page.note)
 }
 
 /** Who paused a paused watch, when the gateway says. */
@@ -251,9 +249,6 @@ internal fun Resources.watchPausedByLabel(page: WatchPage): String? = when {
 
 private fun Resources.watchAgentName(page: WatchPage): String =
     watchAppName(page.externalAgent, page.disclosure) ?: getString(R.string.watch_the_agent)
-
-/** Only a record that already ended can be deleted. */
-internal fun canPurgePrivacySubscription(status: String?): Boolean = status == "revoked" || status == "expired"
 
 /** One line of a watch's story: asked for, decided, changed. [at] is null for an undated one. */
 internal data class WatchDecisionEntry(val id: String, val sentence: String, val at: Long?)
@@ -303,26 +298,9 @@ private fun isWatchDecision(item: WatchAgentActivity, watchId: String): Boolean 
     }
 }
 
-/** What made a watch fire, in one sentence; null for a firing nothing in the corpus is behind. */
-internal fun Resources.watchFiringSentence(
-    documents: List<WatchFiringDocumentDto>,
-    items: List<WatchFiringItem>,
-): String? = when {
-    items.size > 1 -> getString(R.string.watch_matched_items, items.size)
-    items.size == 1 -> (items[0].title ?: documents.firstOrNull { it.id == items[0].docId }?.title)
-        ?.takeIf { it.isNotBlank() }
-        ?.let { getString(R.string.watch_matched_item_in, it) }
-        ?: getString(R.string.watch_matched_item)
-    documents.size > 1 -> getString(R.string.watch_matched_documents, documents.size)
-    documents.size == 1 -> documents[0].title.takeIf { it.isNotBlank() }
-        ?.let { getString(R.string.watch_matched_named, it) }
-        ?: getString(R.string.watch_matched_document)
-    else -> null
-}
-
-/** What re-stamping every stopped watch did, in one line. */
+/** What resuming every stopped watch did, in one line. */
 internal fun Resources.watchRestampSummary(report: WatchRestampReport): String = listOfNotNull(
-    getString(R.string.watches_restamped, report.restamped, report.resumed),
+    getString(R.string.watches_restamped, report.resumed),
     getString(R.string.watches_restamp_refused, report.refused).takeIf { report.refused > 0 },
 ).joinToString(" ")
 
@@ -342,7 +320,7 @@ internal fun Resources.watchCompileOutcome(record: WatchCompileRecord): String =
 
 /* ── The watch's own hook ─────────────────────────────────────────────────── */
 
-/** What the hook's status lines say: its state, its last delivery or error. */
+/** What the hook's status lines say: its state and its last delivery. */
 internal fun Resources.watchHookFacts(hook: WatchHook): List<String> = buildList {
     if (hook.awaitingOwner) {
         add(getString(R.string.watch_hook_fact_awaiting))
@@ -353,8 +331,6 @@ internal fun Resources.watchHookFacts(hook: WatchHook): List<String> = buildList
                 ?: getString(R.string.watch_hook_fact_no_delivery),
         )
     }
-    hook.lastError?.let { add(getString(R.string.watch_hook_fact_last_error, it)) }
-    if (hook.previousSecretSigning) add(getString(R.string.watch_hook_fact_previous_secret))
 }
 
 /** The connection a Claude task asks Omnesis through. */

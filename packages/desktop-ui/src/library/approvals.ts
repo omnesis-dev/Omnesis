@@ -59,11 +59,12 @@ const watchRequest = z.looseObject({
   expiresAt: z.number(),
   reviewed: z.boolean().nullish(),
 });
-const watchWithChange = z.looseObject({
+const waitingWatch = z.looseObject({
   id: z.string(),
   name: z.string(),
   label: z.string().nullish(),
   instructionsChange: z.looseObject({ id: z.string() }).nullish(),
+  awaitingTaskConfirmation: z.boolean().nullish(),
 });
 
 export type HeldAnswer = z.infer<typeof heldAnswer>;
@@ -76,6 +77,11 @@ export interface WatchChange {
   readonly changeId: string;
   readonly name: string;
 }
+/** A Claude task an assistant named for its watch, which receives nothing until the owner agrees. */
+export interface WatchTask {
+  readonly watchId: string;
+  readonly name: string;
+}
 
 /** One request that waits for the owner. The key names it for as long as it waits. */
 export type Waiting = { readonly key: string; readonly expiresAt?: number } & (
@@ -83,6 +89,7 @@ export type Waiting = { readonly key: string; readonly expiresAt?: number } & (
   | { readonly kind: "answer"; readonly request: HeldAnswer }
   | { readonly kind: "watchRequest"; readonly request: WatchRequest }
   | { readonly kind: "watchChange"; readonly request: WatchChange }
+  | { readonly kind: "watchTask"; readonly request: WatchTask }
   | { readonly kind: "device"; readonly request: DeviceRequest }
   | { readonly kind: "join"; readonly request: JoinRequest }
 );
@@ -94,6 +101,7 @@ const topicOf: { readonly [K in WaitingKind]: Topic } = {
   answer: "answers",
   watchRequest: "watches",
   watchChange: "watches",
+  watchTask: "watches",
   device: "devices",
   join: "devices",
 };
@@ -197,15 +205,6 @@ export class Approvals extends Model {
 
   get count(): number {
     return this.waiting.length;
-  }
-
-  /** Requests of assistants, which the Assistants page answers. Devices have their own page. */
-  get assistantCount(): number {
-    return this.waiting.filter((item) => topicOf[item.kind] !== "devices").length;
-  }
-
-  get deviceCount(): number {
-    return this.waiting.length - this.assistantCount;
   }
 
   /** Whether the list this kind belongs to was read, so an absent request is known to be gone. */
@@ -416,40 +415,55 @@ export class Approvals extends Model {
   }
 
   async #watches(): Promise<Waiting[]> {
-    const [{ approvals }, changes] = await Promise.all([
+    const [{ approvals }, decisions] = await Promise.all([
       this.#api.json(
         "GET",
         "/admin/privacy/subscription-approvals?status=pending&limit=50",
         z.looseObject({ approvals: z.array(watchRequest) }),
       ),
-      this.#watchChanges(),
+      this.#watchDecisions(),
     ]);
     return [
       ...approvals.map((request) => item("watchRequest", request.id, request, request.expiresAt)),
-      // A change that replaced another is another request.
-      ...changes.map((request) =>
-        item("watchChange", `${request.watchId}/${request.changeId}`, request),
-      ),
+      ...decisions,
     ];
   }
 
-  async #watchChanges(): Promise<WatchChange[]> {
+  /** What waits on watches that already exist. */
+  async #watchDecisions(): Promise<Waiting[]> {
     const decisions = await this.#api.json(
       "GET",
       "/admin/watch/pending-decisions",
-      z.looseObject({ instructionChanges: z.number(), watchIds: z.array(z.string()) }),
+      z.looseObject({
+        instructionChanges: z.number(),
+        taskConfirmations: z.number().nullish(),
+        watchIds: z.array(z.string()),
+      }),
     );
-    if (decisions.instructionChanges === 0) return [];
+    if (decisions.instructionChanges === 0 && !decisions.taskConfirmations) return [];
     const { watches } = await this.#api.json(
       "GET",
       "/admin/watch/watches",
-      z.looseObject({ watches: z.array(watchWithChange) }),
+      z.looseObject({ watches: z.array(waitingWatch) }),
     );
-    return watches.flatMap(({ id, name, label, instructionsChange }) =>
-      instructionsChange && decisions.watchIds.includes(id)
-        ? [{ watchId: id, changeId: instructionsChange.id, name: label ?? name }]
-        : [],
-    );
+    return watches.flatMap((watch) => {
+      const { id: watchId, instructionsChange: change } = watch;
+      if (!decisions.watchIds.includes(watchId)) return [];
+      const name = watch.label ?? watch.name;
+      return [
+        // A change that replaced another is another request.
+        ...(change
+          ? [
+              item("watchChange", `${watchId}/${change.id}`, {
+                watchId,
+                changeId: change.id,
+                name,
+              }),
+            ]
+          : []),
+        ...(watch.awaitingTaskConfirmation ? [item("watchTask", watchId, { watchId, name })] : []),
+      ];
+    });
   }
 
   async #readFeatures(): Promise<void> {

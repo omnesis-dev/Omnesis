@@ -231,10 +231,33 @@ if (role === 'uname') {
  } else if (JSON.stringify(args) === JSON.stringify(['dscacheutil','-flushcache'])) {
   if (!domains.every(domain => fs.existsSync(join(root,'resolver',domain)))) refused();
   audit({kind:'cache-flush'});
-  if (scenario === 'early') refusal('GDMF.APPLE.COM');
+  if (scenario === 'early' && !fs.existsSync(record)) refusal('GDMF.APPLE.COM');
  } else if (JSON.stringify(args) === JSON.stringify(['killall','-HUP','mDNSResponder'])) {
   audit({kind:'resolver-refresh'});
  } else refused();
+} else if (role === 'scutil') {
+ if (args.length !== 1 || args[0] !== '--dns') refused();
+ const counter = join(root,'reads');
+ const read = fs.existsSync(counter) ? Number(fs.readFileSync(counter)) + 1 : 1;
+ fs.writeFileSync(counter,String(read));
+ audit({kind:'configuration',read});
+ const state = scenario === 'delayed'
+  ? ['missing','suffix','wrong-address','wrong-port','extra-server','scoped','failed'][read-1]
+  : scenario === 'timeout' ? 'wrong-port' : 'ready';
+ console.log('DNS configuration');
+ console.log('resolver #1');
+ console.log('  nameserver[0] : 192.0.2.53');
+ domains.forEach((domain,i) => {
+  const last = i === domains.length - 1;
+  if (last && state === 'missing') return;
+  if (last && state === 'scoped') console.log('DNS configuration (for scoped queries)');
+  console.log('resolver #'+(i+2));
+  console.log('  domain   : '+domain+(last && state === 'suffix' ? '.example.test' : ''));
+  console.log('  nameserver[0] : '+(last && ['wrong-address','extra-server'].includes(state) ? '192.0.2.53' : '127.0.0.1'));
+  if (last && state === 'extra-server') console.log('  nameserver[1] : 127.0.0.1');
+  console.log('  port     : '+(last && state === 'wrong-port' ? 5533 : 5534));
+ });
+ if (state === 'failed') process.exitCode = 1;
 } else if (role === 'node') {
  const domain = args[2];
  if (args.length !== 3 || args[0] !== '-e' || process.env.NODE_OPTIONS !== '' || ![...domains,'github.com'].includes(domain)) refused();
@@ -252,7 +275,11 @@ if (role === 'uname') {
 `;
   const shimPath = join(bin, "fixture.cjs");
   writeFileSync(shimPath, shim);
-  for (const name of ["uname", "nohup", "sudo", "node"])
+  // Skip the resolver polling delay, keeping the background sink startup wait.
+  writeFileSync(join(bin, "sleep"), '#!/usr/bin/env bash\n[[ "$1" == 1 ]] || /bin/sleep "$@"\n', {
+    mode: 0o700,
+  });
+  for (const name of ["uname", "nohup", "sudo", "node", "scutil"])
     writeFileSync(
       join(bin, name),
       `#!/usr/bin/env bash\nMSYS2_ARG_CONV_EXCL='*' exec "$OWNED_TRUST_NODE" "$OWNED_TRUST_SHIM" ${name} "$@"\n`,
@@ -306,12 +333,34 @@ if (role === 'uname') {
     expect(readFileSync(join(dir, "resolver", domain), "utf8")).toBe(
       "nameserver 127.0.0.1\nport 5534\ntimeout 2\n",
     );
-  expect(audit.filter(({ kind }) => kind === "cache-flush")).toHaveLength(1);
+  expect(audit.filter(({ kind }) => kind === "cache-flush")).toHaveLength(
+    scenario === "timeout" ? 1 : 2,
+  );
   expect(audit.filter(({ kind }) => kind === "resolver-refresh")).toHaveLength(1);
   return { ...result, audit };
 }
 
 describe("the actual trust guard requires per-domain evidence from the installed configuration", () => {
+  test("waits for every unscoped resolver to use only the sink before probing", () => {
+    const result = blockFixture("delayed");
+    expect(result.status).toBe(0);
+    const events = result.audit.map(({ kind }) => kind);
+    expect(events.slice(events.indexOf("cache-flush"), events.indexOf("probe"))).toEqual([
+      "cache-flush",
+      "resolver-refresh",
+      ...Array(8).fill("configuration"),
+      "cache-flush",
+    ]);
+  });
+
+  test("fails closed without a probe if the configured port never matches", () => {
+    const result = blockFixture("timeout");
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("did not load all trust asset resolvers");
+    expect(result.audit.filter(({ kind }) => kind === "configuration")).toHaveLength(20);
+    expect(result.audit.some(({ kind }) => kind === "probe")).toBe(false);
+  });
+
   test("a matching post-configuration refusal before its own probe qualifies a later negative lookup", () => {
     const result = blockFixture("early");
     expect(result.status).toBe(0);
@@ -344,7 +393,12 @@ describe("the actual trust guard requires per-domain evidence from the installed
   });
 
   test("recorded refusals do not qualify a target that still resolves", () => {
-    expect(blockFixture("target-resolves").status).toBe(1);
+    const result = blockFixture("target-resolves");
+    expect(result.status).toBe(1);
+    expect(result.audit.filter(({ kind }) => kind === "probe")).toEqual([
+      { kind: "probe", domain: "mesu.apple.com" },
+      { kind: "probe", domain: "gdmf.apple.com" },
+    ]);
   });
 
   test("a positive general DNS lookup remains required", () => {

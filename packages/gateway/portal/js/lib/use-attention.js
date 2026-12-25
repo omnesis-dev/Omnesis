@@ -2,8 +2,8 @@
 // Copyright (c) 2026 Adrien Conrath
 
 // What waits for the owner's decision, read once for the whole portal and held
-// by the shell, so the strip on every page and every attention mark show one
-// answer. Four topics, each read through the list route its own page uses:
+// by the shell, so the sidebar's row, the page it opens and every attention mark
+// show one answer. Four topics, each read through the list route its own page uses:
 //
 // - devices: sign-in requests through the Omnesis account (read once the
 //   gateway says sign-in pairing is configured, which takes a linked account)
@@ -92,11 +92,15 @@ async function readAccess(api) {
   return { requests, count: requests.length, nextExpiry: earliestExpiry(requests, now) };
 }
 
+function countOf(value) {
+  const count = Number(value);
+  return Number.isFinite(count) && count > 0 ? count : 0;
+}
+
 /** A pending-approval page: the gateway's total, and the earliest expiry among the items listed. */
 function countPage(payload) {
-  const total = Number(payload?.totalCount);
   return {
-    count: Number.isFinite(total) && total > 0 ? total : 0,
+    count: countOf(payload?.totalCount),
     nextExpiry: earliestExpiry(payload?.approvals),
   };
 }
@@ -111,13 +115,13 @@ async function readWatchDecisions(api, route) {
   if (route.current !== "absent") {
     try {
       const decisions = await api.getWatchPendingDecisions();
-      const total = Number(decisions?.total);
       route.current = "present";
       const ids = decisions?.watchIds;
       return {
-        count: Number.isFinite(total) && total > 0 ? total : 0,
+        count: countOf(decisions?.total),
         nextExpiry: null,
-        ...(total === 1 && decisions?.taskConfirmations === 1 ? { taskOnly: true } : {}),
+        instructionChanges: countOf(decisions?.instructionChanges),
+        taskConfirmations: countOf(decisions?.taskConfirmations),
         watchId: Array.isArray(ids) && ids.length === 1 && typeof ids[0] === "string" ? ids[0] : null,
       };
     } catch (error) {

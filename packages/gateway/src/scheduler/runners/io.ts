@@ -10,6 +10,10 @@
  * the Scheduler's reserved-user-slot depends on to keep a latency-sensitive
  * read off a jammed worker.
  *
+ * The first `interactiveWorkers` workers keep the gateway's own OS priority and
+ * are where user reads go first; the rest are niced and take everything else
+ * first. Either kind of work uses the other's workers when its own are busy.
+ *
  * Each worker is a full `io-worker.ts` instance with its own read-only
  * SQLite connection. Under WAL mode, multiple readers see consistent
  * snapshots via MVCC — no coordination needed.
@@ -18,6 +22,7 @@
 import { Worker } from "node:worker_threads";
 import { createLogger } from "@omnesis/core";
 import { TaskExecutionError } from "../types.js";
+import { getActivePriority } from "../../priority.js";
 import { DEFAULT_BACKGROUND_WORKER_NICE } from "../../workers/worker-priority.js";
 import { shutdownWorker } from "../../workers/shutdown-worker.js";
 import type { TaskRunner } from "../runner.js";
@@ -39,6 +44,8 @@ export interface IoTaskRunnerOptions {
   workerExecArgv?: string[];
   /** OS nice for the worker threads (resolved in runtime-settings). */
   backgroundWorkerNice?: number;
+  /** Workers that take user reads first and are not niced. Default 0; at least one is left. */
+  interactiveWorkers?: number;
   /** Page-cache budget in bytes for each io worker's read handle. */
   cacheSizeBytes?: number;
   /** The watch journal the `ioJournalHandlers` ops read, when the install has one. */
@@ -128,6 +135,7 @@ export class IoTaskRunner implements TaskRunner {
       workerUrl: opts.workerUrl,
       workerExecArgv: opts.workerExecArgv ?? [],
       backgroundWorkerNice: opts.backgroundWorkerNice ?? DEFAULT_BACKGROUND_WORKER_NICE,
+      interactiveWorkers: Math.min(opts.interactiveWorkers ?? 0, this.concurrency - 1),
       cacheSizeBytes: opts.cacheSizeBytes,
       watchJournal: opts.watchJournal,
       indexStore: opts.indexStore,
@@ -178,7 +186,9 @@ export class IoTaskRunner implements TaskRunner {
         type: "init",
         gatewayDbPath: this.opts.gatewayDbPath,
         heartbeatIntervalMs: this.opts.heartbeatIntervalMs,
-        backgroundWorkerNice: this.opts.backgroundWorkerNice,
+        ...(i < this.opts.interactiveWorkers
+          ? {}
+          : { backgroundWorkerNice: this.opts.backgroundWorkerNice }),
         ...(this.opts.gatewayDbKeyHex ? { gatewayDbKeyHex: this.opts.gatewayDbKeyHex } : {}),
         ...(this.opts.cacheSizeBytes != null ? { cacheSizeBytes: this.opts.cacheSizeBytes } : {}),
         ...(this.opts.watchJournal ? { watchJournal: this.opts.watchJournal } : {}),
@@ -248,7 +258,8 @@ export class IoTaskRunner implements TaskRunner {
         taskName: task.name,
       });
       const call: QueuedCall = { id, op: task.name, args: argsArray, enqueueMs: Date.now() };
-      const slot = this.idleSlot();
+      // The scheduler runs each task inside its own resolved priority.
+      const slot = this.idleSlot(getActivePriority() === "user");
       if (slot) this.dispatchTo(slot, call);
       else this.waiting.push(call);
     });
@@ -256,12 +267,14 @@ export class IoTaskRunner implements TaskRunner {
 
   // ────────────────────────────────────────────────────────────────────
 
-  /** First live, idle worker — or null if all are busy or dead. */
-  private idleSlot(): WorkerSlot | null {
-    for (const slot of this.slots) {
-      if (!slot.dead && slot.currentId === null) return slot;
-    }
-    return null;
+  /**
+   * A live, idle worker, or null if all are busy or dead: the first one for a
+   * user read, else the first past the interactive workers, else the last.
+   */
+  private idleSlot(forUser: boolean): WorkerSlot | null {
+    const idle = this.slots.filter((slot) => !slot.dead && slot.currentId === null);
+    if (forUser) return idle[0] ?? null;
+    return idle.find((slot) => slot.index >= this.opts.interactiveWorkers) ?? idle.at(-1) ?? null;
   }
 
   private dispatchTo(slot: WorkerSlot, call: QueuedCall): void {
@@ -279,7 +292,7 @@ export class IoTaskRunner implements TaskRunner {
   private drainWaiting(): void {
     if (this.disposed) return;
     while (this.waiting.length > 0) {
-      const slot = this.idleSlot();
+      const slot = this.idleSlot(true);
       if (!slot) break;
       this.dispatchTo(slot, this.waiting.shift()!);
     }

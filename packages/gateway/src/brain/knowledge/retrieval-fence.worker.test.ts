@@ -16,17 +16,19 @@ import { afterEach, beforeEach, expect, it } from "vitest";
 import { createFreshTestDatabase } from "../../testing/fresh-database.js";
 import { Scheduler } from "../../scheduler/scheduler.js";
 import { IoTaskRunner } from "../../scheduler/runners/io.js";
-import { ioGateFromScheduler } from "../../scheduler/io-ops.js";
+import { ioGateFromScheduler, IoOps } from "../../scheduler/io-ops.js";
 import { createOpenLoop } from "../storage/open-loops.js";
 import { OPEN_LOOP_SOURCE_ID } from "../open-loop-source/source-meta.js";
+import { directReadPort } from "../../scheduler/read-port.js";
 import { buildKnowledgeDocumentInput } from "./mirror.js";
+import { KNOWLEDGE_CONTEXT_READS, type KnowledgeContextReads } from "./context-reads.js";
 import {
   isKnowledgeDocumentReadable,
   knowledgeDocumentsReadable,
   type KnowledgeDocumentRef,
   type KnowledgeReadabilityReads,
 } from "./retrieval-fence.js";
-import { KNOWLEDGE_SOURCE_ID } from "./source-meta.js";
+import { KNOWLEDGE_PROVIDER_ID, KNOWLEDGE_SOURCE_ID } from "./source-meta.js";
 import { isKnowledgeOwnerReadable } from "./storage-fence.js";
 import { getKnowledgeNode } from "./storage-read.js";
 import { saveKnowledgeNode } from "./storage.js";
@@ -40,7 +42,7 @@ const LOADER_URL = new URL("../../workers/register-tsx.mjs", import.meta.url).hr
 let dbPath: string;
 let db: Database.Database;
 let scheduler: Scheduler;
-let worker: KnowledgeReadabilityReads;
+let worker: KnowledgeReadabilityReads & KnowledgeContextReads;
 
 /**
  * Reference oracle: the readability rule applied one hit at a time, reading
@@ -313,4 +315,35 @@ it("fences every hit on the worker exactly as the per-hit rule does on a direct 
 
 it("answers an empty batch without a read", async () => {
   expect(await worker.knowledgeDocumentsReadable([])).toEqual([]);
+});
+
+it("renders a prompt's maintained pages on the worker exactly as on a direct handle", async () => {
+  seed();
+  db.prepare("UPDATE documents SET provider_id=? WHERE source_id=?").run(
+    KNOWLEDGE_PROVIDER_ID,
+    KNOWLEDGE_SOURCE_ID,
+  );
+  saveKnowledgeNode(
+    db,
+    {
+      id: "orientation",
+      kind: "root",
+      title: "Orientation",
+      markdown: '<claim id="date" refs="source:evidence">The workshop moved to Friday.</claim>',
+      expectedRevision: 0,
+      inputVersions: { "source:evidence": "v1" },
+    },
+    200,
+  );
+  const direct = directReadPort(KNOWLEDGE_CONTEXT_READS, db);
+  const root = await worker.knowledgeRootContext();
+  const directory = await worker.knowledgePageDirectory();
+  expect(root).toContain('"nodeId":"orientation"');
+  expect(directory).toContain("wiki:current");
+  expect(root).toBe(await direct.knowledgeRootContext());
+  expect(directory).toBe(await direct.knowledgePageDirectory());
+  expect(await worker.knowledgeRootContext(100)).toBe(await direct.knowledgeRootContext(100));
+  // A conversation waits for both, so they run ahead of background reads.
+  for (const op of ["io.knowledgeRootContext", "io.knowledgePageDirectory"])
+    expect(IoOps.get(op)).toMatchObject({ runner: "io", priority: "user" });
 });

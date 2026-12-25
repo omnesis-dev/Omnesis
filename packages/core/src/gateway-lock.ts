@@ -111,9 +111,10 @@ export async function acquireGatewayLock(
   for (;;) {
     opts.signal?.throwIfAborted();
     // A proven live holder needs no claim attempt. Keep the guard for the
-    // transition from missing/stale to claimed, not every waiting poll.
+    // transition from missing/stale to claimed, not every waiting poll. Where
+    // the holder's start cannot be read here, the guard may still know it.
     const visible = readHolder(path);
-    if (visible && holderIsAlive(visible)) {
+    if (visible && isHolderAlive(visible, undefined, false)) {
       if (!announced) {
         announced = true;
         opts.onWaiting?.(visible);
@@ -350,7 +351,8 @@ export function liveGatewayHolder(configDir: string): GatewayLockHolder | null {
 export function holderIsAlive(holder: GatewayLockHolder): boolean {
   return isHolderAlive(holder);
 }
-function isHolderAlive(holder: GatewayLockHolder, births?: GuardBirths): boolean {
+/** `unproven` is the answer for a running PID whose start time cannot be read. */
+function isHolderAlive(holder: GatewayLockHolder, births?: GuardBirths, unproven = true): boolean {
   if (holder.locking === "flock-v1") {
     const path = holderPaths.get(holder);
     if (!path || process.platform !== "linux") return true;
@@ -366,13 +368,13 @@ function isHolderAlive(holder: GatewayLockHolder, births?: GuardBirths): boolean
   }
   if (holder.pid === process.pid) {
     if (holder.locking === "windows-process-v1" || holder.locking === "darwin-process-v1")
-      return sameProcess(holder.pid, holder.processStart, births);
+      return sameProcess(holder.pid, holder.processStart, births, unproven);
     // A same-host legacy record naming this process is from an earlier life
     // of this PID. Foreign-host records must stay conservative even when
     // their namespace happens to assign the same PID as ours.
     return false;
   }
-  return sameProcess(holder.pid, holder.processStart, births);
+  return sameProcess(holder.pid, holder.processStart, births, unproven);
 }
 
 /**
@@ -494,7 +496,12 @@ function takeLease(path: string): number | null {
   }
 }
 
-function sameProcess(pid: number, expectedStart: string | null, births?: GuardBirths): boolean {
+function sameProcess(
+  pid: number,
+  expectedStart: string | null,
+  births?: GuardBirths,
+  unproven = true,
+): boolean {
   // 0 and negatives address process groups; a lock never names those.
   if (pid <= 0) return false;
   try {
@@ -504,7 +511,7 @@ function sameProcess(pid: number, expectedStart: string | null, births?: GuardBi
   }
   if (expectedStart === null) return true;
   const start = birthWithinGuard(pid, births);
-  return start === null || start === expectedStart;
+  return start === null ? unproven : start === expectedStart;
 }
 
 /**

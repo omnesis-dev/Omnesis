@@ -106,7 +106,7 @@ final class AddSourceFlow: SignInHost {
         show(catalogue.state(of: offer))
     }
 
-    private func show(_ state: SourceTileState) {
+    private func show(_ state: SourceSetupState) {
         switch state {
         case .add: pick(from: offer.hosts)
         case .accounts(_, _, let free): pick(from: free ?? offer.hosts)
@@ -211,12 +211,12 @@ extension AddSourceFlow {
         guard change.isJoin else {
             try await gateway.changeMemberParams(sourceId: source.id, deviceId: device.id, params: form.params)
             onChange()
-            return .done(.single(AddSourceCopy.updatedTitle(source.id, device.name), AddSourceCopy.updatedTail))
+            return .done(.single(AddSourceCopy.updatedTitle(device.name), AddSourceCopy.updatedTail))
         }
         try await gateway.joinSource(sourceId: source.id, deviceId: device.id, params: form.params)
         onChange()
         var report = AddSourceReport()
-        report.join(source, by: device, mode: source.multiDeviceMode)
+        report.join(named(source.id), by: device, mode: source.multiDeviceMode)
         return .done(report)
     }
 
@@ -232,7 +232,7 @@ extension AddSourceFlow {
             case .configure(let source, _, let members):
                 return .configure(source, members: members)
             default:
-                return .notice(AddSourceCopy.nowUsesMode(source.id, mode))
+                return .notice(AddSourceCopy.nowShared(named(source.id)))
             }
         }
     }
@@ -242,10 +242,10 @@ extension AddSourceFlow {
         do {
             try await gateway.joinSource(sourceId: source.id, deviceId: device.id, params: memberParams)
             onChange()
-            report.join(source, by: device, mode: mode)
+            report.join(named(source.id), by: device, mode: mode)
         } catch {
-            report.lines.append(.init(title: AddSourceCopy.nowUsesMode(source.id, mode)))
-            report.refuse(source.id, AddSourceFailure.message(for: error))
+            report.lines.append(.init(title: AddSourceCopy.nowShared(named(source.id))))
+            report.refuse(named(source.id), AddSourceFailure.message(for: error))
         }
         return .done(report)
     }
@@ -254,7 +254,7 @@ extension AddSourceFlow {
         perform(.working(AddSourceCopy.checking)) { [self] in
             try await gateway.resumeSource(sourceId: source.id)
             onChange()
-            return .done(.single(AddSourceCopy.resumedTitle(source.id), AddSourceCopy.resumedTail(hostName)))
+            return .done(.single(AddSourceCopy.resumedTitle(named(source.id)), AddSourceCopy.resumedTail(hostName)))
         }
     }
 }
@@ -470,21 +470,21 @@ extension AddSourceFlow {
         do {
             switch ExistingAccountChoice(source, deviceId: device.id, catalogue: catalogue) {
             case .refused(let reason):
-                report.refuse(source.id, reason)
+                report.refuse(named(source.id), reason)
             case .member where signedIn == nil:
-                report.refuse(source.id, AddSourceCopy.refusedMember(device.name))
+                report.refuse(named(source.id), AddSourceCopy.refusedMember(device.name))
             case .member:
                 // The computer still runs on the sign-in this one replaced.
                 try await gateway.finishSigningInAgain(
                     deviceId: device.id, providerType: offer.provider.id, accountId: source.accountId
                 )
-                report.lines.append(.init(title: AddSourceCopy.renewedTitle(source.id), detail: AddSourceCopy.renewedTail))
+                report.lines.append(.init(title: AddSourceCopy.renewedTitle(named(source.id)), detail: AddSourceCopy.renewedTail))
             case .join:
                 try await gateway.joinSource(sourceId: source.id, deviceId: device.id, params: memberParams)
-                report.join(source, by: device, mode: source.multiDeviceMode)
+                report.join(named(source.id), by: device, mode: source.multiDeviceMode)
             }
         } catch {
-            report.refuse(source.id, AddSourceFailure.message(for: error))
+            report.refuse(named(source.id), AddSourceFailure.message(for: error))
         }
     }
 
@@ -501,7 +501,7 @@ extension AddSourceFlow {
         } catch {
             let reason = AddSourceFailure.message(for: error)
             for account in accounts {
-                report.refuse("\(offer.id):\(account)", reason)
+                report.refuse(named("\(offer.id):\(account)"), reason)
             }
         }
     }

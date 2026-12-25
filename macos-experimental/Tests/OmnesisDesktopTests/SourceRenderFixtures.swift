@@ -113,6 +113,7 @@ enum SourceRenderFixtures {
     }
 
     static let counts = DesktopSourceCounts(
+        documents: 74977,
         items: ["mail:maya": 18204, "messages:local": 52310, "notes:local": 412, "calendar:maya": 2964, "files:projects": 1087],
         latestActivity: ["mail:maya": Date().addingTimeInterval(-1800), "notes:local": Date().addingTimeInterval(-7200)],
         indexed: ["mail:maya": 87, "messages:local": 100, "notes:local": 100, "calendar:maya": 100]

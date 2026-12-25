@@ -46,6 +46,12 @@ public struct SourceResyncOutcome: Decodable, Equatable, Sendable {
 public enum SourceActionAnswer: Equatable, Sendable {
     case sync(SourceSyncOutcome)
     case resync(SourceResyncOutcome)
+
+    /// Whether a device that was asked refused, even when others took it.
+    var failedSomewhere: Bool {
+        guard case .sync(let outcome) = self else { return false }
+        return outcome.results?.contains { !$0.ok } ?? false
+    }
 }
 
 /// How far a source's data is known to reach, from `GET /admin/watermarks`.

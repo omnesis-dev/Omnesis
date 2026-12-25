@@ -66,6 +66,11 @@ struct PrivacyPolicyAffectedAccess: Equatable, Sendable {
         levels.isEmpty && connections.isEmpty
     }
 
+    init(levels: [Level], connections: [Connection]) {
+        self.levels = levels
+        self.connections = connections
+    }
+
     init(overview: AccessOverview, familyId: String, now: Date = Date()) {
         let nowMillis = Int64(now.timeIntervalSince1970 * 1000)
         let entries = overview.principals.filter { $0.revokedAt == nil }.flatMap { principal in

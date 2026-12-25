@@ -6,7 +6,7 @@ import Foundation
 import AuthenticationServices
 import SwiftUI
 
-/// Environment handler that opens Settings at Configure Models, where a
+/// Environment handler that opens Settings at Models, where a
 /// model can be assigned to the Agent capability. Injected by the app shell
 /// (`HomeView`), which owns Settings presentation; the default no-op is only
 /// hit by previews/snapshots and by call sites that render outside the shell
@@ -107,7 +107,7 @@ struct GatewayErrorView: View {
     }
 
     /// Action buttons under the message. The first-run "no agent model
-    /// yet" state gets a primary jump to Settings → Configure Models (where
+    /// yet" state gets a primary jump to Settings → Models (where
     /// the assignment is made) and drops the generic settings link. Every
     /// other kind keeps the Retry + "Open settings" pair.
     @ViewBuilder
@@ -233,7 +233,7 @@ struct GatewayErrorView: View {
             case .forbidden:
                 "This device's token lacks the scope needed to \(context). Re-pair from Settings."
             case .agentNotConfigured:
-                "No model is assigned to the agent yet. Open Settings, then Configure Models, "
+                "No model is assigned to the agent yet. Open Settings, then Models, "
                     + "and pick a model for the Agent capability to start chatting."
             case .server(let status, let body):
                 Self.serverDetail(status: status, body: body, context: context)

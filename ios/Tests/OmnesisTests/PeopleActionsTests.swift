@@ -87,17 +87,15 @@ final class PeopleActionsTests: XCTestCase {
         let page = try JSONDecoder().decode(MergeCandidatesPage.self, from: Data("""
         {"counts":{"pending":3,"accepted":0,"denied":0},"items":[
           {"id":"old","resolvedSideA":[],"resolvedSideB":[]},
-          {"id":"judged","adjudicationVerdict":"unsure","adjudicationReason":"Same first name.","needsOperator":true,
+          {"id":"judged","adjudicationVerdict":"unsure","adjudicationReason":"Same first name.",
            "judgement":{"id":"d1","lane":"a-new-lane","score":0.4,"createdAt":1}},
-          {"id":"broken","adjudicationVerdict":7,"needsOperator":"yes","judgement":{"lane":3}}]}
+          {"id":"broken","adjudicationVerdict":7,"judgement":{"lane":3}}]}
         """.utf8))
         XCTAssertEqual(page.items.map(\.id), ["old", "judged", "broken"])
         XCTAssertNil(page.items[0].judgement)
         XCTAssertEqual(page.items[1].judgement?.lane, "a-new-lane")
-        XCTAssertTrue(page.items[1].needsOperator)
         XCTAssertNil(page.items[2].adjudicationVerdict)
         XCTAssertNil(page.items[2].judgement)
-        XCTAssertFalse(page.items[2].needsOperator)
     }
 
     func testARuleSourceKeepsItsRowWhenItsJudgementIsMissingOrUnreadable() throws {
@@ -182,28 +180,46 @@ final class PeopleActionsTests: XCTestCase {
             adjudicationVerdict: "unsure",
             adjudicationReason: "Same first name.",
             adjudicatedAt: adjudicatedAt,
-            needsOperator: true,
             judgement: judgement
         )
     }
 
-    func testAnOpinionNamesBothSidesAndSaysWhoseCallItIs() throws {
+    func testAnOpinionNamesBothSidesAndSaysWhy() throws {
         let opinion = try XCTUnwrap(MergeOpinion(candidate(judgement: nil)))
         XCTAssertEqual([opinion.firstName, opinion.secondName], ["Maya Reeves", "+1 (555) 010-0143"])
-        XCTAssertEqual(opinion.verdict, "unsure")
-        XCTAssertTrue(opinion.needsOperator)
+        XCTAssertEqual(opinion.stance, .unsure)
+        XCTAssertEqual(opinion.reason, "Same first name.")
         XCTAssertNil(MergeOpinion(MergeCandidate(id: "c2")))
+        let bare = try XCTUnwrap(MergeOpinion(MergeCandidate(id: "c3", adjudicationVerdict: "distinct")))
+        XCTAssertEqual(bare.stance, .different)
+        XCTAssertNil(bare.reason)
     }
 
-    func testAnActingJudgesOwnNoteIsNotRepeatedAsTheAssistants() throws {
+    func testAnActingJudgesOwnReasonIsNotShownAsTheAssistants() throws {
         let judgement = MergeJudgement(id: "d1", lane: "unsure", enforced: true, createdAt: 1_780_000_000_000)
         let stamp = Date(timeIntervalSince1970: 1_780_000_000).ISO8601Format()
-        let same = try XCTUnwrap(MergeOpinion(candidate(judgement: judgement, adjudicatedAt: stamp)))
-        XCTAssertNil(same.verdict)
-        XCTAssertFalse(same.needsOperator)
+        XCTAssertNil(try XCTUnwrap(MergeOpinion(candidate(judgement: judgement, adjudicatedAt: stamp))).reason)
         let after = Date(timeIntervalSince1970: 1_780_000_060).ISO8601Format()
-        let later = try XCTUnwrap(MergeOpinion(candidate(judgement: judgement, adjudicatedAt: after)))
-        XCTAssertEqual(later.verdict, "unsure")
+        XCTAssertNotNil(try XCTUnwrap(MergeOpinion(candidate(judgement: judgement, adjudicatedAt: after))).reason)
+    }
+
+    func testAPersonIsToldApartByWhatAReaderKnows() {
+        func person(_ name: String, _ aliases: (String, String)...) -> MergeRulePerson {
+            MergeRulePerson(id: "p", canonicalName: name, aliases: aliases.map { MergeRuleSide(aliasType: $0.0, alias: $0.1) })
+        }
+        XCTAssertEqual(
+            mergeIdentifiers(person(
+                "Maya Reeves",
+                ("name", "Maya Reeves"),
+                ("lid", "184467@lid"),
+                ("name", "Maya"),
+                ("phone", "+1 (555) 010-0143"),
+                ("email", "maya.reeves@example.com")
+            )),
+            ["maya.reeves@example.com", "+1 (555) 010-0143", "Maya"]
+        )
+        XCTAssertEqual(mergeIdentifiers(person("Maya Reeves", ("lid", "184467@lid"))), [])
+        XCTAssertEqual(mergeIdentifiers(person("", ("lid", "184467@lid"))), ["184467@lid"])
     }
 
     func testEveryLaneHasWordsAndAnUnknownOneHasNone() {

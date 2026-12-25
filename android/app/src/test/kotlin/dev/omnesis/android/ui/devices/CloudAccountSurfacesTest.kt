@@ -44,13 +44,12 @@ class CloudAccountSurfacesTest {
         id = "device-a", name = "Maya's Phone", kind = "android", pairedAt = now - 60_000, online = true, connectionPath = "relay",
         enrollment = DeviceEnrollmentRecord("automatic", "google", now - 60_000),
     )
-    private val joinedCopy = "Joined with Omnesis account"
 
     private fun devices() {
         compose.setContent {
             CompositionLocalProvider(LocalInspectionMode provides true) {
                 OmnesisTheme {
-                    DeviceCard(enrolled, tokens = null, isThis = false, startExpanded = true, now = now)
+                    DevicePage(enrolled, tokens = null, now = now)
                 }
             }
         }
@@ -102,9 +101,9 @@ class CloudAccountSurfacesTest {
         assertEquals(androidx.compose.ui.text.style.TextOverflow.Ellipsis, title.overflow)
     }
 
-    @Test fun `a device card shows how the device joined`() {
+    @Test fun `a device page shows how the device joined`() {
         devices()
-        compose.onNodeWithText(joinedCopy).assertIsDisplayed()
+        compose.onNodeWithText("Joined with Omnesis account", substring = true).assertIsDisplayed()
     }
 
     /** "New devices" lives on the Omnesis account screen only. */

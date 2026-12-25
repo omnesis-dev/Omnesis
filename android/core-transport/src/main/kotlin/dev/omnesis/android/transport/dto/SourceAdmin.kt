@@ -46,7 +46,12 @@ data class SourceResyncOutcome(
 
 /** What a source's sync or resync answered, for the line that says where it went. */
 sealed interface SourceActionAnswer {
-    data class Sync(val outcome: SourceSyncOutcome) : SourceActionAnswer
+    /** Whether a device that was asked refused, even when others took it. */
+    val failedSomewhere: Boolean get() = false
+
+    data class Sync(val outcome: SourceSyncOutcome) : SourceActionAnswer {
+        override val failedSomewhere: Boolean get() = outcome.results.orEmpty().any { !it.ok }
+    }
 
     data class Resync(val outcome: SourceResyncOutcome) : SourceActionAnswer
 }

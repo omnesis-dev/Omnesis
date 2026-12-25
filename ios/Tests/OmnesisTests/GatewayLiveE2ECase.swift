@@ -135,6 +135,16 @@ class GatewayLiveE2ECase: XCTestCase {
         XCTAssertTrue(ready(value), "timed out waiting for \(what)", file: file, line: line)
         return value
     }
+
+    /// Removes a source and waits for its data to go: until then the gateway refuses to add it again.
+    func removeSourceCompletely(_ sourceId: String) async throws {
+        try await admin.removeSource(sourceId: sourceId)
+        _ = try await eventually("\(sourceId) to be removed") {
+            try await admin.listSourcesAndInternal()
+        } until: { inventory in
+            !inventory.pendingRemovals.contains { $0.id == sourceId }
+        }
+    }
 }
 
 /// Accepts the certificate the test gateway made for itself; the app pins it instead.

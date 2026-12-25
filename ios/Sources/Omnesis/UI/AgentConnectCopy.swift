@@ -183,9 +183,13 @@ extension AgentTailscaleDevice.State {
 
 /// What a blocked agent's screen says: what is wrong, and what to do about it.
 struct AgentBlockText: Equatable {
+    /// The settings page that can put it right.
+    enum Fix { case connectivity, account }
+
     let title: String
     let detail: String
     let remedy: String
+    var fix: Fix?
 }
 
 extension AgentBlock {
@@ -195,7 +199,10 @@ extension AgentBlock {
             .init(
                 title: state.problem,
                 detail: String(localized: "This address does not answer right now."),
-                remedy: another ? AgentConnectCopy.pickAnother : String(localized: "Check remote access under Omnesis account in Settings.")
+                remedy: another
+                    ? AgentConnectCopy.pickAnother
+                    : String(localized: "Check remote access under Omnesis account in Settings."),
+                fix: another ? nil : .account
             )
         case .tailnet(let state, let another):
             internet(name, title: state.problem, another: another)
@@ -205,7 +212,8 @@ extension AgentBlock {
             .init(
                 title: String(localized: "This address uses port \(String(port))."),
                 detail: String(localized: "\(name) connects only on the standard HTTPS port, 443."),
-                remedy: another ? AgentConnectCopy.pickAnother : AgentConnectCopy.publish
+                remedy: another ? AgentConnectCopy.pickAnother : AgentConnectCopy.publish,
+                fix: another ? nil : .connectivity
             )
         case .certificatePending:
             .init(
@@ -226,7 +234,8 @@ extension AgentBlock {
                         """
                     )
                     : String(localized: "\(name) only accepts a certificate from an authority it trusts."),
-                remedy: String(localized: "Give the gateway a Tailscale certificate or use a domain of your own.")
+                remedy: String(localized: "Give the gateway a Tailscale certificate or use a domain of your own."),
+                fix: .connectivity
             )
         case .homeCertificate(let reason):
             .init(
@@ -243,7 +252,8 @@ extension AgentBlock {
         .init(
             title: title,
             detail: AgentConnectCopy.cannotUse(name),
-            remedy: another ? AgentConnectCopy.pickAnother : AgentConnectCopy.publish
+            remedy: another ? AgentConnectCopy.pickAnother : AgentConnectCopy.publish,
+            fix: another ? nil : .connectivity
         )
     }
 }

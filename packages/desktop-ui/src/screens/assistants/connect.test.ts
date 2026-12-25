@@ -192,7 +192,6 @@ describe("an assistant that asks to connect", () => {
     expect(decisions()).toEqual([]);
     await ui.act("assistant-access-sources");
     expect(ui.page.name).toBe("level-sources");
-    expect(ui.find("approval-strip")).toBeUndefined();
   });
 
   it("puts it on a level as that level was shown", async () => {

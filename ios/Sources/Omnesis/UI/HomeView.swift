@@ -23,17 +23,6 @@ private struct AccessAuthorizationPresentation: Identifiable {
     var requestId: String?
 }
 
-/// One waiting privacy decision, opened by the app rather than by the owner.
-@available(iOS 17.0, *)
-struct PrivacyApprovalPresentation: Identifiable {
-    let id: String
-    var approvalKind: NotificationApprovalKind = .answer
-    /// Set for a change an agent asked for to a watch's instructions: the
-    /// watch whose page opens on it.
-    var instructionChangeWatchId: String?
-    var taskWatchId: String?
-}
-
 // MARK: - Deferred presentations
 
 @available(iOS 17.0, *)
@@ -306,7 +295,7 @@ struct HomeView: View {
     @Environment(NotificationRouter.self) var router
     @Environment(AppStore.self) var store
     @Environment(\.scenePhase) var scenePhase
-    @State private var selection: HomeTab = .demoInitialOrAgent
+    @State var selection: HomeTab = .demoInitialOrAgent
     @State private var menuOpen: Bool = false
     /// Settings is one sheet with an optional initial push destination. The
     /// drawer gear opens its root; setup shortcuts can land one level deeper
@@ -395,7 +384,8 @@ struct HomeView: View {
                     settingsDestination = store.statusSnapshot?.modelHealth?.needsAttention == true
                         ? .models(initialRole: nil) : .root
                 },
-                onSelectDestination: closeCapture
+                onSelectDestination: closeCapture,
+                onOpenApproval: openApproval
             )
         } content: {
             ZStack {
@@ -409,7 +399,10 @@ struct HomeView: View {
                 // them. With no banner the section still meets the top edge
                 // and keeps its safe area.
                 VStack(spacing: 0) {
-                    HomeTopBanners(onReviewAccess: reviewPendingAccessRequest) { settingsDestination = $0 }
+                    HomeTopBanners(
+                        showsApprovals: selection != .approvals,
+                        onReviewAccess: reviewPendingAccessRequest
+                    ) { settingsDestination = $0 }
                     sectionContent
                 }
 
@@ -453,7 +446,7 @@ struct HomeView: View {
         }
         // Lets a gateway-error placeholder deep within any section (e.g.
         // the agent's "no model assigned" first-run state) jump straight
-        // to Settings → Configure Models, where the assignment is made.
+        // to Settings → Models, where the assignment is made.
         // HomeView owns the single Settings-sheet presentation so this route
         // and the drawer gear share the same navigation hierarchy.
         .environment(\.openModelSettings) {
@@ -649,7 +642,7 @@ struct HomeView: View {
     }
 
     /// Open the review sheet on a request the banner named, without a code.
-    private func reviewPendingAccessRequest(_ request: AccessPendingRequest) {
+    func reviewPendingAccessRequest(_ request: AccessPendingRequest) {
         invalidateAutomaticForegroundWork()
         // Only one sheet can be up. The owner asked for this one, so a
         // decision that opened itself gives way.
@@ -758,7 +751,7 @@ struct HomeView: View {
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
     }
 
-    private func invalidateAutomaticForegroundWork() {
+    func invalidateAutomaticForegroundWork() {
         pendingAutomaticApproval = nil
         privacyApprovalLookupTask?.cancel()
         privacyApprovalDiscovery.cancel()
@@ -783,6 +776,7 @@ struct HomeView: View {
         // target lands even while that mirror is unresolved; against a gateway
         // without the routes it renders its own fetch error.
         case .privacy: PrivacyView(menuOpen: $menuOpen)
+        case .approvals: WaitingApprovalsView(menuOpen: $menuOpen, onOpen: openApproval)
         // Available on every gateway that serves /tasks; the drawer row is
         // what reads the /status gate.
         case .tasks: TasksView(menuOpen: $menuOpen)
@@ -791,7 +785,6 @@ struct HomeView: View {
         // /status is unresolved, so the section has to mount to consume the
         // queued target.
         case .watches: WatchesView(menuOpen: $menuOpen)
-        case .recordings: RecordingsView(menuOpen: $menuOpen)
         }
     }
 }

@@ -3,6 +3,7 @@
 
 package dev.omnesis.android.ui.devices
 
+import dev.omnesis.android.R
 import dev.omnesis.android.transport.dto.DeviceEnrollmentRecord
 import dev.omnesis.android.transport.dto.DeviceRecord
 import org.junit.Assert.assertEquals
@@ -12,10 +13,10 @@ import org.junit.Test
 class DeviceJoinPresentationTest {
     @Test fun `each way of joining reads plainly`() {
         // A device that joined by signing in reads the same whatever the sign-in was.
-        assertEquals("Joined with Omnesis account", deviceJoinLabel(DeviceEnrollmentRecord("automatic", "google")))
-        assertEquals("Joined with Omnesis account", deviceJoinLabel(DeviceEnrollmentRecord("automatic", "passkey")))
-        assertEquals("Joined with Omnesis account", deviceJoinLabel(DeviceEnrollmentRecord("automatic")))
-        assertEquals("Approved", deviceJoinLabel(DeviceEnrollmentRecord("approved", "google")))
+        assertEquals(R.string.device_joined_account, deviceJoinLabel(DeviceEnrollmentRecord("automatic", "google")))
+        assertEquals(R.string.device_joined_account, deviceJoinLabel(DeviceEnrollmentRecord("automatic", "passkey")))
+        assertEquals(R.string.device_joined_account, deviceJoinLabel(DeviceEnrollmentRecord("automatic")))
+        assertEquals(R.string.device_approved, deviceJoinLabel(DeviceEnrollmentRecord("approved", "google")))
         // Any other way in, as a pairing code or QR, has no label.
         assertNull(deviceJoinLabel(DeviceEnrollmentRecord("something-newer")))
         assertEquals("Google", deviceSignInMethod("google"))

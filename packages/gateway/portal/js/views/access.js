@@ -154,7 +154,7 @@ export function AccessView({
   // The connection a Remove is being confirmed for, and the level that goes
   // with it when it is that level's last connection.
   const [removal, setRemoval] = useState(null);
-  const [alsoDeleteLevel, setAlsoDeleteLevel] = useState(true);
+  const [alsoDeleteLevel, setAlsoDeleteLevel] = useState(false);
   const [levelDeletion, setLevelDeletion] = useState(null);
   const [confirming, setConfirming] = useState(false);
   // Set synchronously while a confirmed removal, deletion or move is on its
@@ -434,7 +434,7 @@ export function AccessView({
     const remaining = level === null
       ? null
       : liveConnectionCount(level, entries) - (isLiveConnection(entry) ? 1 : 0);
-    setAlsoDeleteLevel(true);
+    setAlsoDeleteLevel(false);
     setRemoval({
       entry,
       level: remaining === 0 && levelDevices(level).length === 0 ? level : null,
@@ -442,8 +442,8 @@ export function AccessView({
   }
 
   /**
-   * Removes the connection, then its level when the owner kept that box
-   * checked. The level goes only after the connection is gone; a level the
+   * Removes the connection, then its level only when the owner checked that
+   * box. The level goes only after the connection is gone; a level the
    * gateway still finds in use is kept and the page says why. A removal that
    * fails closes the confirmation and re-reads the list behind the sentence
    * that says so, since what failed may be a connection already gone.

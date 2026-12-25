@@ -17,7 +17,7 @@ extension PreviewSnapshotTests {
     }
 
     private func detail(_ page: WatchPage, controls: WatchPageControls) -> some View {
-        framed("Invoice due") {
+        framed("Watch") {
             WatchDetailContent(
                 watch: nil,
                 firings: [PreviewMocks.watchFiringRowDelivered.caught].compactMap(\.self),
@@ -27,7 +27,6 @@ extension PreviewSnapshotTests {
                 onRetry: {},
                 disclosure: page.disclosure,
                 disclosed: page.disclosure != nil,
-                onRevoke: {},
                 onAudit: {},
                 page: page,
                 controls: controls
@@ -45,6 +44,40 @@ extension PreviewSnapshotTests {
             name: "watch-page-paused-by-agent"
         )
         snapshot(detail(PreviewMocks.watchPageDrifted, controls: WatchPageControls(canPause: true)), name: "watch-page-drifted")
+        snapshot(
+            detail(PreviewMocks.watchPage(), controls: WatchPageControls(canPause: true)).environment(\.dynamicTypeSize, .accessibility2),
+            name: "watch-page-large-text",
+            size: CGSize(width: 393, height: 1500)
+        )
+    }
+
+    /// A busy watch: more firings than the page shows at once, one of them the
+    /// notified one, and one nobody was told about.
+    func testWatchPageManyFirings() {
+        let firings = (0 ..< 9).map { index in
+            WatchFiringRecord(
+                seq: 100 + index,
+                firedAt: "2030-03-\(10 + index)T09:30:00.000Z",
+                noticedAt: "2030-03-\(10 + index)T09:30:00.000Z",
+                delivery: WatchFiringDelivery(kind: "omnesis-notify", delivered: index == 7 ? 0 : 2, attempted: 2),
+                documents: index == 4 ? [] : [WatchFiringDocument(
+                    id: "doc-\(index)",
+                    title: "Invoice \(2041 + index) from Stellar Sound for the spring rehearsal sessions",
+                    sourceId: "example:local"
+                )]
+            )
+        }
+        let page = framed("Watch") {
+            WatchDetailContent(
+                watch: PreviewMocks.watches[1],
+                firings: firings,
+                firingSeq: 107,
+                loading: false,
+                loadError: nil,
+                onRetry: {}
+            )
+        }
+        snapshot(page, name: "watch-page-many-firings", size: CGSize(width: 393, height: 1100))
     }
 
     func testWatchDeliveryPages() {
@@ -55,6 +88,7 @@ extension PreviewSnapshotTests {
                 app: agent,
                 hookState: WatchHookState(hook: nil),
                 canEditHook: true,
+                lastAction: .testRoute,
                 notice: WatchDeliveryLine(label: "The webhook at agent.example.com accepted the test.", tone: .good)
             )
         }, name: "watch-delivery-app")
@@ -85,6 +119,20 @@ extension PreviewSnapshotTests {
                 hookState: WatchHookState(hook: nil)
             )
         }, name: "watch-delivery-older-gateway")
+        snapshot(
+            WatchHookEditor(
+                app: agent,
+                hook: PreviewMocks.watchHookSigned,
+                askConnections: [],
+                takesNewHook: false,
+                busy: false,
+                failure: nil,
+                onSave: { _ in },
+                onUseApp: {},
+                onCancel: {}
+            ),
+            name: "watch-hook-editor-older-gateway"
+        )
     }
 
     func testWatchHookEditor() {

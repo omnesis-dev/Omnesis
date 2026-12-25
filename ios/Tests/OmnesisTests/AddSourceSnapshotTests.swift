@@ -12,6 +12,10 @@ extension PreviewSnapshotTests {
     func testAddSourceCatalogue() {
         snapshot(AddSourceCataloguePreview(), name: "add-source-catalogue")
         snapshot(AddSourceCataloguePreview(catalogue: SourceCatalogue()), name: "add-source-catalogue-empty")
+        snapshot(AddedSourcesPreview(), name: "add-source-added-accounts")
+        snapshot(
+            AddedSourcesPreview().environment(\.dynamicTypeSize, .accessibility2), name: "add-source-added-accounts-large-text"
+        )
     }
 
     func testAddSourceStages() {
@@ -22,7 +26,6 @@ extension PreviewSnapshotTests {
             ("join", Data.flow(tasks, .join(
                 source, hostName: Data.studio.name, candidates: [Data.catalogue.devices[1]], members: [Data.catalogue.devices[0]]
             ))),
-            ("exclusive", Data.flow(tasks, .exclusive(source, hostName: Data.studio.name))),
             ("form", Data.flow(Data.notes, .form, form: Data.notesForm)),
             ("accounts", Data.flow(Data.mail, .choose(AccountOffer(
                 fresh: ["maya@example.com", "team@example.org"], alreadyAdded: ["david@example.com"], isFromSignIn: true
@@ -41,6 +44,21 @@ extension PreviewSnapshotTests {
         }
     }
 
+    /// A source only one computer can read offers to move it from here.
+    func testAddSourceOffersToMoveIt() {
+        let source = SourceAdminPreviewData.exclusive
+        let flow = Data.flow(Data.notes, .exclusive(
+            ListedSource(id: source.id, type: source.type, accountId: source.accountId, deviceId: source.deviceId),
+            hostName: "studio-mac"
+        ))
+        let admin = SourceAdminModel(devices: SourceAdminPreviewData.devices, descriptor: SourceAdminPreviewData.descriptor)
+        snapshot(
+            NavigationStack { AddSourceFlowView(flow: flow, moveFrom: admin) {} }
+                .environment(AppStore.preview(sources: [source])),
+            name: "add-source-exclusive"
+        )
+    }
+
     func testAddSourceSignInSteps() {
         let steps: [(String, SignInStep)] = [
             ("page", Data.page), ("loopback", Data.loopbackPage), ("scan", Data.scan), ("fields", Data.fields),
@@ -55,6 +73,7 @@ extension PreviewSnapshotTests {
 
     func testSignInAgain() {
         snapshot(SourceAttentionPreview(), name: "sign-in-again-attention")
+        snapshot(SourceAttentionPreview(isOpen: true), name: "sign-in-again-attention-open")
         for (name, flow) in [
             ("page", Data.again(.signIn, step: Data.loopbackPage)),
             ("wrong-account", Data.again(.wrongAccount("jamie@example.com"))),

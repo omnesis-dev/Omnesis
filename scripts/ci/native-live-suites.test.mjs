@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { globSync, readFileSync } from "node:fs";
-import { basename, join } from "node:path";
+import { basename, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "vitest";
 
@@ -16,7 +16,9 @@ test("the Android live lane runs every live suite", () => {
     ([, module, name]) =>
       `android/${module.slice(1)}/src/test/kotlin/${name.replaceAll(".", "/")}.kt`,
   );
-  const suites = globSync("android/*/src/test/kotlin/**/*LiveE2ETest.kt", { cwd: root });
+  const suites = globSync("android/*/src/test/kotlin/**/*LiveE2ETest.kt", { cwd: root }).map(
+    (path) => path.split(sep).join("/"),
+  );
   expect(listed.sort()).toEqual(suites.sort());
 });
 

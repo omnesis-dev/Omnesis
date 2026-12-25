@@ -21,7 +21,7 @@ interface DecisionButton {
   readonly title: string;
 }
 
-/** The page that decides one request. The strip above other pages leaves its request out. */
+/** The page that decides one request. */
 export abstract class RequestScreen<K extends WaitingKind = WaitingKind> extends Screen {
   protected readonly trouble = this.adopt(new Trouble("decision-failure"));
   /** The request as it is shown, which a decision is bound to. */

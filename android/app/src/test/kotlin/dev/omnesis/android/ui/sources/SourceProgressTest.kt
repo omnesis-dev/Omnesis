@@ -34,9 +34,7 @@ class SourceProgressTest {
     }
 
     private fun row() = SourceRowUi(
-        sourceId = "example:local", label = "Example", accountId = "local",
-        icon = SourceIconModel(fallbackInitial = "E"), countLabel = null,
-        syncState = "syncing", percentIndexed = null, hostDevice = null,
-        lastActivity = null, progressPercent = null, progressMessage = null,
+        sourceId = "example:local", label = "Example", account = null,
+        icon = SourceIconModel(fallbackInitial = "E"), syncState = "syncing",
     )
 }

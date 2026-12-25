@@ -309,7 +309,7 @@ internal sealed class SidePane
         Widget.SetSidebarWidthFraction(Math.Clamp(1 - (props.Ratio ?? 0.5), 0.1, 0.9));
         updating = true;
         Widget.SetCollapsed(kit.Narrow);
-        Widget.SetShowSidebar(filled && (!kit.Narrow || props.SecondaryOpen == true));
+        Panes.ShowSide(Widget, filled && (!kit.Narrow || props.SecondaryOpen == true));
         updating = false;
     }
 

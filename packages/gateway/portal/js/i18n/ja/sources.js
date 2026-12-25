@@ -126,6 +126,11 @@ export const sources = {
   "sources.recent.deleteDocLabel": "ドキュメントを削除",
   "sources.menu.recent": "最近の項目を見る",
   "sources.menu.joinDevice": "デバイスを参加…",
+  "sources.menu.addAnother": "別のアカウントを追加",
+  "sources.menu.setUpElsewhere": "別のデバイスで設定",
+  "sources.menu.move": "別のデバイスに移す…",
+  "sources.menu.share": "別のコンピュータと共有…",
+  "sources.menu.deviceSettings": "デバイスの設定…",
   "sources.menu.detachDevice": "デバイスを切り離す…",
   "sources.menu.debug": "デバッグ",
   "sources.menu.remove": "削除",
@@ -258,17 +263,11 @@ export const sources = {
   "sources.add.joinExclusive": "{name}は2台目のホストになりますが、この種類では許可されていません。",
   "sources.add.moveSentence": "{toName}が{id}を引き継ぎ、{fromName}は同期を停止します。インデックス済みドキュメントは残りますが、認証情報は移行されません。サインインが必要な場合は、後で{toName}でサインインしてください。",
   "sources.add.tile.add": "追加",
-  "sources.add.tile.singleInstance": "{count}件設定済み · 別のデバイスで設定",
-  "sources.add.tile.accountsPaused": "{count}件設定済み · {paused}件一時停止中",
-  "sources.add.tile.accounts": "{count}件設定済み",
-  "sources.add.tile.paused": "再開 · {hostName}で一時停止中",
-  "sources.add.tile.join": "参加 · {hostName}で設定済み",
-  "sources.add.tile.exclusive": "移動… · 単一ホスト、{hostName}にあります",
-  "sources.add.tile.enable": "{mode}モードを有効化",
-  "sources.add.tile.configure": {
-    "other": "{count}台のデバイスで設定済み"
+  "sources.add.tile.added": "追加済み",
+  "sources.add.tile.accounts": {
+    "other": "{count}件のアカウントを追加済み"
   },
-  "sources.add.tile.default": "{hostName}で設定済み",
+  "sources.add.tile.paused": "一時停止中",
   "sources.add.loading": "ソースを読み込み中…",
   "sources.add.moveTitle": "{id}を{name}に移動しますか？",
   "sources.add.moveConfirm": "移動",
@@ -279,17 +278,12 @@ export const sources = {
   "sources.add.noCollectorTitle": "collectorが接続されていません",
   "sources.add.noCollectorBody": "ソースは実行中のcollectorが通知します。collectorを起動すると、このgatewayに自動でペアリングされます。",
   "sources.add.noCollectorRunFrom": "Omnesisのプロジェクトディレクトリから実行してください",
-  "sources.add.tileTitleConfigured": "{name}はすでに{hostName}で設定されています。対応するアカウントは1つです。",
-  "sources.add.tileTitleJoin": "{name}は{hostName}で設定されています。別のデバイスも参加できます。",
-  "sources.add.tileTitleConfigure": "{name}の設定はcollectorごとに分かれています。選んで編集してください。",
-  "sources.add.tileTitleExclusive": "{name}は{hostName}にあります。この種類はホストを同時に1台しか持てません。",
-  "sources.add.tileTitlePaused": "{name}は{hostName}で設定され、一時停止中です。選ぶと再開します。",
-  "sources.add.alreadyConfiguredBadge": "設定済み",
   "sources.add.filterPlaceholder": "ソースを絞り込み…",
   "sources.add.filterLabel": "ソースを絞り込み",
   "sources.add.noMatch": "「{filter}」に一致するソースはありません。",
+  "sources.add.accountsHint": "アカウントを開くと、収集した内容を確認できます。",
   "sources.add.configuredCount": {
-    "other": "{count}件のソースは設定済みです。"
+    "other": "{count}件のソースを追加済み。"
   },
   "sources.add.multiCollector": "複数のcollectorが{name}をホストしています。1つ選んでください:",
   "sources.add.back": "戻る",

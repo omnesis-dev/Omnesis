@@ -32,7 +32,7 @@ import dev.omnesis.android.transport.dto.DoctorSummary
 import dev.omnesis.android.transport.dto.ManagedInstallation
 import dev.omnesis.android.transport.dto.TokenRecord
 import dev.omnesis.android.ui.common.Loadable
-import dev.omnesis.android.ui.devices.DeviceCard
+import dev.omnesis.android.ui.devices.DevicePage
 import dev.omnesis.android.ui.devices.DeviceCareUi
 import dev.omnesis.android.ui.devices.DevicesContent
 import dev.omnesis.android.ui.devices.DevicesViewModel
@@ -80,16 +80,11 @@ class DeviceCareScreenshotTest {
             tokens = emptyMap(),
             notice = DevicesViewModel.Notice(
                 true,
-                "Update sent to loft-nuc. The version on each device’s card changes once it has restarted.",
+                "Update sent to loft-nuc. The version of each device changes once it has restarted.",
             ),
             care = DeviceCareUi(target = "0.10.0", health = emptyMap()),
             onBack = {}, onRetry = {},
         )
-    }
-
-    @Composable
-    private fun Card(content: @Composable () -> Unit) {
-        Box(Modifier.fillMaxSize().background(OmTheme.colors.bgPrimary).padding(OmSpacing.lg)) { content() }
     }
 
     @Test fun health_report() = both("device_care_health") {
@@ -102,12 +97,10 @@ class DeviceCareScreenshotTest {
                 DoctorCheck("keyring", "Permissions", DoctorCheckStatus.NotApplicable, "No keyring on this device"),
             ),
         )
-        Card {
-            DeviceCard(
-                device = studio, tokens = Loadable.Content(emptyList()), startExpanded = true, now = now, onUpdate = {},
-                health = DeviceDoctorEntry(studio.id, state = DeviceDoctorState.Complete, completedAt = "2026-03-02T09:15:00Z", report = report),
-            )
-        }
+        DevicePage(
+            device = studio, tokens = Loadable.Content(emptyList()), advanced = true, now = now, onUpdate = {}, updateTarget = "0.10.0",
+            health = DeviceDoctorEntry(studio.id, state = DeviceDoctorState.Complete, completedAt = "2026-03-02T09:15:00Z", report = report),
+        )
     }
 
     @Test fun phone_with_relay_and_a_pinned_certificate() = both("device_care_phone") {
@@ -116,24 +109,20 @@ class DeviceCareScreenshotTest {
             version = "0.9.2", pushTransport = "relay", relayConsent = DeviceRelayConsent("org.example.app", now - 48 * hour),
             tlsTrust = DeviceTlsTrust("pinned-renews", renewsAt = "2026-06-11T00:00:00Z", remedy = "Repair it with `omnesis devices repair`."),
         )
-        Card {
-            DeviceCard(
-                device = phone, tokens = Loadable.Content(emptyList()), startExpanded = true, now = now,
-                health = DeviceDoctorEntry(phone.id, state = DeviceDoctorState.NotApplicable, detail = "Phones have no health checks to run."),
-            )
-        }
+        DevicePage(
+            device = phone, tokens = Loadable.Content(emptyList()), advanced = true, now = now,
+            health = DeviceDoctorEntry(phone.id, state = DeviceDoctorState.NotApplicable, detail = "Phones have no health checks to run."),
+        )
     }
 
     @Test fun waiting_and_kept_by_another_program() = both("device_care_managed") {
         val token = TokenRecord(id = "t", deviceId = studio.id, name = "initial", scopes = listOf("write:*"), createdAt = now - 72 * hour)
-        Card {
-            DeviceCard(
-                device = studio.copy(online = false, updateState = "failed", updateDetail = "No space left on the disk.", desiredVersion = "0.10.0"),
-                tokens = Loadable.Content(listOf(token)), startExpanded = true, now = now,
-                health = DeviceDoctorEntry(studio.id, state = DeviceDoctorState.Pending, online = false),
-                managed = ManagedInstallation(managerId = "omnesis-desktop", by = "Omnesis"),
-            )
-        }
+        DevicePage(
+            device = studio.copy(online = false, updateState = "failed", updateDetail = "No space left on the disk.", desiredVersion = "0.10.0"),
+            tokens = Loadable.Content(listOf(token)), advanced = true, now = now,
+            health = DeviceDoctorEntry(studio.id, state = DeviceDoctorState.Pending, online = false),
+            managed = ManagedInstallation(managerId = "omnesis-desktop", by = "Omnesis"),
+        )
     }
 
     @Test fun confirming_updates() = both("devices_care_update") {

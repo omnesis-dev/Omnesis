@@ -81,6 +81,7 @@ class PushHealthParityScreenshotTest {
         dark: Boolean,
         snapshot: PushHealthSnapshot,
         retryPhase: PushHealth.RetryPhase = PushHealth.RetryPhase.Idle,
+        startsOpen: Boolean = true,
     ) = capture(name, dark) {
         Column(Modifier.fillMaxSize().background(OmTheme.colors.bgPrimary)) {
             PushHealthBanner(
@@ -91,6 +92,7 @@ class PushHealthParityScreenshotTest {
                 onRetry = {},
                 onDiscardUndelivered = {},
                 modifier = Modifier.padding(OmSpacing.lg),
+                startsOpen = startsOpen,
             )
         }
     }
@@ -217,6 +219,13 @@ class PushHealthParityScreenshotTest {
     @Test
     fun push_health_everything_light() = captureBanner("push_health_everything_light", false, everything())
 
+    /** As it first shows: one line that names the worst of it. */
+    @Test
+    fun push_health_folded_dark() = captureBanner("push_health_folded_dark", true, blockedAndUndelivered(), startsOpen = false)
+
+    @Test
+    fun push_health_folded_light() = captureBanner("push_health_folded_light", false, blockedAndUndelivered(), startsOpen = false)
+
     // --- The retry messages, side by side ---
 
     private fun retryOutcomes(name: String, dark: Boolean) = capture(name, dark) {
@@ -268,24 +277,18 @@ class PushHealthParityScreenshotTest {
             state = Loadable.Content(
                 SourcesContent(
                     overview = SourcesOverview(
-                        sourceCount = 2, totalDocs = 4_210, totalChunks = 12_800, diskSize = "180 MB",
-                        embeddingModel = "nomic-embed-text-v1.5.Q8_0.gguf", indexLabel = "Up to date",
+                        sourceCount = 2, totalDocs = 4_210, diskSize = "180 MB",
+                        indexLabel = "Up to date",
                         enabled = true, totalIndexed = 4_210, diskBytes = 180_000_000L,
                     ),
                     sources = listOf(
                         SourceRowUi(
-                            sourceId = ACTIVITY, label = "Activity Segments", accountId = "local",
-                            icon = SourceIconModel(fallbackInitial = "A"), countLabel = "96 days",
-                            syncState = "synced", percentIndexed = 100.0, hostDevice = "Pixel",
-                            lastActivity = null, progressPercent = null, progressMessage = null,
-                            paused = false, count = 96, unit = "days", activityAgo = "4m ago",
+                            sourceId = ACTIVITY, label = "Activity Segments", account = null,
+                            icon = SourceIconModel(fallbackInitial = "A"), syncState = "synced", percentIndexed = 100.0,
                         ),
                         SourceRowUi(
-                            sourceId = PHOTOS, label = "Photos", accountId = "local",
-                            icon = SourceIconModel(fallbackInitial = "P"), countLabel = "4,114 photos",
-                            syncState = "synced", percentIndexed = 100.0, hostDevice = "Pixel",
-                            lastActivity = null, progressPercent = null, progressMessage = null,
-                            paused = false, count = 4_114, unit = "photos", activityAgo = "1h ago",
+                            sourceId = PHOTOS, label = "Photos", account = null,
+                            icon = SourceIconModel(fallbackInitial = "P"), syncState = "synced", percentIndexed = 100.0,
                         ),
                     ),
                 ),

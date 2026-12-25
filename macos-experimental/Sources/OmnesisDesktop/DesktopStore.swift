@@ -10,6 +10,8 @@ import SwiftUI
 @MainActor @Observable
 final class DesktopStore {
     enum Destination: String, CaseIterable, Identifiable {
+        /// Everything that waits for the owner. The sidebar lists it only while something does.
+        case approvals = "Approvals waiting"
         case ask = "Ask", search = "Search", sources = "Sources", people = "People", notes = "Tell Omnesis",
              devices = "Devices", assistants = "Assistants", audit = "Audit", setup = "Setup", settings = "Settings"
         var id: Self {
@@ -18,6 +20,7 @@ final class DesktopStore {
 
         var symbol: String {
             switch self {
+            case .approvals: "tray"
             case .ask: "square.and.pencil"
             case .search: "magnifyingglass"
             case .sources: "square.grid.2x2"

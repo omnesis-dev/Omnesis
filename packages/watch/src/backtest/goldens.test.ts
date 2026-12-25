@@ -31,6 +31,13 @@ const TRACES = join(universeDir(), "traces");
 
 const NAMES = watchNames();
 
+/**
+ * A replay only computes, so it cannot hang waiting for something, and it takes
+ * as long as the machine is slow. The limit is there for a replay that never
+ * ends, well above what a busy CI runner needs.
+ */
+const REPLAYS = { timeout: 180_000 };
+
 const UNIT_MS: Record<string, number> = {
   seconds: 1000,
   minutes: 60_000,
@@ -74,7 +81,7 @@ function firingKeys(trace: WatchTrace): string[] {
   });
 }
 
-describe("golden traces", () => {
+describe("golden traces", REPLAYS, () => {
   it("every watch in the universe has one", () => {
     const frozen = readdirSync(TRACES)
       .filter((f) => f.endsWith(".json"))
@@ -121,7 +128,7 @@ describe("golden traces", () => {
   });
 });
 
-describe("what the traces actually say", () => {
+describe("what the traces actually say", REPLAYS, () => {
   it("all but one watch fires; that one correctly declines", () => {
     const firing = NAMES.filter((name) => golden(name).trace.firings.length > 0);
     const quiet = NAMES.filter((name) => golden(name).trace.firings.length === 0);

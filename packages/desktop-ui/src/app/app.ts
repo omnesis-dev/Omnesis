@@ -212,6 +212,13 @@ export class App {
     this.runtime.invalidate();
   }
 
+  /** Puts a page that was shown alone back in front of the others, with all it holds. */
+  handBack(screen: Screen): void {
+    if (this.#takeover !== screen) return;
+    this.#takeover = undefined;
+    this.nav.push(screen);
+  }
+
   release(screen: Screen): void {
     if (this.#takeover !== screen) {
       this.nav.leave(screen);

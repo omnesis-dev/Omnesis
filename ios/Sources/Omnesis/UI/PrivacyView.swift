@@ -111,7 +111,7 @@ struct PrivacyView: View {
             // The badge count moves when a decision is made or expires —
             // here, in a review the app opened on its own, or on another
             // device — and each of those is a feed that needs re-reading.
-            .onChange(of: store.privacyPendingCount) { _, _ in refreshToken += 1 }
+            .onChange(of: store.pendingDecisions) { _, _ in refreshToken += 1 }
         }
     }
 

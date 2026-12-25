@@ -40,7 +40,6 @@ export interface RowReaderPoolOptions {
   entry: WorkerEntry;
   indexDbPath: string;
   indexDbKeyHex?: string;
-  backgroundWorkerNice: number;
   /** Most readers to run (`search.parallelReads.maxThreads`). */
   maxThreads: number;
   /** Memory the gateway may still take, in bytes; read at every adjustment. */
@@ -149,13 +148,12 @@ export class RowReaderPool {
   }
 
   private start(): void {
-    const { entry, indexDbPath, indexDbKeyHex, backgroundWorkerNice } = this.opts;
+    const { entry, indexDbPath, indexDbKeyHex } = this.opts;
     const worker = new Worker(entry.url, {
       execArgv: entry.execArgv,
       workerData: {
         channel: this.link.channel,
         indexDbPath,
-        backgroundWorkerNice,
         ...(indexDbKeyHex ? { indexDbKeyHex } : {}),
       } satisfies RowReaderInit,
     });

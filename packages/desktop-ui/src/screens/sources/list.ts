@@ -11,7 +11,7 @@ import { SourceActions, policyOf } from "./actions.js";
 import { AddSourceScreen, choiceTile, findingSources, TILE_WIDTH } from "./add.js";
 import { firstChoices } from "./choices.js";
 import { Connections } from "./connections.js";
-import { progressLabel, reports, sourceStatus } from "./health.js";
+import { overallStatus, progressLabel, reports, sourceStatus } from "./health.js";
 import { accountLabel, amount, deviceName, sourceIcon, sourceName } from "./identity.js";
 import { chooseInMenu, sourceMenu } from "./menu.js";
 import { collectedBy, problemCard, problemGroups } from "./problems.js";
@@ -20,9 +20,19 @@ import { SourceSetupScreen } from "./setup.js";
 import { SourceScreen } from "./source.js";
 import type { App } from "../../app/app.js";
 import type { SourceRow } from "../../library/library.js";
-import type { Column, DataRow } from "../../protocol/shapes.js";
+import type { Column, DataRow, Status, TextTone } from "../../protocol/shapes.js";
 
 const HEALTH_MS = 5_000;
+
+const statusTones: { readonly [K in Status["kind"]]: TextTone } = {
+  ready: "success",
+  working: "accent",
+  info: "secondary",
+  attention: "warning",
+  failed: "danger",
+  paused: "secondary",
+  off: "secondary",
+};
 
 const columns: Column[] = [
   { id: "source", title: "Source", weight: 3, priority: 0 },
@@ -159,7 +169,7 @@ export class SourcesScreen extends Screen {
     const sources = (library.sources ?? []).toSorted((a, b) => this.#sortKey(a, b));
     const reachable = library.failure === undefined && !library.health.failed;
     return [
-      sources.length > 0 && this.#summary(sources),
+      sources.length > 0 && this.#summary(sources, reachable),
       this.#unreachable(!reachable),
       actions.failures.map(({ id, title, message }) =>
         ui.statusCard({
@@ -240,17 +250,31 @@ export class SourcesScreen extends Screen {
     return this.#counts.items(source, kind?.primaryCount);
   }
 
-  #summary(sources: readonly SourceRow[]): UiNode {
-    const { formats } = this.#app;
-    const total = sources.reduce((sum, source) => sum + (this.#items(source) ?? 0), 0);
-    return ui.text({
-      name: "sources-summary",
-      tone: "secondary",
-      text: [
-        sources.length === 1 ? "1 source" : `${formats.number(sources.length)} sources`,
-        ...(total > 0 ? [amount(this.#app, total, "items")] : []),
-      ].join(" · "),
-    });
+  #status(source: SourceRow): Status | undefined {
+    const { health } = this.#app.library;
+    const { historical } = policyOf(this.#app, source);
+    return sourceStatus(this.#app, source, historical, health.get(source.id));
+  }
+
+  #summary(sources: readonly SourceRow[], reachable: boolean): UiNode {
+    const app = this.#app;
+    const { documents } = this.#counts;
+    const { kind, label } = overallStatus(
+      sources.map((source) => this.#status(source)),
+      reachable,
+    );
+    return ui.stack(
+      { direction: "horizontal", gap: "normal", align: "center", wrap: true },
+      ui.badge({ name: "sources-status", text: label ?? "", tone: statusTones[kind] }),
+      ui.text({
+        name: "sources-summary",
+        tone: "secondary",
+        text: [
+          amount(app, sources.length, "sources"),
+          ...(documents ? [amount(app, documents, "documents")] : []),
+        ].join(" · "),
+      }),
+    );
   }
 
   #row(source: SourceRow): DataRow {
@@ -293,7 +317,7 @@ export class SourcesScreen extends Screen {
         {
           status: progress
             ? { kind: progress.busy ? "working" : "ready", label: progress.label }
-            : sourceStatus(app, source, policy.historical, health),
+            : this.#status(source),
           detail: under.length > 0 ? under.join("\n") : undefined,
         },
         count === undefined

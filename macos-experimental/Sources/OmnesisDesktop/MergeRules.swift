@@ -291,8 +291,10 @@ private struct DesktopMergeRuleCardView: View {
                     Text(name).font(DesktopDesignTokens.Typography.secondary)
                 }
                 if let judgement = card.judgements[source.ruleId] {
-                    Label(judgement.summary, systemImage: "scale.3d").font(DesktopDesignTokens.Typography.caption)
+                    Text("Omnesis merged them. You can undo it.").font(DesktopDesignTokens.Typography.caption)
                         .foregroundStyle(DesktopTheme.secondary)
+                    DesktopMergeTechnicalDetails(judgement: judgement)
+                        .accessibilityIdentifier("merge-rule-technical-" + source.ruleId)
                 } else if let reason = source.reason, !reason.isEmpty {
                     Text(reason).font(DesktopDesignTokens.Typography.caption).foregroundStyle(DesktopTheme.secondary)
                         .fixedSize(horizontal: false, vertical: true)

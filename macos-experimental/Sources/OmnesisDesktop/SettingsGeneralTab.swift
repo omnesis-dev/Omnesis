@@ -3,6 +3,7 @@
 
 import AppKit
 import DesktopCore
+import Omnesis
 import ServiceManagement
 import SwiftUI
 
@@ -14,7 +15,16 @@ struct DesktopGeneralSettingsView: View {
     @State private var showConnection = false
     @State private var showCollecting = false
     @State private var confirmingStop = false
-    var openLoginItems: () -> Void = { SMAppService.openSystemSettingsLoginItems() }
+    @State private var relay: CloudRelayStatus?
+    var openLoginItems: () -> Void
+
+    init(
+        relay: CloudRelayStatus? = nil,
+        openLoginItems: @escaping () -> Void = { SMAppService.openSystemSettingsLoginItems() }
+    ) {
+        _relay = State(initialValue: relay)
+        self.openLoginItems = openLoginItems
+    }
 
     private var home: Bool {
         store.state.mode == "home"
@@ -96,6 +106,17 @@ struct DesktopGeneralSettingsView: View {
                             busy: store.busy,
                             recheck: { store.command("status") }
                         )
+                    }
+                    if let account = Self.accountPage(relay) {
+                        DesktopRowSeparator()
+                        DesktopSettingsRow(
+                            title: "Manage my account",
+                            detail: "Opens your Omnesis account in your browser.",
+                            symbol: "person.crop.circle"
+                        ) {
+                            Button("Open account page") { NSWorkspace.shared.open(account) }
+                                .accessibilityIdentifier("settings-manage-account")
+                        }
                     }
                     DesktopRowSeparator()
                     DesktopSettingsRow(title: "Appearance", symbol: "circle.lefthalf.filled") {
@@ -181,11 +202,23 @@ struct DesktopGeneralSettingsView: View {
                 store.homeServices.refreshClock()
             }
         }
+        .desktopSettingsKeepsCurrent(every: { .seconds(60) }, id: store.apiContext?.id) {
+            // Without the account there is no link to it; the rest of the page does not depend on it.
+            guard let context = store.apiContext else { return }
+            if let status = try? await context.perform({ try await $0.admin.cloudRelayStatus() }) { relay = status }
+        }
+        .onChange(of: store.apiContext?.id) { relay = nil }
         .confirmationDialog("Stop Omnesis on this Mac?", isPresented: $confirmingStop) {
             Button("Stop Omnesis", role: .destructive) { store.command("stop") }
         } message: {
             Text(Self.stopExplanation(home: home))
         }
+    }
+
+    /// The account pages of the service this library is connected through, once it is connected.
+    static func accountPage(_ status: CloudRelayStatus?) -> URL? {
+        guard status?.account?.linked == true else { return nil }
+        return CloudRelayPresentation.accountPageURL(relayUrl: status?.config?.relayUrl)
     }
 
     /// What stops working, said before the owner stops Omnesis, and how it comes back.

@@ -15,7 +15,7 @@ import java.util.Locale
 
 private val INSTANT = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.ROOT).withZone(ZoneOffset.UTC)
 private val MONTH = Regex("\\d{4}-(0[1-9]|1[0-2])")
-private const val GIBIBYTE = 1_073_741_824.0
+private const val GIGABYTE = 1e9
 
 const val MAX_RETENTION_DAYS = 36_500
 
@@ -98,19 +98,19 @@ val StorageSnapshot.pending: Boolean
     get() = accounting?.refreshing == true || trimJobs.orEmpty().any { it.active || it.cleanupPending == true } ||
         cleanupJobs.orEmpty().any { it.active }
 
-/** The limit typed in GiB, in the reader's own number format; null when it is not a positive size. */
+/** The limit typed in gigabytes, in the reader's own number format; null when it is not a positive size. */
 fun storageLimitBytes(text: String, locale: Locale = Locale.getDefault()): Long? {
     val trimmed = text.trim()
     val position = ParsePosition(0)
     val value = NumberFormat.getNumberInstance(locale).parse(trimmed, position)?.toDouble()
     if (value == null || position.index != trimmed.length || value <= 0 || value > 8_388_607) return null
-    return Math.round(value * GIBIBYTE).takeIf { it > 0 }
+    return Math.round(value * GIGABYTE).takeIf { it > 0 }
 }
 
 fun storageLimitText(bytes: Long?, locale: Locale = Locale.getDefault()): String {
     if (bytes == null) return ""
-    val format = NumberFormat.getNumberInstance(locale) as? DecimalFormat ?: return (bytes / GIBIBYTE).toString()
+    val format = NumberFormat.getNumberInstance(locale) as? DecimalFormat ?: return (bytes / GIGABYTE).toString()
     format.isGroupingUsed = false
     format.maximumFractionDigits = 2
-    return format.format(bytes / GIBIBYTE)
+    return format.format(bytes / GIGABYTE)
 }

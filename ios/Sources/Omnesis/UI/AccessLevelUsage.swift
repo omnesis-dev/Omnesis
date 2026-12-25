@@ -60,12 +60,15 @@ struct AccessLevelConnection: Equatable, Identifiable {
     /// Whether the connection can read now: its permissions have not expired and one of its sign-ins is active,
     /// or it was approved and has not signed in yet. A signed-out, pending or expired connection is not.
     let isActive: Bool
+    /// Why it is not, in a word or two.
+    var inactiveLabel: String?
 
-    /// "Signed in from <app> · Last used <when>", or only the last use when no sign-in names its app.
+    /// What it is waiting for when it cannot read, then "Signed in from <app> · Last used <when>", or only the last use when no sign-in
+    /// names its app.
     var detail: String {
-        let used = AccessConnectionCopy.lastUsed(lastUsedAt)
-        guard let clientName else { return used }
-        return AccessConnectionCopy.signedInFrom(clientName) + " · " + used
+        [isActive ? nil : inactiveLabel, clientName.map(AccessConnectionCopy.signedInFrom), AccessConnectionCopy.lastUsed(lastUsedAt)]
+            .compactMap(\.self)
+            .joined(separator: " · ")
     }
 }
 
@@ -78,7 +81,8 @@ extension AccessLevelConnection {
             name: detail.name,
             clientName: detail.clientName,
             lastUsedAt: detail.lastUsedAt,
-            isActive: detail.state == .active || (detail.state == .pending && detail.signIns.isEmpty)
+            isActive: detail.state == .active || (detail.state == .pending && detail.signIns.isEmpty),
+            inactiveLabel: detail.state.label
         )
     }
 }
@@ -99,7 +103,8 @@ func accessLevelConnections(level: AccessLevelSummary, overview: AccessOverview,
                 name: principal.name,
                 clientName: clientName,
                 lastUsedAt: signIns.compactMap(\.lastUsedAt).max(),
-                isActive: !expired && signedIn
+                isActive: !expired && signedIn,
+                inactiveLabel: AccessConnectionDetail(id: principal.id, overview: overview, nowMillis: nowMillis)?.state.label
             )
         }
     }

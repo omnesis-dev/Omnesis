@@ -4,6 +4,7 @@
 import { lstat, readdir, realpath } from "node:fs/promises";
 import { resolve } from "node:path";
 import { MANAGED_CODEX_QUALIFIED_VERSION } from "./codex-managed-policy-version.js";
+import { isOwnerPrivate } from "./codex-managed-private-path.js";
 import {
   assertPreparedManagedCodexModel,
   type PreparedManagedCodexCatalog,
@@ -197,8 +198,7 @@ export async function assertManagedCodexWorkspace(workspace: string): Promise<vo
   if (
     !info.isDirectory() ||
     info.isSymbolicLink() ||
-    (info.mode & 0o077) !== 0 ||
-    (process.getuid && info.uid !== process.getuid()) ||
+    !(await isOwnerPrivate(workspace, "directory", info)) ||
     (await realpath(workspace)) !== resolve(workspace) ||
     (await readdir(workspace)).length !== 0
   )

@@ -44,6 +44,7 @@ export function supportsModelReasoningControl(
     case "groq":
     case "mistral":
     case "cerebras":
+    case "tinfoil":
       return key === "reasoningEffort";
     case "deepseek":
     case "togetherai":
@@ -163,6 +164,7 @@ export function modelReasoningRequestFields(
     case "groq":
     case "mistral":
     case "cerebras":
+    case "tinfoil":
       if (enabled !== undefined || budget !== undefined) {
         throw new Error(`The ${provider} chat API has no verified toggle or token-budget field.`);
       }

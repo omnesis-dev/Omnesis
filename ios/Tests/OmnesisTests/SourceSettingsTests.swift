@@ -137,7 +137,7 @@ final class SourceSettingsTests: XCTestCase {
 
     func testGroupsSourceThenOmnesisThenEachDevice() throws {
         let (groups, hidden) = try SourceSettingsEditing.groups(view(), showAdvanced: false)
-        XCTAssertEqual(groups.map(\.title), ["Source settings", "Omnesis settings", "On laptop-2", "On studio-1 (offline)"])
+        XCTAssertEqual(groups.map(\.title), ["This source", "Omnesis settings", "On laptop-2", "On studio-1 (offline)"])
         XCTAssertEqual(groups[0].fields.map(\.name), ["vault", "format", "includeDrafts", "token", "limit", "shape"])
         XCTAssertEqual(groups[1].fields.map(\.name), ["syncInterval", "attachments"])
         XCTAssertEqual(groups[2].scope, .device("dev-a"))
@@ -375,11 +375,11 @@ final class SourceSettingsTests: XCTestCase {
         XCTAssertEqual(try SourceSettingsCopy.change(field("limit", in: settings)), "Applies from the next sync.")
         XCTAssertEqual(
             try SourceSettingsCopy.change(field("shape", in: settings)),
-            "Update the gateway to change this setting."
+            "Update Omnesis to change this setting."
         )
         XCTAssertEqual(
             SourceSettingsCopy.change(SourceSettingField(name: "x", kind: "string", label: "X")),
-            "Its collector does not say what changing it does."
+            "The source does not say what changing it does."
         )
         XCTAssertEqual(SourceSettingsCopy.status(draft: .unset, current: nil), "Will use the inherited value")
         XCTAssertEqual(SourceSettingsCopy.status(draft: .edit(.text("a")), current: nil), "Changed, not saved yet")

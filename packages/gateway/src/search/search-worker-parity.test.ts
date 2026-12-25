@@ -814,7 +814,6 @@ describe("search worker — real thread parity", () => {
         "../workers/register-strip-types.mjs",
       ),
       indexDbPath: dbPath,
-      backgroundWorkerNice: 0,
       maxThreads: 2,
       cores: 2,
       headroom: () => Number.MAX_SAFE_INTEGER,

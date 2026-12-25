@@ -12,12 +12,13 @@ import Observation
 final class SourceAdminModel {
     private(set) var devices: [DeviceRecord]
     private(set) var descriptor: SerializedDescriptor?
-    let historyImport: HistoryImportModel
+    /// What can be set up; nil until it is read.
+    private(set) var catalogue: SourceCatalogue?
 
-    init(devices: [DeviceRecord] = [], descriptor: SerializedDescriptor? = nil, historyImport: HistoryImportModel? = nil) {
+    init(devices: [DeviceRecord] = [], descriptor: SerializedDescriptor? = nil, catalogue: SourceCatalogue? = nil) {
         self.devices = devices
         self.descriptor = descriptor
-        self.historyImport = historyImport ?? HistoryImportModel()
+        self.catalogue = catalogue
     }
 
     /// A half that cannot be read keeps what was known; the screen then offers
@@ -25,8 +26,15 @@ final class SourceAdminModel {
     func load(sourceType: String, client: AdminClient) async {
         async let devices = try? client.listDevices()
         async let descriptors = try? client.listDescriptors()
+        async let catalogue = try? client.catalogue()
         if let devices = await devices { self.devices = devices }
         if let descriptors = await descriptors { descriptor = descriptors.first { $0.typeId == sourceType } }
+        if let catalogue = await catalogue { self.catalogue = catalogue }
+    }
+
+    /// Whether the type runs on a sign-in that can be renewed.
+    func hasSignIn(_ sourceType: String) -> Bool {
+        catalogue?.offers.first { $0.id == sourceType }?.hasAuthFlow == true
     }
 
     var deviceNames: [String: String] {
@@ -35,7 +43,14 @@ final class SourceAdminModel {
 
     /// Joins, detaches or hands the source to a device. Returns the line that
     /// says what happened, when the source's own rows do not show it.
-    func change(_ change: HostChange, sourceId: String, device: DeviceChoice, client: AdminClient) async throws -> String? {
+    func change(
+        _ change: HostChange,
+        sourceId: String,
+        sourceName: String,
+        device: DeviceChoice,
+        client: AdminClient
+    ) async throws
+        -> String? {
         switch change {
         case .join:
             _ = try await client.joinSource(sourceId: sourceId, deviceId: device.id)
@@ -43,7 +58,7 @@ final class SourceAdminModel {
             _ = try await client.detachSourceMember(sourceId: sourceId, deviceId: device.id)
         case .move:
             _ = try await client.patchSource(sourceId: sourceId, deviceId: device.id)
-            return SourceAdminCopy.moveDone(id: sourceId, device: device.name)
+            return SourceAdminCopy.moveDone(source: sourceName, device: device.name)
         }
         return nil
     }

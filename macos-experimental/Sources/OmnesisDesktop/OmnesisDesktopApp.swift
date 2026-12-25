@@ -163,9 +163,10 @@ struct DesktopRootView: View {
                 // scrolls under them.
                 VStack(spacing: 0) {
                     prerequisiteBanners
-                    DesktopApprovalStrip()
                     failureBanner
                 }
+                // The library is open in front of the person: the moment to ask whether Omnesis may notify.
+                .task { if store.approvals.pollsAutomatically { DesktopApprovalNotifications.shared.requestAuthorizationIfNeeded() } }
                 .padding(.bottom, showsStrips ? DesktopDesignTokens.Space.medium : 0)
                 .zIndex(1)
                 page.frame(maxWidth: .infinity, maxHeight: .infinity).clipped()
@@ -193,12 +194,13 @@ struct DesktopRootView: View {
         guard store.state.canOpenLibrary else { return false }
         let destination = store.destination ?? .ask
         let setup = showsSetupStrip || (destination != .setup && !accessIssues.isEmpty)
-        return setup || store.failure != nil || store.approvals.waiting.contains { $0.kind.destination != destination }
+        return setup || store.failure != nil
     }
 
     /// The page of the place in front; a missing place shows Ask.
     @ViewBuilder private var page: some View {
         switch store.destination ?? .ask {
+        case .approvals: DesktopApprovalsPage()
         case .ask: DesktopAskView()
         case .search: DesktopSearchView(context: store.apiContext).id(store.apiContextEpoch)
         case .sources: DesktopSourcesView(context: store.apiContext).id(store.apiContextEpoch)

@@ -5,7 +5,7 @@ import { Screen } from "../../app/navigator.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import { deletionBlocked, type Access, type Connection, type Level } from "./access.js";
 import { agentIcon } from "./agents.js";
-import { waitingGroup, type ShowsRequests } from "./approvals-page.js";
+import { waitingGroup } from "./approvals-page.js";
 import { AssistantPickerScreen } from "./connect-page.js";
 import {
   askConnectionName,
@@ -29,8 +29,7 @@ const isEmpty = ({ levels, connections }: Access): boolean =>
   levels.length === 0 && connections.length === 0;
 
 /** Every access level with the assistants on it, and the way to connect another. */
-export class AssistantsScreen extends Screen implements ShowsRequests {
-  readonly showsRequests = "assistants";
+export class AssistantsScreen extends Screen {
   readonly #access: LiveAccess;
   readonly #trouble = this.adopt(new Trouble("assistants-failure"));
   /** The level or connection a change is being made to. */

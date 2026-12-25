@@ -289,6 +289,8 @@ data class ListedSource(
     val multiDeviceMode: String = "exclusive",
     /** The devices the gateway would admit. Null from one that does not say. */
     val joinCandidates: List<String>? = null,
+    /** Kept as history: every device that collected it was forgotten. */
+    val archived: Boolean = false,
 ) {
     fun isHostedBy(deviceId: String): Boolean = this.deviceId == deviceId || deviceId in members
 
@@ -303,6 +305,7 @@ data class ListedSource(
                 members = json.texts("members"),
                 multiDeviceMode = json.text("multiDeviceMode") ?: "exclusive",
                 joinCandidates = json.textsOrNull("joinCandidates"),
+                archived = json.flag("archived"),
             )
         }
     }

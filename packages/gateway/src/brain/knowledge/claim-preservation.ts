@@ -3,7 +3,7 @@
 
 import { KnowledgeStorageError, type SaveKnowledgeNodeInput } from "./types.js";
 import { readKnowledgeNodeRow } from "./storage-read.js";
-import { knowledgeNodeFence } from "./storage-fence.js";
+import { isKnowledgeNodeReadable } from "./storage-fence.js";
 import type Database from "better-sqlite3";
 
 /** A save may remove this many of a page's claims before the share rule applies. */
@@ -82,7 +82,7 @@ export function assertKnowledgeClaimPreservation(
   // Historical dependency privacy fences apply to an otherwise live page too.
   const current = readKnowledgeNodeRow(db, input.id);
   if (
-    (current && knowledgeNodeFence(db, input.id).hidden) ||
+    (current && !isKnowledgeNodeReadable(db, input.id)) ||
     db.prepare("SELECT 1 FROM knowledge_node_tombstones WHERE id=?").get(input.id) ||
     (input.expectedRevision > 0 && !current)
   )

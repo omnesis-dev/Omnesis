@@ -7,7 +7,7 @@ import { KNOWLEDGE_SOURCE_ID } from "./source-meta.js";
 import {
   isKnowledgeNodeReadable,
   isKnowledgeOwnerReadable,
-  knowledgeNodeFence,
+  knowledgeNodeFences,
 } from "./storage-fence.js";
 import type Database from "better-sqlite3";
 
@@ -55,7 +55,8 @@ const generated = (id: string) => id === KNOWLEDGE_SOURCE_ID || id === OPEN_LOOP
 
 /**
  * {@link isKnowledgeDocumentReadable} for each ref, in order. Table checks and
- * statements are prepared once for the batch, and a repeated ref is judged once.
+ * statements are prepared once for the batch, a repeated ref is judged once,
+ * and the pages whose verdict needs their ancestors are fenced together.
  */
 export function knowledgeDocumentsReadable(
   db: Database.Database,
@@ -85,7 +86,7 @@ export function knowledgeDocumentsReadable(
   let knowledgeNode:
     Database.Statement<[string], { revision: number; validity: string }> | undefined;
 
-  const judge = (documentId: string, sourceId: string | undefined): boolean => {
+  const judge = (documentId: string, sourceId: string | undefined): boolean | PendingMirror => {
     // Index source metadata may lag a move without a content/hash change. The
     // live row owns identity; the hint only preserves ordinary missing-hit fallback.
     const source = documentSource.get(documentId)?.source_id ?? sourceId;
@@ -113,34 +114,51 @@ export function knowledgeDocumentsReadable(
     knowledgeNode ??= db.prepare("SELECT revision,validity FROM knowledge_nodes WHERE id=?");
     const node = knowledgeNode.get(row.external_id);
     if (!node) return false;
-    return knowledgeMirrorIsCurrent(db, row.external_id, node, row.metadata);
+    return judgeKnowledgeMirror(db, row.external_id, node, row.metadata);
   };
 
+  const keyOf = ({ documentId, sourceId }: KnowledgeDocumentRef) =>
+    JSON.stringify([documentId, sourceId ?? null]);
   const verdicts = new Map<string, boolean>();
-  return refs.map(({ documentId, sourceId }) => {
-    const key = JSON.stringify([documentId, sourceId ?? null]);
-    let verdict = verdicts.get(key);
-    if (verdict === undefined) {
-      verdict = judge(documentId, sourceId);
-      verdicts.set(key, verdict);
-    }
-    return verdict;
-  });
+  const pending = new Map<string, PendingMirror>();
+  for (const ref of refs) {
+    const key = keyOf(ref);
+    if (verdicts.has(key) || pending.has(key)) continue;
+    const verdict = judge(ref.documentId, ref.sourceId);
+    if (typeof verdict === "boolean") verdicts.set(key, verdict);
+    else pending.set(key, verdict);
+  }
+  const mirrors = [...pending];
+  const fences = knowledgeNodeFences(
+    db,
+    mirrors.map(([, mirror]) => ({ id: mirror.nodeId })),
+  );
+  for (const [index, [key, mirror]] of mirrors.entries()) {
+    const fence = fences[index]!;
+    verdicts.set(key, !fence.hidden && mirror.staleWhenReadable === fence.stale);
+  }
+  return refs.map((ref) => verdicts.get(keyOf(ref))!);
+}
+
+/** A mirror readable only if its node's ancestors make it exactly as stale as it says. */
+interface PendingMirror {
+  nodeId: string;
+  staleWhenReadable: boolean;
 }
 
 /**
  * A knowledge mirror is readable while its node is not hidden and the mirror
  * carries the node's revision and effective validity: the stored validity, or
  * stale when a current ancestor changed since the node read it. The ancestor
- * walk is the expensive part of the fence, so it runs only when the verdict
- * depends on it.
+ * walk is the expensive part of the fence, so a verdict that depends on it is
+ * left pending for the batch.
  */
-function knowledgeMirrorIsCurrent(
+function judgeKnowledgeMirror(
   db: Database.Database,
   nodeId: string,
   node: { revision: number; validity: string },
   metadataJson: string,
-): boolean {
+): boolean | PendingMirror {
   let revision: unknown;
   let validity: unknown;
   try {
@@ -157,6 +175,5 @@ function knowledgeMirrorIsCurrent(
   if (validity !== node.validity && validity !== "stale") return false;
   // A node stored stale is effectively stale whatever its ancestors say.
   if (node.validity === "stale") return isKnowledgeNodeReadable(db, nodeId);
-  const fence = knowledgeNodeFence(db, nodeId);
-  return !fence.hidden && validity === (fence.stale ? "stale" : node.validity);
+  return { nodeId, staleWhenReadable: validity === "stale" };
 }

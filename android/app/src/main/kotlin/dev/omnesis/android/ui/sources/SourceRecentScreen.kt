@@ -147,7 +147,7 @@ fun SourceRecentContent(
             CenterAlignedTopAppBar(
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back", tint = c.accent)
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back", tint = c.textPrimary)
                     }
                 },
                 title = { Text("Recent", style = MaterialTheme.typography.titleMedium, color = c.textPrimary) },
@@ -208,7 +208,7 @@ fun SourceRecentContent(
                                         },
                                     )
                                     if (i < r.documents.lastIndex) {
-                                        HorizontalDivider(color = c.borderLight, modifier = Modifier.padding(start = 44.dp))
+                                        HorizontalDivider(color = c.borderLight, modifier = Modifier.padding(start = 57.dp, end = OmSpacing.md))
                                     }
                                 }
                                 item("paging") {

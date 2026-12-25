@@ -94,6 +94,17 @@ export class StallDetector {
     return null;
   }
 
+  /**
+   * How long the main thread has been stuck as of the last {@link poll}, while
+   * it still is; null when it is not overdue or the process was suspended
+   * during the gap. Call it after `poll`, with the same `now`.
+   */
+  stalledMs(now: number): number | null {
+    const stalled = now - this.lastBeat - this.heartbeatIntervalMs;
+    if (this.suspended || now - this.lastBeat <= 2 * this.heartbeatIntervalMs) return null;
+    return stalled;
+  }
+
   private record(s: ActivitySample): void {
     const key = `${s.inner}:${s.outer}`;
     const entry = this.stackCounts.get(key);
@@ -118,6 +129,37 @@ export class StallDetector {
     this.stackCounts = new Map();
     this.inFlightCounts = new Map();
     return { inner: best?.inner ?? 0, outer: best?.outer ?? 0, inFlight };
+  }
+}
+
+/**
+ * When to report a stall that has not ended yet: first once it has lasted
+ * `firstMs`, then each time its length doubles. A stall is otherwise reported
+ * when the main thread turns again, so one that never returns would go
+ * unnamed; this names it while it lasts, in a handful of lines however long
+ * that is.
+ */
+export class OngoingStallSchedule {
+  private beat = Number.NaN;
+  private nextMs: number;
+
+  constructor(private readonly firstMs: number) {
+    this.nextMs = firstMs;
+  }
+
+  /**
+   * Whether the stall that began after heartbeat `beat`, `stalledMs` long so
+   * far (null when there is none), is due a report now.
+   */
+  due(beat: number, stalledMs: number | null): boolean {
+    if (stalledMs === null) return false;
+    if (beat !== this.beat) {
+      this.beat = beat;
+      this.nextMs = this.firstMs;
+    }
+    if (stalledMs < this.nextMs) return false;
+    while (this.nextMs <= stalledMs) this.nextMs *= 2;
+    return true;
   }
 }
 

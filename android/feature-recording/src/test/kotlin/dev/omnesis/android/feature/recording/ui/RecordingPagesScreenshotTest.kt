@@ -44,7 +44,7 @@ import org.robolectric.annotation.GraphicsMode
 
 /**
  * Render-review screenshots of one recording's page (its audio, conversations, suggestions and
- * chunks), the voices the gateway recognises, enrolling one, and the check of recordings after a
+ * parts), the voices the gateway recognises, enrolling one, and the check of recordings after a
  * restore, light + dark. All fixture data is invented (privacy rule).
  *
  *   ./gradlew :feature-recording:recordRoborazziDebug   ->   feature-recording/src/test/roborazzi/
@@ -114,7 +114,7 @@ class RecordingPagesScreenshotTest {
     @Composable
     private fun page(state: RecordingSpeakersUiState, page: RecordingPageUiState, playback: RecordingPlayback = RecordingPlayback()) =
         RecordingSpeakersContent(
-            state = state, onRetry = {}, onSetSelf = {}, onChoosePerson = {}, onName = {}, onClear = {},
+            state = state, onRetry = {}, onChoosePerson = {},
             page = page, playback = playback,
         )
 
@@ -122,7 +122,7 @@ class RecordingPagesScreenshotTest {
         page(speakers, reviewPage, RecordingPlayback(RecordingTimeline.of(review), RecordingPlayback.Phase.PLAYING, 725_000))
     }
 
-    /** The lower half of the page: who else was there, and the chunks. */
+    /** The lower half of the page: who else was there, and what has no transcript. */
     @Test @Config(sdk = [34], qualifiers = "w411dp-h2200dp-xxhdpi")
     fun wholePage() = capture("recording_page_whole") {
         page(
@@ -131,6 +131,9 @@ class RecordingPagesScreenshotTest {
             RecordingPlayback(RecordingTimeline.of(review), failure = RecordingPlayback.Failure.Gone),
         )
     }
+
+    @Test @Config(sdk = [34], qualifiers = "w411dp-h2600dp-xxhdpi", fontScale = 1.6f)
+    fun largeText() = capture("recording_page_large_text") { page(speakers, reviewPage) }
 
     @Test fun dayPage() = capture("recording_page_day") {
         val day = RecordingOverview(

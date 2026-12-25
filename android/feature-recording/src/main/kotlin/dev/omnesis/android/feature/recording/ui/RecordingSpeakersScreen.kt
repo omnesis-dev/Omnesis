@@ -8,39 +8,37 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.PersonRemove
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -54,14 +52,18 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -77,12 +79,10 @@ import dev.omnesis.android.designsystem.components.LoadingRows
 import dev.omnesis.android.designsystem.components.LoadingStyle
 import dev.omnesis.android.designsystem.components.LoadingView
 import dev.omnesis.android.designsystem.components.OmSpinner
-import dev.omnesis.android.designsystem.components.OmnesisCard
 import dev.omnesis.android.designsystem.components.PersonAvatar
 import dev.omnesis.android.designsystem.theme.OmSpacing
 import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.transport.dto.PersonSummary
-import dev.omnesis.android.transport.dto.RecordingParticipantDto
 import dev.omnesis.android.transport.dto.RecordingSpeakerDto
 import dev.omnesis.android.transport.dto.SpeakerMapping
 import dev.omnesis.android.transport.dto.displayName
@@ -110,44 +110,20 @@ fun RecordingSpeakersScreen(
             onOpenTranscript = onOpenDocument,
             onUseTitle = pageVm::useTitle,
             onDismissSuggestion = pageVm::dismiss,
-            onAcceptPerson = { speaker, person -> vm.setPerson(speaker, person.personId.orEmpty(), person.name.orEmpty()) },
             onTogglePlay = pageVm.player::toggle,
             onPlayChunk = pageVm.player::playChunk,
             onSeek = pageVm.player::seekTo,
             onSkip = pageVm.player::skip,
         )
     }
-    val snackbar = remember { SnackbarHostState() }
-    var naming by rememberSaveable { mutableStateOf<Int?>(null) }
-    LaunchedEffect(state.message) {
-        state.message?.let {
-            snackbar.showSnackbar(it)
-            vm.dismissMessage()
-        }
-    }
     Scaffold(
         containerColor = OmTheme.colors.bgPrimary,
-        snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             TopAppBar(
-                title = {
-                    Column {
-                        Text(stringResource(R.string.recording_page_title), style = MaterialTheme.typography.titleMedium)
-                        val title = page.recording?.title ?: state.title
-                        if (title.isNotBlank()) {
-                            Text(
-                                title,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = OmTheme.colors.textMuted,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                },
+                title = { Text(stringResource(R.string.recording_page_title)) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = stringResource(R.string.recording_back))
                     }
                 },
                 actions = { if (page.recording != null && !page.live) RecordingMenu(enabled = !page.busy, onDelete = pageVm::delete) },
@@ -157,12 +133,8 @@ fun RecordingSpeakersScreen(
         RecordingSpeakersContent(
             state = state,
             onRetry = vm::load,
-            onSetSelf = vm::setSelf,
             onChoosePerson = vm::openPicker,
-            onName = { naming = it },
-            onClear = vm::clear,
             onAddPresent = { vm.openPicker(RecordingSpeakersViewModel.ALSO_PRESENT) },
-            onNamePresent = { naming = RecordingSpeakersViewModel.ALSO_PRESENT },
             onRemovePresent = vm::removeParticipant,
             page = page,
             playback = playback,
@@ -174,28 +146,42 @@ fun RecordingSpeakersScreen(
         ModalBottomSheet(
             onDismissRequest = vm::closePicker,
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            containerColor = OmTheme.colors.bgSecondary,
+            containerColor = OmTheme.colors.bgPrimary,
         ) {
             PersonPickerContent(
                 picker = picker,
                 onQueryChange = vm::onPickerQuery,
                 onPick = { vm.choosePerson(picker.speaker, it) },
+                onUseName = {
+                    vm.closePicker()
+                    vm.name(picker.speaker, it)
+                },
+                suggestions = page.suggestedFor(picker.speaker, state),
+                onPickSuggestion = {
+                    vm.closePicker()
+                    vm.setPerson(picker.speaker, it.personId.orEmpty(), it.name.orEmpty())
+                },
+                onDismissSuggestion = pageVm::dismiss,
+                speaker = state.speakers.firstOrNull { it.speaker == picker.speaker },
+                onThisIsMe = {
+                    vm.closePicker()
+                    vm.setSelf(picker.speaker)
+                },
+                onRemoveName = {
+                    vm.closePicker()
+                    vm.clear(picker.speaker)
+                },
             )
         }
     }
-    naming?.let { speaker ->
-        val current = state.speakers.firstOrNull { it.speaker == speaker }
-        NameSpeakerDialog(
-            speaker = speaker,
-            initial = current?.takeIf { it.personId == null && !it.isSelf }?.name.orEmpty(),
-            alsoPresent = speaker == RecordingSpeakersViewModel.ALSO_PRESENT,
-            onDismiss = { naming = null },
-            onSave = {
-                vm.name(speaker, it)
-                naming = null
-            },
-        )
-    }
+}
+
+/** Whom the calendar has for [speaker], or for someone present without a turn, less those already said to be there. */
+internal fun RecordingPageUiState.suggestedFor(speaker: Int, state: RecordingSpeakersUiState): List<RecordingSuggestion> {
+    val conversation = state.speakers.firstOrNull { it.speaker == speaker }?.conversation
+    val offered = if (speaker == RecordingSpeakersViewModel.ALSO_PRESENT) everyoneSuggested else people(conversation)
+    val there = (state.speakers.map { it.personId } + state.participants.map { it.personId }).toSet()
+    return offered.filter { it.personId !in there }
 }
 
 /**
@@ -206,270 +192,151 @@ fun RecordingSpeakersScreen(
 fun RecordingSpeakersContent(
     state: RecordingSpeakersUiState,
     onRetry: () -> Unit,
-    onSetSelf: (Int) -> Unit,
     onChoosePerson: (Int) -> Unit,
-    onName: (Int) -> Unit,
-    onClear: (Int) -> Unit,
     modifier: Modifier = Modifier,
     onAddPresent: () -> Unit = {},
-    onNamePresent: () -> Unit = {},
     onRemovePresent: (String) -> Unit = {},
     page: RecordingPageUiState = RecordingPageUiState(),
     playback: RecordingPlayback = RecordingPlayback(),
     pageActions: RecordingPageActions = RecordingPageActions(),
 ) {
-    val c = OmTheme.colors
-    val base = modifier.fillMaxSize().background(c.bgPrimary)
+    val base = modifier.fillMaxSize().background(OmTheme.colors.bgPrimary)
     when (val load = state.load) {
         RecordingSpeakersUiState.Load.Loading -> LoadingView(base, style = LoadingStyle.People)
         is RecordingSpeakersUiState.Load.Failed -> ErrorView(load.message, base, onRetry = onRetry)
-        RecordingSpeakersUiState.Load.Loaded -> LazyColumn(
-            modifier = base,
-            verticalArrangement = Arrangement.spacedBy(OmSpacing.md),
-            contentPadding = PaddingValues(OmSpacing.lg),
+        RecordingSpeakersUiState.Load.Loaded -> Column(
+            base.verticalScroll(rememberScrollState()).padding(horizontal = OmSpacing.lg, vertical = OmSpacing.md).padding(bottom = OmSpacing.lg),
+            verticalArrangement = Arrangement.spacedBy(OmSpacing.xl),
         ) {
-            page.recording?.let { item(key = "recording") { RecordingHeaderCard(it, page, pageActions) } }
+            val recording = page.recording
+            val conversations = recording?.conversations.orEmpty()
+            val speaker: RecordingGroupScope.(RecordingSpeakerDto) -> Unit = {
+                row(AvatarSize) { SpeakerRow(it, state, onChoosePerson) }
+            }
+            recording?.let { RecordingHeader(it, page.failure) }
             if (playback.timeline.segments.isNotEmpty()) {
-                item(key = "player") { RecordingPlayerCard(playback, pageActions) }
+                RecordingPlayerCard(playback, pageActions, keptUntil = page.detail?.chunks?.mapNotNull { it.audioDeletedAt }?.maxOrNull())
             }
-            item {
-                Text(
-                    if (state.speakers.isEmpty()) {
-                        "Speakers were not told apart for this recording. The gateway's speaker setting is off, " +
-                            "or its transcriber gives no timings to tell voices apart."
-                    } else {
-                        "Say who each voice is. People you choose become participants of the conversation."
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = c.textSecondary,
-                )
-            }
-            val conversations = page.recording?.conversations.orEmpty()
-            fun speakers(of: List<RecordingSpeakerDto>, conversation: Int?) = items(of, key = { it.speaker }) { speaker ->
-                SpeakerCard(
-                    speaker = speaker,
-                    saving = speaker.speaker in state.saving,
-                    onSetSelf = onSetSelf,
-                    onChoosePerson = onChoosePerson,
-                    onName = onName,
-                    onClear = onClear,
-                    suggestions = if (speaker.mapped) emptyList() else page.people(conversation),
-                    actions = pageActions,
-                )
+            if (recording != null && conversations.isEmpty()) {
+                RecordingGroup { recordingRows(recording.documentId, null, page, pageActions) }
             }
             conversations.forEach { conversation ->
-                item(key = "conversation-${conversation.number}") { RecordingConversationCard(conversation, page, pageActions) }
-                speakers(state.speakers.filter { it.conversation == conversation.number }, conversation.number)
+                val span = LocalContext.current.resources.recordingConversationSpan(conversation)
+                RecordingGroup(listOfNotNull(conversation.title, span).joinToString(" · ")) {
+                    recordingRows(conversation.documentId, conversation, page, pageActions)
+                    state.speakers.filter { it.conversation == conversation.number }.forEach { speaker(it) }
+                }
             }
             // Everyone in a recording that was not split, and voices no conversation claims.
-            speakers(state.speakers.filter { s -> conversations.none { it.number == s.conversation } }, null)
-            if (conversations.isNotEmpty() && page.recording?.state == "recording") {
-                item(key = "going-on") { QuietText(stringResource(R.string.recording_going_on)) }
+            val others = state.speakers.filter { s -> conversations.none { it.number == s.conversation } }
+            RecordingGroup(stringResource(R.string.recording_who_spoke), stringResource(R.string.recording_who_spoke_note)) {
+                others.forEach { speaker(it) }
             }
-            item(key = "also-present") {
-                AlsoPresentCard(
-                    participants = state.participants,
-                    hasVoices = state.speakers.isNotEmpty(),
-                    saving = state.savingParticipants,
-                    onAdd = onAddPresent,
-                    onName = onNamePresent,
-                    onRemove = onRemovePresent,
-                    suggestions = page.everyoneSuggested,
-                    actions = pageActions,
-                )
+            if (state.speakers.isEmpty()) QuietText(stringResource(R.string.recording_no_voices), Modifier.padding(horizontal = OmSpacing.xs))
+            if (conversations.isNotEmpty() && recording?.state == "recording") {
+                QuietText(stringResource(R.string.recording_going_on), Modifier.padding(horizontal = OmSpacing.xs))
             }
-            page.detail?.let {
-                item(key = "chunks") { RecordingChunksCard(it, playback, pageActions.onPlayChunk, pageActions.onTogglePlay) }
-            }
+            AlsoPresent(state, onAddPresent, onRemovePresent)
+            page.detail?.let { RecordingFailedParts(it, playback, pageActions.onPlayChunk, pageActions.onTogglePlay) }
         }
     }
 }
 
 /** People who were there but are not one of the speakers. */
 @Composable
-private fun AlsoPresentCard(
-    participants: List<RecordingParticipantDto>,
-    hasVoices: Boolean,
-    saving: Boolean,
-    onAdd: () -> Unit,
-    onName: () -> Unit,
-    onRemove: (String) -> Unit,
-    suggestions: List<RecordingSuggestion>,
-    actions: RecordingPageActions,
+private fun AlsoPresent(state: RecordingSpeakersUiState, onAdd: () -> Unit, onRemove: (String) -> Unit) = RecordingGroup(
+    stringResource(R.string.recording_also_present),
+    stringResource(if (state.speakers.isEmpty()) R.string.recording_also_present_alone else R.string.recording_also_present_note),
 ) {
-    val c = OmTheme.colors
-    OmnesisCard(modifier = Modifier.fillMaxWidth(), padding = OmSpacing.lg) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Also present", style = MaterialTheme.typography.titleSmall, color = c.textPrimary)
-                Text(
-                    if (hasVoices) {
-                        "People who were there but are not one of the voices above."
-                    } else {
-                        "People who were there during the recording."
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = c.textMuted,
-                )
-            }
-            if (saving) OmSpinner(Modifier.size(18.dp), strokeWidth = 2.dp)
-        }
-        if (participants.isNotEmpty()) {
-            Spacer(Modifier.height(OmSpacing.sm))
-            participants.forEach { participant ->
-                val label = participantLabel(participant)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    PersonAvatar(name = label, size = 28.dp)
-                    Spacer(Modifier.width(OmSpacing.md))
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            label,
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = c.textPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            if (participant.personId != null) "one of your people" else "a name you gave",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = c.textMuted,
-                        )
-                    }
-                    IconButton(onClick = { onRemove(participant.key) }, enabled = !saving) {
-                        Icon(Icons.Outlined.Close, contentDescription = "Remove $label", tint = c.textMuted)
-                    }
+    val saving = state.savingParticipants
+    state.participants.forEach { participant ->
+        row(SmallAvatarSize) {
+            val c = OmTheme.colors
+            val label = participantLabel(participant)
+            Row(Modifier.padding(start = OmSpacing.lg, end = OmSpacing.xs).heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
+                PersonAvatar(name = label, size = SmallAvatarSize)
+                Spacer(Modifier.width(OmSpacing.md))
+                Text(label, style = MaterialTheme.typography.bodyLarge, color = c.textPrimary, modifier = Modifier.weight(1f))
+                IconButton(onClick = { onRemove(participant.key) }, enabled = !saving) {
+                    Icon(Icons.Outlined.Close, contentDescription = stringResource(R.string.recording_remove_participant, label), tint = c.textMuted)
                 }
             }
         }
-        PersonSuggestions(suggestions, RecordingSpeakersViewModel.ALSO_PRESENT, enabled = !saving, actions)
-        Spacer(Modifier.height(OmSpacing.sm))
-        Row(modifier = Modifier.offset(x = -OmSpacing.sm)) {
-            val padding = PaddingValues(horizontal = OmSpacing.sm, vertical = 0.dp)
-            TextButton(onClick = onAdd, enabled = !saving, contentPadding = padding) {
-                Text("Add person…")
-            }
-            TextButton(onClick = onName, enabled = !saving, contentPadding = padding) {
-                Text("Name…")
-            }
+    }
+    state.message?.takeIf { state.messageAbout == RecordingSpeakersViewModel.ALSO_PRESENT }?.let { row { GroupRow { Problem(it) } } }
+    row(IconSize) {
+        val c = OmTheme.colors
+        val tint = if (saving) c.textMuted else c.accent
+        GroupRow(Modifier.clickable(enabled = !saving, role = Role.Button, onClick = onAdd).testTag("recording-add-present")) {
+            Icon(Icons.Outlined.Add, contentDescription = null, tint = tint, modifier = Modifier.size(IconSize))
+            Text(
+                stringResource(R.string.recording_add_person),
+                style = MaterialTheme.typography.bodyLarge,
+                color = tint,
+                modifier = Modifier.weight(1f),
+            )
+            if (saving) OmSpinner(Modifier.size(18.dp), strokeWidth = 2.dp)
         }
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun SpeakerCard(
-    speaker: RecordingSpeakerDto,
-    saving: Boolean,
-    onSetSelf: (Int) -> Unit,
-    onChoosePerson: (Int) -> Unit,
-    onName: (Int) -> Unit,
-    onClear: (Int) -> Unit,
-    suggestions: List<RecordingSuggestion>,
-    actions: RecordingPageActions,
-) {
+private fun Problem(text: String) = Text(text, style = MaterialTheme.typography.bodyMedium, color = OmTheme.colors.danger)
+
+/** One voice: whose it is, how long they spoke and something they said. Opens [PersonPickerContent] to say who it is. */
+@Composable
+private fun SpeakerRow(speaker: RecordingSpeakerDto, state: RecordingSpeakersUiState, onChoose: (Int) -> Unit) {
     val c = OmTheme.colors
     val label = speakerLabel(speaker)
-    OmnesisCard(modifier = Modifier.fillMaxWidth(), padding = OmSpacing.lg) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            if (speaker.isSelf) {
-                Box(
-                    Modifier.size(36.dp).background(c.accent, CircleShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(Icons.Outlined.Person, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
-                }
-            } else if (speaker.mapped) {
-                PersonAvatar(name = label, size = 36.dp)
-            } else {
-                Box(
-                    Modifier.size(36.dp).background(c.bgTertiary, CircleShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        speaker.speaker.toString(),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = c.textSecondary,
-                    )
-                }
-            }
-            Spacer(Modifier.width(OmSpacing.md))
-            Column(Modifier.weight(1f)) {
+    val saving = speaker.speaker in state.saving
+    GroupRow(
+        Modifier
+            .clickable(
+                enabled = !saving,
+                onClickLabel = stringResource(if (speaker.mapped) R.string.recording_change_person else R.string.recording_choose_person),
+                role = Role.Button,
+            ) { onChoose(speaker.speaker) }
+            .testTag("recording-speaker-${speaker.speaker}"),
+    ) {
+        SpeakerAvatar(speaker, label)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(label, style = MaterialTheme.typography.bodyLarge, color = c.textPrimary)
+            QuietText(speakerDetail(speaker))
+            speaker.samples.firstOrNull()?.let { line ->
                 Text(
-                    when {
-                        speaker.isSelf && speaker.selfMatched -> stringResource(R.string.recording_you_by_voice)
-                        speaker.voiceMatched -> stringResource(R.string.recording_by_voice, label)
-                        else -> label
-                    },
-                    style = MaterialTheme.typography.titleSmall,
-                    color = c.textPrimary,
+                    "“$line”",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = c.textSecondary,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Text(
-                    "${formatTalkTime(speaker.talkMs)} · ${mappingLine(speaker)}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = c.textMuted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
             }
-            if (saving) OmSpinner(Modifier.size(18.dp), strokeWidth = 2.dp)
+            state.message?.takeIf { state.messageAbout == speaker.speaker }?.let { Problem(it) }
         }
-        if (speaker.samples.isNotEmpty()) {
-            Spacer(Modifier.height(OmSpacing.md))
-            Column(verticalArrangement = Arrangement.spacedBy(OmSpacing.xs)) {
-                speaker.samples.forEach { line ->
-                    Text(
-                        "“$line”",
-                        style = MaterialTheme.typography.bodyMedium.copy(fontStyle = FontStyle.Italic),
-                        color = c.textSecondary,
-                        maxLines = 3,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-        }
-        PersonSuggestions(suggestions, speaker.speaker, enabled = !saving, actions)
-        Spacer(Modifier.height(OmSpacing.sm))
-        // Text buttons keep the card compact; the negative offset lines their
-        // labels up with the text above while keeping the full touch target.
-        FlowRow(modifier = Modifier.offset(x = -OmSpacing.sm)) {
-            val padding = PaddingValues(horizontal = OmSpacing.sm, vertical = 0.dp)
-            if (!speaker.isSelf) {
-                TextButton(onClick = { onSetSelf(speaker.speaker) }, enabled = !saving, contentPadding = padding) {
-                    Text("This is me")
-                }
-            }
-            TextButton(onClick = { onChoosePerson(speaker.speaker) }, enabled = !saving, contentPadding = padding) {
-                Text("Choose person…")
-            }
-            TextButton(onClick = { onName(speaker.speaker) }, enabled = !saving, contentPadding = padding) {
-                Text("Name…")
-            }
-            if (speaker.mapped) {
-                TextButton(onClick = { onClear(speaker.speaker) }, enabled = !saving, contentPadding = padding) {
-                    Text("Clear", color = if (saving) c.textMuted else c.danger)
-                }
-            }
+        if (saving) {
+            OmSpinner(Modifier.size(18.dp), strokeWidth = 2.dp)
+        } else {
+            Icon(Icons.Outlined.ChevronRight, contentDescription = null, tint = c.textMuted, modifier = Modifier.size(20.dp))
         }
     }
 }
 
-/** The people on the owner's calendar at the time, offered for [speaker]. */
 @Composable
-private fun PersonSuggestions(
-    suggestions: List<RecordingSuggestion>,
-    speaker: Int,
-    enabled: Boolean,
-    actions: RecordingPageActions,
-) = suggestions.forEach { suggestion ->
-    RecordingPersonSuggestion(
-        suggestion = suggestion,
-        enabled = enabled,
-        onAccept = { actions.onAcceptPerson(speaker, suggestion) },
-        onDismiss = { actions.onDismissSuggestion(suggestion) },
-    )
+private fun SpeakerAvatar(speaker: RecordingSpeakerDto, label: String) {
+    val c = OmTheme.colors
+    when {
+        speaker.isSelf -> Box(Modifier.size(AvatarSize).background(c.accent, CircleShape), contentAlignment = Alignment.Center) {
+            Icon(Icons.Outlined.Person, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+        }
+        speaker.mapped -> PersonAvatar(name = label, size = AvatarSize)
+        else -> Box(Modifier.size(AvatarSize).background(c.bgTertiary, CircleShape), contentAlignment = Alignment.Center) {
+            Text(speaker.speaker.toString(), style = MaterialTheme.typography.labelLarge, color = c.textSecondary)
+        }
+    }
 }
+
+private val AvatarSize = 36.dp
+private val SmallAvatarSize = 28.dp
 
 /** Keeps the page's two halves and the sound in step with each other and with the screen. */
 @Composable
@@ -559,65 +426,109 @@ internal fun RecordingDeleteDialog(title: String, message: String, onDismiss: ()
     )
 }
 
-private fun mappingLine(speaker: RecordingSpeakerDto): String = when {
-    speaker.isSelf -> "your voice"
-    speaker.personId != null -> "one of your people"
-    speaker.name != null -> "a name you gave"
-    else -> "not named yet"
+/** How long they spoke, and where their name comes from when it is not one the owner picked among People. */
+@Composable
+private fun speakerDetail(speaker: RecordingSpeakerDto): String {
+    val time = LocalContext.current.resources.recordingLength(speaker.talkMs)
+    return when {
+        speaker.selfMatched || speaker.voiceMatched -> stringResource(R.string.recording_by_voice, time)
+        speaker.mapped && !speaker.isSelf && speaker.personId == null -> stringResource(R.string.recording_name_you_gave, time)
+        else -> time
+    }
 }
 
-/** The person picker's body: a search field and the matching people. */
+/**
+ * The person picker's body: a search field, whom the calendar suggests and the matching people. For a voice in a
+ * recording it is also where the owner says the voice is their own, or takes a name off it.
+ */
 @Composable
 fun PersonPickerContent(
     picker: PersonPickerState,
     onQueryChange: (String) -> Unit,
     onPick: (PersonSummary) -> Unit,
+    /** Takes the typed text as the name of someone who is not among the owner's people. */
+    onUseName: (String) -> Unit,
     modifier: Modifier = Modifier,
-    /** Takes the typed text as a name; null where a name is given another way. */
-    onUseName: ((String) -> Unit)? = null,
+    suggestions: List<RecordingSuggestion> = emptyList(),
+    onPickSuggestion: (RecordingSuggestion) -> Unit = {},
+    onDismissSuggestion: (RecordingSuggestion) -> Unit = {},
+    speaker: RecordingSpeakerDto? = null,
+    onThisIsMe: () -> Unit = {},
+    onRemoveName: () -> Unit = {},
 ) {
     val c = OmTheme.colors
+    val typed = picker.query.trim()
     Column(modifier.fillMaxWidth().padding(bottom = OmSpacing.lg)) {
         Text(
             when (picker.speaker) {
-                RecordingSpeakersViewModel.ALSO_PRESENT -> "Who else was there?"
+                RecordingSpeakersViewModel.ALSO_PRESENT -> stringResource(R.string.recording_who_else)
                 RecordingSpeakersViewModel.NEW_VOICE -> stringResource(R.string.recording_voice_add_title)
-                else -> "Who is speaker ${picker.speaker}?"
+                else -> stringResource(R.string.recording_who_is, picker.speaker)
             },
-            style = MaterialTheme.typography.titleMedium,
+            style = MaterialTheme.typography.titleLarge,
             color = c.textPrimary,
-            modifier = Modifier.padding(horizontal = OmSpacing.lg),
+            modifier = Modifier.padding(horizontal = OmSpacing.lg).semantics { heading() },
         )
         Spacer(Modifier.height(OmSpacing.md))
         OutlinedTextField(
             value = picker.query,
             onValueChange = onQueryChange,
-            placeholder = { Text("Search people") },
+            placeholder = { Text(stringResource(R.string.recording_search_people)) },
             leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
             singleLine = true,
             modifier = Modifier.fillMaxWidth().padding(horizontal = OmSpacing.lg),
         )
-        val typed = picker.query.trim()
-        if (onUseName != null && typed.isNotEmpty()) {
-            TextButton(onClick = { onUseName(typed) }, modifier = Modifier.padding(horizontal = OmSpacing.sm)) {
-                Text(stringResource(R.string.recording_use_as_name, typed))
+        Spacer(Modifier.height(OmSpacing.md))
+        LazyColumn(Modifier.fillMaxWidth().padding(horizontal = OmSpacing.lg).heightIn(min = 120.dp, max = 480.dp)) {
+            if (typed.isEmpty() && speaker != null) {
+                item(key = "speaker") {
+                    val me = stringResource(R.string.recording_this_is_me)
+                    val removeName = stringResource(R.string.recording_remove_name)
+                    RecordingGroup {
+                        if (!speaker.isSelf) action(me, Icons.Outlined.Person, Modifier.testTag("recording-this-is-me"), onClick = onThisIsMe)
+                        if (speaker.mapped) {
+                            action(removeName, Icons.Outlined.PersonRemove, Modifier.testTag("recording-remove-name"), danger = true, onClick = onRemoveName)
+                        }
+                    }
+                    Spacer(Modifier.height(OmSpacing.lg))
+                }
             }
-        }
-        Spacer(Modifier.height(OmSpacing.sm))
-        Box(Modifier.fillMaxWidth().heightIn(min = 120.dp)) {
-            when {
-                picker.results.isEmpty() && picker.searching ->
-                    LoadingRows(style = LoadingStyle.People, count = 2)
-                picker.results.isEmpty() -> Text(
-                    if (picker.failed) "People could not be searched. Try again." else "No one matches.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = if (picker.failed) c.danger else c.textMuted,
-                    modifier = Modifier.align(Alignment.Center).padding(OmSpacing.lg),
-                )
-                else -> LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
-                    items(picker.results, key = { it.id }) { person ->
-                        PersonRow(person, onPick)
-                        HorizontalDivider(color = c.border, modifier = Modifier.padding(start = 68.dp))
+            if (typed.isEmpty() && suggestions.isNotEmpty()) {
+                item(key = "calendar") {
+                    RecordingGroup(stringResource(R.string.recording_on_your_calendar)) {
+                        suggestions.forEach { suggestion ->
+                            row(AvatarSize) {
+                                RecordingPersonSuggestion(
+                                    suggestion,
+                                    onAccept = { onPickSuggestion(suggestion) },
+                                    onDismiss = { onDismissSuggestion(suggestion) },
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(OmSpacing.lg))
+                }
+            }
+            if (typed.length in 1..SpeakerMapping.MAX_NAME_LENGTH) {
+                item(key = "name") {
+                    val useName = stringResource(R.string.recording_use_as_name, typed)
+                    RecordingGroup {
+                        action(useName, Icons.Outlined.Edit, Modifier.testTag("recording-use-name")) { onUseName(typed) }
+                    }
+                    Spacer(Modifier.height(OmSpacing.lg))
+                }
+            }
+            item(key = "people") {
+                when {
+                    picker.results.isEmpty() && picker.searching -> LoadingRows(style = LoadingStyle.People, count = 2)
+                    picker.results.isEmpty() -> Text(
+                        stringResource(if (picker.failed) R.string.recording_people_failed else R.string.recording_nobody_matches),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (picker.failed) c.danger else c.textMuted,
+                        modifier = Modifier.padding(OmSpacing.xs),
+                    )
+                    else -> RecordingGroup(stringResource(R.string.recording_people)) {
+                        picker.results.forEach { person -> row(AvatarSize) { PersonRow(person, onPick) } }
                     }
                 }
             }
@@ -626,70 +537,18 @@ fun PersonPickerContent(
 }
 
 @Composable
-private fun PersonRow(person: PersonSummary, onPick: (PersonSummary) -> Unit) {
-    val c = OmTheme.colors
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clickable { onPick(person) }
-            .padding(horizontal = OmSpacing.lg, vertical = OmSpacing.md),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        PersonAvatar(name = person.displayName, size = 36.dp)
-        Spacer(Modifier.width(OmSpacing.md))
-        Column(Modifier.weight(1f)) {
-            Text(
-                person.displayName,
-                style = MaterialTheme.typography.bodyLarge,
-                color = c.textPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+private fun PersonRow(person: PersonSummary, onPick: (PersonSummary) -> Unit) = GroupRow(Modifier.clickable(role = Role.Button) { onPick(person) }) {
+    PersonAvatar(name = person.displayName, size = AvatarSize)
+    Column(Modifier.weight(1f)) {
+        Text(person.displayName, style = MaterialTheme.typography.bodyLarge, color = OmTheme.colors.textPrimary)
+        if (person.documentCount > 0) {
+            QuietText(
+                if (person.documentCount == 1) {
+                    stringResource(R.string.recording_one_item)
+                } else {
+                    stringResource(R.string.recording_items, person.documentCount)
+                },
             )
-            if (person.documentCount > 0) {
-                Text(
-                    "${person.documentCount} ${if (person.documentCount == 1) "item" else "items"}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = c.textMuted,
-                )
-            }
         }
     }
-}
-
-@Composable
-private fun NameSpeakerDialog(
-    speaker: Int,
-    initial: String,
-    onDismiss: () -> Unit,
-    onSave: (String) -> Unit,
-    alsoPresent: Boolean = false,
-) {
-    var text by rememberSaveable(speaker) { mutableStateOf(initial) }
-    val valid = text.trim().length in 1..SpeakerMapping.MAX_NAME_LENGTH
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(if (alsoPresent) "Someone who was there" else "Name speaker $speaker") },
-        text = {
-            Column {
-                Text(
-                    "For someone who is not among your people in Omnesis.",
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-                Spacer(Modifier.height(OmSpacing.md))
-                OutlinedTextField(
-                    value = text,
-                    onValueChange = { text = it.take(SpeakerMapping.MAX_NAME_LENGTH) },
-                    label = { Text("Name") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = { onSave(text) }, enabled = valid) { Text("Save") }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
-        },
-    )
 }

@@ -7,9 +7,15 @@ import XCTest
 
 /// The gateway settings screens, from Settings → Gateway settings.
 extension PreviewSnapshotTests {
-    private func gatewaySettings(_ view: some View, _ name: String, height: CGFloat = 852) {
+    private func gatewaySettings(
+        _ view: some View,
+        _ name: String,
+        height: CGFloat = 852,
+        status: StatusSnapshot = PreviewMocks.statusSnapshot,
+        type: DynamicTypeSize = .large
+    ) {
         snapshot(
-            NavigationStack { view }.environment(AppStore.preview(statusSnapshot: PreviewMocks.statusSnapshot)),
+            NavigationStack { view }.environment(AppStore.preview(statusSnapshot: status)).dynamicTypeSize(type),
             name: "gateway-\(name)",
             size: CGSize(width: 393, height: height),
             ignoresSafeArea: true,
@@ -20,9 +26,13 @@ extension PreviewSnapshotTests {
     /// One case for all of them, so one filter draws the whole set.
     func testGatewaySettingsScreens() {
         gatewaySettings(GatewaySettingsHomeView(), "hub")
+        gatewaySettings(GatewaySettingsHomeView(), "hub-notices", status: PreviewMocks.statusNeedingAttention)
         gatewaySettings(StandingInstructionsView(preview: PreviewMocks.instructionsConflict), "instructions-conflict")
         gatewaySettings(StandingInstructionsView(preview: PreviewMocks.instructionsNone), "instructions-none")
         gatewaySettings(StorageSettingsView(resource: PreviewMocks.storage()), "storage", height: 1500)
+        gatewaySettings(StorageSettingsView(resource: PreviewMocks.storage()), "storage-large", height: 2000, type: .accessibility1)
+        gatewaySettings(StorageLimitView(resource: PreviewMocks.storage()), "storage-limit")
+        gatewaySettings(StorageMeasurementView(resource: PreviewMocks.storage()), "storage-details")
         gatewaySettings(
             StorageSettingsView(resource: PreviewMocks.storage(pressure: "blocked", working: true)),
             "storage-blocked",
@@ -56,12 +66,11 @@ extension PreviewSnapshotTests {
         gatewaySettings(McpAddressesView(resource: PreviewMocks.connectivity()), "mcp", height: 1150)
     }
 
-    func testGatewaySettingsTailscaleModelAndAccountScreens() {
+    func testGatewaySettingsTailscaleAndAccountScreens() {
         gatewaySettings(OwnAddressView(resource: PreviewMocks.connectivity(), check: PreviewMocks.addressCheck), "own-address")
         gatewaySettings(HostTailscaleView(resource: PreviewMocks.connectivity()), "host-tailscale")
         gatewaySettings(TailscaleDeviceView(resource: PreviewMocks.connectivity()), "tailscale-device", height: 1250)
         gatewaySettings(TailscaleDeviceView(resource: PreviewMocks.connectivity(device: "needs-sign-in")), "tailscale-sign-in")
-        gatewaySettings(ModelProviderCardsPreview(), "model-extras", height: 1250)
         gatewaySettings(
             OmnesisAccountView(model: OmnesisAccountModel(status: PreviewMocks.cloudRelayInviteOnly), client: nil),
             "account-invite"

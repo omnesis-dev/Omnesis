@@ -4,13 +4,14 @@
 package dev.omnesis.android.ui.sources
 
 import android.content.res.Resources
+import androidx.annotation.StringRes
 import dev.omnesis.android.R
+import dev.omnesis.android.transport.SourceMultiDeviceMode
 import dev.omnesis.android.transport.dto.DeviceRecord
 import dev.omnesis.android.transport.dto.HistoryImportSpec
 import dev.omnesis.android.transport.dto.ResyncMode
 import dev.omnesis.android.transport.dto.SerializedDescriptor
 import dev.omnesis.android.transport.dto.SourceActionAnswer
-import dev.omnesis.android.transport.SourceMultiDeviceMode
 import dev.omnesis.android.transport.dto.SourceRecord
 import dev.omnesis.android.transport.dto.SourceResyncOutcome
 import dev.omnesis.android.transport.dto.SourceSyncOutcome
@@ -25,7 +26,15 @@ import dev.omnesis.android.transport.sharesHosts
 // What a source's screen offers about the devices that host it, and the words that say where a
 // sync or a resync went. The gateway decides what each source allows.
 
-data class DeviceChoice(val id: String, val name: String)
+data class DeviceChoice(
+    val id: String,
+    val name: String,
+    /** Not connected right now; it takes a change once it is back. */
+    val offline: Boolean = false,
+)
+
+/** What a change does, in a sentence or two, and the rarer consequences behind it. */
+internal data class ConsequenceText(val text: String, val details: String? = null)
 
 /** What a source offers beyond pausing, resyncing and removing it. */
 data class SourceAdminUi(
@@ -42,7 +51,15 @@ data class SourceAdminUi(
     val historyImport: HistoryImportSpec? = null,
     /** Paired browsers collect this source, under the gateway's page-capture policy. */
     val capturesPages: Boolean = false,
-)
+    /** The changes to the source's devices it offers, in the order shown. */
+    val hostChanges: List<HostChange> = emptyList(),
+) {
+    internal fun candidates(change: HostChange): List<DeviceChoice> = when (change) {
+        HostChange.Join -> join
+        HostChange.Detach -> members
+        HostChange.Move -> move
+    }
+}
 
 /** The setup guide of the source types browsers collect. */
 private const val BROWSER_SETUP_GUIDE = "browser-extension"
@@ -54,18 +71,28 @@ internal fun sourceAdminUi(
     thisDeviceId: String?,
 ): SourceAdminUi {
     val names = devices.associate { it.id to it.name }
-    fun choice(id: String) = DeviceChoice(id, names[id]?.takeIf(String::isNotBlank) ?: shortDeviceId(id))
+    val offline = devices.filter { it.online == false }.map { it.id }.toSet()
+    fun choice(id: String) = DeviceChoice(id, names[id]?.takeIf(String::isNotBlank) ?: shortDeviceId(id), id in offline)
+    val members = record.hostDeviceIds().map(::choice)
+    val join = joinCandidates(record, devices).map { choice(it.id) }
+    val move = moveCandidates(record, descriptor, devices).map { choice(it.id) }
     return SourceAdminUi(
         // A phone's own source is synced by this app, whatever sends it elsewhere.
         canSync = !record.pushBased || (thisDeviceId != null && record.hosts(thisDeviceId)),
         sharesHosts = record.sharesHosts,
-        members = record.hostDeviceIds().map(::choice),
-        join = joinCandidates(record, devices).map { choice(it.id) },
-        move = moveCandidates(record, descriptor, devices).map { choice(it.id) },
+        members = members,
+        join = join,
+        move = move,
         detachDeletes = record.keepsPerDeviceData,
         memberModes = memberResyncModes(record),
         historyImport = descriptor?.historyImport?.takeUnless { record.archived },
         capturesPages = !record.archived && descriptor?.setupGuide == BROWSER_SETUP_GUIDE,
+        hostChanges = listOfNotNull(
+            // A source whose devices were all forgotten offers this only while some device can take it.
+            HostChange.Join.takeIf { record.sharesHosts && (!record.archived || join.isNotEmpty()) },
+            HostChange.Detach.takeIf { record.sharesHosts && !record.archived && members.size > 1 },
+            HostChange.Move.takeIf { move.isNotEmpty() },
+        ),
     )
 }
 
@@ -101,13 +128,16 @@ data class SourceActionNote(val kind: Kind, val names: Map<String, String>) {
     sealed interface Kind {
         data class Answered(val answer: SourceActionAnswer) : Kind
 
-        data class Moved(val sourceId: String, val deviceId: String) : Kind
+        data class Moved(val sourceName: String, val deviceId: String) : Kind
     }
+
+    /** Whether part of what was asked did not happen. */
+    val failed: Boolean get() = (kind as? Kind.Answered)?.answer?.failedSomewhere == true
 
     private fun nameOf(id: String) = names[id]?.takeIf(String::isNotBlank) ?: shortDeviceId(id)
 
     fun text(res: Resources): String = when (kind) {
-        is Kind.Moved -> res.getString(R.string.source_admin_move_done, kind.sourceId, nameOf(kind.deviceId))
+        is Kind.Moved -> res.getString(R.string.source_admin_move_done, kind.sourceName, nameOf(kind.deviceId))
         is Kind.Answered -> when (kind.answer) {
             is SourceActionAnswer.Sync -> syncText(res, kind.answer.outcome)
             is SourceActionAnswer.Resync -> resyncText(res, kind.answer.outcome)
@@ -176,25 +206,44 @@ data class SourceActionNote(val kind: Kind, val names: Map<String, String>) {
     }
 }
 
-/** What joining, leaving or moving does, once a device is picked. */
-internal fun hostChangeBody(res: Resources, change: HostChange, sourceId: String, admin: SourceAdminUi, device: DeviceChoice): String =
-    when (change) {
-        HostChange.Join -> res.getString(
+/** What adding, removing or changing to [device] does, once it is picked. */
+internal fun consequence(
+    res: Resources,
+    change: HostChange,
+    sourceName: String,
+    admin: SourceAdminUi,
+    device: DeviceChoice,
+): ConsequenceText = when (change) {
+    HostChange.Join -> ConsequenceText(
+        res.getString(
             if (admin.members.size > 1) R.string.source_admin_join_body_many else R.string.source_admin_join_body_one,
-            device.name, sourceId,
-        )
-        HostChange.Detach -> res.getString(
+            device.name, sourceName,
+        ),
+    )
+    HostChange.Detach -> ConsequenceText(
+        res.getString(
             if (admin.detachDeletes) R.string.source_admin_detach_partitioned else R.string.source_admin_detach_shared,
-            device.name, sourceId,
-        ) + " " + res.getString(R.string.source_admin_detach_tail)
-        HostChange.Move -> res.getString(
+            device.name, sourceName,
+        ),
+        listOfNotNull(
+            res.getString(R.string.source_admin_detach_shared_details).takeUnless { admin.detachDeletes },
+            res.getString(R.string.source_admin_detach_details),
+        ).joinToString(" "),
+    )
+    HostChange.Move -> ConsequenceText(
+        res.getString(
             R.string.source_admin_move_body,
-            device.name, sourceId, admin.members.firstOrNull()?.name ?: res.getString(R.string.source_admin_the_device),
-        )
-    }
+            device.name, sourceName, admin.members.firstOrNull()?.name ?: res.getString(R.string.source_admin_the_device),
+        ),
+    )
+}
 
 /** A change to which devices host a source. */
-enum class HostChange { Join, Detach, Move }
+enum class HostChange(@StringRes internal val menu: Int) {
+    Join(R.string.source_admin_join_menu),
+    Detach(R.string.source_admin_detach_menu),
+    Move(R.string.source_admin_move_menu),
+}
 
 /** The gateway's guarantee behind a source's coverage, in words; null for one this build does not know. */
 internal fun coverageGuarantee(watermark: SourceWatermark): Int? = when (watermark.guarantee) {

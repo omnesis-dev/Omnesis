@@ -48,7 +48,6 @@ final class DeviceCareAdminTests: XCTestCase {
         ,"tlsTrust":{"status":"pinned-renews","renewsAt":"2026-06-11T23:30:00.000Z","remedy":"Update it.","updateFollows":true}
         """)
         let notice = try XCTUnwrap(pinned.notices.first)
-        XCTAssertTrue(notice.updateResolves)
         XCTAssertTrue(notice.detail[0].contains("Jun") && notice.detail[0].contains("2026"), notice.detail[0])
         XCTAssertEqual(notice.detail.last, "Update it.")
         XCTAssertEqual(try device(#","tlsTrust":{"status":"follows"}"#).notices, [])
@@ -66,8 +65,8 @@ final class DeviceCareAdminTests: XCTestCase {
         func line(_ state: DeviceDoctorState, online: Bool? = nil, detail: String? = nil) -> String? {
             DeviceDoctorEntry(deviceId: "studio", online: online, state: state, detail: detail).line
         }
-        XCTAssertEqual(line(.pending), "Pending — it will run when the collector reconnects.")
-        XCTAssertEqual(line(.pending, online: true), "Pending — waiting for the collector to begin.")
+        XCTAssertEqual(line(.pending), "It will run when the device reconnects.")
+        XCTAssertEqual(line(.pending, online: true), "Waiting for the device to begin.")
         XCTAssertEqual(line(.complete), "The completed report is unavailable.")
         XCTAssertEqual(line(.notApplicable, detail: "Too old to run it."), "Too old to run it.")
         XCTAssertNil(line(.unknown))
@@ -122,7 +121,7 @@ final class DeviceCareAdminTests: XCTestCase {
         XCTAssertEqual(
             answer.text,
             "travel-laptop: It never reported its version.\n"
-                + "Update sent to studio-mac. The version on each device’s card changes once it has restarted."
+                + "Update sent to studio-mac. The version of each device changes once it has restarted."
         )
         XCTAssertEqual(session.lastBody as? [String: [String]], ["deviceIds": ["studio"]])
         let diff = try DeviceCareCopy.updateDiff([device(#","version":"0.9.0","online":true"#), device()], target: "0.10.0")

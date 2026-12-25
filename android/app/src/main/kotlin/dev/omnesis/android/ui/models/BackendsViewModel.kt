@@ -98,7 +98,8 @@ class BackendsViewModel @Inject constructor(
     }
 
     fun load() {
-        _state.update { Loadable.Loading }
+        // What is on screen stays there while it is read again.
+        _state.update { if (it is Loadable.Content) it else Loadable.Loading }
         viewModelScope.launch {
             runCatching {
                 val admin = session.requireSession().admin

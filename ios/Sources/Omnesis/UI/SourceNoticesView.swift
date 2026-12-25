@@ -108,15 +108,6 @@ extension AppStore {
         return entries
     }
 
-    /// The host label of a Sources row: "Gateway" for an internal source,
-    /// "N devices" for one several devices contribute to, otherwise the host.
-    func sourceRowHostLabel(for source: SourceRecord, status: SourceSyncStatus?) -> String? {
-        if isInternalSource(source.id) { return "Gateway" }
-        if source.archived { return source.archivedDevices.map(\.name).joined(separator: ", ") }
-        let deviceCount = max(status?.members?.count ?? 0, source.hostDeviceIds.count)
-        return deviceCount > 1 ? "\(deviceCount) devices" : deviceNamesById[source.deviceId]
-    }
-
     /// A device's name, or a shortened id when the name is not known yet
     /// (`isResolved` false), or "Unknown device" for no id at all.
     func deviceDisplayName(_ deviceId: String?) -> (name: String, isResolved: Bool) {
@@ -190,48 +181,6 @@ struct SourceNoticeIcons: View {
         SourceNotice.Severity.allCases.reversed().compactMap { severity in
             let count = notices.filter { $0.severity == severity }.count
             return count > 0 ? (severity, count) : nil
-        }
-    }
-}
-
-/// A single icon standing for every device's notices on a surface too narrow
-/// for one per device: the most severe glyph, with the total count. Opens the
-/// sheet with one section per device. The presentation is bound so the row
-/// holding it can open the same sheet from an accessibility action.
-@available(iOS 17.0, *)
-struct SourceNoticeSummaryIcon: View {
-    let sections: [SourceNoticeSection]
-    @Binding var presentation: SourceNoticesPresentation?
-
-    var body: some View {
-        let all = sections.flatMap(\.notices)
-        HStack(spacing: 0) {
-            if let worst = all.map(\.severity).max() {
-                NoticeGlyphButton(
-                    severity: worst,
-                    count: all.count,
-                    label: sourceNoticeSummaryLabel(all, deviceNames: sections.compactMap(\.deviceName))
-                ) {
-                    presentation = SourceNoticesPresentation(sections: sections)
-                }
-            }
-        }
-        .sheet(item: $presentation) { SourceNoticesSheet(sections: $0.sections) }
-    }
-}
-
-extension View {
-    /// Offer "Show notices" to VoiceOver on a row whose notice icon sits
-    /// inside a NavigationLink, where the icon is not separately reachable.
-    func sourceNoticesAccessibilityAction(
-        sections: [SourceNoticeSection],
-        presentation: Binding<SourceNoticesPresentation?>
-    )
-        -> some View {
-        accessibilityActions {
-            if sections.contains(where: { !$0.notices.isEmpty }) {
-                Button("Show notices") { presentation.wrappedValue = SourceNoticesPresentation(sections: sections) }
-            }
         }
     }
 }
@@ -350,8 +299,8 @@ private struct NoticeEntry: View {
 
 #if DEBUG
 /// Every icon arrangement on one canvas, for the preview and the snapshot:
-/// per-severity groups, a double-digit count, an older gateway's derived
-/// notice, and the list row's single summary icon.
+/// per-severity groups, a double-digit count and an older gateway's derived
+/// notice.
 @available(iOS 17.0, *)
 struct SourceNoticeIconsGallery: View {
     var body: some View {
@@ -360,10 +309,6 @@ struct SourceNoticeIconsGallery: View {
             row("travel-laptop", SourceNoticeIcons(notices: PreviewMocks.noticesTravelMacBook, deviceName: "travel-laptop"))
             row("archive-server", SourceNoticeIcons(notices: PreviewMocks.noticesMany, deviceName: "archive-server"))
             row("older gateway", SourceNoticeIcons(notices: PreviewMocks.noticesLegacy, deviceName: "mac-mini"))
-            row(
-                "2 devices",
-                SourceNoticeSummaryIcon(sections: PreviewMocks.noticeSectionsMultiMember, presentation: .constant(nil))
-            )
         }
         .padding()
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
