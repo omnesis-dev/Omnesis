@@ -33,7 +33,11 @@ import java.net.Socket
 class SignInReturnTest {
     @get:Rule
     val onFailure = object : TestWatcher() {
-        override fun failed(e: Throwable, description: Description) = phone.shot("failed-${description.methodName}")
+        override fun failed(e: Throwable, description: Description) {
+            phone.shot("failed-${description.methodName}")
+            // Its page would stand in the way of the next test.
+            phone.shell("am force-stop $CHROME")
+        }
     }
 
     @Before

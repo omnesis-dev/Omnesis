@@ -103,8 +103,9 @@ run() {
   adb shell settings put global hide_error_dialogs 1
   adb shell input keyevent KEYCODE_WAKEUP
   adb shell wm dismiss-keyguard || true
-  # Chrome reads its command line only while it is the app being debugged.
-  adb shell "echo 'chrome --disable-fre --no-first-run --no-default-browser-check' > /data/local/tmp/chrome-command-line"
+  # Chrome reads its command line only while it is the app being debugged. By itself it describes
+  # a page to other apps, such as these tests, only some of the time.
+  adb shell "echo 'chrome --disable-fre --no-first-run --no-default-browser-check --force-renderer-accessibility --disable-features=AutoDisableAccessibility' > /data/local/tmp/chrome-command-line"
   adb shell am set-debug-app --persistent com.android.chrome
   adb shell am force-stop com.android.chrome
   # The sign-in page is served on the host's loopback, where a browser takes plain http.
