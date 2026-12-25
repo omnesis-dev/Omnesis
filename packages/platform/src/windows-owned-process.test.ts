@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { Readable } from "node:stream";
 import { describe, expect, it } from "vitest";
 import { WindowsJobControl } from "./windows-job-control.js";
@@ -59,6 +62,50 @@ function invocation(control: WindowsJobControl, crash = false) {
     },
   };
 }
+
+// Reports a started job, then exits while a process it started keeps its
+// stdout and stderr open: what a process spawned elsewhere looks like when it
+// inherited the helper's pipe handles.
+const pipeHolderSource = String.raw`
+const { spawn } = require('node:child_process');
+const { writeFileSync } = require('node:fs');
+process.stderr.write('OMNESIS_JOB:0\n');
+const holder = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], {
+  stdio: ['ignore', 'inherit', 'inherit'],
+  detached: true,
+});
+writeFileSync(process.env.HOLDER_PID_FILE, String(holder.pid));
+holder.unref();
+process.exit(0);
+`;
+
+describe("owned process pipes held by another process", () => {
+  it("settles at its deadline once the helper exited, naming the open output", async () => {
+    const pidFile = join(mkdtempSync(join(tmpdir(), "omnesis-pipe-holder-")), "pid");
+    const env = { ...process.env, HOLDER_PID_FILE: pidFile };
+    try {
+      // Without releasing its output the run settles only when the holder exits,
+      // a minute later, so the test's own timeout fails it.
+      const result = await runWindowsOwnedProcess(
+        { command: process.execPath, args: ["-e", pipeHolderSource] },
+        Buffer.alloc(0),
+        { env, timeoutMs: 5_000 },
+      );
+      expect(result.failure).toBe("timeout");
+      expect(result.helperExitedAfterMs).toBeGreaterThanOrEqual(0);
+    } finally {
+      const holder = Number(readFileSync(pidFile, "utf8"));
+      if (holder > 0) {
+        try {
+          process.kill(holder, "SIGKILL");
+        } catch {
+          // Already gone.
+        }
+      }
+      rmSync(dirname(pidFile), { recursive: true, force: true });
+    }
+  }, 30_000);
+});
 
 describe("owned process control at the Node boundary", () => {
   it("delivers bounded acknowledged stdout and preserves the authenticated join result", async () => {

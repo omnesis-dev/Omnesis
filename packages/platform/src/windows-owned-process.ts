@@ -37,6 +37,12 @@ export interface WindowsJobResult {
   failureMessage?: string;
   /** Present when owned-process join failed; a rejected promise may carry an undefined reason. */
   cleanupFailure?: unknown;
+  /**
+   * On a timeout, when the helper process had itself exited: milliseconds from
+   * spawn to its exit. A timeout with this set means the helper finished but its
+   * output pipes stayed open, held by another process.
+   */
+  helperExitedAfterMs?: number;
 }
 
 const STDERR_LIMIT = 4_000;
@@ -56,7 +62,16 @@ export type WindowsJobProcess = ChildProcessWithoutNullStreams & {
   /** Native JOINED, helper close and all authenticated control/input cleanup. */
   jobClosed: Promise<void>;
 };
-type JobProcess = ChildProcess & { jobReady: Promise<void>; jobClosed: Promise<void> };
+type JobProcess = ChildProcess & {
+  jobReady: Promise<void>;
+  jobClosed: Promise<void>;
+  /**
+   * Destroy this side of the helper's output pipes. A process spawned elsewhere at the
+   * same moment can inherit the helper's pipe handles and hold them open after
+   * the helper exits, and `close` waits for every output pipe to end.
+   */
+  releaseOutput: () => void;
+};
 type SpawnOptions = Pick<WindowsJobOptions, "cwd" | "env" | "stdout" | "captureStdout">;
 
 export interface WindowsOwnedInvocation {
@@ -107,9 +122,15 @@ export function spawnWindowsOwnedProcess(
   const jobClosed =
     control?.closed ?? new Promise<void>((resolve) => child.once("close", () => resolve()));
   void jobClosed.catch(() => {});
-  const proc: JobProcess = Object.assign(child, { jobReady, jobClosed });
+  const rawInput = child.stdin!;
+  const rawStderr = child.stderr!;
+  const rawStdout = child.stdout;
+  const releaseOutput = (): void => {
+    rawStdout?.destroy();
+    rawStderr.destroy();
+  };
+  const proc: JobProcess = Object.assign(child, { jobReady, jobClosed, releaseOutput });
   void control?.failed.catch((error: unknown) => rejectReady(error));
-  const rawInput = proc.stdin!;
   const gatedInput = control ? new PassThrough() : undefined;
   if (control && gatedInput) {
     proc.stdin = gatedInput;
@@ -122,7 +143,6 @@ export function spawnWindowsOwnedProcess(
     });
     rawInput.on("error", () => gatedInput.destroy());
   }
-  const rawStderr = proc.stderr!;
   const stderr = new PassThrough();
   proc.stderr = stderr;
   proc.stdio[2] = stderr;
@@ -246,6 +266,8 @@ export function runWindowsOwnedProcess(
     let publicationFailed = false;
     let proc: JobProcess | undefined;
     let inputStopTimer: NodeJS.Timeout | undefined;
+    const spawnedAt = process.hrtime.bigint();
+    let helperExitedAfterMs: number | undefined;
     const finish = (code: number | null, signal: string | null): void => {
       if (finished) return;
       finished = true;
@@ -279,6 +301,9 @@ export function runWindowsOwnedProcess(
           ...(failure ? { failure } : {}),
           ...(failureMessage ? { failureMessage } : {}),
           ...(cleanupFailed ? { cleanupFailure } : {}),
+          ...(failure === "timeout" && helperExitedAfterMs !== undefined
+            ? { helperExitedAfterMs }
+            : {}),
         });
       });
     };
@@ -286,6 +311,7 @@ export function runWindowsOwnedProcess(
       failure ??= reason;
       output.stop();
       if (!finished) proc?.kill("SIGKILL");
+      if (reason === "timeout" && !finished) proc?.releaseOutput();
     };
     const onAbort = (): void => stop("aborted");
     const onInputError = (): void => {
@@ -372,6 +398,11 @@ export function runWindowsOwnedProcess(
     proc.on("error", (error) => {
       failure ??= "spawn";
       failureMessage = error.message;
+    });
+    proc.once("exit", () => {
+      // Only an exit before the deadline: a kill at the deadline proves nothing.
+      if (failure === undefined)
+        helperExitedAfterMs = Number((process.hrtime.bigint() - spawnedAt) / 1_000_000n);
     });
     proc.on("close", (code, signal) => {
       void proc!.jobClosed.then(
