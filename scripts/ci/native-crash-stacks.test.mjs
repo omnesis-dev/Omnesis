@@ -97,7 +97,9 @@ describe("native-crash-stacks.sh", () => {
 
   // gdb names nothing for a frame in anonymous memory; the report must say
   // whether it is a copied V8 builtin, other generated code, or a library.
-  test.skipIf(!hasTool("gdb") || !hasTool("cc"))(
+  // The crash program and its core dumps are Linux's (mmap, ELF cores), like
+  // the CI step the script serves; a Windows runner can have gdb and cc too.
+  test.skipIf(process.platform !== "linux" || !hasTool("gdb") || !hasTool("cc"))(
     "report names the memory behind each crashed frame",
     () => {
       const temp = mkdtempSync(join(tmpdir(), "native-crash-stacks-"));
