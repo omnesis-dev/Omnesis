@@ -281,9 +281,9 @@ export function mountSourceRoutes(app: RouteApp, deps: AdminRoutesDeps): void {
     validateJson(setCredentialsBody),
     async (c) => {
       const fileKey = c.req.param("fileKey");
-      const { deviceId: requested, fields } = c.req.valid("json");
+      const { deviceId: requested, fields, keepSaved } = c.req.valid("json");
       return wsProxy(c, requested, resolveCollectorDeviceId, wsServer, (deviceId) =>
-        wsServer!.sendCommand(deviceId, "credentials.set", { fileKey, fields }, 10_000),
+        wsServer!.sendCommand(deviceId, "credentials.set", { fileKey, fields, keepSaved }, 10_000),
       );
     },
   );

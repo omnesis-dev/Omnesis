@@ -7,8 +7,11 @@
  * / source.validate-param / source.add / sources.snapshot.request.
  */
 
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, test, expect } from "vitest";
-import { makeCommand } from "@omnesis/core";
+import { makeCommand, readProviderCredentials, writeProviderCredentials } from "@omnesis/core";
 import { AccountId, ProviderType, SourceType } from "@omnesis/types";
 import { config as configSchema, defineSource } from "@omnesis/source-sdk";
 import { createSourceWsHandlers, endedFlowOutcome } from "./source-ws-handlers.js";
@@ -545,9 +548,6 @@ describe("source-ws-handlers (descriptors / credentials)", () => {
   });
 
   test("credentials.status lists the accounts the credential broker holds", async () => {
-    const { mkdtempSync, rmSync } = await import("node:fs");
-    const { tmpdir } = await import("node:os");
-    const { join } = await import("node:path");
     const { writeBrokerBinding } = await import("@omnesis/core");
     const dir = mkdtempSync(join(tmpdir(), "omnesis-ws-broker-"));
     try {
@@ -589,9 +589,6 @@ describe("source-ws-handlers (descriptors / credentials)", () => {
   });
 
   test("auth.begin refuses to renew an account the credential broker holds", async () => {
-    const { mkdtempSync, rmSync } = await import("node:fs");
-    const { tmpdir } = await import("node:os");
-    const { join } = await import("node:path");
     const { writeBrokerBinding } = await import("@omnesis/core");
     const dir = mkdtempSync(join(tmpdir(), "omnesis-ws-broker-"));
     try {
@@ -709,6 +706,87 @@ describe("source-ws-handlers (descriptors / credentials)", () => {
         }),
       ),
     ).rejects.toThrow(/digits/);
+  });
+
+  test("credentials.set with keepSaved changes only the fields it names", async () => {
+    const configDir = mkdtempSync(join(tmpdir(), "omnesis-creds-"));
+    try {
+      const credSpec = {
+        fileKey: "test-cred",
+        required: true,
+        fields: [
+          { name: "client_id", label: "Client ID" },
+          { name: "client_secret", label: "Client secret", secret: true },
+          { name: "sign_in_page", label: "Sign-in page", required: false },
+        ],
+        wizard: { intro: "x", why: "y", estMinutes: 1, steps: [] },
+      };
+      const manager = fakeManager({ descriptors: [fakeDescriptor({ credentials: credSpec })] });
+      Object.assign(manager, { getConfigDir: () => configDir });
+      const handlers = createSourceWsHandlers({
+        sourceManager: manager as never,
+        gateway: fakeGateway,
+        emitEvent: () => {},
+      });
+      const set = (fields: Record<string, string>, keepSaved?: boolean) =>
+        handlers.handle(
+          makeCommand("credentials.set", { fileKey: "test-cred", fields, keepSaved }),
+        );
+      const page = "https://signin.example.com/return";
+
+      await expect(set({ sign_in_page: page }, true)).rejects.toThrow(/Client ID.*required/);
+      await set({ client_id: "id", client_secret: "secret" });
+      await expect(set({ sign_in_page: page })).rejects.toThrow(/required/);
+
+      await set({ sign_in_page: page }, true);
+      expect(await readProviderCredentials("test-cred", configDir)).toEqual({
+        client_id: "id",
+        client_secret: "secret",
+        sign_in_page: page,
+      });
+      await set({ sign_in_page: "" }, true);
+      expect(await readProviderCredentials("test-cred", configDir)).toEqual({
+        client_id: "id",
+        client_secret: "secret",
+      });
+    } finally {
+      rmSync(configDir, { recursive: true, force: true });
+    }
+  });
+
+  test("credentials.set with keepSaved keeps a value no field declares", async () => {
+    const configDir = mkdtempSync(join(tmpdir(), "omnesis-creds-"));
+    try {
+      const credSpec = {
+        fileKey: "test-cred",
+        required: true,
+        fields: [
+          { name: "client_id", label: "Client ID" },
+          { name: "sign_in_page", label: "Sign-in page", required: false },
+        ],
+        wizard: { intro: "x", why: "y", estMinutes: 1, steps: [] },
+      };
+      const manager = fakeManager({ descriptors: [fakeDescriptor({ credentials: credSpec })] });
+      Object.assign(manager, { getConfigDir: () => configDir });
+      const handlers = createSourceWsHandlers({
+        sourceManager: manager as never,
+        gateway: fakeGateway,
+        emitEvent: () => {},
+      });
+      const byHand = { client_id: "id", redirect_uri: "http://localhost:4000/callback" };
+      await writeProviderCredentials("test-cred", byHand, configDir);
+      const page = "https://signin.example.com/return";
+      const fields = { sign_in_page: page };
+      await handlers.handle(
+        makeCommand("credentials.set", { fileKey: "test-cred", fields, keepSaved: true }),
+      );
+      expect(await readProviderCredentials("test-cred", configDir)).toEqual({
+        ...byHand,
+        sign_in_page: page,
+      });
+    } finally {
+      rmSync(configDir, { recursive: true, force: true });
+    }
   });
 
   test("credentials.clear rejects unknown fileKey", async () => {

@@ -134,6 +134,7 @@ export function CredentialsWizard({ entry, deviceId, saveCredentials, collectOnl
     for (const f of expandedSpec.fields) {
       const v = (fields[f.name] ?? "").trim();
       if (!v) {
+        if (f.required === false) continue;
         next[f.name] = t("sources.creds.required", { label: f.label });
         ok = false;
         continue;
@@ -222,11 +223,13 @@ export function CredentialsWizard({ entry, deviceId, saveCredentials, collectOnl
       </div>
       ${expandedSpec.fields.map((field) => html`
         <div class="creds-wizard-field" key=${field.name}>
-          <label class="creds-wizard-field-label" for=${`${fieldsId}-${field.name}`}>${field.label}</label>
+          <label class="creds-wizard-field-label" for=${`${fieldsId}-${field.name}`}>
+            ${field.required === false ? t("sources.creds.optional", { label: field.label }) : field.label}
+          </label>
           <input
             id=${`${fieldsId}-${field.name}`}
             class=${errors[field.name] ? "creds-wizard-field-input error" : "creds-wizard-field-input"}
-            aria-required="true"
+            aria-required=${field.required === false ? "false" : "true"}
             aria-invalid=${errors[field.name] ? "true" : undefined}
             aria-describedby=${errors[field.name] ? `${fieldsId}-${field.name}-error` : undefined}
             type=${field.secret ? "password" : "text"}
@@ -237,6 +240,7 @@ export function CredentialsWizard({ entry, deviceId, saveCredentials, collectOnl
             autocomplete="off"
             spellcheck="false"
           />
+          ${field.help ? html`<${SetupMarkdown} className="form-hint" text=${field.help} />` : null}
           ${errors[field.name]
             ? html`<div id=${`${fieldsId}-${field.name}-error`} class="creds-wizard-field-error">${errors[field.name]}</div>`
             : null}

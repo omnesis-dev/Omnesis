@@ -117,6 +117,20 @@ enum AddSourcePreviewData {
         finishesOnCollector: true
     ))
 
+    /// A sign-in that comes back to this phone by itself.
+    static let returningPage: SignInStep = {
+        let url = "https://accounts.example.com/authorize?client_id=example&state=example-state"
+            + "&redirect_uri=http%3A%2F%2Flocalhost%3A3999%2Fcallback"
+        return .page(.init(
+            url: url,
+            title: "Sign in to Example Mail",
+            instructions: "Choose the account to read, then allow access.",
+            acceptsPaste: true,
+            finishesOnCollector: true,
+            route: SignInRoute(authorizationUrl: url)
+        ))
+    }()
+
     static let page = SignInStep.page(.init(
         url: "https://accounts.example.com/authorize?client_id=example",
         title: "Sign in to Example Mail",
@@ -205,6 +219,28 @@ enum AddSourcePreviewData {
             device: studio,
             form: form,
             signIn: step.map { SourceSignIn(gateway: gateway, showing: $0) }
+        )
+    }
+
+    /// Signing in on this phone, once the page was opened, closed or came back.
+    static func signingInHere(
+        _ phase: SignInVisit.Phase = .notOpened,
+        unsentCode: SourceSignIn.CaughtCode? = nil
+    )
+        -> AddSourceFlow {
+        let gateway = ScriptedAddSourceGateway(catalogue: catalogue)
+        return AddSourceFlow(
+            offer: mail,
+            gateway: gateway,
+            showing: .signIn,
+            device: studio,
+            signIn: SourceSignIn(
+                gateway: gateway,
+                showing: returningPage,
+                problem: unsentCode == nil ? nil : "The gateway could not be reached.",
+                visit: phase,
+                unsentCode: unsentCode
+            )
         )
     }
 
@@ -327,6 +363,8 @@ struct SourceAttentionPreview: View {
     ))
 }
 
+#Preview("Sign in here") { AddSourceStagePreview(flow: AddSourcePreviewData.signingInHere()) }
+#Preview("Page closed") { AddSourceStagePreview(flow: AddSourcePreviewData.signingInHere(.closed)) }
 #Preview("Finish on the computer") {
     AddSourceStagePreview(flow: AddSourcePreviewData.flow(
         AddSourcePreviewData.mail, .signIn, step: AddSourcePreviewData.loopbackPage

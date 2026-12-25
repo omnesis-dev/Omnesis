@@ -469,4 +469,17 @@ export const de: ExtensionCatalog = {
     "Ungesendete Notizen konnten nicht geprüft werden. Versuchen Sie das Entkoppeln erneut.",
   "chrome.notes.unpairConfirm":
     "Beim Entkoppeln werden Entwürfe, nicht gespeicherte Änderungen und ungesendete Notizen dieses Browsers gelöscht. Gespeicherte Notizen bleiben in Omnesis. Entkoppeln?",
+
+  // The page a returned sign-in ends on
+  "chrome.signIn.finishing": "Anmeldung wird abgeschlossen…",
+  "chrome.signIn.finishingDetail": "Omnesis verbindet Ihr Konto.",
+  "chrome.signIn.slow": "Zurück zu Omnesis",
+  "chrome.signIn.slowDetail": "Die Anmeldung wurde übergeben. Der Omnesis-Tab zeigt das Ergebnis.",
+  "chrome.signIn.done": "Angemeldet",
+  "chrome.signIn.closeTab": "Sie können diesen Tab schließen.",
+  "chrome.signIn.refused": "Anmeldung abgelehnt",
+  "chrome.signIn.failed": "Die Anmeldung wurde nicht abgeschlossen",
+  "chrome.signIn.retryDetail":
+    "Gehen Sie zum Omnesis-Tab zurück, um es erneut zu versuchen. Sie können diesen Tab schließen.",
+  "chrome.signIn.over": "Diese Anmeldung ist beendet",
 };

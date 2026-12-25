@@ -1894,6 +1894,13 @@
     <string name="add_source_reconnecting">Ahora no se puede conectar con Omnesis. Esta pantalla lo sigue intentando.</string>
     <string name="add_source_open_sign_in">Abrir la página de inicio de sesión</string>
     <string name="add_source_return_here">Vuelve aquí después. Esta pantalla continúa sola.</string>
+    <string name="add_source_comes_back">Cuando termines de iniciar sesión, este teléfono te traerá de vuelta aquí.</string>
+    <string name="add_source_declined">Rechazaste el inicio de sesión, así que no se conectó nada.</string>
+    <string name="add_source_refused_by_provider">El proveedor terminó el inicio de sesión sin dar acceso.</string>
+    <string name="sign_in_page_done_title">De vuelta a Omnesis</string>
+    <string name="sign_in_page_done">Omnesis tiene el inicio de sesión y lo está terminando. Puedes cerrar esta página.</string>
+    <string name="sign_in_page_refused_title">Sesión no iniciada</string>
+    <string name="sign_in_page_refused">No se conectó nada. Puedes cerrar esta página y volver a Omnesis.</string>
     <string name="add_source_loopback_screen_waits">La última página de este inicio de sesión solo se carga en %1$s. Abre este enlace allí en cualquier navegador. Esta pantalla sigue esperando y continúa sola.</string>
     <string name="add_source_loopback_waiting">Esperando el inicio de sesión en %1$s…</string>
     <string name="add_source_share_link">Compartir enlace</string>

@@ -15,9 +15,10 @@ data class SignInChallenge(
     val url: String? = null,
     /**
      * Where the browser ends up: `loopback` is the collector's own machine, `gateway` the
-     * gateway's callback, `elsewhere` the provider's page.
+     * gateway's callback, `page` the sign-in page at [page], `elsewhere` the provider's page.
      */
     val via: String? = null,
+    val page: String? = null,
     val data: String? = null,
     val pattern: String? = null,
     val patternHint: String? = null,
@@ -34,6 +35,7 @@ data class SignInChallenge(
                 instructions = json.text("instructions"),
                 url = json.text("url"),
                 via = json.text("via"),
+                page = json.text("page"),
                 data = json.text("data"),
                 pattern = json.text("pattern"),
                 patternHint = json.text("patternHint"),
@@ -128,7 +130,12 @@ sealed interface SignInStep {
         val acceptsPaste: Boolean = false,
         /** The last page loads only on the machine that runs the collector. */
         val finishesOnCollector: Boolean = false,
-    ) : SignInStep
+        /** The return address of the sign-in page this one comes back through. */
+        val signInPage: String? = null,
+    ) : SignInStep {
+        /** Where this device can catch the redirect that ends the sign-in, if it can. */
+        val catchPlan: CatchPlan? = if (finishesOnCollector && acceptsPaste) SignInReturns.catchPlan(url) else null
+    }
 
     /** A code another app has to scan. */
     data class Scan(val data: String, val title: String? = null, val instructions: String? = null) : SignInStep
@@ -183,6 +190,7 @@ sealed interface SignInStep {
                     instructions = challenge.instructions,
                     acceptsPaste = pending.expectsAnswer,
                     finishesOnCollector = challenge.via == "loopback",
+                    signInPage = challenge.page.takeIf { challenge.via == "page" && pending.expectsAnswer },
                 )
                 challenge.kind == "qr" && challenge.data != null -> Scan(challenge.data, title, challenge.instructions)
                 challenge.kind == "code" -> Code(pending.id, challenge)

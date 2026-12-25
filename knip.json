@@ -231,6 +231,8 @@
         "src/chrome/popup.ts",
         "src/chrome/notes.ts",
         "src/chrome/content.ts",
+        "src/chrome/portal-content.ts",
+        "src/chrome/sign-in.ts",
         "src/safari/background-entry.ts",
         "src/safari/content.ts",
         "src/safari/popup.ts",
@@ -243,6 +245,7 @@
   },
   "ignore": [
     "website/**",
+    "signin-page/public/**",
     ".claude/**",
     "integrations/**",
     "extension/scripts/test-manifest.d.mts",

@@ -94,6 +94,7 @@ export const sources = {
   "sources.settings.savedResyncRefused": "Сохранено. Источник не был прочитан заново: {reason}",
   "sources.settings.changedElsewhere": "Эти настройки изменились после того, как вы их открыли. Показаны текущие значения; сохраните ещё раз, чтобы применить ваши изменения.",
   "sources.creds.required": "{label}: обязательное поле",
+  "sources.creds.optional": "{label} (необязательно)",
   "sources.creds.invalidFormat": "{label}: неверный формат",
   "sources.creds.estMinutes": {
     "one": "Примерное время: ~{count} минута.",

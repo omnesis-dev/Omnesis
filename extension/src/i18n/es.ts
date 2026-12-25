@@ -463,4 +463,18 @@ export const es: ExtensionCatalog = {
     "No se pudieron comprobar las notas sin enviar. Intenta desvincular de nuevo.",
   "chrome.notes.unpairConfirm":
     "Al desvincular se eliminan los borradores, los cambios sin guardar y las notas sin enviar de este navegador. Las notas guardadas permanecen en Omnesis. ¿Desvincular?",
+
+  // The page a returned sign-in ends on
+  "chrome.signIn.finishing": "Terminando el inicio de sesión…",
+  "chrome.signIn.finishingDetail": "Omnesis está conectando tu cuenta.",
+  "chrome.signIn.slow": "Vuelve a Omnesis",
+  "chrome.signIn.slowDetail":
+    "El inicio de sesión se ha entregado. La pestaña de Omnesis muestra el resultado.",
+  "chrome.signIn.done": "Sesión iniciada",
+  "chrome.signIn.closeTab": "Puedes cerrar esta pestaña.",
+  "chrome.signIn.refused": "Inicio de sesión rechazado",
+  "chrome.signIn.failed": "El inicio de sesión no terminó",
+  "chrome.signIn.retryDetail":
+    "Vuelve a la pestaña de Omnesis para intentarlo de nuevo. Puedes cerrar esta pestaña.",
+  "chrome.signIn.over": "Este inicio de sesión ha terminado",
 };

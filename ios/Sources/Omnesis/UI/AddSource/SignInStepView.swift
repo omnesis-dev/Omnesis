@@ -26,8 +26,16 @@ struct SignInStepView: View {
             if let problem = signIn.answerProblem { AddSourceNote(tone: .danger, text: problem) }
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { signIn.readNow() }
+            switch phase {
+            case .active:
+                signIn.readNow()
+                Task { await signIn.visit.enterForeground() }
+            case .background: signIn.visit.enterBackground()
+            default: break
+            }
         }
+        // The sign-in page opened in another browser ends here too.
+        .onOpenURL { signIn.receive($0) }
     }
 
     @ViewBuilder
@@ -90,7 +98,9 @@ private struct SignInPageStep: View {
             title: page.title ?? AddSourceCopy.completeProvider(providerName),
             instructions: page.instructions
         )
-        if page.finishesOnCollector {
+        if page.route != nil, signIn.comesBack {
+            SignInHere(signIn: signIn, page: page, machine: machine ?? AddSourceCopy.loopbackMachine)
+        } else if page.finishesOnCollector {
             LoopbackHandover(signIn: signIn, page: page, machine: machine ?? AddSourceCopy.loopbackMachine)
         } else {
             Button(AddSourceCopy.openSignIn) {
@@ -105,6 +115,105 @@ private struct SignInPageStep: View {
     }
 }
 
+/// A sign-in that opens over the app and comes back by itself.
+private struct SignInHere: View {
+    let signIn: SourceSignIn
+    let page: SignInStep.Page
+    let machine: String
+    @State private var isStuck = false
+    @State private var goesElsewhere = false
+
+    var body: some View {
+        switch signIn.visit.phase {
+        case .notOpened, .closed:
+            let isClosed = signIn.visit.phase == .closed
+            AddSourceLead(text: isClosed ? AddSourceCopy.pageClosed : AddSourceCopy.pageOpensHere)
+            Button(isClosed ? AddSourceCopy.openAgain : AddSourceCopy.openSignIn) {
+                Task { await signIn.openPage() }
+            }
+            .buttonStyle(GroupedConfirmButtonStyle())
+        case .open:
+            AddSourceWorking(text: AddSourceCopy.waiting)
+        case .back:
+            if signIn.unsentCode != nil, !signIn.isSending {
+                Button(AddSourceCopy.tryAgain) { Task { await signIn.sendCaughtCode() } }
+                    .buttonStyle(GroupedConfirmButtonStyle())
+            }
+        }
+        AddSourceFold(title: AddSourceCopy.notBack, isOpen: $isStuck) {
+            SignInByHand(signIn: signIn, page: page, machine: machine, opening: AddSourceCopy.openInBrowser)
+        }
+        if page.finishesOnCollector {
+            AddSourceFold(title: AddSourceCopy.signInElsewhere(machine), isOpen: $goesElsewhere) {
+                VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+                    AddSourceLead(text: AddSourceCopy.loopbackScreenWaits(machine))
+                    SignInLink(url: page.url, isMain: false)
+                }
+            }
+        }
+    }
+}
+
+/// Opens the page in the phone's browser and takes the last address by hand.
+private struct SignInByHand: View {
+    let signIn: SourceSignIn
+    let page: SignInStep.Page
+    let machine: String
+    /// What the button that opens the page says.
+    let opening: String
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+            AddSourceLead(text: lead)
+            Button(opening) {
+                if let address { openURL(address) }
+            }
+            .buttonStyle(GroupedSecondaryButtonStyle())
+            if page.acceptsPaste { SignInPasteForm(signIn: signIn) }
+        }
+    }
+
+    private var lead: String {
+        if !page.finishesOnCollector { return AddSourceCopy.returnHere }
+        return page.acceptsPaste ? AddSourceCopy.continueHerePaste(machine) : AddSourceCopy.continueHereOpen(machine)
+    }
+
+    private var address: URL? {
+        if case .throughPage(let start, _) = page.route { return start }
+        return SignInAddress.isWebPage(page.url) ? URL(string: page.url) : nil
+    }
+}
+
+/// Takes the sign-in's link to another computer.
+private struct SignInLink: View {
+    let url: String
+    let isMain: Bool
+    @State private var isCopied = false
+
+    var body: some View {
+        if isMain {
+            copy.buttonStyle(GroupedConfirmButtonStyle())
+        } else {
+            copy.buttonStyle(GroupedSecondaryButtonStyle())
+        }
+        ShareLink(item: url) { Text(AddSourceCopy.shareLink) }
+            .buttonStyle(GroupedSecondaryButtonStyle())
+        if isCopied {
+            Label(AddSourceCopy.linkCopied, systemImage: "checkmark")
+                .font(.footnote)
+                .foregroundStyle(Theme.success)
+        }
+    }
+
+    private var copy: some View {
+        Button(AddSourceCopy.copyLink) {
+            UIPasteboard.general.string = url
+            isCopied = true
+        }
+    }
+}
+
 /// A sign-in whose last page only loads on the collector's own computer: the
 /// link goes there, and this screen waits. Going on here stays possible.
 private struct LoopbackHandover: View {
@@ -112,8 +221,6 @@ private struct LoopbackHandover: View {
     let page: SignInStep.Page
     let machine: String
     @State private var continuesHere = false
-    @State private var isCopied = false
-    @Environment(\.openURL) private var openURL
 
     var body: some View {
         AddSourceNote(
@@ -121,32 +228,10 @@ private struct LoopbackHandover: View {
             title: AddSourceCopy.loopbackTitle(machine),
             text: AddSourceCopy.loopbackScreenWaits(machine)
         )
-        Button(AddSourceCopy.copyLink) {
-            UIPasteboard.general.string = page.url
-            isCopied = true
-        }
-        .buttonStyle(GroupedConfirmButtonStyle())
-        ShareLink(item: page.url) { Text(AddSourceCopy.shareLink) }
-            .buttonStyle(GroupedSecondaryButtonStyle())
-        if isCopied {
-            Label(AddSourceCopy.linkCopied, systemImage: "checkmark")
-                .font(.footnote)
-                .foregroundStyle(Theme.success)
-        }
+        SignInLink(url: page.url, isMain: true)
         AddSourceWorking(text: AddSourceCopy.loopbackWaiting(machine))
         AddSourceFold(title: AddSourceCopy.continueHere, isOpen: $continuesHere) {
-            VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-                AddSourceLead(
-                    text: page.acceptsPaste
-                        ? AddSourceCopy.continueHerePaste(machine)
-                        : AddSourceCopy.continueHereOpen(machine)
-                )
-                Button(AddSourceCopy.openHere) {
-                    if let url = URL(string: page.url), SignInAddress.isWebPage(page.url) { openURL(url) }
-                }
-                .buttonStyle(GroupedSecondaryButtonStyle())
-                if page.acceptsPaste { SignInPasteForm(signIn: signIn) }
-            }
+            SignInByHand(signIn: signIn, page: page, machine: machine, opening: AddSourceCopy.openHere)
         }
     }
 }

@@ -30,6 +30,7 @@ function scriptedSession(options: {
   accountId?: string;
   supplied?: Record<string, string>;
   canShow?: boolean;
+  signInPage?: boolean;
   answer: Answer;
 }) {
   const asked: AskableChallenge[] = [];
@@ -38,6 +39,7 @@ function scriptedSession(options: {
     reason: options.accountId ? "reauthenticate" : "connect",
     flowId: "flow-1",
     accountId: options.accountId,
+    signInPage: options.signInPage,
     supplied: options.supplied ?? {},
     host: {
       log: createLogger("test:google-activity"),
@@ -96,6 +98,31 @@ async function failureOf(run: Promise<unknown>): Promise<AuthFailure> {
   expect(failure).toBeInstanceOf(AuthFailure);
   return failure as AuthFailure;
 }
+
+test.each([true, false])(
+  "a client registered with the sign-in page uses its two addresses (page: %s)",
+  async (signInPage) => {
+    const configDir = tempDir();
+    const page = "https://signin.example.com/return";
+    await writeClient(configDir, { sign_in_page: page });
+    const google = new FakeGoogle();
+    granting(google, resourceScope("search"));
+    const { session, asked } = scriptedSession({ configDir, signInPage, answer: byHand });
+
+    await authenticateWith(session, { fetch: google.fetch });
+
+    const redirect = asked.find((challenge) => challenge.kind === "redirect");
+    expect(redirect).toMatchObject(signInPage ? { via: "page", page } : { via: "loopback" });
+    const { searchParams } = new URL((redirect as { url: string }).url);
+    const redirectUri = signInPage ? page : "http://localhost:3004/oauth2callback";
+    expect(searchParams.get("redirect_uri")).toBe(redirectUri);
+    if (signInPage) expect(searchParams.get("state")).toBe("flow-1");
+    const exchange = google.calls.find(({ body }) => String(body).includes("authorization_code"));
+    const form = new URLSearchParams(String(exchange?.body));
+    expect(form.get("redirect_uri")).toBe(redirectUri);
+    expect(form.get("code_verifier")).toMatch(/^[\w-]{43}$/);
+  },
+);
 
 test("connects an account with the products and end date Google granted", async () => {
   const configDir = tempDir();

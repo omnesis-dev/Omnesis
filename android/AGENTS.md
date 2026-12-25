@@ -199,6 +199,14 @@ Android JVM CI failures retain XML and HTML reports as `android-jvm-failures`.
   client method gets a case there, a new class goes in the script's `run_suite` list,
   and a write puts back what it changed.
   A green E2E is a **per-phase gate**.
+- **Signing in through a browser**: the same script runs `:sign-in-tests` when the
+  machine has an emulator with Chrome: it uses the one that is running, or starts the
+  first phone AVD read-only and stops it (`OMNESIS_ANDROID_E2E_EMULATOR=only` runs
+  nothing else, `off` leaves it out, `OMNESIS_ANDROID_E2E_ONLY=<method>` picks a test).
+  The tests pair the installed app, add a source and approve or decline on the
+  provider's page, then check the app is back in front. They run in a process of their
+  own, because Android never freezes, stops or destroys an app that is being
+  instrumented. Screenshots land in `/tmp/omnesis-android-sign-in`.
 
 ### Tier B — instrumented Health Connect round-trip
 

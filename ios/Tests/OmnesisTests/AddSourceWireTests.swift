@@ -102,6 +102,16 @@ final class AddSourceWireTests: XCTestCase {
         }
     }
 
+    func testAPageThatPassesTheSignInOnIsReadWithItsAddress() throws {
+        guard case .page(let page) = try SignInStep(
+            record(waitingOn: "auth-challenge-redirect-page"), acceptsAuthCode: false
+        ) else { return XCTFail("expected a page") }
+        XCTAssertFalse(page.finishesOnCollector)
+        guard case .throughPage(let start, let state)? = page.route else { return XCTFail("expected the sign-in page") }
+        XCTAssertEqual(start.host, "signin.example.com")
+        XCTAssertEqual(state, "fixture-flow")
+    }
+
     /// An older collector sends the address alone.
     func testAnOlderCollectorsAddressTellsWhereItEnds() throws {
         let old = try record(#"""
@@ -179,6 +189,7 @@ final class AddSourceWireTests: XCTestCase {
         XCTAssertEqual(session.sent()?["accountId"] as? String, "me")
         XCTAssertNil(session.sent()?["params"])
         XCTAssertEqual(session.sent()?["renders"] as? [String], ["redirect", "code", "qr", "fields", "widget", "wait"])
+        XCTAssertNil(session.sent()?["signInPage"], "an ordinary sign-in asks for nothing new")
         try await client.answerSignIn(flowId: flow, challengeId: "q", answer: ["code": "1"])
         XCTAssertEqual(session.requests[1].url?.absoluteString, "https://gateway.example.org/admin/auth-flows/f%201/answer")
         let objection = try await client.objection(toParam: "path", value: "", offerId: "a", deviceId: "d")
@@ -189,6 +200,23 @@ final class AddSourceWireTests: XCTestCase {
         XCTAssertEqual(session.requests[4].httpMethod, "PATCH")
         let override = session.sent(4)?["configOverride"] as? [String: [String: String]]
         XCTAssertEqual(override, ["params": ["path": "~/x"]])
+    }
+
+    func testASignInCarriesWhatCameBackAndWhyItEnded() async throws {
+        let session = MockSession(#"{"flowId":"f"}"#)
+        let client = client(session)
+        _ = try await client.startSignIn(SignInRequest(sourceType: "a", deviceId: "d", signInPage: true))
+        XCTAssertEqual(session.sent()?["signInPage"] as? Bool, true)
+        try await client.sendSignInCode(flowId: "f", code: "example-code", scope: "read write")
+        try await client.sendSignInCode(flowId: "f", code: "example-code", scope: nil)
+        try await client.cancelSignIn(flowId: "f", reason: .denied)
+        try await client.cancelSignIn(flowId: "f", reason: .failed)
+        try await client.cancelSignIn(flowId: "f", reason: nil)
+        let sent = (1 ... 5).map { session.sent($0) as? [String: String] }
+        XCTAssertEqual(sent, [
+            ["code": "example-code", "scope": "read write"], ["code": "example-code"], ["reason": "denied"],
+            ["reason": "failed"], [:],
+        ])
     }
 
     func testTheGatewaysOwnAddressComesFromItsConfiguration() async {

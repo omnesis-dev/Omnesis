@@ -3,7 +3,8 @@ name: mobile-journeys
 # Opens the iOS and Android apps and drives their main journeys — pairing,
 # search, opening a document, asking the agent — against a synthetic gateway,
 # the way a person does. `scripts/run-mobile-journeys.sh` does the work; see
-# docs/mobile-journeys.md.
+# docs/mobile-journeys.md. The Android lane then signs in to a source in the
+# emulator's Chrome (`scripts/run-android-e2e.sh`).
 #
 # Android runs on every push to `main`; iOS runs twice daily at 03:17 and
 # 15:17 UTC. Manual dispatch selects either or both platforms
@@ -27,7 +28,10 @@ on:
     paths:
       - "ios/**"
       - "android/**"
+      - "signin-page/**"
       - "scripts/run-mobile-journeys.sh"
+      - "scripts/run-android-e2e.sh"
+      - "scripts/ci/android-sign-in-e2e.sh"
       - "scripts/synth-gateway.sh"
       - "scripts/ci/xcodebuild-ui-tests.mjs"
       - "scripts/ci/wait-ios-destination.mjs"
@@ -83,10 +87,11 @@ jobs:
           files="$(git diff --name-only "$BASE_SHA...$HEAD_SHA")"
           shared='^(scripts/(run-mobile-journeys|synth-gateway)\.sh|evals/universes/(default/agent-demos|e2e-minimal)/|\.github/workflows/mobile-journeys\.yml)'
           ios_only='^(ios/|scripts/ci/(xcodebuild-ui-tests\.mjs|wait-ios-destination\.mjs|macos-interactive-job\.sh|ios-trust-asset-block\.sh))'
+          android_only='^(android/|signin-page/|scripts/(run-android-e2e|ci/android-sign-in-e2e)\.sh)'
           ios=false
           android=false
           if grep -Eq "$ios_only|$shared" <<<"$files"; then ios=true; fi
-          if grep -Eq "^android/|$shared" <<<"$files"; then android=true; fi
+          if grep -Eq "$android_only|$shared" <<<"$files"; then android=true; fi
           echo "ios=$ios" >> "$GITHUB_OUTPUT"
           echo "android=$android" >> "$GITHUB_OUTPUT"
           echo "iOS journeys: $ios, Android journeys: $android"
@@ -317,7 +322,7 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && (github.event_name == 'push' || (github.event_name == 'pull_request' && needs.changes.outputs.android == 'true') || (github.event_name == 'workflow_dispatch' && inputs.platforms != 'ios')) }}
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 80
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -366,7 +371,7 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: gradle-journeys-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('android/**/*.gradle*', 'android/gradle/libs.versions.toml', 'android/gradle/wrapper/gradle-wrapper.properties', 'android/gradle.properties', '.github/workflows/mobile-journeys.yml', 'scripts/run-mobile-journeys.sh') }}
+          key: gradle-journeys-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('android/**/*.gradle*', 'android/gradle/libs.versions.toml', 'android/gradle/wrapper/gradle-wrapper.properties', 'android/gradle.properties', '.github/workflows/mobile-journeys.yml', 'scripts/run-mobile-journeys.sh', 'scripts/ci/android-sign-in-e2e.sh') }}
           restore-keys: |
             gradle-journeys-${{ runner.os }}-${{ runner.arch }}-
             gradle-${{ runner.os }}-${{ runner.arch }}-
@@ -400,7 +405,7 @@ jobs:
         working-directory: android
         # Through the CI wrapper, which stops a build that prints nothing for
         # too long and prints what every Gradle thread was doing.
-        run: $GITHUB_WORKSPACE/scripts/ci/gradlew.sh :app:assemblePlayDebug :app:assemblePlayDebugAndroidTest --no-daemon --max-workers=2
+        run: $GITHUB_WORKSPACE/scripts/ci/gradlew.sh :app:assemblePlayDebug :app:assemblePlayDebugAndroidTest :sign-in-tests:assembleDebug --no-daemon --max-workers=2
 
       - name: lane [android-journeys]
         env:
@@ -420,7 +425,10 @@ jobs:
           disk-size: 6000M
           emulator-options: ${{ env.OMNESIS_JOURNEY_EMULATOR_OPTIONS }}
           disable-animations: true
-          script: scripts/run-mobile-journeys.sh android
+          # Each line is a command of its own; the first that fails ends the lane.
+          script: |
+            scripts/run-mobile-journeys.sh android
+            OMNESIS_ANDROID_E2E_EMULATOR=only OMNESIS_ANDROID_E2E_SHOTS="$OMNESIS_JOURNEY_ARTIFACTS/sign-in" OMNESIS_CONFIG_DIR="$OMNESIS_CONFIG_DIR-sign-in" scripts/run-android-e2e.sh
 
       - name: Upload journey artifacts
         # The screen recording, per-failure screenshots, JUnit reports, logcat

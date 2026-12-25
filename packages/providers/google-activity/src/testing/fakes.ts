@@ -29,10 +29,13 @@ export function removeTempDirs(): void {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 }
 
-export async function writeClient(configDir: string): Promise<void> {
+export async function writeClient(
+  configDir: string,
+  extra: Record<string, string> = {},
+): Promise<void> {
   await writeProviderCredentials(
     FILE_KEY,
-    { client_id: CLIENT_ID, client_secret: "GOCSPX-invented" },
+    { client_id: CLIENT_ID, client_secret: "GOCSPX-invented", ...extra },
     configDir,
   );
 }

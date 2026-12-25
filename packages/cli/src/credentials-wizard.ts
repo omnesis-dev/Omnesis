@@ -297,12 +297,12 @@ export async function collectCredentialFields(
     // retyping it. Secrets are never seeded.
     const seeded = !field.secret && field.default ? { initialValue: field.default } : {};
     const value = await ask({
-      message: field.label,
+      message: field.required === false ? `${field.label} (optional)` : field.label,
       placeholder: field.placeholder,
       ...seeded,
       validate: (raw) => {
         const v = (raw ?? "").toString().trim();
-        if (!v) return `${field.label} is required`;
+        if (!v) return field.required === false ? undefined : `${field.label} is required`;
         if (field.pattern && !new RegExp(field.pattern).test(v)) {
           return field.patternHint ?? `${field.label} has invalid format`;
         }
@@ -313,7 +313,7 @@ export async function collectCredentialFields(
       prompts.cancel("Cancelled — credentials not set up.");
       return null;
     }
-    fields[field.name] = String(value).trim();
+    fields[field.name] = String(value ?? "").trim();
   }
 
   return fields;
@@ -355,18 +355,20 @@ export async function runCredentialsWizard(
 /**
  * Save a provider-wide credential on the collector — what the wizard does
  * with the fields it collected, and what `sources add --set` does with fields
- * given on the command line. Returns `false`, having said why, on failure.
+ * given on the command line. `keepSaved` changes only the given fields.
+ * Returns `false`, having said why, on failure.
  */
 export async function saveProviderCredentials(
   entry: Pick<CredentialsEntry, "fileKey" | "providerName">,
   deviceId: string,
   fields: Record<string, string>,
+  options: { keepSaved?: boolean } = {},
 ): Promise<boolean> {
   try {
     await withSpinner(`Saving ${entry.providerName} credentials`, () =>
       gatewayJson(`/admin/credentials/${encodeURIComponent(entry.fileKey)}`, {
         method: "POST",
-        body: JSON.stringify({ deviceId, fields }),
+        body: JSON.stringify({ deviceId, fields, ...options }),
       }),
     );
   } catch (err) {

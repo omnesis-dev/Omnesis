@@ -46,6 +46,9 @@ class SourceSetupWireTest {
     @Test
     fun `reads every kind of step`() {
         assertEquals(SignInStep.Page("https://example.com/connect", "Connect account"), stepFor("auth-challenge-redirect"))
+        val throughPage = stepFor("auth-challenge-redirect-page") as SignInStep.Page
+        assertEquals("https://signin.example.com/return", throughPage.signInPage)
+        assertFalse(throughPage.finishesOnCollector)
         assertEquals(SignInStep.Scan("fictional-pairing-payload", "Scan code"), stepFor("auth-challenge-qr"))
         val code = stepFor("auth-challenge-code") as SignInStep.Code
         assertEquals("question-code", code.id)
@@ -169,6 +172,23 @@ class SourceSetupWireTest {
         val (change, override) = sent()
         assertEquals("PATCH", change.method)
         assertEquals(json("""{"configOverride":{"params":{"path":"~/x"}}}"""), override)
+    }
+
+    @Test
+    fun `what a browser brought back is passed on, and nothing an older gateway would not know`() = runBlocking {
+        val client = client("""{"flowId":"f"}""", """{"flowId":"f"}""", "{}", "{}", "{}", "{}")
+        client.startSignIn(SignInRequest("example", "studio"))
+        assertFalse("signInPage" in sent().second)
+        client.startSignIn(SignInRequest("example", "studio", signInPage = true))
+        assertEquals(JsonPrimitive(true), sent().second["signInPage"])
+        client.sendSignInCode("f", "fictional")
+        assertEquals(json("""{"code":"fictional"}"""), sent().second)
+        client.sendSignInCode("f", "fictional", "read write")
+        assertEquals(json("""{"code":"fictional","scope":"read write"}"""), sent().second)
+        client.cancelSignIn("f")
+        assertEquals(json("{}"), sent().second)
+        client.cancelSignIn("f", denied = true)
+        assertEquals(json("""{"reason":"denied"}"""), sent().second)
     }
 
     @Test

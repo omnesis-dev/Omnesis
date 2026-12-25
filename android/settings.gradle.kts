@@ -32,6 +32,7 @@ dependencyResolutionManagement {
 rootProject.name = "OmnesisAndroid"
 
 include(":app")
+include(":sign-in-tests")
 include(":wear")
 include(":core-transport")
 include(":core-pairing")

@@ -385,4 +385,16 @@ export const zh: ExtensionCatalog = {
   "chrome.notes.unpairCheckError": "无法检查未发送的笔记。请重新尝试取消配对。",
   "chrome.notes.unpairConfirm":
     "取消配对会删除此浏览器中的草稿、未保存的编辑和未发送的笔记。已保存的笔记仍保留在 Omnesis 中。要取消配对吗？",
+
+  // The page a returned sign-in ends on
+  "chrome.signIn.finishing": "正在完成登录…",
+  "chrome.signIn.finishingDetail": "Omnesis 正在连接你的账户。",
+  "chrome.signIn.slow": "请返回 Omnesis",
+  "chrome.signIn.slowDetail": "登录信息已转交。结果显示在 Omnesis 标签页中。",
+  "chrome.signIn.done": "已登录",
+  "chrome.signIn.closeTab": "你可以关闭此标签页。",
+  "chrome.signIn.refused": "登录被拒绝",
+  "chrome.signIn.failed": "登录未完成",
+  "chrome.signIn.retryDetail": "请返回 Omnesis 标签页重试。你可以关闭此标签页。",
+  "chrome.signIn.over": "此次登录已结束",
 };
