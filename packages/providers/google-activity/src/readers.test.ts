@@ -13,7 +13,7 @@ afterEach(removeTempDirs);
 const URL = "https://storage.example.com/export.zip";
 
 /** Read an export of the given files the way a sync does. */
-async function read(resource: Resource, files: Record<string, string>) {
+async function read(resource: Resource, files: Record<string, string | Buffer>) {
   const google = new FakeGoogle();
   google.downloads.set(URL, zipOf(files));
   const records: StagedRecord[] = [];
@@ -171,6 +171,96 @@ test("a labeled place keeps its record when it moves to another address", async 
   expect(after.records.map((record) => record.id)).toEqual(
     before.records.map((record) => record.id),
   );
+});
+
+const MAP_KML = `<?xml version="1.0" encoding="UTF-8"?>
+<kml xmlns="http://www.opengis.net/kml/2.2">
+  <Document>
+    <name>Coast &amp; hills</name>
+    <description>Ideas for spring</description>
+    <Style id="icon-1"><IconStyle><Icon><href>images/icon-1.png</href></Icon></IconStyle></Style>
+    <Folder>
+      <name>Day 1</name>
+      <Placemark>
+        <name>harbour cafe</name>
+        <description><![CDATA[<img src="https://example.com/a.jpg" /><br>Ask for the <b>window</b> table<br>shut on mondays]]></description>
+        <styleUrl>#icon-1</styleUrl>
+        <ExtendedData><Data name="gx_media_links"><value>https://example.com/a.jpg</value></Data></ExtendedData>
+        <Point><coordinates>
+          -0.1,51.5,0
+        </coordinates></Point>
+      </Placemark>
+      <Placemark>
+        <name>ridge walk</name>
+        <LineString><coordinates>1.5,45.25,0 1.6,45.3,0</coordinates></LineString>
+      </Placemark>
+    </Folder>
+    <Placemark>
+      <name>lighthouse</name>
+      <address>42 Example Street</address>
+      <ExtendedData>
+        <Data name="Opening"><value>10:00</value></Data>
+        <Data name="Price"><value/></Data>
+      </ExtendedData>
+    </Placemark>
+    <Placemark><Point><coordinates>2.5,46,0</coordinates></Point></Placemark>
+    <Placemark><description>nowhere</description></Placemark>
+  </Document>
+</kml>`;
+
+test("a map's places are read from its KMZ, each layer a list", async () => {
+  const { records, unreadable, result } = await read("mymaps", {
+    "My Maps/Coast.kmz": zipOf({ "doc.kml": MAP_KML, "images/icon-1.png": "png" }),
+  });
+  expect(records).toMatchObject([
+    {
+      kind: "mymaps",
+      collection: "Coast & hills",
+      title: "Coast & hills",
+      note: "Ideas for spring",
+    },
+    {
+      collection: "Coast & hills / Day 1",
+      title: "harbour cafe",
+      note: "Ask for the **window** table shut on mondays",
+      latitude: 51.5,
+      longitude: -0.1,
+    },
+    { title: "ridge walk", note: null, latitude: 45.25, longitude: 1.5 },
+    {
+      collection: "Coast & hills",
+      title: "lighthouse",
+      note: "Opening: 10:00",
+      address: "42 Example Street",
+      latitude: null,
+    },
+    { title: "46, 2.5" },
+  ]);
+  expect(new Set(records.map((record) => record.id)).size).toBe(5);
+  expect(unreadable).toBe(1);
+  expect(result).toMatchObject({ readFiles: 1, otherFiles: 1 });
+});
+
+test("a map is read when it is the whole export, and named by its file when it has no name", async () => {
+  const unnamed = "<kml><Document><Placemark><name>lighthouse</name></Placemark></Document></kml>";
+  const alone = await read("mymaps", { "doc.kml": unnamed });
+  expect(alone.records).toMatchObject([{ collection: "Untitled map", title: "lighthouse" }]);
+  const nested = await read("mymaps", { "Islands.kmz": zipOf({ "doc.kml": unnamed }) });
+  expect(nested.records).toMatchObject([{ collection: "Islands", title: "lighthouse" }]);
+});
+
+test("a map file that is not one is counted, and the rest are still read", async () => {
+  const good = "<kml><Document><Placemark><name>lighthouse</name></Placemark></Document></kml>";
+  const { records, unreadable, result } = await read("mymaps", {
+    "broken.kmz": "not an archive",
+    "deep.kmz": zipOf({ "inner.kmz": zipOf({ "doc.kml": good }) }),
+    "cut short.kml": "<kml><Document><Placemark><name>lost",
+    "page.kml": "<html><body>Not found</body></html>",
+    "good.kml": good,
+  });
+  expect(records).toHaveLength(1);
+  expect(unreadable).toBe(2);
+  expect(result).toMatchObject({ readFiles: 3, otherFiles: 2 });
 });
 
 test("a review keeps its stars and text; stars alone are still a review", async () => {

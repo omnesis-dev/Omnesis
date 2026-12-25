@@ -1872,8 +1872,8 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
                 <td>
                   What Google keeps for an account in the European Economic Area, Switzerland or the
                   United Kingdom: Search, YouTube, Maps, Play and Shopping activity, Chrome history
-                  and bookmarks, starred and labeled places, saved lists, Maps reviews, YouTube
-                  subscriptions and playlists, and Play purchases, as analytics tables plus
+                  and bookmarks, starred and labeled places, saved lists, My Maps, Maps reviews,
+                  YouTube subscriptions and playlists, and Play purchases, as analytics tables plus
                   documents. Offered only when the collector runs with
                   <code>OMNESIS_EXPERIMENTAL=1</code>. See
                   <a href="#google-activity">Google Activity</a>.
@@ -1917,10 +1917,10 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
               <tr>
                 <td>
                   Chrome bookmarks, starred places, labeled places (such as Home and Work), saved
-                  lists, YouTube subscriptions and playlists
+                  lists, places on maps you drew in My Maps, YouTube subscriptions and playlists
                 </td>
                 <td><code>google_saved_items</code></td>
-                <td>One per bookmark folder, list or playlist</td>
+                <td>One per bookmark folder, list, map layer or playlist</td>
               </tr>
               <tr>
                 <td>Reviews you wrote on Google Maps</td>
@@ -1970,8 +1970,8 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
             hours and occasionally days, and Google allows one export per kind per day. For
             activity, Chrome history and purchases, the first export covers everything Google holds,
             or everything since the source's age limit, and later ones cover what was added since.
-            Bookmarks, places, lists, reviews, subscriptions and playlists are exported whole each
-            time. Expect a change to appear about a day after it happens.
+            Bookmarks, places, lists, maps, reviews, subscriptions and playlists are exported whole
+            each time. Expect a change to appear about a day after it happens.
           </li>
           <li>
             <strong>What is kept.</strong> Only what Google still holds can be exported: activity

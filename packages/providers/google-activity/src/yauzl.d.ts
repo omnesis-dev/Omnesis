@@ -23,6 +23,12 @@ declare module "yauzl" {
     callback: (err: Error | null, zipfile?: ZipFile) => void,
   ): void;
 
-  const yauzl: { open: typeof open };
+  export function fromBuffer(
+    buffer: Buffer,
+    options: { lazyEntries: boolean },
+    callback: (err: Error | null, zipfile?: ZipFile) => void,
+  ): void;
+
+  const yauzl: { open: typeof open; fromBuffer: typeof fromBuffer };
   export default yauzl;
 }

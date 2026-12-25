@@ -19,13 +19,13 @@ const LIST_ITEM_LIMIT = 5000;
 
 /**
  * One thing the owner chose to keep: a bookmark, a starred or labeled place, an
- * entry on a saved list, a channel subscribed to, a video on a playlist.
+ * entry on a saved list, a place on a map they drew, a channel subscribed to, a video on a playlist.
  */
 export interface SavedItem {
   id: string;
   /** The resource the item was exported under. */
   kind: Resource;
-  /** The folder, list or playlist it sits in; empty when the resource is one list. */
+  /** The folder, list, map layer or playlist it sits in; empty when the resource is one list. */
   collection: string;
   title: string;
   url: string | null;
@@ -53,7 +53,7 @@ export const googleSavedItemsSchema: AnalyticsTableSchema = {
   displayName: "Google saved items",
   description:
     "Things kept in the Google account: Chrome bookmarks, starred places, places given a " +
-    "label such as Home or Work, entries on saved lists, YouTube subscriptions and playlist videos",
+    "label such as Home or Work, entries on saved lists, places on My Maps maps, YouTube subscriptions and playlist videos",
   columns: [
     { name: "id", type: "VARCHAR", description: "Stable id derived from the item's content" },
     { name: "account", type: "VARCHAR", description: "The Google account the item belongs to" },
@@ -67,7 +67,7 @@ export const googleSavedItemsSchema: AnalyticsTableSchema = {
       name: "collection",
       type: "VARCHAR",
       description:
-        "The bookmark folder, saved list or playlist the item is in; empty for a kind that " +
+        "The bookmark folder, saved list, map layer or playlist the item is in; empty for a kind that " +
         "is one list",
     },
     { name: "title", type: "VARCHAR", description: "The item's name" },

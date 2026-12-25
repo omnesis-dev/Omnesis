@@ -48,7 +48,7 @@ export const googleActivityCredentialsSpec: ProviderCredentialsSpec = {
       "This works only for Google accounts in the European Economic Area (the EU countries, " +
       "Iceland, Liechtenstein and Norway), Switzerland and the United Kingdom. " +
       "To read what Google keeps for your account (your search, YouTube and Maps activity, " +
-      "Chrome history and bookmarks, saved places and lists, reviews, subscriptions, playlists " +
+      "Chrome history and bookmarks, saved places and lists, custom maps, reviews, subscriptions, playlists " +
       "and Play purchases), Omnesis needs a client ID and a client secret from a Google Cloud " +
       "project of your own.",
     why:
@@ -89,7 +89,7 @@ export const googleActivityCredentialsSpec: ProviderCredentialsSpec = {
           "Pick **External**, then **Create**. Fill in the app name (e.g. Omnesis) and your " +
           "email. If the project already has a consent screen, keep it.\n\n" +
           "On the **Data access** page (older console: **Scopes**), click **Add or remove " +
-          "scopes**, filter by **Data Portability API**, and tick these fourteen. The name " +
+          "scopes**, filter by **Data Portability API**, and tick these fifteen. The name " +
           "after the last dot of each scope is what to look for:\n\n" +
           SCOPE_LIST +
           "\n\nA scope left out here is data Omnesis cannot ask for; Google refuses the " +

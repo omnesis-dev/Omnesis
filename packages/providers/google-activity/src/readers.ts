@@ -3,9 +3,10 @@
 
 import { normalizeActivity, activityId } from "./activity.js";
 import { readCsvTable } from "./csv.js";
+import { readKml } from "./kml.js";
 import { withoutSecrets } from "./redact.js";
 import { savedItemId } from "./saved-items.js";
-import { asRecord, contentId, httpUrl, isoTime, text } from "./values.js";
+import { asRecord, contentId, decodeEntities, httpUrl, isoTime, text } from "./values.js";
 import type { ActivityEvent } from "./activity.js";
 import type { EntryReader } from "./archive.js";
 import type { StagedRecord } from "./families.js";
@@ -123,21 +124,6 @@ function chromeHistoryReader({ resource, account, sink }: ReaderContext): Export
     };
     sink.add(event, time);
     return true;
-  });
-}
-
-const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
-
-function decodeEntities(value: string): string {
-  return value.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/giu, (whole, name: string) => {
-    if (name.startsWith("#")) {
-      const code =
-        name[1]?.toLowerCase() === "x" ? parseInt(name.slice(2), 16) : Number(name.slice(1));
-      return Number.isInteger(code) && code > 0 && code <= 0x10ffff
-        ? String.fromCodePoint(code)
-        : whole;
-    }
-    return ENTITIES[name.toLowerCase()] ?? whole;
   });
 }
 
@@ -305,6 +291,71 @@ function starredPlacesReader(ctx: ReaderContext): ExportReader {
  */
 function labeledPlacesReader(ctx: ReaderContext): ExportReader {
   return placeListReader(ctx, (place) => place.name);
+}
+
+/** What to call a map whose file does not name it. A `doc.kml` is named by the KMZ it is in. */
+function mapFileName(fileName: string): string {
+  const own = baseName(fileName);
+  if (own.toLowerCase() !== "doc") return own;
+  return baseName(fileName.split("/").at(-2) ?? "") || "Untitled map";
+}
+
+/**
+ * Maps drawn in My Maps: a KMZ file each, which is a ZIP holding the map as
+ * `doc.kml` beside its icons. A layer is a list, the way a bookmark folder is.
+ */
+function myMapsReader({ resource, account, sink }: ReaderContext): ExportReader {
+  const readMap = (fileName: string, kml: string): void => {
+    const map = readKml(kml);
+    if (!map) {
+      sink.unreadable();
+      return;
+    }
+    const mapName = map.name ?? mapFileName(fileName);
+    const add = (collection: string, title: string, place: Partial<SavedItem>): void => {
+      const item: SavedItem = {
+        id: savedItemId(
+          account,
+          resource,
+          collection,
+          `${title}\n${place.latitude ?? ""},${place.longitude ?? ""}`,
+        ),
+        kind: resource,
+        collection,
+        title,
+        url: null,
+        note: null,
+        addedAt: null,
+        address: null,
+        latitude: null,
+        longitude: null,
+        ...place,
+      };
+      sink.add(item);
+    };
+    if (map.note) add(mapName, mapName, { note: map.note });
+    for (const { layers, name, note, address, latitude, longitude } of map.places) {
+      const position = latitude === null ? null : `${latitude}, ${longitude}`;
+      const title = name ?? address ?? position;
+      if (!title) {
+        sink.unreadable();
+        continue;
+      }
+      add([mapName, ...layers].join(" / "), title, { note, address, latitude, longitude });
+    }
+  };
+  return {
+    open: (fileName) => {
+      switch (extension(fileName)) {
+        case "kmz":
+          return { kind: "zip" };
+        case "kml":
+          return { kind: "text", onText: (kml) => readMap(fileName, kml) };
+        default:
+          return null;
+      }
+    },
+  };
 }
 
 function reviewsReader({ account, sink }: ReaderContext): ExportReader {
@@ -497,6 +548,7 @@ const READERS: Record<Resource, (ctx: ReaderContext) => ExportReader> = {
   maps_labeled: labeledPlacesReader,
   maps_reviews: reviewsReader,
   saved_collections: savedCollectionsReader,
+  mymaps: myMapsReader,
   youtube_subscriptions: youtubeSubscriptionsReader,
   youtube_playlists: youtubePlaylistsReader,
   play_purchases: playPurchasesReader,

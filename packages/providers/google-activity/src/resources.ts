@@ -19,6 +19,7 @@ export const RESOURCES = [
   "maps_labeled",
   "maps_reviews",
   "saved_collections",
+  "mymaps",
   "youtube_subscriptions",
   "youtube_playlists",
   "play_purchases",
@@ -101,6 +102,12 @@ const INFO: Record<Resource, ResourceInfo> = {
   saved_collections: {
     group: "saved.collections",
     label: "Saved lists",
+    family: "saved",
+    timeFiltered: false,
+  },
+  mymaps: {
+    group: "mymaps.maps",
+    label: "My Maps",
     family: "saved",
     timeFiltered: false,
   },

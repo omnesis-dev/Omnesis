@@ -56,13 +56,13 @@ export async function writeTestGrant(
 }
 
 /** A ZIP archive holding the given files, deflated, as Google's export is assumed to be. */
-export function zipOf(files: Record<string, string>): Buffer {
+export function zipOf(files: Record<string, string | Buffer>): Buffer {
   const locals: Buffer[] = [];
   const central: Buffer[] = [];
   let offset = 0;
-  for (const [name, text] of Object.entries(files)) {
+  for (const [name, content] of Object.entries(files)) {
     const nameBytes = Buffer.from(name, "utf8");
-    const raw = Buffer.from(text, "utf8");
+    const raw = typeof content === "string" ? Buffer.from(content, "utf8") : content;
     const data = deflateRawSync(raw);
     const sum = crc32(raw);
     const local = Buffer.alloc(30);

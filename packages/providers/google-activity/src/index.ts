@@ -109,7 +109,7 @@ export default defineProvider<GoogleActivityContext>({
       name: "Google Activity",
       description:
         "Your Google activity (Search, YouTube, Maps, Play, Shopping, Chrome history) and what " +
-        "you kept there (bookmarks, starred and labeled places, saved lists, reviews, subscriptions, " +
+        "you kept there (bookmarks, starred and labeled places, saved lists, My Maps, reviews, subscriptions, " +
         "playlists, Play purchases), exported through Google's Data Portability API. " +
         "Only for Google accounts in the EEA, Switzerland and the UK.",
       unitName: "records",
