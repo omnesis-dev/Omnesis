@@ -89,11 +89,12 @@ class SignInReturnFlowTest {
         gateway.failures = mapOf("code" to GatewayException.Network(IOException("gone")))
         bring(SignInReturn.Code("c-1", null))
         runCurrent()
-        assertEquals(words(R.string.add_source_unreachable), signIn.answerProblem)
+        assertTrue(signIn.isCodeWaiting)
+        assertNull(signIn.answerProblem)
         gateway.failures = emptyMap()
         advanceTimeBy(5_000)
         assertEquals(2, gateway.calls.count { it == "code c-1" })
-        assertNull(signIn.answerProblem)
+        assertFalse(signIn.isCodeWaiting)
         signIn.cancel()
     }
 

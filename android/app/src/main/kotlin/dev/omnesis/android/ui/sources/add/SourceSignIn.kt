@@ -98,6 +98,10 @@ class SourceSignIn(
     var isReconnecting by mutableStateOf(false)
         private set
 
+    /** The code that came back is here until the gateway can be reached. */
+    var isCodeWaiting by mutableStateOf(false)
+        private set
+
     /** An answer is on its way. */
     var isSending by mutableStateOf(false)
         private set
@@ -298,8 +302,12 @@ class SourceSignIn(
                 // The code is good for one sign-in only, so it is not dropped over a lost connection.
                 while (send(settled = null) { gateway.sendSignInCode(it, back.code, back.scope) }) {
                     attempt += 1
+                    // It is sent again without being asked for, so there is nothing to answer for.
+                    answerProblem = null
+                    isCodeWaiting = true
                     delay(intervalMs * attempt.coerceAtMost(6))
                 }
+                isCodeWaiting = false
                 if (answerProblem != null) hasReturned = false
             }
             is SignInReturn.Refused -> {

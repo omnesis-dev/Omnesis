@@ -67,13 +67,13 @@ internal fun SignInStepContent(
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { signIn.readNow() }
     LaunchedEffect(signIn.opening) { signIn.opening?.let { signIn.show(it, context) } }
     Column(verticalArrangement = Arrangement.spacedBy(OmSpacing.lg)) {
-        if (signIn.isReconnecting) SetupNote(NoteTone.WARNING, text = stringResource(R.string.add_source_reconnecting))
+        if (signIn.isReconnecting || signIn.isCodeWaiting) SetupNote(NoteTone.WARNING, text = stringResource(R.string.add_source_reconnecting))
         when (val step = signIn.step) {
             SignInStep.Starting -> SetupWorking(stringResource(R.string.add_source_starting))
             is SignInStep.Waiting -> SetupWorking(step.message ?: stringResource(R.string.add_source_waiting))
             is SignInStep.Finishing -> SetupWorking(step.message ?: stringResource(R.string.add_source_code_submitted))
             is SignInStep.Page -> if (signIn.hasReturned) {
-                SetupWorking(stringResource(R.string.add_source_code_submitted))
+                if (!signIn.isCodeWaiting) SetupWorking(stringResource(R.string.add_source_code_submitted))
             } else {
                 key(step.url) { PageStep(signIn, step, providerName, machine) }
             }
