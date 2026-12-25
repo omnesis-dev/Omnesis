@@ -106,8 +106,10 @@ async function withVerifiedArchive(pin, archive, work) {
   }
 }
 
-/** Waits before the second and third try of a download that could not reach its host. */
 const DOWNLOAD_RETRY_DELAYS_MS = [5_000, 20_000];
+// A host can stay unreachable through all three short connection attempts.
+// Allow one longer pause only when fetch timed out establishing a connection.
+const CONNECT_RETRY_DELAYS_MS = [...DOWNLOAD_RETRY_DELAYS_MS, 60_000];
 
 /** Marks a response another try may improve on. */
 class TransientDownloadError extends Error {}
@@ -125,7 +127,7 @@ const transientDownload = (error) =>
 export async function acquireAnalyticsSource(
   pin,
   cache,
-  { fetchSource = fetch, signal, retryDelaysMs = DOWNLOAD_RETRY_DELAYS_MS } = {},
+  { fetchSource = fetch, signal, wait = delay } = {},
 ) {
   signal?.throwIfAborted();
   await privateBuildDirectory(cache);
@@ -137,16 +139,20 @@ export async function acquireAnalyticsSource(
   } catch (error) {
     if (error.code !== "ENOENT") throw error;
   }
-  for (const delayMs of retryDelaysMs) {
+  for (let attempt = 0; ; attempt++) {
+    signal?.throwIfAborted();
     try {
       return await downloadAnalyticsSource(pin, cache, target, { fetchSource, signal });
     } catch (error) {
       signal?.throwIfAborted();
-      if (!transientDownload(error)) throw error;
-      await delay(delayMs, undefined, { signal });
+      const delays =
+        error?.cause?.code === "UND_ERR_CONNECT_TIMEOUT"
+          ? CONNECT_RETRY_DELAYS_MS
+          : DOWNLOAD_RETRY_DELAYS_MS;
+      if (!transientDownload(error) || attempt >= delays.length) throw error;
+      await wait(delays[attempt], undefined, { signal });
     }
   }
-  return downloadAnalyticsSource(pin, cache, target, { fetchSource, signal });
 }
 
 async function downloadAnalyticsSource(pin, cache, target, { fetchSource, signal }) {
