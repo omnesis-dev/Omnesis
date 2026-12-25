@@ -19,6 +19,7 @@ One suite, or one group of related suites, per entry, each on its own line, so t
 - `source-settings-multi.e2e.test.ts` (two real collectors hosting a replicated and a partitioned source: a shared setting reaches both, a device's own setting and its path check reach only that device, a resync keeps every record, and two edits against one revision leave exactly one winner).
 
 - `sources-add-cli.e2e.test.ts` (the `cli` binary with no terminal against a real collector hosting the real Obsidian source on `MultiCollectorHarness`: `sources describe --json` names the keys, a missing setting, an unknown key and a refused folder each exit non-zero naming the fix and register nothing, and `--set` adds the vault unattended).
+- `sign-in-return.e2e.test.ts` — the real portal in headless Chromium, a real gateway, the real collector command channel and sign-in subprocess with the shipped Google, Google Activity, Notion, Strava and Outlook code, against `FakeOAuthProvider`: in a browser on another computer each sign-in comes back through the sign-in page, by a pasted address, or the other way when the page is down; declining adds nothing; saved credentials gain the page without losing their secret; a browser on the collector's computer and a client that cannot open the page still end on localhost. Chromium is a required dependency in CI.
 
 - `link-extraction.e2e.test.ts` (asserts linkBackfill + linkStatsRefresh populate `document_links` + `link_stats`).
 

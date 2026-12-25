@@ -62,6 +62,7 @@
           "views/credentials-wizard.js",
           "views/reauth-*.js",
           "components/auth-flow.js",
+          "lib/sign-in-bridge.js",
           "components/setup-markdown.js",
           "components/source-setup-guide.js",
           "components/native-widget-host.js"

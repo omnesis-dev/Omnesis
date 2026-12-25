@@ -767,8 +767,8 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
           Adding the source opens Kondo's sign-in in your browser; sign in with the account that
           holds your inbox and allow Omnesis to read it. The redirect returns to the collector on a
           loopback port (or to the Gateway when it has a public address); from another machine, see
-          <a href="#finishing-a-sign-in">Finishing a sign-in on the collector's machine</a>. Omnesis
-          keeps the grant with the collector's other credentials and renews it in the background.
+          <a href="#finishing-a-sign-in">Signing in from any device</a>. Omnesis keeps the grant
+          with the collector's other credentials and renews it in the background.
         </p>
         <ul>
           <li>
@@ -2451,23 +2451,113 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
           The path is checked on that collector, so <code>~</code> and relative paths refer to its
           machine, not the one running the CLI.
         </p>
-        <h3 id="finishing-a-sign-in">Finishing a sign-in on the collector's machine</h3>
+        <h3 id="finishing-a-sign-in">Signing in from any device</h3>
         <p>
-          Some sign-ins end on an address that only exists on the collector's own machine
-          (<code>localhost</code>), unless the gateway has a public address the provider can return
-          to. When you add such a source, or sign in to it again, from another machine or from a
-          phone, the portal and the apps name the machine and offer to copy the link: open it in any
-          browser on that machine, and the screen you started from continues by itself.
+          Google, Notion, Strava and Outlook end a sign-in by sending the browser to an address
+          registered with them. That address is usually <code>localhost</code>, which means the
+          computer the browser runs on, so it does not have to be the computer that collects the
+          source. How the sign-in returns depends on where you start it:
         </p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>You add the source from</th>
+                <th>How the sign-in returns</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>The iPhone, Android, Mac, Linux or Windows app</td>
+                <td>By itself. The app receives the return on the device you hold.</td>
+              </tr>
+              <tr>
+                <td>The <code>omnesis</code> command</td>
+                <td>By itself, in a browser on the computer you run the command on.</td>
+              </tr>
+              <tr>
+                <td>The portal, with the Omnesis browser extension</td>
+                <td>By itself, once you allow the extension to do it.</td>
+              </tr>
+              <tr>
+                <td>The portal, on the collector's own computer</td>
+                <td>By itself.</td>
+              </tr>
+              <tr>
+                <td>The portal, on another computer</td>
+                <td>
+                  By itself for Google, Notion and Strava once the
+                  <a href="#sign-in-page">sign-in page</a> is registered. Outlook asks you to paste
+                  an address.
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
         <p>
-          You can also continue where you are. The last page then does not load. Copy its full
-          address from the address bar and paste it where the portal or the app asks for it; a
-          source that offers no such field finishes when you open that address in a browser on the
-          collector's machine.
+          Pasting always works. When the last page does not load, copy its full address from the
+          address bar and paste it where the portal, the app or the command asks for it. A gateway
+          or collector older than the app keeps the way it had: open the link on the collector's
+          computer, or paste.
         </p>
         <p>
           On a phone, you can leave the app to sign in and come back; it picks the sign-in up where
           it stands. Closing the screen cancels the sign-in.
+        </p>
+        <h3 id="sign-in-page">The sign-in page for the portal</h3>
+        <p>
+          A browser tab cannot listen on <code>localhost</code>. For the portal,
+          <code>https://signin.omnesis.app/return</code> can take the return instead and pass it
+          straight on to your gateway. It is optional. To use it, add that address beside the
+          <code>localhost</code> one where you registered the application, and keep it in the
+          <strong>Sign-in page</strong> field of the credentials in Omnesis:
+        </p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Provider</th>
+                <th>Where to add it</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Google</td>
+                <td>
+                  Google Cloud Console → Clients → your client → Authorized redirect URIs. The
+                  client must be of type <strong>Web application</strong>; a Desktop app client has
+                  no such list.
+                </td>
+              </tr>
+              <tr>
+                <td>Notion</td>
+                <td>The integration's settings → Redirect URIs.</td>
+              </tr>
+              <tr>
+                <td>Strava</td>
+                <td>
+                  API settings → Authorization Callback Domain: enter
+                  <code>signin.omnesis.app</code>. Strava accepts <code>localhost</code> beside any
+                  domain.
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p>
+          For credentials saved earlier, choose
+          <strong>Make this sign-in come back by itself</strong> while signing in on the portal, or
+          run
+          <code>omnesis creds set notion --set sign_in_page=https://signin.omnesis.app/return</code
+          >. The saved secret stays as it is; an empty value removes the page.
+        </p>
+        <p>
+          The page is a pair of static files. Your browser keeps your gateway's address in its own
+          storage for the length of the sign-in, so the page's host never receives it. The host does
+          receive the one-time code the provider issues, which is of no use without the client
+          secret that stays on your collector. To use your own copy, serve the
+          <code>signin-page/public</code> directory of the source repository over https and enter
+          its <code>/return</code> address in both places.
         </p>
 
         <h3 id="adding-without-a-terminal">Adding a source from a script or an agent</h3>
@@ -2646,10 +2736,12 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
           Cloud project you own, and signs in through it. The first time you add a Google source,
           the add flow walks you through the registration, which takes about five minutes: create a
           project, enable the Gmail, Google Calendar, Google Drive and People APIs, configure the
-          consent screen for External users, publish it, then create an OAuth client of type
-          <strong>Desktop app</strong> and paste its client ID and secret. In the portal the same
-          wizard opens when you choose <strong>+ Add source</strong> for a Google source and no
-          client is configured. Additional Google accounts reuse the client you registered.
+          consent screen for External users, publish it, then create an OAuth client and paste its
+          client ID and secret. Choose the type <strong>Web application</strong> and add the
+          redirect addresses the wizard shows; a client of type <strong>Desktop app</strong> also
+          works, with the <a href="#sign-in-page">Sign-in page</a> field left empty. In the portal
+          the same wizard opens when you choose <strong>+ Add source</strong> for a Google source
+          and no client is configured. Additional Google accounts reuse the client you registered.
         </p>
         <div class="term">
           <div class="term-bar"><span></span><span></span><span></span></div>

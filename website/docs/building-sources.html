@@ -869,7 +869,10 @@ export default defineSource({
           code or fields questions; redirects and widgets complete through their own callbacks. A
           redirect the gateway catches is answered with the callback's <code>scope</code> parameter
           beside its code, for a platform that reports a narrowed grant there and nowhere else; a
-          code pasted by hand carries none.
+          code pasted by hand carries none. <code>session.signInPage</code> is true when the client
+          can open a <a href="sources#sign-in-page">sign-in page</a>; pass the credentials' own page
+          to <code>signInEnd</code>, which decides between it, the gateway's address and
+          <code>localhost</code>, and names the redirect to register the sign-in with.
         </p>
         <p>
           For API-key providers, where the pasted value is the account's own credential rather than
