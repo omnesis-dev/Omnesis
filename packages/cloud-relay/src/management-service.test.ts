@@ -2090,12 +2090,17 @@ test(
     expect((await manager.status()).enabled).toBe(false);
     await manager.close();
 
+    // The status says only that linking failed; the log names the step and why.
+    const warned = vi.spyOn(console, "warn");
     const other = await connecting(fakeSignupRelay({ linkedAccountId: "e".repeat(64) }));
     other.relay.poll({ status: "approved" });
     manager = await GatewayCloudRelayManagement.open(other.options);
     await manager.connect({ termsAccepted: true });
     expect((await settled("failed")).connect?.error).toBe("account-link-failed");
     expect(manager.verifiedAccountId()).toBeUndefined();
+    expect(warned).toHaveBeenCalledWith(
+      expect.stringContaining("Connecting by sign-in failed while linking the account: Error: "),
+    );
     await manager.close();
 
     // The relay links a different account than the sign-in it approved.
@@ -2106,6 +2111,11 @@ test(
     expect((await settled("failed")).connect?.error).toBe("account-link-failed");
     expect(switched.relay.calls).toContain("/_relay/v3/signup/link");
     expect(manager.verifiedAccountId()).toBeUndefined();
+    expect(warned).toHaveBeenCalledWith(
+      expect.stringContaining(
+        "failed while linking the account: the relay linked another account than the sign-in approved",
+      ),
+    );
     await manager.close();
 
     const mismatch = await connecting();
