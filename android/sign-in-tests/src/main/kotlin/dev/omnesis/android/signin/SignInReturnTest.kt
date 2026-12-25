@@ -223,6 +223,23 @@ class SignInReturnTest {
         assertAdded()
     }
 
+    /** The code is good for one sign-in only, so it waits on the phone until the gateway can have it. */
+    @Test
+    fun aGatewayOutOfReachGetsTheCodeLater() {
+        phone.tap(OPEN)
+        phone.seeConsent()
+        phone.connect(false)
+        try {
+            phone.tapOnPage("Approve")
+            phone.see("Omnesis can’t be reached right now", Phone.LONG_MS)
+            phone.seeNoTab()
+            phone.shot("gateway-out-of-reach")
+        } finally {
+            phone.connect(true)
+        }
+        assertAdded()
+    }
+
     @Test
     fun signingInAgainComesBackToo() {
         phone.tap(OPEN)

@@ -168,6 +168,11 @@ class Phone(private val gateway: JourneyGateway) {
         device.pressKeyCode(KeyEvent.KEYCODE_PASTE)
     }
 
+    /** Takes the phone off every network, or puts it back; its own address goes on working. */
+    fun connect(isConnected: Boolean) {
+        shell("cmd connectivity airplane-mode ${if (isConnected) "disable" else "enable"}")
+    }
+
     /** Has Android destroy every activity as soon as it is out of sight, as it does when memory is short. */
     fun keepActivities(keep: Boolean) {
         val automation = instrumentation.uiAutomation
