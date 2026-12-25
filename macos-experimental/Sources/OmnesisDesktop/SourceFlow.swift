@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import AppKit
 import DesktopCore
 import Foundation
 import Observation
@@ -21,6 +22,7 @@ final class DesktopSourceFlow {
                 descriptorDeviceId = nil
                 observation?.cancel()
                 observation = nil
+                stopCatching()
                 invalidateCollectionAccess()
             }
         }
@@ -42,6 +44,13 @@ final class DesktopSourceFlow {
     var connectionStatus: String?
     /// The wait before the next sign-in read after that many failed in a row.
     @ObservationIgnored var pollBackoff: (Int) -> Duration = DesktopSourceText.backoff(after:)
+    /// The browser came back to this Mac, and its answer is on the way to the collecting computer.
+    private(set) var signInReturned = false
+    /// Why the browser came back without access. It is no reason not to offer the sign-in again.
+    private(set) var refusedInBrowser: String?
+    @ObservationIgnored private var catcher: DesktopSignInCatcher?
+    /// Shows the app again once the browser is done. Tests record it instead.
+    @ObservationIgnored var bringForward: () -> Void = { NSApplication.shared.activate() }
     var busy = false
     var complete = false
     var needsCredentials = false
@@ -153,6 +162,7 @@ final class DesktopSourceFlow {
         generation += 1
         observation?.cancel()
         observation = nil
+        stopCatching()
         access.invalidateSelection()
         descriptorDeviceId = nil
         busy = false
@@ -416,6 +426,8 @@ final class DesktopSourceFlow {
 
     private func startAuthentication(_ current: Int) async throws {
         guard !descriptor.hasCompanionGuide else { throw DesktopAPIError.message("Open companion setup to continue.") }
+        stopCatching()
+        refusedInBrowser = nil
         struct Started: Decodable { let flowId: String }
         var body: [String: Any] = [
             "sourceType": descriptor.id,
@@ -578,6 +590,7 @@ final class DesktopSourceFlow {
         connectionStatus = nil
         observation = Task { [weak self] in
             guard let self, let flowId else { return }
+            defer { if generation == current { stopCatching() } }
             var failures = 0
             while !Task.isCancelled {
                 do {
@@ -597,6 +610,7 @@ final class DesktopSourceFlow {
                     connectionStatus = nil
                     let changed = next.pendingChallenge?.id != auth?.pendingChallenge?.id
                     auth = next
+                    if changed, next.pendingChallenge != nil { stopCatching() }
                     if changed {
                         answer = next.pendingChallenge?.challenge.prefill ?? [:]
                         for (name, field) in next.pendingChallenge?.challenge.schema ?? [:] where answer[name] == nil {
@@ -619,7 +633,7 @@ final class DesktopSourceFlow {
                             needsCredentials = true
                         }
                         if let message = next.errorMessage { DesktopSourceText.log(message) }
-                        error = next.errorDetail?.remedy ?? "The sign-in didn’t finish. Try again."
+                        error = refusedInBrowser ?? next.errorDetail?.remedy ?? "The sign-in didn’t finish. Try again."
                         return
                     }
                     try await Task.sleep(for: .seconds(1))
@@ -635,6 +649,88 @@ final class DesktopSourceFlow {
         }
     }
 
+    /// Whether a sign-in opened at `url` in this Mac's browser can end here on behalf of the computer that
+    /// collects the source. This Mac's own collector listens for its sign-ins itself.
+    func catchesReturn(of url: URL) -> Bool {
+        deviceId != api.connection.collectorDeviceId && DesktopSignInPlan(authorizationURL: url.absoluteString) != nil
+    }
+
+    /// Listens for the browser coming back from `url`; called before the page opens. When something on this
+    /// Mac already holds the address, most likely another collector waiting for this very sign-in, nothing
+    /// is held and the sign-in goes on as it would without this.
+    func catchReturn(of url: URL) async {
+        guard catchesReturn(of: url), let flowId, let plan = DesktopSignInPlan(authorizationURL: url.absoluteString),
+              catcher?.plan != plan else { return }
+        stopCatching()
+        let current = generation
+        guard let started = await DesktopSignInCatcher.start(plan: plan, pages: Self.returnPages) else { return }
+        guard generation == current, self.flowId == flowId, catcher == nil else { return started.close() }
+        catcher = started
+        Task { [weak self] in
+            let returned = await started.result()
+            guard let self, catcher === started else { return }
+            stopCatching()
+            guard let returned else { return }
+            signInReturned = true
+            bringForward()
+            await deliver(returned, to: flowId, current)
+        }
+    }
+
+    private func stopCatching() {
+        catcher?.close()
+        catcher = nil
+        signInReturned = false
+    }
+
+    /// Hands what the browser brought back to the library, again and again while it cannot be reached: the
+    /// provider gives a code only once.
+    private func deliver(_ returned: DesktopSignInReturn, to flowId: String, _ current: Int) async {
+        var failures = 0
+        while generation == current {
+            do {
+                try await send(returned, to: flowId, current)
+                return
+            } catch is CancellationError { return }
+            catch let error where DesktopSourceText.isTransient(error) {
+                guard generation == current else { return }
+                failures += 1
+                connectionStatus = Self.reconnecting
+                try? await Task.sleep(for: pollBackoff(failures))
+            } catch {
+                guard generation == current else { return }
+                signInReturned = false
+                // Refused because the sign-in already moved on, which the watch reports.
+                if case DesktopAPIError.refusal(status: 409, code: _, message: _) = error { return }
+                self.error = DesktopSourceText.plain(error, fallback: Self.fallback)
+                return
+            }
+        }
+    }
+
+    private func send(_ returned: DesktopSignInReturn, to flowId: String, _ current: Int) async throws {
+        switch returned {
+        case .code(let code, let scope):
+            try await requireRepairTarget(current)
+            var body = ["code": code]
+            if let scope { body["scope"] = scope }
+            try await api.mutate("POST", "admin/auth-flows/\(pathPart(flowId))/code", body: body)
+        case .refused(let denied):
+            refusedInBrowser = denied ? Self.declined : Self.notConnected
+            try await api.mutate(
+                "POST", "admin/auth-flows/\(pathPart(flowId))/cancel", body: ["reason": denied ? "denied" : "failed"]
+            )
+        }
+    }
+
+    /// Finishes the sign-in at `page` with what the person pasted: its last address, or the code itself.
+    private func sendPasted(_ text: String, page: URL?, to flowId: String, _ current: Int) async throws {
+        guard let returned = DesktopSignInReturn(pasted: text, authorizationURL: page?.absoluteString) else {
+            throw DesktopAPIError.message(Self.otherAddress)
+        }
+        try await send(returned, to: flowId, current)
+    }
+
     func submitAnswer() async {
         guard isCurrentAPI?() != false else { return }
         guard !busy, let flowId, let pending = auth?.pendingChallenge, pending.expectsAnswer else { return }
@@ -648,9 +744,8 @@ final class DesktopSourceFlow {
                 throw DesktopAPIError.message("This sign-in step expired. Cancel and start again.")
             }
             if challenge.kind == "redirect" {
-                guard let code = answer["url"], !code.isEmpty else { throw DesktopAPIError.message("Paste the completed sign-in link.") }
-                try await requireRepairTarget(current)
-                try await api.mutate("POST", "admin/auth-flows/\(pathPart(flowId))/code", body: ["code": code])
+                guard let text = answer["url"], !text.isEmpty else { throw DesktopAPIError.message("Paste the completed sign-in link.") }
+                try await sendPasted(text, page: challenge.url, to: flowId, current)
             } else {
                 var values: [String: Any] = [:]
                 switch challenge.kind {
@@ -684,13 +779,12 @@ final class DesktopSourceFlow {
     func submitLegacyCode() async {
         guard isCurrentAPI?() != false else { return }
         guard !busy, descriptor.acceptsAuthCode == true, let flowId,
-              auth?.pendingChallenge == nil, let code = answer["code"], !code.isEmpty else { return }
+              auth?.pendingChallenge == nil, let text = answer["code"], !text.isEmpty else { return }
         busy = true
         let current = generation
         defer { if current == generation { busy = false } }
         do {
-            try await requireRepairTarget(current)
-            try await api.mutate("POST", "admin/auth-flows/\(pathPart(flowId))/code", body: ["code": code])
+            try await sendPasted(text, page: auth?.authUrl, to: flowId, current)
             try check(current)
             answer = [:]
         } catch is CancellationError {}
@@ -715,6 +809,7 @@ final class DesktopSourceFlow {
     }
 
     var canRetryAuthentication: Bool {
+        if refusedInBrowser != nil { return true }
         guard let code = auth?.errorDetail?.code else { return true }
         return !["denied", "unsupported", "insecure-connection", "identity-mismatch", "duplicate"].contains(code)
     }
@@ -765,6 +860,7 @@ final class DesktopSourceFlow {
         busy = false
         observation?.cancel()
         observation = nil
+        stopCatching()
         let previous = flowId
         flowId = nil
         auth = nil
@@ -843,5 +939,12 @@ final class DesktopSourceFlow {
 
 extension DesktopSourceFlow {
     static let reconnecting = "Omnesis can’t check on the sign-in right now. It keeps trying."
+    static let declined = "Access was declined in the browser, so Omnesis can’t read this source."
+    static let notConnected = "The provider ended the sign-in without giving access. Nothing was connected. Try again."
+    static let otherAddress = "That isn’t the address this sign-in ended on. Copy it from the last page and paste it again."
+    static let returnPages = DesktopSignInCatcher.Pages(
+        done: DesktopSignInPage(title: "You can close this page", text: "Omnesis has what it needs. Go back to the app to finish."),
+        refused: DesktopSignInPage(title: "Access was not given", text: "Nothing was connected. Go back to Omnesis to try again.")
+    )
     static let fallback = "Omnesis couldn’t finish connecting this source. Check that the computer collecting it is on, then try again."
 }

@@ -47,8 +47,7 @@ class SignInReturnTest {
     }
 
     @After
-    fun closeTheApp() {
-        phone.close()
+    fun letThePhoneTurn() {
         phone.device.unfreezeRotation()
     }
 
@@ -141,6 +140,7 @@ class SignInReturnTest {
         phone.see(OPEN)
         assertTrue(ask("/").contains("404"))
         phone.device.pressBack()
+        phone.leaveDecision()
         phone.see(By.pkg(APP).text("Example Files"))
         assertTrue("the address is still held", runCatching { ask("/") }.isFailure)
         phone.device.pressBack()

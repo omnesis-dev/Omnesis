@@ -6,6 +6,7 @@ package dev.omnesis.android.ui.sources.add
 import dev.omnesis.android.transport.sourcesetup.AddSourceRequest
 import dev.omnesis.android.transport.sourcesetup.SignInRecord
 import dev.omnesis.android.transport.sourcesetup.SignInRequest
+import dev.omnesis.android.transport.sourcesetup.SignInReturn
 import dev.omnesis.android.transport.sourcesetup.SourceCredentialsEntry
 import dev.omnesis.android.transport.sourcesetup.SourceSetupGateway
 import dev.omnesis.android.transport.sourcesetup.ValueVerdict
@@ -84,7 +85,8 @@ class ScriptedSetupGateway(var catalogue: SetupCatalogue = SetupCatalogue()) : S
 
     override suspend fun sendWidgetResult(flowId: String, token: String, metadata: JsonObject) = call("widget", token)
 
-    override suspend fun cancelSignIn(flowId: String, denied: Boolean) = call("cancel", if (denied) "$flowId denied" else flowId)
+    override suspend fun cancelSignIn(flowId: String, refused: SignInReturn.Refused?) =
+        call("cancel", listOfNotNull(flowId, refused?.let { if (it.denied) "denied" else "failed" }).joinToString(" "))
 
     override suspend fun finishSigningInAgain(deviceId: String, providerType: String, accountId: String) =
         call("finish", "$deviceId $providerType $accountId")

@@ -4,6 +4,7 @@
 package dev.omnesis.android.ui.sources.add
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.SavedStateHandle
@@ -35,13 +36,17 @@ class SetupKeeper @Inject constructor() {
     /** Whether the activity is stopped without the person having closed it. */
     var isScreenAway = false
     private val kept = mutableMapOf<String, Kept<*>>()
+    private val opened = mutableStateListOf<OpenSetup<*>>()
+
+    /** Whether the person is in the middle of a setup, which nothing opens over by itself. */
+    val isSettingUp: Boolean get() = opened.any { it.flow != null }
 
     /** The setup [savedState]'s screen had open before the system took it down, or an empty one. */
     @Suppress("UNCHECKED_CAST")
     fun <F : Any> open(savedState: SavedStateHandle): OpenSetup<F> {
         val id = savedState.get<String>(SETUP_ID) ?: UUID.randomUUID().toString().also { savedState[SETUP_ID] = it }
         // Ids are unique to one screen's saved state, so the type is the one it was kept with.
-        return kept.remove(id)?.setup as OpenSetup<F>? ?: OpenSetup(id)
+        return kept.remove(id)?.setup as OpenSetup<F>? ?: OpenSetup<F>(id).also(opened::add)
     }
 
     /** The view model of [setup] is gone. Unless its screen comes back, [leave] ends what it has open. */
@@ -63,6 +68,7 @@ class SetupKeeper @Inject constructor() {
     private fun <F : Any> end(setup: OpenSetup<F>, leave: (F) -> Unit) {
         setup.flow?.let(leave)
         setup.scope.cancel()
+        opened.remove(setup)
     }
 
     private inner class Kept<F : Any>(val setup: OpenSetup<F>, private val leave: (F) -> Unit) {

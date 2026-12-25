@@ -436,7 +436,7 @@ export function useAuthFlow({ deviceId, onAccount, onError, onMissingCredentials
     closeStream();
     endWatch();
     setAuthState(null);
-    await withdrawPage().catch(() => {});
+    if (addedPageRef.current) await withdrawPage().catch(() => {});
   }
 
   function reset() {

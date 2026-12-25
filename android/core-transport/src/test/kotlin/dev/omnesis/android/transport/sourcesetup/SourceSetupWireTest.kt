@@ -187,8 +187,10 @@ class SourceSetupWireTest {
         assertEquals(json("""{"code":"fictional","scope":"read write"}"""), sent().second)
         client.cancelSignIn("f")
         assertEquals(json("{}"), sent().second)
-        client.cancelSignIn("f", denied = true)
+        client.cancelSignIn("f", SignInReturn.Refused(denied = true))
         assertEquals(json("""{"reason":"denied"}"""), sent().second)
+        client.cancelSignIn("f", SignInReturn.Refused(denied = false))
+        assertEquals(json("""{"reason":"failed"}"""), sent().second)
     }
 
     @Test

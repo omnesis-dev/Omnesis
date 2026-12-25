@@ -45,6 +45,7 @@ const CAPABILITIES = {
   memberScopedParams: { "example-calendar": [], "example-files": [], "example-folder": ["folder"] },
   syncLease: true,
   deviceDoctor: true,
+  sourcePermissions: true,
 } as unknown as DeviceCapability;
 
 function descriptor(id: string, name: string, fields: Record<string, unknown>) {
@@ -262,8 +263,8 @@ async function host(
   return result.sources.map(({ id }) => id);
 }
 
-function accountSources(computer: Computer): string[] {
-  return [...computer.configured].filter((id) => id.endsWith(`:${ACCOUNT}`));
+function accountSources(computer: Computer, account = ACCOUNT): string[] {
+  return [...computer.configured].filter((id) => id.endsWith(`:${account}`));
 }
 
 function report(computer: Computer, sourceId: string, state: "needs-auth" | "completed"): void {
@@ -312,6 +313,17 @@ async function answer(computer: Computer, type: string, payload: Record<string, 
           [...computer.configured].map((id) => [id, { enabled: true }]),
         ),
       };
+    case "source.permissions":
+      // Nothing here reads files another program guards.
+      return {
+        descriptorId: payload.descriptorId,
+        ...(payload.sourceId ? { sourceId: payload.sourceId } : {}),
+        checkedAt: new Date().toISOString(),
+        scopeDigest: payload.expectedScopeDigest,
+        status: "not-required",
+        requirements: [],
+        target: "unverified",
+      };
     case "source.discover":
       return { accounts: ["notes"] };
     case "source.validate-param":
@@ -334,7 +346,7 @@ async function answer(computer: Computer, type: string, payload: Record<string, 
     case "source.sync":
       return { ok: true, triggered: 1 };
     case "source.reauth-finalize": {
-      const sourceIds = accountSources(computer);
+      const sourceIds = accountSources(computer, String(payload.accountId));
       later(() => sourceIds.forEach((id) => report(computer, id, "completed")));
       return { sourceIds };
     }

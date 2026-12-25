@@ -138,6 +138,11 @@ final class DesktopStore {
     private var openedAccountPages: Set<URL> = []
     /// Opens a checked web page in the browser. Tests record it instead.
     var openURL: (URL) -> Void = { NSWorkspace.shared.open($0) }
+    /// Whether a page's connection is safe enough to sign in on. A test admits its own provider too.
+    var trustsPage: (URL) -> Bool = { url in
+        let local = ["localhost", "127.0.0.1", "::1", "[::1]"].contains(url.host?.lowercased() ?? "")
+        return url.scheme == "https" || (url.scheme == "http" && local)
+    }
     /// Account pages open in the system's sign-in sheet over the window, not in a browser tab.
     var openAccountPage: (URL) -> Void = { DesktopAccountSheet.shared.open($0) }
     var closeAccountPage: () -> Void = { DesktopAccountSheet.shared.close() }
@@ -1212,9 +1217,7 @@ final class DesktopStore {
 
     /// Opens a web page after checking it is HTTPS (or plain HTTP on this Mac); false if refused.
     @discardableResult func openBrowser(_ url: URL) -> Bool {
-        let local = ["localhost", "127.0.0.1", "::1", "[::1]"].contains(url.host?.lowercased() ?? "")
-        guard url.scheme == "https" || (url.scheme == "http" && local),
-              url.user == nil, url.password == nil else {
+        guard trustsPage(url), url.user == nil, url.password == nil else {
             failure = "Omnesis received an invalid sign-in link. Try starting sign-in again."
             return false
         }
