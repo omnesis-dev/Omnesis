@@ -16,7 +16,8 @@ import {
 
 const roots: string[] = [];
 function configDir(): string {
-  const root = mkdtempSync(join(realpathSync(tmpdir()), "omnesis-codex-homes-"));
+  // The native lookup also spells out a short Windows name such as RUNNER~1.
+  const root = mkdtempSync(join(realpathSync.native(tmpdir()), "omnesis-codex-homes-"));
   roots.push(root);
   return join(root, "library");
 }

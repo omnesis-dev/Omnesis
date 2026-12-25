@@ -4,6 +4,7 @@
 import { createServer } from "node:http";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import { pathToFileURL } from "node:url";
 import { createRequire } from "node:module";
 import { mkdtemp, mkdir, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -86,7 +87,7 @@ async function verifyManagedRuntimeInFixture(root: string): Promise<void> {
   const wrapper = join(root, "fixture-entry.mjs");
   await writeFile(
     wrapper,
-    `process.env.XDG_CONFIG_HOME=${JSON.stringify(join(root, "xdg-config"))};process.env.XDG_CACHE_HOME=${JSON.stringify(join(root, "xdg-cache"))};process.env.XDG_DATA_HOME=${JSON.stringify(join(root, "xdg-data"))};process.env.XDG_STATE_HOME=${JSON.stringify(join(root, "xdg-state"))};process.env.HTTP_PROXY=process.env.OMNESIS_FAKE_CODEX_PROXY;process.env.HTTPS_PROXY=process.env.OMNESIS_FAKE_CODEX_PROXY;process.env.ALL_PROXY=process.env.OMNESIS_FAKE_CODEX_PROXY;process.env.NO_PROXY='127.0.0.1';await import(${JSON.stringify(codex)});`,
+    `process.env.XDG_CONFIG_HOME=${JSON.stringify(join(root, "xdg-config"))};process.env.XDG_CACHE_HOME=${JSON.stringify(join(root, "xdg-cache"))};process.env.XDG_DATA_HOME=${JSON.stringify(join(root, "xdg-data"))};process.env.XDG_STATE_HOME=${JSON.stringify(join(root, "xdg-state"))};process.env.HTTP_PROXY=process.env.OMNESIS_FAKE_CODEX_PROXY;process.env.HTTPS_PROXY=process.env.OMNESIS_FAKE_CODEX_PROXY;process.env.ALL_PROXY=process.env.OMNESIS_FAKE_CODEX_PROXY;process.env.NO_PROXY='127.0.0.1';await import(${JSON.stringify(pathToFileURL(codex).href)});`,
     { mode: 0o600 },
   );
   const temporary = join(root, "temporary");
