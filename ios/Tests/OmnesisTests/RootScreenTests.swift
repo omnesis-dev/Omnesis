@@ -11,7 +11,7 @@ final class RootScreenTests: XCTestCase {
     private let device = "11111111-1111-4111-8111-111111111111"
 
     func testOnboardingShowsUntilPaired() {
-        let presentations: [PhoneSetupCoordinator.Presentation?] = [nil, .firstRun, .settings, .settingsStep]
+        let presentations: [PhoneSetupCoordinator.Presentation?] = [nil, .firstRun, .settings, .settingsStep, .addSource]
         for presentation in presentations {
             XCTAssertEqual(RootScreen.choose(isPaired: false, setupPresentation: presentation), .onboarding)
         }
@@ -21,8 +21,8 @@ final class RootScreenTests: XCTestCase {
         XCTAssertEqual(RootScreen.choose(isPaired: true, setupPresentation: .firstRun), .setup)
     }
 
-    func testRunsOpenedFromSettingsKeepHomeAsTheRoot() {
-        let presentations: [PhoneSetupCoordinator.Presentation?] = [nil, .settings, .settingsStep]
+    func testRunsOpenedLaterKeepHomeAsTheRoot() {
+        let presentations: [PhoneSetupCoordinator.Presentation?] = [nil, .settings, .settingsStep, .addSource]
         for presentation in presentations {
             XCTAssertEqual(RootScreen.choose(isPaired: true, setupPresentation: presentation), .home)
         }

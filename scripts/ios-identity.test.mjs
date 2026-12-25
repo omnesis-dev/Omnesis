@@ -1016,6 +1016,13 @@ describe.skipIf(process.platform === "win32")("iOS live gateway wrapper", () => 
       `,
       );
       executable(join(scripts, "ios-resolved-bundle-id.sh"), 'echo "com.example.$1"');
+      executable(
+        join(bin, "sqlite3"),
+        `
+        [[ "$1" == /simulator/Library/TCC/TCC.db && "$2" == *"client = 'com.example.Omnesis'" ]]
+        echo "full-access" >> "$TEST_CALLS"
+      `,
+      );
       executable(join(bin, "xcodegen"), 'echo "project" >> "$TEST_CALLS"');
       executable(join(scripts, "ci/resolve-ios-packages.sh"), 'echo "packages" >> "$TEST_CALLS"');
       executable(
@@ -1082,6 +1089,7 @@ describe.skipIf(process.platform === "win32")("iOS live gateway wrapper", () => 
           echo "$4-$5:$3:$6" >> "$TEST_CALLS"
           exit 0
         fi
+        if [[ "$1 $2" == "simctl getenv" ]]; then echo "/simulator"; exit 0; fi
         [[ "$1 $2" == "xcresulttool get" ]]
         echo "results" >> "$TEST_CALLS"
         echo '{"testNodes":[]}'
@@ -1184,6 +1192,7 @@ describe.skipIf(process.platform === "win32")("iOS live gateway wrapper", () => 
     "fixture:start",
     "start:300",
     "grant-photos:00000000-0000-0000-0000-000000000017:com.example.Omnesis",
+    "full-access",
     // The live tests use a genuinely paired owner phone.
     "pair:ios",
     "fixture:seed",
@@ -1348,6 +1357,7 @@ function bootstrap(failedFeature = "") {
       join(bin, "xcrun"),
       'if [[ "$2" == privacy ]]; then echo "$4-$5:$3:$6" >> "$TEST_CALLS"; fi',
     );
+    executable(join(bin, "sqlite3"), "exit 0");
     executable(join(bin, "xcodebuild"), 'echo xcodebuild >> "$TEST_CALLS"; exit 59');
     const result = spawnSync("bash", [join(scripts, "run-ios-e2e.sh")], {
       env: {

@@ -79,7 +79,10 @@ final class GatewayLiveE2EPhotosTests: GatewayLiveE2ECase {
     }
 
     func testTheLibraryReachesTheGatewayAndItsSmallCopiesComeBack() async throws {
-        XCTAssertEqual(PHPhotoLibrary.authorizationStatus(for: .readWrite), .authorized, "the lane grants Photos access")
+        // Asking for a photo without access waits for an answer to a prompt.
+        guard PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized else {
+            return XCTFail("the app has no access to Photos: scripts/run-ios-e2e.sh grants it")
+        }
         var added: [String: Fixture] = [:]
         for fixture in Self.fixtures {
             try await added[externalId(of: fixture)] = fixture

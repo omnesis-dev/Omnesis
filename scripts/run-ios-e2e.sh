@@ -156,10 +156,15 @@ LIVE_SUITES=(
   GatewayLiveE2ESourceAdminTests
 )
 # The photo suite reads the simulator's own library, and nobody is there to
-# answer the permission prompt.
+# answer the permission prompt. `simctl` records the grant in the form that
+# predates limited access, for which iOS still prompts; version 2 is the one
+# an owner's "Allow Full Access" leaves.
 SIMULATOR="$(sed -nE 's/.*(^|,)(id|name)=([^,]+).*/\3/p' <<<"$DEST")"
 xcrun simctl bootstatus "$SIMULATOR" -b >/dev/null
-xcrun simctl privacy "$SIMULATOR" grant photos "$("$ROOT/scripts/ios-resolved-bundle-id.sh" Omnesis)"
+BUNDLE_ID="$("$ROOT/scripts/ios-resolved-bundle-id.sh" Omnesis)"
+xcrun simctl privacy "$SIMULATOR" grant photos "$BUNDLE_ID"
+sqlite3 "$(xcrun simctl getenv "$SIMULATOR" HOME)/Library/TCC/TCC.db" \
+  "UPDATE access SET auth_version = 2 WHERE service = 'kTCCServicePhotos' AND client = '$BUNDLE_ID'"
 echo "→ Running the live suites against the gateway…"
 # Hand the URL + token to the simulator's test process via a file at a
 # host-readable path. xcodebuild doesn't propagate env vars into the

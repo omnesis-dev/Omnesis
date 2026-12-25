@@ -71,6 +71,7 @@ import {
   clickFirst,
   connectThisGateway,
   pressContinue,
+  requireLinked,
   waitFor,
   type GatewayPasskeyCeremony,
   type PasskeySession,
@@ -214,8 +215,7 @@ describe.skipIf(!browserReady)("a relay cannot enroll devices on its own", () =>
         [unlogged, "existing"],
       ] as const) {
         const linked = await connectGatewayBySignIn(gateway, session, account);
-        if (linked.connect?.state !== "done")
-          throw new Error(`Link failed: ${JSON.stringify(linked.connect)}`);
+        requireLinked(gateway, linked);
         await gateway.setPolicy("automatic");
       }
     },
@@ -474,8 +474,7 @@ describe.skipIf(!browserReady)("a relay cannot enroll devices on its own", () =>
         // The gateway's own certificate is logged, as every public one is: no incident.
         ctLog.log(gateway.leaf.cert);
         const linked = await connectGatewayBySignIn(gateway, session, "existing");
-        if (linked.connect?.state !== "done")
-          throw new Error(`Link failed: ${JSON.stringify(linked.connect)}`);
+        requireLinked(gateway, linked);
         await gateway.setPolicy("automatic");
         const observing = await waitFor(
           async () => {

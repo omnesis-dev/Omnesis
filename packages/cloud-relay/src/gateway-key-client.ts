@@ -311,7 +311,8 @@ async function exchange(
       }
       throw new GatewayUnregistered(removed);
     }
-    if (!response.ok) throw new Error("Gateway key registration refused");
+    if (!response.ok)
+      throw new Error(`Gateway key registration refused at ${path} (${response.status})`);
     const value = await readBoundedJson(response);
     options.signal?.throwIfAborted();
     return value;

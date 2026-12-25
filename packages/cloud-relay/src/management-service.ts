@@ -1785,8 +1785,15 @@ export class GatewayCloudRelayManagement implements CloudRelayManagement {
     invited: boolean,
   ): Promise<void> {
     return this.run(async () => {
-      const fail = (error: NonNullable<CloudRelayManagementStatus["connect"]>["error"]) => {
+      // The status carries one word; the log line names the step and the underlying reason.
+      let step = "waiting for the sign-in";
+      const fail = (
+        error: NonNullable<CloudRelayManagementStatus["connect"]>["error"],
+        reason?: unknown,
+      ) => {
         if (signal.aborted) return;
+        if (reason !== undefined)
+          log.warn(`Connecting by sign-in failed while ${step}: ${String(reason)}`);
         this.connection = { state: "failed", error };
         this.signup = undefined;
         this.revision++;
@@ -1815,6 +1822,7 @@ export class GatewayCloudRelayManagement implements CloudRelayManagement {
             delay(this.options.signupPollMs ?? SIGNUP_POLL_MS, undefined, { signal, ref: false }),
           );
         }
+        step = "registering this gateway";
         this.connection = { state: "registering" };
         this.revision++;
         if (!this.settings!.enabled || this.enrollment.state !== "enrolled") {
@@ -1830,6 +1838,7 @@ export class GatewayCloudRelayManagement implements CloudRelayManagement {
         await this.admitted(() => this.pending);
         signal.throwIfAborted();
         if (this.enrollment.state !== "enrolled") return fail("enrollment-refused");
+        step = "linking the account";
         this.connection = { state: "linking" };
         this.revision++;
         const accountId = await this.admitted(() =>
@@ -1839,7 +1848,12 @@ export class GatewayCloudRelayManagement implements CloudRelayManagement {
             this.keyOptions(signal),
           ),
         );
-        if (accountId !== approved.accountId) return fail("account-link-failed");
+        if (accountId !== approved.accountId)
+          return fail(
+            "account-link-failed",
+            "the relay linked another account than the sign-in approved",
+          );
+        step = "saving the link";
         await this.admitted(() =>
           this.account!.completeSignup({
             accountId,
@@ -1861,7 +1875,10 @@ export class GatewayCloudRelayManagement implements CloudRelayManagement {
         this.revision++;
       } catch (error) {
         if (this.cleanup.observe(error)) throw error;
-        fail(this.enrollment.state === "enrolled" ? "account-link-failed" : "enrollment-refused");
+        fail(
+          this.enrollment.state === "enrolled" ? "account-link-failed" : "enrollment-refused",
+          error,
+        );
       }
     });
   }

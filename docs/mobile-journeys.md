@@ -16,6 +16,7 @@ something on screen.
 | Search                 | Opens the menu, picks Search, types `Acme Q3 Planning` and waits for that document in the results. On iOS a second run cancels the first tap on the Search row and passes only if the journey notices and taps it again.                                                                                                                                                                                                                                                                          |
 | Open a document        | The search above, then a tap on the result; passes when the document's text (`Draft the migration plan by Friday`) is on screen.                                                                                                                                                                                                                                                                                                                                                                  |
 | Ask the agent          | Deletes the gateway's conversations so the app opens on an empty Ask screen, types `Where was I on September 2?` as soon as the composer takes the keyboard, while the app may still be opening its session, and sends it; passes when the answer names `Studio Northstar` (on iOS, also when the conversation shows exactly that question). On iOS a second run cancels the first tap on Send, the way the system can take a touch away, and passes only if the journey notices and sends again. |
+| Phone sources (iOS)    | Menu, Sources, Add a source, then _Sources this phone collects_; passes when the page that turns them on opens, closes and opens again.                                                                                                                                                                                                                                                                                                                                                           |
 | Folder filtering (iOS) | Uses real swipes to load a second folder page, selects a folder, reopens at the retained visible region, types another query and checks its first result, then saves and verifies the exact selected reference through the paired owner API.                                                                                                                                                                                                                                                      |
 | Lose the network       | Opens Settings and takes the network away, then brings it back. Android toggles airplane mode, so the system's network callback fires; a simulator shares its host's network, so iOS stops a local forwarder between app and gateway and returns to the app instead. Passes when the row reads as a temporary state without asking to pair again, then reads _Connected_ on the same pairing.                                                                                                     |
 
@@ -70,16 +71,17 @@ Tests locate controls by accessibility identifier on iOS
 never by position. The identifiers are named after what the control is for and
 are shared between the platforms where the control exists on both:
 
-| Identifier                                              | Control                                              |
-| ------------------------------------------------------- | ---------------------------------------------------- |
-| `onboarding.pair`                                       | _Pair with your gateway_ on the first screen         |
-| `pairing.moreOptions` (iOS), `pairing.manual` (Android) | the way from the scanner to manual entry             |
-| `pairing.pasteJSON.field`, `pairing.pasteJSON.submit`   | the pairing-payload field and its Pair button        |
-| `pairing.confirm`                                       | Pair on the confirmation sheet                       |
-| `phoneSetup.choose`, `phoneSetup.skip`                  | _Choose what to add_, _Skip for now_                 |
-| `menu.toggle`, `menu.<destination>`                     | the menu button and each menu row (`menu.search`, …) |
-| `search.field`, `search.result`                         | the search box and each result row                   |
-| `agentComposer`, `agentSendButton`                      | the Ask composer and its Send button                 |
+| Identifier                                              | Control                                                      |
+| ------------------------------------------------------- | ------------------------------------------------------------ |
+| `onboarding.pair`                                       | _Pair with your gateway_ on the first screen                 |
+| `pairing.moreOptions` (iOS), `pairing.manual` (Android) | the way from the scanner to manual entry                     |
+| `pairing.pasteJSON.field`, `pairing.pasteJSON.submit`   | the pairing-payload field and its Pair button                |
+| `pairing.confirm`                                       | Pair on the confirmation sheet                               |
+| `phoneSetup.choose`, `phoneSetup.skip`                  | _Choose what to add_, _Skip for now_                         |
+| `menu.toggle`, `menu.<destination>`                     | the menu button and each menu row (`menu.search`, …)         |
+| `search.field`, `search.result`                         | the search box and each result row                           |
+| `sources.add`, `addSource.phoneSources` (iOS)           | the add button on Sources, and _Sources this phone collects_ |
+| `agentComposer`, `agentSendButton`                      | the Ask composer and its Send button                         |
 
 Renaming or removing one of these breaks a journey on purpose. Change the
 identifier and the test together.

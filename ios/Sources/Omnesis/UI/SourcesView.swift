@@ -39,6 +39,7 @@ struct SourcesView: View {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button { isAdding = true } label: { Image(systemName: "plus") }
                             .accessibilityLabel(AddSourceCopy.title)
+                            .accessibilityIdentifier("sources.add")
                     }
                 }
                 .navigationDestination(isPresented: $isAdding) {

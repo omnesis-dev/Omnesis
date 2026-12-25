@@ -173,6 +173,14 @@
           until the user remembers to re-export is not a source. The
           <a href="sources">available sources</a> list shows what has cleared this bar.
         </p>
+        <p>
+          An authorization that the platform ends on a date it states up front, and that the user
+          can renew, still qualifies: a bank consent that lasts 180 days, or access granted through
+          Google's Data Portability API. Between renewals the source syncs with no user action. Such
+          a source must report the end date on every sync page (<code>consentExpiresAt</code>) and
+          from <code>credentialState</code>, so Omnesis shows the date ahead of time instead of a
+          failure after it.
+        </p>
 
         <h2 id="the-contract">The contract</h2>
         <p>
