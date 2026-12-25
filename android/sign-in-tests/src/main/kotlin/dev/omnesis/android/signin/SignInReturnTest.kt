@@ -9,6 +9,7 @@ import androidx.test.uiautomator.By
 import dev.omnesis.android.journeys.JourneyGateway
 import dev.omnesis.android.signin.Phone.Companion.APP
 import dev.omnesis.android.signin.Phone.Companion.CHROME
+import dev.omnesis.android.signin.Phone.Companion.OPEN
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -269,7 +270,6 @@ class SignInReturnTest {
     companion object {
         private const val ACCOUNT = "maya.files@example.com"
         private const val PORT = 3103
-        private const val OPEN = "Open the sign-in page"
         private lateinit var gateway: JourneyGateway
         private lateinit var phone: Phone
 

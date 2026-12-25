@@ -3,6 +3,7 @@
 
 package dev.omnesis.android.signin
 
+import android.util.Log
 import android.view.KeyEvent
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
@@ -171,14 +172,23 @@ class Phone(private val gateway: JourneyGateway) {
 
     // The browser
 
-    /** Waits for the provider's page, past whatever Chrome asks the first time it is opened. */
+    /**
+     * Waits for the provider's page, past whatever Chrome asks the first time it is opened. Chrome
+     * describes some of the pages it opens to other apps by their title alone, for as long as they
+     * are open; such a page is closed and opened again.
+     */
     fun seeConsent(): UiObject2 {
         val approve = By.pkg(CHROME).text("Approve")
         val deadline = System.currentTimeMillis() + LONG_MS
         while (System.currentTimeMillis() < deadline) {
-            look(approve, 2_000)?.let { return it }
+            look(approve, 8_000)?.let { return it }
             for (text in listOf("Use without an account", "Accept & continue", "No thanks", "Got it")) {
                 device.findObject(By.pkg(CHROME).text(text))?.let { runCatching { it.click() } }
+            }
+            if (device.hasObject(By.pkg(CHROME).text(PAGE_TITLE)) && !device.hasObject(approve)) {
+                Log.i("SignInReturnTest", "Chrome shows the page's title alone; opening it again")
+                device.pressBack()
+                tap(OPEN)
             }
         }
         error("the provider's page never appeared; on screen: ${texts()}")
@@ -232,6 +242,8 @@ class Phone(private val gateway: JourneyGateway) {
 
     companion object {
         const val CHROME = "com.android.chrome"
+        const val OPEN = "Open the sign-in page"
+        private const val PAGE_TITLE = "Example sign-in"
         val APP: String = InstrumentationRegistry.getArguments().getString("app") ?: "dev.omnesis.android"
         const val STEP_MS = 30_000L
         const val LONG_MS = 90_000L

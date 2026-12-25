@@ -105,8 +105,8 @@ run() {
   adb shell settings put secure show_ime_with_hard_keyboard 1
   adb shell input keyevent KEYCODE_WAKEUP
   adb shell wm dismiss-keyguard || true
-  # Chrome reads its command line only while it is the app being debugged. By itself it describes
-  # a page to other apps, such as these tests, only some of the time.
+  # Chrome reads its command line only while it is the app being debugged. The last two
+  # ask it to describe its pages to other apps, such as these tests.
   adb shell "echo 'chrome --disable-fre --no-first-run --no-default-browser-check --force-renderer-accessibility --disable-features=AutoDisableAccessibility' > /data/local/tmp/chrome-command-line"
   adb shell am set-debug-app --persistent com.android.chrome
   adb shell am force-stop com.android.chrome
