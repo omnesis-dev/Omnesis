@@ -12,6 +12,7 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -26,6 +27,7 @@ import {
   pinManifest,
   readManifest,
 } from "../duckdb-extensions.mjs";
+import { installHeadlessExtensions } from "../runtime/prepare-headless.mjs";
 
 const gatewayDir = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "packages", "gateway");
 const binary = Buffer.from("an invented stand-in for an extension binary\n".repeat(64));
@@ -101,6 +103,84 @@ test("fetches a missing build into DuckDB's layout, then keeps a verified copy",
   expect(second[0].status).toBe("present");
   expect(calls).toHaveLength(1);
 });
+
+test("the staged headless installer can build offline from a verified input for its own DuckDB", async () => {
+  const { version, platform } = await hostDuckDb(gatewayDir);
+  const input = join(packageDir, "build input");
+  const target = join(packageDir, "headless peer");
+  const gateway = join(target, "packages/gateway");
+  const source = bundledExtensionPath(join(input, "packages/gateway"), version, platform, "httpfs");
+  mkdirSync(dirname(source), { recursive: true });
+  writeFileSync(source, binary);
+
+  // Run the staged script against the real host engine and an unreachable
+  // file repository. The input package supplies bytes only, never pins.
+  const api = createRequire(join(gatewayDir, "package.json")).resolve("@duckdb/node-api");
+  const binding = join(gateway, "node_modules/@duckdb/node-api/index.js");
+  mkdirSync(dirname(binding), { recursive: true });
+  writeFileSync(binding, `module.exports = require(${JSON.stringify(api)});`);
+  writeFileSync(
+    join(gateway, "duckdb-extensions.mjs"),
+    readFileSync(new URL("../duckdb-extensions.mjs", import.meta.url)),
+  );
+  mkdirSync(join(gateway, "duckdb-extensions"));
+  writeFileSync(
+    join(gateway, "duckdb-extensions/manifest.json"),
+    JSON.stringify({
+      duckdbVersion: version,
+      repository: "file:///unused",
+      extensions: { httpfs: { [platform]: pin } },
+    }),
+  );
+  installHeadlessExtensions({
+    target,
+    input,
+    node: process.execPath,
+    env: {
+      ...process.env,
+      OMNESIS_DUCKDB_EXTENSION_REPOSITORY: "file:///unused",
+      OMNESIS_RUNTIME_MODE: "test",
+    },
+  });
+  expect(readFileSync(source)).toEqual(binary);
+  writeFileSync(source, "changed after assembly");
+  rmSync(input, { recursive: true });
+  expect(readFileSync(bundledExtensionPath(gateway, version, platform, "httpfs"))).toEqual(binary);
+});
+
+test.each([
+  ["old version", "v9.8.6", "osx_arm64", binary],
+  ["different architecture", "v9.8.7", "osx_amd64", binary],
+  ["truncated file", "v9.8.7", "osx_arm64", binary.subarray(1)],
+  ["same-size corruption", "v9.8.7", "osx_arm64", Buffer.alloc(binary.length)],
+])(
+  "keeps strict download verification on a cache miss (%s)",
+  async (_why, version, platform, bytes) => {
+    const reuseFrom = join(packageDir, "scratch");
+    const source = bundledExtensionPath(reuseFrom, version, platform, "httpfs");
+    mkdirSync(dirname(source), { recursive: true });
+    writeFileSync(source, bytes);
+    const { fetchImpl, calls } = scriptedFetch([
+      { body: gzipSync(Buffer.from("corrupt download")) },
+    ]);
+    await expect(
+      ensureBundledExtensions({
+        packageDir,
+        reuseFrom,
+        host: { version: "v9.8.7", platform: "osx_arm64" },
+        fetchImpl,
+        attempts: 1,
+      }),
+    ).rejects.toThrow(/checksum mismatch/u);
+    expect(calls).toEqual([
+      "https://extensions.example.org/v9.8.7/osx_arm64/httpfs.duckdb_extension.gz",
+    ]);
+    expect(existsSync(bundledExtensionPath(packageDir, "v9.8.7", "osx_arm64", "httpfs"))).toBe(
+      false,
+    );
+    expect(readFileSync(source)).toEqual(bytes);
+  },
+);
 
 test("replaces a copy that no longer matches its pin", async () => {
   const path = bundledExtensionPath(packageDir, "v9.8.7", "osx_arm64", "httpfs");
