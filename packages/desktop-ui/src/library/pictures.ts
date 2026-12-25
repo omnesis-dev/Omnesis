@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { z } from "zod";
+import { ui, type UiNode } from "../runtime/element.js";
 import { Model } from "../runtime/model.js";
 import { isAbort } from "./api.js";
 import type { App } from "../app/app.js";
@@ -59,6 +60,22 @@ export class Pictures extends Model {
 
   failed(preview: PreviewRef): boolean {
     return this.#failed.has(identifier(preview));
+  }
+
+  /** The picture at the end of an item's row; undefined for an item without one. */
+  thumbnail(
+    preview: PreviewRef | null | undefined,
+    title: string | null | undefined,
+    maxHeight = 40,
+  ): UiNode | undefined {
+    if (!preview || this.failed(preview)) return undefined;
+    return ui.image({
+      asset: this.asset(preview),
+      description: `Preview of ${title?.trim() || "this item"}`,
+      aspectRatio: 4 / 3,
+      maxHeight,
+      rounded: true,
+    });
   }
 
   async #work(): Promise<void> {

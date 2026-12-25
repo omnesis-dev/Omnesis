@@ -93,21 +93,10 @@ export class RecentItems extends Model {
             ? this.#app.formats.relative(item.sourceCreatedAt)
             : undefined,
           onActivate: () => openDocument(this.#app, item.id),
-          trailing: this.#picture(item),
+          trailing: this.#pictures.thumbnail(item.preview, item.title),
         }),
       ),
     );
-  }
-
-  #picture({ title, preview }: RecentItem): UiNode | undefined {
-    if (!preview || this.#pictures.failed(preview)) return undefined;
-    return ui.image({
-      asset: this.#pictures.asset(preview),
-      description: `Preview of ${title?.trim() || "this item"}`,
-      aspectRatio: 4 / 3,
-      maxHeight: 40,
-      rounded: true,
-    });
   }
 
   async #read(): Promise<void> {

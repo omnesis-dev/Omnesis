@@ -551,16 +551,7 @@ export class SearchScreen extends Screen {
       value: friendlyDate(this.#app.formats, result.sourceCreatedAt),
       ...(result.imageMatch ? { badge: "Matched by image" } : {}),
       onActivate: () => openDocument(this.#app, result.documentId),
-      trailing:
-        preview &&
-        !this.#pictures.failed(preview) &&
-        ui.image({
-          asset: this.#pictures.asset(preview),
-          description: `Preview of ${result.title || "this item"}`,
-          aspectRatio: 4 / 3,
-          maxHeight: result.imageMatch ? 84 : 64,
-          rounded: true,
-        }),
+      trailing: this.#pictures.thumbnail(preview, result.title, result.imageMatch ? 84 : 64),
     });
   }
 

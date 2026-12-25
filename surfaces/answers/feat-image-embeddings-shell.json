@@ -1,0 +1,6 @@
+{
+  "journeys": ["shell"],
+  "notNeeded": {
+    "desktop": "Only the phones and the portal pass something through these files: the start of photo copies, the loader of small pictures, and the search address that keeps only pictures. Navigation, menus and notices are the same."
+  }
+}

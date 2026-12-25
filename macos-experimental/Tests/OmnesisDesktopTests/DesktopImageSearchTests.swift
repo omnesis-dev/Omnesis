@@ -197,6 +197,20 @@ final class DesktopImageSearchTests: XCTestCase {
         }
     }
 
+    func testAPersonsDocumentsShowTheirPicture() async throws {
+        let library = try library(search: Self.ready)
+        let model = DesktopPersonModel()
+        await model.load(id: "maya", context: library.context)
+        XCTAssertEqual(model.documents.map { $0.preview?.url }, ["/documents/harbour/preview", "/documents/lake/preview", nil])
+        let person = try XCTUnwrap(model.person)
+        let page = DesktopPersonDocumentsSection(
+            person: person, documents: model.documents, loaded: true, hasMore: false, open: { _ in }, openPerson: { _, _ in }, loadMore: {}
+        ).padding()
+        try await draw(page, library.store, "person-documents", height: 360) { view in
+            try DesktopAccessibilityDriver.contains("Documents (3)", in: view) && Self.askedForPictures(library, 2)
+        }
+    }
+
     func testSourcesOfAnAnswerShowTheKeptPictures() async throws {
         let library = try library(search: Self.ready)
         let ref = """
@@ -327,6 +341,9 @@ final class DesktopImageSearchTests: XCTestCase {
             case "/admin/image-search/reembed": return .json(#"{"started":true}"#)
             case "/documents/previews": return .json(#"{"deleted":1186}"#)
             case "/documents/bulk": return .json(previews)
+            case "/people/maya": return .json(#"{"id":"maya","canonicalName":"Maya Reeves","source":"auto","isSelf":false,"aliases":[]}"#)
+            case "/people/maya/documents":
+                return .json(#"{"items":[{"id":"harbour","roles":["author"]},{"id":"lake","roles":["author"]},{"id":"list","roles":["mentioned"]}],"pageInfo":{"hasMore":false,"limit":30}}"#)
             default: return .status(404)
             }
         }
