@@ -65,7 +65,7 @@ wait_for_boot() {
     if [[ -n "$emulator_pid" ]] && ! kill -0 "$emulator_pid" 2>/dev/null; then break; fi
     sleep 2
   done
-  echo "The emulator did not start." >&2
+  echo "The emulator never finished booting." >&2
   tail -40 "$SHOTS/emulator.log" >&2 2>/dev/null || true
   return 1
 }
