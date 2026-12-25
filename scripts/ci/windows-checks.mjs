@@ -234,6 +234,7 @@ export const FOCUSED_UNIT_FILES = [
   "packages/core/src/secret-store.test.ts",
   "packages/agent-integration/src/harness-update-process.windows.test.ts",
   "packages/core/src/gateway-lock.test.ts",
+  "packages/core/src/gateway-lock-unreadable.windows.test.ts",
   "packages/core/src/atomic-write.test.ts",
   "packages/core/src/encrypted-artifact-publication.test.ts",
   "packages/core/src/encrypted-artifact.test.ts",
