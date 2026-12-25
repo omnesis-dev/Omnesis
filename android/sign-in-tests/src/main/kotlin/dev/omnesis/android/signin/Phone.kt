@@ -13,6 +13,8 @@ import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
 import dev.omnesis.android.journeys.JourneyGateway
+import java.net.InetSocketAddress
+import java.net.Socket
 
 /** The phone as a person sees it: the app and Chrome, found by what they show. */
 class Phone(private val gateway: JourneyGateway) {
@@ -135,11 +137,14 @@ class Phone(private val gateway: JourneyGateway) {
 
     val appProcess: String get() = shell("pidof $APP")
 
-    /** Checks that the browser's page is gone; Android forgets a closed one only once it is idle. */
+    /** Checks that no page of the browser is left behind the app; one that is closed but not yet cleared away is marked `f`. */
     fun seeNoTab() {
         val deadline = System.currentTimeMillis() + STEP_MS
-        while ("CustomTabActivity" in shell("dumpsys activity activities")) {
-            check(System.currentTimeMillis() < deadline) { "the browser's page is still open" }
+        while (true) {
+            val open = shell("dumpsys activity activities").lines()
+                .filter { "Hist " in it && "CustomTabActivity" in it && " f}" !in it }
+            if (open.isEmpty()) return
+            check(System.currentTimeMillis() < deadline) { "the browser's page is still open: $open" }
             Thread.sleep(500)
         }
     }
@@ -180,6 +185,13 @@ class Phone(private val gateway: JourneyGateway) {
     /** Takes the phone off every network, or puts it back; its own address goes on working. */
     fun connect(isConnected: Boolean) {
         shell("cmd connectivity airplane-mode ${if (isConnected) "disable" else "enable"}")
+        if (!isConnected) return
+        val (host, port) = gateway.hostAndPort.split(':')
+        val deadline = System.currentTimeMillis() + LONG_MS
+        while (runCatching { Socket().use { it.connect(InetSocketAddress(host, port.toInt()), 2_000) } }.isFailure) {
+            check(System.currentTimeMillis() < deadline) { "the network never came back" }
+            Thread.sleep(500)
+        }
     }
 
     /** Has Android destroy every activity as soon as it is out of sight, as it does when memory is short. */

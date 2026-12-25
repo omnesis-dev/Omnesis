@@ -74,8 +74,9 @@ class PhoneSignInBrowser @Inject constructor(@ApplicationContext private val app
             if (connection != null) return
             val browser = CustomTabsClient.getPackageName(app, null) ?: return
             val next = Connection(browser)
-            // A refused binding has to be released all the same.
-            if (CustomTabsClient.bindCustomTabsService(app, browser, next)) connection = next else app.unbindService(next)
+            // Android freezes a browser that is not in use, and one bound to without this app's
+            // priority stays frozen and never answers. A refused binding has to be released all the same.
+            if (CustomTabsClient.bindCustomTabsServicePreservePriority(app, browser, next)) connection = next else app.unbindService(next)
         }
 
         override fun listen(plan: CatchPlan, onReturn: (SignInReturn) -> Unit): AutoCloseable? {
