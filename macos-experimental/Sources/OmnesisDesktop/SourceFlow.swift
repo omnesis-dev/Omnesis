@@ -689,18 +689,7 @@ final class DesktopSourceFlow {
         var failures = 0
         while generation == current {
             do {
-                switch returned {
-                case .code(let code, let scope):
-                    try await requireRepairTarget(current)
-                    var body = ["code": code]
-                    if let scope { body["scope"] = scope }
-                    try await api.mutate("POST", "admin/auth-flows/\(pathPart(flowId))/code", body: body)
-                case .refused(let denied):
-                    refusedInBrowser = denied ? Self.declined : Self.notConnected
-                    try await api.mutate(
-                        "POST", "admin/auth-flows/\(pathPart(flowId))/cancel", body: ["reason": denied ? "denied" : "failed"]
-                    )
-                }
+                try await send(returned, to: flowId, current)
                 return
             } catch is CancellationError { return }
             catch let error where DesktopSourceText.isTransient(error) {
@@ -719,6 +708,29 @@ final class DesktopSourceFlow {
         }
     }
 
+    private func send(_ returned: DesktopSignInReturn, to flowId: String, _ current: Int) async throws {
+        switch returned {
+        case .code(let code, let scope):
+            try await requireRepairTarget(current)
+            var body = ["code": code]
+            if let scope { body["scope"] = scope }
+            try await api.mutate("POST", "admin/auth-flows/\(pathPart(flowId))/code", body: body)
+        case .refused(let denied):
+            refusedInBrowser = denied ? Self.declined : Self.notConnected
+            try await api.mutate(
+                "POST", "admin/auth-flows/\(pathPart(flowId))/cancel", body: ["reason": denied ? "denied" : "failed"]
+            )
+        }
+    }
+
+    /// Finishes the sign-in at `page` with what the person pasted: its last address, or the code itself.
+    private func sendPasted(_ text: String, page: URL?, to flowId: String, _ current: Int) async throws {
+        guard let returned = DesktopSignInReturn(pasted: text, authorizationURL: page?.absoluteString) else {
+            throw DesktopAPIError.message(Self.otherAddress)
+        }
+        try await send(returned, to: flowId, current)
+    }
+
     func submitAnswer() async {
         guard isCurrentAPI?() != false else { return }
         guard !busy, let flowId, let pending = auth?.pendingChallenge, pending.expectsAnswer else { return }
@@ -732,9 +744,8 @@ final class DesktopSourceFlow {
                 throw DesktopAPIError.message("This sign-in step expired. Cancel and start again.")
             }
             if challenge.kind == "redirect" {
-                guard let code = answer["url"], !code.isEmpty else { throw DesktopAPIError.message("Paste the completed sign-in link.") }
-                try await requireRepairTarget(current)
-                try await api.mutate("POST", "admin/auth-flows/\(pathPart(flowId))/code", body: ["code": code])
+                guard let text = answer["url"], !text.isEmpty else { throw DesktopAPIError.message("Paste the completed sign-in link.") }
+                try await sendPasted(text, page: challenge.url, to: flowId, current)
             } else {
                 var values: [String: Any] = [:]
                 switch challenge.kind {
@@ -768,13 +779,12 @@ final class DesktopSourceFlow {
     func submitLegacyCode() async {
         guard isCurrentAPI?() != false else { return }
         guard !busy, descriptor.acceptsAuthCode == true, let flowId,
-              auth?.pendingChallenge == nil, let code = answer["code"], !code.isEmpty else { return }
+              auth?.pendingChallenge == nil, let text = answer["code"], !text.isEmpty else { return }
         busy = true
         let current = generation
         defer { if current == generation { busy = false } }
         do {
-            try await requireRepairTarget(current)
-            try await api.mutate("POST", "admin/auth-flows/\(pathPart(flowId))/code", body: ["code": code])
+            try await sendPasted(text, page: auth?.authUrl, to: flowId, current)
             try check(current)
             answer = [:]
         } catch is CancellationError {}
@@ -931,6 +941,7 @@ extension DesktopSourceFlow {
     static let reconnecting = "Omnesis can’t check on the sign-in right now. It keeps trying."
     static let declined = "Access was declined in the browser, so Omnesis can’t read this source."
     static let notConnected = "The provider ended the sign-in without giving access. Nothing was connected. Try again."
+    static let otherAddress = "That isn’t the address this sign-in ended on. Copy it from the last page and paste it again."
     static let returnPages = DesktopSignInCatcher.Pages(
         done: DesktopSignInPage(title: "You can close this page", text: "Omnesis has what it needs. Go back to the app to finish."),
         refused: DesktopSignInPage(title: "Access was not given", text: "Nothing was connected. Go back to Omnesis to try again.")

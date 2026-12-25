@@ -84,6 +84,35 @@ final class DesktopSignInReturnTests: XCTestCase {
         await flow.cancel()
     }
 
+    func testAPastedAddressIsReadBeforeItIsSent() async throws {
+        let last = "http://localhost:\(Self.port)/cb?state=\(Self.state)"
+        let cases: [(text: String, path: String?, body: [String: String])] = [
+            ("\(last)&code=4%2F0Ab&scope=read", "code", ["code": "4/0Ab", "scope": "read"]),
+            ("4%2F0Ab", "code", ["code": "4/0Ab"]),
+            ("\(last)&error=access_denied", "cancel", ["reason": "denied"]),
+            ("http://localhost:\(Self.port)/cb?state=another&code=abc", nil, [:]),
+        ]
+        let page = signInURL().absoluteString
+        let challenge = ["kind": "redirect", "title": "Sign in", "url": page, "via": "loopback"]
+        let snapshots: [(field: String, auth: [String: Any])] = [
+            ("url", ["state": "awaiting-user", "pendingChallenge": ["id": "q", "expectsAnswer": true, "challenge": challenge]]),
+            ("code", ["state": "awaiting-user", "authUrl": page]),
+        ]
+        for (field, auth) in snapshots {
+            for each in cases {
+                let library = try library()
+                defer { library.close() }
+                let flow = try flow(library.api)
+                flow.auth = try JSONDecoder().decode(AuthSnapshot.self, from: JSONSerialization.data(withJSONObject: auth))
+                flow.answer = [field: each.text]
+                if field == "url" { await flow.submitAnswer() } else { await flow.submitLegacyCode() }
+                XCTAssertEqual(library.script.posts.map(\.path), each.path.map { ["/admin/auth-flows/flow-1/\($0)"] } ?? [], each.text)
+                XCTAssertEqual(library.script.posts.first?.body ?? [:], each.body, each.text)
+                XCTAssertEqual(flow.error, each.path == nil ? DesktopSourceFlow.otherAddress : nil, each.text)
+            }
+        }
+    }
+
     func testThisMacsOwnCollectorAndUnsuitablePagesAreLeftAlone() throws {
         let library = try library()
         defer { library.close() }
@@ -115,7 +144,7 @@ final class DesktopSignInReturnTests: XCTestCase {
 
     private func flow(_ api: DesktopAPI, host: String = "studio") throws -> DesktopSourceFlow {
         let descriptor = try JSONDecoder().decode(DesktopDescriptor.self, from: Data(#"""
-        {"id":"invented","name":"Invented","description":"Fictional source","hasAuthFlow":true,"hasDiscover":false,
+        {"id":"invented","name":"Invented","description":"Fictional source","hasAuthFlow":true,"hasDiscover":false,"acceptsAuthCode":true,
          "devices":[{"id":"local","name":"My Mac"},{"id":"studio","name":"Studio computer"}]}
         """#.utf8))
         let flow = DesktopSourceFlow(descriptor: descriptor, api: api, hostId: host)

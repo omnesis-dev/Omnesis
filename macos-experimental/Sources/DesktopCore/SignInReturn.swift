@@ -43,7 +43,7 @@ public struct DesktopSignInPlan: Equatable, Sendable {
     }
 
     /// The host as a browser writes it: lower case, with brackets around an IPv6 address.
-    private static func hostname(_ url: URLComponents) -> String? {
+    fileprivate static func hostname(_ url: URLComponents) -> String? {
         guard let host = url.host?.lowercased(), !host.isEmpty else { return nil }
         return host.contains(":") && !host.hasPrefix("[") ? "[\(host)]" : host
     }
@@ -72,6 +72,26 @@ public enum DesktopSignInReturn: Equatable, Sendable {
         }
         guard let code = query.only("code"), code.utf16.count <= Self.longestCode else { return nil }
         self = .code(code, scope: query.only("scope").flatMap { $0.utf16.count <= Self.longestScope ? $0 : nil })
+    }
+
+    /// What a person pasted to finish the sign-in at `authorizationURL`: the address of its last page, or
+    /// the bare code. Nil when it is an address this sign-in did not end on.
+    public init?(pasted text: String, authorizationURL: String?) {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard text.range(of: "^https?://", options: [.regularExpression, .caseInsensitive]) != nil else {
+            self = .code(text.removingPercentEncoding ?? text, scope: nil)
+            return
+        }
+        guard let address = URLComponents(string: text) else { return nil }
+        let query = address.percentEncodedQuery
+        guard let plan = authorizationURL.flatMap(DesktopSignInPlan.init(authorizationURL:)) else {
+            guard let code = DesktopSignInQuery(query).only("code") else { return nil }
+            self = .code(code, scope: nil)
+            return
+        }
+        guard address.scheme?.lowercased() == "http", let host = DesktopSignInPlan.hostname(address) else { return nil }
+        let path = address.percentEncodedPath.isEmpty ? "/" : address.percentEncodedPath
+        self.init(plan, method: "GET", host: "\(host):\(address.port ?? 80)", target: "\(path)?\(query ?? "")")
     }
 }
 

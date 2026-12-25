@@ -70,6 +70,32 @@ final class SignInReturnTests: XCTestCase {
         }
     }
 
+    func testWhatAPersonPastesIsReadAgainstTheOpenSignIn() {
+        let page = "https://accounts.example.com/authorize?state=flow-1&redirect_uri=http%3A%2F%2Flocalhost%3A3103%2Fcb"
+        let last = "http://localhost:3103/cb"
+        let expected: [(String, DesktopSignInReturn?)] = [
+            ("  \(last)?state=flow-1&code=4%2F0Ab&scope=read+write#\n", .code("4/0Ab", scope: "read write")),
+            ("\(last)?state=flow-1&error=access_denied", .refused(denied: true)),
+            ("\(last)?state=flow-1&error=invalid_scope", .refused(denied: false)),
+            ("\(last)?state=another&code=abc", nil),
+            ("http://localhost:3104/cb?state=flow-1&code=abc", nil),
+            ("https://example.com/?code=abc", nil),
+            (page, nil),
+            ("4/0Ab", .code("4/0Ab", scope: nil)),
+            ("4%2F0Ab", .code("4/0Ab", scope: nil)),
+        ]
+        for (text, returned) in expected {
+            XCTAssertEqual(DesktopSignInReturn(pasted: text, authorizationURL: page), returned, text)
+        }
+        let elsewhere = "https://accounts.example.com/authorize?state=s&redirect_uri=https%3A%2F%2Fexample.com%2Fcb"
+        for page in [elsewhere, nil] {
+            XCTAssertEqual(
+                DesktopSignInReturn(pasted: "https://example.com/cb?code=a%2Fb&state=s", authorizationURL: page), .code("a/b", scope: nil)
+            )
+            XCTAssertNil(DesktopSignInReturn(pasted: "https://example.com/cb?state=s", authorizationURL: page))
+        }
+    }
+
     func testAnOverlongCodeIsIgnoredAndAnOverlongScopeIsDropped() {
         let plan = DesktopSignInPlan(host: "localhost", port: 3000, path: "/cb", state: "s-1")
         func read(_ query: String) -> DesktopSignInReturn? {
