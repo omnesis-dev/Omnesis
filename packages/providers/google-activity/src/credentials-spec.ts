@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { signInPageField, type ProviderCredentialsSpec } from "@omnesis/core";
 import { RESOURCES, resourceGroup, resourceLabel } from "./resources.js";
 import { FILE_KEY } from "./tokens.js";
-import type { ProviderCredentialsSpec } from "@omnesis/core";
 
 /** The scopes to tick on the consent screen, one per line, as the console names them. */
 const SCOPE_LIST = RESOURCES.map(
@@ -41,6 +41,14 @@ export const googleActivityCredentialsSpec: ProviderCredentialsSpec = {
       secret: true,
       pattern: "^GOCSPX-[A-Za-z0-9_-]+$",
       patternHint: "Must start with GOCSPX-",
+    },
+    {
+      ...signInPageField,
+      help:
+        "On the [Credentials page](https://console.cloud.google.com/apis/credentials), open your " +
+        "client and add `https://signin.omnesis.app/return` and " +
+        "`http://localhost:3004/oauth2callback` under **Authorized redirect URIs**. A **Desktop " +
+        "app** client has no such list: it needs replacing with a **Web application** client.",
     },
   ],
   wizard: {
@@ -106,7 +114,15 @@ export const googleActivityCredentialsSpec: ProviderCredentialsSpec = {
         title: "Create the OAuth client",
         body:
           "Click **+ Create credentials → OAuth client ID**.\n\n" +
-          "Application type: **Desktop app**. Name: anything.\n\n" +
+          "Application type: **Web application**. Name: anything. Under **Authorized redirect " +
+          "URIs**, add these two:\n" +
+          "  • `http://localhost:3004/oauth2callback`\n" +
+          "  • `https://signin.omnesis.app/return`\n\n" +
+          "The second is a small page that passes the sign-in back to your own Omnesis, so you " +
+          "can sign in from any browser. It never sees your data or your client secret. Google " +
+          "asks for its domain, `omnesis.app`, under **Authorized domains** on the **Branding** " +
+          "page. To do without it, create a **Desktop app** client instead and empty **Sign-in " +
+          "page** on the next screen.\n\n" +
           "Click **Create** — you'll get a **Client ID** and **Client secret**. " +
           "Keep that dialog open; you'll paste both on the next screen.",
         url: "https://console.cloud.google.com/apis/credentials",

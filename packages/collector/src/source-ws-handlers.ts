@@ -19,6 +19,7 @@ import {
   createLogger,
   toErrorMessage,
   hasProviderCredentials,
+  readProviderCredentials,
   writeProviderCredentials,
   clearProviderAccountCredentials,
   clearProviderCredentials,
@@ -992,9 +993,11 @@ export function createSourceWsHandlers(deps: SourceWsHandlerDeps): SourceWsHandl
           `\`omnesis sources reauth <source-id>\` to replace a rotated key.`,
       );
     }
-    const result = validateCredentialFields(body.fields, entry.spec);
+    const configDir = sourceManager.getConfigDir();
+    const saved = body.keepSaved ? await readProviderCredentials(body.fileKey, configDir) : null;
+    const result = validateCredentialFields({ ...saved, ...body.fields }, entry.spec);
     if (!result.ok) throw new Error(result.error);
-    await writeProviderCredentials(body.fileKey, result.cleaned, sourceManager.getConfigDir());
+    await writeProviderCredentials(body.fileKey, result.cleaned, configDir);
     log.info(`Credentials written for ${body.fileKey}`);
     return { ok: true, fileKey: body.fileKey };
   }

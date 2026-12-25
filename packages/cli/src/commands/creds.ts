@@ -16,13 +16,15 @@ import {
   isSameHostAsCollector,
   resolveCredentialsEntry,
   runCredentialsWizard,
+  saveProviderCredentials,
 } from "../credentials-wizard.js";
+import { collectFlagValues, parseSetFlags } from "./add-settings.js";
 
 /**
  * `cli creds` — manage provider OAuth credentials.
  *
  *   cli creds [list]            list per-provider status
- *   cli creds set <provider>    run the setup wizard
+ *   cli creds set <provider>    run the setup wizard, or change saved fields with --set
  *   cli creds clear <provider>  remove the saved credentials file
  */
 const credsListCommand = defineCommand({
@@ -67,6 +69,12 @@ const credsSetCommand = defineCommand({
       description: "provider type or fileKey (e.g. google)",
       required: true,
     },
+    set: {
+      type: "string",
+      description:
+        "change one saved field and keep the rest, repeatable: --set name=value (an empty value removes an optional field)",
+      valueHint: "name=value",
+    },
   },
   async run(ctx) {
     const target = ctx.args.provider;
@@ -80,6 +88,24 @@ const credsSetCommand = defineCommand({
     const status = await withSpinner("Loading credentials", () => fetchCredentialsStatus());
     const entry = resolveCredentialsEntry(target, status.items);
     if (!entry) throw new CliError("", EXIT_USER_ERROR);
+
+    const changes = parseSetFlags(collectFlagValues(ctx.rawArgs, "set"));
+    if (Object.keys(changes).length > 0) {
+      const known = entry.spec.fields.map((field) => field.name);
+      const unknown = Object.keys(changes).filter((name) => !known.includes(name));
+      if (unknown.length > 0) {
+        throw new CliError(
+          `${c.red}${entry.providerName} credentials have no field ${unknown.join(", ")}.${c.reset}\n` +
+            `${c.dim}Fields: ${known.join(", ")}${c.reset}`,
+          EXIT_USER_ERROR,
+        );
+      }
+      const saved = await saveProviderCredentials(entry, status.deviceId, changes, {
+        keepSaved: true,
+      });
+      if (!saved) throw new CliError("", EXIT_FAILURE);
+      return;
+    }
 
     const sameHost = isSameHostAsCollector(status.hostname);
     const ok = await runCredentialsWizard(entry, { deviceId: status.deviceId, sameHost });

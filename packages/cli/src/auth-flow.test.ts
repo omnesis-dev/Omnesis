@@ -18,6 +18,8 @@
  * is mocked so the prompt arming is observable without a real TTY.
  */
 
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { describe, test, expect, vi, beforeEach, afterEach } from "vitest";
 
 const rlHolder = vi.hoisted(() => ({
@@ -405,6 +407,81 @@ describe("typed challenge rendering through the live event loop", () => {
       ),
     ).toHaveLength(1);
     expect(rlHolder.createCount).toBe(0);
+  });
+});
+
+describe("a sign-in caught on this computer", () => {
+  async function freePort(): Promise<number> {
+    const server = createServer();
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const { port } = server.address() as AddressInfo;
+    await new Promise((resolve) => server.close(resolve));
+    return port;
+  }
+
+  /** Starts a flow whose redirect is on this computer, and records what reaches the gateway. */
+  async function begin(answer: (path: string) => Response) {
+    const port = await freePort();
+    const redirect = `http://localhost:${port}/callback`;
+    const url = `https://auth.example.com/consent?state=s1&redirect_uri=${encodeURIComponent(redirect)}`;
+    const sse = sseChannel();
+    const posts: Array<{ path: string; body: unknown }> = [];
+    utilsMocks.gatewayJson.mockResolvedValue({ flowId: "flow-1" });
+    utilsMocks.gatewayFetch.mockImplementation((path: string, init?: RequestInit) => {
+      if (path.endsWith("/events")) return Promise.resolve(sse.response);
+      posts.push({ path, body: JSON.parse(String(init?.body)) });
+      return Promise.resolve(answer(path));
+    });
+    const run = runAuthFlowDetailed({ deviceId: "dev-1" }, "files-source", {});
+    sse.push("auth", {
+      type: "challenge",
+      id: "c1",
+      expectsAnswer: true,
+      challenge: { kind: "redirect", via: "loopback", title: "Sign in", url },
+    });
+    await waitFor(() => logSpy.mock.calls.some((call: unknown[]) => String(call[0]).includes(url)));
+    return { redirect, sse, run, posts };
+  }
+
+  test("passes the code and its scope on, and stops listening when the flow ends", async () => {
+    const { redirect, sse, run, posts } = await begin(() => new Response("{}"));
+    const stray = await fetch(`${redirect}?state=other&code=x`);
+    expect(stray.status).toBe(404);
+    const page = await fetch(`${redirect}?state=s1&code=c-1&scope=files.read`);
+    expect(await page.text()).toContain("Signed in");
+    await vi.waitFor(() =>
+      expect(posts).toEqual([
+        { path: "/admin/auth-flows/flow-1/code", body: { code: "c-1", scope: "files.read" } },
+      ]),
+    );
+    sse.push("auth", { type: "complete", ok: true, accountId: "maya@example.com" });
+    await expect(run).resolves.toEqual({ accountIds: ["maya@example.com"] });
+    await expect(fetch(redirect)).rejects.toThrow();
+  });
+
+  test("reports a refusal at the provider as declined", async () => {
+    const { redirect, sse, run, posts } = await begin(() => new Response("{}"));
+    const page = await fetch(`${redirect}?state=s1&error=access_denied`);
+    expect(await page.text()).toContain("Sign-in declined");
+    await vi.waitFor(() =>
+      expect(posts).toEqual([
+        { path: "/admin/auth-flows/flow-1/cancel", body: { reason: "denied" } },
+      ]),
+    );
+    sse.push("auth", { type: "complete", ok: false, error: "Declined", code: "denied" });
+    await expect(run).resolves.toMatchObject({ errorMessage: "Declined" });
+  });
+
+  test("keeps the code through a gateway that fails for a moment", async () => {
+    let failures = 1;
+    const { redirect, sse, run, posts } = await begin(() =>
+      failures-- > 0 ? new Response("", { status: 502 }) : new Response("{}"),
+    );
+    await fetch(`${redirect}?state=s1&code=c-1`);
+    await vi.waitFor(() => expect(posts).toHaveLength(2), 5_000);
+    expect(posts[1]).toEqual(posts[0]);
+    sse.push("auth", { type: "complete", ok: true, accountId: "maya@example.com" });
+    await run;
   });
 });
 

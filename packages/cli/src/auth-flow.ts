@@ -4,6 +4,8 @@
 import { createInterface, type Interface } from "node:readline";
 import { z } from "zod";
 import { isAuthErrorCode, type AuthErrorCode } from "@omnesis/core";
+import { catchSignIn, type SignInCatcher } from "@omnesis/core/sign-in-catcher";
+import { catchPlan } from "@omnesis/core/sign-in-return";
 import { CliError, EXIT_USER_ERROR } from "@omnesis/cli-shared";
 import { parseAuthCodeInput } from "./auth-code-input.js";
 import { c, gatewayFetch, gatewayJson, buildCliFx, linkify, withSpinner } from "./utils.js";
@@ -55,6 +57,23 @@ export interface AuthFlowOptions {
    */
   interactive?: boolean;
 }
+
+/**
+ * Wait on this computer for the browser to come back from the sign-in at
+ * `url`. Null when its redirect does not land on this computer, or when
+ * something here already listens there: usually the collector itself.
+ */
+async function listenForReturn(url: string): Promise<SignInCatcher | null> {
+  const plan = catchPlan(url);
+  if (!plan) return null;
+  return catchSignIn(plan, {
+    done: { title: "Signed in", text: "You can close this tab and go back to the terminal." },
+    refused: { title: "Sign-in declined", text: "Go back to the terminal to try again." },
+  });
+}
+
+const RETURN_POST_ATTEMPTS = 4;
+const RETURN_POST_DELAY_MS = 1_000;
 
 /**
  * The refusal for a sign-in step that needs a typed answer, in a run with no
@@ -205,6 +224,7 @@ async function renderChallenge(
   flowId: string,
   payload: Record<string, unknown>,
   interactive: boolean,
+  listen: (url: string) => Promise<boolean>,
 ): Promise<{ wantsPastedCode: boolean }> {
   const challenge = payload.challenge as Record<string, unknown> | undefined;
   const challengeId = typeof payload.id === "string" ? payload.id : undefined;
@@ -239,7 +259,12 @@ async function renderChallenge(
     case "redirect": {
       const url = String(challenge.url ?? "");
       const fx = await buildCliFx();
-      if (challenge.via === "loopback") {
+      if (challenge.via === "loopback" && expectsAnswer && (await listen(url))) {
+        console.log(
+          `${c.dim}Open this link in a browser on this computer and the sign-in comes back here ` +
+            `by itself. In a browser on another computer, paste the address you land on.${c.reset}`,
+        );
+      } else if (challenge.via === "loopback") {
         // Host knowledge, not the source's: where the redirect lands is a fact
         // about the machine running the flow, and this CLI may be on another
         // one. The provider's own words are already printed above.
@@ -517,6 +542,56 @@ export async function runAuthFlowDetailed(
     }
   };
 
+  let catcher: SignInCatcher | null = null;
+  const stopListening = (): void => {
+    catcher?.close();
+    catcher = null;
+  };
+
+  /** Listen on this computer for the sign-in at `url`; false when that is not possible. */
+  const listen = async (url: string): Promise<boolean> => {
+    stopListening();
+    const opened = await listenForReturn(url);
+    if (!opened) return false;
+    if (terminalSeen) {
+      opened.close();
+      return false;
+    }
+    catcher = opened;
+    void opened.result.then(async (returned) => {
+      if (!returned || terminalSeen || catcher !== opened) return;
+      stopListening();
+      const [route, body] =
+        returned.kind === "code"
+          ? ["code", { code: returned.code, ...(returned.scope ? { scope: returned.scope } : {}) }]
+          : ["cancel", returned.denied ? { reason: "denied" } : {}];
+      let problem = "";
+      for (let attempt = 1; attempt <= RETURN_POST_ATTEMPTS && !terminalSeen; attempt++) {
+        try {
+          const post = await gatewayFetch(
+            `/admin/auth-flows/${encodeURIComponent(flowId)}/${route}`,
+            { method: "POST", body: JSON.stringify(body) },
+          );
+          // 409: the flow moved on by itself, and its own events say how.
+          if (post.ok || post.status === 409) {
+            codeDelivered = true;
+            return;
+          }
+          problem = `${post.status} ${await post.text().catch(() => "")}`;
+          if (post.status < 500) break;
+        } catch (err) {
+          problem = err instanceof Error ? err.message : String(err);
+        }
+        await new Promise((resolve) => setTimeout(resolve, RETURN_POST_DELAY_MS));
+      }
+      if (terminalSeen) return;
+      console.error(
+        `\n${c.red}The sign-in came back but did not reach the gateway: ${problem}${c.reset}`,
+      );
+    });
+    return true;
+  };
+
   const handlePaste = async (answer: string, generation: number): Promise<void> => {
     if (terminalSeen || generation !== promptGeneration) return;
     if (!answer.trim()) {
@@ -592,6 +667,7 @@ export async function runAuthFlowDetailed(
   const onTerminal = (): void => {
     terminalEventSeen = true;
     terminalSeen = true;
+    stopListening();
     if (promptShown && !codeDelivered && resolvedAccountIds) {
       console.log(`${c.dim}Completed in browser.${c.reset}`);
     }
@@ -641,6 +717,7 @@ export async function runAuthFlowDetailed(
           // On supporting terminals the URL becomes an OSC 8 hyperlink — one
           // cmd-click opens the provider consent page without copy-paste.
           const fx = await buildCliFx();
+          if (options.acceptsAuthCode === true) await listen(url);
           console.log(
             `Open this URL in your browser:\n\n  ${c.cyan}${linkify(url, url, fx)}${c.reset}\n`,
           );
@@ -663,11 +740,13 @@ export async function runAuthFlowDetailed(
         typedChallengeSeen = true;
         promptGeneration += 1;
         closePrompt();
+        stopListening();
         challengeWantsPastedCode = false;
         const { wantsPastedCode } = await renderChallenge(
           flowId,
           payload,
           options.interactive ?? Boolean(process.stdin.isTTY && process.stdout.isTTY),
+          listen,
         );
         if (wantsPastedCode) {
           challengeWantsPastedCode = true;
@@ -700,6 +779,7 @@ export async function runAuthFlowDetailed(
   // The gateway closes the SSE stream on the terminal event; make sure the
   // prompt is gone even if the stream ended without one (gateway restart).
   terminalSeen = true;
+  stopListening();
   closePrompt();
 
   // The flow runs on the collector whether or not anyone is listening, so a

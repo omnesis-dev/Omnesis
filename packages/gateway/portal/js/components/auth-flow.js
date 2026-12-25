@@ -19,15 +19,24 @@
 import { html } from "htm/preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import QRCode from "qrcode";
+import {
+  DEFAULT_SIGN_IN_PAGE,
+  SIGN_IN_PAGE_FIELD,
+  catchPlan,
+  readReturnAddress,
+  signInPageStart,
+} from "@omnesis/core/sign-in-return";
 import { SetupMarkdown } from "./setup-markdown.js";
 import {
   answerAuthChallenge,
   cancelAuthFlow,
+  setProviderCredentials,
   startAuthFlow,
   submitAuthFlowCode,
   submitAuthFlowWidgetResult,
 } from "../api.js";
 import { t } from "../lib/i18n.js";
+import { watchSignIn } from "../lib/sign-in-bridge.js";
 import { getWidgetRenderer } from "./widget-renderers.js";
 
 /**
@@ -179,6 +188,22 @@ export function reduceAuthEvent(prev, payload, flowId) {
 }
 
 /**
+ * Whether a sign-in page could send this browser back to the portal's own
+ * address: https, or http on this computer.
+ */
+export function canUseSignInPage(origin) {
+  return signInPageStart(DEFAULT_SIGN_IN_PAGE, "https://provider.example/", origin) !== null;
+}
+
+/** The sign-in of a challenge the browser extension can bring back, or null. */
+export function extensionSignIn(challenge) {
+  if (challenge?.kind !== "redirect" || challenge.via !== "loopback") return null;
+  if (challenge.expectsAnswer !== true) return null;
+  const plan = catchPlan(challenge.url);
+  return plan ? { plan, url: challenge.url } : null;
+}
+
+/**
  * Drive a single auth flow against `POST /admin/auth-flows` and the SSE
  * stream at `/admin/auth-flows/:id/events`. The hook owns the EventSource;
  * cleanup runs on unmount and on cancel.
@@ -207,6 +232,10 @@ export function useAuthFlow({ deviceId, onAccount, onError, onMissingCredentials
   // after a later cancel or reset cancels that flow on the gateway instead of
   // adopting it — the caller already walked away from it.
   const runRef = useRef(0);
+  // What the running flow was started with, to start it again another way.
+  const startedWithRef = useRef(null);
+  // The browser extension's watch over the running sign-in, when it keeps one.
+  const watchRef = useRef(null);
 
   // Hold the latest callbacks in a ref so the long-lived SSE event handler
   // always invokes the freshest version. Without this, the handler would
@@ -222,6 +251,58 @@ export function useAuthFlow({ deviceId, onAccount, onError, onMissingCredentials
     }
   }, []);
 
+  function endWatch(outcome) {
+    const watch = watchRef.current;
+    watchRef.current = null;
+    if (outcome) watch?.finish(outcome);
+    else watch?.cancel();
+  }
+
+  // Let the browser extension bring a `localhost` sign-in back, when there is
+  // one. `authState.watched` names the challenge once it is really watching.
+  const challenge = authState?.challenge;
+  useEffect(() => {
+    const signIn = extensionSignIn(challenge);
+    if (!signIn) return undefined;
+    let over = false;
+    let kept = null;
+    const flowId = flowIdRef.current;
+    watchSignIn(signIn.url, (address) => {
+      if (!over) deliverReturn(flowId, readReturnAddress(signIn.plan, address));
+    }).then((watch) => {
+      if (over || !watch) {
+        watch?.cancel();
+        return;
+      }
+      kept = watch;
+      watchRef.current = watch;
+      setAuthState((prev) =>
+        prev?.flowId === flowId ? { ...prev, watched: challenge.id } : prev,
+      );
+    });
+    return () => {
+      over = true;
+      kept?.cancel();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [challenge?.id]);
+
+  /** Pass what the extension brought back to the gateway. The code is kept until it arrived. */
+  async function deliverReturn(flowId, answer) {
+    if (answer.kind === "ignored" || flowIdRef.current !== flowId) return;
+    const show = (returned) =>
+      setAuthState((prev) => (prev?.flowId === flowId && !prev.done ? { ...prev, returned } : prev));
+    show({ sending: true });
+    try {
+      if (answer.kind === "code") await submitAuthFlowCode(flowId, answer.code, answer.scope);
+      else await cancelAuthFlow(flowId, answer.denied ? "denied" : undefined);
+    } catch (err) {
+      // The flow moved on by itself; its own events say how it ended.
+      if (err?.status === 409) return;
+      show({ error: String(err?.message || err), retry: () => deliverReturn(flowId, answer) });
+    }
+  }
+
   function closeStream() {
     if (esRef.current) {
       try { esRef.current.close(); } catch { /* ignore */ }
@@ -229,15 +310,21 @@ export function useAuthFlow({ deviceId, onAccount, onError, onMissingCredentials
     }
   }
 
-  async function start({
-    sourceType,
-    params,
-    accountId,
-    credentials,
-    deviceId: callTimeDeviceId,
-  }) {
+  async function start(options) {
+    const {
+      sourceType,
+      params,
+      accountId,
+      credentials,
+      deviceId: callTimeDeviceId,
+      signInPage = canUseSignInPage(window.location.origin),
+    } = options;
     const resolvedDeviceId = callTimeDeviceId ?? deviceId;
     const run = ++runRef.current;
+    startedWithRef.current = options;
+    // Before the cancel below, whose own event would read as this flow failing.
+    closeStream();
+    endWatch();
     // If a previous flow is still live on the gateway (user re-clicked
     // "Reauthenticate" before the first attempt resolved), tear it down
     // before starting a new one — otherwise the orphan flow keeps
@@ -247,7 +334,6 @@ export function useAuthFlow({ deviceId, onAccount, onError, onMissingCredentials
       try { await cancelAuthFlow(prevFlowId); } catch { /* ignore */ }
       flowIdRef.current = null;
     }
-    closeStream();
     if (run !== runRef.current) return;
     setAuthState({ starting: true });
 
@@ -259,6 +345,7 @@ export function useAuthFlow({ deviceId, onAccount, onError, onMissingCredentials
         params: params && Object.keys(params).length ? params : undefined,
         accountId,
         credentials,
+        signInPage,
       });
       flowId = res.flowId;
       if (run !== runRef.current) {
@@ -266,7 +353,7 @@ export function useAuthFlow({ deviceId, onAccount, onError, onMissingCredentials
         return;
       }
       flowIdRef.current = flowId;
-      setAuthState({ flowId });
+      setAuthState({ flowId, offeredPage: signInPage });
     } catch (e) {
       if (run !== runRef.current) return;
       const message = String(e?.message || e);
@@ -301,6 +388,9 @@ export function useAuthFlow({ deviceId, onAccount, onError, onMissingCredentials
       if (sideEffect) {
         closeStream();
         flowIdRef.current = null;
+        endWatch(
+          sideEffect.kind === "account" ? "done" : payload.code === "denied" ? "refused" : "failed",
+        );
         if (sideEffect.kind === "missingCredentials") {
           cbRef.current.onMissingCredentials?.({
             fileKey: sideEffect.fileKey,
@@ -339,18 +429,41 @@ export function useAuthFlow({ deviceId, onAccount, onError, onMissingCredentials
       try { await cancelAuthFlow(flowId); } catch { /* ignore */ }
     }
     flowIdRef.current = null;
+    startedWithRef.current = null;
     closeStream();
+    endWatch();
     setAuthState(null);
   }
 
   function reset() {
     runRef.current += 1;
     flowIdRef.current = null;
+    startedWithRef.current = null;
     closeStream();
+    endWatch();
     setAuthState(null);
   }
 
-  return { authState, start, cancel, reset };
+  /** Start the running sign-in again without the provider's sign-in page. */
+  function startWithoutPage() {
+    const options = startedWithRef.current;
+    if (options) void start({ ...options, signInPage: false });
+  }
+
+  /** Save the sign-in page the operator just registered, then start again through it. */
+  async function startWithNewPage(fileKey) {
+    const options = startedWithRef.current;
+    if (!options) return;
+    await setProviderCredentials({
+      fileKey,
+      deviceId: options.deviceId ?? deviceId,
+      fields: { [SIGN_IN_PAGE_FIELD]: DEFAULT_SIGN_IN_PAGE },
+      keepSaved: true,
+    });
+    if (startedWithRef.current === options) await start(options);
+  }
+
+  return { authState, start, startWithoutPage, startWithNewPage, cancel, reset };
 }
 
 /**
@@ -573,7 +686,7 @@ function AuthCodePasteForm({ flowId }) {
  * works, only the page it returns to does not load, and that page's address
  * can be opened on the machine or, when the flow takes one, pasted here.
  */
-function LoopbackSignIn({ flowId, url, machine, acceptsPaste }) {
+function LoopbackSignIn({ flowId, url, machine, acceptsPaste, pageHelp, onNewPage }) {
   const [copied, setCopied] = useState(false);
   const name = machine || t("access.authFlow.loopbackMachine");
   return html`
@@ -592,6 +705,7 @@ function LoopbackSignIn({ flowId, url, machine, acceptsPaste }) {
     </div>
     <details class="add-source-continue-here">
       <summary>${t("access.authFlow.continueHere")}</summary>
+      ${acceptsPaste && html`<p>${t("access.authFlow.comesBackWith")}</p>`}
       <p>
         ${acceptsPaste
           ? t("access.authFlow.continueHerePaste", { machine: name })
@@ -600,7 +714,84 @@ function LoopbackSignIn({ flowId, url, machine, acceptsPaste }) {
       <a class="btn-tiny" href=${url} target="_blank" rel="noreferrer">${t("access.authFlow.openSignInHere")}</a>
       ${acceptsPaste && html`<${AuthCodePasteForm} flowId=${flowId} />`}
     </details>
+    ${pageHelp && html`<${SignInPageSetup} help=${pageHelp} onDone=${onNewPage} />`}
   `;
+}
+
+/**
+ * Where the provider's console takes the sign-in page's address, when this
+ * flow could have used the page but the saved credentials do not name it.
+ */
+export function signInPageHelp(descriptor, state) {
+  if (state?.offeredPage !== true || state.challenge?.via !== "loopback") return null;
+  const spec = descriptor?.credentials;
+  if (!spec || spec.perAccount) return null;
+  return spec.fields?.find((field) => field.name === SIGN_IN_PAGE_FIELD)?.help ?? null;
+}
+
+/** Adds the sign-in page to credentials saved without it, keeping the client secret as it is. */
+function SignInPageSetup({ help, onDone }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  async function done() {
+    setBusy(true);
+    setError(null);
+    try {
+      await onDone();
+    } catch (err) {
+      setError(String(err?.message || err));
+      setBusy(false);
+    }
+  }
+  return html`
+    <details class="add-source-continue-here">
+      <summary>${t("access.authFlow.pageSetup")}</summary>
+      <${SetupMarkdown} className="add-source-qr-note" text=${help} />
+      <button class="btn-tiny" disabled=${busy} onClick=${done}>${t("access.authFlow.pageSetupDone")}</button>
+      ${error && html`<div class="sources-banner-v2 error" role="alert">${error}</div>`}
+    </details>
+  `;
+}
+
+/**
+ * A sign-in that comes back to Omnesis by itself, through the provider's
+ * registered sign-in page or the browser extension. Pasting the address stays
+ * possible for a sign-in that was finished in another browser.
+ */
+function ReturningSignIn({ flowId, url, returned, acceptsPaste, onOtherWay }) {
+  if (returned) {
+    return returned.error
+      ? html`
+          <div class="sources-banner-v2 error" role="alert">
+            ${t("access.authFlow.returnNotSent", { error: returned.error })}
+          </div>
+          <button class="btn-primary" onClick=${returned.retry}>${t("access.authFlow.sendAgain")}</button>
+        `
+      : html`<p class="add-source-qr-note" role="status">${t("access.authFlow.returnSending")}</p>`;
+  }
+  return html`
+    <p class="add-source-qr-note">${t("access.authFlow.returnBody")}</p>
+    <a class="btn-primary add-source-sign-in" href=${url} target="_blank" rel="noreferrer">
+      ${t("access.authFlow.signIn")}
+    </a>
+    <details class="add-source-continue-here">
+      <summary>${t("access.authFlow.notBack")}</summary>
+      ${acceptsPaste && html`
+        <p>${t("access.authFlow.notBackPaste")}</p>
+        <${AuthCodePasteForm} flowId=${flowId} />
+      `}
+      ${onOtherWay && html`
+        <p>${t("access.authFlow.otherWayBody")}</p>
+        <button class="btn-tiny" onClick=${onOtherWay}>${t("access.authFlow.otherWay")}</button>
+      `}
+    </details>
+  `;
+}
+
+/** The page that opens a `via: "page"` sign-in and brings it back to this portal. */
+export function pageSignInUrl(challenge, origin) {
+  if (challenge.via !== "page" || typeof challenge.page !== "string") return null;
+  return signInPageStart(challenge.page, challenge.url, origin);
 }
 
 /**
@@ -730,10 +921,14 @@ export function WidgetStep({ flowId, widget, onCancel }) {
  * instructions come from the provider, which is the only party that knows what
  * an operator is supposed to do with a pairing code or a consent screen.
  */
-export function ChallengeStep({ flowId, challenge, status, collectorName, onCancel }) {
+export function ChallengeStep({ flowId, challenge, status, watched, returned, collectorName, pageHelp, onOtherWay, onNewPage, onCancel }) {
   const [values, setValues] = useState(challenge.prefill ?? {});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
+
+  const throughPage = challenge.kind === "redirect"
+    ? pageSignInUrl(challenge, window.location.origin)
+    : null;
 
   async function send(answer) {
     setBusy(true);
@@ -753,12 +948,22 @@ export function ChallengeStep({ flowId, challenge, status, collectorName, onCanc
         ${challenge.instructions && html`<${SetupMarkdown} className="add-source-qr-note" text=${challenge.instructions} />`}
 
         ${challenge.kind === "redirect" && html`
-          ${challenge.via === "loopback" && !isBrowserProbablyOnCollectorHost()
+          ${throughPage || watched
+            ? html`<${ReturningSignIn}
+                flowId=${flowId}
+                url=${throughPage ?? challenge.url}
+                returned=${returned}
+                acceptsPaste=${challenge.expectsAnswer === true}
+                onOtherWay=${throughPage ? onOtherWay : null}
+              />`
+            : challenge.via === "loopback" && !isBrowserProbablyOnCollectorHost()
             ? html`<${LoopbackSignIn}
                 flowId=${flowId}
                 url=${challenge.url}
                 machine=${collectorName}
                 acceptsPaste=${challenge.expectsAnswer === true}
+                pageHelp=${pageHelp}
+                onNewPage=${onNewPage}
               />`
             : html`
                 <div class="add-source-auth-url-row">
@@ -835,7 +1040,7 @@ export function ChallengeStep({ flowId, challenge, status, collectorName, onCanc
   `;
 }
 
-export function AuthStep({ descriptor, state, collectorName, onCancel }) {
+export function AuthStep({ descriptor, state, collectorName, onOtherWay, onNewPage, onCancel }) {
   if (!state || state.starting) {
     return html`<div class="add-source-loading">${t("access.authFlow.starting")}</div>`;
   }
@@ -887,7 +1092,12 @@ export function AuthStep({ descriptor, state, collectorName, onCancel }) {
       flowId=${state.flowId}
       challenge=${state.challenge}
       status=${state.status}
+      watched=${state.watched === state.challenge.id}
+      returned=${state.returned}
       collectorName=${collectorName}
+      pageHelp=${signInPageHelp(descriptor, state)}
+      onOtherWay=${onOtherWay}
+      onNewPage=${() => onNewPage(descriptor.credentials.fileKey)}
       onCancel=${onCancel}
     />`;
   }

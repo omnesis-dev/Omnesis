@@ -1895,9 +1895,21 @@ export const deleteDirectAuditSession = (sessionId) =>
  */
 export const PORTAL_RENDERS = ["redirect", "code", "qr", "fields", "widget", "wait"];
 
-export const startAuthFlow = ({ deviceId, sourceType, params, accountId, credentials }) =>
+/**
+ * `signInPage` says this browser can open a sign-in through the provider's
+ * registered sign-in page, which then sends it back to this gateway.
+ */
+export const startAuthFlow = ({ deviceId, sourceType, params, accountId, credentials, signInPage }) =>
   request("POST", "/admin/auth-flows", {
-    body: { deviceId, sourceType, params, accountId, credentials, renders: PORTAL_RENDERS },
+    body: {
+      deviceId,
+      sourceType,
+      params,
+      accountId,
+      credentials,
+      renders: PORTAL_RENDERS,
+      signInPage: signInPage === true ? true : undefined,
+    },
   });
 
 /**
@@ -1908,8 +1920,10 @@ export const startAuthFlow = ({ deviceId, sourceType, params, accountId, credent
  * cancelled), which callers detect via `err.status` and surface as an
  * informational notice rather than an error.
  */
-export const submitAuthFlowCode = (flowId, code) =>
-  request("POST", `/admin/auth-flows/${encodeURIComponent(flowId)}/code`, { body: { code } });
+export const submitAuthFlowCode = (flowId, code, scope) =>
+  request("POST", `/admin/auth-flows/${encodeURIComponent(flowId)}/code`, {
+    body: scope ? { code, scope } : { code },
+  });
 
 /**
  * Deliver a hosted-widget result (`link-widget` AuthType) into a running auth
@@ -1940,10 +1954,15 @@ export const answerAuthChallenge = (flowId, challengeId, answer) =>
 /**
  * Cancel an in-flight auth flow. 404 is treated as success because the
  * flow may have already cleared itself (race with completion).
+ * `reason: "denied"` ends it as declined at the provider rather than stopped here.
  */
-export async function cancelAuthFlow(flowId) {
+export async function cancelAuthFlow(flowId, reason) {
   try {
-    await request("POST", `/admin/auth-flows/${encodeURIComponent(flowId)}/cancel`);
+    await request(
+      "POST",
+      `/admin/auth-flows/${encodeURIComponent(flowId)}/cancel`,
+      reason ? { body: { reason } } : undefined,
+    );
   } catch (err) {
     if (err.status !== 404) throw err;
   }
@@ -1981,8 +2000,11 @@ export const finalizeReauth = ({ deviceId, providerType, accountId }) =>
 export const getCredentialsStatus = (deviceId) =>
   request("GET", "/admin/credentials", { query: deviceId ? { deviceId } : undefined });
 
-export const setProviderCredentials = ({ fileKey, deviceId, fields }) =>
-  request("POST", `/admin/credentials/${encodeURIComponent(fileKey)}`, { body: { deviceId, fields } });
+/** With `keepSaved`, only the given fields change and the rest stay as saved. */
+export const setProviderCredentials = ({ fileKey, deviceId, fields, keepSaved }) =>
+  request("POST", `/admin/credentials/${encodeURIComponent(fileKey)}`, {
+    body: { deviceId, fields, keepSaved },
+  });
 
 /**
  * Gateway-host model-provider credential status (Anthropic API key,
