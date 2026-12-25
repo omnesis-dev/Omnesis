@@ -41,12 +41,16 @@
       "title": "Notes and questions from outside the application: shortcuts, voice assistants, tiles",
       "where": {
         "portal": "no: A web page has no system shortcuts.",
-        "linux-windows": "no: Neither system has a shared way to offer an application's actions; the tray opens the application."
+        "linux-windows": "simpler: The icon's menu opens a new conversation, Tell Omnesis or Search; nothing answers without the window."
       },
       "files": {
         "ios": ["Omnesis/Intents/"],
         "android": ["assistant/", "tile/"],
-        "macos": ["OmnesisDesktop/DesktopIntents.swift"]
+        "macos": ["OmnesisDesktop/DesktopIntents.swift"],
+        "linux-windows": [
+          "/desktop/src/Omnesis.Desktop.WinUI/Host/JumpList.cs",
+          "/desktop/packaging/linux/dev.omnesis.Omnesis.desktop"
+        ]
       }
     }
   }

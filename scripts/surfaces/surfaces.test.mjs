@@ -229,7 +229,7 @@ describe("this repository", () => {
     const { where: debug } = journeys.find(({ id }) => id === "debug");
     const has = Object.keys(debug).filter((surface) => debug[surface].state !== "no");
     expect(has).toEqual(["portal"]);
-    // These two are the only journeys the Mac has through its own system.
+    // Only what the Mac offers through its own system differs.
     const differ = journeys.filter(
       ({ where }) => where.macos?.state !== where["linux-windows"]?.state,
     );
