@@ -127,7 +127,7 @@ class SignInReturnFlowTest {
             bring(SignInReturn.Refused(denied))
             assertEquals(SourceSignIn.Outcome.Failed(SignInProblem(words(reason))), run.await())
             runCurrent()
-            assertTrue((if (denied) "cancel flow-1 denied" else "cancel flow-1") in gateway.calls)
+            assertTrue((if (denied) "cancel flow-1 denied" else "cancel flow-1 failed") in gateway.calls)
             gateway.failures = emptyMap()
         }
     }

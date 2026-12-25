@@ -81,8 +81,8 @@ interface SourceSetupGateway {
     suspend fun answerSignIn(flowId: String, challengeId: String, answer: Map<String, String>)
     suspend fun sendWidgetResult(flowId: String, token: String, metadata: JsonObject)
 
-    /** Stops a sign-in; [denied] when the person declined it on the provider's page. */
-    suspend fun cancelSignIn(flowId: String, denied: Boolean = false)
+    /** Stops a sign-in; [refused] when the provider ended it, and not the person in this app. */
+    suspend fun cancelSignIn(flowId: String, refused: SignInReturn.Refused? = null)
 
     /** Has the computer load the sign-in it just renewed. */
     suspend fun finishSigningInAgain(deviceId: String, providerType: String, accountId: String)
@@ -192,8 +192,8 @@ class SourceSetupClient(
         )
     }
 
-    override suspend fun cancelSignIn(flowId: String, denied: Boolean) {
-        send(flow(flowId, "cancel"), if (denied) texts("reason" to "denied") else JsonObject(emptyMap()))
+    override suspend fun cancelSignIn(flowId: String, refused: SignInReturn.Refused?) {
+        send(flow(flowId, "cancel"), if (refused == null) JsonObject(emptyMap()) else texts("reason" to if (refused.denied) "denied" else "failed"))
     }
 
     override suspend fun finishSigningInAgain(deviceId: String, providerType: String, accountId: String) {
