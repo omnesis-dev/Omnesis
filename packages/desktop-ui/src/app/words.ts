@@ -15,6 +15,8 @@ export interface Words {
   readonly defaultLocation: string;
   /** How the owner removes the application itself. */
   readonly uninstallHint: string;
+  /** Installs a downloaded installer by hand, where opening it may lead nowhere. */
+  readonly installCommand?: (path: string) => string;
 }
 
 const words: { readonly [P in Platform]: Words } = {
@@ -26,6 +28,7 @@ const words: { readonly [P in Platform]: Words } = {
     fileManager: "Files",
     defaultLocation: "Your home folder on this computer",
     uninstallHint: "Remove Omnesis in your software app.",
+    installCommand: (path) => `sudo apt install '${path.replaceAll("'", `'\\''`)}'`,
   },
   windows: {
     thisComputer: "this PC",

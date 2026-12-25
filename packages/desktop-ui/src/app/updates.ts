@@ -147,6 +147,7 @@ export class Updates extends Model {
   #statusAttempts = 0;
   #relaunching = false;
   #finished: string | undefined;
+  #unopenedInstaller: string | undefined;
 
   constructor(session: Session, preferences: Preferences, host: UpdatesHost) {
     super();
@@ -191,6 +192,11 @@ export class Updates extends Model {
     return this.#running !== undefined && !["updateStatus", "updateCheck"].includes(this.#running);
   }
 
+  /** A downloaded installer the operating system did not open when the owner last asked. */
+  get unopenedInstaller(): string | undefined {
+    return this.#unopenedInstaller;
+  }
+
   /** Whether the official releases were read since the application started. */
   get releaseChecked(): boolean {
     return this.#releaseChecked;
@@ -233,12 +239,23 @@ export class Updates extends Model {
   async run(command: UpdateCommand, confirmation?: string): Promise<void> {
     if (this.#session.busy) return;
     this.#session.dismissFailure();
+    this.#unopenedInstaller = undefined;
     try {
-      const update = await this.#request(command, confirmation);
-      if (update.installerPath) await this.#host.openInstaller(update.installerPath);
+      const { installerPath } = await this.#request(command, confirmation);
+      if (installerPath && command === "updateApply") await this.#open(installerPath);
     } catch (error) {
       if (error instanceof LifecycleError && error.code === "CANCELLED") return;
       this.#session.fail(error);
+    }
+  }
+
+  async #open(installer: string): Promise<void> {
+    try {
+      await this.#host.openInstaller(installer);
+    } catch {
+      // The page of updates offers the other ways to install it.
+      this.#unopenedInstaller = installer;
+      this.changed();
     }
   }
 
