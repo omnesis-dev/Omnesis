@@ -21,7 +21,7 @@ import type {
   PrivacyReviewRecord,
 } from "@omnesis/types/privacy";
 
-export const PRIVACY_REVIEW_RECIPE_VERSION = "privacy-reviewer-v6";
+export const PRIVACY_REVIEW_RECIPE_VERSION = "privacy-reviewer-v7";
 export const DEFAULT_REVIEW_CONFIDENCE_THRESHOLD = 0.8;
 export const REDUCTION_RELEASE_LABEL = "Private detail was removed or generalized";
 export const CITATION_REDUCTION_RELEASE_LABEL =
@@ -559,6 +559,12 @@ Rules:
 - For example, a request for a project's total budget cannot be answered by removing the amount
   and saying only that a budget exists. Hold for approval if the amount requires approval. A
   request for a project summary may still be answered after removing an incidental bank account.
+- "reviewStage" is "reduction" when the candidate answer and citations are the result of an earlier
+  reduction. Judge them as they now stand. Choose "allow" when nothing left is restricted by the
+  policy. Choose "reduce" again only for a remaining detail the policy requires removing, never for
+  an optional or stylistic improvement, and return text with that detail actually removed.
+- Whenever you choose "reduce", check that every detail your findings or rationale say is removed is
+  absent from reducedAnswer and withheld by citationReductions wherever it appears.
 - "ask" holds the candidate for this one explicit user approval.
 - "deny" means the candidate must not be released, even through approval.
 - Omit reducedAnswer and citationReductions entirely for "allow", "ask", and "deny". Do not return a
