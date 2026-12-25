@@ -1,6 +1,0 @@
-{
-  "area": "shell",
-  "changed": "shared",
-  "status": "settled",
-  "reason": "Only gives the window back to the pages of the shared application after a restore that never began. The Mac app shows the restore in a page of its own that the owner can close."
-}
