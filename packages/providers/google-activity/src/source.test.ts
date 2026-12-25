@@ -22,7 +22,7 @@ import {
 import { AccessTokenSource } from "./tokens.js";
 import type { Resource } from "./resources.js";
 import type { GoogleActivityCursor } from "./state.js";
-import type { StoredGrant } from "./tokens.js";
+import type { Consent } from "./tokens.js";
 import type { StructuredSyncResult } from "@omnesis/source-sdk";
 import type { DocumentInput, ProviderId, SourceId, SyncIssue } from "@omnesis/types";
 
@@ -33,7 +33,7 @@ const HOUR = 60 * 60 * 1000;
 type Page = StructuredSyncResult<GoogleActivityCursor>;
 
 async function setup(
-  options: { resources?: Resource[]; grant?: Partial<StoredGrant>; dataCutoff?: string } = {},
+  options: { resources?: Resource[]; grant?: Partial<Consent>; dataCutoff?: string } = {},
 ) {
   const configDir = tempDir();
   const stateDir = tempDir();
@@ -55,11 +55,12 @@ async function setup(
       clientId: CLIENT_ID,
       now,
       fetch: google.fetch,
-      api: new PortabilityClient({
-        fetch: google.fetch,
-        accessToken: (signal) => tokens.accessToken(signal),
-        now,
-      }),
+      apiFor: (resource) =>
+        new PortabilityClient({
+          fetch: google.fetch,
+          accessToken: (signal) => tokens.accessToken(resource, signal),
+          now,
+        }),
       tokens,
       analytics: table,
     });
@@ -506,6 +507,30 @@ test("two accounts keep their own rows, documents and state", async () => {
   expect(done.documents).toHaveLength(1);
   expect(done.documents[0]?.items?.items).toHaveLength(1);
   expect(done.documents[0]?.sourceId).toBe(`google-activity:${other}`);
+});
+
+test("each export is asked for under the consent that covers it", async () => {
+  const t = await setup();
+  await writeTestGrant(t.configDir, { consentExpiresAt: "2027-06-01T00:00:00.000Z" }, ACCOUNT, [
+    {
+      refreshToken: "refresh-2",
+      accessToken: "access-2",
+      accessTokenExpiresAt: Date.parse("2031-01-01T00:00:00Z"),
+      consentExpiresAt: "2027-05-01T00:00:00.000Z",
+      resources: ["mymaps"],
+    },
+  ]);
+  const { last } = await t.cycle();
+  expect(
+    t.google
+      .requests(":initiate")
+      .map((call) => [(call.body as { resources: string[] }).resources[0], call.token]),
+  ).toEqual([
+    ["myactivity.search", "access-1"],
+    ["mymaps.maps", "access-2"],
+  ]);
+  // The first to end is the one the owner has to act on.
+  expect(last.consentExpiresAt).toBe("2027-05-01T00:00:00.000Z");
 });
 
 test("a renewal at Google is noticed at the next token refresh", async () => {

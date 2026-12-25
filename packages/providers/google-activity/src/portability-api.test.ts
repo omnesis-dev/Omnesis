@@ -154,7 +154,7 @@ test("a stored access token is used until it is about to run out", async () => {
     fetch: google.fetch,
     now: () => NOW,
   });
-  expect(await tokens.accessToken()).toBe("access-1");
+  expect(await tokens.accessToken("search")).toBe("access-1");
   expect(google.calls).toHaveLength(0);
 });
 
@@ -173,16 +173,22 @@ test("a refresh stores the new token and the consent date Google reports", async
     fetch: google.fetch,
     now: () => NOW,
   });
-  expect(await tokens.accessToken()).toBe("access-2");
+  expect(await tokens.accessToken("search")).toBe("access-2");
   expect(String(google.calls[0]?.body)).toContain("grant_type=refresh_token");
-  expect(await readGrant(configDir, ACCOUNT)).toMatchObject({
-    refreshToken: "refresh-1",
-    accessToken: "access-2",
-    accessTokenExpiresAt: NOW.getTime() + 3_600_000,
-    consentExpiresAt: "2027-06-18T12:00:00.000Z",
-    resources: ["search"],
+  expect(await readGrant(configDir, ACCOUNT)).toEqual({
+    consents: [
+      {
+        refreshToken: "refresh-1",
+        accessToken: "access-2",
+        accessTokenExpiresAt: NOW.getTime() + 3_600_000,
+        consentExpiresAt: "2027-06-18T12:00:00.000Z",
+        resources: ["search"],
+      },
+    ],
     connectedAt: "2026-12-01T00:00:00.000Z",
   });
+  // Nothing covers this, so there is no token to give.
+  expect(await kindOf(tokens.accessToken("maps"))).toBe("auth");
 });
 
 test("a refresh Google refuses sends the owner to reconnect; an outage does not", async () => {
@@ -197,15 +203,15 @@ test("a refresh Google refuses sends the owner to reconnect; an outage does not"
     now: () => NOW,
   });
   google.tokenResponse = { status: 400, body: { error: "invalid_grant" } };
-  expect(await kindOf(tokens.accessToken())).toBe("auth");
+  expect(await kindOf(tokens.accessToken("search"))).toBe("auth");
   google.tokenResponse = { status: 401, body: { error: "invalid_client" } };
-  expect(await kindOf(tokens.accessToken())).toBe("auth");
+  expect(await kindOf(tokens.accessToken("search"))).toBe("auth");
   google.tokenResponse = { status: 503, body: {} };
-  expect(await kindOf(tokens.accessToken())).toBe("transient");
+  expect(await kindOf(tokens.accessToken("search"))).toBe("transient");
   google.tokenResponse = { status: 400, body: { error: "invalid_request" } };
-  expect(await kindOf(tokens.accessToken())).toBe("unknown");
+  expect(await kindOf(tokens.accessToken("search"))).toBe("unknown");
   // Nothing a failed refresh does changes what is stored.
-  expect((await readGrant(configDir, ACCOUNT))?.refreshToken).toBe("refresh-1");
+  expect((await readGrant(configDir, ACCOUNT))?.consents[0]?.refreshToken).toBe("refresh-1");
 
   const missing = new AccessTokenSource({
     configDir,
@@ -213,7 +219,7 @@ test("a refresh Google refuses sends the owner to reconnect; an outage does not"
     fetch: google.fetch,
     now: () => NOW,
   });
-  expect(await kindOf(missing.accessToken())).toBe("auth");
+  expect(await kindOf(missing.accessToken("search"))).toBe("auth");
 });
 
 test("accounts are found from their stored grants and removed with them", async () => {
@@ -232,5 +238,5 @@ test("the renewal page is addressed by the client's project number", () => {
   expect(renewalUrl(CLIENT_ID)).toBe(
     "https://myaccount.google.com/connections/link?project_number=123456789012",
   );
-  expect(renewalUrl("not-a-google-client")).toBeNull();
+  expect(renewalUrl("not-a-google-client")).toBe("https://myaccount.google.com/connections");
 });

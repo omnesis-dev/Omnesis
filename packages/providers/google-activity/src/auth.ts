@@ -7,19 +7,23 @@ import { CredentialPersistError, createLogger, oauthCallbackHost } from "@omnesi
 import { AuthFailure, config as configSchema } from "@omnesis/source-sdk";
 import { SyncError } from "@omnesis/types";
 import { PortabilityClient } from "./portability-api.js";
-import { ALL_SCOPES, RESOURCES, resourceLabel, resourceGroup } from "./resources.js";
+import { RESOURCES, resourceGroup, resourceLabel, resourceScope } from "./resources.js";
 import {
   TOKEN_ENDPOINT,
   applyTokenResponse,
+  earliestEnd,
   loadClientCredentials,
   postTokenForm,
   readGrant,
+  refreshConsent,
+  renewalUrl,
+  sharedResources,
   writeGrant,
 } from "./tokens.js";
 import type { Resource } from "./resources.js";
 import type { AuthNotice, AuthResult, AuthSession, FieldsChallenge } from "@omnesis/source-sdk";
 import type { AddressInfo } from "node:net";
-import type { FetchLike, StoredGrant, TokenResponse } from "./tokens.js";
+import type { Consent, FetchLike, TokenResponse } from "./tokens.js";
 
 const log = createLogger("provider:google-activity");
 
@@ -242,6 +246,35 @@ function accessCheckFailure(err: unknown): AuthFailure {
 }
 
 /**
+ * The consents Google still honours, each with a fresh token. One that ended,
+ * was removed, or belongs to another OAuth client is left out, so what it
+ * covered is asked for again.
+ */
+async function workingConsents(
+  consents: readonly Consent[],
+  options: Parameters<typeof refreshConsent>[1],
+): Promise<Consent[]> {
+  const working: Consent[] = [];
+  for (const consent of consents) {
+    try {
+      working.push(await refreshConsent(consent, options));
+    } catch (err) {
+      if (err instanceof SyncError && err.kind === "auth") continue;
+      throw new AuthFailure("unavailable", err instanceof Error ? err.message : String(err));
+    }
+  }
+  return working;
+}
+
+function connected(accountId: string, consents: Consent[], notices: AuthNotice[]): AuthResult {
+  const expiresAt = earliestEnd(consents);
+  return {
+    accounts: [{ accountId, state: { status: "connected", ...(expiresAt ? { expiresAt } : {}) } }],
+    ...(notices.length > 0 ? { notices } : {}),
+  };
+}
+
+/**
  * Connect a Google account's activity.
  *
  * The authorization is caught two ways at once, as the other Google
@@ -251,8 +284,11 @@ function accessCheckFailure(err: unknown): AuthFailure {
  * on back by hand.
  *
  * Google's screen is where the owner chooses which products to share and for
- * how long. A consent for a single export is refused and handed back: it would
- * import history once and then leave the source failing every later sync.
+ * how long. A consent for a single export is refused: it would import history
+ * once and then leave the source failing every later sync.
+ *
+ * Google refuses a request that repeats anything already shared, so an account
+ * that is connected is asked only for what no working consent covers.
  */
 export function authenticate(session: AuthSession): Promise<AuthResult> {
   return authenticateWith(session, {});
@@ -270,6 +306,33 @@ export async function authenticateWith(
   const creds = await loadClientCredentials(configDir);
   const accountId = await resolveAccount(session);
 
+  const previous = await readGrant(configDir, accountId).catch(() => null);
+  const working = await workingConsents(previous?.consents ?? [], {
+    configDir,
+    fetch: fetchImpl,
+    now: () => session.host.now(),
+    ...(deps.tokenEndpoint ? { tokenEndpoint: deps.tokenEndpoint } : {}),
+  });
+  const connectedAt = previous?.connectedAt ?? session.host.now().toISOString();
+  const save = async (consents: Consent[]): Promise<void> => {
+    try {
+      await writeGrant(configDir, accountId, { consents, connectedAt });
+    } catch (err) {
+      throw new CredentialPersistError("google-activity", accountId, err);
+    }
+  };
+  const shared = sharedResources(working);
+  const missing = RESOURCES.filter((resource) => !shared.includes(resource));
+  if (missing.length === 0) {
+    await save(working);
+    return connected(accountId, working, [
+      {
+        title: "This account already shares everything.",
+        detail: `To extend the access, open ${renewalUrl(creds.clientId)}.`,
+      },
+    ]);
+  }
+
   const state = randomUUID();
   const listener = await bindCallbackListener(
     state,
@@ -283,7 +346,8 @@ export async function authenticateWith(
     response_type: "code",
     // Only these: Google refuses an authorization that mixes Data Portability
     // scopes with any other, or that asks to include earlier grants.
-    scope: ALL_SCOPES.join(" "),
+    scope: missing.map(resourceScope).join(" "),
+    include_granted_scopes: "false",
     access_type: "offline",
     prompt: "consent",
     login_hint: accountId,
@@ -299,7 +363,8 @@ export async function authenticateWith(
       instructions:
         `Sign in as ${accountId}. Leave ticked everything you want Omnesis to read, and ` +
         "under how long to give access choose **180 days**: with a single export Omnesis " +
-        "could not keep the data up to date, and refuses the connection.",
+        "could not keep the data up to date, and refuses the connection." +
+        (shared.length > 0 ? " Google lists only what this account does not share yet." : ""),
       url: authUrl,
     });
     // Only one of the two is awaited to completion; the other needs a reader.
@@ -339,17 +404,8 @@ export async function authenticateWith(
     throw exchangeFailure(status, body);
   }
 
-  const previous = await readGrant(configDir, accountId).catch(() => null);
-  let grant: StoredGrant = applyTokenResponse(
-    {
-      refreshToken: body.refresh_token,
-      resources: [],
-      connectedAt: previous?.connectedAt ?? now.toISOString(),
-    },
-    body,
-    now,
-  );
-  if (grant.resources.length === 0) {
+  let consent = applyTokenResponse({ refreshToken: body.refresh_token, resources: [] }, body, now);
+  if (consent.resources.length === 0) {
     throw new AuthFailure("denied", "Nothing was left ticked on Google's screen.", {
       remedy: "Start the connection again and leave at least one item ticked.",
     });
@@ -365,10 +421,10 @@ export async function authenticateWith(
   let repeatable: Resource[];
   try {
     const access = await api.accessTypes();
-    repeatable = grant.resources.filter((p) => access.timeBased.includes(resourceGroup(p)));
+    repeatable = consent.resources.filter((p) => access.timeBased.includes(resourceGroup(p)));
     if (repeatable.length === 0 && access.oneTime.length === 0) {
       // Google named no kind for anything granted; the first export says.
-      repeatable = grant.resources;
+      repeatable = consent.resources;
     }
   } catch (err) {
     throw accessCheckFailure(err);
@@ -376,8 +432,9 @@ export async function authenticateWith(
   if (repeatable.length === 0) {
     // Handed back so the next sign-in starts from Google's screen rather than
     // from a consent that is already spent. Losing this call costs nothing:
-    // the consent ends by itself.
-    await api.resetAuthorization().catch(() => {});
+    // the consent ends by itself. Google gives back every consent at once, so
+    // an account with others that work is left alone.
+    if (working.length === 0) await api.resetAuthorization().catch(() => {});
     throw new AuthFailure(
       "credential-rejected",
       "Google was given access for a single export, which cannot keep the data up to date.",
@@ -388,17 +445,15 @@ export async function authenticateWith(
       },
     );
   }
-  grant = { ...grant, resources: repeatable };
+  consent = { ...consent, resources: repeatable };
 
-  try {
-    await writeGrant(configDir, accountId, grant);
-  } catch (err) {
-    throw new CredentialPersistError("google-activity", accountId, err);
-  }
+  const consents = [...working, consent];
+  await save(consents);
   log.info(`Connected Google activity for ${repeatable.length} kind(s) of data`);
 
   const notices: AuthNotice[] = [];
-  const withheld = RESOURCES.filter((resource) => !repeatable.includes(resource));
+  const nowShared = sharedResources(consents);
+  const withheld = RESOURCES.filter((resource) => !nowShared.includes(resource));
   if (withheld.length > 0) {
     notices.push({
       title: "Some data was not shared.",
@@ -408,25 +463,13 @@ export async function authenticateWith(
     });
   }
   if (
-    grant.consentExpiresAt &&
-    Date.parse(grant.consentExpiresAt) - now.getTime() < SHORT_CONSENT_MS
+    consent.consentExpiresAt &&
+    Date.parse(consent.consentExpiresAt) - now.getTime() < SHORT_CONSENT_MS
   ) {
     notices.push({
-      title: `This access ends on ${grant.consentExpiresAt.slice(0, 10)}.`,
-      detail:
-        "Google offers up to 180 days. Connect again and choose 180 days to sign in less often.",
+      title: `This access ends on ${consent.consentExpiresAt.slice(0, 10)}.`,
+      detail: `Google offers up to 180 days. To extend it later, open ${renewalUrl(creds.clientId)}.`,
     });
   }
-  return {
-    accounts: [
-      {
-        accountId,
-        state: {
-          status: "connected",
-          ...(grant.consentExpiresAt ? { expiresAt: grant.consentExpiresAt } : {}),
-        },
-      },
-    ],
-    ...(notices.length > 0 ? { notices } : {}),
-  };
+  return connected(accountId, consents, notices);
 }

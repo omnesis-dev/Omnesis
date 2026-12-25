@@ -11,7 +11,7 @@ import {
   writeSecretJsonFile,
 } from "@omnesis/core";
 import { SyncError } from "@omnesis/types";
-import { resourcesFromScope } from "./resources.js";
+import { RESOURCES, resourceLabel, resourcesFromScope } from "./resources.js";
 import type { Resource } from "./resources.js";
 
 /** The key every file this provider keeps is filed under. */
@@ -29,8 +29,8 @@ export interface ClientCredentials {
   clientSecret: string;
 }
 
-/** What one connected Google account keeps on disk. */
-export interface StoredGrant {
+/** One approval on Google's screen, and the tokens that stand for it. */
+export interface Consent {
   refreshToken: string;
   accessToken?: string;
   /** Epoch milliseconds. */
@@ -43,8 +43,33 @@ export interface StoredGrant {
   consentExpiresAt?: string;
   /** What the owner left ticked on Google's screen. */
   resources: Resource[];
-  /** When the account was connected, ISO 8601. */
+}
+
+/**
+ * What one connected Google account keeps on disk.
+ *
+ * Google refuses a request that repeats anything already shared, so data added
+ * later is approved, and answered for, by a consent of its own.
+ */
+export interface StoredGrant {
+  consents: Consent[];
+  /** When the account was first connected, ISO 8601. */
   connectedAt: string;
+}
+
+/** Everything the account shares, across its consents. */
+export function sharedResources(consents: readonly Consent[]): Resource[] {
+  return RESOURCES.filter((resource) =>
+    consents.some((consent) => consent.resources.includes(resource)),
+  );
+}
+
+/** When the first of the account's consents ends, if Google said. */
+export function earliestEnd(consents: readonly Consent[]): string | undefined {
+  return consents
+    .map((consent) => consent.consentExpiresAt)
+    .filter((end) => end !== undefined)
+    .sort((a, b) => Date.parse(a) - Date.parse(b))[0];
 }
 
 /** What Google's token endpoint returns, for an exchange and for a refresh. */
@@ -74,10 +99,11 @@ export function projectNumberOf(clientId: string): string | null {
   return /^(\d+)-/u.exec(clientId)?.[1] ?? null;
 }
 
-/** Where the owner extends this consent without signing in again. */
-export function renewalUrl(clientId: string): string | null {
+/** Where the owner extends or removes this access, without signing in here again. */
+export function renewalUrl(clientId: string): string {
   const project = projectNumberOf(clientId);
-  return project ? `https://myaccount.google.com/connections/link?project_number=${project}` : null;
+  const connections = "https://myaccount.google.com/connections";
+  return project ? `${connections}/link?project_number=${project}` : connections;
 }
 
 function accountDir(configDir: string, accountId: string): string {
@@ -116,12 +142,12 @@ export async function removeGrant(configDir: string, accountId: string): Promise
   await rm(accountDir(configDir, accountId), { recursive: true, force: true });
 }
 
-/** A grant's fields as one token response reports them, merged over what was stored. */
+/** A consent's fields as one token response reports them, merged over what was stored. */
 export function applyTokenResponse(
-  previous: Pick<StoredGrant, "refreshToken" | "resources" | "connectedAt" | "consentExpiresAt">,
+  previous: Pick<Consent, "refreshToken" | "resources" | "consentExpiresAt">,
   response: TokenResponse,
   now: Date,
-): StoredGrant {
+): Consent {
   const granted = resourcesFromScope(response.scope);
   return {
     refreshToken: response.refresh_token ?? previous.refreshToken,
@@ -135,7 +161,6 @@ export function applyTokenResponse(
         ? new Date(now.getTime() + response.refresh_token_expires_in * 1000).toISOString()
         : previous.consentExpiresAt,
     resources: granted.length > 0 ? granted : previous.resources,
-    connectedAt: previous.connectedAt,
   };
 }
 
@@ -161,17 +186,75 @@ export async function postTokenForm(
   return { status: response.status, body };
 }
 
-export interface AccessTokenSourceOptions {
+interface RefreshOptions {
   configDir: string;
-  accountId: string;
   fetch: FetchLike;
   now: () => Date;
   tokenEndpoint?: string;
 }
 
 /**
- * Hands out a usable access token for one account, refreshing it when the
- * stored one has run out and writing back whatever the refresh changed: the
+ * Exchange a consent's refresh token, whatever its access token's age. An
+ * `auth` failure means Google no longer honours the consent for this client.
+ */
+export async function refreshConsent(
+  consent: Consent,
+  options: RefreshOptions,
+  signal?: AbortSignal,
+): Promise<Consent> {
+  const creds = await loadClientCredentials(options.configDir);
+  let result: { status: number; body: TokenResponse };
+  try {
+    result = await postTokenForm(
+      options.fetch,
+      options.tokenEndpoint ?? TOKEN_ENDPOINT,
+      {
+        client_id: creds.clientId,
+        client_secret: creds.clientSecret,
+        refresh_token: consent.refreshToken,
+        grant_type: "refresh_token",
+      },
+      signal,
+    );
+  } catch (err) {
+    throw new SyncError("network", "Google's sign-in service could not be reached.", {
+      cause: err,
+    });
+  }
+  const { status, body } = result;
+  if (body.error === "invalid_grant") {
+    throw new SyncError(
+      "auth",
+      "Google no longer accepts this connection: the access you granted has ended or was " +
+        "removed. Connect the account again and choose 180 days.",
+    );
+  }
+  if (body.error === "invalid_client" || body.error === "unauthorized_client") {
+    throw new SyncError(
+      "auth",
+      "Google refused the OAuth client this install presents. Check the client ID and " +
+        "client secret against your Google Cloud project.",
+    );
+  }
+  if (status >= 500 || status === 429) {
+    throw new SyncError("transient", `Google's sign-in service answered ${status}.`);
+  }
+  if (status !== 200 || !body.access_token) {
+    throw new SyncError(
+      "unknown",
+      `Google would not refresh the connection (${body.error ?? `status ${status}`}).`,
+    );
+  }
+  return applyTokenResponse(consent, body, options.now());
+}
+
+export interface AccessTokenSourceOptions extends RefreshOptions {
+  accountId: string;
+}
+
+/**
+ * Hands out a usable access token for one account's data, refreshing it when
+ * the stored one has run out and writing back whatever the refresh changed: the
  * new access token, a rotated refresh token, and the consent's end date, which
  * moves when the owner renews at Google.
  */
@@ -181,73 +264,38 @@ export class AccessTokenSource {
   /** The stored grant, or a sync failure that sends the owner to reconnect. */
   async grant(): Promise<StoredGrant> {
     const grant = await readGrant(this.options.configDir, this.options.accountId);
-    if (!grant?.refreshToken) {
+    if (!grant?.consents.length) {
       throw new SyncError("auth", "This Google account is not connected. Connect it again.");
     }
     return grant;
   }
 
-  async accessToken(signal?: AbortSignal): Promise<string> {
-    const grant = await this.grant();
-    const now = this.options.now();
+  /** A token of the consent that covers `resource`. */
+  async accessToken(resource: Resource, signal?: AbortSignal): Promise<string> {
+    const { consents } = await this.grant();
+    const consent = consents.find((each) => each.resources.includes(resource));
+    if (!consent) {
+      throw new SyncError(
+        "auth",
+        `${resourceLabel(resource)} is not shared with Omnesis. Connect the account again to add it.`,
+      );
+    }
     if (
-      grant.accessToken &&
-      grant.accessTokenExpiresAt !== undefined &&
-      grant.accessTokenExpiresAt - ACCESS_TOKEN_MARGIN_MS > now.getTime()
+      consent.accessToken &&
+      consent.accessTokenExpiresAt !== undefined &&
+      consent.accessTokenExpiresAt - ACCESS_TOKEN_MARGIN_MS > this.options.now().getTime()
     ) {
-      return grant.accessToken;
+      return consent.accessToken;
     }
-    return (await this.refresh(grant, signal)).accessToken as string;
-  }
-
-  /** Exchange the refresh token now, whatever the stored access token's age. */
-  async refresh(grant?: StoredGrant, signal?: AbortSignal): Promise<StoredGrant> {
-    const current = grant ?? (await this.grant());
-    const creds = await loadClientCredentials(this.options.configDir);
-    let result: { status: number; body: TokenResponse };
-    try {
-      result = await postTokenForm(
-        this.options.fetch,
-        this.options.tokenEndpoint ?? TOKEN_ENDPOINT,
-        {
-          client_id: creds.clientId,
-          client_secret: creds.clientSecret,
-          refresh_token: current.refreshToken,
-          grant_type: "refresh_token",
-        },
-        signal,
-      );
-    } catch (err) {
-      throw new SyncError("network", "Google's sign-in service could not be reached.", {
-        cause: err,
-      });
-    }
-    const { status, body } = result;
-    if (body.error === "invalid_grant") {
-      throw new SyncError(
-        "auth",
-        "Google no longer accepts this connection: the access you granted has ended or was " +
-          "removed. Connect the account again and choose 180 days.",
-      );
-    }
-    if (body.error === "invalid_client" || body.error === "unauthorized_client") {
-      throw new SyncError(
-        "auth",
-        "Google refused the OAuth client this install presents. Check the client ID and " +
-          "client secret against your Google Cloud project.",
-      );
-    }
-    if (status >= 500 || status === 429) {
-      throw new SyncError("transient", `Google's sign-in service answered ${status}.`);
-    }
-    if (status !== 200 || !body.access_token) {
-      throw new SyncError(
-        "unknown",
-        `Google would not refresh the connection (${body.error ?? `status ${status}`}).`,
-      );
-    }
-    const next = applyTokenResponse(current, body, this.options.now());
-    await writeGrant(this.options.configDir, this.options.accountId, next);
-    return next;
+    const next = await refreshConsent(consent, this.options, signal);
+    // Read again: a sign-in may have added a consent while Google answered.
+    const latest = await this.grant();
+    await writeGrant(this.options.configDir, this.options.accountId, {
+      ...latest,
+      consents: latest.consents.map((each) =>
+        each.refreshToken === consent.refreshToken ? next : each,
+      ),
+    });
+    return next.accessToken as string;
   }
 }

@@ -13,10 +13,12 @@ import { googleActivityStateSpec } from "./state.js";
 import {
   AccessTokenSource,
   discoverAccounts,
+  earliestEnd,
   loadClientCredentials,
   readGrant,
   removeGrant,
 } from "./tokens.js";
+import type { Resource } from "./resources.js";
 import type { FetchLike } from "./tokens.js";
 
 export { allSchemas } from "./schemas.js";
@@ -32,7 +34,7 @@ export interface GoogleActivityContext {
   now: () => Date;
   fetch: FetchLike;
   tokens: AccessTokenSource;
-  api: PortabilityClient;
+  apiFor: (resource: Resource) => PortabilityClient;
 }
 
 const liveFetch: FetchLike = (input, init) => fetch(input, init);
@@ -64,11 +66,12 @@ export default defineProvider<GoogleActivityContext>({
     const now = (): Date => host.now();
     const creds = await loadClientCredentials(configDir);
     const tokens = new AccessTokenSource({ configDir, accountId, fetch: liveFetch, now });
-    const api = new PortabilityClient({
-      fetch: liveFetch,
-      accessToken: (signal) => tokens.accessToken(signal),
-      now,
-    });
+    const apiFor = (resource: Resource): PortabilityClient =>
+      new PortabilityClient({
+        fetch: liveFetch,
+        accessToken: (signal) => tokens.accessToken(resource, signal),
+        now,
+      });
     return {
       accountId,
       configDir,
@@ -77,7 +80,7 @@ export default defineProvider<GoogleActivityContext>({
       now,
       fetch: liveFetch,
       tokens,
-      api,
+      apiFor,
     };
   },
 
@@ -86,8 +89,8 @@ export default defineProvider<GoogleActivityContext>({
   credentialState(ctx) {
     return readConnectionState(async () => {
       const grant = await readGrant(ctx.configDir, ctx.accountId);
-      if (!grant?.refreshToken) return { status: "never-connected" };
-      const until = grant.consentExpiresAt;
+      if (!grant?.consents.length) return { status: "never-connected" };
+      const until = earliestEnd(grant.consents);
       if (until && Date.parse(until) <= ctx.now().getTime()) {
         return { status: "expired", at: until };
       }
@@ -149,7 +152,7 @@ export default defineProvider<GoogleActivityContext>({
           clientId: ctx.clientId,
           now: ctx.now,
           fetch: ctx.fetch,
-          api: ctx.api,
+          apiFor: ctx.apiFor,
           tokens: ctx.tokens,
           analytics: host?.analytics,
         });

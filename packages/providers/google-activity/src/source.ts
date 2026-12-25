@@ -16,7 +16,7 @@ import {
 } from "./resources.js";
 import { Staging } from "./staging.js";
 import { emptyCursor } from "./state.js";
-import { renewalUrl } from "./tokens.js";
+import { earliestEnd, renewalUrl, sharedResources } from "./tokens.js";
 import type { DocumentContext } from "./itemized.js";
 import type { GoogleActivityCursor, ResourceState } from "./state.js";
 import type { Resource } from "./resources.js";
@@ -66,7 +66,8 @@ export interface GoogleActivitySourceOptions {
   clientId: string;
   now: () => Date;
   fetch: FetchLike;
-  api: PortabilityClient;
+  /** The API, under the consent that covers a resource. */
+  apiFor: (resource: Resource) => PortabilityClient;
   tokens: AccessTokenSource;
   analytics?: SourceAnalyticsAccess;
 }
@@ -115,11 +116,13 @@ export class GoogleActivitySource {
     grant: StoredGrant,
     rest: Omit<Page, "cursor" | "consentExpiresAt" | "progress">,
   ): Page {
-    const complete = grant.resources.every((p) => cur.resources[p]?.storedThrough !== undefined);
+    const complete = sharedResources(grant.consents).every(
+      (p) => cur.resources[p]?.storedThrough !== undefined,
+    );
     return {
       ...rest,
       cursor: cur,
-      consentExpiresAt: grant.consentExpiresAt ?? null,
+      consentExpiresAt: earliestEnd(grant.consents) ?? null,
       progress: {
         phase: complete ? "incremental" : "bootstrap",
         processed: cur.stored,
@@ -220,13 +223,13 @@ export class GoogleActivitySource {
     const now = this.options.now();
     const nowIso = now.toISOString();
 
-    for (const resource of grant.resources) {
+    for (const resource of sharedResources(grant.consents)) {
       const state = (cur.resources[resource] ??= {});
       const job = state.job;
       if (job) {
         const checked = job.checkedAt ? Date.parse(job.checkedAt) : 0;
         if (now.getTime() - checked < POLL_SPACING_MS) continue;
-        const status = await this.options.api.jobState(job.id, signal);
+        const status = await this.options.apiFor(resource).jobState(job.id, signal);
         job.checkedAt = nowIso;
         if (status.state === "COMPLETE") {
           const issues = await this.download(
@@ -239,7 +242,7 @@ export class GoogleActivitySource {
           return this.page(cur, grant, { hasMore: true, issues });
         }
         if (status.state === "FAILED" && job.retries < MAX_RETRIES) {
-          const id = await this.options.api.retry(job.id, signal);
+          const id = await this.options.apiFor(resource).retry(job.id, signal);
           state.job = { id, requestedAt: nowIso, retries: job.retries + 1, checkedAt: nowIso };
           log.warn(`Google failed the ${resource} export; asked for it again`);
           return this.page(cur, grant, { hasMore: true });
@@ -261,7 +264,9 @@ export class GoogleActivitySource {
         : state.storedThrough
           ? new Date(Date.parse(state.storedThrough) - EXPORT_OVERLAP_MS).toISOString()
           : this.options.dataCutoff;
-      const outcome = await this.options.api.initiate(resourceGroup(resource), startTime, signal);
+      const outcome = await this.options
+        .apiFor(resource)
+        .initiate(resourceGroup(resource), startTime, signal);
       if (outcome.kind === "one-time-spent") {
         throw new SyncError(
           "auth",
@@ -406,7 +411,7 @@ export class GoogleActivitySource {
   }
 
   private failureIssues(cur: GoogleActivityCursor, grant: StoredGrant): SyncIssue[] {
-    return grant.resources.flatMap((resource) => {
+    return sharedResources(grant.consents).flatMap((resource) => {
       const state = cur.resources[resource];
       if (!state?.lastFailure) return [];
       const label = resourceLabel(resource);
@@ -430,11 +435,11 @@ export class GoogleActivitySource {
    * moves the date; once the date passes only a new sign-in brings it back.
    */
   private consentIssue(grant: StoredGrant, now: Date): SyncIssue[] {
-    if (!grant.consentExpiresAt) return [];
-    const left = Date.parse(grant.consentExpiresAt) - now.getTime();
+    const end = earliestEnd(grant.consents);
+    if (!end) return [];
+    const left = Date.parse(end) - now.getTime();
     if (!(left > 0 && left <= CONSENT_NOTICE_MS)) return [];
-    const until = grant.consentExpiresAt.slice(0, 10);
-    const link = renewalUrl(this.options.clientId);
+    const until = end.slice(0, 10);
     return [
       {
         scope: "partition",
@@ -444,12 +449,10 @@ export class GoogleActivitySource {
         message: `Google ends this access on ${until}. Renew it before then to keep this source up to date.`,
         remediation: {
           summary: `Renew the access before ${until}`,
-          steps: link
-            ? [
-                `Open ${link} while signed in to this Google account and extend the access.`,
-                "Or connect the account again, choosing 180 days.",
-              ]
-            : ["Connect the account again, choosing 180 days."],
+          steps: [
+            `Open ${renewalUrl(this.options.clientId)} while signed in to this Google account ` +
+              "and extend the access.",
+          ],
           restartRequired: false,
         },
       },

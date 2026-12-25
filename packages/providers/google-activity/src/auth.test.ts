@@ -84,6 +84,13 @@ function granting(google: FakeGoogle, scope: string, lifetime = DAYS_180): void 
   };
 }
 
+/** The scopes the sign-in address asks Google for. */
+function scopesAsked(asked: AskableChallenge[]): string[] | undefined {
+  const redirect = asked.find((challenge) => challenge.kind === "redirect");
+  if (redirect?.kind !== "redirect") throw new Error("expected a redirect challenge");
+  return new URL(redirect.url).searchParams.get("scope")?.split(" ");
+}
+
 async function failureOf(run: Promise<unknown>): Promise<AuthFailure> {
   const failure = await run.catch((err: unknown) => err);
   expect(failure).toBeInstanceOf(AuthFailure);
@@ -122,7 +129,7 @@ test("connects an account with the products and end date Google granted", async 
   // Only Data Portability scopes, and no request to fold in earlier grants.
   expect(params.scope?.split(" ").every((scope) => scope.includes("/dataportability."))).toBe(true);
   expect(params.scope?.split(" ")).toEqual(RESOURCES.map(resourceScope));
-  expect(params.include_granted_scopes).toBeUndefined();
+  expect(params.include_granted_scopes).toBe("false");
 
   const exchange = String(google.calls[0]?.body);
   expect(exchange).toContain("grant_type=authorization_code");
@@ -130,11 +137,15 @@ test("connects an account with the products and end date Google granted", async 
   expect(exchange).toContain(`redirect_uri=${encodeURIComponent(params.redirect_uri as string)}`);
 
   expect(await readGrant(configDir, ACCOUNT)).toEqual({
-    refreshToken: "refresh-new",
-    accessToken: "access-new",
-    accessTokenExpiresAt: NOW.getTime() + 3_600_000,
-    consentExpiresAt: "2027-06-18T12:00:00.000Z",
-    resources: ["search", "youtube"],
+    consents: [
+      {
+        refreshToken: "refresh-new",
+        accessToken: "access-new",
+        accessTokenExpiresAt: NOW.getTime() + 3_600_000,
+        consentExpiresAt: "2027-06-18T12:00:00.000Z",
+        resources: ["search", "youtube"],
+      },
+    ],
     connectedAt: NOW.toISOString(),
   });
 });
@@ -180,11 +191,12 @@ test("a consent for a single export is handed back and refused", async () => {
   expect(await readGrant(configDir, ACCOUNT)).toBeNull();
 });
 
-test("renewing keeps the account's name and the date it was first connected", async () => {
+test("connecting again after the access ended keeps the account's name and the date it was first connected", async () => {
   const configDir = tempDir();
   await writeClient(configDir);
   await writeTestGrant(configDir, { resources: ["search", "maps"] });
   const google = new FakeGoogle();
+  google.ended.add("refresh-1");
   granting(google, resourceScope("search"), 30 * 24 * 60 * 60);
   const { session, asked } = scriptedSession({ configDir, accountId: ACCOUNT, answer: byHand });
 
@@ -200,10 +212,73 @@ test("renewing keeps the account's name and the date it was first connected", as
     "This access ends on 2027-01-19.",
   );
   expect(await readGrant(configDir, ACCOUNT)).toMatchObject({
-    refreshToken: "refresh-new",
-    resources: ["search"],
+    consents: [{ refreshToken: "refresh-new", resources: ["search"] }],
     connectedAt: "2026-12-01T00:00:00.000Z",
   });
+  expect(scopesAsked(asked)).toEqual(RESOURCES.map(resourceScope));
+});
+
+test("a connected account is asked only for what it does not share, and keeps the rest", async () => {
+  const configDir = tempDir();
+  await writeClient(configDir);
+  const had = RESOURCES.filter((resource) => resource !== "maps_labeled" && resource !== "mymaps");
+  await writeTestGrant(configDir, { resources: had });
+  const google = new FakeGoogle();
+  google.refreshResponse = { status: 200, body: { access_token: "access-2", expires_in: 3600 } };
+  granting(google, resourceScope("mymaps"));
+  const { session, asked } = scriptedSession({ configDir, answer: byHand });
+
+  const result = await authenticateWith(session, { fetch: google.fetch });
+
+  expect(scopesAsked(asked)).toEqual([resourceScope("maps_labeled"), resourceScope("mymaps")]);
+  expect(result.accounts[0]?.state).toEqual({
+    status: "connected",
+    expiresAt: "2027-06-01T00:00:00.000Z",
+  });
+  expect(result.notices?.map((notice) => notice.detail)).toEqual([
+    "Not included: Labeled places. Connect again and leave them ticked to add it.",
+  ]);
+  expect(await readGrant(configDir, ACCOUNT)).toMatchObject({
+    consents: [
+      { refreshToken: "refresh-1", accessToken: "access-2", resources: had },
+      { refreshToken: "refresh-new", accessToken: "access-new", resources: ["mymaps"] },
+    ],
+    connectedAt: "2026-12-01T00:00:00.000Z",
+  });
+});
+
+test("a single export offered on top of a working connection leaves that connection alone", async () => {
+  const configDir = tempDir();
+  await writeClient(configDir);
+  await writeTestGrant(configDir);
+  const google = new FakeGoogle();
+  google.refreshResponse = { status: 200, body: { access_token: "access-2", expires_in: 3600 } };
+  granting(google, resourceScope("mymaps"));
+  google.accessTypes = { oneTimeResources: ["mymaps.maps"] };
+  const { session } = scriptedSession({ configDir, answer: byHand });
+  const failure = await failureOf(authenticateWith(session, { fetch: google.fetch }));
+  expect(failure.code).toBe("credential-rejected");
+  expect(google.resets).toBe(0);
+  expect((await readGrant(configDir, ACCOUNT))?.consents).toHaveLength(1);
+});
+
+test("an account that shares everything is not sent to Google again", async () => {
+  const configDir = tempDir();
+  await writeClient(configDir);
+  await writeTestGrant(configDir, { resources: [...RESOURCES] });
+  const google = new FakeGoogle();
+  const { session, asked } = scriptedSession({ configDir, accountId: ACCOUNT, answer: byHand });
+  const result = await authenticateWith(session, { fetch: google.fetch });
+  expect(asked).toEqual([]);
+  expect(result.accounts[0]?.state.status).toBe("connected");
+  expect(result.notices?.[0]?.detail).toContain("project_number=123456789012");
+
+  // Whether the consent still works is unknown, so nothing is asked or changed.
+  google.refreshResponse = { status: 503, body: {} };
+  expect((await failureOf(authenticateWith(session, { fetch: google.fetch }))).code).toBe(
+    "unavailable",
+  );
+  expect((await readGrant(configDir, ACCOUNT))?.consents).toHaveLength(1);
 });
 
 test("an install with no OAuth client is sent to the wizard", async () => {

@@ -11,7 +11,7 @@ import { FILE_KEY, TOKEN_ENDPOINT, writeGrant } from "../tokens.js";
 import { resourceGroup } from "../resources.js";
 import type { Resource } from "../resources.js";
 import type { SourceAnalyticsAccess } from "@omnesis/source-sdk";
-import type { FetchLike, StoredGrant } from "../tokens.js";
+import type { Consent, FetchLike } from "../tokens.js";
 
 export const ACCOUNT = "maya.reeves@example.com";
 export const CLIENT_ID = "123456789012-abcdef.apps.googleusercontent.com";
@@ -39,20 +39,22 @@ export async function writeClient(configDir: string): Promise<void> {
 
 export async function writeTestGrant(
   configDir: string,
-  overrides: Partial<StoredGrant> = {},
+  overrides: Partial<Consent> = {},
   account = ACCOUNT,
-): Promise<StoredGrant> {
-  const grant: StoredGrant = {
+  others: Consent[] = [],
+): Promise<void> {
+  const consent: Consent = {
     refreshToken: "refresh-1",
     accessToken: "access-1",
     accessTokenExpiresAt: Date.parse("2031-01-01T00:00:00Z"),
     consentExpiresAt: "2027-06-01T00:00:00.000Z",
     resources: ["search"],
-    connectedAt: "2026-12-01T00:00:00.000Z",
     ...overrides,
   };
-  await writeGrant(configDir, account, grant);
-  return grant;
+  await writeGrant(configDir, account, {
+    consents: [consent, ...others],
+    connectedAt: "2026-12-01T00:00:00.000Z",
+  });
 }
 
 /** A ZIP archive holding the given files, deflated, as Google's export is assumed to be. */
@@ -125,7 +127,7 @@ interface FakeJob {
  * is answered from memory; nothing reaches the network.
  */
 export class FakeGoogle {
-  readonly calls: Array<{ method: string; url: string; body?: unknown }> = [];
+  readonly calls: Array<{ method: string; url: string; body?: unknown; token?: string }> = [];
   readonly jobs = new Map<string, FakeJob>();
   readonly downloads = new Map<string, Buffer | { status: number }>();
   /** Answers the next token request; the default refreshes successfully. */
@@ -133,6 +135,10 @@ export class FakeGoogle {
     status: 200,
     body: { access_token: "access-fresh", expires_in: 3600 },
   };
+  /** Refresh tokens Google no longer honours. */
+  readonly ended = new Set<string>();
+  /** Answers a refresh while set; an exchange still gets `tokenResponse`. */
+  refreshResponse?: { status: number; body: Record<string, unknown> };
   accessTypes: { oneTimeResources?: string[]; timeBasedResources?: string[] } = {};
   /** Answers the next `initiate` instead of starting a job, then is cleared. */
   initiateResponse?: { status: number; body: unknown };
@@ -146,12 +152,20 @@ export class FakeGoogle {
   private answer(input: string, init?: RequestInit): Response {
     const method = init?.method ?? "GET";
     const body = typeof init?.body === "string" ? init.body : undefined;
+    const bearer = new Headers(init?.headers).get("authorization")?.replace("Bearer ", "");
     this.calls.push({
       method,
       url: input,
+      ...(bearer ? { token: bearer } : {}),
       ...(body ? { body: body.startsWith("{") ? JSON.parse(body) : body } : {}),
     });
-    if (input === TOKEN_ENDPOINT) return json(this.tokenResponse.status, this.tokenResponse.body);
+    if (input === TOKEN_ENDPOINT) {
+      const form = new URLSearchParams(body);
+      const refreshing = form.get("refresh_token");
+      if (refreshing && this.ended.has(refreshing)) return json(400, { error: "invalid_grant" });
+      const { status, body: said } = (refreshing && this.refreshResponse) || this.tokenResponse;
+      return json(status, said);
+    }
     if (input.startsWith(PORTABILITY_API)) return this.api(method, input, body);
     const download = this.downloads.get(input);
     if (!download) return new Response("missing", { status: 404 });
@@ -233,7 +247,7 @@ export class FakeGoogle {
     );
   }
 
-  requests(fragment: string): Array<{ method: string; url: string; body?: unknown }> {
+  requests(fragment: string): FakeGoogle["calls"] {
     return this.calls.filter((call) => call.url.includes(fragment));
   }
 }

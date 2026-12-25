@@ -159,9 +159,6 @@ export function resourcesOf(family: Family): Resource[] {
   return RESOURCES.filter((resource) => INFO[resource].family === family);
 }
 
-/** Every scope the consent screen is asked for. */
-export const ALL_SCOPES: readonly string[] = RESOURCES.map(resourceScope);
-
 /** The resources a space-separated OAuth `scope` value covers. */
 export function resourcesFromScope(scope: string | undefined): Resource[] {
   if (!scope) return [];
