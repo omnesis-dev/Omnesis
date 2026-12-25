@@ -34,6 +34,7 @@ function metadata(productVersion: string): DesktopUpdateMetadata {
   return {
     format: 1,
     bundleIdentifier: "dev.omnesis.desktop",
+    handoffVersion: 2,
     productVersion,
     architecture: "arm64",
     compat: {
@@ -151,7 +152,6 @@ async function fixture() {
     observe: vi.fn(async () => ({
       mode: "home" as const,
       observed: { mainDbVersion: 4, configVersion: 2 },
-      backupBytes: 1024,
       freeBytes: 1024 ** 3,
     })),
     download: vi.fn(
@@ -216,11 +216,12 @@ test("one action downloads, verifies, prepares, backs up and opens a release wit
     "stageDesktopInstaller",
     "openDesktopInstaller",
   ]);
-  expect(f.stages).toEqual(["download", "download", "verify", "prepare", "backup", "switch"]);
+  expect(f.stages).toEqual(["download", "download", "verify", "prepare", "pause", "switch"]);
   expect(await readDesktopUpdateState(f.profile)).toMatchObject({
     oldEpoch: f.oldEpoch,
     candidateEpoch: f.candidateEpoch,
-    backup: expect.objectContaining({ manifestSha256: expect.any(String) }),
+    handoffVersion: 2,
+    backup: null,
   });
   expect(f.operations.closeTransport).toHaveBeenCalledOnce();
   expect(f.operations.startCurrent).not.toHaveBeenCalled();
@@ -248,13 +249,19 @@ test("a library held for the app in Applications says so, and one action finishe
     message: expect.stringContaining("Omnesis was updated to 1.2.3"),
   });
   const finished = await f.controller.handle("updateApplyCurrent", {}, f.context);
-  expect(finished).toMatchObject({ phase: "complete", targetVersion: "1.2.3" });
+  expect(finished).toMatchObject({ phase: "complete", targetVersion: "1.2.3", recovery: "none" });
+  for (const command of ["updateResume", "updateRestore"] as const) {
+    await expect(
+      f.controller.handle(command, { confirmationId: finished.confirmationId }, f.context),
+    ).rejects.toMatchObject({ code: "UPDATE_ROLLBACK_UNAVAILABLE" });
+  }
+  expect((await readDesktopUpdateState(f.profile))?.phase).toBe("complete");
   expect(f.interactions.filter((kind) => kind !== "desktopUpdateProgress")).toEqual([
     "verifyCurrentDesktopApplication",
     "stageCurrentDesktopApplication",
     "activateCurrentDesktopApplication",
   ]);
-  expect(f.stages).toEqual(["verify", "prepare", "backup", "switch", "start", "finish"]);
+  expect(f.stages).toEqual(["verify", "prepare", "pause", "switch", "start", "finish"]);
   expect(f.operations.discover).not.toHaveBeenCalled();
   expect(f.operations.download).not.toHaveBeenCalled();
   // The old runtime's store versions were observed; no gateway was asked.
@@ -264,9 +271,7 @@ test("a library held for the app in Applications says so, and one action finishe
     expect.objectContaining({ productVersion: "1.2.2" }),
     expect.anything(),
   );
-  expect(await listRetainedDesktopSnapshots(f.profile)).toEqual([
-    expect.objectContaining({ pinned: false, order: 1 }),
-  ]);
+  expect(await listRetainedDesktopSnapshots(f.profile)).toEqual([]);
   expect((await f.controller.handle("updateStatus", {}, f.context)).phase).toBe("complete");
 });
 
@@ -301,7 +306,7 @@ test("a held library whose new runtime is still starting is finished later, not 
   expect(completed.phase).toBe("complete");
 });
 
-test("a same-version app replacement needs an explicit switch and keeps a recovery copy", async () => {
+test("a same-version app replacement needs an explicit switch without creating a recovery copy", async () => {
   const f = await fixture();
   f.setCurrent("1.2.2");
   const identity = join(f.profile.configDir, "desktop-install.json");
@@ -318,8 +323,8 @@ test("a same-version app replacement needs an explicit switch and keeps a recove
     phase: "complete",
     currentVersion: "1.2.2",
   });
-  expect(f.stages).toEqual(["verify", "prepare", "backup", "switch", "start", "finish"]);
-  expect(await listRetainedDesktopSnapshots(f.profile)).toHaveLength(1);
+  expect(f.stages).toEqual(["verify", "prepare", "pause", "switch", "start", "finish"]);
+  expect(await listRetainedDesktopSnapshots(f.profile)).toHaveLength(0);
   expect(await readFile(identity)).toEqual(before);
   expect(f.interactions).toContain("verifyCurrentDesktopApplication");
   expect(f.operations.download).not.toHaveBeenCalled();
@@ -434,9 +439,7 @@ test("a release finishes once the new app has claimed the library and proved it 
     f.context,
   );
   expect(completed.phase).toBe("complete");
-  expect(await listRetainedDesktopSnapshots(f.profile)).toEqual([
-    expect.objectContaining({ pinned: false, order: 1 }),
-  ]);
+  expect(await listRetainedDesktopSnapshots(f.profile)).toEqual([]);
 });
 
 test("a source build or a library never started reports no application update instead of failing", async () => {

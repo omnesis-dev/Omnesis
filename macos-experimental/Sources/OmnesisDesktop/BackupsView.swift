@@ -98,7 +98,7 @@ struct DesktopBackupsView: View {
                     DesktopRowSeparator()
                     DesktopSettingsRow(
                         title: "Recovery copies",
-                        detail: "Copies Omnesis keeps on this Mac before updates and restores.",
+                        detail: "Copies on this Mac from earlier updates and from before restores.",
                         symbol: "clock.arrow.circlepath",
                         open: { page = .recoveryCopies }
                     )
@@ -265,7 +265,7 @@ struct DesktopBackupsView: View {
         case .recoveryCopies:
             DesktopSettingsSubpage(
                 title: "Recovery copies",
-                subtitle: "Omnesis keeps protected copies on this Mac before updates and restores. They are separate from your backups."
+                subtitle: "This Mac keeps protected copies from earlier updates and from before restores. They are separate from your backups."
             ) {
                 DesktopRecoveryCopiesSection(context: context)
             }

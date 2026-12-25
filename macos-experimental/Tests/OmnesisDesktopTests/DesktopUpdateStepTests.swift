@@ -29,7 +29,7 @@ final class DesktopUpdateStepTests: XCTestCase {
         store.update = try update(#"{"phase":"application-replaced","currentVersion":"1.2.2","targetVersion":"1.2.2","message":"Replacement."}"#)
         try await render(DesktopOnboardingView().environment(store), "update-same-version") { view in
             XCTAssertEqual(try self.title(in: view), "Switch to this copy of Omnesis 1.2.2")
-            XCTAssertTrue(try DesktopAccessibilityDriver.contains("backs up your library", in: view))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Updates don’t create a backup", in: view))
             XCTAssertEqual(try self.buttons(in: view), ["Finish Update"])
         }
     }
@@ -79,7 +79,18 @@ final class DesktopUpdateStepTests: XCTestCase {
         )
         try await render(NavigationStack { DesktopUpdatesView(loadStatus: false) }.environment(store), "update-available") { view in
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Omnesis 1.1.0 is available", in: view))
+            XCTAssertFalse(try DesktopAccessibilityDriver.contains("backs up your library", in: view))
+            XCTAssertFalse(try DesktopAccessibilityDriver.contains("make a backup before updating", in: view))
             XCTAssertEqual(try self.buttons(in: view), ["Update to 1.1.0"])
+        }
+    }
+
+    func testRunningReplacementDoesNotAskForAnotherFinderInstall() async throws {
+        let store = try store(#"{"phase":"waiting","mode":"home","pending":"update"}"#)
+        store.update = try update(#"{"phase":"installer-opened","currentVersion":"1.2.3","targetVersion":"1.2.3","message":"Installing."}"#)
+        try await render(NavigationStack { DesktopUpdatesView(loadStatus: false) }.environment(store), "update-finishing") { view in
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Finishing the update", in: view))
+            XCTAssertFalse(try DesktopAccessibilityDriver.contains("Finish installing in Finder", in: view))
         }
     }
 

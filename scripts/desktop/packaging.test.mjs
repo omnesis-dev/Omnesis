@@ -792,6 +792,7 @@ describe("inert update compatibility metadata", () => {
       /Invalid embedded compatibility manifest/,
     );
     const metadata = await writeDesktopUpdateMetadata(root, "arm64", "0.7.8");
+    expect(metadata.handoffVersion).toBe(2);
     expect(metadata.compat.stores.mainDb).toMatchObject({
       policy: "keyed-migrations",
       migrations: { count: 1 },

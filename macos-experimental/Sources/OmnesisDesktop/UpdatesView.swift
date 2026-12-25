@@ -48,8 +48,6 @@ struct DesktopUpdatesView: View {
             }
             // The library shows bridge failures in its shared banner. Standalone setup has no banner.
             if !store.state.canOpenLibrary, let failure = store.failure { DesktopInlineNotice(tone: .error, text: failure) }
-            Text("Updates keep your library encrypted. Omnesis backs it up before switching versions, so you can go back.")
-                .font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary)
         }
         .onAppear { if loadStatus, !store.busy { refresh() } }
         .onChange(of: store.update, initial: true) {
@@ -89,7 +87,7 @@ struct DesktopUpdatesView: View {
             DesktopStatusCard(
                 kind: .attention,
                 title: "\(target) is available",
-                message: "You have \(update.currentVersion). Omnesis downloads it, backs up your library and switches, so you can go back."
+                message: "You have \(update.currentVersion). Omnesis will download and verify the new version, then restart."
             ) { primary(update) }
                 .accessibilityIdentifier("update-status")
         case .verified, .applicationReplaced:
@@ -103,7 +101,12 @@ struct DesktopUpdatesView: View {
             DesktopStatusCard(kind: .failed, title: "This Omnesis is older than your library", message: update.message)
                 .accessibilityIdentifier("update-status")
         case .stopping, .backedUp:
-            DesktopStatusCard(kind: .working, title: "Installing \(target)…", message: "Your library is backed up and pauses for a moment.")
+            DesktopStatusCard(kind: .working, title: "Installing \(target)…", message: "Collection pauses while Omnesis switches versions.") {
+                if !store.busy { goBackMenu(update) }
+            }
+                .accessibilityIdentifier("update-status")
+        case .installerOpened where store.applyingUpdate || update.currentVersion == update.targetVersion:
+            DesktopStatusCard(kind: .working, title: "Finishing the update")
                 .accessibilityIdentifier("update-status")
         case .installerOpened:
             DesktopStatusCard(
@@ -137,7 +140,7 @@ struct DesktopUpdatesView: View {
                 title: "The update didn’t finish",
                 message: "Go back to the previous version to keep using your library."
             ) {
-                if update.confirmation != nil {
+                if update.canGoBack {
                     Button("Go back…") { confirmGoBack(update) }
                         .buttonStyle(DesktopButtonStyle(primary: true)).disabled(store.busy)
                         .accessibilityIdentifier("update-primary")
@@ -155,7 +158,7 @@ struct DesktopUpdatesView: View {
     /// The menu's one entry needs the runtime's confirmation, so without one there is no menu.
     @ViewBuilder
     private func goBackMenu(_ update: DesktopUpdatePresentation) -> some View {
-        if update.confirmation != nil {
+        if update.canGoBack {
             Menu {
                 Button("Go back to the previous version…") { confirmGoBack(update) }
             } label: { Image(systemName: "ellipsis.circle").font(.system(size: 16)) }
@@ -170,7 +173,9 @@ struct DesktopUpdatesView: View {
         confirmation = Action(
             command: "updateRestore", title: "Go back",
             question: "Go back to Omnesis \(update.currentVersion)?",
-            explanation: "Omnesis restores the backup taken before this update and opens the previous version. Changes made since then are replaced.",
+            explanation: update.recovery == .resume
+                ? "The previous version will reopen your library. Your data stays in place."
+                : "Omnesis restores the backup taken before this update and opens the previous version. Changes made since then are replaced.",
             token: update.confirmation
         )
     }
@@ -244,7 +249,7 @@ struct DesktopAutomaticUpdateSettings: View {
                 Divider()
                 DesktopSettingsRow(
                     title: "Install updates automatically",
-                    detail: "When you close all Omnesis windows, the app can back up your library, pause collection and restart."
+                    detail: "When you close all Omnesis windows, the app can pause collection and restart without making a backup."
                 ) {
                     Toggle("Install updates automatically", isOn: $schedule.installs)
                         .toggleStyle(.switch).labelsHidden().disabled(!schedule.checks)
