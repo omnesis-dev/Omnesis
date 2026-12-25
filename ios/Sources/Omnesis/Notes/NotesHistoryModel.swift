@@ -12,13 +12,24 @@ final class NotesHistoryModel {
     private(set) var nextCursor: String?
     var error: Error?
     private(set) var undoneSequences: Set<Int> = []
+    /// What the gateway has made of each day's notes, by day.
+    private(set) var references: [String: NoteDayReferences] = [:]
+    private var servesReferences = true
     private let tasks: TasksClient?
     private let client: NotesClient?
     private var generation = 0
     private var loadWaiters: [CheckedContinuation<Void, Never>] = []
 
-    init(client: NotesClient?, entries: [NoteEntry] = [], tasks: TasksClient? = nil, loading: Bool = false, error: Error? = nil) {
+    init(
+        client: NotesClient?,
+        entries: [NoteEntry] = [],
+        tasks: TasksClient? = nil,
+        loading: Bool = false,
+        error: Error? = nil,
+        references: [String: NoteDayReferences] = [:]
+    ) {
         self.client = client
+        self.references = references
         self.tasks = tasks
         self.entries = entries
         self.loading = loading
@@ -43,6 +54,23 @@ final class NotesHistoryModel {
             entries = more || preserveOlder ? merge(page.entries, retaining: entries) : page.entries
             nextCursor = page.pageInfo.hasMore ? page.pageInfo.nextCursor : nil
         } catch { if request == generation, !Task.isCancelled { self.error = error } }
+    }
+
+    /// The loaded notes by the day each belongs to.
+    var days: [NoteDay] {
+        NoteDay.group(entries, hasMore: nextCursor != nil)
+    }
+
+    /// Read what the gateway has made of one day's notes. It is extra to the
+    /// history, so a gateway without the route shows none, and a failed read
+    /// leaves what is there.
+    func loadReferences(day: String) async {
+        guard let client, servesReferences else { return }
+        do {
+            references[day] = try await client.references(day: day)
+        } catch GatewayClient.Error.notFound {
+            servesReferences = false
+        } catch {}
     }
 
     /// The gateway history order is capture time descending, then id ascending.

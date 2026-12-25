@@ -52,6 +52,17 @@ _kill_tree_members() {
 kill_pid_tree() {
   local pid="$1" pgid own_pgid members i
   kill -0 "${pid}" 2>/dev/null || return 0
+  # Git Bash on Windows: its ps lists neither arguments nor other shells' children, and its signals
+  # reach no native program. Windows ends the tree by its own process ids.
+  if [[ -r "/proc/${pid}/winpid" ]]; then
+    grep -qE 'node|npx|tsx' "/proc/${pid}/cmdline" 2>/dev/null || return 0
+    MSYS_NO_PATHCONV=1 taskkill.exe /T /F /PID "$(<"/proc/${pid}/winpid")" >/dev/null 2>&1
+    for ((i = 0; i < 20; i++)); do
+      kill -0 "${pid}" 2>/dev/null || return 0
+      sleep 0.25
+    done
+    return 1
+  fi
   # PID-reuse guard: only signal something that still looks like our process.
   ps -o args= -p "${pid}" 2>/dev/null | grep -qE 'node|tsx' || return 0
   pgid="$(ps -o pgid= -p "${pid}" 2>/dev/null | tr -d ' ')"

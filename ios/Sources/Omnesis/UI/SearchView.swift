@@ -27,6 +27,20 @@ struct SearchView: View {
     /// "no results found" empty state.
     @State private var hasSearched = false
     @State private var lastQuery: String = ""
+    /// The people on each result, by document; extra to the results, so they show without it.
+    @State private var people: [String: DocumentPeople] = [:]
+    @State private var indexer: IndexerReadiness?
+    /// Goes up with each search made while a notice shows, so a gateway that
+    /// has since been set up stops saying otherwise.
+    @State private var indexerRound = 0
+
+    private struct IndexerWatch: Equatable {
+        let client: ObjectIdentifier?
+        let round: Int
+    }
+
+    /// The contact the help's examples name; nil until read.
+    @State private var anchorPerson: PersonDetail?
 
     /// `initialQuery` seeds the field without running a search (previews
     /// and snapshots use it to show chips already selected).
@@ -43,6 +57,11 @@ struct SearchView: View {
                 logoHeader
                 searchField
                 sourceChips
+                if let notice = IndexerNotice(indexer) {
+                    IndexerNoticeCard(notice: notice)
+                        .padding(.horizontal, Theme.Spacing.lg)
+                        .padding(.bottom, Theme.Spacing.sm)
+                }
                 content
             }
             .background(Theme.bgPrimary.ignoresSafeArea())
@@ -52,6 +71,16 @@ struct SearchView: View {
                     MenuToolbarButton(isOpen: $menuOpen)
                 }
             }
+        }
+        .task(id: store.search.map { ObjectIdentifier($0) }) {
+            if let client = store.search { await loadAnchorPerson(client) }
+        }
+        .task(id: results.map(\.documentId)) {
+            if let found = try? await store.search?.documentPeople(ids: results.map(\.documentId)) { people = found }
+        }
+        .task(id: IndexerWatch(client: store.search.map { ObjectIdentifier($0) }, round: indexerRound)) {
+            guard let client = store.search else { return }
+            await watchIndexer(read: { try await client.indexerReadiness() }, update: { indexer = $0 })
         }
         .omnesisColorScheme()
         #if DEBUG
@@ -174,7 +203,10 @@ struct SearchView: View {
                 onRetry: { Task { await runSearch() } }
             )
         } else if !hasSearched {
-            tipsState
+            SearchHelp(anchors: store.searchAnchors(person: anchorPerson)) { text in
+                query = text
+                Task { await runSearch() }
+            }
         } else if results.isEmpty {
             emptyResultsState
         } else {
@@ -183,48 +215,6 @@ struct SearchView: View {
     }
 
     // MARK: - States
-
-    private var tipsState: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Label("Search across everything", systemImage: "magnifyingglass")
-                .font(.headline)
-                .foregroundStyle(Theme.textPrimary)
-            Text("Try queries like:")
-                .font(.subheadline)
-                .foregroundStyle(Theme.textSecondary)
-            VStack(alignment: .leading, spacing: 8) {
-                tipRow("dinner with Alex")
-                tipRow("flight confirmation")
-                tipRow("type:email Stripe")
-                tipRow("source:gmail invoice")
-                tipRow("after:2025-01-01 meeting notes")
-            }
-            Spacer()
-        }
-        .padding(Theme.Spacing.lg)
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private func tipRow(_ text: String) -> some View {
-        Button {
-            query = text
-            Task { await runSearch() }
-        } label: {
-            HStack {
-                Image(systemName: "sparkle.magnifyingglass")
-                    .foregroundStyle(Theme.accent)
-                Text(text)
-                    .scaledFont(size: 13, design: .monospaced)
-                    .foregroundStyle(Theme.textPrimary)
-                Spacer()
-            }
-            .padding(.vertical, 10)
-            .overlay(alignment: .bottom) {
-                Rectangle().fill(Theme.borderLight).frame(height: 1)
-            }
-        }
-        .buttonStyle(.plain)
-    }
 
     private var emptyResultsState: some View {
         VStack(spacing: 10) {
@@ -247,6 +237,10 @@ struct SearchView: View {
         let panels = SearchBreadcrumbFormatter.visiblePanels(results)
         return ScrollView {
             VStack(spacing: Theme.Spacing.md) {
+                SearchFacetRows(facets: SearchFacets(results), store: store) { key, value in
+                    query = SearchFacets.narrowed(query, key: key, value: value)
+                    Task { await runSearch() }
+                }
                 LazyVStack(spacing: 0) {
                     ForEach(Array(results.enumerated()), id: \.element.id) { idx, item in
                         VStack(alignment: .leading, spacing: 0) {
@@ -256,6 +250,11 @@ struct SearchView: View {
                                     .padding(.vertical, 10)
                             }
                             .accessibilityIdentifier("search.result")
+                            if let people = people[item.documentId] {
+                                DocumentPeopleStrip(people: people)
+                                    // Lines the first avatar up with the text above, past its tap area.
+                                    .padding(.leading, Theme.Spacing.md + 26)
+                            }
                             if let provenance = item.provenance,
                                panels.contains(item.documentId) {
                                 SearchBreadcrumbsView(
@@ -267,7 +266,7 @@ struct SearchView: View {
                             }
                         }
                         if idx < results.count - 1 {
-                            Divider().background(Theme.borderLight).padding(.leading, 44)
+                            Divider().background(Theme.borderLight).padding(.leading, 44).padding(.trailing, Theme.Spacing.md)
                         }
                     }
                 }
@@ -282,6 +281,13 @@ struct SearchView: View {
 
     // MARK: - Network
 
+    /// The owner's busiest contact, for the help's examples. The help stands without one.
+    private func loadAnchorPerson(_ client: SearchClient) async {
+        guard anchorPerson == nil,
+              let busiest = try? await client.listPeoplePage(limit: 5).items.first(where: { !$0.isSelf }) else { return }
+        anchorPerson = try? await client.getPerson(id: busiest.id)
+    }
+
     private func runSearch() async {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
@@ -292,6 +298,7 @@ struct SearchView: View {
             loadError = URLError(.cannotConnectToHost)
             return
         }
+        if IndexerNotice(indexer) != nil { indexerRound += 1 }
         loading = true
         loadError = nil
         lastQuery = trimmed
@@ -714,7 +721,7 @@ struct SearchPipelineFooter: View {
                             .padding(.horizontal, Theme.Spacing.md)
                             .padding(.vertical, 10)
                         if idx < PreviewMocks.searchResults.count - 1 {
-                            Divider().background(Theme.borderLight).padding(.leading, 44)
+                            Divider().background(Theme.borderLight).padding(.leading, 44).padding(.trailing, Theme.Spacing.md)
                         }
                     }
                 }
@@ -757,7 +764,7 @@ struct SearchPipelineFooter: View {
                     SearchResultRow(item: item, store: AppStore.preview())
                         .padding(.horizontal, Theme.Spacing.md)
                         .padding(.vertical, 10)
-                    Divider().background(Theme.borderLight).padding(.leading, 44)
+                    Divider().background(Theme.borderLight).padding(.leading, 44).padding(.trailing, Theme.Spacing.md)
                 }
             }
             .padding(.horizontal, Theme.Spacing.lg)

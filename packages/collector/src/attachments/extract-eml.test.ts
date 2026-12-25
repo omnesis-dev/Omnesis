@@ -281,6 +281,18 @@ describe("extractEmlText", () => {
   });
 
   describe("MSG format", () => {
+    test("wrapped headers read as one line", async () => {
+      const result = await extractEmlText(
+        makeEml({
+          subject: "Agenda for the\r\n\tquarterly   review",
+          from: '"Support\r\n\tteam" <support@example.com>',
+          body: "Hello",
+        }),
+      );
+      expect(result?.text).toContain("# Agenda for the quarterly review\n");
+      expect(result?.text).toContain("**From:** Support team <support@example.com>");
+    });
+
     test("MSG data handled by dispatcher returns null", async () => {
       // MSG is handled at the dispatcher level (extract.ts), not here
       // extractEmlText itself doesn't handle MSG — it only gets called for EML

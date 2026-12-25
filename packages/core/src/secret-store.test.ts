@@ -15,9 +15,11 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { WindowsCredentialError, type WindowsCredentialOperation } from "@omnesis/platform";
 import {
   OMNESIS_INSTALL_ROOT_KEY,
   PassphraseMismatchError,
+  confirmOsSecretEntriesAbsent,
   createSecretStore,
   ensureInstallRootKey,
   generateInstallRootKey,
@@ -176,15 +178,15 @@ describe("platform adapters", () => {
     const calls: Array<{ cmd: string; args: string[]; input?: string }> = [];
     const runner: SecretCommandRunner = async (cmd, args, options) => {
       calls.push({ cmd, args, input: options?.input });
-      if (cmd === "busctl" && args.at(-1) === "Collections") {
+      if (cmd === "busctl" && args.at(-1) === "org.freedesktop.Secret.Service") {
         return {
           code: 0,
           stdout: 'ao 1 "/org/freedesktop/secrets/collection/login"\n',
           stderr: "",
         };
       }
-      if (cmd === "busctl" && args.at(-1) === "Locked") {
-        return { code: 0, stdout: "b false\n", stderr: "" };
+      if (cmd === "busctl" && args.at(-1) === "org.freedesktop.Secret.Collection") {
+        return { code: 0, stdout: 'a{sv} 1 "Locked" b false\n', stderr: "" };
       }
       if (args[0] === "lookup") return { code: 1, stdout: "", stderr: "" };
       return { code: 0, stdout: "", stderr: "" };
@@ -226,15 +228,15 @@ describe("platform adapters", () => {
   test("Linux Secret Service status does not require secret-tool --version", async () => {
     const runner: SecretCommandRunner = async (cmd, args) => {
       if (args[0] === "--version") throw new Error("status must not call --version");
-      if (cmd === "busctl" && args.at(-1) === "Collections") {
+      if (cmd === "busctl" && args.at(-1) === "org.freedesktop.Secret.Service") {
         return {
           code: 0,
           stdout: 'ao 1 "/org/freedesktop/secrets/collection/login"\n',
           stderr: "",
         };
       }
-      if (cmd === "busctl" && args.at(-1) === "Locked") {
-        return { code: 0, stdout: "b false\n", stderr: "" };
+      if (cmd === "busctl" && args.at(-1) === "org.freedesktop.Secret.Collection") {
+        return { code: 0, stdout: 'a{sv} 1 "Locked" b false\n', stderr: "" };
       }
       if (args[0] === "lookup") return { code: 1, stdout: "", stderr: "" };
       return { code: 0, stdout: "", stderr: "" };
@@ -252,7 +254,7 @@ describe("platform adapters", () => {
   test("Linux Secret Service explains missing persistent login collection", async () => {
     const runner: SecretCommandRunner = async (cmd, args) => {
       if (args[0] === "lookup") return { code: 1, stdout: "", stderr: "" };
-      if (cmd === "busctl" && args.at(-1) === "Collections") {
+      if (cmd === "busctl" && args.at(-1) === "org.freedesktop.Secret.Service") {
         return {
           code: 0,
           stdout: 'ao 1 "/org/freedesktop/secrets/collection/session"\n',
@@ -275,15 +277,15 @@ describe("platform adapters", () => {
   test("Linux Secret Service status reports a locked persistent login collection", async () => {
     const runner: SecretCommandRunner = async (cmd, args) => {
       if (args[0] === "lookup") return { code: 1, stdout: "", stderr: "" };
-      if (cmd === "busctl" && args.at(-1) === "Collections") {
+      if (cmd === "busctl" && args.at(-1) === "org.freedesktop.Secret.Service") {
         return {
           code: 0,
           stdout: 'ao 1 "/org/freedesktop/secrets/collection/login"\n',
           stderr: "",
         };
       }
-      if (cmd === "busctl" && args.at(-1) === "Locked") {
-        return { code: 0, stdout: "b true\n", stderr: "" };
+      if (cmd === "busctl" && args.at(-1) === "org.freedesktop.Secret.Collection") {
+        return { code: 0, stdout: 'a{sv} 1 "Locked" b true\n', stderr: "" };
       }
       return { code: 0, stdout: "", stderr: "" };
     };
@@ -480,5 +482,89 @@ describe("passphrase backend", () => {
     );
 
     await expect(store.read(OMNESIS_INSTALL_ROOT_KEY)).rejects.toThrow(PassphraseMismatchError);
+  });
+});
+
+describe("entries another program owns", () => {
+  const service = "Codex Auth";
+  function keyring(reply: string, code = 0) {
+    const calls: string[][] = [];
+    const runCommand: SecretCommandRunner = async (cmd, args) => {
+      calls.push([cmd, ...args]);
+      if (args.includes("SearchItems")) return { code, stdout: reply, stderr: "" };
+      if (args.includes("org.freedesktop.Secret.Service"))
+        return {
+          code: 0,
+          stdout: 'ao 1 "/org/freedesktop/secrets/collection/login"\n',
+          stderr: "",
+        };
+      if (args.includes("org.freedesktop.Secret.Collection"))
+        return { code: 0, stdout: 'a{sv} 1 "Locked" b false\n', stderr: "" };
+      return { code: 0, stdout: "", stderr: "" };
+    };
+    return { calls, options: { backend: "secret-service" as const, service, runCommand } };
+  }
+  const present = 'aoao 0 1 "/org/freedesktop/secrets/collection/login/7"\n';
+
+  test("Secret Service absence is asked without reading a secret, locked items included", async () => {
+    const absent = keyring("aoao 0 0\n");
+    expect(await confirmOsSecretEntriesAbsent(["cli|0a"], absent.options)).toBe(true);
+    expect(await confirmOsSecretEntriesAbsent(["cli|0a"], keyring(present).options)).toBe(false);
+    for (const unclear of [keyring("", 1), keyring("unexpected")])
+      await expect(confirmOsSecretEntriesAbsent(["cli|0a"], unclear.options)).rejects.toThrow(
+        "could not confirm absence",
+      );
+    expect(absent.calls.flat()).not.toContain("cli|0a\n");
+    expect(absent.calls.filter(([, verb]) => verb === "lookup").flat()).not.toContain("cli|0a");
+  });
+
+  test("the keyring crate's own attribute names address Codex's entries", async () => {
+    const f = keyring("aoao 0 0\n");
+    await createSecretStore({ ...f.options, layout: "keyring-crate" }).delete("cli|0a");
+    expect(f.calls[0]).toEqual(["secret-tool", "clear", "service", service, "username", "cli|0a"]);
+    await expect(createSecretStore(keyring(present).options).delete("cli|0a")).rejects.toThrow(
+      "still holds",
+    );
+  });
+
+  test("Windows entries stay off command lines and never answer absence for a closed vault", async () => {
+    const vault = new Map<string, string>();
+    const runCredential = async (operation: WindowsCredentialOperation) => {
+      const held = vault.get(operation.target);
+      if (operation.action === "credential-write") {
+        if (held !== undefined && !operation.replace) throw new WindowsCredentialError("EEXIST");
+        vault.set(operation.target, operation.value);
+        return Buffer.alloc(0);
+      }
+      if (held === undefined) return null;
+      if (operation.action === "credential-delete") vault.delete(operation.target);
+      return Buffer.from(operation.action === "credential-read" ? held : "");
+    };
+    const options = {
+      backend: "windows-credential-manager" as const,
+      platform: "win32" as const,
+      service: "dev.example.fixture",
+      runCredential,
+    };
+    const store = createSecretStore(options);
+    expect((await ensureInstallRootKey(options)).created).toBe(true);
+    expect([...vault.keys()]).toEqual([`dev.example.fixture/${OMNESIS_INSTALL_ROOT_KEY}`]);
+    await expect(store.create!(OMNESIS_INSTALL_ROOT_KEY, "other")).rejects.toMatchObject({
+      code: "EEXIST",
+    });
+    expect(isInstallRootKey((await store.read(OMNESIS_INSTALL_ROOT_KEY))!)).toBe(true);
+    expect(await confirmOsSecretEntriesAbsent([OMNESIS_INSTALL_ROOT_KEY], options)).toBe(false);
+    await store.delete(OMNESIS_INSTALL_ROOT_KEY);
+    expect(await confirmOsSecretEntriesAbsent([OMNESIS_INSTALL_ROOT_KEY], options)).toBe(true);
+    await createSecretStore({ ...options, layout: "keyring-crate" }).write("cli|0a", "value");
+    expect([...vault.keys()]).toEqual(["cli|0a.dev.example.fixture"]);
+
+    const closed = {
+      ...options,
+      runCredential: () => Promise.reject(new WindowsCredentialError("EUNAVAILABLE", 1312)),
+    };
+    expect(await inspectInstallRootKey(closed)).toMatchObject({ store: { available: false } });
+    await expect(confirmOsSecretEntriesAbsent(["root"], closed)).rejects.toThrow("not available");
+    await expect(ensureInstallRootKey(closed)).rejects.toThrow("not available");
   });
 });

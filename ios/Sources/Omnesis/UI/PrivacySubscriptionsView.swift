@@ -33,9 +33,7 @@ struct PrivacySubscriptionApprovalRow: View {
                     .foregroundStyle(Theme.textMuted)
             }
             Spacer(minLength: Theme.Spacing.sm)
-            Image(systemName: "chevron.right")
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(Theme.textMuted)
+            GroupedChevron()
                 .padding(.top, 5)
         }
         .padding(.vertical, Theme.Spacing.sm)
@@ -323,7 +321,7 @@ struct PrivacySubscriptionApprovalDetailView: View {
         }
         taskBusy = nil
         await load(showsProgress: false)
-        await store.refreshPrivacyPendingCount()
+        await store.refreshPendingDecisions()
     }
 
     /// Re-reads the request on returning to the app and on every signal,

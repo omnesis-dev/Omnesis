@@ -45,7 +45,7 @@ import {
   t,
   tRich,
 } from "./lib/i18n.js";
-import { isPlainNavigation, routeLabel, routeDestination } from "./lib/navigation.js";
+import { isPlainNavigation, plainNavigation, routeLabel, routeDestination } from "./lib/navigation.js";
 import { DevAnnotationButton } from "./components/dev-annotation-button.js";
 import { DevAnnotationComposer } from "./components/dev-annotation-composer.js";
 import { LoadMore } from "./components/load-more.js";
@@ -68,10 +68,9 @@ import { countLabel, localDay, supportsTaskConversations } from "./lib/tasks-mod
 import { onTaskCounts } from "./lib/task-counts.js";
 import { CloudPairingLogin } from "./components/cloud-pairing-login.js";
 import { WaitingApprovals } from "./components/waiting-approvals.js";
-import { WaitingDevicesBanner } from "./components/waiting-devices-banner.js";
 import { TelemetryNotice } from "./components/telemetry.js";
-import { AttentionIcon } from "./components/attention-icon.js";
-import { navAttention } from "./lib/attention.js";
+import { waitingKinds, waitingSummary } from "./lib/attention.js";
+import { formatNumber } from "./lib/locale-format.js";
 import { useAttention } from "./lib/use-attention.js";
 
 const DocumentView = lazy(() => import("./views/document.js").then((m) => m.DocumentView));
@@ -85,6 +84,7 @@ const SettingsView = lazy(() => import("./views/settings.js").then((m) => m.Sett
 // on its own rather than inside the Settings shell.
 const AccessView = lazy(() => import("./views/access.js").then((m) => m.AccessView));
 const DebugView = lazy(() => import("./views/debug.js").then((m) => m.DebugView));
+const ApprovalsView = lazy(() => import("./views/approvals.js").then((m) => m.ApprovalsView));
 const PrivacyView = lazy(() => import("./views/privacy.js").then((m) => m.PrivacyView));
 const WatchesView = lazy(() => import("./views/watches.js").then((m) => m.WatchesView));
 const RecordingsView = lazy(() => import("./views/recordings.js").then((m) => m.RecordingsView));
@@ -241,6 +241,8 @@ const NAV_ITEMS = [
 // `aria-hidden="true"` to keep screen readers from announcing
 // "search image" / "people image" before the actual label.
 const ICONS = {
+  // Approvals waiting — an inbox (Lucide `inbox`).
+  approvals: html`<svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg>`,
   search: html`<svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="7" cy="7" r="5"/><path d="M14 14l-3.5-3.5"/></svg>`,
   people: html`<svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="5" r="2.5"/><path d="M2 14c0-2.5 2-4 4-4s4 1.5 4 4"/><circle cx="11.5" cy="6" r="2"/><path d="M10 13.5c0-1.6 1.3-2.8 3-2.8"/></svg>`,
   // Sources = the grid of connected integrations (one tile per source). The
@@ -416,9 +418,10 @@ function App() {
   const [seenRefreshMs, setSeenRefreshMs] = useState(DEFAULT_SEEN_REFRESH_MS);
 
   // What waits for the owner's decision — devices, agent access, held
-  // answers, watch requests — kept current by the gateway's signals: the strip
-  // on every page and every attention mark show this one answer.
+  // answers, watch requests — kept current by the gateway's signals: the
+  // sidebar's row, the page it opens and every attention mark show this one answer.
   const attention = useAttention({ tailscaleEmbed, watches: lab.watches });
+  const waitingApprovals = waitingSummary(waitingKinds(attention));
 
   // Today's open tasks, shown on the Tasks nav item as "Tasks (n)". Read
   // from `/tasks/counts` on arrival, on every navigation and on an interval;
@@ -738,6 +741,18 @@ function App() {
         ${demo === false && html`<${TestInstanceCard} instance=${testInstance} />`}
 
         <nav class="sidebar-nav" aria-label=${t("shell.nav.label")}>
+          ${waitingApprovals && html`<a
+            key="approvals"
+            class=${`sidebar-item sidebar-approvals${route.view === "approvals" ? " active" : ""}`}
+            href=${waitingApprovals.href}
+            title=${waitingApprovals.text}
+            aria-current=${route.view === "approvals" ? "page" : undefined}
+            onClick=${plainNavigation(waitingApprovals.href)}
+          >
+            <span class="sidebar-icon">${ICONS.approvals}</span>
+            <span class="sidebar-label">${t("shell.nav.approvals")}</span>
+            <span class="approvals-count">${formatNumber(waitingApprovals.count)}</span>
+          </a>`}
           ${NAV_ITEMS.filter(
             (item) => (!item.lab || lab[item.lab]) && (!item.requiresTasks || tasksAvailable),
           ).map((item) => {
@@ -749,9 +764,7 @@ function App() {
             const isActive = route.view === item.view && !(item.isNewConvo && activeConvoId);
             const modelWarning = item.view === "settings" && modelHealth.warnings.length > 0;
             const storageWarning = item.view === "settings" && storagePressure && storagePressure.state !== "normal";
-            // Expiring approval requests lead first; persistent health warnings stay marked.
-            const waiting = navAttention(item.view, attention);
-            const href = waiting?.href ?? (storageWarning ? "/portal/settings/storage" : modelWarning ? "/portal/settings/models" : item.href);
+            const href = storageWarning ? "/portal/settings/storage" : modelWarning ? "/portal/settings/models" : item.href;
             return html`
               <a
                 key=${item.view}
@@ -772,7 +785,6 @@ function App() {
                   >${item.view === "tasks" ? countLabel(t(item.labelKey), openTasksToday) : t(item.labelKey)}</span
                 >
                 ${storageWarning ? html`<${WarningTriangle} label=${t("shell.attention.storage")} />` : modelWarning && html`<${WarningTriangle} label=${t("shell.attention.models")} />`}
-                ${waiting && html`<${AttentionIcon} label=${waiting.label} />`}
               </a>
             `;
           })}
@@ -875,10 +887,6 @@ function App() {
 
       <main class="app-main" id="portal-main" tabindex="-1" ref=${mainRef} aria-label=${routeLabel(route)}>
         <${RecordingRestoreReview} refreshKey=${`${route.view}:${route.tab ?? ""}`} />
-        <${WaitingDevicesBanner}
-          devices=${attention.devices}
-          paused=${route.view === "settings" && route.tab === "devices"}
-        />
         <${WaitingApprovals} attention=${attention} route=${route} />
         ${route.view === "document"
           ? html`<${DocumentView} id=${route.id} itemId=${route.itemId} />`
@@ -887,7 +895,11 @@ function App() {
           : route.view === "people"
           ? html`<${PeopleView} personId=${route.personId} tab=${route.tab} initialQuery=${route.query} experimental=${experimental} />`
           : route.view === "sources" && route.addSource
-          ? html`<${AddSourcePage} sourceType=${route.sourceType} />`
+          ? html`<${AddSourcePage}
+              sourceType=${route.sourceType}
+              sourceId=${route.sourceId}
+              accounts=${route.accounts}
+            />`
           : route.view === "sources"
           ? html`<${SourcesView} demo=${demo} />`
           : route.view === "source-recent"
@@ -933,6 +945,8 @@ function App() {
           ? html`<${TasksView} taskView=${route.taskView} focusTaskId=${route.focusTaskId ?? null} experimental=${lab.brain} chatAvailable=${taskConversations} />`
           : route.view === "capture"
           ? html`<${CaptureView} day=${route.day ?? null} experimental=${experimental} />`
+          : route.view === "approvals"
+          ? html`<${ApprovalsView} attention=${attention} />`
           : route.view === "privacy"
           ? html`<${PrivacyView}
               approvalId=${route.approvalId}
@@ -944,7 +958,6 @@ function App() {
               directSessionId=${route.directSessionId ?? null}
               watchReviewId=${route.watchReviewId ?? null}
               auditWatchId=${route.auditWatchId ?? null}
-              waitingAnswers=${attention.answers.count}
             />`
           : route.view === "recordings" && lab.recordings
           ? html`<${RecordingsView} recordingId=${route.recordingId ?? null} />`

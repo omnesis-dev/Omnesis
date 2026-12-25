@@ -53,7 +53,7 @@ export function mountBrowserFindRoutes(
   app.get("/admin/browser-find/authorizations/:id", scope.admin(), (c) =>
     c.json(service.authorization(c.req.param("id"))),
   );
-  app.post("/admin/browser-find/authorizations/:id/approve", scope.portalAdmin(), async (c) => {
+  app.post("/admin/browser-find/authorizations/:id/approve", scope.ownerAdmin(), async (c) => {
     await service.approve(c.req.param("id"));
     return c.json({ ok: true });
   });

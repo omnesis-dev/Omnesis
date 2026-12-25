@@ -9,7 +9,7 @@ import XCTest
 final class DeviceGroupingTests: XCTestCase {
     func testAgentPairKindIsOfferedWithoutExperimentalMode() {
         XCTAssertEqual(
-            DeviceKindMeta.pairKinds,
+            DeviceKindMeta.pairKinds(ownerActions: false),
             ["collector", "cli", "portal", "ios", "android", "agent", "browser"]
         )
     }
@@ -30,6 +30,50 @@ final class DeviceGroupingTests: XCTestCase {
                 .joined(separator: "\n")
                 .contains("devices pair")
         )
+    }
+
+    func testEachKindsStepsNameTheChosenAddress() {
+        func copies(_ kind: String) -> [String] {
+            pairingSteps(kind: kind, gatewayURL: "https://gateway.example:7600/", pairingCode: "FICTION-2486").map(\.copy)
+        }
+        XCTAssertEqual(copies("collector"), [
+            "curl -fsSL https://omnesis.dev/install.sh | sh -s -- --collector --gateway-url https://gateway.example:7600",
+            "omnesis pair FICTION-2486 --gateway-url https://gateway.example:7600 --save ~/.config/omnesis/collector-token",
+        ])
+        XCTAssertEqual(copies("portal"), ["https://gateway.example:7600/portal/"])
+        XCTAssertEqual(copies("browser"), ["https://gateway.example:7600"])
+        XCTAssertEqual(copies("cli"), [
+            "omnesis pair FICTION-2486 --gateway-url https://gateway.example:7600",
+            "curl -X POST https://gateway.example:7600/devices/pair \\\n"
+                + "  -H 'Content-Type: application/json' \\\n"
+                + "  -d '{\"pairingCode\":\"FICTION-2486\"}'",
+        ])
+    }
+
+    func testTheTimeLeftIsMinutesAndSeconds() {
+        XCTAssertEqual(pairingTimeLeft(until: 539_000, nowMillis: 0), "8:59")
+        XCTAssertEqual(pairingTimeLeft(until: 65000, nowMillis: 0), "1:05")
+        XCTAssertNil(pairingTimeLeft(until: 1000, nowMillis: 1000))
+    }
+
+    func testTheOwnerChoosesTheAddressForEveryKindTheAppPairs() {
+        XCTAssertTrue(["collector", "cli", "portal", "ios", "android", "agent", "browser"].allSatisfy(pairingChoosesAddress))
+        XCTAssertFalse(pairingChoosesAddress("integration"))
+    }
+
+    func testABrowsersCertificateVerdictNeverCostsTheCode() throws {
+        func decode(_ certificate: String) throws -> PendingPairing {
+            try JSONDecoder().decode(
+                PendingPairing.self,
+                from: Data(#"{"pairingCode":"FICTION-2486","expiresAt":1000\#(certificate)}"#.utf8)
+            )
+        }
+        XCTAssertNil(try decode("").browserCertificate)
+        XCTAssertNil(try decode(#","browserCertificate":"later""#).browserCertificate)
+        let verdict = try decode(#","browserCertificate":{"status":"trusted","title":null,"message":null,"names":[]}"#)
+        XCTAssertEqual(verdict.pairingCode, "FICTION-2486")
+        XCTAssertEqual(verdict.browserCertificate?.status, "trusted")
+        XCTAssertNil(verdict.browserCertificate?.title)
     }
 
     private func device(_ id: String, online: Bool, lastSeenAt: Int64?) -> DeviceRecord {

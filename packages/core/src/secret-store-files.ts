@@ -14,6 +14,11 @@ import {
   type WindowsPrivatePath,
 } from "./windows-private-file.js";
 
+/** A helper can print ENOENT before its deadline or transport fails. */
+export function privateReadFailed(error: unknown): boolean {
+  return error instanceof Error && "failure" in error && error.failure !== undefined;
+}
+
 /** Missing and unsafe existing key material remain distinct on every entry point. */
 export async function readPrivateSecretText(
   path: string,
@@ -27,6 +32,7 @@ export async function readPrivateSecretText(
     return (await readWindowsPrivateFileContents(path, opts)).toString("utf8");
   } catch (error) {
     if (
+      !privateReadFailed(error) &&
       ownedProcessCleanupReceipt(error) === undefined &&
       (error as NodeJS.ErrnoException).code === "ENOENT"
     )
@@ -47,6 +53,7 @@ export function readPrivateSecretTextSync(
     return readWindowsPrivateFileContentsSync(path, opts).toString("utf8");
   } catch (error) {
     if (
+      !privateReadFailed(error) &&
       ownedProcessCleanupReceipt(error) === undefined &&
       (error as NodeJS.ErrnoException).code === "ENOENT"
     )

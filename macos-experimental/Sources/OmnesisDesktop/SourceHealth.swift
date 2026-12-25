@@ -149,7 +149,14 @@ struct DesktopSourceHealth: Decodable, Identifiable {
 
     var failed: Bool { state == "stale" || (state == "error" && !waitingForConnection) }
 
+    // Older collectors reported a lost session as an error with a CLI remedy.
+    // Use it only as a hint. The repair target always comes from the source and device roster.
+    private static func suggestsSignIn(_ text: String) -> Bool {
+        text.range(of: #"Run 'omnesis sources reauth [^'\s:]+:[^'\r\n]+'"#, options: .regularExpression) != nil
+    }
+
     private static func safeText(_ text: String) -> String {
+        if suggestsSignIn(text) { return "Sign in again to resume collection." }
         if isInterruption(text) {
             return "The device couldn’t connect. Check its network and the gateway. Sync will retry automatically."
         }
@@ -210,7 +217,8 @@ struct DesktopSourceHealth: Decodable, Identifiable {
     }
 
     var needsSignIn: Bool {
-        state == "needs-auth" || state == "auth-expiring"
+        state == "needs-auth" || state == "auth-expiring" ||
+            (state == "error" && Self.suggestsSignIn(errorMessage ?? ""))
     }
 
     var needsAttention: Bool {

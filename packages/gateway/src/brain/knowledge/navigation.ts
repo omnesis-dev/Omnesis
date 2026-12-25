@@ -5,7 +5,7 @@ import { Marked } from "marked";
 import { parseClaimMarkup } from "./claims.js";
 import { getKnowledgeDependencies, readKnowledgeNodeRow } from "./storage-read.js";
 import { isClaimIdentifier } from "./references.js";
-import { knowledgeNodeFence } from "./storage-fence.js";
+import { isKnowledgeNodeReadable } from "./storage-fence.js";
 import { KnowledgeStorageError, type SaveKnowledgeNodeInput } from "./types.js";
 import type Database from "better-sqlite3";
 
@@ -73,7 +73,7 @@ function assertRootNavigationRetention(
   db.transaction(() => {
     const current = readKnowledgeNodeRow(db, input.id);
     if (
-      (current && knowledgeNodeFence(db, input.id).hidden) ||
+      (current && !isKnowledgeNodeReadable(db, input.id)) ||
       db.prepare("SELECT 1 FROM knowledge_node_tombstones WHERE id=?").get(input.id) ||
       (!current && input.expectedRevision > 0)
     )
@@ -108,7 +108,7 @@ function assertRootNavigationRetention(
       const target = readKnowledgeNodeRow(db, removal.targetId);
       if (
         target &&
-        !knowledgeNodeFence(db, target.id).hidden &&
+        isKnowledgeNodeReadable(db, target.id) &&
         JSON.parse(target.fields_json).withdrawn !== true &&
         target.kind !== "wiki"
       )
@@ -125,7 +125,7 @@ function assertRootNavigationRetention(
         !target ||
         target.kind !== "wiki" ||
         JSON.parse(target.fields_json).withdrawn === true ||
-        knowledgeNodeFence(db, targetId).hidden
+        !isKnowledgeNodeReadable(db, targetId)
       )
         continue;
       omitted.push(targetId);
@@ -164,7 +164,7 @@ export function assertKnowledgeNavigation(
     if (
       !node ||
       !matchesKind ||
-      knowledgeNodeFence(db, target.id).hidden ||
+      !isKnowledgeNodeReadable(db, target.id) ||
       JSON.parse(node.fields_json).withdrawn === true
     )
       throw new KnowledgeStorageError(

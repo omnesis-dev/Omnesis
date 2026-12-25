@@ -8,6 +8,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
@@ -111,7 +112,7 @@ class HomeScaffoldLaunchNavigationTest {
         val sent = harness.gateway.recordedRequests.single { it.path == "$path/hook/confirm" }
         assertEquals("POST", sent.method)
         assertEquals("""{"askGrantId":"reader"}""", sent.body.clone().readUtf8())
-        compose.onNodeWithText("Audit").performClick()
+        compose.onNodeWithText("Watch activity", substring = true).performScrollTo().performClick()
         harness.waitUntil { compose.onAllNodesWithText("Parcel arrived", substring = true).fetchSemanticsNodes().isNotEmpty() }
         assertTrue(compose.onAllNodesWithText("Other parcel", substring = true).fetchSemanticsNodes().isEmpty())
         assertTrue(harness.gateway.requestPaths.any { it.startsWith("/admin/watch/agents/activity?") && "watchId=watch-example" in it })
@@ -180,7 +181,7 @@ class HomeScaffoldLaunchNavigationTest {
         harness.waitUntil { harness.currentApprovalId == "approval-launch" }
 
         hold.release()
-        harness.waitUntil { harness.viewModel.privacyPendingCount.value == 1 }
+        harness.waitUntil { harness.viewModel.pendingDecisions.value.total == 1 }
         compose.waitForIdle()
 
         assertEquals(listOf("approval-launch"), harness.approvalsOpened)
@@ -265,7 +266,7 @@ class HomeScaffoldLaunchNavigationTest {
         harness.waitUntil { harness.gateway.approvalsReads() > readsBefore }
         compose.waitForIdle()
 
-        assertTrue(harness.viewModel.privacyPendingCount.value == 1)
+        assertTrue(harness.viewModel.pendingDecisions.value.total == 1)
         assertEquals(listOf("approval-held"), harness.approvalsOpened)
     }
 
@@ -290,10 +291,10 @@ class HomeScaffoldLaunchNavigationTest {
         harness.waitUntil { harness.currentApprovalId == "approval-new" }
         harness.gateway.heldApprovalId = null
         compose.runOnIdle { harness.viewModel.refreshPrivacyPending(offerPendingApproval = true) }
-        harness.waitUntil { harness.viewModel.privacyPendingCount.value == 0 }
+        harness.waitUntil { harness.viewModel.pendingDecisions.value.total == 0 }
         harness.gateway.heldApprovalId = "approval-other"
         compose.runOnIdle { harness.viewModel.refreshPrivacyPending(offerPendingApproval = true) }
-        harness.waitUntil { harness.viewModel.privacyPendingCount.value == 1 }
+        harness.waitUntil { harness.viewModel.pendingDecisions.value.total == 1 }
         compose.waitForIdle()
         assertEquals("approval-new", harness.currentApprovalId)
     }
@@ -330,10 +331,10 @@ class HomeScaffoldLaunchNavigationTest {
         compose.runOnIdle { harness.nav.popBackStack() }
         harness.gateway.heldApprovalId = null
         compose.runOnIdle { harness.viewModel.refreshPrivacyPending(offerPendingApproval = true) }
-        harness.waitUntil { harness.viewModel.privacyPendingCount.value == 0 }
+        harness.waitUntil { harness.viewModel.pendingDecisions.value.total == 0 }
         harness.gateway.heldApprovalId = "approval-held"
         compose.runOnIdle { harness.viewModel.refreshPrivacyPending(offerPendingApproval = true) }
-        harness.waitUntil { harness.viewModel.privacyPendingCount.value == 1 }
+        harness.waitUntil { harness.viewModel.pendingDecisions.value.total == 1 }
         assertEquals("agent", harness.currentRoute)
         assertEquals(listOf("approval-held"), harness.approvalsOpened)
     }
@@ -395,7 +396,7 @@ class HomeScaffoldLaunchNavigationTest {
         compose.runOnIdle { harness.viewModel.refreshPrivacyPending(offerPendingApproval = true) }
         // The independent badge completes after the exact-detail read. Waiting for its
         // count proves the pending verdict has been processed, rather than asserting early.
-        harness.waitUntil { confirmed.get() && harness.viewModel.privacyPendingCount.value == 4 }
+        harness.waitUntil { confirmed.get() && harness.viewModel.pendingDecisions.value.total == 4 }
         assertEquals("approval-first", harness.currentApprovalId)
         assertEquals(listOf("approval-first"), harness.approvalsOpened)
     }
@@ -466,7 +467,7 @@ class HomeScaffoldLaunchNavigationTest {
         assertEquals(POLICY_ROUTE_PATTERN, harness.currentRoute)
         harness.gateway.heldApprovalId = "approval-next"
         compose.runOnIdle { harness.viewModel.refreshPrivacyPending(offerPendingApproval = true) }
-        harness.waitUntil { confirmed.get() && harness.viewModel.privacyPendingCount.value == 4 }
+        harness.waitUntil { confirmed.get() && harness.viewModel.pendingDecisions.value.total == 4 }
         assertEquals(POLICY_ROUTE_PATTERN, harness.currentRoute)
         assertEquals("approval-first", harness.nav.previousBackStackEntry?.arguments?.getString("approvalId"))
         assertEquals(listOf("approval-first"), harness.approvalsOpened)

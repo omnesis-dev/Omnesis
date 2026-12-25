@@ -176,7 +176,7 @@
     <div class="wrap">
       <main id="main">
         <h1>Privacy Policy</h1>
-        <p class="updated">Last updated: November 2026</p>
+        <p class="updated">Last updated: December 2026</p>
         <p class="lede">
           Omnesis is built so your data stays under your control. This policy explains, in plain
           language, what we collect today (very little) and how the Omnesis app handles your data
@@ -208,11 +208,12 @@
         <h2 id="installation-telemetry">Installation telemetry</h2>
         <p>
           Once a day, a participating production gateway sends its version, verified public Git
-          commit (or <code>custom</code>), operating-system family, CPU architecture, schema version
-          and UTC rotation month, together with an identifier that changes every month, derived from
-          a persistent random local secret. The secret itself is never sent. This census is
-          independent of accounts, gateway registration and the relays. It never includes personal
-          content, connected accounts, indexed data, conversations or feature usage.
+          commit (or <code>custom</code>), operating-system family, CPU architecture, installation
+          method (such as npm, Homebrew, APT or Docker), schema version and UTC rotation month,
+          together with an identifier that changes every month, derived from a persistent random
+          local secret. The secret itself is never sent. This census is independent of accounts,
+          gateway registration and the relays. It never includes personal content, connected
+          accounts, indexed data, conversations or feature usage.
         </p>
         <p>
           The ingestion service and its ingress do not retain IP addresses, user agents or other

@@ -26,6 +26,24 @@ data class DeviceRecord(
     val connectionPath: String? = null,
     /** How a sign-in enrollment joined this device; absent for every other pairing. */
     val enrollment: DeviceEnrollmentRecord? = null,
+    /** The access level an integration's questions are answered under; null refuses them. */
+    val accessLevelId: String? = null,
+    /** The build the device last reported, and the gateway's verdict on it. */
+    val version: String? = null,
+    val versionState: String? = null,
+    val updateDisposition: DeviceUpdateDisposition? = null,
+    /** Where the last update asked of the device stands, and the version it was asked to reach. */
+    val updateState: String? = null,
+    val updateDetail: String? = null,
+    val desiredVersion: String? = null,
+    /** Revoked while it still hosts sources, so they wait for it to be repaired. */
+    val needsPairing: Boolean = false,
+    val pushTransport: String? = null,
+    val pushPlan: DevicePushPlan? = null,
+    val relayConsent: DeviceRelayConsent? = null,
+    val tlsTrust: DeviceTlsTrust? = null,
+    val agentAuthorization: DeviceAgentAuthorization? = null,
+    val revocationImpact: DeviceRevocationImpact? = null,
 ) {
     val revoked: Boolean get() = revokedAt != null
 }
@@ -36,6 +54,8 @@ data class DeviceEnrollmentRecord(
     val method: String = "",
     val signIn: String? = null,
     val joinedAt: Long? = null,
+    /** The trusted sign-in it joined with; absent when that was not recorded. */
+    val signInId: String? = null,
 )
 
 /**
@@ -46,6 +66,7 @@ data class DeviceEnrollmentRecord(
 data class DeviceCapabilities(
     val hostname: String? = null,
     val agentIntegration: AgentIntegrationCapability? = null,
+    val hostableSourceTypes: List<String>? = null,
 )
 
 /** Display-safe portion of `capabilities.agentIntegration`. */

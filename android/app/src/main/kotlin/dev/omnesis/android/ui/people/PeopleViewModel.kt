@@ -11,17 +11,17 @@ import dev.omnesis.android.session.SessionManager
 import dev.omnesis.android.sources.SourceCatalog
 import dev.omnesis.android.transport.dto.PeopleStats
 import dev.omnesis.android.transport.dto.PersonSummary
-import dev.omnesis.android.ui.common.Loadable
-import dev.omnesis.android.ui.common.reloading
 import dev.omnesis.android.ui.common.CursorPagingState
+import dev.omnesis.android.ui.common.Loadable
 import dev.omnesis.android.ui.common.appendUnique
+import dev.omnesis.android.ui.common.reloading
+import javax.inject.Inject
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import javax.inject.Inject
 
 @HiltViewModel
 class PeopleViewModel @Inject constructor(

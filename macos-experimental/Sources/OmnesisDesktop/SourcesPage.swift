@@ -112,7 +112,7 @@ struct DesktopSourcesView: View {
         } content: {
             content
         }
-        .desktopPage(isPresented: $showAdd) { DesktopAddSourcePage().environment(store) }
+        .desktopPage(isPresented: $showAdd) { DesktopAddSourcePage(health: health, live: live).environment(store) }
         .desktopPage(isPresented: $showCollecting) { DesktopCollectingView().environment(store) }
         .desktopPage(isPresented: $showingSafari) {
             DesktopSafariCaptureGuide(capture: store.safariCapture) { showingSafari = false }
@@ -271,11 +271,10 @@ struct DesktopSourcesView: View {
     private var summary: some View {
         let all = rows
         let status = DesktopSourceStatus.summary(all.map(\.status), reachable: health.failure == nil)
-        let counts = all.compactMap { live.counts.items[$0.source.id] }
-        let total = counts.count == all.count ? counts.reduce(0, +) : 0
-        let facts = [all.count == 1 ? "1 source" : "\(all.count) sources"] + (total > 0 ? [DesktopSourceText.count(
-            total,
-            unitName: "items"
+        let documents = live.counts.documents ?? 0
+        let facts = [all.count == 1 ? "1 source" : "\(all.count) sources"] + (documents > 0 ? [DesktopSourceText.count(
+            documents,
+            unitName: "documents"
         )] : [])
         return HStack(spacing: DesktopDesignTokens.Space.medium) {
             DesktopStatusBadge(kind: status.kind, label: status.label)
@@ -389,7 +388,8 @@ struct DesktopSourcesView: View {
     /// current setup can't carry out is left out rather than shown disabled; while one of its actions
     /// runs, the others wait.
     @ViewBuilder private func actions(for source: DesktopSource) -> some View {
-        let menu = DesktopSourceMenu(source: source, devices: store.devices, descriptor: store.descriptors.first(where: { $0.id == source.type }))
+        let descriptor = store.descriptors.first(where: { $0.id == source.type })
+        let menu = DesktopSourceMenu(source: source, devices: store.devices, descriptor: descriptor)
         let busy = running.isWorking(source.id)
         Button("Recent items", systemImage: "clock") { browsingRecent = source }
         if menu.canCollectNow {
@@ -408,6 +408,9 @@ struct DesktopSourcesView: View {
                     Button(computer(id)) { perform(.join(id), on: source) }
                 }
             }.disabled(busy)
+        }
+        if let descriptor, let next = menu.nextSetup(among: store.sources) {
+            Button(next.title, systemImage: "plus") { starting = descriptor }
         }
         if !menu.detachable.isEmpty {
             Menu("Stop collecting on", systemImage: "minus.rectangle") {
@@ -585,7 +588,7 @@ struct DesktopSourcesView: View {
         case .detach(let device):
             try await scope.mutate("DELETE", "admin/sources/\(pathPart(source.id))/members/\(pathPart(device))")
         case .resync(let mode):
-            try await scope.perform { try await $0.admin.resyncSource(sourceId: source.id, mode: mode) }
+            try await scope.perform { _ = try await $0.admin.resyncSource(sourceId: source.id, mode: mode) }
         case .remove:
             let flow = DesktopSourceSettingsFlow(source: source, descriptor: nil, api: scope.api)
             await flow.load()
@@ -744,6 +747,11 @@ struct DesktopSourceMenu {
     var detachable: [String] {
         guard DesktopSourceMember.shared(source), policy.members.count > 1 else { return [] }
         return policy.members
+    }
+
+    /// What another setup of its type would add, or nil. A computer that can join it is offered by name.
+    func nextSetup(among sources: [DesktopSource]) -> DesktopNextSetup? {
+        policy.historical ? nil : descriptor.flatMap { DesktopNextSetup($0, sources: sources, joinable: joinCandidates) }
     }
 
     var canReadAgain: Bool {

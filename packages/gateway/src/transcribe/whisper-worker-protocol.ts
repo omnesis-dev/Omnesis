@@ -27,6 +27,7 @@
  */
 
 /** A transcription request: which clip (`id`), the PCM tail length, and opts. */
+import { spokenWords } from "./spoken-words.js";
 import type { TranscriptSegment } from "@omnesis/core";
 
 export interface WhisperRequestHeader {
@@ -65,7 +66,7 @@ export function timedSegments(
 ): TranscriptSegment[] {
   const out: TranscriptSegment[] = [];
   for (const s of segments) {
-    const text = s.text.trim();
+    const text = spokenWords(s.text);
     if (!text || typeof s.from !== "number" || typeof s.to !== "number") continue;
     out.push({
       startMs: Math.max(0, Math.round(s.from)),

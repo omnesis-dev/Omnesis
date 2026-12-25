@@ -97,14 +97,9 @@ enum PairingAddressPresentation {
         }
     }
 
-    /// "an iPhone", "an Android phone", "a device".
-    static func withArticle(_ noun: String) -> String {
-        "\(noun == "device" ? "a" : "an") \(noun)"
-    }
-
     static func alternativesTitle(_ plan: PairingAddressPlan) -> String? {
-        if plan.usable.count > 1 { return "Use a different address" }
-        return plan.refused.isEmpty ? nil : "Why other addresses aren't offered"
+        if plan.usable.count > 1 { return String(localized: "Use a different address") }
+        return plan.refused.isEmpty ? nil : String(localized: "Why other addresses aren't offered")
     }
 
     /// Both phones need the gateway host and the phone on one tailnet; an iPhone also
@@ -183,8 +178,11 @@ enum DeviceKindMeta {
         kind == "ios" || kind == "android"
     }
 
-    /// Device kinds offered when pairing (the portal's `DEVICE_KINDS`, less
-    /// `integration`: an integration's access level is chosen with its code,
-    /// which only a portal session may do).
-    static let pairKinds = ["collector", "cli", "portal", "ios", "android", "agent", "browser"]
+    /// Device kinds offered when pairing (the portal's `DEVICE_KINDS`). An integration's access level is chosen with
+    /// its code, so it is offered where the gateway takes the owner's decisions from this phone.
+    static func pairKinds(ownerActions: Bool) -> [String] {
+        ["collector", "cli", "portal", "ios", "android", "agent"]
+            + (ownerActions ? [DevicePairingRequest.integrationKind] : [])
+            + ["browser"]
+    }
 }

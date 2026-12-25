@@ -12,10 +12,12 @@ import {
   setIndexedDocument,
   upsertChunks,
 } from "../indexer/db.js";
+import { runWithPriority } from "../priority.js";
 import { LexicalIndex } from "./lexical-index.js";
 import { SearchPipeline } from "./pipeline.js";
 import { DEFAULT_SEARCH_PARAMS } from "./search-config.js";
 import { closeTempDb } from "./test-utils.js";
+import type { Embedder } from "../indexer/types.js";
 
 interface TestSourceRuntime {
   flushAll(): Promise<void>;
@@ -441,6 +443,45 @@ describe("SearchPipeline (in-memory lexical ranker)", () => {
     expect(docIds(await ranked.search(cases[2]))).toEqual([]);
     expect(docIds(await ranked.search(cases[3]))).toEqual(["doc-email-2"]);
     expect(docIds(await ranked.search(cases[4]))).toEqual([]);
+  });
+});
+
+describe("SearchPipeline (who goes first)", () => {
+  test("a search somebody waits for finishes while a background one is still under way", async () => {
+    const { db } = createTestDb();
+    const pipeline = new SearchPipeline({ indexDb: db });
+    const blocked = Promise.withResolvers<void>();
+    const reached = Promise.withResolvers<void>();
+    const holds: string[] = [];
+    pipeline.setBackgroundHold(() => {
+      holds.push("held");
+      return { release: () => void holds.push("released") };
+    });
+    pipeline.setEmbedder(
+      {
+        embedQuery: async (text: string) => {
+          if (text === "background budget") {
+            reached.resolve();
+            await blocked.promise;
+          }
+          return new Float32Array(EMBEDDING_DIM);
+        },
+      } as unknown as Embedder,
+      "test-model",
+    );
+    const finished: string[] = [];
+    const background = runWithPriority("background", () =>
+      pipeline.search({ text: "background budget" }),
+    ).then(() => finished.push("background"));
+    await reached.promise;
+    expect(holds).toEqual([]);
+    await pipeline.search({ text: "budget" });
+    finished.push("user");
+    expect(holds).toEqual(["held", "released"]);
+    blocked.resolve();
+    await background;
+    expect(finished).toEqual(["user", "background"]);
+    closeTempDb(db);
   });
 });
 

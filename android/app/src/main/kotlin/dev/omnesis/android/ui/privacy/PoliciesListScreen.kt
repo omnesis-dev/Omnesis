@@ -3,75 +3,59 @@
 
 package dev.omnesis.android.ui.privacy
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
+import dev.omnesis.android.ui.access.connectionCountText
+import android.icu.text.ListFormatter
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material3.CenterAlignedTopAppBar
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.Alignment
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.res.stringResource
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dev.omnesis.android.R
 import dev.omnesis.android.designsystem.components.LoadingStyle
 import dev.omnesis.android.designsystem.components.LoadingView
-import dev.omnesis.android.designsystem.theme.OmRadius
-import dev.omnesis.android.designsystem.theme.OmSpacing
 import dev.omnesis.android.designsystem.theme.OmTheme
-import dev.omnesis.android.session.SessionManager
+import dev.omnesis.android.transport.dto.AccessOverview
 import dev.omnesis.android.transport.dto.PrivacyPolicyFamilySummary
 import dev.omnesis.android.ui.common.GatewayErrorView
+import dev.omnesis.android.ui.common.GroupedRow
+import dev.omnesis.android.ui.common.GroupedSection
+import dev.omnesis.android.ui.common.LinkRow
 import dev.omnesis.android.ui.common.PullToRefresh
+import dev.omnesis.android.ui.settings.gateway.GatewaySettingsScaffold
+import dev.omnesis.android.ui.settings.gateway.GroupedColumn
+import dev.omnesis.android.ui.settings.gateway.NoteRow
+import java.util.Locale
+import javax.inject.Inject
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import java.util.Locale
-import javax.inject.Inject
-
-/** The characters of a revision digest a row shows: enough to tell two apart, not the digest. */
-private const val SHORT_REVISION_LENGTH = 12
 
 /** One live policy family, as the list presents it. [name] is null for a family with no name. */
 data class PolicyFamilyRow(
     val id: String,
     val name: String?,
-    val shortRevision: String,
-    val grantCount: Int,
     val isDefault: Boolean,
-) {
-    val title: String get() = name ?: "Policy"
-}
+    /** Whether anything is reviewed under it, as the policy's own summary says. */
+    val inUse: Boolean = false,
+    /** What uses it, once who may read what could be read. */
+    val access: PrivacyPolicyAffectedAccess? = null,
+)
 
 /**
  * [loading] is a read with nothing cached to show meanwhile; [refreshing] is a pull with
@@ -83,6 +67,7 @@ data class PoliciesListUiState(
     val refreshing: Boolean = false,
     val policies: List<PolicyFamilyRow> = emptyList(),
     val error: Throwable? = null,
+    val editability: PrivacyPolicyEditability = PrivacyPolicyEditability.UNKNOWN,
 )
 
 /**
@@ -93,6 +78,7 @@ data class PoliciesListUiState(
 internal fun policyFamilyRows(
     families: List<PrivacyPolicyFamilySummary>,
     defaultFamilyId: String?,
+    overview: AccessOverview? = null,
 ): List<PolicyFamilyRow> {
     val defaultId = defaultFamilyId?.trim()?.takeIf { it.isNotEmpty() }
     return families
@@ -102,15 +88,15 @@ internal fun policyFamilyRows(
             PolicyFamilyRow(
                 id = id,
                 name = family.name.trim().takeIf { it.isNotEmpty() },
-                shortRevision = family.currentRevision.trim().take(SHORT_REVISION_LENGTH),
-                grantCount = family.affectedGrantIds.size,
                 isDefault = id == defaultId,
+                inUse = family.affectedGrantIds.isNotEmpty(),
+                access = overview?.let { PrivacyPolicyAffectedAccess.of(it, id) },
             )
         }
         .distinctBy { it.id }
         .sortedWith(
             compareBy<PolicyFamilyRow> { !it.isDefault }
-                .thenBy { it.title.lowercase(Locale.ROOT) }
+                .thenBy { it.name.orEmpty().lowercase(Locale.ROOT) }
                 .thenBy { it.id },
         )
 }
@@ -123,27 +109,33 @@ internal fun policyFamilyRows(
 internal fun defaultFamilyMarker(previous: String?, overview: Result<String?>): String? =
     overview.fold(onSuccess = { it }, onFailure = { previous })
 
-internal fun grantsGovernedLabel(count: Int): String = when (count) {
-    0 -> "governs no grant yet"
-    1 -> "governs 1 grant"
-    else -> "governs $count grants"
+/** What uses a policy: "Used by 2 access levels and 1 connection". */
+@Composable
+internal fun policyUse(policy: PolicyFamilyRow): String {
+    val access = policy.access ?: return stringResource(if (policy.inUse) R.string.policy_in_use else R.string.policy_not_used)
+    val levels = access.levels.size
+    val users = listOfNotNull(
+        when (levels) {
+            0 -> null
+            1 -> stringResource(R.string.policy_level_count_one)
+            else -> stringResource(R.string.policy_level_count, levels.toString())
+        },
+        access.connections.size.takeIf { it > 0 }?.let { connectionCountText(it) },
+    )
+    if (users.isEmpty()) return stringResource(R.string.policy_not_used)
+    return stringResource(R.string.policy_used_by, ListFormatter.getInstance(LocalConfiguration.current.locales[0]).format(users))
 }
-
-/** The revision in force and the grants it governs; a family with no revision yet names only the grants. */
-internal fun policyRowCaption(policy: PolicyFamilyRow): String = listOfNotNull(
-    policy.shortRevision.takeIf { it.isNotBlank() }?.let { "Revision $it" },
-    grantsGovernedLabel(policy.grantCount),
-).joinToString(" · ")
 
 @HiltViewModel
 class PoliciesListViewModel @Inject constructor(
-    private val session: SessionManager,
+    private val gateway: PrivacyPolicyGateway,
 ) : ViewModel() {
     private val _state = MutableStateFlow(PoliciesListUiState())
     val state = _state.asStateFlow()
     private var generation = 0L
     private var families: List<PrivacyPolicyFamilySummary> = emptyList()
     private var defaultFamilyId: String? = null
+    private var overview: AccessOverview? = null
 
     /** A read the screen asks for on its own — on resume — which shows nothing over cached rows. */
     fun reload() = load(userInitiated = false)
@@ -160,36 +152,36 @@ class PoliciesListViewModel @Inject constructor(
             error = null,
         )
         viewModelScope.launch {
-            val admin = runCatching { session.requireSession().admin }
-            val (listed, overview) = admin.fold(
-                onSuccess = { client ->
-                    coroutineScope {
-                        val listed = async { runCatching { client.privacyPolicyFamilies() } }
-                        val overview = async { runCatching { client.accessOverview().defaultPolicyFamilyId } }
-                        listed.await() to overview.await()
-                    }
-                },
-                onFailure = { Result.failure<List<PrivacyPolicyFamilySummary>>(it) to Result.failure(it) },
-            )
+            val allowed = async { gateway.editability() }
+            val (listed, access) = coroutineScope {
+                val listed = async { attempt { gateway.families() } }
+                val access = async { attempt { gateway.overview() } }
+                listed.await() to access.await()
+            }
             if (request != generation) return@launch
-            defaultFamilyId = defaultFamilyMarker(defaultFamilyId, overview)
+            defaultFamilyId = defaultFamilyMarker(defaultFamilyId, access.map { it.defaultPolicyFamilyId })
+            overview = access.getOrNull() ?: overview
             listed.fold(
                 onSuccess = {
                     families = it
-                    _state.value = PoliciesListUiState(
+                    _state.value = _state.value.copy(
                         loading = false,
-                        policies = policyFamilyRows(families, defaultFamilyId),
+                        refreshing = false,
+                        policies = policyFamilyRows(families, defaultFamilyId, overview),
                     )
                 },
                 onFailure = {
                     _state.value = _state.value.copy(
                         loading = false,
                         refreshing = false,
-                        policies = policyFamilyRows(families, defaultFamilyId),
+                        policies = policyFamilyRows(families, defaultFamilyId, overview),
                         error = it,
                     )
                 },
             )
+            val editability = allowed.await()
+            // An unanswered question does not take back what the gateway said before.
+            if (editability != PrivacyPolicyEditability.UNKNOWN) _state.value = _state.value.copy(editability = editability)
         }
     }
 }
@@ -198,7 +190,7 @@ class PoliciesListViewModel @Inject constructor(
  * Every live policy family, under Settings beside the grants that name them.
  * A policy is a rule an answer is judged by, not an event that happened, which
  * is why it is not on the Privacy feed. It is re-read each time the screen resumes,
- * since a policy edited on the portal while the phone was away would otherwise stay stale.
+ * since a policy edited elsewhere while the phone was away would otherwise stay stale.
  */
 @Composable
 fun PoliciesListScreen(
@@ -208,9 +200,20 @@ fun PoliciesListScreen(
     vm: PoliciesListViewModel = hiltViewModel(),
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
+    var creating by rememberSaveable { mutableStateOf(false) }
     LifecycleResumeEffect(Unit) {
         vm.reload()
         onPauseOrDispose { }
+    }
+    if (creating) {
+        PrivacyPolicyCreateScreen(
+            onClose = { creating = false },
+            onCreated = { document, name ->
+                creating = false
+                document.familyId?.let { onOpenPolicy(it, document.familyName ?: name) } ?: vm.reload()
+            },
+        )
+        return
     }
     PoliciesListContent(
         state = state,
@@ -218,11 +221,11 @@ fun PoliciesListScreen(
         onOpenPolicy = onOpenPolicy,
         onRetry = vm::reload,
         onRefresh = vm::refresh,
+        onCreate = { creating = true },
         onOpenSettings = onOpenSettings,
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PoliciesListContent(
     state: PoliciesListUiState,
@@ -230,131 +233,42 @@ fun PoliciesListContent(
     onOpenPolicy: (familyId: String, name: String?) -> Unit = { _, _ -> },
     onRetry: () -> Unit = {},
     onRefresh: () -> Unit = onRetry,
+    onCreate: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
 ) {
-    val c = OmTheme.colors
-    Scaffold(
-        topBar = {
-            CenterAlignedTopAppBar(
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(
-                            Icons.AutoMirrored.Outlined.ArrowBack,
-                            contentDescription = "Back to Settings",
-                            tint = c.accent,
-                        )
-                    }
-                },
-                title = { Text("Policies") },
-            )
+    GatewaySettingsScaffold(
+        stringResource(R.string.settings_nav_policies),
+        onBack,
+        actions = {
+            if (state.editability == PrivacyPolicyEditability.ALLOWED) {
+                IconButton(onClick = onCreate) { Icon(Icons.Outlined.Add, stringResource(R.string.policy_new), tint = OmTheme.colors.accent) }
+            }
         },
-    ) { padding ->
+    ) { modifier ->
         when {
-            state.loading && state.policies.isEmpty() -> LoadingView(Modifier.padding(padding), style = LoadingStyle.Cards)
-            state.error != null && state.policies.isEmpty() -> GatewayErrorView(
-                context = "load the privacy policies",
-                error = state.error,
-                onRetry = onRetry,
-                onOpenSettings = onOpenSettings,
-                modifier = Modifier.padding(padding),
-            )
-            else -> PullToRefresh(
-                refreshing = state.refreshing,
-                onRefresh = onRefresh,
-                modifier = Modifier
-                    .padding(padding)
-                    .background(c.bgPrimary),
-            ) {
-                PoliciesListPane(
-                    policies = state.policies,
-                    staleMessage = state.error?.let { "Could not refresh the policies: ${privacyErrorMessage(it)}" },
-                    onOpenPolicy = onOpenPolicy,
-                )
+            state.loading && state.policies.isEmpty() -> LoadingView(modifier, style = LoadingStyle.Cards)
+            state.error != null && state.policies.isEmpty() ->
+                GatewayErrorView("load the privacy policies", state.error, onRetry = onRetry, onOpenSettings = onOpenSettings, modifier = modifier)
+            else -> PullToRefresh(refreshing = state.refreshing, onRefresh = onRefresh, modifier = modifier) {
+                GroupedColumn(Modifier.fillMaxSize()) { Policies(state, onOpenPolicy) }
             }
         }
     }
 }
 
 @Composable
-private fun PoliciesListPane(
-    policies: List<PolicyFamilyRow>,
-    staleMessage: String?,
-    onOpenPolicy: (familyId: String, name: String?) -> Unit,
-) {
-    val c = OmTheme.colors
-    LazyColumn(
-        Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = OmSpacing.lg, vertical = OmSpacing.md),
-        verticalArrangement = Arrangement.spacedBy(OmSpacing.sm),
-    ) {
-        staleMessage?.let { message ->
-            item("stale") { PrivacyBanner(message, PrivacyBannerKind.ERROR) }
+private fun Policies(state: PoliciesListUiState, onOpenPolicy: (familyId: String, name: String?) -> Unit) {
+    PageNote(stringResource(R.string.policies_intro))
+    if (state.editability == PrivacyPolicyEditability.NEEDS_UPDATE) GroupedSection { NoteRow(stringResource(R.string.policy_needs_update)) }
+    state.error?.let { RefreshFailedGroup(it) }
+    GroupedSection {
+        if (state.policies.isEmpty()) GroupedRow(stringResource(R.string.policies_empty_title), stringResource(R.string.policies_empty_body))
+        state.policies.forEach { policy ->
+            val use = policyUse(policy)
+            LinkRow(
+                policy.name ?: stringResource(R.string.policy_title),
+                if (policy.isDefault) stringResource(R.string.policy_default) + " · " + use else use,
+            ) { onOpenPolicy(policy.id, policy.name) }
         }
-        item("intro") {
-            Text(
-                "Each grant names the policy its answers are judged by. Policies can only be " +
-                    "edited on the web portal.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = c.textPrimary,
-                modifier = Modifier.padding(bottom = OmSpacing.xs),
-            )
-        }
-        if (policies.isEmpty()) {
-            item("empty") {
-                PrivacyEmptyState(
-                    title = "No policies yet",
-                    message = "A policy created on the web portal appears here.",
-                )
-            }
-        }
-        items(policies, key = { it.id }) { policy ->
-            PolicyFamilyRowCard(policy, onClick = { onOpenPolicy(policy.id, policy.name) })
-        }
-    }
-}
-
-@Composable
-private fun PolicyFamilyRowCard(policy: PolicyFamilyRow, onClick: () -> Unit) {
-    val c = OmTheme.colors
-    val shape = RoundedCornerShape(OmRadius.large)
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(c.bgSecondary)
-            .border(1.dp, c.border, shape)
-            .clickable(onClick = onClick, role = Role.Button)
-            .heightIn(min = 56.dp)
-            .padding(horizontal = OmSpacing.md, vertical = OmSpacing.sm),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(
-            Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            Text(
-                policy.title,
-                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                color = c.textPrimary,
-            )
-            if (policy.isDefault) {
-                Text(
-                    "Default policy",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = c.accent,
-                )
-            }
-            Text(
-                policyRowCaption(policy),
-                style = MaterialTheme.typography.bodySmall,
-                color = c.textSecondary,
-            )
-        }
-        Icon(
-            Icons.AutoMirrored.Filled.KeyboardArrowRight,
-            contentDescription = null,
-            tint = c.textMuted,
-            modifier = Modifier.size(20.dp),
-        )
     }
 }

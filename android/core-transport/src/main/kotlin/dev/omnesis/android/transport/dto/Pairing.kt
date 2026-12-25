@@ -13,6 +13,9 @@ import kotlinx.serialization.Serializable
 data class CreatePairingBody(
     val kind: String,
     val repairDeviceId: String? = null,
+    /** An integration is named with its code; every other kind names itself when it redeems one. */
+    val name: String? = null,
+    val accessLevelId: String? = null,
 )
 
 /**
@@ -24,6 +27,21 @@ data class CreatePairingBody(
 data class PendingPairing(
     val pairingCode: String,
     val expiresAt: Long,
+    /** Only a browser's code carries it, and older gateways never do. */
+    val browserCertificate: BrowserCertificateVerdict? = null,
+)
+
+/**
+ * The gateway's own words on whether the browser extension can reach it with the certificate it
+ * serves. A trusted certificate has neither title nor message.
+ */
+@Serializable
+data class BrowserCertificateVerdict(
+    val status: String? = null,
+    val title: String? = null,
+    val message: String? = null,
+    val remedy: String? = null,
+    val docsUrl: String? = null,
 )
 
 /**

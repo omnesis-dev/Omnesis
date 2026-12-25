@@ -1121,7 +1121,7 @@ describe("local-files sync", () => {
     expect(definition.experimental).toBeFalsy();
     expect(definition.multiDevice).toEqual({ mode: "partitioned" });
     expect(definition.singleInstance).toBe(true);
-    expect(definition.supportedPlatforms).toEqual(["darwin", "linux"]);
+    expect(definition.supportedPlatforms).toEqual(["darwin", "linux", "win32"]);
     expect(definition.defaultSourcePrior).toBe(-0.15);
   });
 

@@ -225,6 +225,44 @@ it.runIf(process.platform === "win32")(
   60_000,
 );
 
+/** Production source on a system that refuses to open any process. */
+function refusedOpenSource(): string {
+  const opening =
+    /\[DllImport\("kernel32\.dll",SetLastError=true\)\] static extern SafeFileHandle OpenProcess\([^)]*\);/u;
+  expect(WINDOWS_PROCESS_NATIVE_SOURCE).toMatch(opening);
+  return (
+    WINDOWS_PROCESS_NATIVE_SOURCE.replace(
+      opening,
+      () => `[DllImport("kernel32.dll",EntryPoint="SetLastError",SetLastError=true)] static extern void SetNativeError(uint error);
+  static SafeFileHandle OpenProcess(uint access,bool inherit,uint pid) {SetNativeError(5);return new SafeFileHandle(IntPtr.Zero,false);}`,
+    ) + "\npublic static class OmnesisPrivateFile {public static string Stage;}"
+  );
+}
+
+it.runIf(process.platform === "win32")(
+  "reads the exact creation time of a process that may not be opened",
+  async () => {
+    const result = await runWindowsJob(
+      windowsPowerShellExecutable(),
+      [
+        "-NoLogo",
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        "$ErrorActionPreference='Stop'; $source=[Console]::In.ReadToEnd(); Add-Type -TypeDefinition $source; $own=[System.Diagnostics.Process]::GetCurrentProcess(); [Console]::Out.Write([OmnesisProcessMetadata]::CreationTicks($own.Id)+'|'+$own.StartTime.ToUniversalTime().Ticks+'|'+[OmnesisProcessMetadata]::CreationTicks([uint32]::MaxValue))",
+      ],
+      { input: Buffer.from(refusedOpenSource()), timeoutMs: 60_000 },
+    );
+    expect(result.stderr).toBe("");
+    expect(result.exitCode).toBe(0);
+    const [listed, actual, unknown] = Buffer.from(result.stdout).toString("utf8").split("|");
+    expect(actual).toMatch(/^[0-9]+$/u);
+    expect(listed).toBe(actual);
+    expect(unknown).toBe("");
+  },
+  60_000,
+);
+
 // Each session's csrss.exe records as its creator a session manager
 // instance that exited during boot, so its recorded parent PID is either free
 // or held by a younger process. Normal callers cannot query csrss.exe with

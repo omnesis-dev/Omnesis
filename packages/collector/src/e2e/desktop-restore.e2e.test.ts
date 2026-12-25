@@ -19,9 +19,9 @@ import {
 } from "./desktop-restore-fixture.js";
 
 /** Actual source-distribution crypto/services/daemon/HTTP; native macOS EX and Keychain ACL proof is separate. */
-describe.skipIf(process.platform !== "linux")(
-  "encrypted desktop backup restore composition",
-  () => {
+describe.skipIf(process.platform !== "linux").each(["darwin", "linux"] as const)(
+  "encrypted desktop backup restore composition, by the rules of %s",
+  (system) => {
     let source: DesktopRuntimeFixture | undefined;
     let target: DesktopRuntimeFixture | undefined;
     let model: OpenAiServerHandle | undefined;
@@ -46,8 +46,8 @@ describe.skipIf(process.platform !== "linux")(
           return { kind: "text", text: "No model call is expected during restore." };
         },
       });
-      source = await DesktopRuntimeFixture.create();
-      target = await DesktopRuntimeFixture.create({ scriptedAgent: model });
+      source = await DesktopRuntimeFixture.create({ system });
+      target = await DesktopRuntimeFixture.create({ scriptedAgent: model, system });
       expect(await source.command("connect")).toMatchObject({ encrypted: true });
       expect(await target.command("connect")).toMatchObject({ encrypted: true });
       const originalIdentity = await target.request("/whoami");

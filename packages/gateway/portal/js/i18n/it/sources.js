@@ -125,6 +125,11 @@ export const sources = {
   "sources.recent.deleteDocLabel": "Elimina documento",
   "sources.menu.recent": "Vedi recenti",
   "sources.menu.joinDevice": "Aggiungi un dispositivo…",
+  "sources.menu.addAnother": "Aggiungi un altro account",
+  "sources.menu.setUpElsewhere": "Configura su un altro dispositivo",
+  "sources.menu.move": "Sposta su un altro dispositivo…",
+  "sources.menu.share": "Condividi con un altro computer…",
+  "sources.menu.deviceSettings": "Impostazioni del dispositivo…",
   "sources.menu.detachDevice": "Scollega un dispositivo…",
   "sources.menu.debug": "Debug",
   "sources.menu.remove": "Rimuovi",
@@ -255,16 +260,13 @@ export const sources = {
   "sources.add.joinExclusive": "{name} diventerebbe un secondo host, cosa che il tipo non consente.",
   "sources.add.moveSentence": "{toName} prende in carico {id}; {fromName} smette di sincronizzarla. I documenti indicizzati restano, ma le credenziali non si spostano — se la sorgente richiede un accesso, accedi su {toName} dopo.",
 
-  "sources.add.tile.add": "aggiungi",
-  "sources.add.tile.singleInstance": "{count} configurata · configurata su un altro dispositivo",
-  "sources.add.tile.accountsPaused": "{count} configurati · {paused} in pausa",
-  "sources.add.tile.accounts": "{count} configurati",
-  "sources.add.tile.paused": "riprendi · in pausa su {hostName}",
-  "sources.add.tile.join": "aggiungi · configurata su {hostName}",
-  "sources.add.tile.exclusive": "sposta… · esclusiva, su {hostName}",
-  "sources.add.tile.enable": "attiva modalità {mode}",
-  "sources.add.tile.configure": { one: "configurata su {count} dispositivo", other: "configurata su {count} dispositivi" },
-  "sources.add.tile.default": "configurata su {hostName}",
+  "sources.add.tile.add": "Aggiungi",
+  "sources.add.tile.added": "Aggiunta",
+  "sources.add.tile.accounts": {
+    "one": "{count} account aggiunto",
+    "other": "{count} account aggiunti"
+  },
+  "sources.add.tile.paused": "In pausa",
 
   "sources.add.loading": "Caricamento sorgenti…",
   "sources.add.moveTitle": "Spostare {id} su {name}?",
@@ -277,16 +279,14 @@ export const sources = {
   "sources.add.noCollectorBody": "Le sorgenti sono annunciate da un collector in esecuzione. Avviane uno e si abbinerà automaticamente a questo gateway.",
   "sources.add.noCollectorRunFrom": "Esegui dalla cartella del progetto Omnesis",
 
-  "sources.add.tileTitleConfigured": "{name} è già configurata su {hostName} — supporta un solo account.",
-  "sources.add.tileTitleJoin": "{name} è configurata su {hostName}; un altro dispositivo può unirsi.",
-  "sources.add.tileTitleConfigure": "{name} ha impostazioni separate su ogni collector; sceglila per modificarne uno.",
-  "sources.add.tileTitleExclusive": "{name} si trova su {hostName}; il suo tipo consente un solo host alla volta.",
-  "sources.add.tileTitlePaused": "{name} è configurata su {hostName} ed è in pausa; sceglila per riprendere.",
-  "sources.add.alreadyConfiguredBadge": "già configurata",
   "sources.add.filterPlaceholder": "Filtra sorgenti…",
   "sources.add.filterLabel": "Filtra sorgenti",
   "sources.add.noMatch": "Nessuna sorgente corrisponde a \"{filter}\".",
-  "sources.add.configuredCount": { one: "{count} sorgente già configurata.", other: "{count} sorgenti già configurate." },
+  "sources.add.accountsHint": "Apri un account per vedere cosa raccoglie.",
+  "sources.add.configuredCount": {
+    "one": "{count} sorgente aggiunta.",
+    "other": "{count} sorgenti aggiunte."
+  },
 
   "sources.add.multiCollector": "Più collector ospitano {name}. Scegline uno:",
   "sources.add.back": "Indietro",

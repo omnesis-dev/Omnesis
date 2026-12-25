@@ -1,0 +1,171 @@
+[
+  {
+    "reason": "Drawing and controls: each application uses its own system's.",
+    "files": {
+      "portal": [
+        "components/confirm-modal.js",
+        "components/copy-button.js",
+        "components/dialog-focus.js",
+        "components/load-more.js",
+        "components/loading.js",
+        "components/modal.js",
+        "components/page-state.js",
+        "components/promo-card.js",
+        "components/row-action-menu.js",
+        "components/segmented.js"
+      ],
+      "ios": [
+        "Omnesis/UI/AdaptiveLayout.swift",
+        "Omnesis/UI/CursorPagingState.swift",
+        "Omnesis/UI/FoldHinge.swift",
+        "Omnesis/UI/Grouped*.swift",
+        "Omnesis/UI/Landing.swift",
+        "Omnesis/UI/LoadingSkeleton.swift",
+        "Omnesis/UI/LucideIcons.swift",
+        "Omnesis/UI/Markdown*.swift",
+        "Omnesis/UI/ScaledType.swift",
+        "Omnesis/UI/Theme.swift"
+      ],
+      "android": [
+        "ui/common/AttentionNotice.kt",
+        "ui/common/CursorPaging.kt",
+        "ui/common/Grouped*.kt",
+        "ui/common/Landing.kt",
+        "ui/common/Loadable.kt",
+        "ui/common/PullToRefresh.kt",
+        "ui/common/TimeFormat.kt",
+        "/android/core-designsystem/"
+      ],
+      "macos": [
+        "OmnesisDesktop/DesktopActionButton.swift",
+        "OmnesisDesktop/DesktopControls.swift",
+        "OmnesisDesktop/DesktopDesign*.swift",
+        "OmnesisDesktop/DesktopIconBadge.swift",
+        "OmnesisDesktop/DesktopLibraryKit.swift",
+        "OmnesisDesktop/DesktopLoading.swift",
+        "OmnesisDesktop/DesktopMenuBarImage.swift",
+        "OmnesisDesktop/DesktopSystemIcons.swift",
+        "OmnesisDesktop/DesktopTheme.swift",
+        "OmnesisDesktop/DesktopUI.swift"
+      ],
+      "linux-windows": [
+        "gallery/",
+        "index.ts",
+        "protocol/",
+        "runtime/",
+        "serve.ts",
+        "app/formats.ts",
+        "app/friendly-date.ts",
+        "app/progress.ts"
+      ]
+    }
+  },
+  {
+    "reason": "Translations. The English text they follow is in wording.",
+    "files": {
+      "portal": ["i18n/"]
+    }
+  },
+  {
+    "reason": "Requests, streams and formats that carry no words and no steps of a journey.",
+    "files": {
+      "portal": [
+        "api.js",
+        "lib/format.js",
+        "lib/fuzzy-match.js",
+        "lib/i18n.js",
+        "lib/lazy.js",
+        "lib/locale-format.js",
+        "lib/storage.js",
+        "lib/use-*.js"
+      ],
+      "ios": [
+        "Omnesis/AppBuild.swift",
+        "Omnesis/Coordinators/AdminCoordinator.swift",
+        "Omnesis/Diagnostics/",
+        "Omnesis/Storage/",
+        "Omnesis/Transport/AdminClient.swift",
+        "Omnesis/Transport/AdminWireTypes.swift",
+        "Omnesis/Transport/AnyKey.swift",
+        "Omnesis/Transport/CaptureDomain.swift",
+        "Omnesis/Transport/DeviceSocket*.swift",
+        "Omnesis/Transport/Gateway*.swift",
+        "Omnesis/Transport/OmnesisURLSession.swift",
+        "Omnesis/Transport/RouteHealingSession.swift",
+        "Omnesis/UI/GatewayActionError.swift"
+      ],
+      "android": [
+        "AppVersionInfo.kt",
+        "DebugPairingSeed.kt",
+        "OmnesisApp.kt",
+        "OneShotLaunches.kt",
+        "di/",
+        "session/",
+        "/android/core-transport/src/main/kotlin/dev/omnesis/android/transport/"
+      ],
+      "linux-windows": ["app/files.ts"]
+    }
+  },
+  {
+    "reason": "Keys, certificates and the exchange behind joining a library. What the owner sees of it is in setup and devices.",
+    "files": {
+      "portal": [
+        "lib/cloud-pairing*.js",
+        "lib/device-key-store.js",
+        "lib/managed-installation.js",
+        "components/cloud-pairing-login.js"
+      ],
+      "ios": ["Omnesis/Pairing/"],
+      "android": ["/android/core-pairing/"]
+    }
+  },
+  {
+    "reason": "Invitations to install the phone applications and the browser extension, which only the portal shows.",
+    "files": {
+      "portal": [
+        "components/*-promo.js",
+        "lib/android-links.js",
+        "lib/ios-links.js",
+        "lib/extension-links.js"
+      ]
+    }
+  },
+  {
+    "reason": "Previews and helpers for automated tests of the interface.",
+    "files": {
+      "ios": ["Omnesis/UI/Preview*.swift", "Omnesis/UI/Automation*.swift"]
+    }
+  },
+  {
+    "reason": "macOS signing, code replacement, privacy permissions, Keychain, launchd and process rules. On Linux and Windows the runtime's platform adapters in packages/cli/src/desktop own these.",
+    "files": {
+      "macos": [
+        "DesktopCore/Application*.swift",
+        "DesktopCore/Background*.swift",
+        "DesktopCore/CanonicalPath.swift",
+        "DesktopCore/CodeCopy.swift",
+        "DesktopCore/DataUsageLease.swift",
+        "DesktopCore/DesktopDiagnostics.swift",
+        "DesktopCore/KeyRecovery*.swift",
+        "DesktopCore/NearbyGateway*.swift",
+        "DesktopCore/Permission*.swift",
+        "DesktopCore/ProcessAuthorityManifest.swift",
+        "DesktopCore/RuntimeBootstrap.swift",
+        "DesktopCore/RuntimeCache.swift",
+        "DesktopCore/RuntimeEnvironment.swift",
+        "DesktopCore/RuntimePublicationLock.swift",
+        "DesktopCore/RuntimeUsageLease.swift",
+        "DesktopCore/SnapshotGc*.swift",
+        "DesktopCore/TarCompletion.swift",
+        "DesktopCore/VolumeCapacity.swift",
+        "OmnesisBackground/",
+        "OmnesisRuntimeExec/",
+        "OmnesisDesktop/ApplicationTrash.swift",
+        "OmnesisDesktop/UpdateInstaller.swift",
+        "OmnesisDesktop/UpdatePlatformCommand.swift",
+        "OmnesisDesktop/UpdateRetainedApplicationAssessment.swift"
+      ],
+      "linux-windows": ["library/tar-completion.ts"]
+    }
+  }
+]

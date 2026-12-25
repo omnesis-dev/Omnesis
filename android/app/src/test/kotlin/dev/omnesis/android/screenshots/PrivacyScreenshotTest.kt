@@ -89,7 +89,9 @@ import dev.omnesis.android.ui.privacy.PrivacyExchangeDetailContent
 import dev.omnesis.android.ui.privacy.PrivacyExchangeDetailUiState
 import dev.omnesis.android.ui.privacy.PrivacyExchangeSpine
 import dev.omnesis.android.ui.privacy.PrivacyFeedFilter
+import dev.omnesis.android.ui.privacy.PrivacyPolicyActions
 import dev.omnesis.android.ui.privacy.PrivacyPolicyContent
+import dev.omnesis.android.ui.privacy.PrivacyPolicyEditability
 import dev.omnesis.android.ui.privacy.PrivacyPolicyUiState
 import dev.omnesis.android.ui.privacy.PrivacyQuote
 import dev.omnesis.android.ui.privacy.PrivacyReviewCard
@@ -1376,8 +1378,12 @@ class PrivacyScreenshotTest {
 
     @Composable
     private fun policyContent() = PrivacyPolicyContent(
-        state = PrivacyPolicyUiState(loading = false, policy = policy),
-        onBack = {},
+        state = PrivacyPolicyUiState(
+            loading = false,
+            policy = policy,
+            editability = PrivacyPolicyEditability.ALLOWED,
+        ),
+        actions = PrivacyPolicyActions(),
     )
 
     @Composable

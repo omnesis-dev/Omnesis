@@ -51,8 +51,15 @@ final class DeviceActionsTests: XCTestCase {
         XCTAssertEqual(DeviceActions.menu(for: joined, isThis: false), DeviceActions.menu(for: device(), isThis: false))
     }
 
+    func testAnUpdateComesFirstAndADeviceKeptPairedCannotBeRevoked() {
+        XCTAssertEqual(
+            DeviceActions.menu(for: device(), isThis: false, canUpdate: true, keptPaired: true),
+            [DeviceMenuItem(action: .update), DeviceMenuItem(action: .repair), DeviceMenuItem(action: .revoke, enabled: false)]
+        )
+    }
+
     func testTheWords() {
-        XCTAssertEqual(DeviceAction.allCases.map(\.title), ["Repair device", "Revoke device", "Forget device"])
-        XCTAssertEqual(DeviceAction.allCases.map(\.destructive), [false, true, true])
+        XCTAssertEqual(DeviceAction.allCases.map(\.title), ["Update device", "Repair device", "Revoke device", "Forget device"])
+        XCTAssertEqual(DeviceAction.allCases.map(\.destructive), [false, false, true, true])
     }
 }

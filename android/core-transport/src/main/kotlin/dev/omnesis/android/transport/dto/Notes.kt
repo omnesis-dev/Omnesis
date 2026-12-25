@@ -115,3 +115,29 @@ data class EditNoteBody(val text: String)
 
 @Serializable
 data class NotesDayDto(val entries: List<NoteEntryDto>)
+
+/** `GET /notes/provenance` — what the gateway has derived from one day's notes. */
+@Serializable
+data class NotesProvenanceDto(
+    /** The day's combined note document; null until the gateway has built it. */
+    val documentId: String? = null,
+    /** The dates the notes mention. */
+    @Serializable(with = LenientNoteMomentListSerializer::class)
+    val mentions: List<NoteMomentDto> = emptyList(),
+    /** The dated facts the Brain recorded from the notes. */
+    @Serializable(with = LenientNoteMomentListSerializer::class)
+    val annotations: List<NoteMomentDto> = emptyList(),
+    @Serializable(with = LenientNoteLoopListSerializer::class)
+    val loops: List<NoteLoopDto> = emptyList(),
+)
+
+/** [start] is ISO 8601. */
+@Serializable
+data class NoteMomentDto(val id: String, val label: String, val kind: String? = null, val start: String? = null)
+
+@Serializable
+data class NoteLoopDto(val id: String, val title: String, val status: String? = null)
+
+object LenientNoteMomentListSerializer : LenientListSerializer<NoteMomentDto>(NoteMomentDto.serializer())
+
+object LenientNoteLoopListSerializer : LenientListSerializer<NoteLoopDto>(NoteLoopDto.serializer())

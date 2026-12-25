@@ -56,14 +56,8 @@ enum DesktopModelSelection {
         return ["localhost", "127.0.0.1", "::1", "[::1]"].contains(host ?? "")
     }
 
-    /// The catalog role whose models can do `role`'s work, when the catalog has one.
-    static func catalogRole(for role: String) -> String? {
-        switch role {
-        case "embedder": "embed"
-        case "agent", "privacy-reviewer": "agent"
-        case "transcriber": "transcribe"
-        default: nil
-        }
+    private static func supportsHTTP(_ backend: BackendStatus, for role: String) -> Bool {
+        backend.type == "http" && backend.status == "ok" && !(role == "watch-judge" && backend.protocol == "responses")
     }
 
     /// The models that ship with the library computer's macOS for `role`, runnable or not.
@@ -134,7 +128,7 @@ enum DesktopModelSelection {
         guard role != "speech-to-speech" else { return suggested }
         var others: [DesktopModelChoice] = []
         for (key, backend) in overview.inference.backends.sorted(by: { $0.key < $1.key })
-            where backend.type == "http" && backend.status == "ok" {
+            where supportsHTTP(backend, for: role) {
             let preset = overview.presets.first(where: { $0.id == backend.preset })
             let name = preset?.name ?? key
             // As on the portal, the candidates are the models the probe classified.
@@ -169,7 +163,7 @@ enum DesktopModelSelection {
                 recommended: true
             )
         }
-        if let catalogRole = catalogRole(for: role) {
+        if let catalogRole = CapabilityMeta.catalogRole(for: role) {
             let installed = Set(overview.installed.map(\.id))
             for entry in overview.catalog where entry.roles.contains(catalogRole) {
                 if entry.kind == "gguf", installed.contains(entry.id) {
@@ -199,7 +193,7 @@ enum DesktopModelSelection {
             }
         }
         for (key, backend) in overview.inference.backends.sorted(by: { $0.key < $1.key })
-            where backend.type == "http" && backend.status == "ok" {
+            where supportsHTTP(backend, for: role) {
             let local = isOnHost(backend.url)
             let preset = overview.presets.first(where: { $0.id == backend.preset })
             let name = preset?.name ?? key
@@ -454,7 +448,7 @@ enum DesktopAIProviderCatalog {
         credentials: [ModelCredentialEntry],
         libraryOnThisMac: Bool
     ) -> [DesktopAIProvider] {
-        let catalogRole = DesktopModelSelection.catalogRole(for: role)
+        let catalogRole = CapabilityMeta.catalogRole(for: role)
         var all = featured(overview, credentials: credentials, libraryOnThisMac: libraryOnThisMac).filter { $0.kind != .more }
             + presetServices(overview)
         if let local = localInference(overview, libraryOnThisMac: libraryOnThisMac) { all.append(local) }

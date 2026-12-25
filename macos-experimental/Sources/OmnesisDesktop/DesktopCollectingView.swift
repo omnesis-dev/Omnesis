@@ -120,7 +120,9 @@ struct DesktopCollectingView: View {
             width: DesktopDesignTokens.Layout.formWidth
         ) {
             if let failure = model.failure { DesktopInlineFailure(message: failure) }
-            if store.state.usesLibraryOnly {
+            if store.state.stopped == true {
+                stopped
+            } else if store.state.usesLibraryOnly {
                 usingOnly
             } else if model.reviewing {
                 review
@@ -137,18 +139,33 @@ struct DesktopCollectingView: View {
 
     // MARK: States
 
+    private var stopped: some View {
+        DesktopStatusCard(
+            kind: .off,
+            title: "Omnesis is stopped on this Mac",
+            message: "Start Omnesis to change whether this Mac collects."
+        ) {
+            Button("Start Omnesis") { store.command("connect") }
+                .buttonStyle(DesktopButtonStyle(primary: true)).disabled(store.busy)
+        }
+        .accessibilityIdentifier("collecting-stopped")
+    }
+
     private var collecting: some View {
         DesktopStatusCard(
             kind: .ready,
             title: "This Mac collects for your library",
             message: "What you add here goes to your library on \(store.state.homeName ?? "your other computer")."
         ) {
-            Button(model.working ? "Checking…" : "Stop Collecting…") {
-                guard !model.working else { return }
-                Task { await model.review(collector: collector, context: store.apiContext) }
+            // The library settles what happens to this Mac's sources, so it has to answer first.
+            if store.state.canOpenLibrary {
+                Button(model.working ? "Checking…" : "Stop Collecting…") {
+                    guard !model.working else { return }
+                    Task { await model.review(collector: collector, context: store.apiContext) }
+                }
+                .buttonStyle(DesktopButtonStyle()).disabled(model.working || store.busy)
+                .accessibilityIdentifier("collecting-stop")
             }
-            .buttonStyle(DesktopButtonStyle()).disabled(model.working || store.busy)
-            .accessibilityIdentifier("collecting-stop")
         }
         .accessibilityIdentifier("collecting-on")
     }

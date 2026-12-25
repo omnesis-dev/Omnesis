@@ -1,0 +1,944 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { openTestApp, type TestApplication } from "../../testing/harness.js";
+import {
+  collectingState,
+  CollectingLibrary,
+  computer,
+  HERE,
+  kind,
+  source,
+  THERE,
+} from "../../testing/collecting-library.js";
+import { refusal, type StubRequest } from "../../testing/library-stub.js";
+import { pass, stopClock } from "../../testing/timers.js";
+import { showAddSource } from "../links.js";
+import type { App } from "../../app/app.js";
+
+vi.mock("node:timers/promises", () => import("../../testing/timers.js"));
+
+const ADD = "/admin/sources/add";
+const FLOW = "/admin/auth-flows/f1";
+const SIGN_IN = "https://signin.example.com/authorize";
+
+let library: CollectingLibrary;
+let app: App;
+let ui: TestApplication;
+
+beforeEach(() => {
+  stopClock();
+  library = new CollectingLibrary();
+  library.on("POST", ADD, {});
+  library.on("POST", "/admin/sources/validate-param", { valid: true });
+});
+
+afterEach(async () => {
+  await app.close();
+  library.restore();
+  vi.useRealTimers();
+});
+
+async function open(type = ""): Promise<void> {
+  ({ app, ui } = await openTestApp(collectingState));
+  showAddSource(app, type);
+  await ui.settle();
+}
+
+const added = () => library.to("POST", ADD).map(({ body }) => body);
+const opened = () =>
+  ui.calls.filter(({ method }) => method === "openUrl").map(({ params }) => params.url);
+
+/** A sign-in whose reports the test changes as it goes. */
+function signIn(first: Record<string, unknown>) {
+  const flow = { report: first };
+  library.on("POST", "/admin/auth-flows", { flowId: "f1" });
+  library.on("GET", FLOW, () => flow.report);
+  library.on("POST", `${FLOW}/cancel`, {});
+  return {
+    say: async (report: Record<string, unknown>) => {
+      flow.report = report;
+      await pass(ui, 1_000);
+    },
+  };
+}
+
+const redirect = (more: object = {}) => ({
+  state: "pending",
+  pendingChallenge: {
+    id: "c1",
+    expectsAnswer: false,
+    challenge: { kind: "redirect", title: "Sign in to Example", url: SIGN_IN, ...more },
+  },
+});
+
+const mail = (more: object = {}) =>
+  kind("mail", "Mail", {
+    hasAuthFlow: true,
+    provider: { id: "example", name: "Example" },
+    ...more,
+  });
+
+describe("choosing what to add", () => {
+  beforeEach(() => {
+    library.kinds = [
+      kind("notes", "Notes"),
+      kind("mail", "Mail", { hasAuthFlow: true, provider: { id: "example", name: "Example" } }),
+      kind("steps", "Steps", { pushBased: true, setupGuide: "steps" }),
+      kind("silent", "Silent", { pushBased: true }),
+      kind("lab", "Lab", { experimental: true }),
+    ];
+  });
+
+  it("groups the kinds, leaves out those nobody can add here and says what is there", async () => {
+    library.sources = [source("mail", { accountId: "a" }), source("mail", { accountId: "b" })];
+    await open();
+    const titles = ui
+      .all()
+      .filter(({ kind: type }) => type === "group")
+      .map(({ props }) => props.title);
+    expect(titles.filter((title) => title !== "More connections")).toEqual([
+      "On your computers",
+      "Online accounts",
+      "Apps and devices",
+      "Experimental",
+    ]);
+    expect(ui.find("add-source-silent")).toBeUndefined();
+    expect(ui.get("add-source-mail").props.detail).toBe("2 accounts added");
+  });
+
+  it("opens the page of the one source of a kind there is", async () => {
+    library.sources = [source("mail", { enabled: false })];
+    await open();
+    expect(ui.get("add-source-mail").props.detail).toBe("Paused");
+    await ui.act("add-source-mail");
+    expect(ui.page.name).toBe("source-settings");
+    expect(ui.find("source-settings-resume")).toBeDefined();
+  });
+
+  it("lists the accounts of a kind that has several, and adds another from there", async () => {
+    library.sources = ["maya@example.com", "team@example.org"].map((accountId) =>
+      source("mail", { accountId }),
+    );
+    await open();
+    await ui.act("add-source-mail");
+    expect(ui.page.name).toBe("added-sources");
+    expect(ui.get("added-source-mail:maya@example.com").props.title).toBe("maya@example.com");
+    await ui.act("added-source-mail:team@example.org");
+    expect(ui.page.props.subtitle).toBe("team@example.org");
+    app.nav.back();
+    await ui.settle();
+    await ui.act("added-sources-another");
+    expect(ui.page.props.title).toBe("Connect Mail");
+  });
+
+  it("takes a kind of which only history is left for one that is not there", async () => {
+    library.sources = [source("mail", { archived: true })];
+    await open();
+    expect(ui.get("add-source-mail").props.detail).toBeUndefined();
+    await ui.act("add-source-mail");
+    expect(ui.page.props.title).toBe("Connect Mail");
+  });
+
+  it("finds a kind by its provider and says when there is none", async () => {
+    await open();
+    await ui.act("add-source-search", "change", "example");
+    expect(ui.find("add-source-mail")).toBeDefined();
+    expect(ui.find("add-source-lab")).toBeUndefined();
+    await ui.act("add-source-search", "change", "zebra");
+    expect(ui.text()).toContain("No source matches “zebra”");
+  });
+
+  it("says that it is still finding sources until a computer names its own", async () => {
+    const all = library.kinds;
+    library.kinds = [kind("web", "Web", { gatewayHosted: true, setupGuide: "web" })];
+    await open();
+    expect(ui.get("add-source-loading").props.kind).toBe("working");
+    expect(ui.find("add-source-web")).toBeDefined();
+    await ui.act("add-source-search", "change", "example");
+    expect(ui.text()).not.toContain("No source matches");
+    library.kinds = [...library.kinds, ...all];
+    await pass(ui, 5_000);
+    expect(ui.find("add-source-loading")).toBeUndefined();
+    expect(ui.find("add-source-mail")).toBeDefined();
+  });
+
+  it("leads to Devices for what lives on another system", async () => {
+    await open();
+    expect(ui.get("add-source-devices").props.subtitle).toContain("only on a Mac, an iPhone");
+    await ui.act("add-source-devices");
+    expect(app.nav.place).toBe("devices");
+  });
+});
+
+describe("a source on a computer", () => {
+  const folder = {
+    name: "folder",
+    label: "Folder",
+    type: "path",
+    required: true,
+    scope: "member",
+  };
+
+  it("takes a folder chosen here, checks it where it is and adds the source", async () => {
+    library.kinds = [kind("notes", "Notes", { params: [folder], hasAuthFlow: true })];
+    library.on("POST", "/admin/auth-flows", { flowId: "f1" });
+    library.on("GET", FLOW, { state: "completed", resolvedAccountId: "vault" });
+    await open("notes");
+    expect(ui.get("source-setup-continue").props.title).toBe("Connect");
+    await ui.act("source-setup-continue");
+    expect(ui.get("source-param-folder").props.error).toBe("Enter folder.");
+    ui.results.set("pickFolder", ["/home/maya/Notes"]);
+    await ui.act("source-param-folder-browse");
+    await ui.act("source-setup-continue");
+    expect(library.to("POST", "/admin/sources/validate-param")[0]!.body).toEqual({
+      descriptorId: "notes",
+      deviceId: HERE,
+      paramName: "folder",
+      value: "/home/maya/Notes",
+    });
+    expect(added()).toEqual([
+      {
+        descriptorId: "notes",
+        deviceId: HERE,
+        accountIds: ["vault"],
+        params: { folder: "/home/maya/Notes" },
+      },
+    ]);
+    expect(ui.page.props.title).toBe("Notes is connected");
+    await ui.act("source-setup-done");
+    expect(ui.page.name).toBe("sources");
+  });
+
+  it("adds each chosen folder to a list of them", async () => {
+    const roots = { name: "roots", label: "Folders to index", type: "string", required: true };
+    const of = { kind: "path", label: "Folder", mustExist: "directory" };
+    const settings = [{ name: "roots", label: "Folders to index", kind: "list", of }];
+    library.kinds = [kind("files", "Files", { params: [roots], settings })];
+    await open("files");
+    expect(ui.get("source-param-roots").props.input).toBe("multiline");
+    ui.results.set("pickFolder", ["/home/maya/Garden"]);
+    await ui.act("source-param-roots-browse");
+    ui.results.set("pickFolder", ["/home/maya/Kitchen"]);
+    await ui.act("source-param-roots-browse");
+    await ui.act("source-setup-continue");
+    expect(added()).toMatchObject([{ params: { roots: "/home/maya/Garden\n/home/maya/Kitchen" } }]);
+  });
+
+  it("shows beside the field what the computer says is wrong with it", async () => {
+    library.kinds = [kind("notes", "Notes", { params: [folder] })];
+    library.on("POST", "/admin/sources/validate-param", {
+      valid: false,
+      error: "That folder doesn’t exist.",
+    });
+    await open("notes");
+    await ui.act("source-param-folder", "change", "/nowhere");
+    await ui.act("source-setup-continue");
+    expect(ui.get("source-param-folder").props.error).toBe("That folder doesn’t exist.");
+    expect(added()).toEqual([]);
+  });
+
+  it("offers another computer, whose folders cannot be chosen here", async () => {
+    library.devices.push(computer(THERE, "Studio"));
+    library.kinds = [
+      kind("notes", "Notes", {
+        params: [folder],
+        devices: [
+          { id: HERE, name: "Desk" },
+          { id: THERE, name: "Studio" },
+        ],
+      }),
+    ];
+    await open("notes");
+    await ui.act("source-param-folder", "change", "/here");
+    await ui.act("source-setup-computer", "change", THERE);
+    expect(ui.get("source-param-folder").props.value).toBe("");
+    expect(ui.find("source-param-folder-browse")).toBeUndefined();
+    await ui.act("source-param-folder", "change", "/there");
+    await ui.act("source-setup-continue");
+    expect(added()).toMatchObject([{ deviceId: THERE, params: { folder: "/there" } }]);
+  });
+
+  it("says plainly that this computer can’t collect what only another one can", async () => {
+    library.devices.push(computer(THERE, "Studio"));
+    library.kinds = [kind("reminders", "Reminders", { devices: [{ id: THERE, name: "Studio" }] })];
+    await open("reminders");
+    expect(ui.get("source-setup-elsewhere").props.text).toBe(
+      "This computer can’t collect Reminders. Studio can, and what it collects is searchable here too.",
+    );
+  });
+
+  it("waits for a computer that can collect it, and goes on when one is there", async () => {
+    await open("reminders");
+    expect(ui.get("source-setup-unavailable").props.title).toContain("No computer that is on");
+    library.kinds = [kind("reminders", "Reminders")];
+    await pass(ui, 60_000);
+    expect(ui.find("source-setup-continue")).toBeDefined();
+  });
+
+  it("applies the settings chosen while adding, and checks them first", async () => {
+    library.kinds = [
+      kind("notes", "Notes", {
+        settings: [{ name: "depth", kind: "number", label: "Depth", min: 1 }],
+        frameworkSettings: [{ name: "maxAge", kind: "string", label: "Keep for" }],
+      }),
+    ];
+    await open("notes");
+    await ui.act("source-setting-depth", "change", "0");
+    await ui.act("source-setting-maxAge", "change", "1y");
+    await ui.act("source-setup-continue");
+    expect(ui.get("source-setting-depth").props.error).toBe("Depth must be at least 1.");
+    await ui.act("source-setting-depth", "change", "3");
+    await ui.act("source-setup-continue");
+    expect(added()).toMatchObject([{ params: { depth: "3" }, settings: { maxAge: "1y" } }]);
+  });
+
+  it("says why the library refused, and tries again", async () => {
+    library.kinds = [kind("notes", "Notes")];
+    library.on("POST", ADD, () => {
+      throw refusal(502);
+    });
+    await open("notes");
+    await ui.act("source-setup-continue");
+    expect(ui.get("source-auth-attention").props.title).toBe("Couldn’t connect Notes");
+    library.on("POST", ADD, {});
+    await ui.act("source-recovery-sign-in");
+    expect(ui.page.props.title).toBe("Notes is connected");
+  });
+
+  it("waits for permission and moves on by itself once it is given", async () => {
+    let status = "denied";
+    library.kinds = [kind("notes", "Notes", { permissionRequirements: [{}] })];
+    library.on("POST", "/admin/sources/permissions", () => ({
+      status,
+      requirements: [{ kind: "full-disk", summary: "Read the notes database", blocking: true }],
+    }));
+    await open("notes");
+    await ui.act("source-setup-continue");
+    expect(ui.get("collection-access-denied").props.title).toBe(
+      "Allow Omnesis to read Notes on this computer",
+    );
+    expect(ui.text()).toContain("Read the notes database.");
+    status = "readable";
+    await pass(ui, 10_000);
+    expect(ui.page.props.title).toBe("Notes is connected");
+  });
+
+  it("names a source on this computer that cannot be checked, and checks again when asked", async () => {
+    let answers = false;
+    library.kinds = [kind("notes", "Notes", { permissionRequirements: [{}] })];
+    library.on("POST", "/admin/sources/permissions", () => {
+      if (!answers) throw refusal(502);
+      return {
+        status: "readable",
+        requirements: [{ kind: "full-disk", summary: "Read the notes database", blocking: true }],
+      };
+    });
+    await open("notes");
+    await ui.act("source-setup-continue");
+    expect(ui.get("collection-access-unavailable").props).toMatchObject({
+      title: "Can’t check access to Notes",
+      message: "Omnesis keeps checking access on this computer.",
+    });
+    answers = true;
+    await ui.act("collection-access-retry");
+    expect(ui.page.props.title).toBe("Notes is connected");
+  });
+
+  it("asks to wake another computer that cannot be checked", async () => {
+    library.devices = [computer(HERE, "Desk"), computer(THERE, "Studio")];
+    library.kinds = [
+      kind("notes", "Notes", {
+        permissionRequirements: [{}],
+        devices: [{ id: THERE, name: "Studio" }],
+      }),
+    ];
+    library.on("POST", "/admin/sources/permissions", () => {
+      throw refusal(502);
+    });
+    await open("notes");
+    await ui.act("source-setup-continue");
+    expect(ui.get("collection-access-unavailable").props.message).toBe(
+      "Make sure Studio is on and awake. Omnesis keeps checking.",
+    );
+    expect(ui.find("collection-access-retry")).toBeUndefined();
+  });
+});
+
+describe("a source with accounts", () => {
+  it("signs in with the browser and adds the account", async () => {
+    library.kinds = [mail()];
+    const flow = signIn(redirect());
+    await open("mail");
+    expect(ui.get("source-setup-continue").props.title).toBe("Sign in with Example");
+    await ui.act("source-setup-continue");
+    expect(opened()).toEqual([SIGN_IN]);
+    expect(ui.get("source-auth-waiting").props.label).toBe("Sign in to Example");
+    await ui.act("source-auth-reopen");
+    expect(opened()).toHaveLength(2);
+    await flow.say({
+      state: "completed",
+      resolvedAccountIds: ["maya@example.com"],
+      resolvedNotices: [{ title: "Shared folders are not included." }],
+    });
+    expect(added()).toMatchObject([{ accountIds: ["maya@example.com"] }]);
+    expect(ui.text()).toContain("Shared folders are not included.");
+  });
+
+  it("hands the link to the computer that collects, and opens nothing here unasked", async () => {
+    library.devices = [computer(HERE, "Desk"), computer(THERE, "Studio")];
+    library.kinds = [mail({ devices: [{ id: THERE, name: "Studio" }] })];
+    const flow = signIn(redirect({ via: "loopback" }));
+    await open("mail");
+    await ui.act("source-setup-continue");
+    expect(opened()).toEqual([]);
+    expect(ui.get("source-auth-elsewhere").props).toMatchObject({
+      kind: "attention",
+      title: "Finish this sign-in on Studio",
+    });
+    await ui.act("source-auth-copy-link");
+    expect(ui.calls).toContainEqual({ method: "copyText", params: { text: SIGN_IN } });
+    expect(ui.find("source-auth-answer")).toBeUndefined();
+    await ui.act("source-auth-open");
+    expect(opened()).toEqual([SIGN_IN]);
+    await flow.say({ state: "completed", resolvedAccountIds: ["maya@example.com"] });
+    expect(added()).toMatchObject([{ accountIds: ["maya@example.com"] }]);
+  });
+
+  it("keeps a sign-in that returns to this computer in its own browser", async () => {
+    library.kinds = [mail()];
+    signIn(redirect({ via: "loopback" }));
+    await open("mail");
+    await ui.act("source-setup-continue");
+    expect(opened()).toEqual([SIGN_IN]);
+    expect(ui.find("source-auth-elsewhere")).toBeUndefined();
+  });
+
+  it("takes the address of the page when another computer collects", async () => {
+    library.devices = [computer(HERE, "Desk"), computer(THERE, "Studio")];
+    library.kinds = [mail({ devices: [{ id: THERE, name: "Studio" }] })];
+    const report = redirect({ via: "loopback" });
+    signIn({ ...report, pendingChallenge: { ...report.pendingChallenge, expectsAnswer: true } });
+    library.on("POST", `${FLOW}/code`, {});
+    await open("mail");
+    await ui.act("source-setup-continue");
+    expect(ui.text()).toContain("Continue here anyway");
+    expect(ui.get("source-auth-submit").props.disabled).toBe(true);
+    await ui.act("source-auth-answer", "change", " http://127.0.0.1:3000/?code=abc ");
+    await ui.act("source-auth-submit");
+    expect(library.to("POST", `${FLOW}/code`)[0]!.body).toEqual({
+      code: "http://127.0.0.1:3000/?code=abc",
+    });
+  });
+
+  it("asks for a code, refuses one that looks wrong and sends it as declared", async () => {
+    library.kinds = [mail()];
+    signIn({
+      state: "pending",
+      pendingChallenge: {
+        id: "c2",
+        expectsAnswer: true,
+        challenge: {
+          kind: "code",
+          title: "Enter the code we sent",
+          pattern: "^\\d{6}$",
+          patternHint: "Six digits.",
+        },
+      },
+    });
+    library.on("POST", `${FLOW}/answer`, {});
+    await open("mail");
+    await ui.act("source-setup-continue");
+    await ui.act("source-auth-answer", "change", "12");
+    await ui.act("source-auth-submit");
+    expect(ui.get("source-auth-refused").props.title).toBe("Six digits.");
+    await ui.act("source-auth-answer", "change", "123456");
+    await ui.act("source-auth-submit");
+    expect(library.to("POST", `${FLOW}/answer`)[0]!.body).toEqual({
+      challengeId: "c2",
+      answer: { code: "123456" },
+    });
+  });
+
+  it("asks several questions at once, with their own kinds of answer", async () => {
+    library.kinds = [mail()];
+    signIn({
+      state: "pending",
+      pendingChallenge: {
+        id: "c3",
+        expectsAnswer: true,
+        challenge: {
+          kind: "fields",
+          title: "Your server",
+          fields: [
+            { name: "host", label: "Server", type: "string", required: true },
+            { name: "password", label: "Password", type: "secret", required: true },
+            { name: "port", label: "Port", type: "number" },
+          ],
+          prefill: { host: "mail.example.com" },
+        },
+      },
+    });
+    library.on("POST", `${FLOW}/answer`, {});
+    await open("mail");
+    await ui.act("source-setup-continue");
+    expect(ui.get("source-auth-answer-password").props.input).toBe("secret");
+    expect(ui.get("source-auth-submit").props.disabled).toBe(true);
+    await ui.act("source-auth-answer-password", "change", "invented");
+    await ui.act("source-auth-answer-port", "change", "993");
+    await ui.act("source-auth-submit");
+    expect(library.to("POST", `${FLOW}/answer`)[0]!.body).toMatchObject({
+      answer: { host: "mail.example.com", password: "invented", port: 993 },
+    });
+  });
+
+  it("draws the code that a phone scans, and takes it away once it was scanned", async () => {
+    library.kinds = [mail()];
+    const flow = signIn({
+      state: "pending",
+      pendingChallenge: {
+        id: "c4",
+        expectsAnswer: false,
+        challenge: { kind: "qr", title: "Scan with the app", data: "invented-code" },
+      },
+    });
+    await open("mail");
+    await ui.act("source-setup-continue");
+    const modules = ui.get("source-auth-qr").props.modules as string[];
+    expect(modules.length).toBeGreaterThanOrEqual(21);
+    expect(modules.every((line) => line.length === modules.length)).toBe(true);
+    await flow.say({
+      state: "pending",
+      pendingChallenge: {
+        id: "c5",
+        expectsAnswer: false,
+        challenge: { kind: "wait", title: "Code scanned. Finishing the connection…" },
+      },
+    });
+    expect(ui.find("source-auth-qr")).toBeUndefined();
+    expect(ui.get("source-auth-waiting").props.label).toBe(
+      "Code scanned. Finishing the connection…",
+    );
+  });
+
+  it("says what to do in a step that waits, and opens its page when asked", async () => {
+    library.kinds = [mail()];
+    const wait = (more: object) => ({
+      state: "pending",
+      pendingChallenge: {
+        id: "c6",
+        expectsAnswer: false,
+        challenge: {
+          kind: "wait",
+          title: "Open Example in a tab",
+          instructions: "Open the inbox; the sign-in continues on its own.",
+          ...more,
+        },
+      },
+    });
+    const flow = signIn(wait({ url: "https://inbox.example.com/" }));
+    await open("mail");
+    await ui.act("source-setup-continue");
+    expect(ui.get("source-auth-waiting").props.label).toBe("Open Example in a tab");
+    expect(ui.text()).toContain("Open the inbox; the sign-in continues on its own.");
+    expect(opened()).toEqual([]);
+    await ui.act("source-auth-browse");
+    expect(opened()).toEqual(["https://inbox.example.com/"]);
+    await flow.say(wait({ url: "file:///etc/hosts" }));
+    expect(ui.find("source-auth-browse")).toBeUndefined();
+  });
+
+  it("offers the page that a question refers to", async () => {
+    library.kinds = [mail()];
+    signIn({
+      state: "pending",
+      pendingChallenge: {
+        id: "c7",
+        expectsAnswer: true,
+        challenge: { kind: "code", title: "Enter the code", url: "https://code.example.com/" },
+      },
+    });
+    await open("mail");
+    await ui.act("source-setup-continue");
+    await ui.act("source-auth-browse");
+    expect(opened()).toEqual(["https://code.example.com/"]);
+    expect(ui.find("source-auth-answer")).toBeDefined();
+  });
+
+  it("only adds the source again when that failed after the sign-in worked", async () => {
+    library.kinds = [mail()];
+    const flow = signIn(redirect());
+    library.on("POST", ADD, () => {
+      throw refusal(502);
+    });
+    await open("mail");
+    await ui.act("source-setup-continue");
+    await flow.say({ state: "completed", resolvedAccountId: "maya@example.com" });
+    expect(ui.get("source-auth-attention").props.title).toBe("Couldn’t finish connecting Mail");
+    library.on("POST", ADD, {});
+    await ui.act("source-recovery-registration");
+    expect(library.to("POST", "/admin/auth-flows")).toHaveLength(1);
+    expect(added()).toHaveLength(2);
+    expect(added()[1]).toMatchObject({ accountIds: ["maya@example.com"] });
+    expect(ui.page.props.title).toBe("Mail is connected");
+  });
+
+  it("signs in anew after the owner changed what they entered", async () => {
+    library.kinds = [mail()];
+    const flow = signIn(redirect());
+    library.on("POST", ADD, () => {
+      throw refusal(502);
+    });
+    await open("mail");
+    await ui.act("source-setup-continue");
+    await flow.say({ state: "completed", resolvedAccountId: "maya@example.com" });
+    await ui.act("source-setup-form");
+    await ui.act("source-setup-continue");
+    expect(library.to("POST", "/admin/auth-flows")).toHaveLength(2);
+  });
+
+  it("opens the library’s page for a sign-in that only works inside a browser", async () => {
+    library.kinds = [mail()];
+    signIn({
+      state: "pending",
+      pendingChallenge: {
+        id: "c5",
+        expectsAnswer: true,
+        challenge: { kind: "widget", title: "Connect" },
+      },
+    });
+    await open("mail");
+    await ui.act("source-setup-continue");
+    await ui.act("source-auth-portal");
+    expect(opened()).toEqual(["https://library.example.com/portal/sources/add/mail"]);
+  });
+
+  it("says why a sign-in ended, tries again, and withdraws one that is cancelled", async () => {
+    library.kinds = [mail()];
+    const flow = signIn(redirect());
+    await open("mail");
+    await ui.act("source-setup-continue");
+    await flow.say({
+      state: "error",
+      errorDetail: { code: "expired", remedy: "The page expired. Sign in again." },
+    });
+    expect(ui.get("source-auth-attention").props.message).toBe("The page expired. Sign in again.");
+    await flow.say(redirect());
+    await ui.act("source-recovery-sign-in");
+    await ui.act("source-cancel-sign-in");
+    expect(library.to("POST", `${FLOW}/cancel`)).toHaveLength(1);
+    expect(ui.find("source-setup-continue")).toBeDefined();
+  });
+
+  it("offers no second try the provider would end in the same way", async () => {
+    library.kinds = [mail()];
+    signIn({ state: "error", errorDetail: { code: "denied", remedy: "Your provider said no." } });
+    await open("mail");
+    await ui.act("source-setup-continue");
+    expect(ui.find("source-recovery-sign-in")).toBeUndefined();
+    expect(ui.find("source-recovery-account")).toBeDefined();
+  });
+
+  it("withdraws the sign-in when its page is left, and adds nothing", async () => {
+    library.kinds = [mail()];
+    const flow = signIn(redirect());
+    await open("mail");
+    await ui.act("source-setup-continue");
+    app.show("devices");
+    await ui.settle();
+    expect(library.to("POST", `${FLOW}/cancel`)).toHaveLength(1);
+    await flow.say({ state: "completed", resolvedAccountId: "maya@example.com" });
+    expect(added()).toEqual([]);
+  });
+
+  it("connects the accounts chosen among those the computer already has", async () => {
+    library.kinds = [mail({ hasDiscover: true })];
+    library.sources = [source("mail", { accountId: "old@example.com" })];
+    library.on("POST", "/admin/sources/discover", {
+      accounts: ["team@example.com", "maya@example.com", "old@example.com"],
+    });
+    await open("mail");
+    await ui.act("source-setup-continue");
+    expect(ui.find("source-account-old@example.com")).toBeUndefined();
+    await ui.act("source-account-team@example.com", "change", false);
+    await ui.act("source-accounts-connect");
+    expect(added()).toMatchObject([{ accountIds: ["maya@example.com"] }]);
+  });
+
+  it("walks through the provider’s key, checks it and stores it before signing in", async () => {
+    library.kinds = [
+      mail({
+        credentials: {
+          fileKey: "example",
+          required: true,
+          fields: [
+            { name: "id", label: "Client ID", pattern: "^id-" },
+            { name: "secret", label: "Client secret", secret: true },
+          ],
+          wizard: {
+            intro: "Example needs a key of your own",
+            why: "It keeps your access yours.",
+            estMinutes: 3,
+            steps: [
+              {
+                kind: "open-url",
+                title: "Open the console",
+                body: "Create a key.",
+                url: "https://console.example.com/keys",
+              },
+              { kind: "text", title: "Copy it", body: "Keep the page open." },
+            ],
+          },
+        },
+      }),
+    ];
+    library.on("GET", "/admin/credentials", {
+      items: [{ fileKey: "example", configured: false }],
+    });
+    library.on("POST", "/admin/credentials/example", {});
+    const flow = signIn(redirect());
+    await open("mail");
+    await ui.act("source-setup-continue");
+    await ui.act("source-credentials-open");
+    expect(opened()).toEqual(["https://console.example.com/keys"]);
+    await ui.act("source-credentials-next");
+    await ui.act("source-credentials-next");
+    await ui.act("source-credentials-id", "change", "wrong");
+    await ui.act("source-credentials-connect");
+    expect(ui.get("source-credentials-id").props.error).toContain("Client ID");
+    expect(ui.get("source-credentials-secret").props.error).toBe("Enter the Client secret.");
+    await ui.act("source-credentials-id", "change", "id-1");
+    await ui.act("source-credentials-secret", "change", "invented");
+    await ui.act("source-credentials-connect");
+    expect(library.to("POST", "/admin/credentials/example")[0]!.body).toEqual({
+      deviceId: HERE,
+      fields: { id: "id-1", secret: "invented" },
+    });
+    await flow.say({ state: "completed", resolvedAccountId: "maya@example.com" });
+    expect(added()).toHaveLength(1);
+  });
+});
+
+describe("an account that is already in the library", () => {
+  const ways = async (more: object): Promise<void> => {
+    library.devices.push(computer(THERE, "Studio"));
+    library.kinds = [kind("notes", "Notes")];
+    library.sources = [source("notes", { deviceId: THERE, ...more })];
+    await open("notes");
+    await ui.act("source-setup-continue");
+  };
+
+  it("is collected here too when several computers may", async () => {
+    library.on("POST", "/admin/sources/notes:local/members", {});
+    await ways({ multiDeviceMode: "replicated", members: [THERE] });
+    expect(library.to("POST", "/admin/sources/notes:local/members")[0]!.body).toEqual({
+      deviceId: HERE,
+    });
+    expect(added()).toEqual([]);
+  });
+
+  it.each([
+    { members: [THERE], names: undefined },
+    { members: [THERE, HERE], names: "notes:local" },
+  ])("checks access as a source of this computer only when it is one: $names", async (known) => {
+    library.devices.push(computer(THERE, "Studio"));
+    library.kinds = [kind("notes", "Notes", { permissionRequirements: [{}] })];
+    library.sources = [
+      source("notes", { deviceId: THERE, multiDeviceMode: "replicated", members: known.members }),
+    ];
+    library.on("POST", "/admin/sources/permissions", {
+      status: "readable",
+      requirements: [{ kind: "selected-folder", summary: "Read the folder", blocking: true }],
+    });
+    library.on("POST", "/admin/sources/notes:local/members", {});
+    await open("notes");
+    await ui.act("source-setup-continue");
+    const asked = library.to("POST", "/admin/sources/permissions").at(-1)!.body;
+    expect((asked as { sourceId?: string }).sourceId).toBe(known.names);
+  });
+
+  it("gives a source that may still be loading time before saying it cannot be checked", async () => {
+    let status = "unavailable";
+    library.kinds = [kind("notes", "Notes", { permissionRequirements: [{}] })];
+    library.sources = [source("notes", { deviceId: HERE })];
+    library.on("POST", "/admin/sources/permissions", ({ body }) => ({
+      status: (body as { sourceId?: string }).sourceId === undefined ? "readable" : status,
+      requirements: [{ kind: "full-disk", summary: "Read the notes database", blocking: true }],
+    }));
+    await open("notes");
+    await ui.act("source-setup-continue");
+    expect(ui.find("collection-access-checking")).toBeDefined();
+    await pass(ui, 9_000);
+    expect(ui.find("collection-access-checking")).toBeDefined();
+    await pass(ui, 9_000);
+    expect(ui.find("collection-access-unavailable")).toBeDefined();
+    status = "denied";
+    await pass(ui, 4_000);
+    expect(ui.find("collection-access-denied")).toBeDefined();
+  });
+
+  it("moves here only after the owner agrees, against the version they saw", async () => {
+    library.on("GET", "/admin/sources/notes:local", () => ({
+      source: library.sources[0],
+      revision: "r3",
+    }));
+    library.on("PATCH", "/admin/sources/notes:local", {});
+    await ways({});
+    expect(ui.get("source-move-title").props.text).toMatch(/^Move .+ to this computer\?$/);
+    expect(library.to("PATCH", "/admin/sources/notes:local")).toEqual([]);
+    await ui.act("source-move-confirm");
+    expect(library.to("PATCH", "/admin/sources/notes:local")[0]!.body).toEqual({
+      deviceId: HERE,
+      expectedRevision: "r3",
+    });
+  });
+
+  it("resumes when it was only paused", async () => {
+    library.on("PATCH", "/admin/sources/notes:local", {});
+    await ways({ deviceId: HERE, enabled: false });
+    expect(library.to("PATCH", "/admin/sources/notes:local")[0]!.body).toEqual({ enabled: true });
+  });
+});
+
+describe("an account that is added again with a new sign-in", () => {
+  const addAgain = async (more: object): Promise<void> => {
+    library.kinds = [mail()];
+    library.sources = [source("mail", { accountId: "maya@example.com", ...more })];
+    const flow = signIn(redirect());
+    library.on("POST", "/admin/sources/reauth-finalize", {});
+    await open("mail");
+    await ui.act("source-setup-continue");
+    await flow.say({ state: "completed", resolvedAccountId: "maya@example.com" });
+  };
+
+  it("goes on with the new sign-in where it is collected already", async () => {
+    await addAgain({});
+    expect(library.to("POST", "/admin/sources/reauth-finalize")[0]!.body).toMatchObject({
+      deviceId: HERE,
+      accountId: "maya@example.com",
+      sourceType: "mail",
+    });
+    expect(added()).toEqual([]);
+    expect(ui.find("source-setup-added")).toBeDefined();
+  });
+
+  it("only resumes when it was paused", async () => {
+    library.on("PATCH", "/admin/sources/mail:maya@example.com", {});
+    await addAgain({ enabled: false });
+    expect(library.to("PATCH", "/admin/sources/mail:maya@example.com")[0]!.body).toEqual({
+      enabled: true,
+    });
+    expect(library.to("POST", "/admin/sources/reauth-finalize")).toEqual([]);
+  });
+});
+
+describe("signing in again", () => {
+  const again = async (): Promise<void> => {
+    library.kinds = [
+      kind("mail", "Mail", { hasAuthFlow: true, provider: { id: "example", name: "Example" } }),
+    ];
+    library.sources = [source("mail", { accountId: "maya@example.com" })];
+    library.health = [{ sourceId: "mail:maya@example.com", state: "needs-auth" }];
+    library.on("POST", "/admin/sources/reauth-finalize", {});
+    ({ app, ui } = await openTestApp(collectingState));
+    app.show("sources");
+    await ui.settle();
+    await ui.act(`source-reauth-mail:maya@example.com-${HERE}`);
+  };
+
+  it("starts at once and restores every source of the account", async () => {
+    const flow = signIn(redirect());
+    await again();
+    const [start] = library.to("POST", "/admin/auth-flows") as StubRequest[];
+    expect(start!.body).toMatchObject({ accountId: "maya@example.com", deviceId: HERE });
+    await flow.say({ state: "completed", resolvedAccountId: "maya@example.com" });
+    expect(library.to("POST", "/admin/sources/reauth-finalize")[0]!.body).toEqual({
+      deviceId: HERE,
+      providerType: "example",
+      accountId: "maya@example.com",
+      sourceType: "mail",
+    });
+  });
+
+  it("refuses another account without touching the source", async () => {
+    const flow = signIn(redirect());
+    await again();
+    await flow.say({ state: "completed", resolvedAccountId: "other@example.com" });
+    expect(ui.get("source-auth-attention").props.message).toContain("a different account");
+    expect(library.to("POST", "/admin/sources/reauth-finalize")).toEqual([]);
+    await flow.say(redirect());
+    await ui.act("source-recovery-sign-in");
+    expect(library.to("POST", "/admin/auth-flows")).toHaveLength(2);
+  });
+
+  it("only restores the source again when that failed after the sign-in worked", async () => {
+    const flow = signIn(redirect());
+    await again();
+    library.on("POST", "/admin/sources/reauth-finalize", () => {
+      throw refusal(502);
+    });
+    await flow.say({ state: "completed", resolvedAccountId: "maya@example.com" });
+    library.on("POST", "/admin/sources/reauth-finalize", {});
+    await ui.act("source-recovery-registration");
+    expect(library.to("POST", "/admin/auth-flows")).toHaveLength(1);
+    expect(library.to("POST", "/admin/sources/reauth-finalize")).toHaveLength(2);
+    expect(ui.find("source-setup-added")).toBeDefined();
+  });
+
+  it("leads to the library’s list of sources for a sign-in that only works in a browser", async () => {
+    signIn({ state: "awaiting-user", widget: { kind: "example", payload: {} } });
+    await again();
+    expect(ui.get("source-auth-browser").props.message).toContain(
+      "Sign in again on your library’s page",
+    );
+    await ui.act("source-auth-portal");
+    expect(opened()).toEqual(["https://library.example.com/portal/sources"]);
+  });
+});
+
+describe("a source that an app or the browser sends", () => {
+  it("shows its guide and pairs the extension on the same page", async () => {
+    library.kinds = [
+      kind("pages", "Web pages", {
+        pushBased: true,
+        setupGuideContent: {
+          version: 1,
+          title: "Install the extension",
+          paragraphs: ["Add it to your browser."],
+          links: [{ label: "Install", url: "https://extension.example.com/" }],
+          pairing: { deviceKind: "browser", label: "Pair it" },
+        },
+      }),
+    ];
+    library.on("GET", "/admin/cloud-relay", { enabled: false });
+    library.on("POST", "/admin/devices/pair", {
+      pairingCode: "ABCD-1234",
+      expiresAt: Date.now() + 600_000,
+    });
+    library.on("DELETE", "/admin/devices/pair", {});
+    await open("pages");
+    await ui.act("source-guide-link-0");
+    expect(opened()).toEqual(["https://extension.example.com/"]);
+    await ui.act("inline-pairing-create");
+    expect(library.to("POST", "/admin/devices/pair")[0]!.body).toEqual({ kind: "browser" });
+    expect(ui.text()).toContain("ABCD-1234");
+    expect(ui.text()).toContain("https://library.example.com");
+  });
+
+  it("sends the owner to the library’s page when the guide is not one to show", async () => {
+    library.kinds = [
+      kind("pages", "Web pages", {
+        setupGuideContent: {
+          version: 1,
+          title: "Install",
+          paragraphs: ["Do."],
+          links: [{ label: "Install", url: "http://insecure.example.com/" }],
+        },
+      }),
+    ];
+    await open("pages");
+    await ui.act("source-guide-portal");
+    expect(opened()).toEqual(["https://library.example.com/portal/sources/add/pages"]);
+  });
+});

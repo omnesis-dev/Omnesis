@@ -286,9 +286,12 @@
         </p>
         <p>
           A reviewed answer can be shared with details removed only when it still answers the
-          request. If reducing a requested detail would leave the question unanswered, Omnesis holds
-          the original answer for your approval, even when the policy calls for reduction. A policy
-          that forbids release even with approval still blocks it.
+          request. The reduced answer is reviewed again, and anything more the policy requires
+          removing is removed, before it is shared. If the review keeps asking for changes, Omnesis
+          holds the answer for your approval. If reducing a requested detail would leave the
+          question unanswered, Omnesis holds the original answer for your approval, even when the
+          policy calls for reduction. A policy that forbids release even with approval still blocks
+          it.
         </p>
         <p>
           When an MCP Answer needs approval, the external agent is instructed to tell you to approve
@@ -434,23 +437,24 @@
 
         <h3 id="managing-access">Managing access levels and connections</h3>
         <p>
-          <strong>Settings → Access</strong> in the portal lists each access level followed by the
-          connections and <a href="setup#device-access-level">integrations</a> that use it. A level
-          shows its permissions, the sources it reaches, and its privacy policy. A connection shows
-          its name, ID, the app it signed in from, when it was last used, and its sign-ins.
-          Permissions and connection details are always visible within each access level card.
+          <strong>Settings → Access</strong> in the portal and the iOS and Android apps lists each
+          access level followed by the connections and
+          <a href="setup#device-access-level">integrations</a> that use it. A level shows its
+          permissions, the sources it reaches, and its privacy policy. A connection shows its name,
+          ID, the app it signed in from, when it was last used, and its sign-ins: always visible
+          within each access level card in the portal, and on the connection's own page in the apps.
           <code>omnesis access levels</code> prints the same list from the CLI.
         </p>
         <p>
-          In the portal and the iOS and Android apps, open <strong>Settings → Access</strong> to
-          view connections and create or edit access levels. If the app or gateway lacks mobile
-          level editing, use the portal for those changes. You can still approve an MCP connection
-          on a paired phone. Creation guides you through permissions, source accounts, access to new
-          sources and Answer's privacy policy, then asks you to review and name the level. Questions
-          that do not apply to the selected permissions are skipped. The portal keeps the flow
-          within Settings → Access, with its navigation available throughout. The final review
-          groups the selected permissions and sources; editing a level shows only changed settings
-          before saving. Changes apply to every connection using that level.
+          You create and edit access levels, and rename, move and remove connections, in any of
+          them. A gateway older than the app may take only some of these from a phone: the app then
+          leaves the others out or says that the gateway needs an update, and the portal still makes
+          them. Creation guides you through permissions, source accounts, access to new sources and
+          Answer's privacy policy, then asks you to review and name the level. Questions that do not
+          apply to the selected permissions are skipped. The portal keeps the flow within Settings →
+          Access, with its navigation available throughout. The final review groups the selected
+          permissions and sources; editing a level shows only changed settings before saving.
+          Changes apply to every connection using that level.
         </p>
         <ul>
           <li>
@@ -467,7 +471,9 @@
           <li>
             <strong>Rename, move, or remove a connection</strong>. Moving it to a new level starts
             that level from the connection's current permissions. Removing one connection leaves
-            every other connection working.
+            every other connection working, and keeps its access level unless you choose to delete
+            that too, which is offered when nothing else uses it. In the apps, open the connection
+            first.
           </li>
         </ul>
 
@@ -564,9 +570,11 @@
           the keys the issuer publishes and says how many it could sign with, so a mistyped issuer
           shows before any call depends on it. The same dialog, reopened with
           <strong>Edit host…</strong> in the Agent hosts section, changes the host or unbinds the
-          connection. Under each bound connection, <strong>Name an agent</strong> gives an agent a
-          level or <strong>No access</strong> before it first calls. A level that allows more than
-          the connection's own level is marked, since a call gets only what both allow.
+          connection. In the iOS and Android apps, open the connection and choose
+          <strong>Agent host…</strong>, or <strong>Agent host and its agents</strong> once it is
+          bound. Under each bound connection, <strong>Name an agent</strong> gives an agent a level
+          or <strong>No access</strong> before it first calls. A level that allows more than the
+          connection's own level is marked, since a call gets only what both allow.
         </p>
         <p>
           Unbinding a connection, which gives every caller the connection's own level again, giving
@@ -578,7 +586,8 @@
           removing an agent onto nothing only narrow access and never ask.
         </p>
         <p>
-          The binding and the agents' levels are set from a portal session: bind a connection with
+          Setting the binding and the agents' levels takes a portal session or a paired phone's
+          token: bind a connection with
           <code>PUT /admin/access/connections/&lt;connection&gt;/host-identity</code> and a body of
           <code
             >{"issuer": "https://agents.example.com", "audience":
@@ -603,7 +612,8 @@
           same, and drops its binding.
         </p>
         <p>
-          Under Settings → Access → Agent hosts, each agent has its level or
+          Under Settings → Access → Agent hosts, or on the bound connection in the apps, each agent
+          has its level or
           <strong>No access</strong>, and while its person has a default,
           <strong>Remove</strong> asks whether the agent should get that default or be denied. Set a
           person's default there with <strong>Default for other agents</strong>, or with
@@ -862,12 +872,19 @@
 
         <h2 id="privacy-policy">Privacy policy</h2>
         <p>
+          The privacy reviewer uses the Agent model by default in a separate call without tools. To
+          use a different model, choose one under
+          <strong>Settings → Models → Privacy reviewer</strong>. Clearing that choice restores the
+          default. If the selected model is unavailable, Omnesis does not automatically release the
+          answer.
+        </p>
+        <p>
           A privacy policy is a named Markdown document that tells the privacy reviewer what an
-          Answer may release. Policies are listed in the portal under
-          <strong>Settings → Policies</strong>, and each opens on its own page for editing. Every
-          access level that uses a policy links to it from <strong>Settings → Access</strong>, and
-          one policy can serve several access levels. A new policy starts from a built-in template
-          or as a copy of an existing one.
+          Answer may release. Policies are listed under <strong>Settings → Policies</strong> in the
+          portal and in the iPhone and Android apps, and each opens on its own page for editing.
+          Every access level that uses a policy links to it from <strong>Settings → Access</strong>,
+          and one policy can serve several access levels. A new policy starts from a built-in
+          template or as a copy of an existing one.
         </p>
         <p>
           The built-in templates, from most to least protective, are <strong>Guarded</strong>,
@@ -901,27 +918,46 @@
           whole citations, and the answer is released with details removed.
         </p>
         <p>
-          The editor shows a line and character diff before saving. Each policy keeps its own
-          history, and restoring an older version adds a new current entry without deleting later
-          ones. A policy you adopted keeps its text; a change to a built-in template reaches your
-          installation only when you adopt that template again.
+          The editor opens a policy section by section. Under <strong>What may leave</strong>, each
+          kind of information has its own answer for its existence, a summary, and its exact or
+          original form. <strong>Written rules</strong> lists the sections written in words, and
+          each opens on its own. Changing one leaves the rest of the text exactly as it was.
+          <strong>Edit as text</strong> opens the whole document, and is the only way to edit a
+          policy whose decision table is missing or cannot be read.
         </p>
         <p>
-          Use the row’s <strong>⋯</strong> menu in <strong>Settings → Policies</strong> to rename a
-          policy, including one that is in use. Renaming preserves its rules, version history and
-          access assignments. The table’s <strong>Used by</strong> column lists the integration
-          devices and MCP connections using each policy; click a name to open its settings. An
-          access level with no callers is linked there instead. Delete an unused policy from the
-          same menu. Deletion removes it from the library; version history and audit records are
-          retained. The Delete action is disabled while the policy is the default or is referenced
-          by access levels, connections, or other saved settings; hover over Delete for the reason.
-          Reassign those references before deleting the policy.
+          Omnesis recognizes passwords, codes and keys itself, and asks you about them only while
+          the policy holds the exact <strong>Credential release</strong> line of the built-in
+          templates. When you change the exact answer in the credentials row, or edit that line in
+          its section, the editor says what will happen to such answers and offers to change the
+          table and the written rules together. If they already say different things, it says so.
+        </p>
+        <p>
+          The editor shows what a change adds and removes, and which access levels it reaches,
+          before saving. When the policy changed somewhere else in the meantime, your draft is kept
+          and shown against the newer text. Each policy keeps its own history, and restoring an
+          older version adds a new current entry without deleting later ones. A policy you adopted
+          keeps its text; a change to a built-in template reaches your installation only when you
+          adopt that template again.
+        </p>
+        <p>
+          In the portal, use the row’s <strong>⋯</strong> menu in
+          <strong>Settings → Policies</strong> to rename a policy, including one that is in use; in
+          the apps, open the policy and use its own menu. Renaming preserves its rules, version
+          history and access assignments. The table’s <strong>Used by</strong> column lists the
+          integration devices and MCP connections using each policy; click a name to open its
+          settings. An access level with no callers is linked there instead. Delete an unused policy
+          from the same menu. Deletion removes it from the library; version history and audit
+          records are retained. The Delete action is disabled while the policy is the default or is
+          referenced by access levels, connections, or other saved settings; hover over Delete for
+          the reason. The apps give the reason when you choose Delete. Reassign those references
+          before deleting the policy.
         </p>
         <p>
           You approve or deny each held answer on its own. An approval covers that answer once: when
           an agent asks the same question again, Omnesis reviews it again and asks you again.
-          Editing a policy requires a signed-in portal session; the mobile apps list the policies
-          and show each one's text under their own Settings, but do not edit them.
+          Editing a policy takes a signed-in portal session or a paired phone; other paired devices,
+          such as the CLI or a collector, cannot change one.
         </p>
 
         <h2 id="approval-hook">External privacy approval service</h2>
@@ -962,14 +998,16 @@
         <p>
           Open <strong>Settings → Access</strong> in the portal, then choose
           <strong>Configure hook</strong> in the page header. The page is
-          <code>/portal/settings/access/approval-hook</code>. Enter your service's HTTPS webhook URL
-          and choose bearer-only authentication or bearer plus a signature. Signed mode takes the
-          service's PEM-encoded Ed25519 public key; its private key stays with the service. With a
-          key, the gateway verifies a fresh signed challenge containing no disclosure data before
-          each delivery, and requires a separate signature plus bearer on each callback. Without a
-          key, HTTPS authenticates the recipient and the bearer authenticates decisions. Incoming
-          approval events carry an HTTP message signature in both modes so your service can
-          authenticate them before showing their contents.
+          <code>/portal/settings/access/approval-hook</code>. In the iPhone and Android apps, open
+          <strong>Settings → Access → Approval hook</strong>; the phone must reach the gateway over
+          HTTPS. Enter your service's HTTPS webhook URL and choose bearer-only authentication or
+          bearer plus a signature. Signed mode takes the service's PEM-encoded Ed25519 public key;
+          its private key stays with the service. With a key, the gateway verifies a fresh signed
+          challenge containing no disclosure data before each delivery, and requires a separate
+          signature plus bearer on each callback. Without a key, HTTPS authenticates the recipient
+          and the bearer authenticates decisions. Incoming approval events carry an HTTP message
+          signature in both modes so your service can authenticate them before showing their
+          contents.
         </p>
         <p>
           Saving shows a generated, decision-only bearer credential once. Copy it and transfer it
@@ -1013,10 +1051,13 @@
           the portal and mobile apps, three animated dots mark an answer being drafted or checked,
           both in the list and in its detail view. An exchange reviewed under a named policy says so
           and links to it. Anything waiting for your decision is pinned above the list with the held
-          answer and both choices. While decisions are waiting, the Audit entry in the portal's
-          sidebar and in the mobile apps' menu shows their count. A status filter is available under
-          Answers and narrows the list to one outcome; filters apply to the activity already loaded,
-          so load older activity to look further back.
+          answer and both choices. While something waits for you,
+          <strong>Approvals waiting</strong> comes first in the portal's sidebar and in the mobile
+          apps' menu, with how many. It counts held answers together with the watches, agent
+          connections and devices that need your decision. When one kind waits, it opens it; when
+          several do, it opens a page that lists them. A status filter is available under Answers
+          and narrows the list to one outcome; filters apply to the activity already loaded, so load
+          older activity to look further back.
         </p>
         <p>
           An Answer request's detail view includes an <strong>Agent transcript</strong>: the
@@ -1245,15 +1286,16 @@
           </tbody>
         </table>
 
-        <h3 id="connect-an-agent">Connect an agent in the portal</h3>
+        <h3 id="connect-an-agent">Connect an agent</h3>
         <p>
-          <strong>Settings → Access → Connect an agent</strong> adds an agent in two steps. The
-          first asks <strong>Where does the agent run?</strong>, because that decides which address
-          it can use:
+          <strong>Settings → Access → Connect an agent</strong>, in the portal and the iOS and
+          Android apps, adds an agent in two steps. The first asks
+          <strong>Where does the agent run?</strong>, because that decides which address it can use:
         </p>
         <ul>
           <li>
-            <strong>On this computer</strong>, the one the gateway runs on: the plain address
+            <strong>On this computer</strong>, the one the gateway runs on, which the apps call
+            <strong>The gateway's computer only</strong>: the plain address
             <code>http://localhost:7601/mcp</code>, which needs no certificate (see
             <a href="#this-computer">an agent on the gateway's computer</a>). While that address
             does not answer, the dialog says why and gives the gateway's HTTPS loopback address
@@ -1282,6 +1324,12 @@
           signed in to the portal, you approve it there and skip this step. Otherwise the sign-in
           page shows a short code: enter it here and press <strong>Review request</strong>, or enter
           it on your phone (see <a href="#approving-a-connection">Approve the connection</a>).
+        </p>
+        <p>
+          On a phone, each address, prompt and command has <strong>Copy</strong> and
+          <strong>Share</strong>, to send it to the computer the agent runs on. The guide keeps
+          watching while it is open: a sign-in that starts shows at the top with
+          <strong>Review request</strong>, and an agent you approve shows as connected.
         </p>
 
         <h3 id="mcp-address">Choose the address</h3>
@@ -1581,7 +1629,7 @@
         <p>
           When an agent signs in, its browser opens an approval page. If that browser is signed in
           to the portal, approve there. Otherwise the page shows a short code and a QR code. Enter
-          the code in the portal under <strong>Settings → Access → Connect an agent</strong> or in
+          the code under <strong>Settings → Access → Connect an agent</strong> in the portal or
           either mobile app, or scan the QR code with the phone's camera to open the installed
           Omnesis app with the code filled in. Paired phones also receive a generic notification
           that opens the code-entry screen.
@@ -1661,8 +1709,8 @@
           </table>
         </div>
         <p>
-          <strong>Settings → Access → Connect an agent</strong> in the portal shows the line with
-          the file's real path on the gateway's machine above each agent's commands, for example:
+          <strong>Settings → Access → Connect an agent</strong> shows the line with the file's real
+          path on the gateway's machine above each agent's commands, for example:
         </p>
         <div class="term">
           <div class="term-bar"><span></span><span></span><span></span></div>
@@ -1791,9 +1839,9 @@
         <h3 id="chatgpt">ChatGPT</h3>
         <p>
           ChatGPT connects to Omnesis through a custom MCP plugin. Use the secure address shown in
-          <strong>Settings → Access → Connect an agent</strong> in the portal. It must be a public
-          HTTPS address ending in <code>/mcp</code>, on port 443. An Omnesis account supplies this
-          address; a gateway using another public address can use
+          <strong>Settings → Access → Connect an agent</strong>. It must be a public HTTPS address
+          ending in <code>/mcp</code>, on port 443. An Omnesis account supplies this address; a
+          gateway using another public address can use
           <a href="#tailscale-funnel">Tailscale Funnel</a> or a
           <a href="setup#public-domain">domain of your own</a>.
         </p>
@@ -1909,7 +1957,7 @@
 
         <h3 id="grok-bot">Grok bot</h3>
         <p>
-          In the portal, open <strong>Settings → Access → Connect an agent</strong> and choose
+          Open <strong>Settings → Access → Connect an agent</strong> and choose
           <strong>Grok bot</strong>. Copy the prompt into Grok bot: it includes this gateway's MCP
           address and asks Grok bot to authenticate with OAuth. Complete the sign-in and review the
           requested access before approving it.
@@ -1917,7 +1965,7 @@
 
         <h3 id="muse">Muse</h3>
         <p>
-          In the portal, open <strong>Settings → Access → Connect an agent</strong> and choose
+          Open <strong>Settings → Access → Connect an agent</strong> and choose
           <strong>Muse</strong>. Copy the prompt into Muse: it includes this gateway's MCP address
           and asks Muse to install the server and authenticate with OAuth. Complete the sign-in and
           review the requested access before approving it.
@@ -1947,9 +1995,9 @@
         <h3 id="other-clients">Other clients</h3>
         <p>
           Any other MCP client that supports remote HTTP servers with OAuth connects the same way:
-          give it the MCP URL and approve the sign-in in Omnesis. The portal's
-          <strong>Connect an agent</strong> dialog shows the setup for each common agent with your
-          address filled in: pick the agent under <strong>Setup for common agents</strong>.
+          give it the MCP URL and approve the sign-in in Omnesis.
+          <strong>Connect an agent</strong> shows the setup for each common agent with your address
+          filled in: pick the agent under <strong>Setup for common agents</strong>.
         </p>
 
         <h2 id="openclaw-hermes">OpenClaw and Hermes</h2>
@@ -2036,7 +2084,7 @@
           <strong>Settings → Devices</strong>. The role refuses a machine that does not already have
           OpenClaw or Hermes; it never installs them for you. Windows Hermes also requires Node.js
           24 or newer on PATH for private credential storage and refresh coordination; Linux and
-          macOS Hermes use Python directly. The portal writes this line for you: under
+          macOS Hermes use Python directly. The portal and the apps write this line for you: under
           <strong>Settings → Access</strong>, open <strong>Connect an agent</strong>, choose
           OpenClaw or Hermes, and create a pairing code there. The command it shows carries the
           gateway's address, the code and, where the gateway serves that address itself, its

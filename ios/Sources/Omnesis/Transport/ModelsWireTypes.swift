@@ -8,8 +8,9 @@ import Foundation
 // rendered by the Models screen. Provider credentials are in
 // `ModelCredentialWireTypes.swift`, the decision API of presets and backends
 // in `DecisionWireTypes.swift`, a resolved assignment's display in
-// `ModelDisplay.swift` and confidential inference in
-// `ConfidentialInferenceInfo.swift`.
+// `ModelDisplay.swift`, confidential inference in
+// `ConfidentialInferenceInfo.swift` and the picker's "Recently used" entries in
+// `RecentModelsWireTypes.swift`.
 
 /// The slice of `GET /admin/models` the mobile model-management surface decodes.
 /// Mirrors the gateway's `ModelsOverview` (`packages/gateway/src/models/`), but
@@ -285,6 +286,9 @@ public struct CapabilityMeta: Decodable, Equatable, Sendable, Identifiable {
     /// (`"typed-decision"`), or nil when an ordinary model serves it. Absent on
     /// older gateways → nil.
     public let backendFamily: String?
+    /// Only gateways that support a default model advertise its role.
+    public let fallbackRole: String?
+
     public var id: String {
         role
     }
@@ -302,7 +306,8 @@ public struct CapabilityMeta: Decodable, Equatable, Sendable, Identifiable {
         description: String,
         icon: String,
         section: String? = nil,
-        backendFamily: String? = nil
+        backendFamily: String? = nil,
+        fallbackRole: String? = nil
     ) {
         self.role = role
         self.title = title
@@ -310,6 +315,7 @@ public struct CapabilityMeta: Decodable, Equatable, Sendable, Identifiable {
         self.icon = icon
         self.section = section
         self.backendFamily = backendFamily
+        self.fallbackRole = fallbackRole
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -319,6 +325,7 @@ public struct CapabilityMeta: Decodable, Equatable, Sendable, Identifiable {
         case icon
         case section
         case backendFamily
+        case fallbackRole
     }
 
     public init(from decoder: Decoder) throws {
@@ -329,6 +336,7 @@ public struct CapabilityMeta: Decodable, Equatable, Sendable, Identifiable {
         icon = try values.decode(String.self, forKey: .icon)
         section = try values.decodeIfPresent(String.self, forKey: .section)
         backendFamily = try values.decodeIfPresent(String.self, forKey: .backendFamily)
+        fallbackRole = try values.decodeIfPresent(String.self, forKey: .fallbackRole)
     }
 }
 
@@ -339,6 +347,8 @@ public struct InferenceOverview: Decodable, Equatable, Sendable {
     /// experimental model-management surfaces; `configured == false` means it is
     /// addable but not an installed backend row.
     public let codex: CodexBackendStatus?
+    /// Claude Code on the gateway's computer. Absent on older gateways.
+    public private(set) var claudeCode: ClaudeCodeBackendStatus?
     public let assignments: [String: ResolvedAssignment]
     public let health: ModelHealth?
     /// Whether models off the gateway's host may be sent data. Absent → unknown.
@@ -387,6 +397,8 @@ public struct BackendStatus: Decodable, Equatable, Hashable, Sendable {
     public let confidential: ConfidentialInferenceInfo?
     /// Set on a backend whose provider serves only speech-to-text, through its own API.
     public let transcriptionOnly: Bool?
+    /// Why it is not answering, when the gateway knows.
+    public let reason: String?
 
     public var isConfidential: Bool {
         confidential != nil
@@ -409,7 +421,8 @@ public struct BackendStatus: Decodable, Equatable, Hashable, Sendable {
         preset: String? = nil,
         decision: BackendDecisionStatus? = nil,
         confidential: ConfidentialInferenceInfo? = nil,
-        transcriptionOnly: Bool? = nil
+        transcriptionOnly: Bool? = nil,
+        reason: String? = nil
     ) {
         self.type = type
         self.status = status
@@ -422,6 +435,7 @@ public struct BackendStatus: Decodable, Equatable, Hashable, Sendable {
         self.decision = decision
         self.confidential = confidential
         self.transcriptionOnly = transcriptionOnly
+        self.reason = reason
     }
 }
 
@@ -746,46 +760,4 @@ public struct ManifestEntry: Decodable, Equatable, Sendable {
     public init(id: String) {
         self.id = id
     }
-}
-
-/// `GET /admin/models/recent/:capability` — the "Recently used" picker entries
-/// for the capability being configured: deduplicated models recently used for
-/// it or a similar capability, the reference's own first. An empty list means
-/// the picker hides the section. Mirrors `RecentModelsResult` in
-/// `packages/gateway/src/models/recent-models.ts`.
-public struct RecentModelsResponse: Decodable, Equatable, Sendable {
-    public var capability = ""
-    public var entries: [RecentModelEntry] = []
-}
-
-/// One "Recently used" entry: the raw assignment value, its provider display
-/// (brand id + label + friendly model name), and how to apply it. `assign`
-/// applies via `PATCH /admin/config` with the raw value; `activate` via
-/// `POST /admin/models/activate` with the catalog id + role.
-public struct RecentModelEntry: Decodable, Equatable, Sendable, Identifiable {
-    public var assignment = ""
-    public var providerId = ""
-    public var providerLabel = ""
-    public var modelName = ""
-    /// True when the model runs on a confidential backend; absent → nil.
-    public var confidential: Bool?
-    public var apply = RecentModelApply()
-
-    public var id: String {
-        assignment
-    }
-
-    public var isConfidential: Bool {
-        confidential == true
-    }
-}
-
-/// How to apply a `RecentModelEntry`. Kept flat (nullable per-type fields)
-/// instead of a polymorphic hierarchy: `type` is `assign` (with `value`) or
-/// `activate` (with `catalogId` + `catalogRole`).
-public struct RecentModelApply: Decodable, Equatable, Sendable {
-    public var type = ""
-    public var value: String?
-    public var catalogId: String?
-    public var catalogRole: String?
 }

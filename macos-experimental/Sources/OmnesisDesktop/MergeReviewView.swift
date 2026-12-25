@@ -4,7 +4,7 @@
 import Omnesis
 import SwiftUI
 
-/// Possible duplicates: each group shows who may be the same person, what the assistant thinks, a
+/// Possible duplicates: each group shows who may be the same person, what Omnesis thinks, a
 /// tick per person to leave someone out, and two clear answers. Dismissed groups have their own list.
 struct DesktopMergeCandidatesView: View {
     @Environment(DesktopStore.self) private var store
@@ -40,6 +40,10 @@ struct DesktopMergeCandidatesView: View {
                 Spacer()
                 Button("Merge Decisions…") { showingRules = true }
                     .accessibilityIdentifier("merge-candidates-rules")
+            }
+            if status == .pending {
+                Text("Tick the people who are the same person and untick anyone who isn’t, then merge them.")
+                    .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
             }
             if let notice = model.notice {
                 DesktopStatusCard(kind: .ready, title: notice).accessibilityIdentifier("merge-candidates-notice")
@@ -108,7 +112,7 @@ struct DesktopMergeCandidatesView: View {
                 }
             }
             ForEach(cluster.people) { person in member(person, in: cluster, included: included.contains(person.id)) }
-            ForEach(Array(cluster.notes.enumerated()), id: \.offset) { _, note in notes(note) }
+            ForEach(cluster.notes, id: \.candidate.id) { note in opinion(note, showsPair: cluster.notes.count > 1) }
             if status == .pending {
                 HStack {
                     if case let .failed(message) = actions.phase(key) {
@@ -119,7 +123,7 @@ struct DesktopMergeCandidatesView: View {
                     Button("Not the Same") { decide(cluster, same: false) }.buttonStyle(DesktopButtonStyle())
                         .help("These won’t be suggested as one person again.")
                         .accessibilityIdentifier("merge-candidate-dismiss-" + key)
-                    Button(included.count == cluster.people.count ? "Same Person" : "Merge \(included.count)") {
+                    Button(mergeTitle(included.count, of: cluster.people.count)) {
                         decide(cluster, same: true)
                     }
                     .buttonStyle(DesktopButtonStyle(primary: true))
@@ -134,6 +138,10 @@ struct DesktopMergeCandidatesView: View {
         .overlay(RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large).strokeBorder(DesktopTheme.border))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("merge-candidate-" + key)
+    }
+
+    private func mergeTitle(_ included: Int, of people: Int) -> String {
+        included == people ? "Same Person" : included < 2 ? "Merge" : "Merge \(included)"
     }
 
     private func member(_ person: MergeRulePerson, in cluster: DesktopMergeCluster, included: Bool) -> some View {
@@ -159,26 +167,31 @@ struct DesktopMergeCandidatesView: View {
                 }
             }
         }
-        .opacity(included || status != .pending ? 1 : 0.55)
     }
 
-    @ViewBuilder private func notes(_ note: DesktopMergeSuggestion) -> some View {
-        if let assistant = note.assistantNote {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Image(systemName: "sparkles").foregroundStyle(DesktopTheme.secondary).accessibilityHidden(true)
-                Text("Assistant: \(assistant.label)").font(DesktopDesignTokens.Typography.secondary.weight(.medium))
-                if assistant.yourCall {
-                    Text("Your call").font(DesktopDesignTokens.Typography.caption.weight(.semibold)).foregroundStyle(DesktopTheme.accent)
-                        .help("The assistant won’t look at this again unless something changes.")
-                }
-                Text(assistant.reason).font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+    @ViewBuilder private func opinion(_ note: DesktopMergeSuggestion, showsPair: Bool) -> some View {
+        if let stance = note.stance {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Image(systemName: "sparkles").foregroundStyle(DesktopTheme.secondary).accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(stance.sentence).font(DesktopDesignTokens.Typography.secondary.weight(.medium))
+                        if showsPair {
+                            Text(note.pair).font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary)
+                        }
+                        if let reason = note.reason {
+                            Text(reason).font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+                        }
+                    }
                     .fixedSize(horizontal: false, vertical: true)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("merge-candidate-opinion-" + note.candidate.id)
+                if let judgement = note.judgement {
+                    DesktopMergeTechnicalDetails(judgement: judgement)
+                        .accessibilityIdentifier("merge-candidate-technical-" + note.candidate.id)
+                }
             }
-            .accessibilityElement(children: .combine)
-        }
-        if let judge = note.judgeNote {
-            Label(judge, systemImage: "scale.3d").font(DesktopDesignTokens.Typography.secondary)
-                .foregroundStyle(DesktopTheme.secondary)
         }
     }
 
@@ -190,5 +203,22 @@ struct DesktopMergeCandidatesView: View {
     private func decide(_ cluster: DesktopMergeCluster, same: Bool) {
         guard let context else { return }
         actions.run(cluster.id) { try await model.decide(cluster, same: same, context: context) }
+    }
+}
+
+/// The check behind an opinion or a merge: its answer, scores and model, folded until asked for.
+struct DesktopMergeTechnicalDetails: View {
+    let judgement: DesktopMergeJudgement
+
+    var body: some View {
+        DisclosureGroup("Technical details") {
+            VStack(alignment: .leading, spacing: 2) {
+                ForEach(judgement.technicalLines, id: \.self) { Text($0) }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .textSelection(.enabled)
+        }
+        .font(DesktopDesignTokens.Typography.secondary)
+        .foregroundStyle(DesktopTheme.secondary)
     }
 }

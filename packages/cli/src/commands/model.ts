@@ -615,7 +615,7 @@ const modelAssignCommand = defineCommand({
     value: {
       type: "positional",
       description:
-        "Assignment: local/<id>, anthropic/<model>, codex/<model>, claude-code/<model>, <backend>/<model>, replay, disabled",
+        "Assignment: local/<id>, anthropic/<model>, codex/<model>, claude-code/<model>, <backend>/<model>, replay, default (follow Agent where supported), disabled (clear assignment)",
       required: true,
     },
   },
@@ -626,13 +626,21 @@ const modelAssignCommand = defineCommand({
       throw new CliError(`${c.red}Usage: model assign <role> <value>${c.reset}`, EXIT_USER_ERROR);
     }
     const caps = await assignableRoles();
-    if (!caps.some((cap) => cap.role === role)) {
+    const capability = caps.find((cap) => cap.role === role);
+    if (!capability) {
       throw new CliError(
         `${c.red}Unknown role: ${role}. This gateway accepts — ${roleListHelp(caps)}${c.reset}`,
         EXIT_USER_ERROR,
       );
     }
-    const assignment = rawValue === "disabled" ? null : rawValue;
+    const followsAgent = capability.fallbackRole === "agent" || role === "watch-compiler";
+    if (rawValue === "default" && !followsAgent) {
+      throw new CliError(
+        `This gateway does not offer an Agent default for ${role}.`,
+        EXIT_USER_ERROR,
+      );
+    }
+    const assignment = rawValue === "disabled" || rawValue === "default" ? null : rawValue;
 
     // Embedder swap mode. Graceful (the default) keeps vector search
     // live on the current model while the new index rebuilds, then atomically
@@ -697,7 +705,7 @@ const modelAssignCommand = defineCommand({
       );
     }
     console.log(
-      `${c.green}✔${c.reset} Assigned ${role} = ${assignment ?? (role === "watch-compiler" ? "(Agent model)" : "(disabled)")}`,
+      `${c.green}✔${c.reset} Assigned ${role} = ${assignment ?? (followsAgent ? "(Agent model)" : "(disabled)")}`,
     );
 
     if (role === "embedder" && assignment !== null && swapMode === "hard") {
@@ -787,6 +795,8 @@ const modelStatusCommand = defineCommand({
           overview.catalog,
           overview.installed,
           cap.role === "transcriber" ? transcriberStatus : undefined,
+          (cap.fallbackRole === "agent" || cap.role === "watch-compiler") &&
+            overview.modelSettings?.[cap.role]?.assignment === null,
         );
       }
     }
@@ -838,6 +848,7 @@ function printRoleLine(
   catalog: CatalogEntry[],
   installed: ManifestEntry[],
   runtimeStatus?: { available: false; reason?: string },
+  followsAgent = false,
 ): void {
   const activeId = resolvedActiveId(resolved);
   const displayName = activeId
@@ -879,7 +890,8 @@ function printRoleLine(
           return m ? `  ${c.dim}(${formatSize(m.sizeBytes)})${c.reset}` : "";
         })()
       : "";
-  console.log(`  ${role.padEnd(20)} ${displayName}  [${status}]${sizeHint}${reason}`);
+  const source = followsAgent && available ? " (uses Agent model)" : "";
+  console.log(`  ${role.padEnd(20)} ${displayName}${source}  [${status}]${sizeHint}${reason}`);
 }
 
 const modelDoctorCommand = defineCommand({

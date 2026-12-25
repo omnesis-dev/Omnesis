@@ -28,7 +28,7 @@ public final class AdminClient: Sendable {
     public let baseURL: URL
     public let token: String
     private let pairingGeneration: String?
-    private let session: URLSessionLike
+    let session: URLSessionLike
     private let decoder: JSONDecoder
     let encoder: JSONEncoder
 
@@ -210,20 +210,6 @@ public final class AdminClient: Sendable {
         )
     }
 
-    /// POST `/admin/devices/pair` — mint a one-time pairing code (default
-    /// 10-min TTL) for a device kind; the gateway grants that kind's
-    /// canonical scopes. The new device exchanges the code for a real token
-    /// via the public `POST /devices/pair`. Returns the code + its expiry.
-    public func createPairing(kind: String, repairDeviceId: String? = nil) async throws -> PendingPairing {
-        struct Body: Encodable {
-            let kind: String
-            let repairDeviceId: String?
-        }
-        let body = try encoder.encode(Body(kind: kind, repairDeviceId: repairDeviceId))
-        let (data, _) = try await dispatch(method: "POST", path: "/admin/devices/pair", body: body)
-        return try decodeOrThrow(PendingPairing.self, from: data)
-    }
-
     /// POST `/admin/devices/pair-qr` — encode the pairing payload server-side
     /// so every client shares the versioned pairing contract. Automatic policy
     /// uses system trust for configured public origins and leaf pinning elsewhere.
@@ -278,8 +264,6 @@ public final class AdminClient: Sendable {
     /// and refuses to pick when more than one is online.)
     public func listDescriptors() async throws -> [SerializedDescriptor] {
         let (data, _) = try await dispatch(method: "GET", path: "/admin/source-descriptors", body: nil)
-        // Page<SerializedDescriptor>; each item also carries the `devices`
-        // hosting it, which the registry has no use for and leaves undecoded.
         return try decodeOrThrow(Page<SerializedDescriptor>.self, from: data).items
     }
 
@@ -593,13 +577,16 @@ extension AdminClient {
 // MARK: - Source actions
 
 extension AdminClient {
-    /// Trigger a sync on the device hosting the given source.
-    public func syncSource(sourceId: String) async throws {
-        _ = try await dispatch(
+    /// Sync the source now, with what each of its devices did with it. An
+    /// answer this build cannot read was still accepted.
+    @discardableResult
+    public func syncSource(sourceId: String) async throws -> SourceSyncOutcome {
+        let (data, _) = try await dispatch(
             method: "POST",
             path: "/admin/sources/\(percentEncode(sourceId))/sync",
             body: Data("{}".utf8)
         )
+        return (try? decodeOrThrow(SourceSyncOutcome.self, from: data)) ?? SourceSyncOutcome()
     }
 
     /// Toggle enabled/disabled and/or patch config.
@@ -680,20 +667,6 @@ extension AdminClient {
         return try decodeOrThrow(SourceMembership.self, from: data)
     }
 
-    /// GET `/admin/sources/:id/debug` — collector-side debug snapshot.
-    /// The gateway proxies this to the device that owns the source via
-    /// the WS `source.debug` command, so the response shape is whatever
-    /// the source returns. We expose it as a free-form JSONValue so the
-    /// debug view can pretty-print it without per-source decoders.
-    public func sourceDebug(sourceId: String) async throws -> JSONValue {
-        let (data, _) = try await dispatch(
-            method: "GET",
-            path: "/admin/sources/\(percentEncode(sourceId))/debug",
-            body: nil
-        )
-        return try decodeOrThrow(JSONValue.self, from: data)
-    }
-
     /// Delete all ingested documents (and analytics rows) for a source.
     /// The first step of a resync from scratch on a gateway that predates
     /// resync modes — followed by `syncSource(...)` to fetch everything
@@ -714,7 +687,8 @@ extension AdminClient {
         method: String,
         path: String,
         body: Data?,
-        fresh: Bool = false
+        fresh: Bool = false,
+        stepUp: GatewayStepUp.Confirm? = nil
     ) async throws
         -> (Data, HTTPURLResponse) {
         guard let requestURL = URL(string: path, relativeTo: baseURL)?.absoluteURL else {
@@ -738,7 +712,12 @@ extension AdminClient {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.httpBody = body
         }
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = if let stepUp {
+            try await GatewayStepUp(request: { [session] in try await session.data(for: $0) }, confirm: stepUp)
+                .send(request)
+        } else {
+            try await session.data(for: request)
+        }
         guard let http = response as? HTTPURLResponse else {
             throw GatewayClient.Error.invalidResponse
         }

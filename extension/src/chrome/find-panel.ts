@@ -412,11 +412,13 @@ export function initFindPanel(
   );
   input.addEventListener("keydown", (event) => {
     if (event.isComposing || event.shiftKey || event.defaultPrevented) return;
+    // Results stream into the view before the search request settles, so a
+    // search still in flight opens a card once the view shows that search.
     if (
       event.key === "Enter" &&
       view?.resultsQuery === input.value &&
       view.results[selected] &&
-      !searching
+      (!searching || view.runId === run)
     ) {
       event.preventDefault();
       void activate(view.results[selected]!, event.metaKey || event.ctrlKey);

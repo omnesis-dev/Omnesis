@@ -79,6 +79,40 @@ final class DesktopCollectingTests: XCTestCase {
         }
     }
 
+    func testCollectingCannotChangeWhileOmnesisIsStoppedOrTheLibraryDoesNotAnswer() async throws {
+        let store = DesktopStore.preview()
+        for collecting in [true, false] {
+            store.state = try state(#"{"phase":"waiting","mode":"joined","collecting":\#(collecting),"stopped":true}"#)
+            try await DesktopSnapshotRenderer.render(
+                DesktopCollectingView().environment(store), name: "collecting-stopped-\(collecting)", size: Self.size
+            ) { view in
+                XCTAssertNotNil(try DesktopAccessibilityDriver.element("collecting-stopped", in: view))
+                XCTAssertTrue(try DesktopAccessibilityDriver.contains("Start Omnesis", in: view))
+                XCTAssertFalse(try DesktopAccessibilityDriver.contains("Stop Collecting…", in: view))
+                XCTAssertFalse(try DesktopAccessibilityDriver.contains("Collect from This Mac", in: view))
+            }
+        }
+        store.state = try state(#"{"phase":"waiting","mode":"joined","collecting":true}"#)
+        try await DesktopSnapshotRenderer.render(
+            DesktopCollectingView().environment(store), name: "collecting-not-connected", size: Self.size
+        ) { view in
+            XCTAssertNotNil(try DesktopAccessibilityDriver.element("collecting-on", in: view))
+            XCTAssertFalse(try DesktopAccessibilityDriver.contains("Stop Collecting…", in: view))
+        }
+    }
+
+    func testTheLibraryStatusSaysStoppedAndNotSetUp() throws {
+        let store = DesktopStore.preview()
+        for (json, label, kind) in [
+            (#"{"phase":"waiting","mode":"joined","stopped":true}"#, "Stopped", DesktopStatusKind.off),
+            (#"{"phase":"waiting","retired":true}"#, "Not set up", .off),
+            (#"{"phase":"waiting","mode":"joined"}"#, "Connecting…", .working),
+        ] {
+            store.state = try state(json)
+            XCTAssertEqual(DesktopLibraryStatus.of(store), .init(kind: kind, label: label))
+        }
+    }
+
     func testStoppingReviewsTheSourcesThisMacCollectsAndKeepsThemByDefault() async throws {
         let store = try joinedStore(collecting: true)
         XCTAssertEqual(DesktopCollectingModel().data, .keep, "Stopping keeps what this Mac collected unless the owner chooses otherwise")
@@ -189,7 +223,6 @@ final class DesktopCollectingTests: XCTestCase {
             DesktopSettingsView().environment(store), name: "settings-general-home-portal", size: CGSize(width: 720, height: 1100)
         ) { view in
             XCTAssertNotNil(try DesktopAccessibilityDriver.element("settings-open-portal", in: view))
-            XCTAssertNotNil(try DesktopAccessibilityDriver.element("settings-manage-account", in: view))
             XCTAssertNil(try? DesktopAccessibilityDriver.element("settings-collecting", in: view), "A Mac that keeps its library always collects")
         }
         for collecting in [true, false] {
@@ -199,7 +232,6 @@ final class DesktopCollectingTests: XCTestCase {
                 DesktopSettingsView().environment(joined), name: "settings-general-joined-portal-\(collecting)", size: CGSize(width: 720, height: 960)
             ) { view in
                 XCTAssertNotNil(try DesktopAccessibilityDriver.element("settings-open-portal", in: view))
-                XCTAssertNotNil(try DesktopAccessibilityDriver.element("settings-manage-account", in: view))
                 XCTAssertTrue(try DesktopAccessibilityDriver.contains("You may need to sign in", in: view))
             }
         }
@@ -234,11 +266,6 @@ final class DesktopCollectingTests: XCTestCase {
 
     private func usingOnlyStore() throws -> DesktopStore {
         try joinedStore(collecting: false)
-    }
-
-    func testAccountManagementOpensPlainHostedAccountPage() {
-        let page = DesktopGeneralSettingsView.accountPage
-        XCTAssertEqual(page.absoluteString, "https://relay.omnesis.app/_relay/account")
     }
 
     private func joinedStore(collecting: Bool) throws -> DesktopStore {

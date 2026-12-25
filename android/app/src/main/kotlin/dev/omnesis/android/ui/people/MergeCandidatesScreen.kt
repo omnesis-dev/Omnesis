@@ -3,44 +3,40 @@
 
 package dev.omnesis.android.ui.people
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.Block
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.ExpandLess
-import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.RadioButtonUnchecked
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -49,64 +45,61 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.omnesis.android.R
 import dev.omnesis.android.designsystem.components.LoadingStyle
 import dev.omnesis.android.designsystem.components.LoadingView
-import dev.omnesis.android.designsystem.components.OmSpinner
 import dev.omnesis.android.designsystem.components.SourceIconModel
-import dev.omnesis.android.designsystem.theme.OmRadius
 import dev.omnesis.android.designsystem.theme.OmSpacing
 import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.designsystem.theme.OmnesisTheme
+import dev.omnesis.android.transport.GatewayException
 import dev.omnesis.android.transport.dto.MergeCandidate
 import dev.omnesis.android.transport.dto.MergeCandidateCounts
 import dev.omnesis.android.transport.dto.MergeCandidatesResponse
+import dev.omnesis.android.transport.dto.MergeDecisionInspection
 import dev.omnesis.android.transport.dto.MergeRulePerson
 import dev.omnesis.android.transport.dto.MergeRuleSide
-import dev.omnesis.android.ui.common.GatewayErrorView
 import dev.omnesis.android.ui.common.CursorPagingState
+import dev.omnesis.android.ui.common.GatewayErrorView
+import dev.omnesis.android.ui.common.GroupedContent
+import dev.omnesis.android.ui.common.GroupedSearchField
 import dev.omnesis.android.ui.common.ListPagingFooter
 import dev.omnesis.android.ui.common.Loadable
-import dev.omnesis.android.ui.common.isReloading
 import dev.omnesis.android.ui.common.PullToRefresh
+import dev.omnesis.android.ui.common.RowGroup
+import dev.omnesis.android.ui.common.isReloading
+import java.text.NumberFormat
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
-/**
- * Merge-candidate triage — Android counterpart of the iOS `MergeCandidatesView`
- * and a port of the portal's Candidates tab.
- *
- * Members are checked by default; untick any that aren't the same person, then
- * **Merge** unifies the rest (`POST /people/merge-candidates/merge-cluster`)
- * and **Dismiss** denies the grouping (`POST /people/merge-candidates/:id/deny`).
- * A `Pending` / `Denied` segmented filter sits at the top, and each member shows
- * its identifying attributes as calm, borderless tokens (a small uppercase type
- * label + a mono value) instead of bordered pills. Applied merges live in the
- * Merge rules tab, so there is no "Accepted" filter here.
- */
-enum class MergeCandidateStatus(val label: String, val wire: String) {
-    PENDING("Pending", "pending"),
-    DENIED("Denied", "denied"),
+/** Which suggestions the page lists: those waiting for the owner, or those they dismissed. */
+enum class MergeCandidateStatus(@StringRes val label: Int, val wire: String) {
+    PENDING(R.string.merge_status_pending, "pending"),
+    DENIED(R.string.merge_status_dismissed, "denied"),
 }
 
+/** People Omnesis found who may be the same person, one group of rows per suggestion. */
 @Composable
 fun MergeCandidatesScreen(
     onBack: () -> Unit,
     onOpenSettings: () -> Unit = {},
+    onOpenPerson: (id: String, name: String?) -> Unit = { _, _ -> },
     vm: MergeCandidatesViewModel = hiltViewModel(),
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
@@ -128,6 +121,8 @@ fun MergeCandidatesScreen(
         onQueryChange = vm::onQueryChange,
         paging = paging,
         onLoadMore = vm::loadMore,
+        onOpenPerson = onOpenPerson,
+        loadDecision = vm::decision,
     )
 }
 
@@ -142,26 +137,31 @@ fun MergeCandidatesContent(
     onRefresh: () -> Unit = onRetry,
     onOpenSettings: () -> Unit = {},
     iconFor: (String) -> SourceIconModel = { SourceIconModel() },
-    /** Returns the number of rules created; throws to surface a failure banner. */
-    onMerge: suspend (List<String>) -> Int = { 0 },
+    /** Throws when the gateway refused, which the suggestion then says. */
+    onMerge: suspend (List<String>) -> Unit = {},
     onDismiss: suspend (List<String>) -> Unit = {},
     query: String = "",
     onQueryChange: (String) -> Unit = {},
     paging: CursorPagingState = CursorPagingState(),
     onLoadMore: () -> Unit = {},
+    onOpenPerson: (id: String, name: String?) -> Unit = { _, _ -> },
+    loadDecision: suspend (String) -> MergeDecisionInspection = { MergeDecisionInspection() },
+    initialAnswers: Map<String, SuggestionAnswer> = emptyMap(),
 ) {
     val c = OmTheme.colors
+    // What the owner ticked or unticked, by suggestion and person. The rest follow what Omnesis thinks.
+    var choices by rememberSaveable { mutableStateOf<Map<String, Map<String, Boolean>>>(emptyMap()) }
     Scaffold(
         containerColor = c.bgPrimary,
         topBar = {
             CenterAlignedTopAppBar(
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back", tint = c.textPrimary)
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = stringResource(R.string.access_action_back), tint = c.textPrimary)
                     }
                 },
                 title = {
-                    Text("Candidates", style = MaterialTheme.typography.titleMedium, color = c.textPrimary)
+                    Text(stringResource(R.string.merge_candidates_title), style = MaterialTheme.typography.titleMedium, color = c.textPrimary)
                 },
                 colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
                     containerColor = c.bgPrimary,
@@ -174,7 +174,7 @@ fun MergeCandidatesContent(
             when (state) {
                 Loadable.Loading -> LoadingView(style = LoadingStyle.People)
                 is Loadable.Error -> GatewayErrorView(
-                    context = "load merge candidates",
+                    context = "load possible duplicates",
                     error = state.throwable,
                     onRetry = onRetry,
                     onOpenSettings = onOpenSettings,
@@ -185,13 +185,17 @@ fun MergeCandidatesContent(
                             page = state.value,
                             status = status,
                             onStatusChange = onStatusChange,
-                            iconFor = iconFor,
                             onMerge = onMerge,
                             onDismiss = onDismiss,
                             query = query,
                             onQueryChange = onQueryChange,
                             paging = paging,
                             onLoadMore = onLoadMore,
+                            onOpenPerson = onOpenPerson,
+                            loadDecision = loadDecision,
+                            initialAnswers = initialAnswers,
+                            choices = choices,
+                            onChoose = { id, chosen -> choices = if (chosen.isEmpty()) choices - id else choices + (id to chosen) },
                         )
                     }
                 }
@@ -200,141 +204,144 @@ fun MergeCandidatesContent(
     }
 }
 
-private data class Notice(val ok: Boolean, val text: String)
+/** How the owner's answer to a suggestion went: settled, or refused and why. */
+sealed interface SuggestionAnswer {
+    /** Settled on this visit, and where on the page it stood once the gateway stops listing it. */
+    data class Settled(val position: Int, val text: String) : SuggestionAnswer
+    data class Refused(val why: String) : SuggestionAnswer
+}
 
+private sealed interface SuggestionEntry {
+    val id: String
+
+    data class Open(val cluster: MergeCandidateCluster) : SuggestionEntry {
+        override val id get() = cluster.id
+    }
+
+    data class Settled(override val id: String, val text: String) : SuggestionEntry
+}
+
+/**
+ * The suggestions over one loaded page. How a suggestion went, or why it did not go through, shows where the
+ * suggestion stood, so the owner never has to look for it.
+ */
 @Composable
 private fun MergeCandidatesList(
     page: MergeCandidatesResponse,
     status: MergeCandidateStatus,
     onStatusChange: (MergeCandidateStatus) -> Unit,
-    iconFor: (String) -> SourceIconModel,
-    onMerge: suspend (List<String>) -> Int,
+    onMerge: suspend (List<String>) -> Unit,
     onDismiss: suspend (List<String>) -> Unit,
     query: String,
     onQueryChange: (String) -> Unit,
     paging: CursorPagingState,
     onLoadMore: () -> Unit,
+    onOpenPerson: (id: String, name: String?) -> Unit,
+    loadDecision: suspend (String) -> MergeDecisionInspection,
+    initialAnswers: Map<String, SuggestionAnswer>,
+    choices: Map<String, Map<String, Boolean>>,
+    onChoose: (String, Map<String, Boolean>) -> Unit,
 ) {
+    val c = OmTheme.colors
+    val resources = LocalContext.current.resources
     val scope = rememberCoroutineScope()
     val isPending = status == MergeCandidateStatus.PENDING
-    // Per-cluster set of deselected member ids (absence = checked).
-    val deselected = remember { mutableStateMapOf<String, Set<String>>() }
-    val busy = remember { mutableStateMapOf<String, Boolean>() }
-    // Cluster ids merged/dismissed this session — dropped optimistically since
-    // the merge is eventually consistent and lingers until the gateway
-    // materializes it.
-    val resolved = remember { mutableStateListOf<String>() }
-    val collapsed = remember { mutableStateOf(setOf<String>()) }
-    val attrExpanded = remember { mutableStateOf(setOf<String>()) }
-    var notice by remember { mutableStateOf<Notice?>(null) }
+    val busy = remember { mutableStateListOf<String>() }
+    val answers = remember { mutableStateMapOf<String, SuggestionAnswer>().apply { putAll(initialAnswers) } }
+    val folded = remember { mutableStateListOf<String>() }
+    var dismissing by remember { mutableStateOf<MergeCandidateCluster?>(null) }
     val listState = rememberLazyListState()
 
     val q = query.trim().lowercase()
-    val clusters = MergeCandidateCluster.build(page.items, dropSingletons = isPending)
-        .filterNot { it.id in resolved }
-        .filter { cluster ->
-            if (q.isEmpty()) {
-                true
-            } else {
-                (listOf(cluster.title) + cluster.members.map { it.canonicalName } +
-                    cluster.members.flatMap { m -> m.aliases.orEmpty().map { it.alias } })
-                    .joinToString(" ").lowercase().contains(q)
-            }
+    val entries: List<SuggestionEntry> = buildList {
+        MergeCandidateCluster.build(page.items, dropSingletons = isPending)
+            .filterNot { isPending && answers[it.id] is SuggestionAnswer.Settled }
+            .filter { cluster -> q.isEmpty() || cluster.words().contains(q) }
+            .forEach { add(SuggestionEntry.Open(it)) }
+        if (isPending) {
+            answers.entries.mapNotNull { (id, answer) -> (answer as? SuggestionAnswer.Settled)?.let { id to it } }
+                .sortedBy { it.second.position }
+                .forEach { (id, settled) -> add(settled.position.coerceAtMost(size), SuggestionEntry.Settled(id, settled.text)) }
         }
-
-    fun checkedIds(cluster: MergeCandidateCluster): List<String> {
-        val off = deselected[cluster.id].orEmpty()
-        return cluster.members.map { it.id }.filterNot { it in off }
     }
 
-    fun toggle(clusterId: String, personId: String) {
-        val cur = deselected[clusterId].orEmpty()
-        deselected[clusterId] = if (personId in cur) cur - personId else cur + personId
-    }
-
-    fun toggleAll(cluster: MergeCandidateCluster, allChecked: Boolean) {
-        deselected[cluster.id] = if (allChecked) cluster.members.map { it.id }.toSet() else emptySet()
-    }
-
-    fun runMerge(cluster: MergeCandidateCluster) {
-        val ids = checkedIds(cluster)
-        if (ids.size < 2) {
-            notice = Notice(false, "Select at least two identities to merge.")
-            return
-        }
-        busy[cluster.id] = true
-        notice = null
+    fun answer(cluster: MergeCandidateCluster, saying: String, send: suspend () -> Unit) {
+        val position = entries.indexOfFirst { it.id == cluster.id }.coerceAtLeast(0)
+        busy.add(cluster.id)
+        answers.remove(cluster.id)
         scope.launch {
-            try {
-                val rules = onMerge(ids)
-                deselected.remove(cluster.id)
-                resolved.add(cluster.id)
-                notice = Notice(true, "Merged ${ids.size} identities — $rules rule(s) created.")
-            } catch (e: Exception) {
-                notice = Notice(false, "Merge failed: ${e.message ?: "unknown error"}")
+            answers[cluster.id] = try {
+                send()
+                onChoose(cluster.id, emptyMap())
+                SuggestionAnswer.Settled(position, saying)
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (_: GatewayException.NotFound) {
+                SuggestionAnswer.Refused(resources.getString(R.string.merge_candidate_gone))
+            } catch (error: Exception) {
+                SuggestionAnswer.Refused(resources.peopleActionError(error))
             } finally {
-                busy[cluster.id] = false
-            }
-        }
-    }
-
-    fun runDismiss(cluster: MergeCandidateCluster) {
-        busy[cluster.id] = true
-        notice = null
-        scope.launch {
-            try {
-                onDismiss(cluster.candidateIds)
-                deselected.remove(cluster.id)
-                resolved.add(cluster.id)
-                notice = Notice(true, "Dismissed — won't be re-proposed.")
-            } catch (e: Exception) {
-                notice = Notice(false, "Dismiss failed: ${e.message ?: "unknown error"}")
-            } finally {
-                busy[cluster.id] = false
+                busy.remove(cluster.id)
             }
         }
     }
 
     LazyColumn(
-        Modifier.fillMaxWidth(),
+        Modifier.fillMaxSize(),
         state = listState,
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(OmSpacing.lg),
-        verticalArrangement = Arrangement.spacedBy(OmSpacing.md),
+        contentPadding = PaddingValues(OmSpacing.lg),
+        verticalArrangement = Arrangement.spacedBy(OmSpacing.lg),
     ) {
-        item("stats") { CandidatesStatsBar(page.counts) }
-        item("hint") { CandidatesHint() }
-        item("search") { MergeSearchField(query, onQueryChange, "Search clusters or identifiers") }
-        item("filter") {
-            MergeSegmented(
-                options = MergeCandidateStatus.entries.map { it.label },
-                selectedIndex = status.ordinal,
-                onSelect = { onStatusChange(MergeCandidateStatus.entries[it]) },
-            )
-        }
-        notice?.let { n -> item("notice") { NoticeBanner(n) } }
-        if (clusters.isEmpty()) {
-            item("empty") { CandidatesEmpty(status, query.isNotEmpty()) }
-        } else {
-            items(clusters, key = { it.id }) { cluster ->
-                ClusterCard(
-                    cluster = cluster,
-                    isPending = isPending,
-                    checkedCount = checkedIds(cluster).size,
-                    busy = busy[cluster.id] == true,
-                    expanded = cluster.id !in collapsed.value,
-                    isChecked = { pid -> pid !in deselected[cluster.id].orEmpty() },
-                    attrExpanded = attrExpanded.value,
-                    onToggleAttrs = { key ->
-                        attrExpanded.value = if (key in attrExpanded.value) attrExpanded.value - key else attrExpanded.value + key
+        item("controls") {
+            Column(verticalArrangement = Arrangement.spacedBy(OmSpacing.md)) {
+                if (isPending) {
+                    Text(stringResource(R.string.merge_candidates_hint), style = MaterialTheme.typography.bodyMedium, color = c.textSecondary)
+                }
+                GroupedSearchField(query, stringResource(R.string.merge_search_people), onQueryChange)
+                MergeSegmented(
+                    options = MergeCandidateStatus.entries.map {
+                        val count = if (it == MergeCandidateStatus.PENDING) page.counts.pending else page.counts.denied
+                        "${stringResource(it.label)} (${NumberFormat.getIntegerInstance().format(count)})"
                     },
-                    onToggle = { pid -> toggle(cluster.id, pid) },
-                    onToggleAll = { allChecked -> toggleAll(cluster, allChecked) },
-                    onToggleCollapse = {
-                        collapsed.value = if (cluster.id in collapsed.value) collapsed.value - cluster.id else collapsed.value + cluster.id
-                    },
-                    onMerge = { runMerge(cluster) },
-                    onDismiss = { runDismiss(cluster) },
+                    selectedIndex = status.ordinal,
+                    onSelect = { onStatusChange(MergeCandidateStatus.entries[it]) },
                 )
+            }
+        }
+        if (entries.isEmpty()) {
+            item("empty") {
+                if (q.isNotEmpty()) MergeEmpty(null, stringResource(R.string.merge_nobody_matches))
+                else if (isPending) {
+                    MergeEmpty(stringResource(R.string.merge_candidates_none), stringResource(R.string.merge_candidates_none_body))
+                } else {
+                    MergeEmpty(stringResource(R.string.merge_dismissed_none), stringResource(R.string.merge_dismissed_none_body))
+                }
+            }
+        }
+        items(entries, key = { it.id }) { entry ->
+            when (entry) {
+                is SuggestionEntry.Settled -> RowGroup { outcome(entry.text, failed = false) }
+                is SuggestionEntry.Open -> {
+                    val cluster = entry.cluster
+                    val chosen = choices[cluster.id].orEmpty()
+                    val ids = cluster.members.map { it.id }.filter { chosen[it] ?: cluster.startsTicked }
+                    Suggestion(
+                        cluster = cluster,
+                        ticked = if (isPending) ids.toSet() else null,
+                        busy = cluster.id in busy,
+                        open = cluster.id !in folded,
+                        refused = (answers[cluster.id] as? SuggestionAnswer.Refused)?.why,
+                        onFold = { if (!folded.remove(cluster.id)) folded.add(cluster.id) },
+                        onTick = { id -> onChoose(cluster.id, chosen + (id to (id !in ids))) },
+                        onTickAll = { all -> onChoose(cluster.id, cluster.members.associate { it.id to all }) },
+                        onMerge = {
+                            answer(cluster, resources.getString(R.string.merge_candidate_merged, ids.size)) { onMerge(ids) }
+                        },
+                        onDismiss = { dismissing = cluster },
+                        onOpenPerson = onOpenPerson,
+                        loadDecision = loadDecision,
+                    )
+                }
             }
         }
         item("paging") {
@@ -343,305 +350,200 @@ private fun MergeCandidatesList(
                 boundaryKey = "paging",
                 paging = paging,
                 onLoadMore = onLoadMore,
-                loadAction = "more merge candidates",
+                loadAction = "more possible duplicates",
             )
         }
     }
-}
 
-@Composable
-private fun CandidatesStatsBar(counts: MergeCandidateCounts) {
-    val c = OmTheme.colors
-    Row(horizontalArrangement = Arrangement.spacedBy(OmSpacing.md)) {
-        StatChip(counts.pending, "pending", valueColor = c.warning)
-        StatChip(counts.denied, "denied")
+    dismissing?.let { cluster ->
+        MergeConfirmDialog(
+            title = stringResource(R.string.merge_dismiss_title),
+            body = stringResource(R.string.merge_dismiss_body),
+            confirm = stringResource(R.string.merge_dismiss_confirm),
+            onDismiss = { dismissing = null },
+            onConfirm = {
+                dismissing = null
+                answer(cluster, resources.getString(R.string.merge_candidate_dismissed)) { onDismiss(cluster.candidateIds) }
+            },
+        )
     }
 }
 
+/** One suggestion: who it is about, what Omnesis thinks, and the two answers. [ticked] is null once it is dismissed. */
 @Composable
-private fun CandidatesHint() {
-    Text(
-        "Probable duplicates, grouped into clusters. Members are checked by default — untick any " +
-            "that aren't the same person, then Merge to unify the rest. Dismiss never re-proposes a grouping.",
-        fontSize = 12.sp,
-        color = OmTheme.colors.textSecondary,
-    )
-}
-
-@Composable
-private fun NoticeBanner(notice: Notice) {
-    val c = OmTheme.colors
-    val tint = if (notice.ok) c.success else c.danger
-    Text(
-        notice.text,
-        fontSize = 12.sp,
-        color = tint,
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(OmRadius.medium))
-            .background(tint.copy(alpha = 0.10f))
-            .border(1.dp, tint.copy(alpha = 0.4f), RoundedCornerShape(OmRadius.medium))
-            .padding(OmSpacing.sm),
-    )
-}
-
-@Composable
-private fun ClusterCard(
+private fun Suggestion(
     cluster: MergeCandidateCluster,
-    isPending: Boolean,
-    checkedCount: Int,
+    ticked: Set<String>?,
     busy: Boolean,
-    expanded: Boolean,
-    isChecked: (String) -> Boolean,
-    attrExpanded: Set<String>,
-    onToggleAttrs: (String) -> Unit,
-    onToggle: (String) -> Unit,
-    onToggleAll: (Boolean) -> Unit,
-    onToggleCollapse: () -> Unit,
+    open: Boolean,
+    refused: String?,
+    onFold: () -> Unit,
+    onTick: (String) -> Unit,
+    onTickAll: (Boolean) -> Unit,
     onMerge: () -> Unit,
     onDismiss: () -> Unit,
+    onOpenPerson: (id: String, name: String?) -> Unit,
+    loadDecision: suspend (String) -> MergeDecisionInspection,
 ) {
-    val c = OmTheme.colors
-    val allChecked = checkedCount == cluster.members.size
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(OmRadius.large))
-            .background(c.bgSecondary)
-            .border(1.dp, c.border, RoundedCornerShape(OmRadius.large))
-            .alpha(if (busy) 0.6f else 1f),
-    ) {
-        // Header
-        Row(
-            Modifier.fillMaxWidth().padding(OmSpacing.md),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(OmSpacing.sm),
-        ) {
-            PeopleAvatar(name = cluster.title, isSelf = false, size = 28.dp)
-            Column(Modifier.weight(1f)) {
-                Text(
-                    cluster.title,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = c.textPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        "${cluster.members.size} ${if (cluster.members.size == 1) "entity" else "entities"}",
-                        fontSize = 11.sp,
-                        color = c.textMuted,
-                    )
-                    if (isPending) {
-                        Text("$checkedCount of ${cluster.members.size} selected", fontSize = 11.sp, color = c.accent)
-                    }
+    val details = stringResource(R.string.watch_technical)
+    val merge = if ((ticked?.size ?: 0) < 2) stringResource(R.string.merge_do) else stringResource(R.string.merge_do_people, ticked!!.size)
+    val notSame = stringResource(R.string.merge_not_same)
+    val shown = remember(cluster.id) { mutableStateListOf<String>() }
+    RowGroup {
+        row { SuggestionHeading(cluster, ticked, busy, open, onFold, onTickAll) }
+        if (!open) return@RowGroup
+        cluster.members.forEach { member ->
+            row(hasIcon = ticked != null) {
+                MemberRow(member, ticked?.contains(member.id), enabled = !busy, onTick = { onTick(member.id) }) {
+                    onOpenPerson(member.id, member.canonicalName)
                 }
             }
-            if (isPending) {
-                Text(
-                    if (allChecked) "Uncheck all" else "Check all",
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = c.textSecondary,
-                    modifier = Modifier.clickable(enabled = !busy) { onToggleAll(allChecked) },
-                )
-            }
-            Icon(
-                if (expanded) Icons.Outlined.ExpandMore else Icons.Outlined.ExpandLess,
-                contentDescription = null,
-                tint = c.textMuted,
-                modifier = Modifier.size(18.dp).clickable(onClick = onToggleCollapse),
-            )
         }
-        if (expanded) {
-            HorizontalDivider(color = c.borderLight)
-            cluster.members.forEachIndexed { index, member ->
-                if (index > 0) HorizontalDivider(color = c.borderLight)
-                MemberRow(
-                    cluster = cluster,
-                    member = member,
-                    isPending = isPending,
-                    checked = isChecked(member.id),
-                    enabled = !busy,
-                    attrExpanded = attrExpanded,
-                    onToggleAttrs = onToggleAttrs,
-                    onToggle = { onToggle(member.id) },
-                )
-            }
-            if (isPending) {
-                Box(Modifier.padding(OmSpacing.md)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(OmSpacing.sm), modifier = Modifier.fillMaxWidth()) {
-                        Button(
-                            onClick = onMerge,
-                            enabled = !busy && checkedCount >= 2,
-                            colors = ButtonDefaults.buttonColors(containerColor = c.accent, contentColor = Color.White),
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            Text("Merge $checkedCount", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                        }
-                        OutlinedButton(
-                            onClick = onDismiss,
-                            enabled = !busy,
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            Text("Dismiss", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = c.danger)
-                        }
-                    }
-                    if (busy) {
-                        OmSpinner(
-                            color = c.accent,
-                            strokeWidth = 2.dp,
-                            modifier = Modifier.size(20.dp).align(Alignment.Center),
-                        )
-                    }
+        cluster.opinions.forEach { opinion ->
+            row { MergeOpinionRow(opinion, showPair = cluster.candidateIds.size > 1) }
+            opinion.judgement?.let { judgement ->
+                details(details, judgement.id in shown, icon = null) {
+                    if (!shown.remove(judgement.id)) shown.add(judgement.id)
                 }
+                if (judgement.id in shown) row { GroupedContent { MergeJudgementDetails(judgement, loadDecision) } }
             }
+        }
+        refused?.let { outcome(it, failed = true) }
+        if (ticked != null) {
+            action(merge, enabled = !busy && ticked.size >= 2, running = busy, modifier = Modifier.testTag("merge-candidate-merge"), onClick = onMerge)
+            action(notSame, danger = true, enabled = !busy, modifier = Modifier.testTag("merge-candidate-dismiss"), onClick = onDismiss)
         }
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun MemberRow(
+private fun SuggestionHeading(
     cluster: MergeCandidateCluster,
-    member: MergeRulePerson,
-    isPending: Boolean,
-    checked: Boolean,
-    enabled: Boolean,
-    attrExpanded: Set<String>,
-    onToggleAttrs: (String) -> Unit,
-    onToggle: () -> Unit,
+    ticked: Set<String>?,
+    busy: Boolean,
+    open: Boolean,
+    onFold: () -> Unit,
+    onTickAll: (Boolean) -> Unit,
 ) {
     val c = OmTheme.colors
-    val name = member.canonicalName.ifBlank { "(unnamed)" }
-    val attrs = sortedAliases(member)
-    val key = "${cluster.id}:${member.id}"
-    val expanded = key in attrExpanded
-    val shown = if (expanded) attrs else attrs.take(ATTR_LIMIT)
-    val hidden = attrs.size - shown.size
+    val state = stringResource(if (open) R.string.merge_expanded else R.string.merge_collapsed)
     Row(
-        Modifier.fillMaxWidth().padding(OmSpacing.md),
-        verticalAlignment = Alignment.Top,
+        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onFold).semantics { stateDescription = state }
+            .heightIn(min = 56.dp).padding(start = OmSpacing.lg, end = OmSpacing.lg, top = OmSpacing.sm, bottom = OmSpacing.sm),
+        verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(OmSpacing.sm),
     ) {
-        if (isPending) {
-            Checkbox(
-                checked = checked,
-                onCheckedChange = { onToggle() },
-                enabled = enabled,
-                colors = CheckboxDefaults.colors(checkedColor = c.accent, uncheckedColor = c.textMuted),
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(cluster.title, style = MaterialTheme.typography.titleMedium, color = c.textPrimary)
+            ticked?.let {
+                Text(
+                    stringResource(R.string.merge_ticked_of, it.size, cluster.members.size),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = c.textSecondary,
+                )
+            }
+        }
+        if (ticked != null && open && cluster.members.size > 2) {
+            val all = ticked.size == cluster.members.size
+            TextButton(onClick = { onTickAll(!all) }, enabled = !busy) {
+                Text(stringResource(if (all) R.string.merge_untick_all else R.string.merge_tick_all), color = c.accent)
+            }
+        }
+        Icon(
+            Icons.Outlined.KeyboardArrowDown,
+            contentDescription = null,
+            tint = c.textMuted,
+            modifier = Modifier.size(20.dp).rotate(if (open) 180f else 0f),
+        )
+    }
+}
+
+/** One person of a suggestion. The row ticks them; the mark at its end opens them. */
+@Composable
+private fun MemberRow(member: MergeRulePerson, ticked: Boolean?, enabled: Boolean, onTick: () -> Unit, onOpen: () -> Unit) {
+    val c = OmTheme.colors
+    val name = member.canonicalName.ifBlank { stringResource(R.string.person_no_name) }
+    val identifiers = mergeIdentifiers(member)
+    Row(
+        Modifier.fillMaxWidth()
+            .then(
+                if (ticked == null) Modifier.clickable(role = Role.Button, onClick = onOpen)
+                else Modifier.toggleable(ticked, enabled, Role.Checkbox) { onTick() },
+            )
+            .heightIn(min = 56.dp)
+            .padding(start = OmSpacing.lg, end = OmSpacing.xs, top = OmSpacing.md, bottom = OmSpacing.md),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(OmSpacing.md),
+    ) {
+        ticked?.let { MergeTick(it) }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(name, style = MaterialTheme.typography.bodyLarge, color = c.textPrimary)
+            identifiers.take(SHOWN_IDENTIFIERS).forEach {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+            }
+            if (identifiers.size > SHOWN_IDENTIFIERS) {
+                Text(
+                    stringResource(R.string.merge_identifiers_more, identifiers.size - SHOWN_IDENTIFIERS),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = c.textSecondary,
+                )
+            }
+        }
+        IconButton(onClick = onOpen) {
+            Icon(
+                Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                contentDescription = stringResource(R.string.merge_open_person, name),
+                tint = c.textMuted,
                 modifier = Modifier.size(20.dp),
             )
         }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            Text(
-                name,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = if (checked) c.textPrimary else c.textMuted,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                shown.forEach { AttrToken(it) }
-                if (attrs.size > ATTR_LIMIT) {
-                    Text(
-                        if (expanded) "show less" else "+$hidden more",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = c.accent,
-                        modifier = Modifier.clickable { onToggleAttrs(key) },
-                    )
-                }
-            }
-        }
     }
 }
 
+private const val SHOWN_IDENTIFIERS = 3
+
+/** The tick of a row whose whole width toggles it. */
 @Composable
-private fun AttrToken(attr: MergeRuleSide) {
+internal fun MergeTick(ticked: Boolean) {
     val c = OmTheme.colors
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-        Text(
-            attr.aliasType.uppercase(),
-            fontSize = 9.sp,
-            fontWeight = FontWeight.SemiBold,
-            letterSpacing = 0.5.sp,
-            color = c.textMuted,
-        )
-        Text(attr.alias, fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = c.textSecondary)
-    }
+    Icon(
+        if (ticked) Icons.Filled.CheckCircle else Icons.Outlined.RadioButtonUnchecked,
+        contentDescription = null,
+        tint = if (ticked) c.accent else c.textMuted,
+        modifier = Modifier.size(22.dp),
+    )
 }
 
-private const val ATTR_LIMIT = 4
-
+/** What the merge pages say when there is nothing to list. */
 @Composable
-private fun StatChip(value: Int, label: String, valueColor: Color = OmTheme.colors.textPrimary) {
+internal fun MergeEmpty(title: String?, body: String) {
     val c = OmTheme.colors
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(
-            value.toString(),
-            fontSize = 13.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = valueColor,
-            style = TextStyle(fontFeatureSettings = "tnum"),
-        )
-        Text(label, fontSize = 12.sp, color = c.textMuted)
-    }
-}
-
-/** A member's aliases, strongest first (email > phone > lid > name). */
-private fun sortedAliases(member: MergeRulePerson): List<MergeRuleSide> {
-    val rank = mapOf("email" to 0, "phone" to 1, "lid" to 2, "name" to 3)
-    return member.aliases.orEmpty().sortedWith(compareBy({ rank[it.aliasType] ?: 9 }, { it.alias }))
-}
-
-@Composable
-private fun CandidatesEmpty(status: MergeCandidateStatus, searching: Boolean) {
-    val c = OmTheme.colors
-    val icon = when (status) {
-        MergeCandidateStatus.PENDING -> Icons.Outlined.CheckCircle
-        MergeCandidateStatus.DENIED -> Icons.Outlined.Block
-    }
-    val title = when {
-        searching -> "No matching clusters"
-        status == MergeCandidateStatus.PENDING -> "No pending candidates"
-        else -> "Nothing dismissed yet"
-    }
-    val body = when {
-        searching -> "No clusters match your search."
-        status == MergeCandidateStatus.PENDING -> "The fuzzy detector hasn't found any probable duplicates you haven't already decided on."
-        else -> "Clusters you dismiss won't be re-proposed, and are listed here."
-    }
     Column(
-        Modifier.fillMaxWidth().padding(vertical = 32.dp),
-        verticalArrangement = Arrangement.Center,
+        Modifier.fillMaxWidth().padding(vertical = OmSpacing.xl, horizontal = OmSpacing.lg),
+        verticalArrangement = Arrangement.spacedBy(OmSpacing.xs),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Icon(icon, contentDescription = null, tint = c.textMuted, modifier = Modifier.size(36.dp))
-        Spacer(Modifier.height(10.dp))
-        Text(title, style = MaterialTheme.typography.titleSmall, color = c.textPrimary)
-        Spacer(Modifier.height(4.dp))
-        Text(body, style = MaterialTheme.typography.bodySmall, color = c.textSecondary, textAlign = TextAlign.Center)
+        title?.let { Text(it, style = MaterialTheme.typography.titleMedium, color = c.textPrimary, textAlign = TextAlign.Center) }
+        Text(body, style = MaterialTheme.typography.bodyMedium, color = c.textSecondary, textAlign = TextAlign.Center)
     }
 }
 
-// --- Cluster model ---------------------------------------------------------
+// --- One suggestion --------------------------------------------------------
 
 /**
- * A connected-component cluster of candidate pairs: its de-duplicated member
- * people plus the candidate ids that bridge them (needed to deny the whole
- * grouping). Built from the flat candidate list, preserving API order.
+ * One suggestion: the people it would merge, each once, and the ids of the pairs behind it, which dismissing it needs.
+ * Built from the flat list of pairs, in the gateway's order.
  */
 data class MergeCandidateCluster(
     val id: String,
     val members: List<MergeRulePerson>,
     val candidateIds: List<String>,
+    /** What the assistant and the automatic check made of the pairs, for those either has looked at. */
+    val opinions: List<MergeOpinion> = emptyList(),
 ) {
+    /** Whether everybody starts ticked, or nobody does because some opinion is not that they are the same person. */
+    val startsTicked: Boolean get() = opinions.all { it.stance == MergeStance.SAME }
+
     /** A name-like member's name for the card title; falls back to any member. */
     val title: String
         get() {
@@ -649,12 +551,17 @@ data class MergeCandidateCluster(
             return named?.canonicalName ?: members.firstOrNull()?.canonicalName?.ifBlank { null } ?: "Unknown"
         }
 
+    /** Everything a search looks in. */
+    fun words(): String = (listOf(title) + members.map { it.canonicalName } + members.flatMap { m -> m.aliases.orEmpty().map { it.alias } })
+        .joinToString(" ").lowercase()
+
     companion object {
         fun build(candidates: List<MergeCandidate>, dropSingletons: Boolean = true): List<MergeCandidateCluster> {
             val order = mutableListOf<String>()
             val memberOrder = mutableMapOf<String, MutableList<String>>()
             val members = mutableMapOf<String, MutableMap<String, MergeRulePerson>>()
             val candidateIds = mutableMapOf<String, MutableList<String>>()
+            val opinions = mutableMapOf<String, MutableList<MergeOpinion>>()
             for (cand in candidates) {
                 val cid = cand.clusterId ?: cand.id
                 if (cid !in members) {
@@ -664,6 +571,7 @@ data class MergeCandidateCluster(
                     candidateIds[cid] = mutableListOf()
                 }
                 candidateIds[cid]!!.add(cand.id)
+                mergeOpinion(cand)?.let { opinions.getOrPut(cid) { mutableListOf() }.add(it) }
                 for (p in cand.resolvedSideA + cand.resolvedSideB) {
                     if (p.id !in members[cid]!!) {
                         memberOrder[cid]!!.add(p.id)
@@ -676,6 +584,7 @@ data class MergeCandidateCluster(
                     id = cid,
                     members = memberOrder[cid]!!.mapNotNull { members[cid]!![it] },
                     candidateIds = candidateIds[cid]!!,
+                    opinions = opinions[cid].orEmpty(),
                 )
                 // In the pending queue a single-identity cluster has nothing to
                 // merge (both sides resolved to the same person, e.g. already
@@ -744,7 +653,7 @@ private fun samplePage() = MergeCandidatesResponse(
     counts = MergeCandidateCounts(pending = 14, accepted = 12, denied = 4),
 )
 
-@Preview(name = "Merge candidates · content · dark")
+@Preview(name = "Possible duplicates · content · dark")
 @Composable
 private fun MergeCandidatesPreviewDark() {
     OmnesisTheme(darkTheme = true) {
@@ -752,7 +661,7 @@ private fun MergeCandidatesPreviewDark() {
     }
 }
 
-@Preview(name = "Merge candidates · content · light")
+@Preview(name = "Possible duplicates · content · light")
 @Composable
 private fun MergeCandidatesPreviewLight() {
     OmnesisTheme(darkTheme = false) {
@@ -760,7 +669,7 @@ private fun MergeCandidatesPreviewLight() {
     }
 }
 
-@Preview(name = "Merge candidates · empty · dark")
+@Preview(name = "Possible duplicates · empty · dark")
 @Composable
 private fun MergeCandidatesEmptyPreviewDark() {
     OmnesisTheme(darkTheme = true) {

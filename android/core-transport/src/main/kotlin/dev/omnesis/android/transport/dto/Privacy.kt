@@ -31,6 +31,11 @@ data class PrivacyPolicyDocument(
     val policy: String = "",
     val revision: String = "",
     val updatedAt: Long? = null,
+    /** The family the text belongs to and its name; null from a gateway that sends only the text. */
+    val familyId: String? = null,
+    val familyName: String? = null,
+    /** Which saved version of the policy this is; null from a gateway that keeps none. */
+    val familyVersion: Int? = null,
 )
 
 @Serializable
@@ -782,32 +787,6 @@ data class PrivacySubscriptionApprovalEnvelope(
     val approval: PrivacySubscriptionApprovalDetail,
     /** As [PrivacySubscriptionApprovalsEnvelope.stepUpRequired]. */
     val stepUpRequired: Boolean? = null,
-)
-
-@Serializable
-data class PrivacySubscriptionDetail(
-    val id: String = "",
-    val workflowHandle: String = "",
-    val integration: PrivacyExternalAgentIdentity = PrivacyExternalAgentIdentity(),
-    val status: String = "",
-    val interpretedCondition: PrivacyInterpretedCondition = PrivacyInterpretedCondition(),
-    val revisionId: String = "",
-    val revision: Int = 0,
-    val createdAt: Long = 0,
-    val updatedAt: Long = 0,
-    val expiresAt: Long = 0,
-    val revokedAt: Long? = null,
-    val firingCount: Int = 0,
-    val lastFiredAt: Long? = null,
-    val condition: PrivacySubscriptionCondition = PrivacySubscriptionCondition(),
-    val reaction: PrivacySubscriptionReaction = PrivacySubscriptionReaction(),
-    val categories: List<String> = emptyList(),
-    val policyRevision: String = "",
-)
-
-@Serializable
-data class PrivacySubscriptionEnvelope(
-    val subscription: PrivacySubscriptionDetail,
 )
 
 @Serializable

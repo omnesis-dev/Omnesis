@@ -3,11 +3,15 @@
 
 import {
   codexKeyringAccount,
+  codexKeyringEntry,
   codexPaths,
   CODEX_KEYRING_SERVICE,
+  confirmOsSecretEntriesAbsent,
+  createSecretStore,
   ownedCodexHomes,
   spawnOwnedChildProcess,
 } from "@omnesis/core";
+import { desktopSecretBackend, desktopText } from "./platform/index.js";
 import type { DesktopProfile } from "./environment.js";
 
 const NOT_FOUND = 44;
@@ -58,25 +62,39 @@ export async function purgeDesktopCodexKeyring(
   profile: DesktopProfile,
   execute: Run = runDesktopCodexKeyringCommand,
 ): Promise<void> {
-  const accounts = [
-    ...new Set(
-      [
-        codexPaths(profile.configDir, profile.instance).home,
-        ...ownedCodexHomes(profile.configDir),
-      ].map(codexKeyringAccount),
-    ),
+  const homes = [
+    ...new Set([
+      codexPaths(profile.configDir, profile.instance).home,
+      ...ownedCodexHomes(profile.configDir),
+    ]),
   ];
-  for (const account of accounts) {
-    const selector = ["-a", account, "-s", CODEX_KEYRING_SERVICE];
+  if (desktopSecretBackend !== "macos-keychain") {
+    for (const home of homes) {
+      const { service, account } = codexKeyringEntry(home);
+      const store = { backend: desktopSecretBackend, service, layout: "keyring-crate" } as const;
+      await createSecretStore(store).delete(account);
+      if (!(await confirmOsSecretEntriesAbsent([account], store)))
+        throw new Error(
+          "This app's ChatGPT sign-in could not be confirmed removed. Retry cleanup.",
+        );
+    }
+    return;
+  }
+  for (const home of homes) {
+    const selector = ["-a", codexKeyringAccount(home), "-s", CODEX_KEYRING_SERVICE];
     const deleted = await execute(["delete-generic-password", ...selector]);
     if (deleted !== 0 && deleted !== NOT_FOUND)
       throw new Error(
-        "Keychain could not remove this app's ChatGPT sign-in. Unlock Keychain and retry cleanup.",
+        desktopText(
+          "Keychain could not remove this app's ChatGPT sign-in. Unlock Keychain and retry cleanup.",
+        ),
       );
     const remaining = await execute(["find-generic-password", ...selector]);
     if (remaining !== NOT_FOUND)
       throw new Error(
-        "This app's ChatGPT sign-in could not be confirmed removed from Keychain. Retry cleanup.",
+        desktopText(
+          "This app's ChatGPT sign-in could not be confirmed removed from Keychain. Retry cleanup.",
+        ),
       );
   }
 }

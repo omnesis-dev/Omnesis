@@ -65,7 +65,8 @@ export type DesktopUpdateCommand =
 /**
  * `application-replaced`: the app in Applications has a different, same-version or newer runtime,
  * and `updateApplyCurrent` moves the library to it. `application-older`: it is older, which an
- * update never does, so nothing is offered.
+ * update never does, so nothing is offered. `application-relaunch`: an installer replaced the files
+ * of this open app with `currentVersion`, which takes over once the app is opened again.
  */
 export interface DesktopUpdateResult {
   kind: "desktopUpdate";
@@ -74,6 +75,7 @@ export interface DesktopUpdateResult {
     | "available"
     | "application-replaced"
     | "application-older"
+    | "application-relaunch"
     | DesktopUpdateState["phase"];
   currentVersion: string;
   targetVersion?: string;
@@ -81,6 +83,8 @@ export interface DesktopUpdateResult {
   confirmationId?: string;
   recovery?: ReturnType<typeof desktopUpdateRecovery>;
   codeCleanup?: DesktopCodeCleanupSummary;
+  /** A downloaded installer for the app to open, where installers replace the application. */
+  installerPath?: string;
 }
 /** Steps the app names while one update action runs from start to finish. */
 export type DesktopUpdateStage =
@@ -221,6 +225,14 @@ export class DesktopUpdateController {
       };
     const state = await readDesktopUpdateState(this.profile);
     const settled = !state || ["complete", "resumed"].includes(state.phase);
+    // A verified download has not stopped collection or changed the library.
+    // If Finder has since replaced the sender, review the installed app instead.
+    if (
+      state?.phase === "verified" &&
+      active.epoch !== epoch &&
+      (state.source !== "current-application" || state.candidateEpoch !== epoch)
+    )
+      return this.replaced(active.productVersion, metadata.productVersion);
     if (!settled && state) return this.result(state);
     if (active.epoch !== epoch)
       return this.replaced(active.productVersion, metadata.productVersion);
@@ -280,8 +292,7 @@ export class DesktopUpdateController {
 
   /**
    * One deliberate action carries an update to its end: a release is downloaded, verified and
-   * prepared, then installed; an update already prepared is installed. Installing backs the library
-   * up before any code changes, so no further confirmation is asked.
+   * prepared, then installed; an update already prepared is installed. Collection pauses before the switch.
    */
   private async apply(id: string, context: DesktopProtocolContext): Promise<DesktopUpdateResult> {
     const state = await readDesktopUpdateState(this.profile);
@@ -295,7 +306,11 @@ export class DesktopUpdateController {
   /** Moves the library to the app now in Applications: verify, prepare, pause, switch, finish. */
   private async applyCurrent(context: DesktopProtocolContext): Promise<DesktopUpdateResult> {
     const pending = await readDesktopUpdateState(this.profile);
-    if (pending?.phase === "verified" && pending.source === "current-application")
+    if (
+      pending?.phase === "verified" &&
+      pending.source === "current-application" &&
+      pending.candidateEpoch === this.deps.epoch()
+    )
       return this.install(pending, context);
     return this.install(await this.prepareCurrent(context), context);
   }
@@ -486,6 +501,9 @@ export class DesktopUpdateController {
       if (receipt.candidateEpoch !== state.candidateEpoch)
         throw new DesktopUpdateFailure("UPDATE_REVIEW_AGAIN");
     }
+    // A verified download may have been staged by an earlier sender.
+    if (state.source !== "current-application" && receipt.metadata.handoffVersion !== 2)
+      throw new DesktopUpdateFailure("UPDATE_HANDOFF_INCOMPATIBLE");
     // Last unattended readiness check before the daemon stops.
     await this.progress(context, "pause");
     await this.deps.closeTransport();

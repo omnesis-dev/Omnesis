@@ -44,12 +44,11 @@ than additional copies of supporting source text. The check runs after drafting,
 so its token benefit is downstream; the preflight discovery gate avoids whole runs.
 
 The autonomous Brain is experimental and unstable. Enable
-`OMNESIS_EXPERIMENTAL=1`, turn on Brain in **Settings → Omnesis Lab**, and assign a reachable `background-agent` model to
+`OMNESIS_EXPERIMENTAL=1`, turn on Brain in **Settings → Omnesis Lab**, and configure a reachable Agent model or Brain agent override to
 start it. All three are required for autonomous work. Tasks is an independent Lab opt-in: task suggestions and updates require both; the Brain runs without task tools or instructions when Tasks is off. Settings labels this experimental role
 **Brain agent**; its internal key remains `background-agent`. Chat and Tell Omnesis
 notes instead share the ordinary `agent` assignment. Each note gets a separate
-bounded session and needs no open chat. Assignments are never copied or used as
-fallbacks for each other. Evidence invalidation
+bounded session and needs no open chat. Brain agent and the entailment verifier each follow Agent unless explicitly overridden. An override never changes chat or note processing. Evidence invalidation
 and privacy cleanup continue when autonomous synthesis is stopped.
 
 ## Owner note corrections

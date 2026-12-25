@@ -1,0 +1,97 @@
+{
+  "title": "Ask: conversations, answers, citations and research",
+  "where": {
+    "all": "yes"
+  },
+  "files": {
+    "portal": [
+      "views/agent.js",
+      "views/agent-*.js",
+      "components/agent/",
+      "shared/agent-ui/",
+      "lib/agent-client.js",
+      "lib/agent-return-policy.js",
+      "lib/conversation-*.js",
+      "lib/queue-handoff.js",
+      "lib/reading-anchor.js",
+      "lib/sidebar-conversations.js",
+      "lib/slash-commands.js",
+      "lib/markdown.js",
+      "components/thinking-dots.js",
+      "components/doc-chip.js",
+      "components/graph-card.js",
+      "components/widget-renderers.js"
+    ],
+    "ios": [
+      "Omnesis/UI/Agent/",
+      "Omnesis/UI/ConversationComposerPreview.swift",
+      "Omnesis/UI/MarkdownDestinations.swift",
+      "Omnesis/UI/OpenAgentConversation.swift",
+      "Omnesis/Transport/Agent*.swift",
+      "Omnesis/Transport/Conversation*.swift",
+      "Omnesis/Transport/DocumentInput.swift",
+      "Omnesis/Transport/ClaudeCodeBackendStatus.swift",
+      "Omnesis/Coordinators/AgentCoordinator.swift",
+      "Omnesis/Coordinators/TranscriptReadingAnchor.swift"
+    ],
+    "android": [
+      "ui/agent/",
+      "/android/core-transport/src/main/kotlin/dev/omnesis/android/transport/dto/Agent*.kt",
+      "/android/core-transport/src/main/kotlin/dev/omnesis/android/transport/dto/ChatMessage.kt",
+      "/android/core-transport/src/main/kotlin/dev/omnesis/android/transport/client/Agent*.kt"
+    ],
+    "macos": [
+      "DesktopCore/AnswerPresentation.swift",
+      "DesktopCore/ArtifactPresentation.swift",
+      "OmnesisDesktop/AnswerText.swift",
+      "OmnesisDesktop/ArtifactDownload.swift",
+      "OmnesisDesktop/Ask*.swift",
+      "OmnesisDesktop/ChatSourcesView.swift",
+      "OmnesisDesktop/DesktopChat*.swift"
+    ],
+    "linux-windows": [
+      "screens/ask/",
+      "library/conversations.ts",
+      "library/artifact-download.ts",
+      "app/markdown.ts",
+      "app/web-links.ts"
+    ]
+  },
+  "journeys": {
+    "brief": {
+      "title": "The daily brief as a conversation",
+      "where": {
+        "desktop": "no: Tasks and the brief are experimental, and the desktop applications leave experimental features out."
+      },
+      "files": {
+        "portal": ["components/agent/brief-thread.js", "lib/brief-thread.js"],
+        "ios": [
+          "Omnesis/UI/Agent/DailyBrief*.swift",
+          "Omnesis/Coordinators/DailyBrief*.swift",
+          "Omnesis/Transport/DailyBriefClient.swift"
+        ],
+        "android": [
+          "ui/agent/DailyBrief*.kt",
+          "/android/core-transport/src/main/kotlin/dev/omnesis/android/transport/dto/DailyBrief.kt"
+        ]
+      }
+    },
+    "call": {
+      "title": "Real-time calling",
+      "where": {
+        "portal": "no: Calling is an iPhone feature; its model is chosen on the Models page.",
+        "android": "no: Calling is built on Apple's audio interfaces, and Android has no call screen.",
+        "desktop": "no: Calling is an iPhone feature."
+      },
+      "files": {
+        "ios": [
+          "Omnesis/UI/Agent/Realtime*.swift",
+          "Omnesis/Transport/LiveVoice*.swift",
+          "Omnesis/Transport/Realtime*.swift",
+          "Omnesis/Audio/",
+          "Omnesis/Coordinators/RealtimeConversationHandoff.swift"
+        ]
+      }
+    }
+  }
+}

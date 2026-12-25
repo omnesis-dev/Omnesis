@@ -799,13 +799,19 @@ function retirePersistedLegacyOpenClawPlugin(environment: NodeJS.ProcessEnv): vo
   if (!result.error && result.status === 0) return;
   // Fresh installs have no legacy record. OpenClaw reports that benign case
   // as exit 1, so distinguish its exact diagnostic — one wording per release
-  // line — from a real registry or config failure. Node's color-environment
-  // warning is unrelated to the uninstall; remove only that known warning and
-  // its optional trace hint.
-  const diagnostic = result.stderr?.replace(
-    /^\(node:\d+\) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set\.\r?\n(?:\(Use `node --trace-warnings \.\.\.` to show where the warning was created\)\r?\n)?/gm,
-    "",
-  );
+  // line — from a real registry or config failure. Two kinds of output are
+  // unrelated to the uninstall and removed first: Node's color-environment
+  // warning with its optional trace hint, and OpenClaw's own timestamped log
+  // lines (`<ISO time> [subsystem] text`, such as a slow database statement).
+  const diagnostic = result.stderr
+    ?.replace(
+      /^\(node:\d+\) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set\.\r?\n(?:\(Use `node --trace-warnings \.\.\.` to show where the warning was created\)\r?\n)?/gm,
+      "",
+    )
+    .replace(
+      /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2}) \[[^\]\r\n]+\] [^\r\n]*(?:\r?\n|$)/gm,
+      "",
+    );
   if (
     !result.error &&
     result.status === 1 &&
@@ -816,7 +822,7 @@ function retirePersistedLegacyOpenClawPlugin(environment: NodeJS.ProcessEnv): vo
   }
   const detail =
     result.error?.message ||
-    result.stderr.trim() ||
+    diagnostic?.trim() ||
     result.stdout.trim() ||
     `openclaw exited with status ${result.status ?? "unknown"}`;
   const remedy =

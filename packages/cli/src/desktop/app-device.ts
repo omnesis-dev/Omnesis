@@ -158,11 +158,11 @@ async function adoptLocked(
         method: "PATCH",
         body: { name: computerName },
       });
-      log.info(`Named this Mac's collector ${collector.id} after the Mac`);
+      log.info(`Named this computer's collector ${collector.id} after the computer`);
     } catch (error) {
       // Another device may already carry the name; the collector keeps working under its own.
       if (!(error instanceof DesktopGatewayRefusal && error.status === 409)) throw error;
-      log.warn(`This Mac's name is taken by another device; the collector keeps its own name`);
+      log.warn(`This computer's name is taken by another device; the collector keeps its own name`);
     }
   }
   return { deviceId, settled };

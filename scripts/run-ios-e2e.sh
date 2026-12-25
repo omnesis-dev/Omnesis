@@ -81,12 +81,17 @@ fi
 cleanup() {
   echo "→ Stopping synth gateway…"
   "$ROOT/scripts/synth-gateway.sh" stop >/dev/null 2>&1 || true
+  "$ROOT/scripts/ci/native-live-fixture.sh" stop
   rm -f /tmp/omnesis-ios-e2e-config.json
 }
 # Startup can fail after spawning either process; always tear both down.
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
+
+FIXTURE_DIR="$("$ROOT/scripts/ci/native-live-fixture.sh" start)"
+# shellcheck disable=SC1091
+source "$FIXTURE_DIR/fixture.env"
 
 echo "→ Booting synth gateway on $URL (universe=$OMNESIS_SYNTH_UNIVERSE)…"
 # start verifies the token, CA and HTTP 200 readiness, then seeds sources so
@@ -138,17 +143,29 @@ if [[ "$count" -lt 1 ]]; then
   exit 1
 fi
 
-echo "→ Running OmnesisTests/GatewayLiveE2ETests against the gateway…"
+# Every one of these runs every test against the gateway.
+LIVE_SUITES=(
+  GatewayLiveE2ETests
+  GatewayLiveE2EPoliciesTests
+  GatewayLiveE2EWatchesTests
+  GatewayLiveE2EAccessTests
+  GatewayLiveE2ESettingsTests
+  GatewayLiveE2EFindingTests
+  GatewayLiveE2EAddSourceTests
+  GatewayLiveE2ESourceAdminTests
+)
+echo "→ Running the live suites against the gateway…"
 # Hand the URL + token to the simulator's test process via a file at a
 # host-readable path. xcodebuild doesn't propagate env vars into the
 # simulator-side test runner, but the simulator inherits the macOS user's
 # filesystem access and CAN read `/tmp/*` paths. The test class
-# (GatewayLiveE2ETests.setUp) reads this file and throws
+# (GatewayLiveE2ETests.setUp, GatewayLiveE2ECase.setUp) reads this file and throws
 # XCTSkip if it's missing — so running xcodebuild test directly without
 # this wrapper script skips the suite cleanly.
 CONFIG_FILE=/tmp/omnesis-ios-e2e-config.json
 # Pair a real owner phone; the helper writes its short-lived config owner-only.
 node "$ROOT/scripts/ci/native-e2e-pair.mjs" "$URL" "$OMNESIS_CONFIG_DIR/token" "$OMNESIS_CONFIG_DIR/tls/cert.pem" ios "$CONFIG_FILE"
+"$ROOT/scripts/ci/native-live-fixture.sh" seed "$URL" "$CONFIG_FILE"
 RESULT_DIR="$(mktemp -d)"
 trap 'cleanup; rm -f "$CONFIG_FILE"; rm -rf "$RESULT_DIR"' EXIT
 
@@ -169,7 +186,7 @@ for attempt in 1 2; do
     -destination "$DEST" \
     "${PACKAGE_FLAGS[@]}" \
     -resultBundlePath "$RESULT_DIR/live.xcresult" \
-    -only-testing:OmnesisTests/GatewayLiveE2ETests \
+    "${LIVE_SUITES[@]/#/-only-testing:OmnesisTests/}" \
     -only-testing:OmnesisTests/RealtimeAudioCaptureDeviceTests \
     2>&1 | tee "$RESULT_DIR/xcodebuild.log" || status=$?
   if [[ "$status" -eq 70 && "$attempt" -eq 1 ]] &&
@@ -184,11 +201,12 @@ done
 
 # Gateway coverage must never silently skip. Hardware probes must pass when
 # their explicit local fixture is enabled, and otherwise remain skipped.
+LIVE_SOURCES=("${LIVE_SUITES[@]/#/Tests/OmnesisTests/}")
 xcrun xcresulttool get test-results tests --path "$RESULT_DIR/live.xcresult" \
   >"$RESULT_DIR/tests.json"
 node "$ROOT/scripts/ci/verify-ios-e2e-results.mjs" \
   "$RESULT_DIR/tests.json" \
-  Tests/OmnesisTests/GatewayLiveE2ETests.swift \
   Tests/OmnesisTests/RealtimeAudioCaptureDeviceTests.swift \
-  /tmp/omnesis-ios-audio-capture-test.json
+  /tmp/omnesis-ios-audio-capture-test.json \
+  "${LIVE_SOURCES[@]/%/.swift}"
 echo "✓ iOS live-gateway E2E complete."

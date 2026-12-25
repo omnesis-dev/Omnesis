@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 // Explicit source/CI preparation; this does not run from the install lifecycle.
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -11,6 +11,7 @@ import { installParentShutdownHandler } from "../../packages/core/src/parent-shu
 import {
   runWindowsBuildNode as runNode,
   prepareWindowsNodeBuild,
+  removeScratch,
 } from "./windows-native-build.mjs";
 export { runNode };
 import { resolveUsearch } from "../native-vector-compat.mjs";
@@ -123,7 +124,7 @@ export async function buildWindowsUsearch({
     if (hasCleanupFailure(error)) cleanupConfirmed = false;
     throw error;
   } finally {
-    if (cleanupConfirmed) await rm(scratch, { recursive: true, force: true });
+    if (cleanupConfirmed) await removeScratch(scratch);
   }
 }
 

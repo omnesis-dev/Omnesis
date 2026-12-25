@@ -181,13 +181,19 @@ struct DesktopSettingsSubpage<Content: View>: View {
     }
 }
 
-/// A Settings row: icon, name, one detail line, a status badge, and either a trailing control or a
-/// chevron that opens a page. Controls inside stay separate for VoiceOver and keyboard focus.
+/// A Settings row: icon or service mark, name, one detail line, a quiet value, a status badge, and
+/// either a trailing control or a chevron that opens a page. Controls inside stay separate for
+/// VoiceOver and keyboard focus.
 struct DesktopSettingsRow<Trailing: View>: View {
     let title: String
     var detail: String?
     var symbol: String?
+    /// A service's own mark, shown in place of the symbol.
+    var mark: DesktopProviderMark?
+    var value: String?
     var status: (DesktopStatusKind, String)?
+    /// Names the button of a row that opens a page, for tests and assistive tools.
+    var identifier: String?
     var open: (() -> Void)?
     @ViewBuilder var trailing: () -> Trailing
     @State private var hovered = false
@@ -195,13 +201,11 @@ struct DesktopSettingsRow<Trailing: View>: View {
     var body: some View {
         HStack(spacing: DesktopDesignTokens.Space.medium) {
             if let open {
-                // The button is named by the place it opens; its detail and status are read after the name.
-                Button(action: open) { summary(chevron: true) }
-                    .buttonStyle(.plain)
-                    .accessibilityElement(children: .combine)
-                    .accessibilityLabel(Text(title))
-                    .accessibilityValue(Text([status?.1, detail].compactMap { $0 }.joined(separator: ", ")))
-                    .accessibilityAddTraits(.isButton)
+                if let identifier {
+                    opener(open).accessibilityIdentifier(identifier)
+                } else {
+                    opener(open)
+                }
             } else {
                 summary(chevron: false).accessibilityElement(children: .combine)
             }
@@ -213,9 +217,21 @@ struct DesktopSettingsRow<Trailing: View>: View {
         .accessibilityElement(children: .contain)
     }
 
+    /// The button is named by the place it opens; its value, status and detail are read after the name.
+    private func opener(_ open: @escaping () -> Void) -> some View {
+        Button(action: open) { summary(chevron: true) }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel(Text(title))
+            .accessibilityValue(Text([value, status?.1, detail].compactMap { $0 }.joined(separator: ", ")))
+            .accessibilityAddTraits(.isButton)
+    }
+
     private func summary(chevron: Bool) -> some View {
         HStack(spacing: DesktopDesignTokens.Space.medium) {
-            if let symbol {
+            if let mark {
+                mark.accessibilityHidden(true)
+            } else if let symbol {
                 Image(systemName: symbol).font(.system(size: 13, weight: .semibold)).foregroundStyle(DesktopTheme.accent)
                     .frame(width: 28, height: 28)
                     .background(DesktopTheme.accent.opacity(0.1), in: RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.control))
@@ -229,6 +245,10 @@ struct DesktopSettingsRow<Trailing: View>: View {
                 }
             }
             Spacer(minLength: DesktopDesignTokens.Space.medium)
+            if let value {
+                Text(value).font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+                    .lineLimit(1).truncationMode(.middle)
+            }
             if let status { DesktopStatusBadge(kind: status.0, label: status.1, compact: true) }
             if chevron {
                 Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold)).foregroundStyle(DesktopTheme.decorative)
@@ -244,10 +264,16 @@ extension DesktopSettingsRow where Trailing == EmptyView {
         title: String,
         detail: String? = nil,
         symbol: String? = nil,
+        mark: DesktopProviderMark? = nil,
+        value: String? = nil,
         status: (DesktopStatusKind, String)? = nil,
+        identifier: String? = nil,
         open: (() -> Void)? = nil
     ) {
-        self.init(title: title, detail: detail, symbol: symbol, status: status, open: open, trailing: { EmptyView() })
+        self.init(
+            title: title, detail: detail, symbol: symbol, mark: mark, value: value, status: status,
+            identifier: identifier, open: open, trailing: { EmptyView() }
+        )
     }
 }
 

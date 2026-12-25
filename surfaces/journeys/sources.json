@@ -1,0 +1,146 @@
+{
+  "title": "Sources: the list, a source's page, health and actions",
+  "where": {
+    "all": "yes"
+  },
+  "files": {
+    "portal": [
+      "views/sources.js",
+      "views/source-recent.js",
+      "views/remediation-*.js",
+      "lib/resync-options.js",
+      "lib/source-*.js",
+      "lib/sources-poll.js",
+      "components/index-hero.js",
+      "components/resync-modal.js",
+      "components/source-account-header.js",
+      "components/source-notices.js",
+      "components/source-page-actions.js",
+      "components/sync-progress.js"
+    ],
+    "ios": [
+      "Omnesis/UI/Source*.swift",
+      "Omnesis/UI/SyncProgressLine.swift",
+      "Omnesis/UI/ProviderIcon.swift",
+      "Omnesis/Transport/Source*.swift",
+      "Omnesis/Transport/AdminClient+Resync.swift",
+      "Omnesis/Transport/AdminClient+Source*.swift",
+      "Omnesis/Coordinators/SourceNoticeRefresher.swift"
+    ],
+    "android": [
+      "ui/sources/",
+      "sources/",
+      "/android/core-transport/src/main/kotlin/dev/omnesis/android/transport/client/AdminClientSourceAdmin.kt",
+      "/android/core-transport/src/main/kotlin/dev/omnesis/android/transport/dto/Source*.kt",
+      "/android/core-transport/src/main/kotlin/dev/omnesis/android/transport/dto/Recent.kt",
+      "/android/core-transport/src/main/kotlin/dev/omnesis/android/transport/Source*.kt",
+      "/android/core-transport/src/main/kotlin/dev/omnesis/android/transport/SyncProgress.kt",
+      "/android/core-designsystem/src/main/kotlin/dev/omnesis/android/designsystem/components/SourceIcon.kt",
+      "/android/core-designsystem/src/main/kotlin/dev/omnesis/android/designsystem/components/SourceNotices.kt",
+      "/android/core-designsystem/src/main/kotlin/dev/omnesis/android/designsystem/components/SourceSyncStatusRow.kt",
+      "/android/core-designsystem/src/main/kotlin/dev/omnesis/android/designsystem/components/StopContributingRow.kt",
+      "/android/core-designsystem/src/main/kotlin/dev/omnesis/android/designsystem/components/SyncProgressIndicator.kt",
+      "/android/core-designsystem/src/main/kotlin/dev/omnesis/android/designsystem/components/ProviderIcon.kt",
+      "/android/core-designsystem/src/main/kotlin/dev/omnesis/android/designsystem/components/MembershipRefusalNotice.kt",
+      "/android/core-transport/src/main/kotlin/dev/omnesis/android/transport/MembershipRefusal.kt"
+    ],
+    "macos": ["OmnesisDesktop/Source*.swift", "OmnesisDesktop/DesktopCollectingView.swift"],
+    "linux-windows": [
+      "screens/sources/",
+      "library/catalog.ts",
+      "library/descriptors.ts",
+      "screens/first-source.ts",
+      "app/collection-pause.ts"
+    ]
+  },
+  "journeys": {
+    "add": {
+      "title": "Adding a source and signing in",
+      "files": {
+        "portal": [
+          "views/add-source.js",
+          "views/credentials-wizard.js",
+          "views/reauth-*.js",
+          "components/auth-flow.js",
+          "components/setup-markdown.js",
+          "components/source-setup-guide.js",
+          "components/native-widget-host.js"
+        ],
+        "ios": ["Omnesis/UI/AddSource/", "Omnesis/Transport/AddSource/"],
+        "android": [
+          "ui/sources/add/",
+          "/android/core-transport/src/main/kotlin/dev/omnesis/android/transport/sourcesetup/"
+        ],
+        "macos": [
+          "OmnesisDesktop/AddSourcePage.swift",
+          "OmnesisDesktop/SourceFlow*.swift",
+          "OmnesisDesktop/SourceWidgetView.swift"
+        ],
+        "linux-windows": [
+          "screens/sources/add.ts",
+          "screens/sources/choices.ts",
+          "screens/sources/credentials.ts",
+          "screens/sources/guide.ts",
+          "screens/sources/setup*.ts",
+          "screens/sources/sign-in.ts"
+        ]
+      }
+    },
+    "settings": {
+      "title": "A source's own settings",
+      "files": {
+        "portal": ["components/source-settings.js", "components/setting-field.js"],
+        "ios": [
+          "Omnesis/UI/SourceSetting*.swift",
+          "Omnesis/Transport/SourceSettings*.swift",
+          "Omnesis/Transport/AdminClient+SourceSettings.swift"
+        ],
+        "android": [
+          "ui/sources/SourceSettings*.kt",
+          "/android/core-transport/src/main/kotlin/dev/omnesis/android/transport/SourceSettings*.kt",
+          "/android/core-transport/src/main/kotlin/dev/omnesis/android/transport/dto/SourceSettings.kt"
+        ],
+        "macos": ["OmnesisDesktop/SourceSettings*.swift"],
+        "linux-windows": ["screens/sources/settings*.ts", "screens/sources/fields.ts"]
+      }
+    },
+    "history": {
+      "title": "Importing older items from a file",
+      "files": {
+        "portal": ["components/import-history-*.js"],
+        "ios": ["Omnesis/UI/HistoryImport*.swift", "Omnesis/Transport/HistoryImport.swift"],
+        "android": [
+          "ui/sources/HistoryImport*.kt",
+          "/android/core-transport/src/main/kotlin/dev/omnesis/android/transport/client/HistoryImportEventSource.kt"
+        ],
+        "macos": ["OmnesisDesktop/SourceRowPages.swift"],
+        "linux-windows": ["screens/sources/history.ts"]
+      }
+    },
+    "web-pages": {
+      "title": "What the Web Pages source captures",
+      "files": {
+        "portal": ["components/browser-capture-settings.js"],
+        "ios": ["Omnesis/UI/WebCapture*.swift", "Omnesis/Transport/WebCapturePolicy.swift"],
+        "android": [
+          "ui/sources/WebCapture*.kt",
+          "/android/core-transport/src/main/kotlin/dev/omnesis/android/transport/dto/WebCapturePolicy.kt"
+        ]
+      },
+      "where": {
+        "desktop": "no: The browser that captures pages has these settings, and so has the portal."
+      }
+    },
+    "permission": {
+      "title": "Letting this computer read what a source needs",
+      "where": {
+        "portal": "no: Only the computer that collects can ask its owner.",
+        "phones": "no: A phone asks for its own permissions while it is set up (phone-setup)."
+      },
+      "files": {
+        "macos": ["DesktopCore/CollectionAccess.swift", "OmnesisDesktop/CollectionAccess*.swift"],
+        "linux-windows": ["screens/sources/access.ts"]
+      }
+    }
+  }
+}

@@ -14,11 +14,14 @@ import {
   type CodexRuntimeCommandInfo,
 } from "@omnesis/agent";
 import {
-  CODEX_KEYRING_SERVICE,
+  codexEncryptedSignIn,
+  codexEncryptsSignIn,
   codexKeyringAccount,
-  confirmMacosKeychainEntriesAbsent,
+  codexKeyringEntry,
+  confirmOsSecretEntriesAbsent,
   createLogger,
   createSecretStore,
+  managedSecretStoreBackend,
   ownedCodexHomes,
   type SecretCommandRunner,
   execWindowsJob,
@@ -44,6 +47,7 @@ export async function clearCodexAuthentication(options: {
   runKeychainCommand?: SecretCommandRunner;
 }): Promise<void> {
   const managed = managedCodexAuth(options.env);
+  const store = managed ? codexSecretStore(options) : undefined;
   const homes = managed
     ? [...new Set([options.home, ...(options.legacyHome ? [options.legacyHome] : [])])]
     : [options.home];
@@ -75,24 +79,36 @@ export async function clearCodexAuthentication(options: {
     log.warn(`Codex logout command failed; removing the owned local auth file`);
   }
   options.assertCleanup();
-  if (
-    managed &&
-    !(await confirmMacosKeychainEntriesAbsent(homes.map(codexKeyringAccount), {
-      backend: "macos-keychain",
-      service: CODEX_KEYRING_SERVICE,
-      ...(options.runKeychainCommand ? { runCommand: options.runKeychainCommand } : {}),
-    }))
-  )
+  // Codex's own logout empties the encrypted sign-in but keeps its key.
+  if (store && codexEncryptsSignIn()) await removeSignIns(homes, store);
+  const accounts = homes.map((home) => codexKeyringEntry(home).account);
+  if (store && !(await confirmOsSecretEntriesAbsent(accounts, store)))
     throw new Error(
-      "This app’s ChatGPT sign-in remains in Keychain. Unlock Keychain and retry sign-out.",
+      store.backend === "macos-keychain"
+        ? "This app’s ChatGPT sign-in remains in Keychain. Unlock Keychain and retry sign-out."
+        : "This app’s ChatGPT sign-in remains in the system secret store. Unlock it and retry sign-out.",
     );
   options.assertCleanup();
-  if (managed && options.legacyHome) await removeOtherOwnedSignIns(options, homes);
+  if (store && options.legacyHome) await removeOtherOwnedSignIns(options.legacyHome, store, homes);
   for (const home of homes) await rm(join(home, "auth.json"), { force: true });
   if (managed) {
     if (options.poolHome) await removeManagedCodexPoolAuth(options.poolHome);
     await assertNoManagedCodexAuthFile(options.env, homes);
   }
+}
+
+/** Where Codex itself keeps this app's sign-ins. */
+function codexSecretStore(options: {
+  env: NodeJS.ProcessEnv;
+  home: string;
+  runKeychainCommand?: SecretCommandRunner;
+}) {
+  return {
+    backend: managedSecretStoreBackend(options.env),
+    service: codexKeyringEntry(options.home).service,
+    layout: "keyring-crate" as const,
+    ...(options.runKeychainCommand ? { runCommand: options.runKeychainCommand } : {}),
+  };
 }
 
 /**
@@ -101,17 +117,22 @@ export async function clearCodexAuthentication(options: {
  * deleted directly; each deletion is confirmed before sign-out succeeds.
  */
 async function removeOtherOwnedSignIns(
-  options: { legacyHome?: string; runKeychainCommand?: SecretCommandRunner },
+  legacyHome: string,
+  options: ReturnType<typeof codexSecretStore>,
   loggedOut: readonly string[],
 ): Promise<void> {
-  const others = ownedCodexHomes(dirname(options.legacyHome!)).filter(
-    (home) => !loggedOut.includes(home),
-  );
-  if (!others.length) return;
-  const store = createSecretStore({
-    backend: "macos-keychain",
-    service: CODEX_KEYRING_SERVICE,
-    ...(options.runKeychainCommand ? { runCommand: options.runKeychainCommand } : {}),
-  });
-  for (const home of others) await store.delete(codexKeyringAccount(home));
+  const others = ownedCodexHomes(dirname(legacyHome)).filter((home) => !loggedOut.includes(home));
+  if (others.length) await removeSignIns(others, options);
+}
+
+/** Delete each home's sign-in where Codex keeps it, without reading it. */
+async function removeSignIns(
+  homes: readonly string[],
+  options: ReturnType<typeof codexSecretStore>,
+): Promise<void> {
+  const store = createSecretStore(options);
+  for (const home of homes) {
+    await store.delete(codexKeyringEntry(home).account);
+    if (codexEncryptsSignIn()) await rm(codexEncryptedSignIn(home), { force: true });
+  }
 }

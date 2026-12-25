@@ -12,6 +12,7 @@ import SwiftUI
 /// connect, and watches asked for or asked to change. Devices wait on the Devices page.
 struct DesktopApprovalsSection: View {
     @Environment(DesktopStore.self) private var store
+    var title: String? = "Waiting for you"
     @Binding var openedAnswer: PrivacyApprovalSummary?
     @Binding var openedConnection: AccessPendingRequest?
     @Binding var openedWatch: DesktopWatchDecision?
@@ -44,7 +45,7 @@ struct DesktopApprovalsSection: View {
 
     var body: some View {
         if approvals.assistantCount > 0 || approvals.failure != nil {
-            DesktopSection(title: "Waiting for you") {
+            DesktopSection(title: title) {
                 if let failure = approvals.failure { DesktopInlineFailure(message: failure) }
                 if notificationsOff, approvals.assistantCount > 0 {
                     DesktopStatusStrip(
@@ -74,7 +75,7 @@ struct DesktopApprovalsSection: View {
         case .connection(let request):
             DesktopListRow(
                 title: "\(request.clientName) wants to connect",
-                detail: Self.expiry(request.expiresAt),
+                detail: Self.expirySentence(request.expiresAt),
                 art: DesktopAssistantBrand.art(for: request.clientName),
                 status: (.attention, "Needs you"),
                 action: { openedConnection = request }
@@ -113,6 +114,12 @@ struct DesktopApprovalsSection: View {
     static func assistantName(_ agent: PrivacyExternalAgent?) -> String {
         guard let agent, !agent.displayName.isEmpty else { return "An assistant" }
         return agent.displayName
+    }
+
+    /// The expiry on its own line, where it starts the sentence.
+    static func expirySentence(_ expiresAt: Int64, now: Date = Date()) -> String {
+        let text = expiry(expiresAt, now: now)
+        return text.prefix(1).uppercased() + text.dropFirst()
     }
 
     static func expiry(_ expiresAt: Int64, now: Date = Date()) -> String {
@@ -242,7 +249,7 @@ struct DesktopHeldAnswerView: View {
 
 // MARK: - Opening a waiting item
 
-/// Opens the item a notification, the strip or an arrival asked for, once the page that decides it
+/// Opens the item a notification, the sidebar or an arrival asked for, once the page that decides it
 /// is on screen and the item's list has been read.
 struct DesktopApprovalOpening: ViewModifier {
     @Environment(DesktopStore.self) private var store
@@ -266,41 +273,17 @@ extension View {
     }
 }
 
-// MARK: - The strip on every page
-
-/// One calm line above every page while something waits for the owner somewhere else in the app,
-/// so a request that arrives while Omnesis is open shows at once, not only as a badge. The page
-/// that lists those items shows them itself, so the strip leaves them out there.
-struct DesktopApprovalStrip: View {
-    @Environment(DesktopStore.self) private var store
-
-    private var elsewhere: [DesktopApprovalTarget] {
-        store.approvals.waiting.filter { $0.kind.destination != store.destination }
-    }
-
-    var body: some View {
-        Group {
-            if let first = elsewhere.first {
-                DesktopStatusStrip(
-                    kind: .attention,
-                    text: elsewhere.count == 1 ? first.kind.notice : "\(elsewhere.count) requests are waiting for your approval.",
-                    actionTitle: "Review",
-                    identifier: "approval-strip"
-                ) { store.approvals.open(first) }
-            }
-        }
-    }
-}
-
 // MARK: - Devices waiting
 
-/// The devices waiting to join, at the top of the Devices page: sign-ins through the Omnesis
-/// account and computers on the owner's Tailscale network.
+/// The devices waiting to join: sign-ins through the Omnesis account and computers on the owner's
+/// Tailscale network.
 struct DesktopWaitingDevices: View {
     @Environment(DesktopStore.self) private var store
+    /// Off where the page already says what could not be checked or decided.
+    var showsFailure = true
 
     var body: some View {
-        if store.approvals.deviceCount > 0, let failure = store.approvals.failure { DesktopInlineFailure(message: failure) }
+        if showsFailure, store.approvals.deviceCount > 0, let failure = store.approvals.failure { DesktopInlineFailure(message: failure) }
         ForEach(store.approvals.deviceRequests) { request in DesktopDeviceJoinCard(request: request) }
         ForEach(store.approvals.joinRequests) { request in DesktopTailscaleJoinCard(request: request) }
     }

@@ -64,6 +64,18 @@ test("retries module timeouts together and a temporary proxy error, keeping Go d
   expect(readFileSync(f.partial, "utf8")).toBe("built");
 });
 
+test("retries a stalled read of a module archive and an unreachable proxy address", async () => {
+  // Go reports a body read that stalls as `read "<url>"`, not `Get "<url>"`.
+  const stalledRead = `main.go:4:8: example.org/wire@v1.0.0: read "${moduleUrl}.zip": read tcp 192.0.2.10:49169->198.51.100.20:443: read: operation timed out`;
+  const noRoute = `main.go:5:8: example.org/wire@v1.0.0: Get "${moduleUrl}.zip": dial tcp [2001:db8::20]:443: connect: no route to host`;
+  const unreachable = `main.go:6:8: example.org/wire@v1.0.0: Get "${moduleUrl}.zip": dial tcp 198.51.100.20:443: connect: network is unreachable`;
+  const f = fixture([`${stalledRead}\n${noRoute}\n${timeout}`, unreachable]);
+  await f.build();
+  expect(f.attempts()).toBe(3);
+  expect(f.sleep.mock.calls).toEqual([[1000], [4000]]);
+  expect(readFileSync(f.partial, "utf8")).toBe("built");
+});
+
 test("a persistent download outage fails after three attempts and leaves no partial binary", async () => {
   const f = fixture([timeout, timeout, timeout]);
   await expect(f.build()).rejects.toThrow("go build exited 1");

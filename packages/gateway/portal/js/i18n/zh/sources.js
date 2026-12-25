@@ -126,6 +126,11 @@ export const sources = {
   "sources.recent.deleteDocLabel": "删除文档",
   "sources.menu.recent": "查看近期内容",
   "sources.menu.joinDevice": "加入设备…",
+  "sources.menu.addAnother": "添加其他账号",
+  "sources.menu.setUpElsewhere": "在另一台设备上设置",
+  "sources.menu.move": "移到其他设备…",
+  "sources.menu.share": "与另一台电脑共享…",
+  "sources.menu.deviceSettings": "设备设置…",
   "sources.menu.detachDevice": "移出设备…",
   "sources.menu.debug": "调试",
   "sources.menu.remove": "移除",
@@ -258,17 +263,11 @@ export const sources = {
   "sources.add.joinExclusive": "{name} 将成为第二个托管设备，而此类型不允许。",
   "sources.add.moveSentence": "{toName} 接管 {id}；{fromName} 停止同步它。已索引的文档保留，但凭据不会随之转移。如果该数据源需要登录，请之后在 {toName} 上登录。",
   "sources.add.tile.add": "添加",
-  "sources.add.tile.singleInstance": "已配置 {count} 个 · 在另一台设备上设置",
-  "sources.add.tile.accountsPaused": "已配置 {count} 个 · {paused} 个已暂停",
-  "sources.add.tile.accounts": "已配置 {count} 个",
-  "sources.add.tile.paused": "恢复 · 在 {hostName} 上已暂停",
-  "sources.add.tile.join": "加入 · 已在 {hostName} 上配置",
-  "sources.add.tile.exclusive": "迁移… · 独占，位于 {hostName}",
-  "sources.add.tile.enable": "启用 {mode} 模式",
-  "sources.add.tile.configure": {
-    "other": "已在 {count} 台设备上配置"
+  "sources.add.tile.added": "已添加",
+  "sources.add.tile.accounts": {
+    "other": "已添加 {count} 个账号"
   },
-  "sources.add.tile.default": "已在 {hostName} 上配置",
+  "sources.add.tile.paused": "已暂停",
   "sources.add.loading": "正在加载数据源…",
   "sources.add.moveTitle": "将 {id} 迁移到 {name}？",
   "sources.add.moveConfirm": "迁移",
@@ -279,17 +278,12 @@ export const sources = {
   "sources.add.noCollectorTitle": "没有已连接的 collector",
   "sources.add.noCollectorBody": "数据源由运行中的 collector 提供。启动一个，它会自动与此 gateway 配对。",
   "sources.add.noCollectorRunFrom": "在 Omnesis 项目目录中运行",
-  "sources.add.tileTitleConfigured": "{name} 已在 {hostName} 上设置，它只支持一个账号。",
-  "sources.add.tileTitleJoin": "{name} 已在 {hostName} 上配置；其他设备可以加入。",
-  "sources.add.tileTitleConfigure": "{name} 在每个 collector 上有独立设置；选择它以编辑其中一个。",
-  "sources.add.tileTitleExclusive": "{name} 位于 {hostName}；此类型同一时间只允许一个托管设备。",
-  "sources.add.tileTitlePaused": "{name} 已在 {hostName} 上配置并暂停；选择它即可恢复。",
-  "sources.add.alreadyConfiguredBadge": "已配置",
   "sources.add.filterPlaceholder": "筛选数据源…",
   "sources.add.filterLabel": "筛选数据源",
   "sources.add.noMatch": "没有匹配“{filter}”的数据源。",
+  "sources.add.accountsHint": "打开一个账号，查看它收集的内容。",
   "sources.add.configuredCount": {
-    "other": "已配置 {count} 个数据源。"
+    "other": "已添加 {count} 个数据源。"
   },
   "sources.add.multiCollector": "多个 collector 托管 {name}。请选择一个：",
   "sources.add.back": "返回",

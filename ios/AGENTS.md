@@ -319,6 +319,19 @@ together. See [README.md](README.md) § "Safari capture".
 
 5. **Never seed fixtures from the user's corpus.** When you invent mock people, vendors, conversations, documents, or scenarios for previews/snapshots, invent them from scratch — not from anything you've seen in the user's actual emails, messages, contacts, calendar, or files. See the "Privacy — never use the user's corpus as inspiration" section in the root `CLAUDE.md` for the full rule and the invented-data conventions (`Maya Reeves`, `+1 (555) 010-0xxx`, `example.com`, etc.).
 
+### Page layout
+
+Settings and every page that manages one thing share one layout, built from `Sources/Omnesis/UI/GroupedPage.swift`:
+
+- One background per page, sheets included; rows sit on raised groups, never on two tones.
+- What the page is about stands on the background in a `PageHeader` (name, status, one sentence). Groups follow in the
+  order the owner needs them: a problem and its fix, the main content, everyday actions, occasional ones, technical
+  details behind one row, and what cannot be undone alone at the end.
+- Hairlines run between rows of a group only, from the row's text to the same inset on the right, with none after the
+  last row, beside a heading or around a card inside a card.
+- At most one filled button. Cancel is neutral; red is for what takes something away.
+- A chevron means that a page opens. A result or an error appears next to what was pressed.
+
 ### The self-critique loop (you must run this before handing off to the user)
 
 The point of all those previews is that **you** can render them to PNGs and look at them, then iterate, without ever asking the user "does this look right?" Run the snapshot suite:
@@ -433,7 +446,7 @@ Rules:
 
 ## Live-gateway E2E tests
 
-`ios/Tests/OmnesisTests/GatewayLiveE2ETests.swift` runs the Swift transport clients (`GatewayClient`, `SearchClient`, `AdminClient`, `PrivacyClient`) against a real gateway process — catches the regression class no mock can: gateway response payload renames, route moves, scope tightenings. Existing `*ClientTests.swift` files mock the HTTP layer and stay; this is the complement.
+`ios/Tests/OmnesisTests/GatewayLiveE2ETests.swift` runs the Swift transport clients (`GatewayClient`, `SearchClient`, `AdminClient`, `PrivacyClient`) against a real gateway process — catches the regression class no mock can: gateway response payload renames, route moves, scope tightenings. Existing `*ClientTests.swift` files mock the HTTP layer and stay; this is the complement. The other `GatewayLiveE2E<Area>Tests.swift` suites cover the owner's pages one area each and share `GatewayLiveE2ECase`: subclass it for a new area, add the class to `LIVE_SUITES` in `scripts/run-ios-e2e.sh` and the file to the excludes in `ios/Package.swift`. Put back what a test changes; every suite shares one gateway.
 
 Run it via the wrapper:
 
@@ -441,7 +454,7 @@ Run it via the wrapper:
 scripts/run-ios-e2e.sh
 ```
 
-The wrapper boots a synth gateway on port 17601 with the `e2e-minimal` universe, with hosted icon fetches and release checks off so third-party hosts do not decide how long a request takes, seeds sources, waits for `Jane Doe` to resolve in the people graph, writes `/tmp/omnesis-ios-e2e-config.json` (gateway URL + token), then runs `xcodebuild test -only-testing:OmnesisTests/GatewayLiveE2ETests`. The test class reads that file in `setUp`; if the file is missing it throws `XCTSkip` so plain `xcodebuild test` doesn't fail on the missing gateway.
+The wrapper boots a synth gateway on port 17601 with the `e2e-minimal` universe, with hosted icon fetches and release checks off so third-party hosts do not decide how long a request takes, seeds sources, waits for `Jane Doe` to resolve in the people graph, writes `/tmp/omnesis-ios-e2e-config.json` (gateway URL, token and the ids of what `packages/collector/src/e2e/native-live-fixture.ts` made), then runs every suite in its `LIVE_SUITES`. The test classes read that file in `setUp`; if the file is missing it throws `XCTSkip` so plain `xcodebuild test` doesn't fail on the missing gateway.
 
 The simulator inherits the macOS user's filesystem access, so reading host `/tmp` from inside the test works. Env vars passed via `xcodebuild test FOO=bar` don't propagate into the simulator-side test runner — that's why the file-handoff exists instead.
 

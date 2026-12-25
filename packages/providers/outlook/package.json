@@ -1,10 +1,10 @@
 {
   "name": "@omnesis/provider-outlook",
-  "version": "0.10.1",
+  "version": "0.10.4",
   "license": "AGPL-3.0-or-later",
   "main": "src/index.ts",
   "dependencies": {
-    "@azure/msal-node": "^7.2.4",
+    "@azure/msal-node": "^7.2.5",
     "@omnesis/core": "*",
     "@omnesis/source-sdk": "*",
     "@omnesis/types": "*"

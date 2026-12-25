@@ -32,12 +32,12 @@ import {
   readPackageVersion,
   atomicWriteFile,
   codexKeyringAccount,
+  ensurePrivateDirs,
   type AgentContextAssessment,
   type AgentEvent,
   type Logger,
   type ToolResult,
   type NodeCommandInvocation,
-  managedDesktopCatalogDiscoveryInvocation,
 } from "@omnesis/core";
 
 import { assertManagedDesktopProcessAuthority } from "@omnesis/core/node-command";
@@ -67,6 +67,7 @@ import {
 import {
   prepareManagedCodexModelCatalog,
   assertManagedCodexStaticCatalog,
+  managedCatalogInvocation,
   type PreparedManagedCodexCatalog,
   type ManagedCatalogPlatform,
 } from "./codex-managed-model-discovery.js";
@@ -883,9 +884,11 @@ export class CodexAppServerRuntime {
           probe.version,
           false,
         );
-      const invocation = (
-        this.managedCatalogPlatform?.invocation ?? managedDesktopCatalogDiscoveryInvocation
-      )(commandInfo.command, this.args, randomUUID());
+      const invocation = (this.managedCatalogPlatform?.invocation ?? managedCatalogInvocation)(
+        commandInfo.command,
+        this.args,
+        randomUUID(),
+      );
       return this.openClient(invocation, probe.version, false);
     }
     const configDir = this.env.OMNESIS_CONFIG_DIR,
@@ -1576,6 +1579,13 @@ async function ensureRuntimeDirs(
     ? 'cli_auth_credentials_store = "keyring"\nhistory.persistence = "none"\nanalytics.enabled = false\notel.log_user_prompt = false\n' +
       STRICT_CODEX_CONFIG_TOML
     : STRICT_CODEX_CONFIG_TOML;
+  if (process.platform === "win32" && managedCodexAuth(env)) {
+    // Every managed worker shares this home and its files come and go while others start, so the
+    // folders are made private and the files in them inherit that.
+    await ensurePrivateDirs([codexHome, workspaceDir]);
+    await atomicWriteFile(join(codexHome, "config.toml"), config, { mode: 0o600 });
+    return;
+  }
   if (process.platform === "win32") {
     await prepareCodexPrivateState(
       [codexHome, workspaceDir],
@@ -2292,6 +2302,10 @@ async function ensurePrivateDirectory(path: string): Promise<void> {
   } catch (err) {
     if (!isNodeErrno(err, "ENOENT")) throw err;
     await mkdir(path, { recursive: true, mode: 0o700 });
+  }
+  if (process.platform === "win32") {
+    await ensurePrivateDirs([path]);
+    return;
   }
   await chmod(path, 0o700);
 }

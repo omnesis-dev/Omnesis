@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 import { z } from "zod";
 import { continued, desktopAccountSchema, safeBrowserUrl } from "./account-connect.js";
+import { desktopText } from "./platform/index.js";
 import type { DesktopProfile } from "./environment.js";
 import type { DesktopProtocolContext } from "./protocol.js";
 import type { CoordinatorDependencies } from "./coordinator-runtime.js";
@@ -36,7 +37,7 @@ export async function openDesktopPortal(
     origin = account.publicOrigin;
   } else {
     const pairing = await operations.readPair();
-    if (!pairing) throw new Error("Connect this Mac first");
+    if (!pairing) throw new Error(desktopText("Connect this Mac first"));
     origin = pairing.gatewayUrl;
   }
   const base = new URL(safeBrowserUrl(origin));

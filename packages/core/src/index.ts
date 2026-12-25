@@ -14,6 +14,8 @@
 // roots before anything it imports can open a socket.
 import "./tls-distrust.js";
 export {
+  readWindowsDirectoryFlags,
+  type WindowsDirectoryFlags,
   ProcessOutput,
   PROCESS_OUTPUT_CHUNK_BYTES,
   type ProcessOutputConsumer,
@@ -542,6 +544,7 @@ export {
   readTokenFile,
   resolveToken,
   readCollectorTokenFile,
+  readPairingTokenFile,
   writeCollectorTokenFile,
 } from "./config.js";
 
@@ -689,7 +692,10 @@ export {
   SecretStoreUnavailableError,
   PassphraseMismatchError,
   createSecretStore,
-  confirmMacosKeychainEntriesAbsent,
+  confirmOsSecretEntriesAbsent,
+  isOsSecretStoreBackend,
+  managedSecretStoreBackend,
+  OS_SECRET_STORE_BACKENDS,
   parseSecretStoreBackend,
   defaultSecretCommandRunner,
   resolveSecretStoreService,
@@ -704,6 +710,8 @@ export {
 } from "./secret-store.js";
 export type {
   SecretStoreBackend,
+  OsSecretStoreBackend,
+  SecretEntryLayout,
   ResolvedSecretStoreBackend,
   SecretStoreStatus,
   SecretStore,
@@ -1462,7 +1470,10 @@ export {
   CODEX_POOL_WORKSPACE_DIR,
   CODEX_WORKSPACE_DIR,
   codexPaths,
+  codexEncryptedSignIn,
+  codexEncryptsSignIn,
   codexKeyringAccount,
+  codexKeyringEntry,
   ownedCodexHomes,
   CODEX_KEYRING_SERVICE,
   CODEX_RUNTIME_STORE_DIR,
@@ -1530,6 +1541,7 @@ export {
   managedDesktopDataOperationInvocation,
   managedDesktopDataConsumerInvocation,
   managedDesktopCatalogDiscoveryInvocation,
+  managedRuntimeLauncherContext,
   managedDesktopSnapshotGcInvocation,
   assertManagedDesktopSnapshotGcAuthority,
   assertManagedDesktopDataAuthority,
@@ -1572,6 +1584,7 @@ export {
   OwnedProcessShutdownFence,
   type OwnedProcessCleanup,
 } from "./owned-process-shutdown-fence.js";
+export { exitStoppedProcess } from "./stopped-process-exit.js";
 
 export {
   windowsPrivateInputIdentitySync,

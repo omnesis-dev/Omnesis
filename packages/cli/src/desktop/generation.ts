@@ -14,6 +14,8 @@ import {
 } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { DesktopFreshInstallFailure } from "./fresh-install-errors.js";
+import { desktopPlatform } from "./platform/index.js";
+import { ownerOnlyMode } from "./platform/private-path.js";
 import type { DesktopProfile } from "./environment.js";
 
 export interface DesktopGeneration {
@@ -58,7 +60,7 @@ function readPrivateMetadata(path: string): unknown {
     if (
       !directory.isDirectory() ||
       directory.isSymbolicLink() ||
-      (directory.mode & 0o077) !== 0 ||
+      !ownerOnlyMode(directory) ||
       (process.getuid && directory.uid !== process.getuid()) ||
       realpathSync(parent) !== resolve(parent)
     )
@@ -68,7 +70,7 @@ function readPrivateMetadata(path: string): unknown {
     if (
       !before.isFile() ||
       before.nlink !== 1n ||
-      (before.mode & 0o077n) !== 0n ||
+      !ownerOnlyMode(before) ||
       (process.getuid && before.uid !== BigInt(process.getuid())) ||
       before.size > 4096n
     )
@@ -163,10 +165,14 @@ export function readDesktopGeneration(configDir: string): DesktopGeneration | nu
     },
   };
 }
+/** The library the local support folder selects now, which may live on another volume. */
+export function currentDesktopLibrary(localSupportDir: string): string {
+  return selectedDesktopDirectory(join(localSupportDir, desktopPlatform.supportName));
+}
 export function assertDesktopProfileGeneration(profile: DesktopProfile): void {
   if (
     profile.localSupportDir &&
-    selectedDesktopDirectory(join(profile.localSupportDir, "Omnesis Desktop")) !== profile.configDir
+    currentDesktopLibrary(profile.localSupportDir) !== profile.configDir
   )
     throw new DesktopFreshInstallFailure("FRESH_INSTALL_RECONNECT_REQUIRED");
   const generation = readDesktopGeneration(profile.configDir);

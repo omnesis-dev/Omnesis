@@ -37,7 +37,7 @@ struct LabView: View {
                                 .foregroundStyle(Theme.danger)
                             Button("Retry") { Task { await load() } }
                         }
-                        ForEach(snapshot.features) { feature in
+                        ForEach(snapshot.offeredFeatures) { feature in
                             featureCard(feature)
                         }
                     }

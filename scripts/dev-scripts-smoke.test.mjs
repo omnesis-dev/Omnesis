@@ -1334,6 +1334,116 @@ describe.skipIf(process.platform === "win32")("scripts/synth-gateway.sh failed b
   }, 30_000);
 });
 
+// The collector's registration wait lasts as long as the collector is running,
+// ends at once when it exits, and a failure carries the collector's logs.
+describe.skipIf(process.platform === "win32")("scripts/synth-gateway.sh collector wait", () => {
+  // A long-lived stand-in that the stop path recognises as a node process.
+  const idle = `exec ${JSON.stringify(process.execPath)} -e 'setTimeout(() => {}, 60000)'`;
+
+  function startWithFakeCollector(collectorScript, extraEnv = {}) {
+    const root = tmpDir("omnesis-synth-collector-wait-");
+    const configDir = join(root, "instance");
+    const bin = join(root, "bin");
+    mkdirSync(bin);
+    writeFileSync(
+      join(bin, "npx"),
+      `#!/usr/bin/env bash
+case "$*" in
+  *gateway/src/index.ts*)
+    mkdir -p "$OMNESIS_CONFIG_DIR/tls"
+    printf 'omn_test_token\\n' >"$OMNESIS_CONFIG_DIR/token"
+    printf 'test-ca\\n' >"$OMNESIS_CONFIG_DIR/tls/cert.pem"
+    ${idle} ;;
+  *collector/src/main.ts*)
+${collectorScript} ;;
+esac
+`,
+      { mode: 0o755 },
+    );
+    // /health answers 200; /admin/devices lists a collector once the fake
+    // collector has marked itself registered.
+    writeFileSync(
+      join(bin, "curl"),
+      `#!/usr/bin/env bash
+case "$*" in
+  *'/admin/devices'*)
+    if [[ -f "$OMNESIS_CONFIG_DIR/registered" ]]; then
+      printf '{"items":[{"id":"device_fixture","kind":"collector"}]}'
+    else
+      printf '{"items":[]}'
+    fi ;;
+  *) printf '200' ;;
+esac
+`,
+      { mode: 0o755 },
+    );
+    const env = {
+      ...process.env,
+      PATH: prependPath(bin),
+      OMNESIS_CONFIG_DIR: configDir,
+      OMNESIS_GATEWAY_PORT: "19993",
+      ...extraEnv,
+    };
+    cleanups.push(() => {
+      spawnSync(bashExecutable(), [join(repoRoot, "scripts/synth-gateway.sh"), "stop"], {
+        env,
+        stdio: "ignore",
+        timeout: 20_000,
+      });
+    });
+    return new Promise((resolve) =>
+      execFile(
+        bashExecutable(),
+        [join(repoRoot, "scripts/synth-gateway.sh"), "start", "--no-seed"],
+        { env, timeout: 30_000 },
+        (err, stdout, stderr) =>
+          resolve({
+            code: err?.code ?? 0,
+            stdout,
+            stderr,
+          }),
+      ),
+    );
+  }
+
+  it("fails as soon as the collector exits, with its status and log", async () => {
+    // A wait that outlived the exit would run into the 30 s process timeout
+    // long before this budget, and the report would not say "exited".
+    const result = await startWithFakeCollector(
+      "echo 'Error: collector fixture could not open its store'\nexit 3",
+      { OMNESIS_SYNTH_COLLECTOR_TIMEOUT: "600" },
+    );
+    expect(result.code).not.toBe(0);
+    expect(result.stderr).toMatch(
+      /SYNTH_COLLECTOR_NOT_REGISTERED: the collector exited \(pid \d+\) with status 3 after \d+s/,
+    );
+    expect(result.stderr).toContain("last 60 lines of collector.stdout.log");
+    expect(result.stderr).toContain("collector fixture could not open its store");
+    expect(result.stdout).not.toContain("gateway ready");
+  }, 40_000);
+
+  it("keeps waiting for a running collector that registers late", async () => {
+    const result = await startWithFakeCollector(
+      `sleep 3\ntouch "$OMNESIS_CONFIG_DIR/registered"\n${idle}`,
+    );
+    expect(result.code, result.stderr).toBe(0);
+    expect(result.stdout).toMatch(/Collector registered \(device device_fixture\) after \d+s\./);
+    expect(result.stdout).toContain("Synth gateway ready (no sources added)");
+  }, 40_000);
+
+  it("says the collector is still running and prints its log when it never registers", async () => {
+    const result = await startWithFakeCollector(
+      `echo 'collector fixture still loading providers'\n${idle}`,
+      { OMNESIS_SYNTH_COLLECTOR_TIMEOUT: "2" },
+    );
+    expect(result.code).not.toBe(0);
+    expect(result.stderr).toMatch(
+      /SYNTH_COLLECTOR_NOT_REGISTERED: the collector is still running \(pid \d+\) but did not register within 2s/,
+    );
+    expect(result.stderr).toContain("collector fixture still loading providers");
+  }, 40_000);
+});
+
 // pgrep and Unix process-group signals are the behavior under test.
 describe.skipIf(process.platform === "win32")("scripts/lib/safe_kill helper (C7)", () => {
   // safe_kill kills processes matching a pattern but (1) never the caller or its
@@ -2579,6 +2689,8 @@ describe("full-validation workflow topology", () => {
       swift: "swift_lint",
       ios: "apple",
       desktop: "desktop",
+      "linux-desktop": "linux_desktop",
+      "windows-desktop": "windows_desktop",
       android: "android",
       "docker-smoke": "docker_smoke",
       "install-smoke": "install_smoke",

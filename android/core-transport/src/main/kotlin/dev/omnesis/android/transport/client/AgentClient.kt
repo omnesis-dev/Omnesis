@@ -80,15 +80,22 @@ class AgentClient(private val http: GatewayHttp) {
     suspend fun cancel(sessionId: String): Boolean =
         http.postJson<Map<String, String>, OkResponse>("agent/sessions/$sessionId/cancel", emptyMap()).ok
 
+    /**
+     * One page of past conversations. With [query] the gateway answers a single
+     * page of matches, best first, each carrying a [ConversationSummary.match]; a
+     * gateway that cannot search ignores it and answers the ordinary list.
+     */
     suspend fun conversationPage(
         limit: Int = 50,
         cursor: String? = null,
+        query: String? = null,
     ): ConversationsResponse {
-        val query = buildMap {
+        val params = buildMap {
             put("limit", limit.toString())
             if (!cursor.isNullOrBlank()) put("cursor", cursor)
+            if (!query.isNullOrBlank()) put("q", query)
         }
-        return http.getJson("agent/conversations", query)
+        return http.getJson("agent/conversations", params)
     }
 
     suspend fun conversations(): List<ConversationSummary> =

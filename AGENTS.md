@@ -13,7 +13,7 @@ copies under `.claude/commands/` or `.claude/skills/`.
 
 Invoke a skill as `$skill-name` in Codex or `/skill-name` in Claude Code. The
 shared workflows are `omnesis-review`, `source-review`, `dev-annotations`,
-`latency-watch`, `flaky-watch`, and `release-candidate`. Use `release-candidate`
+`latency-watch`, `flaky-watch`, `surface-watch`, and `release-candidate`. Use `release-candidate`
 to freeze a main commit, audit and qualify a release branch while main advances.
 Agent-specific scheduling and delegation behavior is described inside the relevant skill.
 
@@ -30,6 +30,7 @@ All paths below are local files. Use `Read` (or `Grep` to find the right page), 
 | Public docs — what users see; update alongside behavior changes (see § Documentation maintenance)                                                      | `website/docs/`                     |
 | Main-thread stalls — the 50 ms rule, the sanctioned fixes, and finding a culprit with the stall log, `/admin/stalls` and flight-recorder profiles      | `docs/stall-investigation.md`       |
 | Search quality — a public multilingual benchmark run through the real engine; measure any change to tokenization, query compilation or ranking with it | `evals/search/README.md`            |
+| Which journeys belong in which application (portal, phones, desktop), and the check that a change reached them all                                     | `surfaces/README.md`                |
 | Interface language — catalogs, `t()`, plurals, date/number formatting, the hardcoded-text ratchet and the EN→IT glossary                               | `docs/i18n.md`                      |
 | Architecture, per-source detail, HTTP API, config knobs                                                                                                | the code (repo map below)           |
 
@@ -46,6 +47,8 @@ packages/providers/*   one package per provider (google, apple, notion, whatsapp
 packages/tailnet-helper/ the Go program a gateway runs, once its owner turns on its own Tailscale device, to join its owner's Tailscale network as its own device and forward tailnet and public-address requests to a private socket; the gateway side is `packages/gateway/src/tailscale-embed/`; build it with `npm run tailnet-helper:build`
 packages/watch/     the Watch V2 DSL, validator, runtime and compiler — standalone by contract, imports nothing from the gateway; the gateway hosts it through `packages/gateway/src/watch/`
 packages/agent-integration/ shared off-host integration runtime for OpenClaw and Hermes — transcript ingestion, subscription delivery, and scoped management tools
+packages/desktop-ui/   every screen of the Linux and Windows applications, as native-neutral nodes (read its `AGENTS.md`); `omnesis desktop ui` serves it
+desktop/               the native Linux (GTK 4) and Windows (WinUI 3) applications in C#, their end-to-end journeys, and `parity/`, which keeps them and macOS the same
 extension/             Chrome MV3 browser-capture extension — pairs as a `browser` device with a `write:web` token and pushes visited pages to the gateway-hosted `web` source; experimental Tell Omnesis notes and Find search require gateway `OMNESIS_EXPERIMENTAL=1` and use separately issued create-only and read credentials with independent capability discovery; store listing and privacy declarations under `extension/store/`, packaging in `extension/scripts/` (see docs/releasing.md); `extension/src/safari` is the same capture code built for Safari on iPhone, where it reaches the gateway only through the app (`npm --prefix extension run build:safari` writes the committed bundle under `ios/Sources/OmnesisSafariExtension/Resources/`)
 scripts/runtime/       assemble the compiled runtime and qualify installed gateways and collectors
 scripts/distribution/  package those archives for npm, Homebrew and Debian. Keep user setup in packages/cli/src/setup and scripts/install.sh.
@@ -107,7 +110,7 @@ A daily Claude Code routine audits the previous day's commits and opens one GitH
 
 Ship not-yet-battle-tested work in the tree but gate it so it cannot surprise an operator. `OMNESIS_EXPERIMENTAL` reveals **Settings → Omnesis Lab** on the portal and native apps. Brain, Tasks, Watches, Recordings, and Real-time calling require independent persisted Lab opt-ins; the environment flag alone never enables them on a fresh install. Gateway `GET /status` advertises effective flags as `lab.{brain,tasks,watches,recordings,realtimeCalling}`. Lab choices are internal database state, separate from feature settings. Existing task history, existing watches, an assigned background-agent model, and a recorded conversation preserve the corresponding opt-in during upgrade. Explicit opt-outs survive restart and disabling experimental mode.
 
-The Brain processes data autonomously in the background and uses the internal `background-agent` model role. Chat and the bounded Tell Omnesis note agent use the ordinary `agent` role independently. Tasks can run without the Brain (manual changes and user-requested task tools); background task suggestions and updates require both. When Tasks is disabled, agent prompts, tools, task context, and background task producers omit it. Watches and Real-time calling run independently of the Brain. Watch compilation uses `watch-compiler`, falling back to the interactive `agent` model when unassigned; the compiler model capability is visible only while Watches is enabled. Watch classifications use the `decision` role. Watch judgements and read-only investigations use `watch-judge`, independently of the Brain. Real-time calling defaults off even with an existing speech model assignment; only its effective Lab opt-in exposes the speech-to-speech model capability and call entry point. Both iOS apps use Apple audio APIs and secure WebSockets through the gateway, without linking WebRTC. Settings → Sweeps and Debug → Brain require the Brain opt-in; old `/portal/debug/cognition` links remain compatible.
+The Brain processes data autonomously in the background and uses the internal `background-agent` model role. Chat and the bounded Tell Omnesis note agent use the ordinary `agent` role independently. Tasks can run without the Brain (manual changes and user-requested task tools); background task suggestions and updates require both. When Tasks is disabled, agent prompts, tools, task context, and background task producers omit it. Watches and Real-time calling run independently of the Brain. Privacy review, Brain agent, entailment verification, Watch compiler and Watch judge follow `agent` when their own assignment is absent or null. Inheritance never enables a Lab feature. The compiler capability is visible only while Watches is enabled. Watch classifications use the `decision` role. Watch judgements and read-only investigations use `watch-judge`, independently of the Brain. Real-time calling defaults off even with an existing speech model assignment; only its effective Lab opt-in exposes the speech-to-speech model capability and call entry point. Both iOS apps use Apple audio APIs and secure WebSockets through the gateway, without linking WebRTC. Settings → Sweeps and Debug → Brain require the Brain opt-in; old `/portal/debug/cognition` links remain compatible.
 
 Other experimental surfaces retain their existing environment gate. A source may declare `experimental: true` to gate its discovery; sources without that marker do not require experimental mode. Code reads `experimentalEnabled()` from `@omnesis/core`, or `experimentalVisible()` for synthetic demo discovery. Stable privacy, MCP Answer/Direct, interactive memory, note processing, voice ask, quick capture, and evidence invalidation remain independent of the Brain. Public experimental guidance belongs in `website/docs/experimental.html`; detailed operator references live in `docs/brain.md`, `docs/watch-runtime.md`, and `docs/sweeps.md`.
 
@@ -347,7 +350,7 @@ A master GitHub issue tracks **which data sources exist, are planned, or are off
 
 Process notes:
 
-- **Viability rule.** A source is viable only if Omnesis can authenticate once and then sync from it automatically in the background. Sources whose only ingestion path is a manual user-triggered file export (Google Takeout, Facebook DYI, Instagram personal export, Google Photos Picker) are **Won't implement**.
+- **Viability rule.** A source is viable only if Omnesis can authenticate once and then sync from it automatically in the background. Sources whose only ingestion path is a manual user-triggered file export (Google Takeout, Facebook DYI, Instagram personal export, Google Photos Picker) are **Won't implement**. A platform that ends the authorization on a date it states up front and lets the user renew it (a bank consent, Google's Data Portability access) still qualifies: between renewals nothing is asked of the user, and the source reports the date so Omnesis warns ahead of it.
 - **One master, many sub-issues.** New per-source proposals go in their own issue, then become a sub-issue of the master roadmap issue via the GitHub native parent/child relationship. Don't open a new umbrella issue.
 - **Won't-implement sources don't get deep-dive issues** — just a row in the roadmap's "Won't implement" table with a one-liner reason.
 - **Bug reports & enhancements for shipped sources are NOT sub-issues of the roadmap** — they're standalone issues. The bottom of the roadmap's body lists them by source family for visibility.
@@ -365,11 +368,31 @@ iOS-specific rules — XcodeGen, device deploy, the mandatory SwiftUI preview + 
 
 On a host without Xcode (e.g. the Linux dev box), `scripts/ios-snapshot.sh` bridges the snapshot self-critique loop to a configured macOS build host: set `OMNESIS_EPIC_MACOS_HOST` (unset → a clear error, never a guessed alias), and it rsyncs your **uncommitted** `ios/` tree to a dedicated scratch checkout on the host (hard-fails if that path is the primary checkout or a `_work` runner clone), runs the snapshot suite over `ssh` with code-signing disabled, and rsyncs the PNGs back to `/tmp/omnesis-snapshots/` for you to `Read`. See `ios/AGENTS.md` → "Bridging the snapshot loop from a non-macOS box".
 
+## One change, every application
+
+Omnesis has a web portal, an iPhone app, an Android app, a Mac app (SwiftUI, `macos-experimental/`), and
+Linux and Windows apps (native shells in `desktop/` that draw the screens of `packages/desktop-ui`).
+Each is native, so a change to what one of them does or says does not reach the others by itself:
+**whoever changes a journey finishes it everywhere it belongs, in the same pull request.**
+
+`surfaces/` says which journeys exist, which files do them in each application, and where each belongs. Read
+`surfaces/README.md` before you change an interface.
+
+- Before: `npm run surfaces -- show <file or journey>` names the same journey's files in the other applications.
+- A new journey, page or setting: decide where it belongs with the rules in the README, add it to the map, and
+  **ask the maintainer when the rules leave you in doubt**. Never settle a doubt by leaving an application out.
+- After: `npm run surfaces`. Every pull request runs it, and it fails when an application was forgotten. If one needs
+  nothing, or cannot be finished now, `npm run surfaces -- answer` records what you found there. `owed` is a debt that
+  every later run names, not a way around the work.
+
+The Linux and Windows applications are experimental: the website does not mention them, their changes get no
+changeset, and no release builds, attaches or publishes them or `@omnesis/desktop-ui`.
+
 ## Portal development workflow
 
 **Mandatory: screenshot + Read + self-critique for any `portal/` change.** The web portal (`packages/gateway/portal/`) gets the same treatment the iOS guide mandates for SwiftUI — handing the human un-self-checked portal UI is a failure mode. After any change that affects what the portal renders, capture the affected route, `Read` the PNG, and critique your own render (did it render the intended content, not a blank/error/empty-state page?) **before** asking the human to look.
 
-Use `scripts/shot-portal.sh <route> [--wait <selector>] [--click <selector>]`: it boots (or reuses) an isolated **synthetic-data** gateway from the current worktree on a high port, navigates the headless portal to `/portal/<route>`, waits on a **selector** (never `networkidle` — the portal holds SSE/WS; see `docs/agent-gotchas.md`), optionally clicks one, and writes a PNG to `/tmp/omnesis-portal-shot-<route>.png` for you to `Read`. **Never shoot the live gateway** — the script only ever drives its own isolated instance (never port 7600 / `~/.config/omnesis`). It is an **on-demand** capability — there is no golden-screenshot corpus to maintain; you capture, look, and critique each time. Routes are the portal's nav routes (`""` and `agent` are both the Ask landing, plus `search`, `people`, `sources` (with `sources/add` and `sources/add/<type>` for the Add a source page), `capture`, `privacy`, `watches`, `debug`, and `settings` — the last two being tabbed pages, whose tabs are addressed as `debug/data`, `debug/sql`, `debug/graph`, `debug/metrics`, `debug/background-jobs`, `debug/calendar`, `debug/cognition`, `debug/doctor`, and `settings/config`, `settings/omnesis-md`, `settings/models`, `settings/access`, `settings/access/connect` (the connect-an-agent dialog), `settings/policies`, `settings/devices`). Pass `--keep` to leave the gateway up across several shots.
+Use `scripts/shot-portal.sh <route> [--wait <selector>] [--click <selector>]`: it boots (or reuses) an isolated **synthetic-data** gateway from the current worktree on a high port, navigates the headless portal to `/portal/<route>`, waits on a **selector** (never `networkidle` — the portal holds SSE/WS; see `docs/agent-gotchas.md`), optionally clicks one, and writes a PNG to `/tmp/omnesis-portal-shot-<route>.png` for you to `Read`. **Never shoot the live gateway** — the script only ever drives its own isolated instance (never port 7600 / `~/.config/omnesis`). It is an **on-demand** capability — there is no golden-screenshot corpus to maintain; you capture, look, and critique each time. Routes are the portal's nav routes (`""` and `agent` are both the Ask landing, plus `search`, `people`, `sources` (with `sources/add` and `sources/add/<type>` for the Add a source page), `approvals`, `capture`, `privacy`, `watches`, `debug`, and `settings` — the last two being tabbed pages, whose tabs are addressed as `debug/data`, `debug/sql`, `debug/graph`, `debug/metrics`, `debug/background-jobs`, `debug/calendar`, `debug/cognition`, `debug/doctor`, and `settings/config`, `settings/omnesis-md`, `settings/models`, `settings/access`, `settings/access/connect` (the connect-an-agent dialog), `settings/policies`, `settings/devices`). Pass `--keep` to leave the gateway up across several shots.
 
 ## Known performance work
 

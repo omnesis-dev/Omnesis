@@ -119,7 +119,18 @@ export function localSetupText(setup, activeDownloads = []) {
   });
 }
 
-function CapabilityCard({ cap, assignment, display, behaviorSummary, warning, setupText, onOpen }) {
+// Older gateways only support Agent inheritance for the Watch compiler.
+function defaultsToAgent(cap) {
+  return cap?.fallbackRole === "agent" || cap?.role === "watch-compiler";
+}
+
+function modelSourceLabel(cap, settings, assignment) {
+  if (!defaultsToAgent(cap) || settings?.assignment !== null) return null;
+  if (isEnabled(assignment)) return t("settings.models.cap.usesAgentModel");
+  return t("settings.models.cap.agentUnavailable");
+}
+
+function CapabilityCard({ cap, assignment, display, sourceLabel, behaviorSummary, warning, setupText, onOpen }) {
   // "on" → green tick; "warn" → configured but unavailable (needs attention);
   // "off" → not configured.
   const state = capabilityCardState(assignment);
@@ -157,13 +168,15 @@ function CapabilityCard({ cap, assignment, display, behaviorSummary, warning, se
           : setupText
           ? html`<span class="cap-card-state cap-card-setup">${setupText}</span>`
           : html`<span class="cap-card-state">${t("settings.models.notConfigured")}</span>`}
+        ${sourceLabel ? html`<span class="cap-model-source">${sourceLabel}</span>` : null}
         ${behaviorSummary ? html`<span class="cap-card-behavior">${behaviorSummary}</span>` : null}
       </div>
     </button>
   `;
 }
 
-export function CapabilityGrid({ overview, onConfigureBackends }) {
+/** `children` sits at the start of the row that ends with the way to the backends. */
+export function CapabilityGrid({ overview, onConfigureBackends, children }) {
   const capabilities = overview.capabilities ?? [];
   const assignments = overview.inference.assignments;
   const displays = overview.assignmentDisplays ?? {};
@@ -177,6 +190,7 @@ export function CapabilityGrid({ overview, onConfigureBackends }) {
     assignment=${assignments[cap.role]}
     display=${displays[cap.role]}
     warning=${overview.inference.health?.warnings?.find((warning) => warning.role === cap.role)}
+    sourceLabel=${modelSourceLabel(cap, settings[cap.role], assignments[cap.role])}
     behaviorSummary=${hasBehaviorControls(cap.role, assignments[cap.role])
       ? modelBehaviorSummary(settings[cap.role], controls[settings[cap.role]?.assignment]) : null}
     setupText=${localSetupText(overview.localSetup?.[cap.role], overview.activeDownloads)}
@@ -193,9 +207,12 @@ export function CapabilityGrid({ overview, onConfigureBackends }) {
 
   return html`
     <div class="models-overview">
-      <button class="btn-secondary models-configure-backends" onClick=${onConfigureBackends}>
-        ${t("settings.models.configureBackends")}
-      </button>
+      <div class="models-toolbar">
+        ${children}
+        <button class="btn-secondary models-configure-backends" onClick=${onConfigureBackends}>
+          ${t("settings.models.configureBackends")}
+        </button>
+      </div>
       <div class="cap-grid">
         ${core.map(card)}
         ${cognition.map(card)}
@@ -629,7 +646,8 @@ export function CapabilityDetail({ role, overview, decisionChecks, onOpenPicker,
   const enabled = isEnabled(assignment);
   const configured = isConfigured(assignment);
   const settings = overview.modelSettings?.[role];
-  const inheritedCompiler = role === "watch-compiler" && Boolean(settings) && settings.assignment == null;
+  const sourceLabel = modelSourceLabel(cap, settings, assignment);
+  const canClear = defaultsToAgent(cap) && settings ? Boolean(settings.assignment) : configured;
   const model = overview.modelControls?.[settings?.assignment];
   const behaviorEditor = hasBehaviorControls(role, assignment) && settings?.assignment
     ? html`<${ModelBehaviorEditor} key=${`${role}:${settings.assignment}`} settings=${settings} model=${model} onSave=${onSaveBehavior} />`
@@ -664,7 +682,8 @@ export function CapabilityDetail({ role, overview, decisionChecks, onOpenPicker,
                     ${display.modelName}
                     ${display.confidential ? html`<${ConfidentialShield} focusable />` : null}
                   </div>
-                  <div class="cap-detail-active-provider">${[display.providerLabel, inheritedCompiler ? "Uses the Agent model" : null, decisionLocation].filter(Boolean).join(" · ")}</div>
+                  <div class="cap-detail-active-provider">${[display.providerLabel, decisionLocation].filter(Boolean).join(" · ")}</div>
+                  ${sourceLabel ? html`<span class="cap-model-source">${sourceLabel}</span>` : null}
                 </div>
               </div>
               ${behaviorEditor}
@@ -676,6 +695,7 @@ export function CapabilityDetail({ role, overview, decisionChecks, onOpenPicker,
               ${assignment.reason ? html` ${assignment.reason}` : t("settings.models.cap.unreachableFallback")}
             </div>`
           : html`<div class="cap-detail-off">${t("settings.models.cap.notConfigured", { title: cap?.title ?? role })}${suggested ? html` ${t("settings.models.cap.nativeSuggestion", { name: suggested.name })}` : null}</div>`}
+        ${!enabled && sourceLabel ? html`<span class="cap-model-source">${sourceLabel}</span>` : null}
       </div>
 
       <div class="cap-detail-actions">
@@ -684,7 +704,7 @@ export function CapabilityDetail({ role, overview, decisionChecks, onOpenPicker,
         ${isDecisionRole(role) && overview.inference.decisionChatModels !== true
           ? null
           : html`<button class="btn-secondary" onClick=${onAddBackend}>${t("settings.models.cap.addBackend")}</button>`}
-        ${configured && !inheritedCompiler ? html`<button class="btn-secondary" onClick=${onDisable}>${role === "watch-compiler" ? t("settings.models.cap.useAgentModel") : t("settings.models.cap.disable")}</button>` : null}
+        ${canClear ? html`<button class="btn-secondary" onClick=${onDisable}>${defaultsToAgent(cap) ? t("settings.models.cap.useAgentModel") : t("settings.models.cap.disable")}</button>` : null}
       </div>
 
       ${enabled && display ? null : behaviorEditor}
@@ -1157,7 +1177,7 @@ export function ModelsView({ section, onModelsRefresh }) {
   const onRemoveCodex = () => {
     setConfirmState({
       title: "Remove Codex backend?",
-      body: "This logs Omnesis out of the dedicated Codex home for this gateway and disables any capability currently assigned to Codex. You can add it again by logging in.",
+      body: t("settings.models.codex.removeBody"),
       confirmLabel: "Remove",
       destructive: true,
       onConfirm: async () => {
@@ -1615,16 +1635,18 @@ export function ModelsView({ section, onModelsRefresh }) {
   };
 
   const onDisable = () => {
+    const cap = capabilityFor(overview, role);
+    const reset = defaultsToAgent(cap);
     setConfirmState({
-      title: role === "watch-compiler" ? "Use the Agent model for Watches?" : `Disable ${role}?`,
-      body: role === "watch-compiler" ? "New Watches will be compiled with the interactive Agent model." : "This capability will be turned off until you choose a model again.",
-      confirmLabel: role === "watch-compiler" ? "Use Agent model" : "Disable",
-      destructive: role !== "watch-compiler",
+      title: reset ? t("settings.models.cap.resetTitle", { title: cap.title }) : `Disable ${role}?`,
+      body: reset ? t("settings.models.cap.resetBody") : "This capability will be turned off until you choose a model again.",
+      confirmLabel: t(reset ? "settings.models.cap.useAgentModel" : "settings.models.cap.disable"),
+      destructive: !reset,
       onConfirm: async () => {
         try {
           const res = await assignCapability(role, null);
           if (!res.ok) flashErr(res.body?.errors?.[0]?.message ?? res.body?.error ?? "Failed to update config.");
-          else flashOk(role === "watch-compiler" ? "Watches now compile with the Agent model." : `Disabled ${role}.`);
+          else flashOk(reset ? t("settings.models.cap.resetSuccess") : `Disabled ${role}.`);
           await refresh();
         } catch (e) {
           flashErr(e?.message ?? String(e));
@@ -1679,19 +1701,6 @@ export function ModelsView({ section, onModelsRefresh }) {
           </div>`
         : null}
 
-      ${view === "grid" ? html`<div class="detail-section models-cloud-inference">
-        <div class="models-cloud-control">
-          <h2>${t("settings.models.cloudTitle")}</h2>
-          <button type="button" class="models-cloud-switch" role="switch"
-            aria-checked=${overview.inference.allowRemoteInference === true}
-            aria-label=${t("settings.models.cloudAria")} disabled=${cloudBusy}
-            onClick=${() => setCloudPermission(overview.inference.allowRemoteInference !== true)}>
-            <span class="sr-only">${t(overview.inference.allowRemoteInference === true ? "settings.models.cloudDisableSr" : "settings.models.cloudEnableSr")}</span>
-            <span class="models-cloud-switch-thumb" aria-hidden="true"></span>
-          </button>
-          <span role="status">${cloudBusy ? t("settings.models.keyForm.saving") : overview.inference.allowRemoteInference === true ? t("settings.models.enabled") : t("settings.models.disabled")}</span>
-        </div>
-      </div>` : null}
       <${CloudInferenceConsentModal}
         open=${!!cloudConsent}
         modelName=${cloudConsent?.modelName}
@@ -1703,7 +1712,19 @@ export function ModelsView({ section, onModelsRefresh }) {
         ? html`<${CapabilityGrid}
             overview=${overview}
             onConfigureBackends=${() => navigate("/portal/settings/models/backends")}
-          />`
+          >
+            <div class="models-cloud-control">
+              <h2>${t("settings.models.cloudTitle")}</h2>
+              <button type="button" class="models-cloud-switch" role="switch"
+                aria-checked=${overview.inference.allowRemoteInference === true}
+                aria-label=${t("settings.models.cloudAria")} disabled=${cloudBusy}
+                onClick=${() => setCloudPermission(overview.inference.allowRemoteInference !== true)}>
+                <span class="sr-only">${t(overview.inference.allowRemoteInference === true ? "settings.models.cloudDisableSr" : "settings.models.cloudEnableSr")}</span>
+                <span class="models-cloud-switch-thumb" aria-hidden="true"></span>
+              </button>
+              <span role="status">${cloudBusy ? t("settings.models.keyForm.saving") : overview.inference.allowRemoteInference === true ? t("settings.models.enabled") : t("settings.models.disabled")}</span>
+            </div>
+          <//>`
         : null}
 
       ${view === "backends"

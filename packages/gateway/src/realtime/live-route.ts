@@ -6,8 +6,8 @@ import { bodyLimit } from "hono/body-limit";
 import { streamSSE } from "hono/streaming";
 import { scope } from "../http/scope.js";
 import { validateJson } from "../http/validate.js";
+import { nodeSocket, type NodeUpgradeWebSocket } from "../http/websocket-upgrades.js";
 import { callError, RealtimeAdmissionError, type RealtimeCallError } from "./call-error.js";
-import type { NodeWebSocket } from "@hono/node-ws";
 import type { Context } from "hono";
 import type { AppEnv, RouteApp } from "../http/routes/types.js";
 import type { LiveVoiceService } from "./live-service.js";
@@ -51,7 +51,7 @@ function rejection(c: Context<AppEnv>, error: unknown) {
 export function mountLiveVoiceRoutes(
   app: RouteApp,
   service: LiveVoiceService,
-  upgrade?: NodeWebSocket["upgradeWebSocket"],
+  upgrade?: NodeUpgradeWebSocket,
 ): void {
   if (upgrade)
     app.get(
@@ -79,7 +79,7 @@ export function mountLiveVoiceRoutes(
                 send: (data) => ws.send(data),
                 close: (code, reason) => ws.close(code, reason),
                 get bufferedAmount() {
-                  return ws.raw?.bufferedAmount ?? 0;
+                  return nodeSocket(ws)?.bufferedAmount ?? 0;
                 },
               });
             } catch {

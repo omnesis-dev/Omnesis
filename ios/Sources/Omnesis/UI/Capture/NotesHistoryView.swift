@@ -42,6 +42,7 @@ struct NotesHistoryScreen: View {
     var onClose: (() -> Void)?
     var historyRevision = 0
     @Environment(\.openCapture) private var openCapture
+    @Environment(AppStore.self) private var store: AppStore?
 
     var body: some View {
         NavigationStack {
@@ -102,13 +103,25 @@ struct NotesHistoryScreen: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
-                ForEach(model.entries) { note in
-                    NavigationLink {
-                        NoteHistoryDetail(note: note, model: model)
-                    } label: {
-                        NoteHistoryRow(note: note)
+                ForEach(model.days) { day in
+                    NoteDayHeader(day: day, combinedNoteId: model.references[day.day]?.documentId)
+                        // An added, edited or transcribed note changes what the day mentions.
+                        .task(id: day.revision) { await model.loadReferences(day: day.day) }
+                    ForEach(day.notes) { note in
+                        NavigationLink {
+                            NoteHistoryDetail(note: note, model: model)
+                        } label: {
+                            NoteHistoryRow(note: note)
+                        }
+                        .buttonStyle(.plain)
                     }
-                    .buttonStyle(.plain)
+                    if let references = model.references[day.day] {
+                        NoteDayReferencesDisclosure(
+                            references: references,
+                            showsBrain: store?.brainEnabled == true,
+                            refresh: { await model.loadReferences(day: day.day) }
+                        )
+                    }
                 }
                 if model.nextCursor != nil {
                     Button { Task { await model.load(more: true) } } label: {

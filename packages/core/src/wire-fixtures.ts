@@ -329,6 +329,182 @@ export const AGENT_TOOL_CARD_FIXTURES: readonly WireFixture[] = [
   },
 ];
 
+/** What each candidate of a suggestion case carries beside its two people. */
+interface MergeOpinionSample {
+  readonly status?: "pending" | "accepted" | "denied";
+  readonly verdict?: string;
+  readonly lane?: string;
+  readonly enforced?: boolean;
+}
+
+/** One group of people who may be the same, joined by a candidate for each opinion. */
+function mergeSuggestionCase(
+  name: string,
+  startsTicked: boolean,
+  stances: readonly (string | null)[],
+  opinions: readonly MergeOpinionSample[],
+) {
+  const person = (index: number) => ({
+    id: `person-${index}`,
+    canonicalName: `Maya Reeves ${index}`,
+    aliases: [{ aliasType: "email", alias: `maya.reeves${index}@example.com` }],
+    sourceIds: [],
+  });
+  return {
+    name,
+    startsTicked,
+    stances,
+    items: opinions.map(({ status = "pending", verdict, lane, enforced = false }, index) => ({
+      id: `candidate-${index}`,
+      clusterId: "group",
+      status,
+      resolvedSideA: [person(0)],
+      resolvedSideB: [person(index + 1)],
+      adjudicationVerdict: verdict ?? null,
+      adjudicationReason: verdict ? "They share a first name and a project." : null,
+      adjudicatedAt: verdict ? "2026-10-02T09:00:00.000Z" : null,
+      needsOperator: false,
+      judgement: lane
+        ? {
+            id: `decision-${index}`,
+            lane,
+            verdict: lane === "unavailable" ? "unavailable" : "pass",
+            score: lane === "unavailable" ? null : 2,
+            threshold: 3,
+            enforced,
+            createdAt: Date.parse("2026-10-01T09:00:00.000Z"),
+          }
+        : null,
+    })),
+  };
+}
+
+/**
+ * How possible duplicates read and start. Each case is the `items` of one group
+ * as `GET /people/merge-candidates` serves them, whether everyone in the group
+ * starts ticked or nobody does, and what each candidate's one sentence says:
+ * `same`, `different`, `unsure`, `unchecked`, or null for no sentence. A merge
+ * the assistant decided takes its pair out of the pending ones, so one that is
+ * still pending was refused and leaves the pair unsure. Every client works all
+ * of this out itself, so every client runs these cases.
+ */
+export const MERGE_SUGGESTION_FIXTURES: readonly WireFixture[] = [
+  {
+    name: "merge-suggestions",
+    note: "The judgement's lane decides, never its verdict: `pass` rides on an unsure lane too.",
+    value: [
+      mergeSuggestionCase("nobody has an opinion", true, [null], [{}]),
+      mergeSuggestionCase("the check says merge", true, ["same"], [{ lane: "merge" }]),
+      mergeSuggestionCase(
+        "an acting check says merge",
+        true,
+        ["same"],
+        [{ lane: "merge", enforced: true }],
+      ),
+      mergeSuggestionCase(
+        "the assistant's merge was refused",
+        false,
+        ["unsure"],
+        [{ verdict: "merge" }],
+      ),
+      mergeSuggestionCase(
+        "the assistant's merge was refused and the check says merge",
+        false,
+        ["unsure"],
+        [{ verdict: "merge", lane: "merge" }],
+      ),
+      mergeSuggestionCase(
+        "the assistant's merge was made",
+        true,
+        ["same"],
+        [{ status: "accepted", verdict: "merge" }],
+      ),
+      mergeSuggestionCase(
+        "the assistant's merge was made and the check says merge",
+        true,
+        ["same"],
+        [{ status: "accepted", verdict: "merge", lane: "merge" }],
+      ),
+      mergeSuggestionCase(
+        "the assistant says merge of a dismissed pair",
+        true,
+        ["same"],
+        [{ status: "denied", verdict: "merge" }],
+      ),
+      mergeSuggestionCase("the check is unsure", false, ["unsure"], [{ lane: "unsure" }]),
+      mergeSuggestionCase("the check says different", false, ["different"], [{ lane: "distinct" }]),
+      mergeSuggestionCase(
+        "a merge was held",
+        false,
+        ["unsure"],
+        [{ lane: "merge-held", enforced: true }],
+      ),
+      mergeSuggestionCase(
+        "a dismissal was held",
+        false,
+        ["unsure"],
+        [{ lane: "distinct-held", enforced: true }],
+      ),
+      mergeSuggestionCase(
+        "the check could not run",
+        false,
+        ["unchecked"],
+        [{ lane: "unavailable" }],
+      ),
+      mergeSuggestionCase("a lane from a newer gateway", false, ["unsure"], [{ lane: "later" }]),
+      mergeSuggestionCase("the assistant is unsure", false, ["unsure"], [{ verdict: "unsure" }]),
+      mergeSuggestionCase(
+        "the assistant says different",
+        false,
+        ["different"],
+        [{ verdict: "distinct" }],
+      ),
+      mergeSuggestionCase(
+        "the assistant's merge was made and the check is unsure",
+        false,
+        ["unsure"],
+        [{ status: "accepted", verdict: "merge", lane: "unsure" }],
+      ),
+      mergeSuggestionCase(
+        "the assistant is unsure and the check says merge",
+        false,
+        ["unsure"],
+        [{ verdict: "unsure", lane: "merge" }],
+      ),
+      mergeSuggestionCase(
+        "the assistant's merge was made and the check could not run",
+        false,
+        ["unsure"],
+        [{ status: "accepted", verdict: "merge", lane: "unavailable" }],
+      ),
+      mergeSuggestionCase(
+        "one pair says merge and the other has no opinion",
+        true,
+        ["same", null],
+        [{ lane: "merge" }, {}],
+      ),
+      mergeSuggestionCase(
+        "one pair says merge and the other is unsure",
+        false,
+        ["same", "unsure"],
+        [{ lane: "merge" }, { lane: "unsure" }],
+      ),
+      mergeSuggestionCase(
+        "one pair says merge and the assistant's merge of the other was refused",
+        false,
+        ["same", "unsure"],
+        [{ lane: "merge" }, { verdict: "merge" }],
+      ),
+      mergeSuggestionCase(
+        "one pair has no opinion and the other says different",
+        false,
+        [null, "different"],
+        [{}, { verdict: "distinct" }],
+      ),
+    ],
+  },
+];
+
 // Also served by the mounted gateway in sync-status-contract.test.ts.
 // Unlike the forward-compatibility samples, this page contains only current values.
 const failedSync = {
@@ -395,6 +571,7 @@ export const WIRE_FIXTURES: readonly WireFixture[] = [
   ...AUTH_CHALLENGE_FIXTURES,
   ...CONTRACT_MESSAGE_FIXTURES,
   ...AGENT_TOOL_CARD_FIXTURES,
+  ...MERGE_SUGGESTION_FIXTURES,
   SYNC_STATUS_PAGE,
 ];
 

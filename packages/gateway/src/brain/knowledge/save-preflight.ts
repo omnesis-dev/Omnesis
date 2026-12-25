@@ -4,7 +4,7 @@
 import { parseClaimMarkup } from "./claims.js";
 import { assertKnowledgeMarkdown } from "./markdown-authoring.js";
 import { assertKnowledgeRunFence, type KnowledgeRunFence } from "./run-fence.js";
-import { knowledgeNodeFence } from "./storage-fence.js";
+import { isKnowledgeNodeReadable } from "./storage-fence.js";
 import { readKnowledgeNodeRow } from "./storage-read.js";
 import { validateKnowledgeDependencies } from "./storage-validation.js";
 import { KnowledgeStorageError, type SaveKnowledgeNodeInput } from "./types.js";
@@ -19,7 +19,7 @@ export function assertKnowledgeSaveIdentity(db: Database.Database, input: SaveKn
   if (
     db.prepare("SELECT 1 FROM knowledge_node_tombstones WHERE id=?").get(input.id) ||
     (existing && JSON.parse(existing.fields_json).withdrawn === true) ||
-    (existing && knowledgeNodeFence(db, input.id).hidden) ||
+    (existing && !isKnowledgeNodeReadable(db, input.id)) ||
     (!existing && input.expectedRevision > 0)
   )
     throw new KnowledgeStorageError("reference_invalid", "Synthesis page is unavailable");

@@ -47,6 +47,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -58,6 +59,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import javax.inject.Inject
@@ -179,15 +181,20 @@ class HomeViewModel @Inject constructor(
         viewModelScope.launch { session.refreshStatus() }
     }
 
-    private val _privacyPendingCount = MutableStateFlow(0)
+    private val _pendingDecisions = MutableStateFlow(PendingDecisions())
 
     /**
-     * Decisions waiting on the operator, for the menu badge: held answers always, plus the
-     * watch requests when the gateway offers them. Refreshed when the menu is revealed, on
-     * becoming active and after any decision; best-effort, since the badge is a hint and a
-     * failure must not surface as an error on a surface the operator did not ask for.
+     * Decisions waiting on the owner, by kind: held answers always, and what waits on a watch
+     * where the gateway offers Watches. Refreshed when the menu is revealed, on becoming active
+     * and after any decision. Best-effort: a queue that could not be read counts as none, since a
+     * failed read must not become a wrong number.
      */
-    val privacyPendingCount: StateFlow<Int> = _privacyPendingCount.asStateFlow()
+    val pendingDecisions: StateFlow<PendingDecisions> = _pendingDecisions.asStateFlow()
+
+    /** Reads everything that waits for the owner again, and returns once each answer is in. */
+    suspend fun reloadWaitingApprovals() {
+        joinAll(refreshPrivacyPending(), refreshAccessPending(), refreshPairingPending())
+    }
 
     private val _pendingApprovalToPresent = MutableStateFlow<PendingDecisionOffer?>(null)
 
@@ -242,9 +249,9 @@ class HomeViewModel @Inject constructor(
 
     private var accessPendingGeneration = 0L
 
-    fun refreshAccessPending() {
+    fun refreshAccessPending(): Job {
         val generation = ++accessPendingGeneration
-        viewModelScope.launch {
+        return viewModelScope.launch {
             val overview = session.session?.admin?.let { attempt { it.accessOverview() } }
             if (generation != accessPendingGeneration) return@launch
             accessPendingRequests.replace(overview?.pendingRequests.orEmpty())
@@ -270,24 +277,24 @@ class HomeViewModel @Inject constructor(
         session.session?.takeIf { PairingPendingRequests.eligible(it.pairing.scopes) }?.admin
 
     /** Reads can overlap, and only the latest one started lands. Any other phone never asks. */
-    fun refreshPairingPending() {
-        refreshSignInPending()
+    fun refreshPairingPending(): Job {
         val tailscale = tailscaleJoinClient(session)
-        viewModelScope.launch { pairingPendingRequests.refreshTailscale(tailscale) }
+        return viewModelScope.launch {
+            launch { refreshSignInPending() }
+            pairingPendingRequests.refreshTailscale(tailscale)
+        }
     }
 
-    private fun refreshSignInPending() {
+    private suspend fun refreshSignInPending() {
         val generation = ++pairingPendingGeneration
         val client = pairingApprovalClient()
         if (client == null) {
             pairingPendingRequests.replace(emptyList())
             return
         }
-        viewModelScope.launch {
-            val requests = attempt { client.pairingApprovalRequests() }
-            if (generation != pairingPendingGeneration) return@launch
-            pairingPendingRequests.replace(requests.orEmpty())
-        }
+        val requests = attempt { client.pairingApprovalRequests() }
+        if (generation != pairingPendingGeneration) return
+        pairingPendingRequests.replace(requests.orEmpty())
     }
 
     /** The gateway advertises Tailscale joins: the banner polls for them, and a review sheet lists them. */
@@ -333,18 +340,20 @@ class HomeViewModel @Inject constructor(
      * answer for presentation, which is what becoming active does and what revealing the menu
      * does not. A slower earlier read never overwrites a newer one.
      */
-    fun refreshPrivacyPending(offerPendingApproval: Boolean = false) {
+    fun refreshPrivacyPending(offerPendingApproval: Boolean = false): Job {
         val generation = ++privacyPendingGeneration
         if (offerPendingApproval) requestedApprovalOfferRevision = pendingApprovalPresentation.revision
         val readRevision = requestedApprovalOfferRevision
         privacyPendingJob?.cancel()
-        privacyPendingJob = viewModelScope.launch {
+        return viewModelScope.launch {
             val current = session.session ?: return@launch
             val approvals = attempt { current.admin.privacyApprovals(limit = 50) }
             if (generation != privacyPendingGeneration || session.session !== current) return@launch
-            _privacyPendingCount.value = (approvals?.totalCount ?: 0)
-            // Publish immediately: neither subscription badges nor walking a long queue is
-            // on the critical path to the first decision.
+            // Publish immediately: neither what waits on a watch nor walking a long queue is on
+            // the critical path to the first decision. The watch counts keep until they are read.
+            val watchesOn = lab.value.watches
+            val answers = approvals?.totalCount ?: 0
+            _pendingDecisions.update { if (watchesOn) it.copy(heldAnswers = answers) else PendingDecisions(heldAnswers = answers) }
             val activeId = reviewingApprovalId
             if (activeId != null && approvals != null && approvals.approvals.none { it.id == activeId } &&
                 !privacyResolutionBus.isResolving(activeId)
@@ -370,7 +379,7 @@ class HomeViewModel @Inject constructor(
                 _pendingApprovalToPresent.value = offer
                 offeredAnswer = offer != null
             }
-            if (lab.value.watches) {
+            if (watchesOn) {
                 val watches = attempt { current.admin.privacySubscriptionApprovals(limit = 50) }
                 val changes = attempt { current.watches.pendingDecisions() }
                 // Which watches carry a waiting change is on their own records; they are read only
@@ -381,12 +390,11 @@ class HomeViewModel @Inject constructor(
                     null
                 }
                 if (generation == privacyPendingGeneration && session.session === current) {
-                    _privacyPendingCount.value = privacyDecisionsWaiting(
-                        approvals?.totalCount,
-                        watches?.totalCount,
-                        experimental = true,
-                        instructionChanges = changes?.instructionChanges,
-                        taskConfirmations = changes?.taskConfirmations,
+                    _pendingDecisions.value = PendingDecisions(
+                        heldAnswers = answers,
+                        watchRequests = watches?.totalCount ?: 0,
+                        instructionChanges = changes?.instructionChanges ?: 0,
+                        taskConfirmations = changes?.taskConfirmations ?: 0,
                     )
                     if (!offeredAnswer && readRevision != null && readRevision == pendingApprovalPresentation.revision) {
                         pendingApprovalOfferRevision = readRevision
@@ -396,7 +404,7 @@ class HomeViewModel @Inject constructor(
                     }
                 }
             }
-        }
+        }.also { privacyPendingJob = it }
     }
 
     /** One stream only while visible. Ready re-reads after reconnect; no push permission needed. */
@@ -410,6 +418,7 @@ class HomeViewModel @Inject constructor(
                 if (observedSession !== current) {
                     observedSession = current
                     reviewingKey = null
+                    _pendingDecisions.value = PendingDecisions()
                     _pendingApprovalToPresent.value = null
                     requestedApprovalOfferRevision = null
                     pendingApprovalPresentation.beginForeground()
@@ -569,6 +578,8 @@ class HomeViewModel @Inject constructor(
 
     fun ackConversationActionError() = coordinator.ackConversationActionError()
 
+    fun searchConversations(query: String) = coordinator.searchConversations(query)
+
     fun refreshConversations() = coordinator.refreshConversationsPublic()
 
     fun loadMoreConversations() = coordinator.loadMoreConversationsPublic()
@@ -618,20 +629,6 @@ class HomeViewModel @Inject constructor(
         )
     }
 }
-
-/**
- * The decisions the menu badge counts: held answers always, and watch requests and instruction
- * changes an agent asked for only where the experimental surface that resolves them exists. A
- * queue that could not be read counts as none — the badge is a hint, and a failed read must not
- * become a wrong number.
- */
-internal fun privacyDecisionsWaiting(
-    heldAnswers: Int?,
-    watchRequests: Int?,
-    experimental: Boolean,
-    instructionChanges: Int? = null,
-    taskConfirmations: Int? = null,
-): Int = (heldAnswers ?: 0) + if (experimental) (watchRequests ?: 0) + (instructionChanges ?: 0) + (taskConfirmations ?: 0) else 0
 
 /** A best-effort read: a failure is "no answer", but cancellation is never swallowed. */
 private suspend fun <T> attempt(block: suspend () -> T): T? = try {

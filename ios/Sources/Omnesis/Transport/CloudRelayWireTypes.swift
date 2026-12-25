@@ -29,6 +29,10 @@ public struct CloudRelayStatus: Decodable, Equatable, Sendable {
     public let incidentHold: IncidentHold?
     /// Whether the relay creates new accounts. Present only while the gateway is not on one.
     public let signup: Signup?
+    /// A connection that stopped before it finished, with the address it reserved still held.
+    public let unfinished: Step?
+    /// What happened to the account link elsewhere: `account-deleted` or `gateway-removed`.
+    public let notice: String?
 
     public struct Config: Decodable, Equatable, Sendable {
         public let relayUrl: String?
@@ -88,6 +92,10 @@ public struct CloudRelayStatus: Decodable, Equatable, Sendable {
         public let code: String?
         public let expiresAt: CloudRelayTimestamp?
         public let error: String?
+        /// The owner chose to create an account and signed in with one that already existed.
+        public let existingAccount: Bool?
+        /// The invite sent with that choice is still good.
+        public let inviteUnused: Bool?
     }
 
     /// An independent security check required before allocating a new gateway address.
@@ -99,12 +107,19 @@ public struct CloudRelayStatus: Decodable, Equatable, Sendable {
     /// The local choice about new devices: `automatic` or `ask`.
     public struct DeviceEnrollment: Decodable, Equatable, Sendable {
         public let policy: String?
+        /// The gateway's own page, where a passkey is confirmed.
+        public let confirmOrigin: String?
+        /// The sign-ins on the account that this gateway has on record.
+        public let trustedSignIns: [CloudRelaySignIn]
+        /// Those confirmed here, whose devices may join by themselves.
+        public let confirmedSignIns: [CloudRelaySignIn]
     }
 
     public struct Can: Decodable, Equatable, Sendable {
         public let enable: Bool?
         public let disable: Bool?
         public let reconnect: Bool?
+        public let startOver: Bool?
     }
 
     public typealias Monitor = CloudRelayMonitor
@@ -140,7 +155,7 @@ public struct CloudRelayStatus: Decodable, Equatable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case enabled, serviceConfigured, serviceError, gatewayId, hostname, config, enrollment, tunnel
         case certificate, publicMcp, google, account, connect, deviceEnrollment, can, certificateMonitor
-        case incidentHold, signup
+        case incidentHold, signup, unfinished, notice
     }
 
     public init(from decoder: Decoder) throws {
@@ -163,7 +178,34 @@ public struct CloudRelayStatus: Decodable, Equatable, Sendable {
         certificateMonitor = values.lenient(.certificateMonitor)
         incidentHold = values.lenient(.incidentHold)
         signup = values.lenient(.signup)
+        unfinished = values.lenient(.unfinished)
+        notice = values.lenient(.notice)
     }
+}
+
+extension CloudRelayStatus.DeviceEnrollment {
+    private enum CodingKeys: String, CodingKey { case policy, confirmOrigin, trustedSignIns, confirmedSignIns }
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        policy = values.lenient(.policy)
+        confirmOrigin = values.lenient(.confirmOrigin)
+        trustedSignIns = values.lenientArray(.trustedSignIns)
+        confirmedSignIns = values.lenientArray(.confirmedSignIns)
+    }
+}
+
+/// A passkey, Google or Apple sign-in on the account, as the gateway records it.
+public struct CloudRelaySignIn: Decodable, Equatable, Sendable {
+    public let type: String
+    public let id: String
+    public let label: String?
+    public let source: String?
+    /// How it was confirmed on this gateway.
+    public let via: String?
+    public let createdAt: CloudRelayTimestamp?
+    public let addedAt: CloudRelayTimestamp?
+    public let at: CloudRelayTimestamp?
 }
 
 /// `{"inviteOnly":true}` or `{"closed":true}`; read through `CloudRelayStatus.signupAccess`.
@@ -230,7 +272,7 @@ public struct CloudRelayTimestamp: Decodable, Equatable, Sendable {
 /// The one state the Omnesis account screen is in.
 public enum CloudRelayPhase: String, Equatable, Sendable {
     case notConnected = "not-connected"
-    case waiting, registering, linking, failed, connected, reconnecting, disconnected, off, unavailable
+    case waiting, registering, linking, unfinished, failed, connected, reconnecting, disconnected, off, unavailable
 
     /// A connect by sign-in is under way and the status is worth following closely.
     public var inProgress: Bool {
@@ -245,11 +287,13 @@ public enum CloudRelayPhase: String, Equatable, Sendable {
 
 extension CloudRelayStatus {
     /// The same derivation as the portal's `relayPhase`. Order matters: an active
-    /// connect outranks everything, then a failure, then the connection.
+    /// connect outranks everything, then one that stopped or failed, then the connection.
     public var phase: CloudRelayPhase {
-        if let active = connect?.state.flatMap(CloudRelayPhase.init(rawValue:)), active.inProgress || active == .failed {
-            return active
-        }
+        let active = connect?.state.flatMap(CloudRelayPhase.init(rawValue:))
+        if let active, active.inProgress { return active }
+        if active == .failed, CloudRelaySignup.createRefused(connect?.error) { return .failed }
+        if unfinished != nil { return .unfinished }
+        if active == .failed { return .failed }
         let enrolled = enrollment?.state == "enrolled"
         if !enrolled, !enabled {
             if serviceConfigured != true { return .unavailable }

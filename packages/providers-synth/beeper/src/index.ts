@@ -12,7 +12,7 @@
  * context presents a token the simulated server issued, and the source
  * measures its first history window from the universe's fixture clock. The
  * state declaration is not inherited; the real source decodes its cursor
- * itself. Like the real source, the twin is experimental.
+ * itself.
  *
  * A universe without `sources/beeper/fake-corpus.json` has no Beeper account.
  */

@@ -17,6 +17,7 @@ import androidx.compose.runtime.setValue
 import dev.omnesis.android.designsystem.theme.OmnesisTheme
 import dev.omnesis.android.transport.ws.DeviceSocket
 import dev.omnesis.android.transport.ws.DeviceSocket.ConnectionState
+import dev.omnesis.android.session.GatewayNotices
 import dev.omnesis.android.ui.common.Loadable
 import dev.omnesis.android.ui.devices.DevicesContent
 import dev.omnesis.android.ui.models.ModelsContent
@@ -67,8 +68,8 @@ class SettingsNavigationTest {
             }
         }
 
-        compose.onNodeWithText("Configure Models").assertIsDisplayed().performClick()
-        compose.onNodeWithText("Configure Devices").assertIsDisplayed().performClick()
+        compose.onNodeWithText("Models").assertIsDisplayed().performClick()
+        compose.onNodeWithText("Devices").assertIsDisplayed().performClick()
         // The gateway's own policy documents, distinct from the published app-store policy
         // the About section links out to.
         compose.onNodeWithText("Policies").assertIsDisplayed().performClick()
@@ -77,6 +78,59 @@ class SettingsNavigationTest {
             assertEquals(1, devicesOpened)
             assertEquals(1, policiesOpened)
         }
+    }
+
+    private fun showGateway(accessOffered: Boolean, notices: GatewayNotices = GatewayNotices(), onCode: () -> Unit = {}, onUnpair: () -> Unit = {}) {
+        compose.setContent {
+            OmnesisTheme(darkTheme = false) {
+                SettingsContent(
+                    gateway = recoveryGateway(PairingTlsMode.PINNED_LEAF),
+                    connection = ConnectionState.Disconnected,
+                    mode = AppearanceMode.SYSTEM,
+                    appVersion = sampleAppVersion(),
+                    onClose = {},
+                    onSetAppearance = {},
+                    onSaveUrl = { null },
+                    onUnpair = onUnpair,
+                    onOpenAccessHome = if (accessOffered) ({}) else null,
+                    onOpenAccessAuthorization = onCode,
+                    gatewayNotices = notices,
+                )
+            }
+        }
+    }
+
+    @Test
+    fun anAssistantsCodeIsEnteredFromSettingsOnlyWhereThereIsNoAccessPage() {
+        var entered = 0
+        showGateway(accessOffered = false, onCode = { entered += 1 })
+        compose.onNodeWithText("Access").assertDoesNotExist()
+        compose.onNodeWithText("Enter an assistant’s code").performScrollTo().performClick()
+        compose.runOnIdle { assertEquals(1, entered) }
+    }
+
+    @Test
+    fun theAccessPageStandsInForTheCode() {
+        showGateway(accessOffered = true)
+        compose.onNodeWithText("Access").assertExists()
+        compose.onNodeWithText("Enter an assistant’s code").assertDoesNotExist()
+    }
+
+    @Test
+    fun aGatewayThatStoppedSyncingSaysSoOnTheWayToItsStorage() {
+        showGateway(accessOffered = true, notices = GatewayNotices(GatewayNotices.Storage.BLOCKED, update = "1.5.0"))
+        compose.onNodeWithText("Storage: Full, sync is paused", useUnmergedTree = true).assertExists()
+    }
+
+    @Test
+    fun unpairingAsksFirst() {
+        var unpaired = 0
+        showGateway(accessOffered = true, onUnpair = { unpaired += 1 })
+        compose.onNodeWithText("Unpair").performScrollTo().performClick()
+        compose.runOnIdle { assertEquals(0, unpaired) }
+        compose.onNodeWithText("Your data stays on the gateway.", substring = true).assertExists()
+        compose.onNodeWithText("Cancel").performClick()
+        compose.runOnIdle { assertEquals(0, unpaired) }
     }
 
     @Test
@@ -288,7 +342,7 @@ class SettingsNavigationTest {
             }
         }
 
-        compose.onNodeWithContentDescription("Back to Settings").assertIsDisplayed().performClick()
+        compose.onNodeWithContentDescription("Back").assertIsDisplayed().performClick()
         compose.runOnIdle { assertEquals(1, backs) }
     }
 
@@ -307,7 +361,7 @@ class SettingsNavigationTest {
             }
         }
 
-        compose.onNodeWithText("Configure backends").assertIsDisplayed().performClick()
+        compose.onNodeWithText("Backends").performScrollTo().assertIsDisplayed().performClick()
         compose.runOnIdle { assertEquals(1, backendsOpened) }
     }
 
@@ -325,7 +379,7 @@ class SettingsNavigationTest {
             }
         }
 
-        compose.onNodeWithContentDescription("Back to Settings").assertIsDisplayed().performClick()
+        compose.onNodeWithContentDescription("Back").assertIsDisplayed().performClick()
         compose.runOnIdle { assertEquals(1, backs) }
     }
 }

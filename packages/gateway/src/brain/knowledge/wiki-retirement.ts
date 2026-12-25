@@ -3,7 +3,7 @@
 
 import { queueKnowledgeProjectionCleanup } from "./mirror-storage.js";
 import { assertKnowledgeRunFence, type KnowledgeRunFence } from "./run-fence.js";
-import { knowledgeNodeFence } from "./storage-fence.js";
+import { isKnowledgeNodeReadable } from "./storage-fence.js";
 import { snapshotKnowledgeRevision } from "./storage-history.js";
 import { invalidateKnowledgeDependents } from "./storage-invalidation.js";
 import { appendKnowledgeChange, readKnowledgeNodeRow } from "./storage-read.js";
@@ -44,7 +44,7 @@ export function retireKnowledgeWikiPage(
     if (
       !node ||
       JSON.parse(node.fields_json).withdrawn === true ||
-      knowledgeNodeFence(db, node.id).hidden
+      !isKnowledgeNodeReadable(db, node.id)
     )
       throw new KnowledgeStorageError("reference_invalid", "Synthesis page is unavailable");
     if (node.kind === "root")

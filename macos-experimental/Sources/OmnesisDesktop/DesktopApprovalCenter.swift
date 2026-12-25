@@ -97,7 +97,7 @@ final class DesktopApprovalCenter {
     private(set) var features = DesktopApprovalFeatures()
     private(set) var working: Set<String> = []
     var failure: String?
-    /// The item a notification, the in-app strip or an arrival asked to open, until its page takes it.
+    /// The item a notification, the sidebar or an arrival asked to open, until its page takes it.
     private(set) var opening: DesktopApprovalTarget?
     /// Grows with every list applied, so a page waiting to open an item looks again.
     private(set) var revision = 0
@@ -134,7 +134,7 @@ final class DesktopApprovalCenter {
         assistantCount + deviceCount
     }
 
-    /// Every waiting item, newest kinds first as the strip and notifications name them.
+    /// Every waiting item, in the order notifications name them.
     var waiting: [DesktopApprovalTarget] {
         connections.map { DesktopApprovalTarget(kind: .connection, id: $0.id) }
             + answers.map { DesktopApprovalTarget(kind: .answer, id: $0.id) }
@@ -279,7 +279,7 @@ final class DesktopApprovalCenter {
         }
         // An assistant asking to connect was started by the person a moment ago, often from this
         // Mac: with Omnesis in front, its request opens at once, like the portal's approval prompt.
-        // Everything else waits behind the strip every page shows.
+        // Everything else waits behind the sidebar's row.
         if isFrontmost(), opening == nil, let connection = fresh.first(where: { $0.kind == .connection }) {
             open(connection)
         }
@@ -291,6 +291,11 @@ final class DesktopApprovalCenter {
     func open(_ target: DesktopApprovalTarget) {
         opening = target
         showDestination?(target.kind.destination)
+    }
+
+    /// Goes to what waits: to the only item itself, or to the page that lists them all.
+    func openWaiting() {
+        if waiting.count == 1, let only = waiting.first { open(only) } else { showDestination?(.approvals) }
     }
 
     /// Hands the item waiting to be opened to the page that shows `kinds`. Before the first list of

@@ -38,6 +38,7 @@ import {
   type AnswerScopeReadObserver,
 } from "./answer-scope.js";
 import {
+  REDUCTION_RELEASE_LABEL,
   recordedPolicyFamily,
   reviewedPolicyFamily,
   withholdCredentialCitationFields,
@@ -910,12 +911,113 @@ export class AnswerService {
       );
     }
 
-    // Bound here so the narrowed type survives the store-timing closure.
-    const reduced: AnswerCandidate = {
-      answer: result.reducedAnswer,
-      citations: result.reducedCitations ?? [],
-    };
-    await timeAnswerStoreOp("appendAnswerAuditEvents", () =>
+    // Every reduction is reviewed before it can leave, and a review may ask for
+    // more to be removed. Each round applies what the last review asked for, so
+    // the text released or held is always the text its review describes.
+    const policyFamily = recordedPolicyFamily(result.review);
+    const reductions = new Set<string>();
+    let current = candidate;
+    let latest = result;
+    let combinedReview = result.review;
+    let round = 0;
+    while (latest.decision === "reduce" && latest.reducedAnswer !== undefined) {
+      const reduced: AnswerCandidate = {
+        answer: latest.reducedAnswer,
+        citations: latest.reducedCitations ?? [],
+      };
+      const unchanged =
+        digestCandidate(reduced.answer, reduced.citations) ===
+        digestCandidate(current.answer, current.citations);
+      if (round > 0 && (unchanged || round >= MAX_REDUCTION_ROUNDS)) {
+        combinedReview = unappliedReductionReview(combinedReview);
+        break;
+      }
+      round += 1;
+      current = reduced;
+      const roundReductions =
+        latest.reductions.length > 0 ? latest.reductions : [REDUCTION_RELEASE_LABEL];
+      for (const label of roundReductions) reductions.add(label);
+      await this.persistReductionAudit(taskId, ownerId, candidate, reduced, roundReductions);
+
+      // The reduced answer is judged under the policy the first pass named.
+      assertAnswerRunScopeCurrent(
+        this.deps.db,
+        taskId,
+        this.scopeObservers.get(taskId)?.snapshot(),
+      );
+      latest = await this.deps.reviewer.review(
+        {
+          currentQuestion,
+          candidateAnswer: reduced.answer,
+          candidateCitations: reduced.citations,
+          policy,
+          policyRevision: result.review.policyRevision,
+          ...(policyFamily ? { policyFamily } : {}),
+          workflowPurpose,
+          priorExternalConversation,
+          cumulativeDisclosure,
+          reviewStage: "reduction",
+          ...(approvedWatchFiring ? { approvedWatchFiring } : {}),
+        },
+        signal,
+        { ...(profiler ? { profiler } : {}), rateLimitPatience: BACKGROUND_RATE_LIMIT_PATIENCE },
+      );
+      await this.persistReviewAudit(taskId, ownerId, latest, this.now());
+      assertAnswerRunScopeCurrent(
+        this.deps.db,
+        taskId,
+        this.scopeObservers.get(taskId)?.snapshot(),
+      );
+      combinedReview = combineReductionReviews(result.review, combinedReview, latest.review);
+    }
+
+    if (latest.decision === "allow") {
+      return this.releaseIfPolicyCurrent(
+        taskId,
+        ownerId,
+        current,
+        combinedReview,
+        [...reductions],
+        true,
+        cumulativeDisclosure.revision,
+        cumulativeDisclosure.existenceRevision,
+        approvalMode,
+        policyFamilyId,
+      );
+    }
+    if (latest.decision === "deny") {
+      const reason = latest.hardStop ? "hard_stop" : "privacy_policy";
+      return timeAnswerStoreOp("completeAnswerTask", () =>
+        this.completeTask({
+          taskId,
+          ownerId,
+          review: combinedReview,
+          now: this.now(),
+          outcome: { kind: "deny", reason },
+        }),
+      );
+    }
+    return this.holdOrDenyWithoutApproval(
+      taskId,
+      ownerId,
+      current,
+      combinedReview,
+      this.now(),
+      true,
+      [...reductions],
+      approvalMode,
+    );
+  }
+
+  private persistReductionAudit(
+    taskId: string,
+    ownerId: string,
+    original: AnswerCandidate,
+    reduced: AnswerCandidate,
+    reductions: string[],
+  ): Promise<void> {
+    const reducedAnswerDigest = digestCandidate(reduced.answer, reduced.citations);
+    return timeAnswerStoreOp("appendAnswerAuditEvents", () =>
       this.deps.writeGate.appendAnswerAuditEvents([
         {
           id: `audit_${randomUUID()}`,
@@ -926,85 +1028,19 @@ export class AnswerService {
             title: "Reduced candidate",
             status: "reduced",
             text: preview(reduced.answer),
-            digest: digestCandidate(reduced.answer, reduced.citations),
-            reductions: result.reductions,
+            digest: reducedAnswerDigest,
+            reductions,
           }),
           payload: {
             reducedAnswer: reduced.answer,
             reducedCitations: reduced.citations,
-            reducedAnswerDigest: digestCandidate(reduced.answer, reduced.citations),
-            originalCandidateDigest: digestCandidate(candidate.answer, candidate.citations),
-            reductions: result.reductions,
+            reducedAnswerDigest,
+            originalCandidateDigest: digestCandidate(original.answer, original.citations),
+            reductions,
           },
           now: this.now(),
         },
       ]),
-    );
-
-    // The reduced answer is judged under the policy the first pass named.
-    const policyFamily = recordedPolicyFamily(result.review);
-    assertAnswerRunScopeCurrent(this.deps.db, taskId, this.scopeObservers.get(taskId)?.snapshot());
-    const secondReview = await this.deps.reviewer.review(
-      {
-        currentQuestion,
-        candidateAnswer: reduced.answer,
-        candidateCitations: reduced.citations,
-        policy,
-        policyRevision: result.review.policyRevision,
-        ...(policyFamily ? { policyFamily } : {}),
-        workflowPurpose,
-        priorExternalConversation,
-        cumulativeDisclosure,
-        reviewStage: "reduction",
-        ...(approvedWatchFiring ? { approvedWatchFiring } : {}),
-      },
-      signal,
-      { ...(profiler ? { profiler } : {}), rateLimitPatience: BACKGROUND_RATE_LIMIT_PATIENCE },
-    );
-    await this.persistReviewAudit(taskId, ownerId, secondReview, this.now());
-    assertAnswerRunScopeCurrent(this.deps.db, taskId, this.scopeObservers.get(taskId)?.snapshot());
-    const combinedReview = combineReductionReviews(result.review, secondReview.review);
-    if (secondReview.decision === "allow") {
-      return this.releaseIfPolicyCurrent(
-        taskId,
-        ownerId,
-        reduced,
-        combinedReview,
-        result.reductions.length > 0
-          ? result.reductions
-          : ["Private detail was removed or generalized"],
-        true,
-        cumulativeDisclosure.revision,
-        cumulativeDisclosure.existenceRevision,
-        approvalMode,
-        policyFamilyId,
-      );
-    }
-    if (secondReview.decision === "deny") {
-      return timeAnswerStoreOp("completeAnswerTask", () =>
-        this.completeTask({
-          taskId,
-          ownerId,
-          review: combinedReview,
-          now: this.now(),
-          outcome: {
-            kind: "deny",
-            reason: secondReview.hardStop ? "hard_stop" : "privacy_policy",
-          },
-        }),
-      );
-    }
-    return this.holdOrDenyWithoutApproval(
-      taskId,
-      ownerId,
-      reduced,
-      combinedReview,
-      this.now(),
-      true,
-      result.reductions.length > 0
-        ? result.reductions
-        : ["Private detail was removed or generalized"],
-      approvalMode,
     );
   }
 
@@ -1505,24 +1541,41 @@ export function boundReleasedHistory(history: ReadonlyArray<ChatMessage>): ChatM
 
 function combineReductionReviews(
   first: PrivacyReviewRecord,
-  second: PrivacyReviewRecord,
+  previous: PrivacyReviewRecord,
+  latest: PrivacyReviewRecord,
 ): PrivacyReviewRecord {
   return {
-    ...second,
+    ...latest,
     recipeVersion: `${first.recipeVersion}+reduction-check`,
     confidence:
-      first.confidence === null || second.confidence === null
+      previous.confidence === null || latest.confidence === null
         ? null
-        : Math.min(first.confidence, second.confidence),
-    // Only the second-pass findings describe the reduced answer that is actually
-    // released or held. The first pass classified the original (un-released)
-    // candidate at its higher detail, so merging its findings here would let a
-    // standing grant, minted from this record, cover more detail than the user
-    // approved. The first-pass findings remain in their own audit event.
-    findings: second.findings,
-    rationale: `Reduction requested. Second-pass review: ${second.rationale}`,
+        : Math.min(previous.confidence, latest.confidence),
+    // Only the latest findings describe the reduced answer that is actually
+    // released or held. Earlier passes classified text at a higher detail, so
+    // merging their findings here would let a standing grant, minted from this
+    // record, cover more detail than the user approved. They remain in their
+    // own audit events.
+    findings: latest.findings,
+    rationale: `Reduction requested. Review of the reduced answer: ${latest.rationale}`,
   };
 }
+
+/**
+ * The record for a reduced answer held because its last review asked for a
+ * further change that was not made. The review's own words may describe that
+ * change as done, so the record says first that the held text lacks it.
+ */
+function unappliedReductionReview(review: PrivacyReviewRecord): PrivacyReviewRecord {
+  return {
+    ...review,
+    fallbackCause: review.fallbackCause ?? "policy_requires_review",
+    rationale: `The reviewer asked for a further reduction that was not applied, so this answer may still contain the detail it describes. ${review.rationale}`,
+  };
+}
+
+/** Reductions applied to one answer before it is held for the user instead. */
+const MAX_REDUCTION_ROUNDS = 3;
 
 const MAX_REVIEW_HISTORY_CHARS = 80_000;
 const MAX_REVIEW_HISTORY_MESSAGES = 20;

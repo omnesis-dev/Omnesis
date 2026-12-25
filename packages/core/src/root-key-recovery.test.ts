@@ -3,7 +3,11 @@
 
 import { expect, test, vi } from "vitest";
 import { restoreInstallRootKeyIfAbsent } from "./root-key-recovery.js";
-import { generateInstallRootKey, type SecretCommandRunner } from "./secret-store.js";
+import {
+  generateInstallRootKey,
+  OMNESIS_INSTALL_ROOT_KEY,
+  type SecretCommandRunner,
+} from "./secret-store.js";
 
 function fixture(initial: string | null = null, concurrent?: string) {
   let stored = initial;
@@ -82,7 +86,7 @@ test("invalid keys and implicit or non-macOS backends are refused before invokin
   await expect(restoreInstallRootKeyIfAbsent("not a key", f.options)).rejects.toThrow("format");
   await expect(
     restoreInstallRootKeyIfAbsent(generateInstallRootKey(), { ...f.options, backend: "file" }),
-  ).rejects.toThrow("explicit macOS");
+  ).rejects.toThrow("explicit operating-system");
   expect(f.run).not.toHaveBeenCalled();
 });
 
@@ -94,4 +98,39 @@ test("unavailable macOS Keychain refuses before any insertion", async () => {
   );
   expect(f.stored()).toBeNull();
   expect(f.run.mock.calls.some(([, args]) => args[0] === "add-generic-password")).toBe(false);
+});
+
+test("a login keyring entry is refused before a write, and a missing one is stored on stdin", async () => {
+  let stored: string | null = null;
+  const run = vi.fn<SecretCommandRunner>(async (command, args, options) => {
+    if (command === "busctl")
+      return {
+        code: 0,
+        stdout: args.includes("org.freedesktop.Secret.Collection")
+          ? 'a{sv} 1 "Locked" b false\n'
+          : 'ao 1 "/org/freedesktop/secrets/collection/login"\n',
+        stderr: "",
+      };
+    if (args[0] === "store") stored = options!.input!.trim();
+    return {
+      code: 0,
+      stdout: args.at(-1) === OMNESIS_INSTALL_ROOT_KEY ? (stored ?? "") : "",
+      stderr: "",
+    };
+  });
+  const options = {
+    backend: "secret-service" as const,
+    platform: "linux" as const,
+    configDir: "/tmp/omnesis-fictional-recovery-fixture",
+    service: "dev.example.recovery.fixture",
+    runCommand: run,
+  };
+  const key = generateInstallRootKey();
+  await restoreInstallRootKeyIfAbsent(key, options);
+  expect(stored).toBe(key);
+  expect(run.mock.calls.flatMap(([, args]) => args)).not.toContain(key);
+  await expect(restoreInstallRootKeyIfAbsent(generateInstallRootKey(), options)).rejects.toThrow(
+    "will not replace",
+  );
+  expect(stored).toBe(key);
 });

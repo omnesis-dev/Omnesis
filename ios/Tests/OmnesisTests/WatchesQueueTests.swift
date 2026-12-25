@@ -130,8 +130,9 @@ final class WatchesQueueTests: XCTestCase {
         XCTAssertNil(sections.needsApproval[4].approvalId)
         XCTAssertEqual(sections.compiling.map(\.id), ["one", "two"])
         XCTAssertEqual(sections.notCompiled.map(\.id), ["refused"])
-        // A retired watch's waiting change is not offered.
-        XCTAssertEqual(Set(sections.watches.map(\.id)), ["w-running", "w-retired", "w-settled"])
+        // A retired watch is listed apart, and its waiting change is not offered.
+        XCTAssertEqual(Set(sections.watches.map(\.id)), ["w-running", "w-settled"])
+        XCTAssertEqual(sections.past.map(\.id), ["w-retired"])
         XCTAssertFalse(watchHasInstructionChange(retiredChange))
         XCTAssertTrue(watchHasInstructionChange(changed))
         XCTAssertEqual(pendingApprovalId(forWatch: "w-by-id", in: sections), "approval-b")
@@ -154,10 +155,10 @@ final class WatchesQueueTests: XCTestCase {
     func testWatchTitlePrefersLabelThenRequest() {
         let named = watch("w-plain", firings: 1)
         XCTAssertEqual(watchDisplayTitle(named), "w-plain-slug")
-        XCTAssertEqual(watchNameAndFirings(named), "1 firing")
+        XCTAssertEqual(watchRowFacts(named), "1 firing · Records only")
         let asked = watch("w-asked", firings: 4, request: "  Tell me when the invented report lands  ")
         XCTAssertEqual(watchDisplayTitle(asked), "Tell me when the invented report lands")
-        XCTAssertEqual(watchNameAndFirings(asked), "w-asked-slug · 4 firings")
+        XCTAssertEqual(watchRowFacts(asked), "4 firings · Records only")
         let labelled = WatchRecord(
             id: "w-labelled",
             name: "labelled-slug",
@@ -336,9 +337,6 @@ final class WatchesQueueTests: XCTestCase {
         XCTAssertEqual(requests.map(\.isNotCompiled), [true, true, true, false])
         XCTAssertEqual(watchNotCompiledReason(requests[0].whyNotCompiled), "Nothing publishes weather.")
         XCTAssertEqual(watchNotCompiledReason(requests[2].whyNotCompiled), "The compiler did not produce a watch.")
-        let agent = externalAgentNarrativeName(nil)
-        XCTAssertEqual(watchNotCompiledSubtitle(requests[0]), "\(agent)'s watch request could not be compiled")
-        XCTAssertEqual(watchNotCompiledSubtitle(requests[2]), "\(agent)'s watch request failed to compile")
 
         let sections = watchesListSections(watches: [], pendingApprovals: [], requests: requests)
         XCTAssertEqual(sections.compiling.map(\.id), ["req-4"])

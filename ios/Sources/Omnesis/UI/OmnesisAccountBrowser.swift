@@ -68,7 +68,7 @@ struct OmnesisAccountSettingsLink: View {
     var body: some View {
         if model.offered {
             NavigationLink(value: SettingsDestination.omnesisAccount) {
-                Label("Omnesis account", systemImage: "person.crop.circle")
+                GroupedRow(title: String(localized: "Omnesis account"), symbol: "person.crop.circle")
             }
             .accessibilityIdentifier("settings.omnesisAccount")
         }
@@ -81,7 +81,7 @@ struct OmnesisAccountSettingsLink: View {
     NavigationStack {
         Form {
             Section("Gateway") {
-                Label("Configure Devices", systemImage: "laptopcomputer.and.iphone")
+                GroupedRow(title: String(localized: "Devices"), symbol: "laptopcomputer.and.iphone")
                 OmnesisAccountSettingsLink(model: OmnesisAccountModel(status: PreviewMocks.cloudRelayConnected))
             }
             .listRowBackground(Theme.bgSecondary)

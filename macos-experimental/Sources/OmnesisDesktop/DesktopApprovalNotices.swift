@@ -195,7 +195,7 @@ final class DesktopApprovalNotifications: NSObject, DesktopApprovalNotifying, UN
     }
 
     /// Keep time-sensitive assistant requests visible even when the window is focused on another
-    /// page or a sheet. Other approvals already have a strip and stay in Notification Centre.
+    /// page or a sheet. Other approvals stay in Notification Centre.
     nonisolated static func presentation(for kind: DesktopApprovalKind?) -> UNNotificationPresentationOptions {
         switch kind {
         case .answer, .connection: [.banner, .list, .sound]

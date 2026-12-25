@@ -10,7 +10,12 @@ public struct LabFlags: Decodable, Sendable {
     public let watches: Bool
     public let realtimeCalling: Bool
 
-    public init(brain: Bool = false, tasks: Bool = false, watches: Bool = false, realtimeCalling: Bool = false) {
+    public init(
+        brain: Bool = false,
+        tasks: Bool = false,
+        watches: Bool = false,
+        realtimeCalling: Bool = false
+    ) {
         self.brain = brain
         self.tasks = tasks
         self.watches = watches
@@ -31,6 +36,15 @@ public struct LabFlags: Decodable, Sendable {
 public struct LabSnapshot: Decodable, Sendable {
     public let experimental: Bool
     public let features: [LabFeature]
+
+    /// Gateway features this app has no part in, so it offers no switch for them.
+    /// Conversations are recorded and played back in the Android app and the portal.
+    private static let withoutIPhoneSurface: Set<String> = ["recordings"]
+
+    /// The features to offer on this device, in the gateway's order.
+    public var offeredFeatures: [LabFeature] {
+        features.filter { !Self.withoutIPhoneSurface.contains($0.id) }
+    }
 }
 
 public struct LabFeature: Decodable, Identifiable, Sendable {

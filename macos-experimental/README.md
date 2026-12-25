@@ -11,7 +11,7 @@ The existing library must be encrypted and linked to the same Omnesis account.
 collector on this Mac. You can still choose to collect. Creating a separate
 library starts empty and keeps the command-line installation independent.
 
-Open **Settings → General → Manage my account** to manage your hosted
+Once linked, open **Settings → General → Manage my account** to manage your hosted
 Omnesis account in a browser. This opens the account page without sending
 library credentials. The Web portal button opens the library itself.
 
@@ -124,6 +124,14 @@ Running a retained version while a newer app remains installed leaves an explici
 installation prerequisite; login-item enabled status alone does not clear it.
 Actual signed handoff, Finder move/replacement/Trash and next-login behavior need
 packaged qualification; pure metadata and owned-process tests do not prove them.
+When a source loses its sign-in, choose **Sign in again** in **Sources** to
+reconnect the existing account on the device that reported the problem.
+During startup, Setup retries unavailable checks for up to 15 seconds before
+showing a warning. Confirmed denials appear immediately. Sources needing Full
+Disk Access share a settings button while each source is checked separately.
+If an access check fails, **Setup → Give Access** still offers the settings
+declared by the local source. Return to Omnesis to recheck access.
+
 The source access coach asks only for descriptor-declared scopes. Opening System
 Settings or restarting collection never grants access, and a readable source root
 does not clear a retained error for an unreadable descendant.
@@ -287,6 +295,10 @@ point at that same staged layout with `OMNESIS_DESKTOP_RUNTIME_DIR` in Debug
 builds only. Before launch, the native shell verifies and copies the full payload
 into a separate, non-purgeable Application Support cache, keyed by the runtime manifest's hash. Both the app and
 login helper run from that stable path even if Finder moves or replaces the app.
+While the release app is open in the background, it normally checks for updates
+once a day. A notice at the bottom right opens Settings → Updates. Dismissing
+it silences that version. Automatic installation is a separate opt-in.
+
 Release builds require the source app's valid signature to match the executing
 shell's signing team and the desktop bundle identity. An update is one action:
 a release is downloaded, verified, staged and put in place of the

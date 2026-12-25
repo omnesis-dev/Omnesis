@@ -88,9 +88,9 @@ fun AccountCloudPairingPane(
                     Text(PAIRING_ENTRY_DETAIL, style = MaterialTheme.typography.bodyMedium, color = colors.textSecondary)
                     Column(Modifier.fillMaxWidth().clip(CardShape).background(colors.bgSecondary)) {
                         EntryRow("Scan the gateway's QR code", Icons.Outlined.QrCodeScanner, onScan, Modifier.testTag("pairing.entry.scan"))
-                        HorizontalDivider(Modifier.padding(start = 58.dp), thickness = 1.dp, color = colors.borderLight)
+                        HorizontalDivider(Modifier.padding(start = 50.dp, end = 14.dp), thickness = 1.dp, color = colors.borderLight)
                         EntryRow("Enter code manually", Icons.Outlined.Keyboard, onManual, Modifier.testTag("pairing.entry.manual"))
-                        HorizontalDivider(Modifier.padding(start = 58.dp), thickness = 1.dp, color = colors.borderLight)
+                        HorizontalDivider(Modifier.padding(start = 50.dp, end = 14.dp), thickness = 1.dp, color = colors.borderLight)
                         EntryRow(CLOUD_ACCOUNT_SIGN_IN, Icons.Outlined.AccountCircle, onSignIn, Modifier.testTag("pairing.entry.cloudAccount"))
                     }
                 }

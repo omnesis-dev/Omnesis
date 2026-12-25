@@ -289,6 +289,26 @@ const searchVector = z
   })
   .strict();
 
+const searchParallelReads = z
+  .object({
+    enabled: z
+      .boolean()
+      .describe(
+        "Read the passages a search scores on several threads at once. Results are identical; a search of a large index waits less for the disk. The gateway starts the threads when a search arrives, runs fewer or none when memory is short, and stops them after a few minutes without a search. Default true. Read at startup.",
+      )
+      .optional(),
+    maxThreads: z
+      .number()
+      .int()
+      .min(0)
+      .max(16)
+      .describe(
+        "Most reader threads the gateway runs, all searches together; never more than the machine has cores. Each holds about 25 MB. Default 8. Read at startup.",
+      )
+      .optional(),
+  })
+  .strict();
+
 const searchSnapshot = z
   .object({
     enabled: z
@@ -602,6 +622,9 @@ const search = z
       )
       .optional(),
     vector: searchVector.describe("Vector-stage tunables.").optional(),
+    parallelReads: searchParallelReads
+      .describe("Reader threads that share a search's disk reads.")
+      .optional(),
     temporal: searchTemporal.describe("Temporal-lane tunables.").optional(),
     bm25: searchBm25.describe("BM25-stage tunables.").optional(),
     lexicalIndex: searchLexicalIndex
@@ -2005,7 +2028,7 @@ const gateway = z
       .int()
       .nonnegative()
       .describe(
-        "Read-worker slots kept free of background compute so an interactive read never waits behind an in-flight background scan. Clamped to ioConcurrency-1. Default 1; 0 disables.",
+        "Read-worker slots kept free of background compute so an interactive read never waits behind an in-flight background scan; these workers also keep the gateway's own OS priority. Clamped to ioConcurrency-1. Default: 2 with at least 4 read workers, otherwise 1; 0 disables.",
       )
       .optional(),
     /**
@@ -2104,8 +2127,8 @@ const gateway = z
       )
       .optional(),
     /**
-     * OS nice value for the background compute worker threads (cpu + io
-     * pools). Reniced DOWN so the kernel prefers the main event loop (real-time
+     * OS nice value for the background compute worker threads (the cpu
+     * pool, and the io workers not reserved for interactive reads). Reniced DOWN so the kernel prefers the main event loop (real-time
      * search + Briefs/Loops/Calendar reads), the writer, and the embedder under
      * core contention. Range -20..19 (higher = lower priority); Linux-only.
      * Default 10.
@@ -3871,9 +3894,7 @@ const inferenceAssignmentsObject = z
   .object({
     embedder: assignmentValue.optional(),
     agent: assignmentValue.optional(),
-    // Privacy gate reviewer. It is deliberately independent
-    // from `agent`: selecting a reviewer must never change the conversational
-    // model assignment, and an omitted reviewer fails closed at the gate.
+    // Optional override. Omission and null both follow the Agent model.
     "privacy-reviewer": assignmentValue.optional(),
     // Speech-to-text. A catalog Whisper model id (run in-process through
     // whisper.cpp), `"<httpBackend>/<model>"` (an OpenAI-compatible
@@ -3885,23 +3906,12 @@ const inferenceAssignmentsObject = z
     // "apple-vision", "tesseract", and "gguf" — see `ocr` below for the GGUF
     // model paths.
     ocr: assignmentValue.optional(),
-    // The note agent and the Brain. Keyed by the capability
-    // role id — assignment keys always equal their `CapabilityRole`, which
-    // is what lets the registry, the portal picker, and `/admin/models`
-    // treat every role generically. Never assigned by default: unset means
-    // no proactive intelligence.
+    // Nullable model overrides. Each follows Agent when omitted or cleared.
+    // The Brain and Watches still require their own effective Lab opt-ins.
     "background-agent": assignmentValue.optional(),
-    // Natural-language Watch compilation. Unset uses the interactive Agent model,
-    // independently of the Brain assignment and Lab opt-in.
     "watch-compiler": assignmentValue.optional(),
-    // Semantic Watch precision pass (experimental). Independent from Brain's
-    // background agent so Watch evaluation cannot silently inherit its model
-    // or cost attribution. Must serve a single-shot completion: local GGUF,
-    // Anthropic, Codex, or OpenAI-compatible Chat Completions.
+    // Watch judging requires a single-shot completion provider.
     "watch-judge": assignmentValue.optional(),
-    // Entailment firewall over the annotation write tools (experimental).
-    // Never assigned by default: unset means the gate is absent and
-    // annotation writes behave exactly as without it.
     "entailment-verifier": assignmentValue.optional(),
     // Typed decisions: "typesafe/<model>" (TypeSafe Jev) or "replay"; in
     // experimental mode also a local GGUF chat model or an OpenAI-compatible

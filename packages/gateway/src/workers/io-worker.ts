@@ -155,13 +155,14 @@ async function handleInit(init: IoInit): Promise<void> {
       indexDb: null,
     };
 
-    // Yield CPU to real-time work under contention — this worker mostly runs
-    // the background compute-halves of splits, plus a few user-priority
-    // read ops (e.g. io.browsePeople for GET /people) the scheduler
-    // front-of-queues.
-    const nice = deprioritizeBackgroundWorker(init.backgroundWorkerNice, "io", (m) =>
-      log("warn", "io-worker", m),
-    );
+    // A worker that mostly runs the background compute-halves of splits yields
+    // CPU to real-time work under contention.
+    const nice =
+      init.backgroundWorkerNice === undefined
+        ? null
+        : deprioritizeBackgroundWorker(init.backgroundWorkerNice, "io", (m) =>
+            log("warn", "io-worker", m),
+          );
     log(
       "info",
       "io-worker",

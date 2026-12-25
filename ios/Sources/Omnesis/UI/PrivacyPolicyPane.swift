@@ -6,144 +6,108 @@ import Foundation
 #if canImport(SwiftUI) && canImport(UIKit)
 import SwiftUI
 
-/// The read-only text of one policy family — the document a grant, a review
-/// or the Settings list points at. Policy authorship and its version ledger
-/// live in the portal; this view is the portable reference copy.
+/// One policy family's current text — the document a grant, a review or the Settings list points at —
+/// with what the owner has written over it and not saved.
 @available(iOS 17.0, *)
 struct PrivacyPolicyPane: View {
-    @Environment(AppStore.self) private var store
-
-    @State private var policy: PrivacyPolicyDocument?
-    @State private var loading = true
-    @State private var loadError: Error?
-    @State private var loadGeneration = 0
-
-    private let isPreview: Bool
-    private let familyId: String
-
-    init(familyId: String) {
-        self.isPreview = false
-        self.familyId = familyId
-    }
-
-    #if DEBUG
-    init(
-        previewPolicy: PrivacyPolicyDocument?,
-        previewLoading: Bool = false,
-        previewLoadError: Error? = nil
-    ) {
-        self._policy = State(initialValue: previewPolicy)
-        self._loading = State(initialValue: previewLoading)
-        self._loadError = State(initialValue: previewLoadError)
-        self.isPreview = true
-        self.familyId = "preview-family"
-    }
-    #endif
+    let model: PrivacyPolicyModel
+    let editing: PrivacyPolicyEditability
+    let onContinueDraft: () -> Void
+    let onRetry: () async -> Void
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-                // A statement of where editing lives, not a problem to solve — so it reads as
-                // ordinary text rather than as a warning the reader has to clear.
-                Text("The policy can only be edited on the web portal.")
-                    .scaledFont(size: 14)
-                    .foregroundStyle(Theme.textPrimary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                if let loadError, policy != nil {
-                    PrivacyRefreshFailureBanner(error: loadError)
+        Form {
+            Section { PageHeader(title: privacyPolicyDisplayName(model.name)) }
+            if editing == .needsUpdate { PrivacyPolicyUpdateNote() }
+            if let notice = model.notice {
+                Section {
+                    GatewaySettingsNote(
+                        text: notice.text,
+                        symbol: notice.failed ? "exclamationmark.triangle.fill" : "checkmark.circle.fill",
+                        tint: notice.failed ? Theme.danger : Theme.success
+                    )
                 }
-                content
+                .groupedRows()
             }
-            .padding(.horizontal, Theme.Spacing.lg)
-            .padding(.bottom, Theme.Spacing.xl)
+            if editing == .allowed, model.isDirty { draftNotice }
+            if let loadError = model.loadError, model.document != nil {
+                PrivacyRefreshFailureSection(error: loadError)
+            }
+            content
         }
-        .refreshable { await load() }
-        .task {
-            guard !isPreview else { return }
-            await load()
+        .groupedPage()
+        .refreshable { await onRetry() }
+    }
+
+    private var draftNotice: some View {
+        Section {
+            Text(String(localized: "You have changes to this policy that are not saved.")).foregroundStyle(Theme.textPrimary)
+            Button(String(localized: "Continue editing"), action: onContinueDraft)
         }
-        .onDisappear { loadGeneration += 1 }
+        .groupedRows()
     }
 
     @ViewBuilder
     private var content: some View {
-        if loading, policy == nil {
-            LoadingSkeleton(style: .detail, label: "Loading policy…")
-        } else if let loadError, policy == nil {
+        if let policy = model.document {
+            Section {
+                PrivacyPolicyText(text: PrivacyPolicyText.underTitle(policy.policy, title: privacyPolicyDisplayName(model.name)))
+            } header: {
+                if let version = policy.familyVersion {
+                    Text(String(localized: "Version \(version)"))
+                }
+            }
+            .groupedRows()
+        } else if let loadError = model.loadError {
             GatewayErrorView(
                 context: "load the privacy policy",
                 error: loadError,
-                onRetry: { Task { await load() } }
+                onRetry: { Task { await onRetry() } }
             )
-            .frame(minHeight: GatewayErrorView.minScrollHeight)
-        } else if let policy {
-            FlatSection("Privacy policy") {
-                MarkdownView(text: policy.policy)
-                    .padding(Theme.Spacing.md)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .background(Theme.bgSecondary)
-                    .overlay {
-                        RoundedRectangle(cornerRadius: Theme.Radius.medium)
-                            .stroke(Theme.borderLight, lineWidth: 1)
-                    }
-                    .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.medium))
-            }
-        }
-    }
-
-    private func load() async {
-        loadGeneration += 1
-        let generation = loadGeneration
-        guard let client = store.privacy else {
-            if generation == loadGeneration {
-                loading = false
-                loadError = URLError(.cannotConnectToHost)
-            }
-            return
-        }
-        loading = true
-        defer {
-            if generation == loadGeneration { loading = false }
-        }
-        do {
-            let fresh = try await client.getPolicyFamily(id: familyId)
-            guard generation == loadGeneration else { return }
-            policy = fresh
-            loadError = nil
-        } catch {
-            if generation == loadGeneration {
-                loadError = privacyRefreshFailure(previous: loadError, caught: error)
-            }
+            .listRowBackground(Color.clear)
+        } else {
+            LoadingSkeleton(style: .detail, label: String(localized: "Loading policy…")).listRowBackground(Color.clear)
         }
     }
 }
 
-/// One policy's text as a pushed screen: the pane under the family's name,
-/// or "Policy" when the caller has none. Every route that opens a policy —
-/// the Settings list, an exchange's review, an access grant — pushes this.
+/// A policy's Markdown, on a row of its own.
 @available(iOS 17.0, *)
-struct PrivacyPolicyScreen: View {
-    private let name: String?
-    private let pane: PrivacyPolicyPane
+struct PrivacyPolicyText: View {
+    let text: String
 
-    init(familyId: String, name: String?) {
-        self.name = name
-        self.pane = PrivacyPolicyPane(familyId: familyId)
+    /// `text` without its first heading where that only repeats `title`, which the page already shows above it.
+    static func underTitle(_ text: String, title: String) -> String {
+        let body = text.drop(while: \.isWhitespace)
+        let first = body.prefix { !$0.isNewline }
+        guard first.hasPrefix("# ") else { return text }
+        let heading = first.dropFirst(2).trimmingCharacters(in: .whitespaces)
+        guard heading.caseInsensitiveCompare(title.trimmingCharacters(in: .whitespaces)) == .orderedSame else { return text }
+        return String(body.dropFirst(first.count).drop(while: \.isWhitespace))
     }
-
-    #if DEBUG
-    init(previewPolicy: PrivacyPolicyDocument?, name: String?) {
-        self.name = name
-        self.pane = PrivacyPolicyPane(previewPolicy: previewPolicy)
-    }
-    #endif
 
     var body: some View {
-        pane
-            .navigationTitle(privacyPolicyDisplayName(name))
-            .navigationBarTitleDisplayMode(.inline)
-            .background(Theme.bgPrimary.ignoresSafeArea())
+        MarkdownView(text: text, fitsTables: true)
+            .padding(.vertical, Theme.Spacing.xs)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// Over a list or a text that is still the last one read: why it could not be read again.
+@available(iOS 17.0, *)
+struct PrivacyRefreshFailureSection: View {
+    let error: Error
+
+    var body: some View {
+        Section {
+            GatewaySettingsNote(
+                text: String(localized: "Refresh failed: \(GatewayErrorView.classify(error).title)"),
+                symbol: "exclamationmark.triangle.fill",
+                tint: Theme.warning
+            )
+        }
+        .groupedRows()
     }
 }
 
@@ -162,9 +126,7 @@ struct PrivacyReviewedUnderRow: View {
                     .scaledFont(size: 13, weight: .semibold)
                     .foregroundStyle(Theme.accent)
                 Spacer(minLength: Theme.Spacing.sm)
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(Theme.textMuted)
+                GroupedChevron()
             }
             .contentShape(Rectangle())
         }
@@ -172,66 +134,7 @@ struct PrivacyReviewedUnderRow: View {
     }
 }
 
-/// The one-line banner a screen that still shows its last good data puts
-/// above that data when a refresh fails: the failure is stated, the data is
-/// not replaced by it.
-@available(iOS 17.0, *)
-struct PrivacyRefreshFailureBanner: View {
-    let error: Error
-
-    var body: some View {
-        PrivacyBanner(text: "Refresh failed: \(GatewayErrorView.classify(error).title)")
-    }
-}
-
 #if DEBUG
-#Preview("Privacy policy pane — read only") {
-    PrivacyPolicyPane(previewPolicy: PreviewMocks.privacyPolicy)
-        .environment(AppStore.preview())
-        .background(Theme.bgPrimary)
-        .omnesisColorScheme()
-}
-
-#Preview("Privacy policy pane — loading") {
-    PrivacyPolicyPane(previewPolicy: nil, previewLoading: true)
-        .environment(AppStore.preview())
-        .background(Theme.bgPrimary)
-        .omnesisColorScheme()
-}
-
-#Preview("Privacy policy screen — one named family") {
-    NavigationStack {
-        PrivacyPolicyScreen(previewPolicy: PreviewMocks.privacyPolicyFamily, name: "Work safe")
-    }
-    .environment(AppStore.preview())
-    .omnesisColorScheme()
-}
-
-#Preview("Privacy policy screen — nameless family") {
-    NavigationStack {
-        PrivacyPolicyScreen(previewPolicy: PreviewMocks.privacyPolicyFamily, name: nil)
-    }
-    .environment(AppStore.preview())
-    .omnesisColorScheme()
-}
-
-#Preview("Privacy policy pane — error") {
-    PrivacyPolicyPane(previewPolicy: nil, previewLoadError: URLError(.cannotConnectToHost))
-        .environment(AppStore.preview())
-        .background(Theme.bgPrimary)
-        .omnesisColorScheme()
-}
-
-#Preview("Privacy policy pane — refresh failed, text kept") {
-    PrivacyPolicyPane(
-        previewPolicy: PreviewMocks.privacyPolicyFamily,
-        previewLoadError: URLError(.cannotConnectToHost)
-    )
-    .environment(AppStore.preview())
-    .background(Theme.bgPrimary)
-    .omnesisColorScheme()
-}
-
 #Preview("Reviewed-under rows") {
     NavigationStack {
         VStack(alignment: .leading, spacing: Theme.Spacing.md) {

@@ -381,10 +381,14 @@ internal fun AccessLevelDraft.nameError(overview: AccessOverview): String? = whe
  * Who uses an access level. The counts are the gateway's; [connections] names the live connections the
  * overview lists on the level, and [integrations] the paired devices that ask it for answers.
  */
-internal data class AccessLevelUsers(val connectionCount: Int, val connections: List<String>, val integrations: List<String>) {
+internal data class AccessLevelUsers(
+    val connectionCount: Int, val connections: List<String>, val integrations: List<String>,
+    /** How many agents and defaults of agent hosts get the level. */
+    val hostUses: Int = 0,
+) {
     val integrationCount: Int get() = integrations.size
     val inUse: Boolean get() = connectionCount > 0 || integrationCount > 0
-    /** What must happen before the level can be deleted; null when nothing uses it. */
+    /** What must happen to its connections and integrations before the level can be deleted; null when it has none. */
     val deletionBlocker: String? get() = when {
         !inUse -> null
         integrationCount == 0 -> "Move or remove its connections first."
@@ -392,10 +396,11 @@ internal data class AccessLevelUsers(val connectionCount: Int, val connections: 
         else -> ACCESS_LEVEL_IN_USE_HINT
     }
 }
-internal fun AccessLevelSummary.users(overview: AccessOverview): AccessLevelUsers = AccessLevelUsers(
+internal fun AccessLevelSummary.users(overview: AccessOverview, hostUses: Int = 0): AccessLevelUsers = AccessLevelUsers(
     connectionCount,
     overview.principals.filter { it.revokedAt == null }.flatMap { principal ->
         principal.grants.filter { it.revokedAt == null && it.levelId == id }.map { principal.name }
     }.sortedWith(String.CASE_INSENSITIVE_ORDER),
     devices.map { it.name },
+    hostUses,
 )

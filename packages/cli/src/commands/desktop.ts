@@ -1,8 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { createLogger } from "@omnesis/core";
 import { defineCommand } from "citty";
 import { desktopProfile } from "../desktop/environment.js";
+import { desktopPlatform } from "../desktop/platform/index.js";
 
 export const desktopCommand = defineCommand({
   meta: { name: "desktop", description: "Manage the native desktop application's private runtime" },
@@ -32,6 +36,74 @@ export const desktopCommand = defineCommand({
           process.off("SIGTERM", abort);
           await coordinator.close();
         }
+      },
+    }),
+    ui: defineCommand({
+      meta: {
+        name: "ui",
+        description: "Serve the interface of the Linux and Windows applications",
+      },
+      async run() {
+        const { serveApp } = await import("@omnesis/desktop-ui").catch((cause: unknown) => {
+          throw new Error("Only the Linux and Windows applications contain this interface.", {
+            cause,
+          });
+        });
+        const { BridgeLifecycle } = await import("../desktop/ui-lifecycle.js");
+        const log = createLogger("cli:desktop:ui");
+        const record = (error: unknown): void =>
+          log.error(error instanceof Error ? (error.stack ?? error.message) : String(error));
+        // Work nobody waits for must not end the application the owner is using.
+        process.on("unhandledRejection", record);
+        const settings = desktopPlatform.settingsDirectory(homedir(), process.env);
+        await serveApp(
+          {
+            input: process.stdin,
+            output: process.stdout,
+            onError: record,
+            preferencesPath: join(settings, "window.json"),
+            // The session's own directory, where there is one, never reaches a disk.
+            handoverPath: join(
+              process.env.XDG_RUNTIME_DIR ?? settings,
+              "omnesis-desktop-restart.json",
+            ),
+          },
+          new BridgeLifecycle(),
+        );
+      },
+    }),
+    "system-stop": defineCommand({
+      meta: {
+        name: "system-stop",
+        description: "Stop this application's background service before an installer replaces it",
+      },
+      args: {
+        "forget-login": {
+          type: "boolean",
+          default: false,
+          description: "Also stop it from starting at login, before the application is removed",
+        },
+      },
+      async run({ args }) {
+        const { stopDesktopDaemon } = await import("../desktop/daemon-control.js");
+        const profile = desktopProfile();
+        if (args["forget-login"] === true) {
+          const { unregisterDesktopBackgroundService } =
+            await import("../desktop/background-service.js");
+          await unregisterDesktopBackgroundService(profile);
+        }
+        // Throws when a running service does not confirm; none running needs nothing.
+        await stopDesktopDaemon(profile, AbortSignal.timeout(80_000));
+      },
+    }),
+    "system-start": defineCommand({
+      meta: {
+        name: "system-start",
+        description: "Start the background service again after an installer replaced its files",
+      },
+      async run() {
+        const { desktopBackgroundService } = await import("../desktop/background-service.js");
+        await (await desktopBackgroundService())?.start(desktopProfile());
       },
     }),
     "system-retire": defineCommand({
@@ -66,6 +138,11 @@ export const desktopCommand = defineCommand({
           default: false,
           description: "Internal native background-owner entry",
         },
+        keep: {
+          type: "boolean",
+          default: false,
+          description: "Internal entry that restarts the supervisor when it fails",
+        },
       },
       async run({ args }) {
         const { runDesktopDaemonEntry } = await import("../desktop/background-owner.js");
@@ -74,10 +151,18 @@ export const desktopCommand = defineCommand({
         const restoreActivation = readDesktopRestoreActivationArguments(
           args["restore-start"] === undefined ? [] : ["--restore-start", args["restore-start"]],
         );
-        await runDesktopDaemonEntry(desktopProfile(), {
+        if (args.keep) {
+          const { runDesktopKeeperEntry } = await import("../desktop/background-keeper.js");
+          return runDesktopKeeperEntry(desktopProfile(), restoreActivation);
+        }
+        const outcome = await runDesktopDaemonEntry(desktopProfile(), {
           backgroundOwner: args["background-owner"] === true,
           restoreActivation,
         });
+        if (outcome === "replaced") {
+          const { DESKTOP_CODE_CHANGED_EXIT } = await import("../desktop/installed-runtime.js");
+          process.exitCode = DESKTOP_CODE_CHANGED_EXIT;
+        }
       },
     }),
   },

@@ -32,6 +32,7 @@ import type { LexicalIndexData } from "../search/lexical-index-data.js";
 import type { LexicalIndexAlert } from "../search/lexical-index.js";
 import type { TemporalIntent, TemporalIntentOptions } from "../search/temporal-intent.js";
 import type { WorkerLogMessage } from "./protocol.js";
+import type { RowReaderLink } from "./row-reader-protocol.js";
 
 export type SearchInit = {
   type: "init";
@@ -44,14 +45,14 @@ export type SearchInit = {
   /** Config dir — the {@link UsearchReadRegistry} resolves usearch files under it. */
   configDir: string;
   heartbeatIntervalMs: number;
-  /** OS nice for this compute thread (resolved on the main thread). */
-  backgroundWorkerNice: number;
   /**
    * The lexical rankers' delta cap, `search.lexicalIndex.deltaMaxPostings`,
    * resolved on the main thread; a worker never reads config. Omitted, the
    * ranker's default.
    */
   lexicalDeltaMaxPostings?: number;
+  /** The gateway's row readers; omitted, the worker reads every row itself. */
+  rowReaders?: RowReaderLink;
   /**
    * One `Int32` the pool sets to 1 when it starts shutting down, shared by
    * every worker it spawns. A call the worker takes off its queue after that
@@ -73,6 +74,8 @@ export type SearchCall = {
   id: number;
   /** The fully structured-clone-safe candidate-gen request (never JSON-encoded). */
   request: CandidateGenRequest;
+  /** Nobody waits for the answer: the worker reads every row itself. */
+  background: boolean;
   /**
    * Wall-clock ms (Date.now()) when the pool called postMessage. The worker
    * subtracts its own dequeue time to compute the queue wait — the search

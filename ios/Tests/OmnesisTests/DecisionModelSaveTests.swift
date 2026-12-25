@@ -278,7 +278,6 @@ extension DecisionModelSaveTests {
             Setup.KeyField(shown: true, required: true, stored: false)
         )
         XCTAssertEqual(Setup.enableSummary(backend), "OpenRouter — Needs a key")
-        XCTAssertEqual(Setup.sharedKeyNote, "It becomes this backend's key for its OpenAI-compatible and decision APIs.")
         let plan = savePlan(draft(
             .enable(backend),
             name: "openrouter-lab",

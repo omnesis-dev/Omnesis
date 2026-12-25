@@ -3,6 +3,12 @@
 
 package dev.omnesis.android.screenshots
 
+import dev.omnesis.android.transport.dto.AccessOverview
+import dev.omnesis.android.transport.dto.AccessLevelSummary
+import dev.omnesis.android.transport.dto.AccessAnswerRelease
+import dev.omnesis.android.transport.dto.AccessSourceMode
+import dev.omnesis.android.transport.dto.AccessSourceBoundary
+import dev.omnesis.android.transport.dto.AccessGrantRule
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalInspectionMode
@@ -12,7 +18,9 @@ import dev.omnesis.android.transport.dto.PrivacyPolicyDocument
 import dev.omnesis.android.transport.dto.PrivacyPolicyFamilySummary
 import dev.omnesis.android.ui.privacy.PoliciesListContent
 import dev.omnesis.android.ui.privacy.PoliciesListUiState
+import dev.omnesis.android.ui.privacy.PrivacyPolicyActions
 import dev.omnesis.android.ui.privacy.PrivacyPolicyContent
+import dev.omnesis.android.ui.privacy.PrivacyPolicyEditability
 import dev.omnesis.android.ui.privacy.PrivacyPolicyUiState
 import dev.omnesis.android.ui.privacy.policyFamilyRows
 import org.junit.Test
@@ -56,6 +64,14 @@ class PoliciesListScreenshotTest {
         ),
     )
 
+    private val access = AccessOverview(
+        principals = emptyList(), sources = emptyList(),
+        levels = listOf("Research assistant" to defaultFamilyId, "Kitchen helper" to defaultFamilyId, "Weekly report" to "family-work").map { (name, policy) ->
+            val everything = AccessSourceBoundary(AccessSourceMode.ALL, emptyList())
+            AccessLevelSummary(name, name, 1, listOf(AccessGrantRule.answer(everything, AccessAnswerRelease.reviewed(policy))), 1)
+        },
+    )
+
     private fun capture(name: String, dark: Boolean, content: @Composable () -> Unit) {
         captureRoboImage(filePath = "src/test/roborazzi/$name.png") {
             CompositionLocalProvider(LocalInspectionMode provides true) {
@@ -68,13 +84,25 @@ class PoliciesListScreenshotTest {
     private fun populated() = PoliciesListContent(
         state = PoliciesListUiState(
             loading = false,
-            policies = policyFamilyRows(families, defaultFamilyId),
+            policies = policyFamilyRows(families, defaultFamilyId, access),
+            editability = PrivacyPolicyEditability.ALLOWED,
         ),
         onBack = {},
     )
 
     @Composable
     private fun loading() = PoliciesListContent(state = PoliciesListUiState(loading = true), onBack = {})
+
+    /** A gateway that takes policy changes only from its own portal: everything reads, nothing is offered. */
+    @Composable
+    private fun needsUpdate() = PoliciesListContent(
+        state = PoliciesListUiState(
+            loading = false,
+            policies = policyFamilyRows(families, defaultFamilyId),
+            editability = PrivacyPolicyEditability.NEEDS_UPDATE,
+        ),
+        onBack = {},
+    )
 
     /** Cached rows with a refresh that failed: the rows stay and the failure is one banner. */
     @Composable
@@ -98,8 +126,9 @@ class PoliciesListScreenshotTest {
                 revision = "example-revision",
                 updatedAt = 1_782_000_000_000,
             ),
+            editability = PrivacyPolicyEditability.ALLOWED,
         ),
-        onBack = {},
+        actions = PrivacyPolicyActions(),
     )
 
     @Composable
@@ -116,6 +145,12 @@ class PoliciesListScreenshotTest {
 
     @Test
     fun policies_list_dark() = capture("policies_list_dark", true) { populated() }
+
+    @Test
+    fun policies_list_needs_update_light() = capture("policies_list_needs_update_light", false) { needsUpdate() }
+
+    @Test
+    fun policies_list_needs_update_dark() = capture("policies_list_needs_update_dark", true) { needsUpdate() }
 
     @Test
     fun policies_list_empty_light() = capture("policies_list_empty_light", false) { empty() }

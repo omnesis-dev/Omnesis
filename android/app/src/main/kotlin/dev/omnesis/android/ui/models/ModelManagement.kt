@@ -16,6 +16,7 @@ import dev.omnesis.android.transport.dto.RecentModelEntry
 import dev.omnesis.android.transport.dto.ResolvedAssignment
 import dev.omnesis.android.transport.dto.SystemInfo
 import dev.omnesis.android.transport.client.AdminClient
+import java.net.URI
 import java.util.Locale
 import kotlin.math.floor
 
@@ -69,10 +70,7 @@ object ModelManagement {
      */
     fun catalogRole(capabilityRole: String): String? = when (capabilityRole) {
         "embedder" -> "embed"
-        "agent" -> "agent"
-        "privacy-reviewer" -> "agent"
-        "watch-compiler" -> "agent"
-        "watch-judge" -> "agent"
+        "agent", "privacy-reviewer", "background-agent", "watch-compiler", "watch-judge", "entailment-verifier" -> "agent"
         "transcriber" -> "transcribe"
         else -> null
     }
@@ -103,6 +101,30 @@ object ModelManagement {
         /** Whether the model runs on a confidential backend. */
         val confidential: Boolean = false,
     )
+
+    /** The assignment the gateway records once [option] is applied. */
+    fun assignmentOf(option: PickerOption): String = when (val apply = option.apply) {
+        is Apply.Assign -> apply.value
+        is Apply.Activate -> if (option.providerId == "local") "local/${apply.catalogId}" else apply.catalogId
+    }
+
+    /**
+     * Whether [option] is what the owner picked for [capabilityRole]. A model that
+     * the capability only inherits is not picked. A gateway that does not send its
+     * saved assignments still names the provider and model it uses.
+     */
+    fun isPicked(option: PickerOption, capabilityRole: String, overview: ModelsOverview): Boolean {
+        overview.modelSettings[capabilityRole]?.let { return it.assignment == assignmentOf(option) }
+        val display = overview.assignmentDisplays[capabilityRole]?.takeIf { it.configured } ?: return false
+        return display.providerId == option.providerId && display.modelName == option.label
+    }
+
+    /** The host of a backend's address, with its port when the address names one. */
+    fun displayHost(url: String): String {
+        val address = runCatching { URI(url.trim()) }.getOrNull()
+        val host = address?.host ?: return url
+        return if (address.port == -1) host else "$host:${address.port}"
+    }
 
     /**
      * The models the gateway already knows about that can serve `capabilityRole`,
@@ -163,6 +185,16 @@ object ModelManagement {
                         apply = Apply.Assign(value = "codex/$model"),
                     )
                 }
+        }
+
+        overview.inference.claudeCode?.modelsFor(capabilityRole).orEmpty().forEach { model ->
+            out += PickerOption(
+                id = "claude-code/${model.id}",
+                providerId = "claude-code",
+                label = model.name ?: model.id,
+                detail = "Claude Code",
+                apply = Apply.Assign(value = "claude-code/${model.id}"),
+            )
         }
 
         overview.inference.backends.toSortedMap()
@@ -259,6 +291,15 @@ object ModelManagement {
                 title = "Codex",
                 url = null,
                 optionCount = counts["codex"] ?: 0,
+                isHttp = false,
+            )
+        }
+        counts["claude-code"]?.takeIf { it > 0 }?.let { claudeCount ->
+            out += PickerBackend(
+                providerId = "claude-code",
+                title = "Claude Code",
+                url = null,
+                optionCount = claudeCount,
                 isHttp = false,
             )
         }
@@ -395,7 +436,7 @@ object ModelManagement {
      * backend can't take one of these keys. Mirrors RESERVED_BACKEND_NAMES in
      * the portal's model-config.js.
      */
-    val RESERVED_BACKEND_NAMES = setOf("local", "anthropic", "codex", "replay")
+    val RESERVED_BACKEND_NAMES = setOf("local", "anthropic", "codex", "claude-code", "replay")
 
     /**
      * Validate a proposed HTTP-backend name client-side, matching the portal's
@@ -496,8 +537,10 @@ object ModelManagement {
         "embedder",
         "agent",
         "privacy-reviewer",
+        "background-agent",
         "watch-compiler",
         "watch-judge",
+        "entailment-verifier",
     )
 
     /**
@@ -509,6 +552,8 @@ object ModelManagement {
         "embedder" -> "Embedder"
         "agent" -> "Agent"
         "privacy-reviewer" -> "Privacy reviewer"
+        "background-agent" -> "Brain agent"
+        "entailment-verifier" -> "Entailment verifier"
         "watch-compiler" -> "Watch compiler"
         "watch-judge" -> "Watch judge"
         "transcriber" -> "Transcriber"

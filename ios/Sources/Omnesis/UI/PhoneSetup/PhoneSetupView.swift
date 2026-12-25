@@ -79,7 +79,7 @@ struct PhoneSetupView: View {
 }
 
 extension View {
-    /// Presents a run opened from Settings full screen while `coordinator`
+    /// Presents a run this screen opened full screen while `coordinator`
     /// presents one of `presentations`, reports when the cover is on screen,
     /// and releases the presentation gate once it has finished dismissing.
     func phoneSetupCover(

@@ -113,6 +113,11 @@ public enum CloudRelayPresentation {
                 lede: (status.connect?.error ?? status.enrollment?.error).map { error($0) }
                     ?? "The connection could not be set up. Nothing on this gateway changed."
             )
+        case .unfinished:
+            Hero(
+                title: String(localized: "Connecting didn't finish"),
+                lede: unfinishedLede(status.unfinished?.error)
+            )
         case .connected:
             Hero(
                 title: "Connected as",
@@ -143,6 +148,16 @@ public enum CloudRelayPresentation {
                     ?? "This installation is not set up for Omnesis accounts. Direct connections and QR pairing keep working."
             )
         }
+    }
+
+    private static func unfinishedLede(_ code: String?) -> String {
+        let reason = code.map { error($0) }
+            ?? String(localized: "It stopped before the sign-in or the security check was completed.")
+        return String(localized:
+            """
+            \(reason) This gateway has reserved an address but can't be reached at it yet. Try again to continue \
+            with that address, or start over to discard it and begin from scratch.
+            """)
     }
 
     /// Before a connect. While no account can be created, it asks whether the person has one.
@@ -218,7 +233,6 @@ public enum CloudRelayPresentation {
 
     public static let turnOffFootnote = "Turning it off stops access from outside your home network. "
         + "This gateway keeps its address and stays in your Omnesis account."
-    public static let turnOnFootnote = "Turn it on to reach this gateway from outside your home network again, at the same address."
 
     // MARK: - New devices
 

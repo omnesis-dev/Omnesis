@@ -100,6 +100,7 @@ class CloudAccountSettingsTest {
             CloudAccountFixtures.waiting to CloudAccountPhase.Waiting,
             CloudAccountFixtures.registering to CloudAccountPhase.Registering,
             CloudAccountFixtures.linking to CloudAccountPhase.Linking,
+            """{"serviceConfigured":true,"unfinished":{},"connect":{"state":"failed","error":"relay-unreachable"}}""" to CloudAccountPhase.Unfinished,
             CloudAccountFixtures.connectFailed to CloudAccountPhase.Failed,
             CloudAccountFixtures.enrollmentFailed to CloudAccountPhase.Failed,
             CloudAccountFixtures.connected to CloudAccountPhase.Connected,
@@ -260,10 +261,10 @@ class CloudAccountSettingsTest {
         val disconnected = status(CloudAccountFixtures.disconnected)
         assertEquals(emptyList<String>(), cloudAccountProblems(disconnected, CloudAccountPhase.Disconnected, day))
         // The headline says it, and the details are still offered.
-        assertTrue(cloudAccountTroubled(emptyList(), CloudAccountPhase.Disconnected))
-        assertTrue(cloudAccountTroubled(emptyList(), CloudAccountPhase.Failed))
-        assertFalse(cloudAccountTroubled(emptyList(), CloudAccountPhase.Connected))
-        assertFalse(cloudAccountTroubled(emptyList(), CloudAccountPhase.Off))
+        assertTrue(cloudAccountTroubled(CloudRelayStatus(), emptyList(), CloudAccountPhase.Disconnected))
+        assertTrue(cloudAccountTroubled(CloudRelayStatus(), emptyList(), CloudAccountPhase.Failed))
+        assertFalse(cloudAccountTroubled(CloudRelayStatus(), emptyList(), CloudAccountPhase.Connected))
+        assertFalse(cloudAccountTroubled(CloudRelayStatus(), emptyList(), CloudAccountPhase.Off))
         assertEquals(listOf(unreachable), cloudAccountProblems(disconnected, CloudAccountPhase.Reconnecting, day))
         val doubled = status(
             """{"enabled":true,"tunnel":{"lastError":"relay-unreachable"},"enrollment":{"error":"relay-unreachable"},
@@ -308,14 +309,10 @@ class CloudAccountSettingsTest {
         assertEquals("Not reachable while remote access is off.", line(CloudAccountFixtures.off))
     }
 
-    @Test fun `the footnotes under the remote access controls say what each control does`() {
+    @Test fun `the footnote under Turn off says what it stops and what stays`() {
         assertEquals(
             "Turning it off stops access from outside your home network. This gateway keeps its address and stays in your Omnesis account.",
             CLOUD_ACCOUNT_TURN_OFF_FOOTNOTE,
-        )
-        assertEquals(
-            "Turn it on to reach this gateway from outside your home network again, at the same address.",
-            CLOUD_ACCOUNT_TURN_ON_FOOTNOTE,
         )
     }
 

@@ -330,7 +330,10 @@ export async function downloadRestoreArchive(
   return path;
 }
 
-/** The explicit source OS seam replaces only native EX authorization, never crypto/stores/HTTP. */
+/**
+ * For macOS an explicit source seam replaces only native EX authorization, never crypto, stores or
+ * HTTP. Linux runs the production data-operation process.
+ */
 export async function applyRestoreArchive(
   target: DesktopRuntimeFixture,
   archivePath: string,
@@ -361,7 +364,7 @@ export async function applyRestoreArchive(
     const prepareKeys=DesktopRestoreStoreKeys.prepare;
     DesktopRestoreStoreKeys.prepare=function(...args){previewStage='storage-keys';return prepareKeys.apply(this,args);};
     const signal=new AbortController().signal;
-    const service=new DesktopBackupRestoreService(profile,{
+    const service=new DesktopBackupRestoreService(profile,${target.system === "linux"}?undefined:{
       apply:(actual,input,active)=>runDesktopRestoreOperation(actual,input,active,{
         execute:async(request,operationSignal)=>restoreUnderDesktopDataAuthority(request,operationSignal,{
           authorize:(scope,purpose,id)=>{

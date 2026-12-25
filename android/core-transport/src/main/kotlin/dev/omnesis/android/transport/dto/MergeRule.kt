@@ -57,10 +57,21 @@ data class MergeRulePerson(
     val mergedIntoCanonicalName: String? = null,
 )
 
-/** `GET /people/merge-rules` envelope — `{ rules: [...] }`. */
+/** Merge-rule list envelope — `{ rules: [...] }`, paged on `GET /people/:id/merge-rules`. */
 @Serializable
 data class MergeRulesResponse(
     val rules: List<MergeRule> = emptyList(),
+    val pageInfo: PageInfo? = null,
+)
+
+/** Body of `POST /people/merge-rules` — the two aliases name one person. */
+@Serializable
+data class CreateMergeRuleBody(
+    val sideA: MergeRuleSide,
+    val sideB: MergeRuleSide,
+    /** `a` or `b` — the side whose identity survives. */
+    val winnerSide: String,
+    val reason: String? = null,
 )
 
 /** One complete surviving-identity card from `/people/merge-rule-groups`. */
@@ -89,4 +100,6 @@ data class MergeRuleGroupSource(
     val sourceIds: List<String> = emptyList(),
     @SerialName("when") val when_: String? = null,
     val reason: String? = null,
+    @Serializable(with = LenientMergeJudgementSerializer::class)
+    val judgement: MergeJudgement? = null,
 )

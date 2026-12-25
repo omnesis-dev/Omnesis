@@ -57,7 +57,12 @@ final class RuntimeCacheTests: XCTestCase {
         for version in [nil, 1, 2, 4] as [Int?] {
             value["processAuthorityProtocol"] = version
             try JSONSerialization.data(withJSONObject: value).write(to: manifest)
-            XCTAssertThrowsError(try DesktopRuntimeCache.prepare(source: source, cacheRoot: cache, validateSource: {}))
+            XCTAssertThrowsError(try DesktopRuntimeCache.prepare(
+                source: source,
+                cacheRoot: cache,
+                availableCapacity: ampleSpace,
+                validateSource: {}
+            ))
             XCTAssertFalse(FileManager.default.fileExists(atPath: cache.path))
         }
     }
@@ -73,10 +78,13 @@ final class RuntimeCacheTests: XCTestCase {
     func testPublishedPathsSurviveReplacementAndAreReused() throws {
         let source = try source()
         var validations = 0
-        let runtime = try DesktopRuntimeCache.prepare(source: source, cacheRoot: cache) { validations += 1 }
+        let runtime = try DesktopRuntimeCache.prepare(source: source, cacheRoot: cache, availableCapacity: ampleSpace) { validations += 1 }
         XCTAssertEqual(validations, 2)
         XCTAssertEqual(runtime.lastPathComponent.count, 64)
-        XCTAssertEqual(try DesktopRuntimeCache.prepare(source: source, cacheRoot: cache, validateSource: {}), runtime)
+        XCTAssertEqual(
+            try DesktopRuntimeCache.prepare(source: source, cacheRoot: cache, availableCapacity: ampleSpace, validateSource: {}),
+            runtime
+        )
         try FileManager.default.removeItem(at: source)
         XCTAssertEqual(try Data(contentsOf: runtime.appendingPathComponent("node")), Data("fixture executable".utf8))
     }
@@ -84,23 +92,56 @@ final class RuntimeCacheTests: XCTestCase {
     func testStartupReportsInstallingOnceThenCountsEveryFile() throws {
         let source = try source()
         let steps = StepRecorder()
-        _ = try DesktopRuntimeCache.prepare(source: source, cacheRoot: cache, progress: { steps.record($0) }, validateSource: {})
+        _ = try DesktopRuntimeCache.prepare(
+            source: source,
+            cacheRoot: cache,
+            availableCapacity: ampleSpace,
+            progress: { steps.record($0) },
+            validateSource: {}
+        )
         XCTAssertEqual(steps.values, [
             .checkingSignature, .installingComponents,
             .checkingFiles(checked: 0, total: 2), .checkingFiles(checked: 2, total: 2), .checkingSignature,
         ])
         let reused = StepRecorder()
-        _ = try DesktopRuntimeCache.prepare(source: source, cacheRoot: cache, progress: { reused.record($0) }, validateSource: {})
+        _ = try DesktopRuntimeCache.prepare(
+            source: source,
+            cacheRoot: cache,
+            availableCapacity: ampleSpace,
+            progress: { reused.record($0) },
+            validateSource: {}
+        )
         XCTAssertFalse(reused.values.contains(.installingComponents), "A later launch installs nothing")
         XCTAssertEqual(reused.values.last, .checkingSignature)
         XCTAssertTrue(reused.values.contains(.checkingFiles(checked: 2, total: 2)))
     }
 
+    func testRefusesToInstallWithoutHeadroomOnTheCacheVolume() throws {
+        let source = try source()
+        // The fixture's two files plus the fixed 256 MiB margin.
+        let required = Int64("fixture executable".utf8.count + "fixture module".utf8.count) + 256 * 1024 * 1024
+        for reported in [nil, 0, -1, required - 1] as [Int64?] {
+            XCTAssertThrowsError(try DesktopRuntimeCache.prepare(
+                source: source, cacheRoot: cache, availableCapacity: { _ in reported }, validateSource: {}
+            )) { XCTAssertEqual($0 as? DesktopRuntimeCache.Failure, .insufficientSpace) }
+        }
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: cache.path).filter { !$0.hasPrefix(".") }, [])
+        let runtime = try DesktopRuntimeCache.prepare(
+            source: source, cacheRoot: cache, availableCapacity: { _ in required }, validateSource: {}
+        )
+        XCTAssertEqual(try Data(contentsOf: runtime.appendingPathComponent("node")), Data("fixture executable".utf8))
+    }
+
     func testCorruptedPublishedPayloadIsRefusedRatherThanRepairedInPlace() throws {
         let source = try source()
-        let runtime = try DesktopRuntimeCache.prepare(source: source, cacheRoot: cache, validateSource: {})
+        let runtime = try DesktopRuntimeCache.prepare(source: source, cacheRoot: cache, availableCapacity: ampleSpace, validateSource: {})
         try Data("tampered".utf8).write(to: runtime.appendingPathComponent("packages/cli/dist/index.js"))
-        XCTAssertThrowsError(try DesktopRuntimeCache.prepare(source: source, cacheRoot: cache, validateSource: {}))
+        XCTAssertThrowsError(try DesktopRuntimeCache.prepare(
+            source: source,
+            cacheRoot: cache,
+            availableCapacity: ampleSpace,
+            validateSource: {}
+        ))
     }
 
     func testExtraFileAndEscapingPathsAreRefused() throws {
@@ -110,11 +151,21 @@ final class RuntimeCacheTests: XCTestCase {
             "executable": false,
             "sha256": String(repeating: "a", count: 64),
         ]])
-        XCTAssertThrowsError(try DesktopRuntimeCache.prepare(source: source, cacheRoot: cache, validateSource: {}))
+        XCTAssertThrowsError(try DesktopRuntimeCache.prepare(
+            source: source,
+            cacheRoot: cache,
+            availableCapacity: ampleSpace,
+            validateSource: {}
+        ))
         try FileManager.default.removeItem(at: source)
         let valid = try self.source()
         try Data("unlisted".utf8).write(to: valid.appendingPathComponent("extra.js"))
-        XCTAssertThrowsError(try DesktopRuntimeCache.prepare(source: valid, cacheRoot: cache, validateSource: {}))
+        XCTAssertThrowsError(try DesktopRuntimeCache.prepare(
+            source: valid,
+            cacheRoot: cache,
+            availableCapacity: ampleSpace,
+            validateSource: {}
+        ))
     }
 
     func testEscapingSymlinkIsRefused() throws {
@@ -124,14 +175,24 @@ final class RuntimeCacheTests: XCTestCase {
             atPath: source.appendingPathComponent("escape").path,
             withDestinationPath: "../../outside"
         )
-        XCTAssertThrowsError(try DesktopRuntimeCache.prepare(source: source, cacheRoot: cache, validateSource: {}))
+        XCTAssertThrowsError(try DesktopRuntimeCache.prepare(
+            source: source,
+            cacheRoot: cache,
+            availableCapacity: ampleSpace,
+            validateSource: {}
+        ))
     }
 
     func testSourceTrustFailureNeverCreatesCache() throws {
         let source = try source()
-        XCTAssertThrowsError(try DesktopRuntimeCache.prepare(source: source, cacheRoot: cache, validateSource: {
-            throw DesktopRuntimeCache.Failure.invalidPayload
-        }))
+        XCTAssertThrowsError(try DesktopRuntimeCache.prepare(
+            source: source,
+            cacheRoot: cache,
+            availableCapacity: ampleSpace,
+            validateSource: {
+                throw DesktopRuntimeCache.Failure.invalidPayload
+            }
+        ))
         XCTAssertFalse(FileManager.default.fileExists(atPath: cache.path))
     }
 
@@ -140,7 +201,12 @@ final class RuntimeCacheTests: XCTestCase {
         let other = root.appendingPathComponent("other")
         try FileManager.default.createDirectory(at: other, withIntermediateDirectories: false)
         try FileManager.default.createSymbolicLink(at: cache, withDestinationURL: other)
-        XCTAssertThrowsError(try DesktopRuntimeCache.prepare(source: source, cacheRoot: cache, validateSource: {}))
+        XCTAssertThrowsError(try DesktopRuntimeCache.prepare(
+            source: source,
+            cacheRoot: cache,
+            availableCapacity: ampleSpace,
+            validateSource: {}
+        ))
     }
 }
 

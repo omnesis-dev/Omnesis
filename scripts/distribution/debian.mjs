@@ -19,6 +19,8 @@ import { inspectReleaseFile } from "../release/desktop-artifacts.mjs";
 import { compareStableVersions } from "../release/highest-version.mjs";
 import { receipt } from "./archives.mjs";
 
+export const DEBIAN_MAINTAINER = "Omnesis <contact@omnesis.dev>";
+
 // No maintainer scripts. dpkg installs code; user-owned setup manages state.
 export function buildDebs({ archives, output, version, revision }) {
   if (!/^[1-9][0-9]*$/u.test(revision)) throw new Error("Use a positive integer Debian revision");
@@ -45,7 +47,7 @@ Version: ${version}-${revision}
 Section: utils
 Priority: optional
 Architecture: ${architecture}
-Maintainer: Omnesis <contact@omnesis.dev>
+Maintainer: ${DEBIAN_MAINTAINER}
 Homepage: https://omnesis.dev
 Depends: ca-certificates, curl, libc6 (>= 2.35), libgcc-s1, libstdc++6 (>= 12), libatomic1
 Description: Private library gateway, collector and command-line interface

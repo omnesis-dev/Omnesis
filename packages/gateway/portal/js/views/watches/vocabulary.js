@@ -7,6 +7,7 @@
  * surface reads from.
  */
 
+import { t } from "../../lib/i18n.js";
 import { formatPrivacyRelativeDate } from "../shared/privacy-vocabulary.js";
 import { watchWakeBindings } from "../../lib/watch-dsl.js";
 
@@ -152,28 +153,6 @@ export function subscriptionGroundingIsQuiet(grounding) {
   return grounding.matchCount === 0
     || grounding.recentMatchCount === 0
     || grounding.liveness !== "active";
-}
-
-/**
- * A denied watch is revocable too: denial leaves the watch open to revision by
- * the integration, so revoking it is the operator's path to making it
- * purgeable.
- */
-export function canRevokePrivacySubscription(status) {
-  return (
-    status === "pending_approval" ||
-    status === "active" ||
-    status === "paused" ||
-    status === "denied"
-  );
-}
-
-/**
- * Hard delete is offered only once a watch is terminal: revocation or expiry
- * is what makes a watch deletable, so the two affordances never coexist.
- */
-export function canPurgePrivacySubscription(status) {
-  return status === "revoked" || status === "expired";
 }
 
 export function firingDeliveryStatusLabel(status) {
@@ -639,9 +618,9 @@ export function watchDiagnosticsList(diagnostics) {
  * What the Watches page says when no model can compile a new watch.
  *
  * Compilation uses the effective Watch compiler model, falling back to Agent.
- * Existing watches keep firing when no compiler is assigned.
+ * Running Watches may also require a working Watch judge.
  */
 export function watchCompilerNotice(status) {
   if (status?.watchCompiler?.modelAssigned !== false) return null;
-  return "No Watch compiler or Agent model is available, so Omnesis can't compile new watches. Watches already running keep firing.";
+  return t("content.watches.compilerUnavailable");
 }

@@ -234,6 +234,23 @@ describe("Nx change selection", () => {
       expect(native(file), file).toEqual([]);
   });
 
+  test("runs both live lanes for what they boot their gateway with", () => {
+    for (const file of [
+      "packages/collector/src/e2e/native-live-fixture.ts",
+      "packages/collector/src/e2e/native-live-collectors.ts",
+      "scripts/ci/native-live-fixture.sh",
+      "scripts/ci/native-e2e-pair.mjs",
+    ])
+      expect(behavioralBundles([file]), file).toEqual(
+        expect.arrayContaining(["android-e2e", "ios-e2e"]),
+      );
+    expect(
+      behavioralBundles([
+        "android/core-transport/src/test/kotlin/dev/omnesis/android/transport/e2e/WatchesLiveE2ETest.kt",
+      ]),
+    ).toContain("android-e2e");
+  });
+
   test("runs each native bridge in its native lane without unrelated backend E2E", () => {
     const bridges = {
       "scripts/macos-logic.sh": "macos-logic",

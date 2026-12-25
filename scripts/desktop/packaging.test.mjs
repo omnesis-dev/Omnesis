@@ -8,6 +8,7 @@ import {
   chmod,
   mkdir,
   mkdtemp,
+  readdir,
   readFile,
   realpath,
   rename,
@@ -291,6 +292,17 @@ describe("pinned Node runtime", () => {
     expect(() => assertNodeRuntimeSupported(NODE_RUNTIME.version)).not.toThrow();
   });
 
+  test("reads Windows' own archive and layout of Node", async () => {
+    const { nodeDistribution } = await import("./node-runtime.mjs");
+    expect(nodeArchiveSpec("x64", "win32").filename).toMatch(/^node-v[\d.]+-win-x64\.zip$/u);
+    expect(() => nodeArchiveSpec("arm64", "win32")).toThrow("win32-arm64");
+    expect(nodeDistribution("root", "win32")).toEqual({
+      bin: "root",
+      node: join("root", "node.exe"),
+      npm: join("root", "node_modules/npm"),
+    });
+  });
+
   test("rejects corrupt downloads before publishing a cache entry", async () => {
     const cache = await temporary();
     await expect(
@@ -414,6 +426,39 @@ describe("bundled runtime tools", () => {
         { cwd: relocated, encoding: "utf8" },
       ),
     ).toBe("@omnesis/core");
+  });
+
+  test("a runtime without links holds every package under the name others import", async () => {
+    const {
+      copyProductionDependencies,
+      assertRuntimeDependencyLinks,
+      createRuntimeDependencyPlan,
+      inlineWorkspaces,
+      workspaceDirectory,
+    } = await import("./runtime-assets.mjs");
+    const f = await workspaceFixture();
+    const plan = createRuntimeDependencyPlan(f.input, f.entries, f.lock, { inline: true });
+    copyProductionDependencies(join(f.input, "node_modules"), join(f.target, "node_modules"), plan);
+    inlineWorkspaces(f.target, plan);
+    assertRuntimeDependencyLinks(f.target, plan);
+    expect(await readdir(join(f.target, "packages"))).toEqual(["cli"]);
+    expect(workspaceDirectory(plan, "omnesis")).toBe("packages/cli");
+    expect(workspaceDirectory(plan, "@omnesis/core")).toBe("node_modules/@omnesis/core");
+    expect(() => workspaceDirectory(plan, "@omnesis/unknown")).toThrow("does not contain");
+    const { execFileSync } = await import("node:child_process");
+    expect(
+      execFileSync(
+        process.execPath,
+        [
+          "--input-type=module",
+          "-e",
+          'import value from "@omnesis/core";process.stdout.write(value)',
+        ],
+        { cwd: join(f.target, "packages/cli"), encoding: "utf8" },
+      ),
+    ).toBe("@omnesis/core");
+    await symlink("cli", join(f.target, "packages/link"));
+    expect(() => assertRuntimeDependencyLinks(f.target, plan)).toThrow("contains a link");
   });
 
   test.each(["wrong target", "regular file"])(
@@ -792,6 +837,7 @@ describe("inert update compatibility metadata", () => {
       /Invalid embedded compatibility manifest/,
     );
     const metadata = await writeDesktopUpdateMetadata(root, "arm64", "0.7.8");
+    expect(metadata.handoffVersion).toBe(2);
     expect(metadata.compat.stores.mainDb).toMatchObject({
       policy: "keyed-migrations",
       migrations: { count: 1 },

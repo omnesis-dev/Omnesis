@@ -26,6 +26,8 @@ export default defineConfig({
     // though every assertion passed.
     disableConsoleIntercept: true,
     testTimeout: 30000,
+    // The desktop runtime suites cover the macOS app on any host; suites for another system name it.
+    env: { OMNESIS_DESKTOP_TEST_PLATFORM: "darwin" },
     // scripts/codemod-core-imports.test.mjs deliberately uses node:test, so it
     // is not globbed here; the release tooling tests and the PII guard run
     // under vitest from scripts/.
@@ -48,6 +50,7 @@ export default defineConfig({
       "scripts/i18n/**/*.test.mjs",
       "scripts/docker/**/*.test.mjs",
       "scripts/desktop/**/*.test.mjs",
+      "scripts/surfaces/**/*.test.mjs",
       "scripts/desktop/**/*.test.ts",
       "scripts/ci/**/*.test.mjs",
       "scripts/install-e2e/**/*.test.mjs",

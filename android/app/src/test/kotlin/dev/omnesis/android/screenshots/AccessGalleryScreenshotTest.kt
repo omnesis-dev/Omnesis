@@ -263,7 +263,7 @@ class AccessGalleryScreenshotTest {
         var current by mutableStateOf(draft)
         show {
             AccessHomeContent(AccessManagementState(overview, current, error = "stale-revision".takeIf { conflict }, conflict = conflict), gateway, onClose = {},
-                onUpdate = { current = it }, iconFor = fixture.icons, nameFor = fixture.names, menuOpen = menuOpen)
+                onUpdate = { current = it }, onEdit = { current = AccessLevelDraft.opening(it, overview) }, iconFor = fixture.icons, nameFor = fixture.names, menuOpen = menuOpen)
         }
     }
     private fun saved() = AccessLevelDraft.opening(fixture.level, fixture.overview)
@@ -312,7 +312,8 @@ class AccessGalleryScreenshotTest {
     }
     private fun deletion(level: String) {
         home()
-        compose.onNode(hasText(level) and hasClickAction()).performTouchInput { longClick() }
+        compose.onNode(hasText(level) and hasClickAction()).performClick()
+        compose.onNodeWithText("Delete access level…").performScrollTo().performClick()
     }
     private fun filter(account: AccessSourceInstance = fixture.source, gateway: FilterEditorGateway = fixture.gateway, policy: SourceFilter = fixture.policy) = show {
         SourceFilterEditor(account, fixture.level.id, "answer", policy, true, gateway, onClose = {}, icon = fixture.icons(account.id), nameFor = fixture.names) {}

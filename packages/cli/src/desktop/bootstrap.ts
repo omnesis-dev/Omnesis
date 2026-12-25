@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { lstat, mkdir, readFile, realpath, readdir } from "node:fs/promises";
+import { lstat, readFile, realpath, readdir } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { z } from "zod";
 import { omnesisConfigSchema } from "@omnesis/config";
 import {
+  SecretStoreUnavailableError,
   atomicWriteFile,
   ensureInstallRootKey,
   inspectInstallRootKey,
@@ -16,7 +17,7 @@ import {
 } from "@omnesis/core";
 import { SETUP_RECORD } from "../setup/journal.js";
 import { planServices, withSetupLease } from "../setup/plan.js";
-import { selectedDesktopDirectory } from "./generation.js";
+import { currentDesktopLibrary } from "./generation.js";
 import { readDesktopDeclaration } from "./managed-installation.js";
 import { desktopJournalPath, recommendDesktopResources, type DesktopProfile } from "./profile.js";
 import {
@@ -24,6 +25,9 @@ import {
   certifyFreshDesktopProcessAuthority,
 } from "./process-authority.js";
 import { assertDesktopMutationAllowed } from "./update-admission.js";
+import { ownerOnlyMode } from "./platform/private-path.js";
+import { assertDesktopPrivateRoot, createPrivateRoot } from "./platform/private-root.js";
+import { desktopPlatform, desktopSecretBackend, desktopText } from "./platform/index.js";
 
 /** Free space the desktop keeps on its volume before it pauses ingestion and indexing. */
 export const DESKTOP_MIN_FREE_DISK_MB = 5120;
@@ -77,20 +81,15 @@ export async function prepareDesktopInstall(
 
 async function ensureInstallDirectory(profile: DesktopProfile, path: string): Promise<void> {
   if (!profile.localSupportDir && basename(dirname(profile.configDir)) !== "Omnesis Library") {
-    await mkdir(path, { recursive: true, mode: 0o700 });
+    await createPrivateRoot(path, { recursive: true });
   } else {
     if (
       profile.localSupportDir &&
-      selectedDesktopDirectory(join(profile.localSupportDir, "Omnesis Desktop")) !==
-        profile.configDir
+      currentDesktopLibrary(profile.localSupportDir) !== profile.configDir
     )
       throw new Error("The selected library location changed");
     // Never recreate missing mount ancestors on the boot volume.
-    try {
-      await mkdir(path, { mode: 0o700 });
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-    }
+    await createPrivateRoot(path);
   }
   await assertOwnedDirectory(path);
 }
@@ -147,7 +146,9 @@ async function prepareLockedInstall(
   await assertDesktopProcessAuthority(profile);
   if (journal.mode !== options.mode) {
     throw new Error(
-      "This Mac already has a different role; changing the library's home is unavailable",
+      desktopText(
+        "This Mac already has a different role; changing the library's home is unavailable",
+      ),
     );
   }
 
@@ -155,7 +156,7 @@ async function prepareLockedInstall(
   // is a recovery state, never permission to boot a plaintext replacement.
   signal.throwIfAborted();
   const keyOptions = {
-    backend: "macos-keychain" as const,
+    backend: desktopSecretBackend,
     service: profile.secretService,
     configDir: profile.configDir,
   };
@@ -165,8 +166,10 @@ async function prepareLockedInstall(
     !storageEncryptionRequired(profile.configDir)
       ? await dependencies.ensureInstallRootKey(keyOptions)
       : await dependencies.inspectInstallRootKey(keyOptions);
-  if (!key.valid || !key.store.secure || key.store.backend !== "macos-keychain") {
-    throw new Error("Unlock the macOS Keychain to protect your Omnesis library");
+  if (!key.store.available && desktopPlatform.secretRecovery)
+    throw new SecretStoreUnavailableError(key.store);
+  if (!key.valid || !key.store.secure || key.store.backend !== desktopSecretBackend) {
+    throw new Error(desktopText("Unlock the macOS Keychain to protect your Omnesis library"));
   }
   signal.throwIfAborted();
   await dependencies.markSecretFileEncryptionRequired(profile.configDir, keyOptions);
@@ -249,13 +252,14 @@ async function assertOwnedDirectory(path: string): Promise<void> {
   if (
     !stat.isDirectory() ||
     (await realpath(path)) !== resolve(path) ||
-    (stat.mode & 0o077) !== 0 ||
+    !ownerOnlyMode(stat) ||
     (process.getuid && stat.uid !== process.getuid())
   ) {
     throw new Error(
       "The desktop data folder must be private, owned by you and not a symbolic link",
     );
   }
+  assertDesktopPrivateRoot(path);
 }
 
 async function assertPrivateFile(path: string): Promise<void> {
@@ -263,7 +267,7 @@ async function assertPrivateFile(path: string): Promise<void> {
   if (
     !stat.isFile() ||
     stat.nlink !== 1 ||
-    (stat.mode & 0o077) !== 0 ||
+    !ownerOnlyMode(stat) ||
     (process.getuid && stat.uid !== process.getuid())
   ) {
     throw new Error("The desktop installation record is not a private regular file");

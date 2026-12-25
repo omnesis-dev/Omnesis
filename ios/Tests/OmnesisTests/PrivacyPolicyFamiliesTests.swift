@@ -109,16 +109,19 @@ final class PrivacyPolicyFamiliesTests: XCTestCase {
 
     // MARK: Row copy
 
-    func testGovernanceLineCountsGrants() {
-        XCTAssertEqual(privacyPolicyGovernanceLine(grantCount: 0), "governs no grant yet")
-        XCTAssertEqual(privacyPolicyGovernanceLine(grantCount: 1), "governs 1 grant")
-        XCTAssertEqual(privacyPolicyGovernanceLine(grantCount: 3), "governs 3 grants")
-    }
-
-    func testShortRevisionKeepsTheFirstTwelveCharacters() {
-        XCTAssertEqual(privacyPolicyShortRevision("rev_household_0a1b2c3d4e5f6a7b"), "rev_househol")
-        XCTAssertEqual(privacyPolicyShortRevision("0123456789ab"), "0123456789ab")
-        XCTAssertEqual(privacyPolicyShortRevision("short"), "short")
+    func testAPolicysUseNamesItsLevelsAndConnections() {
+        let used = family("work", name: "Work", grants: ["grant-1"])
+        XCTAssertEqual(privacyPolicyUse(used, access: nil), "In use")
+        XCTAssertEqual(privacyPolicyUse(family("new", name: "New"), access: nil), "Not used yet")
+        func access(levels: Int, connections: Int) -> PrivacyPolicyAffectedAccess {
+            .init(
+                levels: (0 ..< levels).map { .init(id: "level-\($0)", name: "Level \($0)", users: []) },
+                connections: (0 ..< connections).map { .init(id: "grant-\($0)", name: "Agent \($0)") }
+            )
+        }
+        XCTAssertEqual(privacyPolicyUse(used, access: access(levels: 0, connections: 0)), "Not used yet")
+        XCTAssertEqual(privacyPolicyUse(used, access: access(levels: 1, connections: 0)), "Used by 1 access level")
+        XCTAssertEqual(privacyPolicyUse(used, access: access(levels: 2, connections: 1)), "Used by 2 access levels and 1 connection")
     }
 
     func testDisplayNameFallsBackToPolicy() {

@@ -1,5 +1,44 @@
 # omnesis
 
+## 0.10.4
+
+### Patch Changes
+
+- 6ae0c6f: Fix opening verified disk images during updates in the experimental Mac app. If you use the 0.10.3 app, quit it and install this update once by hand. Open the DMG for your Mac from this release and replace Omnesis in Applications. If you installed the cask, run `brew upgrade --cask --greedy omnesis-dev/tap/omnesis`. The fix takes effect for subsequent updates.
+- @omnesis/agent@0.10.4
+  - @omnesis/agent-integration@0.10.4
+  - @omnesis/cli-shared@0.10.4
+  - @omnesis/cloud-relay@0.10.4
+  - @omnesis/collector@0.10.4
+  - @omnesis/config@0.10.4
+  - @omnesis/core@0.10.4
+  - @omnesis/eval@0.10.4
+  - @omnesis/gateway@0.10.4
+  - @omnesis/gateway-client@0.10.4
+  - @omnesis/source-sdk@0.10.4
+  - @omnesis/types@0.10.4
+
+## 0.10.3
+
+### Patch Changes
+
+- bb5b7ed: Omnesis for Mac is an experimental preview. Download the DMG for Apple silicon or Intel from this release, or run `brew install --cask omnesis-dev/tap/omnesis`.
+- bb5b7ed: Switching installation methods on a busy Mac now gives launchd more time to start a replacement gateway or collector before reporting a failed restart.
+- c7998a7: The WhatsApp source now uses Baileys 7.2.4, which fixes [GHSA-gr39-hf76-ppfv](https://github.com/WhiskeySockets/Baileys/security/advisories/GHSA-gr39-hf76-ppfv): with the earlier version, anyone able to call the linked account could make WhatsApp chat identifiers resolve to a phone number of their choosing. The update does not clear a mapping forged before it was installed.
+- Updated dependencies [c7998a7]
+  - @omnesis/collector@0.10.3
+  - @omnesis/agent@0.10.3
+  - @omnesis/agent-integration@0.10.3
+  - @omnesis/cli-shared@0.10.3
+  - @omnesis/cloud-relay@0.10.3
+  - @omnesis/config@0.10.3
+  - @omnesis/core@0.10.3
+  - @omnesis/eval@0.10.3
+  - @omnesis/gateway@0.10.3
+  - @omnesis/gateway-client@0.10.3
+  - @omnesis/source-sdk@0.10.3
+  - @omnesis/types@0.10.3
+
 ## 0.10.1
 
 ### Patch Changes

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { knowledgeNodeFence } from "./storage-fence.js";
+import { isKnowledgeNodeReadable } from "./storage-fence.js";
 import { readKnowledgeNodeRow } from "./storage-read.js";
 import type Database from "better-sqlite3";
 
@@ -75,7 +75,7 @@ export function listKnowledgeNodeRevisions(
   nodeId: string,
   options: { beforeRevision?: number; limit?: number } = {},
 ): KnowledgeNodeRevision[] {
-  if (knowledgeNodeFence(db, nodeId).hidden) return [];
+  if (!isKnowledgeNodeReadable(db, nodeId)) return [];
   return db
     .prepare<
       [string, number, number],
@@ -140,7 +140,7 @@ export function listKnowledgeContentRevisionSummaries(
   nodeId: string,
   options: { beforeRevision?: number; limit?: number } = {},
 ): KnowledgeContentRevisionSummary[] {
-  if (knowledgeNodeFence(db, nodeId).hidden) return [];
+  if (!isKnowledgeNodeReadable(db, nodeId)) return [];
   return db
     .prepare<[string, number, number], KnowledgeContentRevisionSummary>(
       `

@@ -373,8 +373,9 @@ struct SourceSignInStep: View {
     }
 
     /// A browser sign-in that comes back by itself: one button, then a quiet wait that moves on when
-    /// the browser returns. The link from the browser's address bar is asked for only when the
-    /// browser cannot return here (another computer collects this source) or plainly did not.
+    /// the browser returns. When another computer collects this source the link is handed to it
+    /// instead. The link from the browser's address bar is asked for only when the browser cannot
+    /// return here or plainly did not.
     @ViewBuilder private func redirectView(_ pending: AuthSnapshot.Pending, url: URL) -> some View {
         let challenge = pending.challenge
         let provider = flow.descriptor.provider?.name ?? flow.descriptor.name
@@ -386,7 +387,9 @@ struct SourceSignInStep: View {
                 Text(.init(instructions)).font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            if openedAt == nil {
+            if elsewhere {
+                handOver(url)
+            } else if openedAt == nil {
                 Button { open(url) } label: {
                     Label("Sign in with \(provider)", systemImage: "arrow.up.forward.app")
                         .frame(maxWidth: .infinity)
@@ -399,29 +402,56 @@ struct SourceSignInStep: View {
                     .accessibilityIdentifier("source-auth-reopen")
             }
         }
-        if askForLink {
+        if elsewhere || askForLink {
             SourceFieldGroup {
-                Text(elsewhere ? "Finish the sign-in here" : "Did your browser show an error page?")
+                Text(elsewhere ? "Continue here anyway" : "Did your browser show an error page?")
                     .font(DesktopDesignTokens.Typography.body.weight(.semibold))
                 Text(elsewhere
-                    ? "\(computerName) collects this source, so your browser can’t return the sign-in to it. After you approve, your browser shows a page that doesn’t load. Copy the whole address from its address bar and paste it here."
+                    ? "The last page won’t load in this Mac’s browser. When you reach it, copy its address\(askForLink ? ", then paste it here or open it" : " and open it") in a browser on \(computerName)."
                     :
                     "If the page after you approved doesn’t load, copy the whole address from your browser’s address bar and paste it here.")
                     .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Address of that page").font(DesktopDesignTokens.Typography.secondary.weight(.medium))
-                    SecureField("Address of that page", text: binding("url")).textFieldStyle(.roundedBorder)
-                        .accessibilityLabel("Address of that page").accessibilityIdentifier("source-auth-answer")
+                if elsewhere {
+                    Button("Open the sign-in page on this Mac") { open(url) }.buttonStyle(.link)
+                        .accessibilityIdentifier("source-auth-open")
                 }
-                HStack {
-                    Spacer()
-                    Button("Continue") { Task { await flow.submitAnswer() } }
-                        .buttonStyle(DesktopButtonStyle(primary: openedAt != nil))
-                        .disabled((flow.answer["url"] ?? "").trimmingCharacters(in: .whitespaces).isEmpty)
-                        .accessibilityIdentifier("source-auth-submit")
-                }
+                if askForLink { addressField }
             }
+        }
+    }
+
+    /// A sign-in whose last page only loads on the computer that collects this source: the link goes
+    /// there, and this step moves on by itself once it is done.
+    @ViewBuilder private func handOver(_ url: URL) -> some View {
+        Label("Finish this sign-in on \(computerName)", systemImage: "exclamationmark.triangle.fill")
+            .font(DesktopDesignTokens.Typography.body.weight(.semibold)).foregroundStyle(DesktopTheme.warning)
+        Text("The last page of this sign-in only loads on \(computerName). Open this link in any browser there.")
+            .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+        Button {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(url.absoluteString, forType: .string)
+        } label: {
+            Label("Copy link", systemImage: "doc.on.doc").frame(maxWidth: .infinity)
+        }
+        .buttonStyle(DesktopButtonStyle(primary: true)).controlSize(.large).keyboardShortcut(.defaultAction)
+        .accessibilityIdentifier("source-auth-copy-link")
+        waiting("Waiting for the sign-in to finish on \(computerName)…")
+    }
+
+    @ViewBuilder private var addressField: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Address of that page").font(DesktopDesignTokens.Typography.secondary.weight(.medium))
+            SecureField("Address of that page", text: binding("url")).textFieldStyle(.roundedBorder)
+                .accessibilityLabel("Address of that page").accessibilityIdentifier("source-auth-answer")
+        }
+        HStack {
+            Spacer()
+            Button("Continue") { Task { await flow.submitAnswer() } }
+                .buttonStyle(DesktopButtonStyle(primary: openedAt != nil))
+                .disabled((flow.answer["url"] ?? "").trimmingCharacters(in: .whitespaces).isEmpty)
+                .accessibilityIdentifier("source-auth-submit")
         }
     }
 

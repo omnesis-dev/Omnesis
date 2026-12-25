@@ -108,6 +108,9 @@ struct DesktopUpdatesView: View {
                 if !store.busy { goBackMenu(update) }
             }
                 .accessibilityIdentifier("update-status")
+        case .installerOpened where store.applyingUpdate || update.currentVersion == update.targetVersion:
+            DesktopStatusCard(kind: .working, title: "Finishing the update")
+                .accessibilityIdentifier("update-status")
         case .installerOpened:
             DesktopStatusCard(
                 kind: .attention,

@@ -68,28 +68,34 @@ export function isKnowledgeOwnerReadable(db: Database.Database, id: string): boo
 }
 
 /**
- * The dependencies a node currently reads through, each with the version it
- * observed. A claim selector narrows a node to that claim's dependencies, and a
- * wiki or root claim also reads its parent claim. Binds: node id, selector kind,
- * selector id.
+ * The recursive steps from a node to the dependencies it currently reads
+ * through, each with the version it observed. A claim selector narrows a node to
+ * that claim's dependencies, and a wiki or root claim also reads its parent
+ * claim. `carried` names a leading column every step passes on unchanged.
  */
-const CURRENT_ANCESTORS_CTE = `current_ancestors(kind,id,selector_kind,selector_id,observed_version,context_parent) AS (
-      SELECT 'node', ?, ?, ?, NULL,0 UNION
-      SELECT d.target_kind,d.target_id,
+function ancestorSteps(table: string, carried?: string): string {
+  const lead = carried ? `a.${carried},` : "";
+  return `UNION
+      SELECT ${lead}d.target_kind,d.target_id,
         CASE WHEN instr(d.ref,'#claim:')>0 THEN 'claim' WHEN instr(d.ref,'#field:')>0 THEN 'field' ELSE NULL END,
         CASE WHEN instr(d.ref,'#claim:')>0 THEN substr(d.ref,instr(d.ref,'#claim:')+7) WHEN instr(d.ref,'#field:')>0 THEN substr(d.ref,instr(d.ref,'#field:')+7) ELSE NULL END,
         d.input_version_json,0
-      FROM knowledge_dependencies d JOIN current_ancestors a ON a.kind='node' AND d.node_id=a.id
+      FROM knowledge_dependencies d JOIN ${table} a ON a.kind='node' AND d.node_id=a.id
       WHERE d.relation!='context' AND (a.selector_kind IS NULL OR (a.selector_kind='claim' AND d.claim_id=a.selector_id))
       UNION
-      SELECT 'node',a.id,'claim',c.parent_id,NULL,1
-      FROM current_ancestors a JOIN knowledge_claims c ON c.node_id=a.id AND c.id=a.selector_id
+      SELECT ${lead}'node',a.id,'claim',c.parent_id,NULL,1
+      FROM ${table} a JOIN knowledge_claims c ON c.node_id=a.id AND c.id=a.selector_id
       JOIN knowledge_nodes context_node ON context_node.id=a.id
       WHERE a.kind='node' AND a.selector_kind='claim' AND c.parent_id IS NOT NULL
-        AND context_node.kind IN ('wiki','root')
+        AND context_node.kind IN ('wiki','root')`;
+}
+
+/** One node's current ancestors. Binds: node id, selector kind, selector id. */
+const CURRENT_ANCESTORS_CTE = `current_ancestors(kind,id,selector_kind,selector_id,observed_version,context_parent) AS (
+      SELECT 'node', ?, ?, ?, NULL,0 ${ancestorSteps("current_ancestors")}
     )`;
 
-/** Joins that let {@link STALE_ANCESTOR_CONDITION} read a current ancestor `a`. */
+/** Joins that let the stale conditions read a current ancestor `a`. */
 const STALE_ANCESTOR_JOINS = `
         LEFT JOIN documents doc ON a.kind='source' AND doc.id=a.id
         LEFT JOIN knowledge_source_revisions tombstone ON a.kind='source' AND tombstone.document_id=a.id AND tombstone.deleted=1
@@ -100,28 +106,31 @@ const OWNER_UPDATE_PENDING = `EXISTS(SELECT 1 FROM knowledge_owner_changes o WHE
 
 /**
  * A current ancestor that changed since the node observed it: a source document
- * whose revision moved or which is gone, a claim or node that changed meaning, is
- * itself stale or was deleted, or an owner with an update not yet mirrored. Binds: the
- * candidate node's id, which is never stale on account of its own validity.
+ * whose revision moved or which is gone, a claim or node that changed meaning or
+ * was deleted, a claim that is itself stale, or an owner with an update not yet
+ * mirrored.
  */
-const STALE_ANCESTOR_CONDITION = `(a.kind='source' AND (doc.id IS NULL OR tombstone.document_id IS NOT NULL OR ${knowledgeSourceRevisionSql("doc")} IS NOT json_extract(a.observed_version,'$')))
+const CHANGED_ANCESTOR_CONDITION = `(a.kind='source' AND (doc.id IS NULL OR tombstone.document_id IS NOT NULL OR ${knowledgeSourceRevisionSql("doc")} IS NOT json_extract(a.observed_version,'$')))
           OR (a.kind='node' AND a.selector_kind='claim' AND (c.id IS NULL OR c.verification='stale' OR (a.context_parent=1 AND (c.verification!='verified' OR c.epistemic_status!='asserted' OR c.verifier IS NOT '${CONTEXTUAL_VERIFIER}')) OR (a.observed_version IS NOT NULL AND c.meaning_revision IS NOT json_extract(a.observed_version,'$'))))
-          OR (a.kind='node' AND a.selector_kind IS NOT 'claim' AND ((a.observed_version IS NOT NULL AND n.meaning_revision IS NOT json_extract(a.observed_version,'$')) OR (a.selector_kind IS NULL AND n.validity='stale' AND n.id!=?)))
+          OR (a.kind='node' AND a.selector_kind IS NOT 'claim' AND a.observed_version IS NOT NULL AND n.meaning_revision IS NOT json_extract(a.observed_version,'$'))
           OR (a.kind='node' AND n.id IS NULL)
           OR (a.kind='node' AND ${OWNER_UPDATE_PENDING})`;
 
-/** The node bound as `seed`, with the related loops whose deletion hides it. Binds: node id. */
-function hiddenRecordsCte(db: Database.Database): string {
-  return `seed(id) AS (SELECT ?),
-    records(id) AS (
-      SELECT id FROM seed
-      ${relatedLoopPrivacyEdges(db, "(SELECT id FROM seed)")}
-    )`;
-}
+/** A whole node stored stale: it makes every node that reads it stale, except itself. */
+const STORED_STALE_ANCESTOR_CONDITION = `(a.kind='node' AND a.selector_kind IS NULL AND n.validity='stale')`;
 
-const HIDDEN_RECORDS_EXISTS = `EXISTS(SELECT 1 FROM records a LEFT JOIN knowledge_nodes n ON n.id=a.id
+/** Binds: the candidate node's id, which is never stale on account of its own validity. */
+const STALE_ANCESTOR_CONDITION = `${CHANGED_ANCESTOR_CONDITION}
+          OR (${STORED_STALE_ANCESTOR_CONDITION} AND n.id!=?)`;
+
+/** Whether the node a trusted SQL column names is hidden; a missing node is. */
+function hiddenNodeSql(db: Database.Database, idColumn: string): string {
+  return `EXISTS (
+      WITH records(id) AS (SELECT ${idColumn} ${relatedLoopPrivacyEdges(db, idColumn)})
+      SELECT 1 FROM records a LEFT JOIN knowledge_nodes n ON n.id=a.id
         LEFT JOIN knowledge_node_tombstones t ON t.id=a.id
         WHERE ${HIDDEN_RECORD_CONDITION})`;
+}
 
 /**
  * Whether one node is hidden (itself deleted or being erased) and whether it is
@@ -139,10 +148,9 @@ export function knowledgeNodeFence(
       { hidden: number; stale: number }
     >(
       `
-    WITH RECURSIVE
-    ${hiddenRecordsCte(db)},
+    WITH RECURSIVE candidate(id) AS (SELECT ?),
     ${CURRENT_ANCESTORS_CTE} SELECT
-      ${HIDDEN_RECORDS_EXISTS} AS hidden,
+      (SELECT ${hiddenNodeSql(db, "candidate.id")} FROM candidate) AS hidden,
       EXISTS(SELECT 1 FROM current_ancestors a ${STALE_ANCESTOR_JOINS}
         WHERE ${STALE_ANCESTOR_CONDITION})
  AS stale
@@ -150,6 +158,58 @@ export function knowledgeNodeFence(
     )
     .get(id, id, selector?.kind ?? null, selector?.id ?? null, id)!;
   return { hidden: !!result.hidden, stale: !!result.stale };
+}
+
+/** A node, or one claim or field of it, whose fence is asked for. */
+export interface KnowledgeFenceTarget {
+  id: string;
+  selector?: { kind: "claim" | "field"; id: string };
+}
+
+/**
+ * {@link knowledgeNodeFence} for each target, in order, read in one statement.
+ * Each distinct ancestor is judged once however many targets reach it, so the
+ * claims of one page, or a list of pages, cost one pass over what they cite.
+ */
+export function knowledgeNodeFences(
+  db: Database.Database,
+  targets: readonly KnowledgeFenceTarget[],
+): Array<{ hidden: boolean; stale: boolean }> {
+  if (targets.length === 0) return [];
+  return db
+    .prepare<[string], { hidden: number; stale: number }>(
+      `
+    WITH RECURSIVE
+    wanted(target,node_id,selector_kind,selector_id) AS MATERIALIZED (
+      SELECT key,json_extract(value,'$[0]'),json_extract(value,'$[1]'),json_extract(value,'$[2]') FROM json_each(?)
+    ),
+    reached(target,kind,id,selector_kind,selector_id,observed_version,context_parent) AS MATERIALIZED (
+      SELECT target,'node',node_id,selector_kind,selector_id,NULL,0 FROM wanted ${ancestorSteps("reached", "target")}
+    ),
+    judged AS MATERIALIZED (
+      SELECT a.*,
+        COALESCE(${CHANGED_ANCESTOR_CONDITION},0) AS changed,
+        COALESCE(${STORED_STALE_ANCESTOR_CONDITION},0) AS stored_stale
+      FROM (SELECT DISTINCT kind,id,selector_kind,selector_id,observed_version,context_parent FROM reached) a
+        ${STALE_ANCESTOR_JOINS}
+    ),
+    stale(target) AS MATERIALIZED (
+      SELECT r.target FROM judged j JOIN reached r ON r.id=j.id AND r.kind=j.kind
+        AND r.context_parent=j.context_parent AND r.selector_kind IS j.selector_kind
+        AND r.selector_id IS j.selector_id AND r.observed_version IS j.observed_version
+      JOIN wanted w ON w.target=r.target
+      WHERE j.changed OR (j.stored_stale AND r.id!=w.node_id)
+    )
+    SELECT ${hiddenNodeSql(db, "w.node_id")} AS hidden,
+      w.target IN (SELECT target FROM stale) AS stale
+    FROM wanted w ORDER BY w.target`,
+    )
+    .all(
+      JSON.stringify(
+        targets.map(({ id, selector }) => [id, selector?.kind ?? null, selector?.id ?? null]),
+      ),
+    )
+    .map((row) => ({ hidden: !!row.hidden, stale: !!row.stale }));
 }
 
 export type KnowledgeStaleAncestorCause =
@@ -195,6 +255,7 @@ export function knowledgeNodeStaleAncestors(
     items: rows.map((row) => ({ kind: row.kind, id: row.id, cause: row.cause })),
   };
 }
+
 /**
  * Not hidden, by the same rule as {@link knowledgeNodeFence}, without walking
  * the node's ancestors for staleness, which readability never depends on.
@@ -202,7 +263,7 @@ export function knowledgeNodeStaleAncestors(
 export function isKnowledgeNodeReadable(db: Database.Database, id: string): boolean {
   return !db
     .prepare<[string], { hidden: number }>(
-      `WITH ${hiddenRecordsCte(db)} SELECT ${HIDDEN_RECORDS_EXISTS} AS hidden`,
+      `SELECT ${hiddenNodeSql(db, "candidate.id")} AS hidden FROM (SELECT ? AS id) candidate`,
     )
     .get(id)!.hidden;
 }

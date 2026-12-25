@@ -326,9 +326,9 @@ describe("SyncEngine status tracking", () => {
   // Rollback path — when the optimistic synchronous
   // claim flipped state to "syncing" but the auth-check then
   // resolved to `false` (provider not authenticated), the source
-  // must roll back to "idle" so the next tick can retry. Without
-  // the rollback the source would stay stuck in "syncing" forever.
-  test("triggerSync rolls back to idle when provider.credentialState() resolves false", async () => {
+  // must ask for a sign-in. Left as it was claimed, it would stay
+  // stuck in "syncing" forever.
+  test("triggerSync asks for a sign-in when provider.credentialState() resolves false", async () => {
     let syncCallCount = 0;
     const source = makeSource("test-source", "google:a@b.com", async () => {
       syncCallCount += 1;
@@ -342,12 +342,12 @@ describe("SyncEngine status tracking", () => {
     expect(result.triggered).toEqual(["test-source"]);
 
     // Drain the microtask queue so `provider.credentialState()`
-    // resolves and the rollback arm runs.
+    // resolves and the claim is settled.
     await new Promise((r) => setImmediate(r));
 
     expect(syncCallCount).toBe(0);
     const status = engine.getStatuses().find((s) => s.sourceId === "test-source");
-    expect(status?.state).toBe("idle");
+    expect(status?.state).toBe("needs-auth");
   });
 
   // Rollback path — when `isAuthenticated()` rejects
@@ -1359,6 +1359,20 @@ describe("SyncEngine push registrations are released when a source stops", () =>
     expect(registrations(), "and only one").toBe(2);
   });
 
+  test("signing in again moves both callbacks to the source that replaced the old one", async () => {
+    const before = pushSource("push:one");
+    engine.registerProvider(makeProvider("push-test", true, [before.source]));
+    await engine.startSyncLoop();
+
+    const after = pushSource("push:one");
+    engine.registerProvider(makeProvider("push-test", true, [after.source]));
+    await engine.startSourceSyncLoops([after.source]);
+
+    expect(before.live()).toEqual({ push: false, error: false });
+    expect(after.live()).toEqual({ push: true, error: true });
+    expect(after.registrations()).toBe(1);
+  });
+
   test("a source that returns no handle still works", async () => {
     // Returning one is optional: a source written before there was anything to
     // return is wired for the process's lifetime, exactly as it was.
@@ -1769,9 +1783,7 @@ describe("SyncEngine onSourceError", () => {
     await vi.waitFor(() => expect(state()).toBe("idle"));
   });
 
-  test("an unlinked device reported as an error parks as needs-auth on the next tick", async () => {
-    // The report leaves the source scheduled; the tick's credential check is
-    // what keeps a failure that cannot heal by itself in front of the operator.
+  test("an unlinked device reported as an error parks as needs-auth at once", async () => {
     vi.useFakeTimers();
     vi.spyOn(Math, "random").mockReturnValue(0);
     try {
@@ -1795,14 +1807,35 @@ describe("SyncEngine onSourceError", () => {
 
       credential = "unlinked";
       reportError!("WhatsApp logged out — device was unlinked");
-      expect(engine.getStatuses()[0].state).toBe("error");
+      await vi.advanceTimersByTimeAsync(0);
+      expect(engine.getStatuses()[0].state).toBe("needs-auth");
 
+      // The next tick finds it the same way.
       await vi.advanceTimersByTimeAsync(60_000);
       expect(engine.getStatuses()[0].state).toBe("needs-auth");
     } finally {
       vi.restoreAllMocks();
       vi.useRealTimers();
     }
+  });
+
+  test("a reported error with a working credential stays an error", async () => {
+    let reportError: ((error: string) => void) | undefined;
+    const source = makeSource("wa:dropped", "whatsapp", async () => ({
+      documents: [],
+      deletedExternalIds: [],
+      cursor: {},
+      hasMore: false,
+    }));
+    source.instance.onSourceError = (cb) => {
+      reportError = cb;
+    };
+    engine.registerProvider(makeProvider("whatsapp", true, [source]));
+    await engine.startSyncLoop({}, { skipInitialSync: true });
+
+    reportError!("Connection dropped");
+    await new Promise((r) => setImmediate(r));
+    expect(engine.getStatuses()[0].state).toBe("error");
   });
 
   test("source error does not affect disabled sources", async () => {

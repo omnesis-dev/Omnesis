@@ -20,8 +20,8 @@ import dev.omnesis.android.transport.dto.AccessPendingRequest
 import dev.omnesis.android.ui.access.AccessPendingRequestBanner
 import dev.omnesis.android.ui.access.PairingRequestBanner
 import dev.omnesis.android.access.PairingRequestBannerOffer
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
+import dev.omnesis.android.ui.home.HomeNotice
+import dev.omnesis.android.ui.home.HomeNotices
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import org.junit.Test
@@ -59,14 +59,17 @@ class AccessPendingBannerScreenshotTest {
     @Test fun pairing_banner_dark() = capture("pairing_request_banner_dark", true) { pairingBanner(1) }
     @Test fun pairing_banner_several_dark() = capture("pairing_request_banner_several_dark", true) { pairingBanner(3) }
 
-    /** Both kinds of request waiting at once: the banners stack, neither covers the other. */
-    @Test
-    @Config(sdk = [34], qualifiers = "w411dp-h320dp-xxhdpi")
-    fun both_banners_dark() = capture("pending_banners_both_dark", true) { both() }
+    /** Both kinds of request waiting at once: the more urgent one, and the other once it is asked for. */
+    @Test fun both_folded_dark() = capture("pending_banners_folded_dark", true) { both(showsAll = false) }
+    @Test fun both_folded_light() = capture("pending_banners_folded_light", false) { both(showsAll = false) }
 
     @Test
-    @Config(sdk = [34], qualifiers = "w411dp-h320dp-xxhdpi")
-    fun both_banners_light() = capture("pending_banners_both_light", false) { both() }
+    @Config(sdk = [34], qualifiers = "w411dp-h400dp-xxhdpi")
+    fun both_banners_dark() = capture("pending_banners_both_dark", true) { both(showsAll = true) }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w411dp-h400dp-xxhdpi")
+    fun both_banners_light() = capture("pending_banners_both_light", false) { both(showsAll = true) }
 
     @Test
     @Config(sdk = [34], qualifiers = "w411dp-h420dp-xxhdpi")
@@ -83,13 +86,15 @@ class AccessPendingBannerScreenshotTest {
     }
 
     @Composable
-    private fun both() {
-        Column(
-            Modifier.fillMaxSize().background(OmTheme.colors.bgPrimary).padding(OmSpacing.md),
-            verticalArrangement = Arrangement.spacedBy(OmSpacing.sm),
-        ) {
-            AccessPendingRequestBanner(offer = one, onReview = {}, onDismiss = {})
-            PairingRequestBanner(offer = PairingRequestBannerOffer(2), onReview = {}, onDismiss = {})
+    private fun both(showsAll: Boolean) {
+        Box(Modifier.fillMaxSize().background(OmTheme.colors.bgPrimary)) {
+            HomeNotices(
+                listOf(
+                    HomeNotice("access") { AccessPendingRequestBanner(offer = one, onReview = {}, onDismiss = {}) },
+                    HomeNotice("pairing") { PairingRequestBanner(offer = PairingRequestBannerOffer(2), onReview = {}, onDismiss = {}) },
+                ),
+                startExpanded = showsAll,
+            )
         }
     }
 

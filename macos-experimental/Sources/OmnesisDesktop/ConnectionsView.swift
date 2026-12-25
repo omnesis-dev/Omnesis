@@ -137,16 +137,7 @@ struct DesktopAssistantsView: View {
             connected
         }
         .desktopPage(isPresented: $choosingAssistant) { DesktopAssistantPicker(context: context).environment(store) }
-        .desktopPage(item: $openedAnswer) { approval in DesktopHeldAnswerView(approval: approval).environment(store) }
-        .desktopPage(item: $openedConnection) { request in
-            DesktopConnectAssistantView(kind: .other, context: context, waiting: request).environment(store)
-        }
-        .desktopPage(item: $openedWatch) { decision in
-            switch decision {
-            case .request(let request): DesktopWatchRequestView(request: request).environment(store)
-            case .change(let change): DesktopWatchChangeView(change: change).environment(store)
-            }
-        }
+        .desktopDecidesApprovals(answer: $openedAnswer, connection: $openedConnection, watch: $openedWatch, context: context)
         .desktopPage(item: $editingLevel) { selection in
             DesktopLevelEditor(selection: selection, context: context) {
                 if let context { await connections.load(context: context) }

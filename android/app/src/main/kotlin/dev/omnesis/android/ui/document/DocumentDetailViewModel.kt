@@ -15,6 +15,7 @@ import dev.omnesis.android.sources.SourceCatalog
 import dev.omnesis.android.transport.dto.Annotation
 import dev.omnesis.android.transport.dto.AnnotationsResponse
 import dev.omnesis.android.transport.dto.DocumentAttachment
+import dev.omnesis.android.transport.dto.DocumentDate
 import dev.omnesis.android.transport.dto.DocumentDetail
 import dev.omnesis.android.transport.dto.DocumentEventTrail
 import dev.omnesis.android.transport.dto.DocumentFilterDetails
@@ -79,6 +80,8 @@ class DocumentDetailViewModel @Inject constructor(
         // The agent's durable LLM observations grounded on this doc ("Enriched by Omnesis").
         // Empty when no observations exist or the endpoint is unavailable.
         val annotations: List<Annotation> = emptyList(),
+        /** Dates the gateway found in the text. Empty when it found none or does not serve them. */
+        val dates: List<DocumentDate> = emptyList(),
         val outboundRefsPaging: CursorPagingState = CursorPagingState(),
         val inboundRefsPaging: CursorPagingState = CursorPagingState(),
         val nearDupesPaging: CursorPagingState = CursorPagingState(),
@@ -163,6 +166,9 @@ class DocumentDetailViewModel @Inject constructor(
                         runCatching { s.search.documentAnnotations(documentId) }
                             .getOrNull() ?: AnnotationsResponse()
                     }
+                    val datesDeferred = async {
+                        runCatching { s.search.documentDates(documentId) }.getOrDefault(emptyList())
+                    }
                     // Owner-only; an older gateway without the route simply shows no filter details.
                     val filterDetailsDeferred = async {
                         if (owner) runCatching { s.admin.documentFilterDetails(documentId) }.getOrNull() else null
@@ -196,6 +202,7 @@ class DocumentDetailViewModel @Inject constructor(
                         refs = refs,
                         nearDupes = nearDupes,
                         annotations = annotationPage.annotations,
+                        dates = datesDeferred.await(),
                         outboundRefsPaging = CursorPagingState(
                             nextCursor = refs?.outboundPageInfo?.nextCursor,
                         ),

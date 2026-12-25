@@ -24,6 +24,7 @@ import {
 import { basename, dirname, join } from "node:path";
 import Database from "better-sqlite3-multiple-ciphers";
 import { fsyncDirSync, fsyncFileSync, storageKeyHex } from "@omnesis/core";
+import { applySqliteKey } from "./sqlite-key.js";
 
 export type EncryptedSqliteDatabase = Database.Database;
 
@@ -58,9 +59,7 @@ export function openEncryptedSqlite(
 }
 
 export function keySqliteDb(db: EncryptedSqliteDatabase, key: Buffer): void {
-  db.pragma("cipher='sqlcipher'");
-  db.pragma("legacy=4");
-  db.pragma(`key='${storageKeyHex(key)}'`);
+  applySqliteKey(db, storageKeyHex(key));
 }
 
 /**

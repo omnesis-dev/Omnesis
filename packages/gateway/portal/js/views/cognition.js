@@ -442,8 +442,7 @@ export function LoadState({ loading, error, suppressed, onRetry }) {
 // ── Brain feature gate ─────────────────────────────────────────────
 //
 // Read-only `/admin/brain/*` history serves whenever the feature is
-// visible, even while the Brain is inactive (no background-agent model
-// assigned) — past loops, runs, observations and notes are audit history, not
+// visible, even while the Brain is inactive (no usable model) — past loops, runs, observations and notes are audit history, not
 // live engine state. So each tab that reads them checks `GET /status`
 // first: when the gate says inactive the tab renders its stored items
 // beneath the notice below instead of hiding them; on an empty store the

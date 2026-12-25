@@ -44,7 +44,9 @@ approval or removes it from the app.
 
 In the portal, open **Settings → Access**, then choose **Configure hook** in
 the page header. The configuration page is
-`/portal/settings/access/approval-hook`. Enter the service's HTTPS webhook URL,
+`/portal/settings/access/approval-hook`. The iPhone and Android apps offer the
+same settings under **Settings → Policies → Approval hook**, over an HTTPS
+connection to the gateway. Enter the service's HTTPS webhook URL,
 then choose bearer-only authentication or bearer plus a signature. For signed
 mode, paste the service's PEM-encoded Ed25519 public key. Its private key stays
 with the service.

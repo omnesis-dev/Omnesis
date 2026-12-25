@@ -24,8 +24,9 @@ enum ModelsPreviewData {
         CapabilityMeta(
             role: "privacy-reviewer",
             title: "Privacy reviewer",
-            description: "Reviews answers before they leave the Omnesis sandbox.",
-            icon: "shield-check"
+            description: "Checks answers before sharing them. Uses the Agent model unless you choose another model here.",
+            icon: "shield-check",
+            fallbackRole: "agent"
         ),
         CapabilityMeta(
             role: "transcriber",
@@ -43,17 +44,35 @@ enum ModelsPreviewData {
         ),
         CapabilityMeta(
             role: "background-agent",
-            title: "Background agent",
-            description: "The model for everything Omnesis does headlessly: keeping tasks current and writing the morning brief.",
+            title: "Brain agent",
+            description: "Handles background work when the Brain is enabled. Uses the Agent model by default.",
             icon: "bot",
-            section: "cognition"
+            section: "cognition",
+            fallbackRole: "agent"
+        ),
+        CapabilityMeta(
+            role: "watch-compiler",
+            title: "Watch compiler",
+            description: "Turns requests into Watches. Uses the Agent model by default.",
+            icon: "scan-search",
+            section: "cognition",
+            fallbackRole: "agent"
+        ),
+        CapabilityMeta(
+            role: "watch-judge",
+            title: "Watch judge",
+            description: "Reviews evidence for Watches. Uses the Agent model by default.",
+            icon: "scan-search",
+            section: "cognition",
+            fallbackRole: "agent"
         ),
         CapabilityMeta(
             role: "entailment-verifier",
             title: "Entailment verifier",
-            description: "Checks that a memory claim is supported by its quoted evidence before it persists.",
+            description: "Checks memory claims against their evidence. Uses the Agent model by default.",
             icon: "shield-check",
-            section: "cognition"
+            section: "cognition",
+            fallbackRole: "agent"
         ),
         CapabilityMeta(
             role: "decision",
@@ -65,12 +84,19 @@ enum ModelsPreviewData {
         ),
     ]
 
-    static func overview(health: ModelHealth? = nil) -> ModelsOverview {
-        ModelsOverview(
-            assignmentDisplays: assignmentDisplays(),
+    static func overview(health: ModelHealth? = nil, reviewerOverride: Bool = false) -> ModelsOverview {
+        var displays = assignmentDisplays()
+        var assignments = inference().assignments
+        for cap in capabilities where cap.defaultsToAgent {
+            if reviewerOverride, cap.role == "privacy-reviewer" { continue }
+            displays[cap.role] = displays["agent"]
+            assignments[cap.role] = assignments["agent"]
+        }
+        return ModelsOverview(
+            assignmentDisplays: displays,
             capabilities: capabilities,
             inference: InferenceOverview(
-                backends: inference().backends, assignments: inference().assignments, health: health
+                backends: inference().backends, assignments: assignments, health: health
             ),
             catalog: catalog(),
             installed: [ManifestEntry(id: "nomic-embed-text-v1.5.Q8_0")],
@@ -79,11 +105,41 @@ enum ModelsPreviewData {
             decisionProviders: DecisionPreviewData.decisionProviders,
             modelControls: ["openai/gpt-example-frontier": PreviewMocks.modelReasoningControls],
             modelSettings: [
+                "background-agent": ModelSettings(assignment: nil, values: ModelBehaviorValues()),
+                "watch-compiler": ModelSettings(assignment: nil, values: ModelBehaviorValues()),
+                "watch-judge": ModelSettings(assignment: nil, values: ModelBehaviorValues()),
+                "entailment-verifier": ModelSettings(assignment: nil, values: ModelBehaviorValues()),
+                "privacy-reviewer": ModelSettings(
+                    assignment: reviewerOverride ? "codex/gpt-example-mini" : nil,
+                    values: ModelBehaviorValues()
+                ),
                 "agent": ModelSettings(
                     assignment: "openai/gpt-example-frontier",
                     values: PreviewMocks.modelReasoningValues
                 ),
             ]
+        )
+    }
+
+    static func agentChoices(overridden: Bool) -> ModelsOverview {
+        let base = overview(reviewerOverride: overridden)
+        var displays = base.assignmentDisplays
+        var assignments = base.inference.assignments
+        var settings = base.modelSettings
+        let roles = capabilities.filter { $0.role == "agent" || $0.defaultsToAgent }
+        for cap in roles where cap.defaultsToAgent {
+            displays[cap.role] = displays["privacy-reviewer"]
+            assignments[cap.role] = assignments["privacy-reviewer"]
+            settings[cap.role] = settings["privacy-reviewer"]
+        }
+        return ModelsOverview(
+            assignmentDisplays: displays,
+            capabilities: roles,
+            inference: InferenceOverview(backends: base.inference.backends, codex: base.inference.codex, assignments: assignments),
+            catalog: base.catalog,
+            installed: base.installed,
+            modelControls: base.modelControls,
+            modelSettings: settings
         )
     }
 
@@ -145,7 +201,7 @@ enum ModelsPreviewData {
             "privacy-reviewer": ModelDisplay(
                 providerId: "codex",
                 providerLabel: "Codex",
-                modelName: "GPT Example Frontier",
+                modelName: "GPT Example Mini",
                 available: true,
                 configured: true
             ),
@@ -154,13 +210,6 @@ enum ModelsPreviewData {
                 providerLabel: "Studio Northstar",
                 modelName: "dots-ocr",
                 available: false,
-                configured: true
-            ),
-            "background-agent": ModelDisplay(
-                providerId: "codex",
-                providerLabel: "Codex",
-                modelName: "GPT Example Frontier",
-                available: true,
                 configured: true
             ),
             "decision": ModelDisplay(
@@ -256,8 +305,6 @@ enum ModelsPreviewData {
                 "privacy-reviewer": ResolvedAssignment(kind: "codex", available: true),
                 "transcriber": ResolvedAssignment(kind: "unresolved"),
                 "ocr": ResolvedAssignment(kind: "http", available: false, reason: "Backend unreachable"),
-                "background-agent": ResolvedAssignment(kind: "codex", available: true),
-                "entailment-verifier": ResolvedAssignment(kind: "unresolved"),
                 "decision": ResolvedAssignment(kind: "typesafe", available: true, model: "jev-example", hasApiKey: true),
             ]
         )
@@ -367,6 +414,24 @@ enum ModelsPreviewData {
             ),
         ]
     }
+}
+
+@available(iOS 17.0, *)
+#Preview("Models — Agent overrides") {
+    NavigationStack {
+        ModelsView(previewOverview: ModelsPreviewData.agentChoices(overridden: true))
+            .environment(AppStore.preview())
+    }
+}
+
+@available(iOS 17.0, *)
+#Preview("ModelPickerSheet — privacy override") {
+    ModelPickerSheet(
+        cap: ModelsPreviewData.capabilities.first { $0.role == "privacy-reviewer" }!,
+        overview: ModelsPreviewData.overview(reviewerOverride: true),
+        system: ModelsPreviewData.systemInfo(),
+        currentlyConfigured: true
+    )
 }
 
 #endif

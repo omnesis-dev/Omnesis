@@ -8,8 +8,11 @@ struct AccessLevelUsage: Equatable {
     var connectionCount: Int
     var connections: [String]
     var integrations: [String]
+    /// How many agents and defaults of agent hosts get the level.
+    var hostUses = 0
 
-    init(level: AccessLevelSummary, overview: AccessOverview) {
+    init(level: AccessLevelSummary, overview: AccessOverview, hostUses: Int = 0) {
+        self.hostUses = hostUses
         connectionCount = level.connectionCount
         let names = overview.principals.filter { $0.revokedAt == nil }.flatMap { principal in
             principal.grants.filter { $0.revokedAt == nil && $0.levelId == level.id }.map { _ in principal.name }
@@ -33,7 +36,11 @@ struct AccessLevelUsage: Equatable {
 
     /// Why the level cannot be deleted yet, or nil when nothing uses it.
     var deletionBlock: String? {
-        guard inUse else { return nil }
+        guard inUse else {
+            return hostUses == 0
+                ? nil
+                : String(localized: "Move the agent host grants and defaults that use it to another level first.")
+        }
         if integrations.isEmpty { return String(localized: "Move or remove its connections first.") }
         if connectionCount == 0 { return String(localized: "Move its integrations to another access level first.") }
         return accessLevelInUseDeletionMessage
@@ -44,6 +51,8 @@ struct AccessLevelUsage: Equatable {
 /// was last used and whether it is live access right now. The portal's Connected agents rows carry the same facts.
 struct AccessLevelConnection: Equatable, Identifiable {
     let id: String
+    /// The connection the row opens; `id` names its access.
+    let connectionId: String
     let name: String
     /// The name the app reported for itself on the connection's most recently used sign-in that carries one.
     let clientName: String?
@@ -51,12 +60,30 @@ struct AccessLevelConnection: Equatable, Identifiable {
     /// Whether the connection can read now: its permissions have not expired and one of its sign-ins is active,
     /// or it was approved and has not signed in yet. A signed-out, pending or expired connection is not.
     let isActive: Bool
+    /// Why it is not, in a word or two.
+    var inactiveLabel: String?
 
-    /// "Signed in from <app> · Last used <when>", or only the last use when no sign-in names its app.
+    /// What it is waiting for when it cannot read, then "Signed in from <app> · Last used <when>", or only the last use when no sign-in
+    /// names its app.
     var detail: String {
-        let used = AccessConnectionCopy.lastUsed(lastUsedAt)
-        guard let clientName else { return used }
-        return AccessConnectionCopy.signedInFrom(clientName) + " · " + used
+        [isActive ? nil : inactiveLabel, clientName.map(AccessConnectionCopy.signedInFrom), AccessConnectionCopy.lastUsed(lastUsedAt)]
+            .compactMap(\.self)
+            .joined(separator: " · ")
+    }
+}
+
+extension AccessLevelConnection {
+    /// A connection the Access page lists under no level.
+    init(detail: AccessConnectionDetail) {
+        self.init(
+            id: detail.grant.id,
+            connectionId: detail.id,
+            name: detail.name,
+            clientName: detail.clientName,
+            lastUsedAt: detail.lastUsedAt,
+            isActive: detail.state == .active || (detail.state == .pending && detail.signIns.isEmpty),
+            inactiveLabel: detail.state.label
+        )
     }
 }
 
@@ -72,10 +99,12 @@ func accessLevelConnections(level: AccessLevelSummary, overview: AccessOverview,
             let signedIn = signIns.isEmpty ? grant.credentials.isEmpty : signIns.contains { $0.status != "pending" }
             return AccessLevelConnection(
                 id: grant.id,
+                connectionId: principal.id,
                 name: principal.name,
                 clientName: clientName,
                 lastUsedAt: signIns.compactMap(\.lastUsedAt).max(),
-                isActive: !expired && signedIn
+                isActive: !expired && signedIn,
+                inactiveLabel: AccessConnectionDetail(id: principal.id, overview: overview, nowMillis: nowMillis)?.state.label
             )
         }
     }

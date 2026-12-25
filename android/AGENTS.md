@@ -94,6 +94,19 @@ the verify run's diff/actual/compare artifacts go to the gitignored
 must `Read` it and self-critique it before committing, or an already-wrong first
 render becomes the baseline and the bug is locked in.
 
+### Page layout
+
+Settings and every page that manages one thing share one layout, built from `app/src/main/kotlin/dev/omnesis/android/ui/common/GroupedPage.kt`:
+
+- One background per page, sheets included; rows sit on raised groups, never on two tones.
+- What the page is about stands on the background in a `PageHeader` (name, status, one sentence). Groups follow in the
+  order the owner needs them: a problem and its fix, the main content, everyday actions, occasional ones, technical
+  details behind one row, and what cannot be undone alone at the end.
+- Hairlines run between rows of a group only, from the row's text to the same inset on the right, with none after the
+  last row, beside a heading or around a card inside a card.
+- At most one filled button. Cancel is neutral; red is for what takes something away.
+- A chevron means that a page opens. A result or an error appears next to what was pressed.
+
 ### Bridging the screenshot loop from a non-macOS box
 
 The Android SDK + AGP-downloaded `aapt2` ship only for `linux-x86_64` and macOS —
@@ -179,6 +192,12 @@ Android JVM CI failures retain XML and HTML reports as `android-jvm-failures`.
   `scripts/run-android-e2e.sh` boots a synth gateway on a high port and runs the real
   transport clients against it on the **host JVM** (`:core-transport` unit tests, no
   emulator), reaching it at `https://localhost:<port>` with the leaf certificate pinned.
+  The `*LiveE2ETest` classes in `core-transport/.../transport/e2e/` cover one area each;
+  `LiveGateway` hands them the paired phone and the ids of what
+  `scripts/ci/native-live-fixture.sh` made beside the universe (agent connections,
+  watches, recordings, a conversation and two computers to add sources on). A new
+  client method gets a case there, a new class goes in the script's `run_suite` list,
+  and a write puts back what it changed.
   A green E2E is a **per-phase gate**.
 
 ### Tier B — instrumented Health Connect round-trip

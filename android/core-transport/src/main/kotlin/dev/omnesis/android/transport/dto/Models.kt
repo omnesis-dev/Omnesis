@@ -194,6 +194,8 @@ data class CapabilityMeta(
      * or null when an ordinary model serves it. Null on older gateways.
      */
     val backendFamily: String? = null,
+    /** Capability supplying the model when no override is saved. */
+    val fallbackRole: String? = null,
 ) {
     /**
      * Whether the ordinary model picker can assign the role. A role served by a
@@ -213,6 +215,8 @@ data class InferenceOverview(
     val backends: Map<String, BackendStatus> = emptyMap(),
     /** Experimental Codex backend status; present only when the gateway exposes it. */
     val codex: CodexBackendStatus? = null,
+    /** Claude Code on the gateway's computer. Absent on older gateways. */
+    val claudeCode: ClaudeCodeBackendStatus? = null,
     val assignments: Map<String, ResolvedAssignment> = emptyMap(),
     val health: ModelHealth = ModelHealth(),
     /**

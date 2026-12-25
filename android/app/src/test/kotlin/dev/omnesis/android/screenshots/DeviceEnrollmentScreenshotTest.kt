@@ -22,7 +22,7 @@ import dev.omnesis.android.pairing.GatewayPairingApprovalController
 import dev.omnesis.android.transport.dto.DeviceEnrollmentRecord
 import dev.omnesis.android.transport.dto.DeviceRecord
 import dev.omnesis.android.transport.dto.GatewayPairingApprovalRequest
-import dev.omnesis.android.ui.devices.DeviceCard
+import dev.omnesis.android.ui.devices.DevicePage
 import dev.omnesis.android.ui.devices.DeviceApprovalsContent
 import dev.omnesis.android.ui.common.Loadable
 import dev.omnesis.android.ui.pairing.AccountCloudPairingPane
@@ -64,21 +64,17 @@ class DeviceEnrollmentScreenshotTest {
     private val device = DeviceRecord(id = "device-a", name = "Maya's Phone", kind = "android", pairedAt = NOW - HOUR, lastSeenAt = NOW - HOUR, online = false)
 
     @Test fun device_joined_automatically() = capture("device-automatic") {
-        Padded {
-            DeviceCard(
-                device.copy(enrollment = DeviceEnrollmentRecord("automatic", "google", NOW - HOUR)),
-                tokens = Loadable.Content(emptyList()), startExpanded = true, now = NOW,
-            )
-        }
+        DevicePage(
+            device.copy(enrollment = DeviceEnrollmentRecord("automatic", "google", NOW - HOUR)),
+            tokens = Loadable.Content(emptyList()), advanced = true, now = NOW,
+        )
     }
 
     @Test fun device_approved() = capture("device-approved") {
-        Padded {
-            DeviceCard(
-                device.copy(enrollment = DeviceEnrollmentRecord("approved", "passkey", NOW - 48 * HOUR)),
-                tokens = Loadable.Content(emptyList()), startExpanded = true, now = NOW,
-            )
-        }
+        DevicePage(
+            device.copy(enrollment = DeviceEnrollmentRecord("approved", "passkey", NOW - 48 * HOUR)),
+            tokens = Loadable.Content(emptyList()), advanced = true, now = NOW,
+        )
     }
 
     private val request = GatewayPairingApprovalRequest("00000000-0000-4000-8000-000000000901", "android", "Test phone", "pending", "465 774", NOW + HOUR, canTrustSignIn = true, signIn = "google")
@@ -167,14 +163,12 @@ class DeviceEnrollmentScreenshotTest {
         DeviceApprovalsContent(GatewayPairingApprovalController.State(), NOW, {}, { _, _ -> }, {})
     }
 
-    /** A device that joined by signing in, as its card reads before it is opened. */
+    /** A device that joined by signing in, as its page reads before Advanced is opened. */
     @Test fun device_joined_collapsed() = capture("device-automatic-collapsed") {
-        Padded {
-            DeviceCard(
-                device.copy(enrollment = DeviceEnrollmentRecord("automatic", "passkey", NOW - HOUR)),
-                tokens = null, now = NOW,
-            )
-        }
+        DevicePage(
+            device.copy(enrollment = DeviceEnrollmentRecord("automatic", "passkey", NOW - HOUR)),
+            tokens = null, now = NOW,
+        )
     }
 
     @Test fun sign_in_without_a_passkey() = capture("pane-no-passkey") {

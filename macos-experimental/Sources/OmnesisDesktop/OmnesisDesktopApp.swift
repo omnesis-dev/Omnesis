@@ -117,12 +117,19 @@ struct DesktopRootView: View {
         return store.updateSchedule?.notice(store.update)
     }
 
+    // While an update owns the bridge, storage and route observations can expire.
+    // The update itself still checks capacity before switching.
+    private var showsSetupStrip: Bool {
+        store.state.canOpenLibrary && store.destination != .setup &&
+            !store.applyingUpdate && store.requiredSetupNeedsAction && !store.requiredSetupReady &&
+            !(powerReminderOff && DesktopSetupRepair.first(in: store) == .power)
+    }
+
     /// At most one calm strip above a page, and only when something needs the person. Setup itself
     /// shows the full checklist, so the strip stays off it.
     @ViewBuilder private var prerequisiteBanners: some View {
         if store.state.canOpenLibrary, store.destination != .setup {
-            if store.requiredSetupNeedsAction, !store.requiredSetupReady,
-               !(powerReminderOff && DesktopSetupRepair.first(in: store) == .power) {
+            if showsSetupStrip {
                 let power = DesktopSetupRepair.first(in: store) == .power
                 DesktopStatusStrip(
                     kind: .attention,
@@ -143,18 +150,6 @@ struct DesktopRootView: View {
                         store.presentAccess = true
                     } else { store.destination = .sources }
                 }
-            } else if let version = availableUpdate {
-                DesktopStatusStrip(
-                    kind: .attention,
-                    text: "Omnesis \(version) is available.",
-                    actionTitle: "Review Update",
-                    identifier: "available-update",
-                    dismissTitle: "Dismiss",
-                    dismiss: { store.updateSchedule?.acknowledge(version) }
-                ) {
-                    store.updateSchedule?.acknowledge(version)
-                    store.openSettings("updates")
-                }
             }
         }
     }
@@ -170,7 +165,6 @@ struct DesktopRootView: View {
                 // scrolls under them.
                 VStack(spacing: 0) {
                     prerequisiteBanners
-                    DesktopApprovalStrip()
                     failureBanner
                 }
                 .padding(.bottom, showsStrips ? DesktopDesignTokens.Space.medium : 0)
@@ -178,6 +172,15 @@ struct DesktopRootView: View {
                 page.frame(maxWidth: .infinity, maxHeight: .infinity).clipped()
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(DesktopTheme.canvas)
+                .overlay(alignment: .bottomTrailing) {
+                    if let version = availableUpdate, !showsStrips {
+                        DesktopUpdateNotice(version: version) { review in
+                            store.updateSchedule?.acknowledge(version)
+                            if review { store.openSettings("updates") }
+                        }
+                        .padding(DesktopDesignTokens.Space.regular)
+                    }
+                }
                 .modifier(DesktopRootPages())
                 // Choosing another sidebar place starts that place fresh: its root is a new page,
                 // and the pages pushed over the previous place go with it. The stack itself, the
@@ -185,7 +188,7 @@ struct DesktopRootView: View {
                 .id(store.destination ?? .ask)
         }
         .navigationTitle("Omnesis")
-        // Ask before the first approval arrives, even when the strip has no content.
+        // Ask before the first approval arrives.
         .task {
             if store.approvals.pollsAutomatically { store.approvals.notifier.requestAuthorizationIfNeeded() }
         }
@@ -195,13 +198,14 @@ struct DesktopRootView: View {
     private var showsStrips: Bool {
         guard store.state.canOpenLibrary else { return false }
         let destination = store.destination ?? .ask
-        let setup = destination != .setup && (store.requiredSetupNeedsAction && !store.requiredSetupReady || !accessIssues.isEmpty)
-        return setup || availableUpdate != nil || store.failure != nil || store.approvals.waiting.contains { $0.kind.destination != destination }
+        let setup = showsSetupStrip || (destination != .setup && !accessIssues.isEmpty)
+        return setup || store.failure != nil
     }
 
     /// The page of the place in front; a missing place shows Ask.
     @ViewBuilder private var page: some View {
         switch store.destination ?? .ask {
+        case .approvals: DesktopApprovalsPage()
         case .ask: DesktopAskView()
         case .search: DesktopSearchView(context: store.apiContext).id(store.apiContextEpoch)
         case .sources: DesktopSourcesView(context: store.apiContext).id(store.apiContextEpoch)

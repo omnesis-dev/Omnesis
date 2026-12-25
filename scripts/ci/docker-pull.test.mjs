@@ -54,9 +54,13 @@ esac
 // its behaviour has no Windows meaning. The workflow checks below stay portable.
 describe.skipIf(process.platform === "win32")("scripts/ci/docker-pull.sh", () => {
   test("successful Hub pulls use the original images", () => {
-    const { status, calls } = run(["--ci", "node:24-bookworm", "ubuntu:24.04"]);
+    const { status, calls } = run(["--ci", "node:24-bookworm", "ubuntu:24.04", "debian:13"]);
     expect(status).toBe(0);
-    expect(calls).toEqual(["pull --quiet node:24-bookworm", "pull --quiet ubuntu:24.04"]);
+    expect(calls).toEqual([
+      "pull --quiet node:24-bookworm",
+      "pull --quiet ubuntu:24.04",
+      "pull --quiet debian:13",
+    ]);
   });
   test("the Docker daemon can use the cached image under the original Dockerfile tag", () => {
     const { status, calls } = run(["--ci", "node:24-bookworm"], "limited");

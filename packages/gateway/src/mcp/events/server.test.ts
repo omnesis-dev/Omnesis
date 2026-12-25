@@ -27,7 +27,8 @@ let db: Db;
 let posts: Array<{ url: string; headers: Record<string, string>; body: string }>;
 let reply: (body: string) => WebhookPostResult;
 let admitted: boolean;
-let nameHeader: string | undefined;
+/** Sent as `Mcp-Name` instead of `params.name`; null sends no header. */
+let nameHeader: string | null | undefined;
 
 const transport: WebhookTransport = {
   acceptsUrl: (url) => url.startsWith("https://"),
@@ -86,8 +87,9 @@ async function call(
         "content-type": "application/json",
         accept: "application/json, text/event-stream",
         "mcp-protocol-version": modern ? "2026-07-28" : "2025-03-26",
-        ...(modern
-          ? { "mcp-method": method, "mcp-name": nameHeader ?? String(params["name"] ?? "") }
+        ...(modern ? { "mcp-method": method } : {}),
+        ...(modern && nameHeader !== null
+          ? { "mcp-name": nameHeader ?? String(params["name"] ?? "") }
           : {}),
       },
       body: JSON.stringify({
@@ -185,9 +187,16 @@ describe("events/subscribe", () => {
   });
 
   it("holds a 2026-07-28 request to an Mcp-Name header matching the event", async () => {
-    nameHeader = "other.event";
-    expect((await call("events/subscribe", subscribeParams())).error?.code).toBe(-32020);
+    for (const header of ["other.event", null]) {
+      nameHeader = header;
+      expect((await call("events/subscribe", subscribeParams())).error?.code).toBe(-32020);
+    }
     expect(posts).toHaveLength(0);
+  });
+
+  it("takes an Mcp-Name header in the protocol's Base64 form", async () => {
+    nameHeader = `=?base64?${Buffer.from(WATCH_FIRED_EVENT).toString("base64")}?=`;
+    expect((await call("events/subscribe", subscribeParams())).result).toBeDefined();
   });
 
   it("refuses unknown events, arguments and cursors with the extension's codes", async () => {

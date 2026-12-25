@@ -361,7 +361,7 @@ export function SweepsView() {
           ${t("settings.sweeps.inactiveIntro")}
         </p>
         <div class="sweep-warning">
-          ${tRich("settings.sweeps.inactiveWarn", { cap: html`<strong>${t("settings.sweeps.inactiveCap")}</strong>` })}
+          ${t("brain.diagnostics.discovery.needsBrain")}
         </div>
       </div>
     `;

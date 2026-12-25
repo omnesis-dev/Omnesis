@@ -20,8 +20,8 @@ import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.Mic
-import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Notes
 import androidx.compose.material.icons.outlined.WarningAmber
@@ -32,6 +32,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -50,10 +51,11 @@ import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.notes.PendingNote
 import dev.omnesis.android.transport.dto.NoteEntryDto
 import dev.omnesis.android.ui.common.GatewayErrorView
+import dev.omnesis.android.ui.common.PullToRefresh
+import dev.omnesis.android.ui.common.TimeFormat
 import dev.omnesis.android.ui.common.classifyGatewayError
 import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
+import java.time.LocalDate
 import kotlinx.coroutines.delay
 
 @Composable
@@ -68,6 +70,9 @@ fun NotesHistoryScreen(
     /** Notes captured on this phone that the gateway has not accepted yet. */
     pendingNotes: List<PendingNote> = emptyList(),
     onOpenPendingNotes: () -> Unit = {},
+    onOpenDocument: (String) -> Unit = {},
+    /** Opens the app's menu, where Notes is one of its sections; null where the page was opened from another. */
+    onOpenMenu: (() -> Unit)? = null,
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
     val lifecycle = LocalLifecycleOwner.current
@@ -84,7 +89,8 @@ fun NotesHistoryScreen(
     }
     BackHandler(state.selected != null) { vm.select(null) }
     NotesHistoryContent(state, onBack, onCapture, onOpenSettings, vm::select, { vm.refresh() }, vm::loadMore,
-        vm::edit, vm::delete, vm::undo, onOpenTask, captureLabel, onOpenConversation, pendingNotes, onOpenPendingNotes)
+        vm::edit, vm::delete, vm::undo, onOpenTask, captureLabel, onOpenConversation, pendingNotes, onOpenPendingNotes, onOpenDocument,
+        vm::refreshReferences, onOpenMenu)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -105,6 +111,9 @@ fun NotesHistoryContent(
     onOpenConversation: (String) -> Unit = {},
     pendingNotes: List<PendingNote> = emptyList(),
     onOpenPendingNotes: () -> Unit = {},
+    onOpenDocument: (String) -> Unit = {},
+    onRefreshReferences: suspend (String) -> Unit = {},
+    onOpenMenu: (() -> Unit)? = null,
 ) {
     val c = OmTheme.colors
     val selected = state.selected
@@ -115,14 +124,17 @@ fun NotesHistoryContent(
             CenterAlignedTopAppBar(
                 title = { Text(if (selected == null) "Notes" else "Note", fontSize = 17.sp, fontWeight = FontWeight.SemiBold) },
                 navigationIcon = {
-                    IconButton(onClick = { if (selected == null) onBack() else onSelect(null) }) {
-                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back", tint = c.accent)
+                    if (selected == null && onOpenMenu != null) {
+                        IconButton(onClick = onOpenMenu, modifier = Modifier.testTag("menu.toggle")) {
+                            Icon(Icons.Outlined.Menu, "Menu", tint = c.textPrimary)
+                        }
+                    } else {
+                        IconButton(onClick = { if (selected == null) onBack() else onSelect(null) }) {
+                            Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back", tint = c.textPrimary)
+                        }
                     }
                 },
                 actions = {
-                    if (selected == null) IconButton(onClick = onRefresh, enabled = !state.loading && !state.busy) {
-                        Icon(Icons.Outlined.Refresh, "Refresh notes", Modifier.size(20.dp), tint = c.accent)
-                    }
                     TextButton(onClick = onCapture) {
                         if (captureLabel == "Tell") {
                             Icon(Icons.Outlined.Mic, null, Modifier.size(18.dp))
@@ -156,22 +168,35 @@ fun NotesHistoryContent(
                     }
                 }
             }
-            else -> LazyColumn(
-                Modifier.padding(padding).fillMaxSize(), state = listState,
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                if (waiting) item(key = PENDING_BANNER_KEY) { PendingNotesBanner(pendingNotes, onOpenPendingNotes) }
-                state.error?.let { error -> item { TextButton(onClick = onRefresh) {
-                    Text(classifyGatewayError(error) + " Retry", color = c.warning)
-                } } }
-                items(state.entries, key = { it.id }) { note ->
-                    NoteHistoryRow(note, onClick = { onSelect(note.id) })
-                }
-                if (state.cursor != null) item {
-                    Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
-                        if (state.paging) LoadingRows(count = 2)
-                        else TextButton(onClick = onLoadMore) { Text("Load older notes", fontSize = 13.sp) }
+            // Pulling down reads the notes again.
+            else -> PullToRefresh(state.loading, onRefresh, Modifier.padding(padding), enabled = !state.busy) {
+                LazyColumn(
+                    Modifier.fillMaxSize(), state = listState,
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    if (waiting) item(key = PENDING_BANNER_KEY) { PendingNotesBanner(pendingNotes, onOpenPendingNotes) }
+                    state.error?.let { error -> item { TextButton(onClick = onRefresh) {
+                        Text(classifyGatewayError(error) + " Retry", color = c.warning)
+                    } } }
+                    noteDays(state.entries, hasMore = state.cursor != null).forEach { day ->
+                        item(key = "day:${day.day}") {
+                            NoteDayHeader(day, LocalDate.now(), state.references[day.day]?.documentId, onOpenDocument)
+                        }
+                        items(day.notes, key = { it.id }) { note ->
+                            NoteHistoryRow(note, onClick = { onSelect(note.id) })
+                        }
+                        state.references[day.day]?.takeIf { it.rows(state.showsBrain).isNotEmpty() }?.let { references ->
+                            item(key = "references:${day.day}") {
+                                NoteDayReferences(day.day, references, state.showsBrain, onRefreshReferences)
+                            }
+                        }
+                    }
+                    if (state.cursor != null) item {
+                        Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
+                            if (state.paging) LoadingRows(count = 2)
+                            else TextButton(onClick = onLoadMore) { Text("Load older notes", fontSize = 13.sp) }
+                        }
                     }
                 }
             }
@@ -413,7 +438,7 @@ internal fun noteStatus(note: NoteEntryDto): String? = when {
 }
 
 internal fun noteTime(raw: String): String = runCatching {
-    DateTimeFormatter.ofPattern("d MMM yyyy · HH:mm").withZone(ZoneId.systemDefault()).format(Instant.parse(raw))
+    TimeFormat.dateTime(Instant.parse(raw).toEpochMilli())
 }.getOrDefault(raw)
 
 internal fun noteSurface(surface: String?): String? = when (surface) {

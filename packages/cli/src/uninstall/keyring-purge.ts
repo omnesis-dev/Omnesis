@@ -27,6 +27,7 @@ import {
   resolveSecretStoreService,
   clearMarkerKeyringState,
   createSecretStore,
+  isOsSecretStoreBackend,
   type CreateSecretStoreOptions,
   type SecureMarkerKind,
 } from "@omnesis/core";
@@ -143,7 +144,7 @@ export function defaultKeyringPurgeDeps(home: string): KeyringPurgeDeps {
     deleteRootKey: async (opts) => {
       const store = createSecretStore(opts);
       // A file or passphrase store lives in the config directory, and goes with it.
-      if (store.backend !== "macos-keychain" && store.backend !== "secret-service") return false;
+      if (!isOsSecretStoreBackend(store.backend)) return false;
       if (!(await store.status()).available) return false;
       await store.delete(OMNESIS_INSTALL_ROOT_KEY);
       return true;

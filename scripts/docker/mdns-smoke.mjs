@@ -43,6 +43,7 @@ const secretEnv = [
   "-e",
   "OMNESIS_KEYRING_PASSPHRASE_FILE=/var/lib/omnesis/keyring.pass",
 ];
+/** The certificate fingerprint of a ready gateway, or null while it still answers 503. */
 const health = (address, certificate) =>
   new Promise((resolve, reject) => {
     const req = request(
@@ -61,11 +62,11 @@ const health = (address, certificate) =>
           .fingerprint256?.replaceAll(":", "")
           .toLowerCase();
         res.resume();
-        res.once("end", () =>
-          res.statusCode === 200
-            ? resolve(fingerprint)
-            : reject(new Error(`Health HTTP ${res.statusCode}`)),
-        );
+        res.once("end", () => {
+          if (res.statusCode === 200) resolve(fingerprint);
+          else if (res.statusCode === 503) resolve(null);
+          else reject(new Error(`Health HTTP ${res.statusCode}`));
+        });
       },
     );
     req.once("timeout", () => req.destroy(new Error("Health timed out")));
@@ -185,16 +186,26 @@ try {
       const fingerprint = entries.find((entry) => entry.startsWith("fp="))?.slice(3);
       assert.match(fingerprint ?? "", /^[a-f0-9]{64}$/);
       const certificate = await docker("exec", name, "cat", "/var/lib/omnesis/tls/cert.pem");
-      for (const address of addresses)
-        assert.equal(await health(address, certificate), fingerprint);
-      verified = true;
-      break;
+      let ready = true;
+      for (const address of addresses) {
+        const served = await health(address, certificate);
+        // A gateway advertises itself a moment before it finishes starting.
+        if (served === null) ready = false;
+        else assert.equal(served, fingerprint);
+      }
+      if (ready) {
+        verified = true;
+        break;
+      }
     }
     const state = await docker("inspect", "--format", "{{.State.Running}}", name);
     assert.equal(state, "true", "Disposable gateway exited before discovery completed");
     await new Promise((resolve) => setTimeout(resolve, 500));
   }
-  assert(verified, "No complete matching PTR/SRV/TXT/A multicast response within 120 seconds");
+  assert(
+    verified,
+    "No complete matching PTR/SRV/TXT/A multicast response from a ready gateway within 120 seconds",
+  );
   process.stdout.write(
     "PASS: Docker host-network mDNS advertises reachable LAN addresses, port, and matching TLS fingerprint\n",
   );

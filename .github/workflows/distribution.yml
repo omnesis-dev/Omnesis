@@ -68,7 +68,9 @@ jobs:
     runs-on: ${{ matrix.runner }}
     # Intel compiles two source checkouts as well as the native release.
     # On a slow host the final upgrade checks can still be progressing at 150 minutes.
-    timeout-minutes: ${{ matrix.runner == 'macos-26-intel' && 210 || 90 }}
+    # Linux x64 also pairs Desktop in both directions. A slow APT mirror can
+    # take 44 minutes to deliver the build tools before qualification starts.
+    timeout-minutes: ${{ matrix.runner == 'macos-26-intel' && 210 || matrix.runner == 'ubuntu-24.04' && 120 || 90 }}
     env:
       TARGET_SHA: ${{ inputs.target_sha || github.sha }}
       TARGET: ${{ matrix.platform }}-${{ matrix.arch }}
@@ -168,7 +170,7 @@ jobs:
       # Keychain. These operations run only in the networkless account container.
       - name: Pair Desktop with the installed gateway and collector in both directions
         if: matrix.platform == 'linux' && matrix.arch == 'x64'
-        run: exec node scripts/desktop/test-account-container.mjs --headless-peer "$RUNNER_TEMP/installed"
+        run: exec node scripts/desktop/test-account-container.mjs --system linux --headless-peer "$RUNNER_TEMP/installed"
       - name: Switch every installation pair with a live gateway and collector
         run: |
           # The matrix retains several separate installations on the same host.

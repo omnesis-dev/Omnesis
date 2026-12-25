@@ -121,23 +121,24 @@ final class DesktopPersonPageTests: XCTestCase {
 
     // MARK: Possible duplicates and merge decisions
 
-    func testSuggestionsCarryTheAssistantsAndTheJudgesTake() throws {
+    func testSuggestionsSayWhatOmnesisThinksAndKeepTheOwnersTicks() throws {
         struct Page: Decodable { let items: [DesktopMergeSuggestion] }
         let page = try decode(Page.self, """
         {"items":[
           {"id":"c1","clusterId":"k1","resolvedSideA":[{"id":"p1","canonicalName":"Maya Reeves"}],
            "resolvedSideB":[{"id":"p9","canonicalName":"M. Reeves","aliases":[{"aliasType":"email","alias":"m.reeves@example.org"}]}],
-           "adjudicationVerdict":"unsure","adjudicationReason":"Different employers in the signatures.","needsOperator":true,
+           "adjudicationVerdict":"unsure","adjudicationReason":"Different employers in the signatures.",
            "judgement":{"id":"j1","lane":"unsure","verdict":"pass","score":0.41,"threshold":0.8,"enforced":true,"createdAt":1764583200000}},
           {"id":"c2","clusterId":"k1","resolvedSideA":[{"id":"p9","canonicalName":"M. Reeves"}],"resolvedSideB":[{"id":"p3","canonicalName":"maya.r@example.net"}]},
           {"id":"c3","resolvedSideA":[{"id":"p4","canonicalName":"Jamie Lopez"}],"resolvedSideB":[{"id":"p5","canonicalName":"J. Lopez"}],
            "judgement":{"lane":"merge","verdict":"pass","score":0.93,"threshold":0.8,"enforced":false,"createdAt":1764583200000}}]}
         """)
         let first = try XCTUnwrap(page.items.first)
-        XCTAssertEqual(first.assistantNote?.label, "unsure")
-        XCTAssertEqual(first.assistantNote?.yourCall, true)
-        XCTAssertEqual(first.judgeNote, "Judge: unsure (0.41, needs 0.80)")
-        XCTAssertEqual(page.items[2].judgeNote, "Judge: would merge (0.93, needs 0.80)")
+        XCTAssertEqual(first.stance, .unsure)
+        XCTAssertEqual(first.reason, "Different employers in the signatures.")
+        XCTAssertEqual(first.judgement?.technicalLines, ["Automatic check: Unsure", "Score: 0.41", "Threshold: 0.80"])
+        XCTAssertNil(page.items[1].stance)
+        XCTAssertEqual(page.items[2].stance, .same)
 
         let clusters = DesktopMergeCandidatesModel.clusters(page.items)
         XCTAssertEqual(clusters.map(\.id), ["k1", "c3"])
@@ -146,25 +147,45 @@ final class DesktopPersonPageTests: XCTestCase {
         XCTAssertEqual(clusters[0].title, "Maya Reeves")
 
         let model = DesktopMergeCandidatesModel(clusters: clusters, loaded: true)
-        XCTAssertEqual(model.included(clusters[0]), ["p1", "p9", "p3"])
-        model.toggle("p3", in: clusters[0])
+        XCTAssertEqual(model.included(clusters[1]), ["p4", "p5"], "Everyone starts ticked when every opinion says so")
+        XCTAssertEqual(model.included(clusters[0]), [], "Nobody does when one is unsure")
+        model.toggle("p1", in: clusters[0])
+        model.toggle("p9", in: clusters[0])
         XCTAssertEqual(model.included(clusters[0]), ["p1", "p9"])
         model.toggleAll(clusters[0])
-        XCTAssertEqual(model.included(clusters[0]), ["p1", "p9", "p3"], "Tick All ticks everyone again")
+        XCTAssertEqual(model.included(clusters[0]), ["p1", "p9", "p3"], "Tick All ticks everyone")
         model.toggleAll(clusters[0])
         XCTAssertTrue(model.included(clusters[0]).isEmpty)
     }
 
-    func testAnAssistantVerdictTheJudgeAlreadyStatedIsNotRepeated() throws {
+    /// The cases every client agrees on, in the copy beside the shared Swift client's tests.
+    func testEverySharedSuggestionStartsAsOnEveryClient() throws {
+        struct Sample: Decodable {
+            let name: String
+            let startsTicked: Bool
+            let stances: [String?]
+            let items: [DesktopMergeSuggestion]
+        }
+        let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("../../../ios/Tests/OmnesisTests/wire-fixtures/merge-suggestions.json").standardizedFileURL
+        for sample in try JSONDecoder().decode([Sample].self, from: Data(contentsOf: file)) {
+            XCTAssertEqual(sample.items.map { $0.stance?.rawValue }, sample.stances, sample.name)
+            let cluster = try XCTUnwrap(DesktopMergeCandidatesModel.clusters(sample.items).first)
+            let included = DesktopMergeCandidatesModel(clusters: [cluster], loaded: true).included(cluster)
+            XCTAssertEqual(included.count, sample.startsTicked ? cluster.people.count : 0, sample.name)
+        }
+    }
+
+    func testAnActingChecksOwnReasonIsNotShownAsTheAssistants() throws {
         let candidate = MergeCandidate(id: "c1")
         let judgement = DesktopMergeJudgement(lane: "distinct", verdict: "pass", score: 0.1, threshold: 0.8, enforced: true,
                                               createdAt: 1_764_583_200_000)
         let stamped = DesktopMergeSuggestion(candidate: candidate, verdict: "distinct", reason: "Judge said so", judgement: judgement,
                                              adjudicatedAt: "2025-12-01T09:00:00Z")
-        XCTAssertNil(stamped.assistantNote)
+        XCTAssertNil(stamped.reason)
         let later = DesktopMergeSuggestion(candidate: candidate, verdict: "merge", reason: "New evidence", judgement: judgement,
                                            adjudicatedAt: "2026-06-01T09:00:00Z")
-        XCTAssertEqual(later.assistantNote?.label, "same person, but held back for you")
+        XCTAssertEqual(later.reason, "New evidence")
     }
 
     func testUndoingCardsDeletesClusterMergesWholeAndOtherRulesOneByOne() throws {
@@ -180,7 +201,7 @@ final class DesktopPersonPageTests: XCTestCase {
                        "judgement":{"lane":"merge","verdict":"pass","score":0.95,"threshold":0.8,"enforced":true,"createdAt":1764583200000}}]}]}
         """)
         XCTAssertEqual(page.items.count, 2)
-        XCTAssertEqual(page.items[1].judgements["r3"]?.summary, "Judge: same person (0.95, needs 0.80)")
+        XCTAssertEqual(page.items[1].judgements["r3"]?.technicalLines.first, "Automatic check: Same person, merged")
         let targets = DesktopMergeRuleCard.undoTargets(page.items)
         XCTAssertEqual(targets.groupIds, ["g1"])
         XCTAssertEqual(targets.ruleIds, ["r3"])
@@ -251,8 +272,10 @@ final class DesktopPersonPageTests: XCTestCase {
         [{"id":"p1","canonicalName":"Maya Reeves","aliases":[{"aliasType":"email","alias":"maya@example.com"}],"sourceIds":["mail-1"]},
          {"id":"p9","canonicalName":"M. Reeves","aliases":[{"aliasType":"email","alias":"m.reeves@example.org"}],"sourceIds":["mail-2"]}]
         """)
+        let judgement = DesktopMergeJudgement(lane: "unsure", verdict: "pass", score: 2.41, threshold: 3, enforced: false,
+                                              createdAt: nil)
         let note = DesktopMergeSuggestion(candidate: MergeCandidate(id: "c1"), verdict: "unsure", reason: "Different employers.",
-                                          needsOperator: true)
+                                          judgement: judgement)
         let cluster = DesktopMergeCluster(id: "k1", candidateIds: ["c1"], people: people, notes: [note])
         try await render(DesktopMergeCandidatesView(model: DesktopMergeCandidatesModel(clusters: [cluster], loaded: true)),
                          "merge-candidates") { root in
@@ -260,8 +283,10 @@ final class DesktopPersonPageTests: XCTestCase {
             XCTAssertNotNil(try? DesktopAccessibilityDriver.element("merge-candidate-dismiss-k1", in: root))
             XCTAssertNotNil(try? DesktopAccessibilityDriver.element("merge-candidates-rules", in: root))
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Different employers.", in: root))
-            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Your call", in: root))
-            XCTAssertTrue(try DesktopAccessibilityDriver.contains("2 of 2 ticked", in: root))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Omnesis isn’t sure and leaves this to you.", in: root))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("0 of 2 ticked", in: root))
+            XCTAssertNotNil(try? DesktopAccessibilityDriver.element("merge-candidate-technical-c1", in: root))
+            XCTAssertFalse(try DesktopAccessibilityDriver.contains("2.41", in: root))
         }
 
         struct Page: Decodable { let items: [DesktopMergeRuleCard] }

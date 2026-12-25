@@ -120,6 +120,11 @@ final class DesktopSourcesPageTests: XCTestCase {
         XCTAssertEqual(access.problem, .access(deviceId: "d1"))
         let signIn = try XCTUnwrap(status(#"{"sourceId":"s","deviceId":"d1","state":"needs-auth"}"#))
         XCTAssertEqual(signIn.problem, .signIn(deviceId: "d1"))
+        let legacy = #"{"sourceId":"s","deviceId":"d1","state":"error","errorMessage":"Unlinked. Run 'omnesis sources reauth demo:a' to reconnect."}"#
+        XCTAssertEqual(try status(legacy)?.problem, .signIn(deviceId: "d1"))
+        XCTAssertEqual(try decode(DesktopSourceHealth.self, legacy).displayError, "Sign in again to resume collection.")
+        XCTAssertNil(try status(legacy.replacingOccurrences(of: "d1", with: "unknown"))?.problem)
+        XCTAssertEqual(try status(legacy.replacingOccurrences(of: "reauth", with: "resync"))?.problem, .failed)
         XCTAssertEqual(try status(#"{"sourceId":"s","state":"error"}"#)?.problem, .failed)
         let syncing = try XCTUnwrap(status(#"{"sourceId":"s","state":"syncing","progress":{"percentComplete":25}}"#))
         XCTAssertEqual(syncing.kind, .working)
@@ -248,6 +253,7 @@ final class DesktopSourcesPageTests: XCTestCase {
             size: CGSize(width: 1000, height: 820)
         ) { hosting in
             XCTAssertNoThrow(try DesktopAccessibilityDriver.element("sources-table", in: hosting))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("5 sources · 74,977 documents", in: hosting))
             let mail = try DesktopAccessibilityDriver.element("source-row-mail:maya", in: hosting).accessibilityLabel() ?? ""
             for fact in [
                 "Mail",
@@ -341,6 +347,48 @@ final class DesktopSourcesPageTests: XCTestCase {
         }
     }
 
+    /// A type that is there opens what there is of it: its one source, or the list of its accounts.
+    func testAddSourceOpensWhatIsThereAlready() async throws {
+        let sources = "[" + [
+            SourceRenderFixtures.source("mail:maya", "mail", account: "maya.reeves@example.com"),
+            SourceRenderFixtures.source("mail:team", "mail", account: "team@example.org"),
+            SourceRenderFixtures.source("notes:local", "notes", account: "local", enabled: false),
+        ].joined(separator: ",") + "]"
+        let library = try SourceRenderFixtures.library(sources: sources)
+        defer { library.close() }
+        let store = await store(library.api)
+        try await DesktopSnapshotRenderer.render(
+            NavigationStack { DesktopAddSourcePage() }.environment(store), name: "add-source-added", size: CGSize(width: 1000, height: 820)
+        ) { hosting in
+            @MainActor func status(_ id: String) throws -> String? {
+                try DesktopAccessibilityDriver.element("add-source-\(id)", in: hosting).accessibilityTextValue()
+            }
+            XCTAssertEqual(try status("mail"), "2 accounts added")
+            XCTAssertEqual(try status("notes"), "Paused")
+            XCTAssertEqual(try status("calendar"), "Add")
+        }
+        let mail = try XCTUnwrap(store.descriptors.first { $0.id == "mail" })
+        let statuses = try SourceRenderFixtures.health(messagesNeedAccess: false)
+        try await DesktopSnapshotRenderer.render(
+            NavigationStack {
+                DesktopAddedSourcesPage(descriptor: mail, health: DesktopSourceHealthMonitor(initialStatuses: statuses))
+            }.environment(store),
+            name: "added-sources",
+            size: CGSize(width: 1000, height: 520)
+        ) { hosting in
+            XCTAssertNoThrow(try DesktopAccessibilityDriver.element("added-source-mail:maya", in: hosting))
+            XCTAssertNoThrow(try DesktopAccessibilityDriver.element("added-source-mail:team", in: hosting))
+            XCTAssertNoThrow(try DesktopAccessibilityDriver.element("added-sources-another", in: hosting))
+        }
+        try await checkDesktopNestedPage(
+            DesktopAddSourcePage(), store: store, action: "add-source-notes", destination: "Notes is paused"
+        )
+        try await checkDesktopNestedPage(
+            DesktopAddSourcePage(), store: store, action: "add-source-mail", destination: "team@example.org",
+            childPages: [("added-source-mail:maya", "Manage")]
+        )
+    }
+
     func testSourceDetailPage() async throws {
         let library = try SourceRenderFixtures.library()
         defer { library.close() }
@@ -366,6 +414,7 @@ final class DesktopSourcesPageTests: XCTestCase {
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Folders to collect", in: hosting))
             XCTAssertNoThrow(try DesktopAccessibilityDriver.element("source-setting-syncInterval", in: hosting))
             XCTAssertNoThrow(try DesktopAccessibilityDriver.element("source-settings-collect", in: hosting))
+            XCTAssertNoThrow(try DesktopAccessibilityDriver.element("source-settings-another-account", in: hosting))
             XCTAssertNoThrow(try DesktopAccessibilityDriver.element("source-settings-remove", in: hosting))
             let buttons = try DesktopAccessibilityDriver.elements(in: hosting).filter { $0.accessibilityRole() == .button }
                 .compactMap { $0.accessibilityTextValue() ?? $0.accessibilityLabel() }
@@ -506,7 +555,9 @@ final class DesktopSourcesPageTests: XCTestCase {
         try await render("source-sign-in-elsewhere", host: "studio") { hosting in
             XCTAssertNoThrow(try DesktopAccessibilityDriver.element("source-auth-open", in: hosting))
             XCTAssertNoThrow(try DesktopAccessibilityDriver.element("source-auth-answer", in: hosting))
-            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Finish the sign-in here", in: hosting))
+            XCTAssertNoThrow(try DesktopAccessibilityDriver.element("source-auth-copy-link", in: hosting))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Finish this sign-in on", in: hosting))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Continue here anyway", in: hosting))
         }
     }
 
@@ -582,6 +633,45 @@ final class DesktopSourcesPageTests: XCTestCase {
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Backup folder", in: hosting))
             XCTAssertFalse(try DesktopAccessibilityDriver.contains("Export file", in: hosting))
             XCTAssertFalse(try DesktopAccessibilityDriver.element("history-import-start", in: hosting).isAccessibilityEnabled())
+        }
+    }
+
+    func testSharedFullDiskAccessKeepsSeparateChecksAndOneAction() async throws {
+        let descriptors = SourceRenderFixtures.descriptorsJSON().replacingOccurrences(
+            of: #""unitName":"notes""#,
+            with: #""unitName":"notes","permissionRequirements":\#(SourceRenderFixtures.fullDiskAccess)"#
+        )
+        let library = try SourceRenderFixtures.library(permission: "unavailable", routes: [
+            "/admin/sources/descriptors": #"{"deviceId":"local","items":\#(descriptors)}"#,
+        ])
+        defer { library.close() }
+        let store = await store(library.api)
+        await store.refreshPrerequisiteMetadata()
+        let targets = store.requiredAccessTargets.filter { ["messages", "notes"].contains($0.descriptorId) }
+        XCTAssertEqual(targets.count, 2)
+        store.collectionAccess.configure(targets: targets, api: library.api, context: store.permissionContext)
+        for flow in store.collectionAccess.flows.values {
+            await flow.check(api: library.api)
+            XCTAssertEqual(flow.shownState, .checking)
+        }
+        for denied in [false, true] {
+            if denied {
+                for flow in store.collectionAccess.flows.values {
+                    flow.observeDenial(scopeDigest: String(repeating: "a", count: 64), checkedAt: "2030-01-01T12:00:00Z")
+                }
+            }
+            try await DesktopSnapshotRenderer.render(
+                NavigationStack { DesktopAccessCoach() }.environment(store),
+                name: denied ? "access-group-denied" : "access-group-starting",
+                size: CGSize(width: 960, height: 480)
+            ) { hosting in
+                let buttons = try DesktopAccessibilityDriver.elements(in: hosting).filter {
+                    $0.accessibilityRole() == .button && $0.accessibilityIdentifier() == "collection-access-settings"
+                }
+                XCTAssertEqual(buttons.count, denied ? 1 : 0)
+                XCTAssertTrue(try DesktopAccessibilityDriver.contains(denied ? "Full Disk Access" : "Checking access", in: hosting))
+            }
+            XCTAssertFalse(store.collectionAccess.ready)
         }
     }
 

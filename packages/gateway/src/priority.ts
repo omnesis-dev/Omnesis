@@ -53,6 +53,11 @@ export function getActivePriority(): Priority | null {
   return store.getStore() ?? null;
 }
 
+/** Whether the active priority says nobody is waiting for this work. */
+export function workIsBackground(): boolean {
+  return getActivePriority() === "background";
+}
+
 /**
  * Run `fn` with no ambient priority, whatever the caller's.
  *

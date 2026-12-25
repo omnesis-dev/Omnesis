@@ -212,7 +212,7 @@ describe("Codex runtime update UI", () => {
     (host.querySelector(`button[aria-label="Switch ${backgroundTitle} model"]`) as HTMLButtonElement).click();
     await act(async () => {});
     expect(host.querySelector('[role="dialog"]')?.getAttribute("aria-label")).toBe(`Choose a Codex model for ${backgroundTitle}`);
-    expect(host.textContent).toContain(`Only ${backgroundTitle} will change. Current model: gpt-5.5.`);
+    expect(host.textContent).toContain(`Only the model assignment for ${backgroundTitle} will change. Current model: gpt-5.5.`);
     expect(host.textContent).toContain(`Current for ${backgroundTitle}`);
     expect(host.textContent).toContain(`Use for ${backgroundTitle}`);
     expect(host.textContent).not.toContain(`Use for ${agentTitle}`);
@@ -231,19 +231,21 @@ describe("Codex runtime update UI", () => {
       await Promise.resolve();
     });
     expect(host.textContent).toContain(`${backgroundTitle} now uses gpt-5.6-luna.`);
-    expect(host.textContent).toContain("No other capability was changed.");
+    expect(host.textContent).toContain("No other model assignment changed.");
   });
 
-  it("selects an advertised Codex model for the entailment verifier", async () => {
+  it("can pin the inherited Codex model for the entailment verifier", async () => {
     const judgeTitle = ["Entailment", "Verifier"].join(" ");
     const judgeOverview = {
       ...overview,
-      capabilities: [{ role: "entailment-verifier", title: judgeTitle }],
+      capabilities: [{ role: "entailment-verifier", title: judgeTitle, fallbackRole: "agent" }],
+      modelSettings: { "entailment-verifier": { assignment: null } },
       presets: [],
       catalog: [],
       inference: {
         ...overview.inference,
         backends: {},
+        assignments: { "entailment-verifier": { kind: "codex", model: "fixture-judge" } },
         codex: { ...overview.inference.codex, configured: true, loggedIn: true, status: "ok", models: ["fixture-judge"], modelRoles: { "fixture-judge": ["entailment-verifier"] } },
       },
     };

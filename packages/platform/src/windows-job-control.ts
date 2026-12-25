@@ -16,6 +16,10 @@ const CLEANUP_TIMEOUT_MS = 1_000;
 // The native helper drains members, retires its pending cancel read, then writes
 // JOINED. Killing it on a single step's deadline can interrupt a healthy join.
 // Keep the separate post-close listener/input cleanup deadline unchanged.
+// The helper's cancelled-path drain runs in its main loop without the
+// WINDOWS_JOB_DRAIN_MS bound its exception path uses, and noticing the cancel
+// costs one loop iteration, so this is not a sum of native bounds. See #2165:
+// the unjoined-fallback error carries timings to show which side was slow.
 export const WINDOWS_JOB_CANCEL_TIMEOUT_MS = WINDOWS_JOB_DRAIN_MS + 2 * WINDOWS_JOB_CONTROL_IO_MS;
 
 export interface WindowsJobControlConfiguration {
@@ -28,6 +32,36 @@ export interface WindowsJobControlConfiguration {
 
 function controlError(code: string): Error & { code: string } {
   return Object.assign(new Error(`Windows job control ${code}`), { code });
+}
+
+/** Content-free durations, in whole milliseconds, behind an unconfirmed cancellation. */
+export interface WindowsJobCancelTiming {
+  budgetMs: number;
+  sinceCancelRequestedMs: number;
+  /** Null when the cancel byte's write had not completed. */
+  sinceCancelWrittenMs: number | null;
+  /** How late the fallback timer ran past its budget (a blocked owner event loop). */
+  timerLateMs: number;
+  /** From the timer to the poll that would have dispatched a queued JOINED. */
+  pollDelayMs: number;
+}
+
+function fallbackError(timing: WindowsJobCancelTiming): Error & {
+  code: string;
+  cancelTiming: WindowsJobCancelTiming;
+} {
+  const written =
+    timing.sinceCancelWrittenMs === null
+      ? "cancel byte write not completed"
+      : `cancel byte written ${timing.sinceCancelWrittenMs} ms ago`;
+  return Object.assign(
+    new Error(
+      `Windows job control unjoined-fallback (no JOINED ${timing.sinceCancelRequestedMs} ms ` +
+        `after cancellation, budget ${timing.budgetMs} ms; ${written}; timer ran ` +
+        `${timing.timerLateMs} ms late; poll ${timing.pollDelayMs} ms after timer)`,
+    ),
+    { code: "unjoined-fallback", cancelTiming: timing },
+  );
 }
 
 /** Authenticated cancellation and completion, independent of the target's raw stdin. */
@@ -171,16 +205,30 @@ export class WindowsJobControl {
       return true;
     }
     if (this.joined) return true;
+    const requestedAt = performance.now();
+    let writtenAt: number | undefined;
     this.authenticated?.write(Buffer.from([1]), (error) => {
       if (error) this.fail(controlError("cancel-write-failed"));
+      else writtenAt = performance.now();
     });
     this.forceTimer = setTimeout(() => {
+      const timerAt = performance.now();
       // A blocked check phase can leave JOINED queued in the pipe when this
       // timer runs. A referenced immediate lets the next poll dispatch it
       // without waiting for more I/O before declaring cancellation unconfirmed.
       this.forceImmediate = setImmediate(() => {
         if (this.joined) return;
-        this.failure ??= controlError("unjoined-fallback");
+        const now = performance.now();
+        this.failure ??= fallbackError({
+          budgetMs: WINDOWS_JOB_CANCEL_TIMEOUT_MS,
+          sinceCancelRequestedMs: Math.round(now - requestedAt),
+          sinceCancelWrittenMs: writtenAt === undefined ? null : Math.round(now - writtenAt),
+          timerLateMs: Math.max(
+            0,
+            Math.round(timerAt - requestedAt - WINDOWS_JOB_CANCEL_TIMEOUT_MS),
+          ),
+          pollDelayMs: Math.round(now - timerAt),
+        });
         this.rawKill?.("SIGKILL");
       });
     }, WINDOWS_JOB_CANCEL_TIMEOUT_MS);

@@ -97,6 +97,8 @@
  * changed one costs two range reads the size of the document — its item ids
  * and fingerprints, and the ledger's — and a handful of row reads per item
  * actually announced: the item, its author's aliases, the item it answers.
+ * Finding where the items a document no longer holds sit now, on a change or a
+ * deletion, is one index seek per item, all of them asked in one statement.
  * The drain bounds a pass through {@link ItemJournalBatch.spent}, which counts
  * an examined item as one and an announced one as
  * {@link ANNOUNCEMENT_COST} more.
@@ -105,7 +107,12 @@
 import { toJournalInstant } from "@omnesis/watch";
 import { decodeItemFlags } from "../data/document-items.js";
 import { itemAuthorResolver, type ItemAuthorResolver } from "./item-author.js";
-import { itemRowIn, itemRowsInSource, type ItemLayoutEntry } from "./item-reads.js";
+import {
+  itemHoldersInSource,
+  itemRowIn,
+  itemRowsInSource,
+  type ItemLayoutEntry,
+} from "./item-reads.js";
 import { ledgerKey } from "./store.js";
 import type { Db } from "../data/types.js";
 import type {
@@ -401,11 +408,8 @@ export class ItemJournalBatch {
         if (event) events.push(event);
       }
     }
-    for (const held of placed.values()) {
-      if (present.has(held.itemId)) continue;
-      const removal = this.leave(document, held);
-      if (removal) events.push(removal);
-    }
+    const gone = [...placed.values()].filter((held) => !present.has(held.itemId));
+    this.leaveAll(gone, () => document, null, events);
     this.documents.set(docId, head.items_hash);
     return { events, silent };
   }
@@ -421,10 +425,12 @@ export class ItemJournalBatch {
     this.examined += placed.size;
     const whole = this.wholeOf(document.docId);
     const keeper = placed.size > 0 && whole !== undefined && this.undeclared(whole) ? whole : null;
-    for (const held of placed.values()) {
-      const removal = this.leave({ ...document, streamId: held.streamId }, held, keeper);
-      if (removal) events.push(removal);
-    }
+    this.leaveAll(
+      [...placed.values()],
+      (held) => ({ ...document, streamId: held.streamId }),
+      keeper,
+      events,
+    );
     // The first part now holds items its last declaration never listed, so
     // whatever it declares next has to be compared, even a repeat of that one.
     if (keeper !== null) this.documents.set(keeper, NO_DECLARATION);
@@ -439,25 +445,66 @@ export class ItemJournalBatch {
   }
 
   /**
-   * An item its document no longer holds: re-pointed at the document of the
-   * same source and stream that holds it now, or at `keeper` when no document
-   * declares it, or forgotten and reported removed when there is neither.
+   * Items their document no longer holds, each re-pointed at the document of
+   * the same source and stream that holds it now, or at `keeper` when no
+   * document declares it, or forgotten and reported removed when there is
+   * neither. The removals are appended to `removals`, in the order of
+   * `leaving`: a long conversation's can be too many to spread into a call.
    *
-   * `keeper` is a document with no declaration that the item may still be in.
+   * `keeper` is a document with no declaration the items may still be in;
+   * `facts` gives the document facts a removal of each item carries. Where the
+   * items sit now is read for all of them at once, one statement per source
+   * and stream rather than one per item.
+   */
+  private leaveAll(
+    leaving: readonly LedgerItem[],
+    facts: (held: LedgerItem) => ItemJournalDocument,
+    keeper: string | null,
+    removals: NewJournalEvent[],
+  ): void {
+    const byStream = new Map<string, LedgerItem[]>();
+    for (const held of leaving) {
+      const stream = `${held.sourceId}\u0000${held.streamId}`;
+      const items = byStream.get(stream);
+      if (items) items.push(held);
+      else byStream.set(stream, [held]);
+    }
+    const holders = new Map<string, readonly string[]>();
+    for (const items of byStream.values()) {
+      const { sourceId, streamId } = items[0]!;
+      const found = itemHoldersInSource(
+        this.db,
+        sourceId,
+        streamId,
+        items.map((held) => held.itemId),
+      );
+      for (const [itemId, documents] of found) {
+        holders.set(ledgerKey({ sourceId, streamId, itemId }), documents);
+      }
+    }
+    for (const held of leaving) {
+      const document = facts(held);
+      const holder =
+        holders.get(ledgerKey(held))?.find((docId) => docId !== document.docId) ?? keeper;
+      const removal = this.leave(document, held, holder);
+      if (removal) removals.push(removal);
+    }
+  }
+
+  /**
+   * One item its document no longer holds: re-pointed at `holder`, or
+   * forgotten and reported removed when there is none.
+   *
    * A moved item keeps the fingerprint the ledger had, so the reading of the
    * document it moved to is what announces an edit made on the way.
    */
   private leave(
     document: ItemJournalDocument,
     held: LedgerItem,
-    keeper: string | null = null,
+    holder: string | null,
   ): NewJournalEvent | null {
     const key = ledgerKey(held);
-    const holder =
-      itemRowsInSource(this.db, held.sourceId, held.streamId, held.itemId).find(
-        (row) => row.documentId !== document.docId,
-      )?.documentId ?? keeper;
-    if (holder !== null && holder !== undefined) {
+    if (holder !== null) {
       this.rows.set(key, { ...held, docId: holder });
       return null;
     }

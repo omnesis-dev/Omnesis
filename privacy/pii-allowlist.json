@@ -1803,6 +1803,7 @@
     {
       "value": "120000000000000001@g.us",
       "paths": [
+        "packages/providers/whatsapp/src/chat-identity.test.ts",
         "packages/providers/whatsapp/src/document-event-profile.test.ts",
         "packages/providers/whatsapp/src/import/chatstorage-parser.test.ts",
         "packages/providers/whatsapp/src/import/decrypt-parse.test.ts",
@@ -1885,6 +1886,8 @@
     {
       "value": "12025550123@s.whatsapp.net",
       "paths": [
+        "packages/providers/whatsapp/src/chat-identity.test.ts",
+        "packages/providers/whatsapp/src/provider.e2e.test.ts",
         "evals/universes/chat-filters/sources/whatsapp-messages/fake-corpus.json",
         "packages/collector/src/e2e/filter-details-chats.e2e.test.ts",
         "packages/providers/whatsapp/src/chat-list.test.ts",
@@ -2886,6 +2889,16 @@
   ],
   "names": [
     {
+      "value": "Pause Collecting",
+      "paths": ["packages/desktop-ui/src/screens/tray-model.test.ts"],
+      "reason": "title of a menu item, not a person"
+    },
+    {
+      "value": "Resume Collecting",
+      "paths": ["packages/desktop-ui/src/screens/tray-model.test.ts"],
+      "reason": "title of a menu item, not a person"
+    },
+    {
       "value": "Remove Legacy",
       "paths": ["packages/gateway/portal/js/components/source-filter-editor.test.ts"],
       "reason": "Generated Remove button label for an invented legacy contact fixture."
@@ -2909,6 +2922,22 @@
       "value": "Maya Elsewhere",
       "paths": ["packages/gateway/src/access/filter-editor-reads.test.ts"],
       "reason": "Invented unrelated directory entry for source scoping."
+    },
+    {
+      "value": "Maya Reeves",
+      "paths": [
+        "android/core-transport/src/test/resources/wire-fixtures/merge-suggestions.json",
+        "ios/Tests/OmnesisTests/wire-fixtures/merge-suggestions.json",
+        "packages/core/src/wire-fixtures.ts",
+        "packages/gateway/portal/js/views/merge-candidates.test.ts",
+        "wire-fixtures/merge-suggestions.json"
+      ],
+      "reason": "Invented person in the possible-duplicates fixtures; never corpus data."
+    },
+    {
+      "value": "Jamie Lopez",
+      "paths": ["packages/gateway/portal/js/views/merge-candidates.test.ts"],
+      "reason": "Invented person in the possible-duplicates fixtures; never corpus data."
     },
     {
       "value": "Maya Reeves",
@@ -4279,6 +4308,7 @@
     {
       "value": "Maya Reeves",
       "paths": [
+        "packages/providers/whatsapp/src/chat-identity.test.ts",
         "evals/universes/sacha-bellamy/_build/scenario-gifts.mjs",
         "evals/universes/sacha-bellamy/_build/scenario-homes.mjs",
         "packages/providers-synth/apple/src/fixtures.test.ts",
@@ -14732,6 +14762,56 @@
       "value": "Newly Named",
       "paths": ["packages/gateway/src/access/filter-names.test.ts"],
       "reason": "Invented name in the tests of the names stored for the filter people picker; never personal corpus data."
+    },
+    {
+      "value": "Geo Coordinates",
+      "paths": ["packages/providers/google-activity/src/readers.test.ts"],
+      "reason": "Field name in Google's published places export format, not a person."
+    },
+    {
+      "value": "Channel Id",
+      "paths": ["packages/providers/google-activity/src/readers.test.ts"],
+      "reason": "Column name in Google's published YouTube subscriptions export, not a person."
+    },
+    {
+      "value": "Channel Url",
+      "paths": ["packages/providers/google-activity/src/readers.test.ts"],
+      "reason": "Column name in Google's published YouTube subscriptions export, not a person."
+    },
+    {
+      "value": "Playlist Video Creation",
+      "paths": ["packages/providers/google-activity/src/readers.test.ts"],
+      "reason": "Column name in Google's published YouTube playlist export, not a person."
+    },
+    {
+      "value": "Playlist Visibility",
+      "paths": ["packages/providers/google-activity/src/readers.test.ts"],
+      "reason": "Column name in Google's published YouTube playlist export, not a person."
+    },
+    {
+      "value": "Maya Reeves",
+      "paths": [
+        "packages/desktop-ui/src/screens/library/document.test.ts",
+        "packages/desktop-ui/src/screens/library/snippet.test.ts",
+        "packages/desktop-ui/src/screens/people/people.test.ts"
+      ],
+      "reason": "Invented example name from CLAUDE.md in a desktop interface test."
+    },
+    {
+      "value": "Jamie Lopez",
+      "paths": [
+        "packages/desktop-ui/src/screens/library/search.test.ts",
+        "packages/desktop-ui/src/screens/people/people.test.ts"
+      ],
+      "reason": "Invented example name from CLAUDE.md in a desktop interface test."
+    },
+    {
+      "value": "David Lin",
+      "paths": [
+        "packages/desktop-ui/src/screens/library/document.test.ts",
+        "packages/desktop-ui/src/screens/people/people.test.ts"
+      ],
+      "reason": "Invented example name from CLAUDE.md in a desktop interface test."
     }
   ],
   "secretFixtures": [

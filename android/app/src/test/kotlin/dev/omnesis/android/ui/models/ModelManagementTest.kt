@@ -3,6 +3,8 @@
 
 package dev.omnesis.android.ui.models
 
+import dev.omnesis.android.transport.dto.ModelDisplay
+import dev.omnesis.android.transport.dto.ModelBehaviorSettings
 import dev.omnesis.android.transport.dto.ActiveDownload
 import dev.omnesis.android.transport.dto.BackendConfigPatch
 import dev.omnesis.android.transport.dto.BackendDecisionStatus
@@ -236,13 +238,17 @@ class ModelManagementTest {
     }
 
     @Test
-    fun privacyReviewerUsesAgentCatalogWithoutOverwritingAgentCapability() {
-        val anthropic = ModelManagement.pickerOptions("privacy-reviewer", overview())
-            .first { it.providerId == "anthropic" }
-        assertEquals(
-            ModelManagement.Apply.Activate("anthropic/claude-sonnet-5", "agent", "privacy-reviewer"),
-            anthropic.apply,
-        )
+    fun agentOverridesTargetTheirOwnCapabilityEvenWhenTheyShareTheAgentCatalog() {
+        val roles = listOf("privacy-reviewer", "background-agent", "watch-compiler", "watch-judge", "entailment-verifier")
+        for (role in roles) {
+            val anthropic = ModelManagement.pickerOptions(role, overview()).first { it.providerId == "anthropic" }
+            assertEquals(
+                ModelManagement.Apply.Activate("anthropic/claude-sonnet-5", "agent", role),
+                anthropic.apply,
+            )
+            assertTrue(role in ModelManagement.VERIFIABLE_ROLES)
+            assertTrue(ModelManagement.roleLabel(role) != role)
+        }
     }
 
     @Test
@@ -724,5 +730,42 @@ class ModelManagementTest {
             """{"inference":{"backends":{"local-srv":{"type":"http","url":"http://192.0.2.5:8000/v1"}}}}""",
             BackendConfigPatch.saveBackend("local-srv", custom).toString(),
         )
+    }
+
+    private fun option(value: String, label: String) = ModelManagement.PickerOption(
+        id = value,
+        providerId = value.substringBefore('/'),
+        label = label,
+        detail = "",
+        apply = ModelManagement.Apply.Assign(value),
+    )
+
+    @Test
+    fun `only the model the owner chose is picked, not one that is inherited`() {
+        val chosen = option("northstar/reasoner-v1", "reasoner-v1")
+        val overview = ModelsOverview(modelSettings = mapOf(
+            "agent" to ModelBehaviorSettings("northstar/reasoner-v1"),
+            "privacy-reviewer" to ModelBehaviorSettings(),
+        ))
+        assertTrue(ModelManagement.isPicked(chosen, "agent", overview))
+        assertFalse(ModelManagement.isPicked(option("northstar/reasoner-v2", "reasoner-v2"), "agent", overview))
+        assertFalse(ModelManagement.isPicked(chosen, "privacy-reviewer", overview))
+    }
+
+    @Test
+    fun `a gateway that sends no saved assignment still tells the model in use`() {
+        val overview = ModelsOverview(assignmentDisplays = mapOf(
+            "agent" to ModelDisplay("northstar", "Northstar", "reasoner-v1", available = true, configured = true),
+        ))
+        assertTrue(ModelManagement.isPicked(option("northstar/reasoner-v1", "reasoner-v1"), "agent", overview))
+        assertFalse(ModelManagement.isPicked(option("northstar/reasoner-v2", "reasoner-v2"), "agent", overview))
+        assertFalse(ModelManagement.isPicked(option("northstar/reasoner-v1", "reasoner-v1"), "ocr", overview))
+    }
+
+    @Test
+    fun `a backend's address is shown as its host, with a port that was named`() {
+        assertEquals("api.example.com", ModelManagement.displayHost("https://api.example.com/v1"))
+        assertEquals("192.0.2.10:8000", ModelManagement.displayHost("http://192.0.2.10:8000/v1"))
+        assertEquals("not an address", ModelManagement.displayHost("not an address"))
     }
 }

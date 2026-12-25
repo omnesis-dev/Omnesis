@@ -4,65 +4,62 @@
 package dev.omnesis.android.ui.sources
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
-import androidx.compose.material.icons.outlined.BugReport
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.PauseCircle
 import androidx.compose.material.icons.outlined.PlayCircle
+import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.Tune
-import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import dev.omnesis.android.designsystem.components.LoadingRows
+import dev.omnesis.android.R
 import dev.omnesis.android.designsystem.components.LoadingStyle
 import dev.omnesis.android.designsystem.components.LoadingView
 import dev.omnesis.android.designsystem.components.NoticeButton
@@ -70,17 +67,32 @@ import dev.omnesis.android.designsystem.components.NoticeGroup
 import dev.omnesis.android.designsystem.components.NoticeSeverity
 import dev.omnesis.android.designsystem.components.NoticeSheet
 import dev.omnesis.android.designsystem.components.NoticeUi
-import dev.omnesis.android.designsystem.components.OmnesisStatePill
 import dev.omnesis.android.designsystem.components.SourceIcon
 import dev.omnesis.android.designsystem.components.SourceIconModel
 import dev.omnesis.android.designsystem.components.SyncProgressIndicator
+import dev.omnesis.android.designsystem.components.severityGlyph
+import dev.omnesis.android.designsystem.components.worstSeverity
 import dev.omnesis.android.designsystem.theme.OmSpacing
 import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.designsystem.theme.OmnesisTheme
+import dev.omnesis.android.designsystem.theme.pill
 import dev.omnesis.android.transport.ResyncOffer
 import dev.omnesis.android.transport.dto.ResyncMode
+import dev.omnesis.android.ui.common.ActionOutcome
+import dev.omnesis.android.ui.common.FoldedGroup
 import dev.omnesis.android.ui.common.GatewayErrorView
+import dev.omnesis.android.ui.common.GroupedConfirmButton
+import dev.omnesis.android.ui.common.GroupedContent
+import dev.omnesis.android.ui.common.GroupedRow
+import dev.omnesis.android.ui.common.GroupedSheet
+import dev.omnesis.android.ui.common.GroupedSheetBody
 import dev.omnesis.android.ui.common.Loadable
+import dev.omnesis.android.ui.common.RowGroup
+import dev.omnesis.android.ui.common.SheetConfirm
+import dev.omnesis.android.ui.common.StatusLine
+import dev.omnesis.android.ui.sources.add.NextSetup
+import dev.omnesis.android.ui.sources.add.SignInAgainHost
+import dev.omnesis.android.ui.sources.add.SignInAgainViewModel
 
 @Composable
 fun SourceDetailScreen(
@@ -88,9 +100,28 @@ fun SourceDetailScreen(
     onOpenRecent: (String) -> Unit,
     onOpenSettings: () -> Unit = {},
     onOpenSourceSettings: (String) -> Unit = {},
+    onOpenPageCapture: (String) -> Unit = {},
+    onOpenAbout: (String) -> Unit = {},
+    /** Opens the setup of one type of source. */
+    onSetUp: (type: String) -> Unit = {},
+    /** A source was added or changed since this page was last in view. */
+    hasChanged: Boolean = false,
+    onChangeSeen: () -> Unit = {},
     vm: SourceDetailViewModel = hiltViewModel(),
+    historyImport: HistoryImportViewModel = hiltViewModel(),
+    signInAgain: SignInAgainViewModel = hiltViewModel(),
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
+    val importPhase by historyImport.phase.collectAsStateWithLifecycle()
+    var importing by rememberSaveable { mutableStateOf(false) }
+    val detail = (state as? Loadable.Content)?.value
+    LaunchedEffect(detail?.signIn != null) { if (detail?.signIn != null) signInAgain.loadOffers() }
+    LaunchedEffect(hasChanged) {
+        if (hasChanged) {
+            vm.refresh()
+            onChangeSeen()
+        }
+    }
     SourceDetailContent(
         state = state,
         onBack = onBack,
@@ -102,11 +133,36 @@ fun SourceDetailScreen(
         onTogglePause = vm::togglePause,
         onResync = vm::resync,
         onRemove = vm::remove,
-        onLoadDebug = vm::loadDebug,
+        onChangeHost = vm::changeHost,
+        onImportHistory = {
+            historyImport.reset()
+            importing = true
+        },
+        importRunning = importPhase is HistoryImportPhase.Running,
+        onOpenPageCapture = { onOpenPageCapture(vm.sourceId) },
+        onOpenAbout = { onOpenAbout(vm.sourceId) },
+        onSetUp = { detail?.let { onSetUp(it.type) } },
+        onSignInAgain = detail?.signIn
+            ?.takeIf { detail.needsSignIn || signInAgain.offers.any { it.id == detail.type && it.hasAuthFlow } }
+            ?.let { group -> { signInAgain.open(group, detail.signInNames, onChange = vm::load) } },
     )
+    val spec = detail?.admin?.historyImport
+    if (importing && spec != null) {
+        HistoryImportSheet(
+            spec = spec,
+            device = detail.admin.members.firstOrNull()?.name ?: stringResource(R.string.source_admin_the_device),
+            phase = importPhase,
+            onStart = historyImport::start,
+            onCancelImport = historyImport::cancel,
+            onDismiss = { importing = false },
+        )
+    }
+    SignInAgainHost(signInAgain)
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+/** A new sign-in settles these states, whatever the catalogue says. */
+private val SourceDetailUi.needsSignIn: Boolean get() = syncState == "needs-auth" || syncState == "auth-expiring"
+
 @Composable
 fun SourceDetailContent(
     state: Loadable<SourceDetailUi>,
@@ -117,19 +173,69 @@ fun SourceDetailContent(
     onOpenSourceSettings: () -> Unit = {},
     onSyncNow: () -> Unit = {},
     onTogglePause: () -> Unit = {},
-    onResync: (ResyncMode) -> Unit = {},
+    onResync: (ResyncMode, deviceId: String?) -> Unit = { _, _ -> },
+    onChangeHost: (HostChange, deviceId: String) -> Unit = { _, _ -> },
+    onImportHistory: () -> Unit = {},
+    importRunning: Boolean = false,
+    onOpenPageCapture: () -> Unit = {},
+    onOpenAbout: () -> Unit = {},
+    /** Opens the setup of this source's type. */
+    onSetUp: () -> Unit = {},
     onRemove: () -> Unit = {},
-    onLoadDebug: () -> Unit = {},
+    /** Null when the source does not run on a sign-in. */
+    onSignInAgain: (() -> Unit)? = null,
 ) {
+    SourcePage((state as? Loadable.Content)?.value?.label.orEmpty(), onBack) { modifier ->
+        when (state) {
+            Loadable.Loading -> LoadingView(modifier, style = LoadingStyle.Detail)
+            is Loadable.Error -> if (state.throwable is SourceNoLongerAvailable) {
+                SourceGone(onBack, modifier)
+            } else {
+                GatewayErrorView(
+                    context = "load this source",
+                    error = state.throwable,
+                    onRetry = onRetry,
+                    onOpenSettings = onOpenSettings,
+                    modifier = modifier,
+                )
+            }
+            is Loadable.Content -> DetailBody(
+                state.value,
+                modifier,
+                onOpenRecent = onOpenRecent,
+                onOpenSourceSettings = onOpenSourceSettings,
+                onSyncNow = onSyncNow,
+                onTogglePause = onTogglePause,
+                onResync = onResync,
+                onChangeHost = onChangeHost,
+                onImportHistory = onImportHistory,
+                importRunning = importRunning,
+                onOpenPageCapture = onOpenPageCapture,
+                onOpenAbout = onOpenAbout,
+                onSetUp = onSetUp,
+                onRemove = onRemove,
+                onSignInAgain = onSignInAgain,
+            )
+        }
+    }
+}
+
+/** A page of one source: a bar with the way back and its title, over the page's one background. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun SourcePage(title: String, onBack: () -> Unit, bottomBar: @Composable () -> Unit = {}, content: @Composable (Modifier) -> Unit) {
     val c = OmTheme.colors
-    val title = (state as? Loadable.Content)?.value?.label ?: "Source"
     Scaffold(
         containerColor = c.bgPrimary,
         topBar = {
             CenterAlignedTopAppBar(
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back", tint = c.accent)
+                        Icon(
+                            Icons.AutoMirrored.Outlined.ArrowBack,
+                            contentDescription = stringResource(R.string.add_source_back),
+                            tint = c.textPrimary,
+                        )
                     }
                 },
                 title = {
@@ -142,38 +248,38 @@ fun SourceDetailContent(
                 ),
             )
         },
-    ) { padding ->
-        when (state) {
-            Loadable.Loading -> LoadingView(Modifier.padding(padding), style = LoadingStyle.Detail)
-            is Loadable.Error -> if (state.throwable is SourceNoLongerAvailable) {
-                Column(Modifier.padding(padding).padding(OmSpacing.lg), verticalArrangement = Arrangement.spacedBy(OmSpacing.md)) {
-                    Text("Source removed", color = c.textPrimary, style = MaterialTheme.typography.titleMedium)
-                    Text("Managed gateway data is being deleted or cleanup has finished. Re-add is blocked while cleanup runs. Originals, backups and exports remain.", color = c.textSecondary)
-                    TextButton(onClick = onBack) { Text("Back to sources") }
-                }
-            } else GatewayErrorView(
-                context = "load this source",
-                error = state.throwable,
-                onRetry = onRetry,
-                onOpenSettings = onOpenSettings,
-                modifier = Modifier.padding(padding),
-            )
-            is Loadable.Content -> DetailBody(
-                state.value,
-                Modifier.padding(padding),
-                onOpenRecent = onOpenRecent,
-                onOpenSourceSettings = onOpenSourceSettings,
-                onSyncNow = onSyncNow,
-                onTogglePause = onTogglePause,
-                onResync = onResync,
-                onRemove = onRemove,
-                onLoadDebug = onLoadDebug,
-            )
-        }
-    }
+        bottomBar = bottomBar,
+    ) { padding -> content(Modifier.padding(padding)) }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+/** The scrolling column of groups on a [SourcePage]. */
+@Composable
+internal fun SourcePageColumn(modifier: Modifier, content: @Composable ColumnScope.() -> Unit) = Column(
+    modifier
+        .fillMaxWidth()
+        .imePadding()
+        .verticalScroll(rememberScrollState())
+        .padding(horizontal = OmSpacing.lg)
+        .padding(top = OmSpacing.sm, bottom = OmSpacing.xl),
+    verticalArrangement = Arrangement.spacedBy(OmSpacing.xl),
+    content = content,
+)
+
+@Composable
+private fun SourceGone(onBack: () -> Unit, modifier: Modifier) = Column(
+    modifier.fillMaxSize().padding(OmSpacing.lg),
+    verticalArrangement = Arrangement.spacedBy(OmSpacing.md, Alignment.CenterVertically),
+    horizontalAlignment = Alignment.CenterHorizontally,
+) {
+    Text(
+        stringResource(R.string.source_detail_gone),
+        color = OmTheme.colors.textPrimary,
+        style = MaterialTheme.typography.titleMedium,
+        textAlign = TextAlign.Center,
+    )
+    TextButton(onClick = onBack) { Text(stringResource(R.string.source_detail_back_to_sources), color = OmTheme.colors.accent) }
+}
+
 @Composable
 private fun DetailBody(
     detail: SourceDetailUi,
@@ -182,445 +288,317 @@ private fun DetailBody(
     onOpenSourceSettings: () -> Unit,
     onSyncNow: () -> Unit,
     onTogglePause: () -> Unit,
-    onResync: (ResyncMode) -> Unit,
+    onResync: (ResyncMode, deviceId: String?) -> Unit,
+    onChangeHost: (HostChange, deviceId: String) -> Unit,
+    onImportHistory: () -> Unit,
+    importRunning: Boolean,
+    onOpenPageCapture: () -> Unit,
+    onOpenAbout: () -> Unit,
+    onSetUp: () -> Unit,
     onRemove: () -> Unit,
-    onLoadDebug: () -> Unit,
+    onSignInAgain: (() -> Unit)?,
 ) {
-    val c = OmTheme.colors
-    var showRemoveConfirm by remember { mutableStateOf(false) }
-    var showResyncConfirm by remember { mutableStateOf(false) }
-    var showDebug by remember { mutableStateOf(false) }
+    var removing by remember { mutableStateOf(false) }
+    var resyncing by remember { mutableStateOf(false) }
+    var hostChange by remember { mutableStateOf<HostChange?>(null) }
     var noticesFor by remember { mutableStateOf<NoticeSheetKey?>(null) }
+    val res = LocalContext.current.resources
+    val live = !detail.isInternal && !detail.archived
 
-    Column(
-        modifier
-            .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
-            .padding(OmSpacing.lg),
-        verticalArrangement = Arrangement.spacedBy(OmSpacing.md),
-    ) {
-        // Header
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OmSpacing.md)) {
-            SourceIcon(detail.icon, size = 44.dp)
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(detail.label, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = c.textPrimary)
-                Text(
-                    detail.accountId,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 12.sp,
-                    color = c.textSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+    fun enabled(action: SourceDetailAction) = detail.running == null || detail.running == action
+
+    fun outcome(vararg actions: SourceDetailAction): ActionOutcome? = detail.result?.takeIf { it.action in actions }?.let { result ->
+        result.error?.let { ActionOutcome(it, failed = true) } ?: result.note?.let { ActionOutcome(it.text(res), failed = it.failed) }
+    }
+
+    SourcePageColumn(modifier) {
+        SourceDetailHeader(detail)
+        SourceProblem(detail, onSignInAgain.takeIf { detail.needsSignIn }, onOpenNotices = { noticesFor = NoticeSheetKey.All })
+
+        RowGroup(outcome = outcome(SourceDetailAction.Sync)) {
+            if (live && detail.admin.canSync) {
+                action(
+                    text(R.string.source_detail_sync_now),
+                    icon = Icons.Outlined.Sync,
+                    enabled = !detail.paused && enabled(SourceDetailAction.Sync),
+                    running = detail.running == SourceDetailAction.Sync,
+                    onClick = onSyncNow,
                 )
             }
-            Spacer(Modifier.weight(1f))
+            link(text(R.string.source_detail_recent_items), icon = Icons.Outlined.Description, onClick = onOpenRecent)
         }
-
-        StatusSection(detail, onOpenSourceNotices = { noticesFor = NoticeSheetKey.Source })
-
-        ActionsSection(
-            paused = detail.paused,
-            inFlight = detail.actionInFlight,
-            isInternal = detail.isInternal,
-            archived = detail.archived,
-            resync = detail.resync,
-            settingsAvailable = detail.settingsAvailable,
-            onSyncNow = onSyncNow,
-            onTogglePause = onTogglePause,
-            onDebug = { showDebug = true; onLoadDebug() },
-            onResync = { showResyncConfirm = true },
-            onRemove = { showRemoveConfirm = true },
-            onOpenRecent = onOpenRecent,
-            onOpenSettings = onOpenSourceSettings,
-        )
-
-        detail.actionError?.let { ErrorLabel(it) }
-
-        AboutSection(detail, onOpenDeviceNotices = { noticesFor = NoticeSheetKey.Device(it) })
+        if (!detail.isInternal) {
+            RowGroup(outcome = outcome(SourceDetailAction.Pause, SourceDetailAction.Resync)) {
+                if (detail.admin.capturesPages) {
+                    link(text(R.string.source_admin_capture_menu), icon = Icons.Outlined.Public, onClick = onOpenPageCapture)
+                }
+                if (detail.settingsAvailable) {
+                    link(text(R.string.source_detail_settings), icon = Icons.Outlined.Tune, onClick = onOpenSourceSettings)
+                } else if (detail.setup.coversSettings) {
+                    link(text(R.string.source_detail_settings), icon = Icons.Outlined.Tune, onClick = onSetUp)
+                }
+                if (live) {
+                    action(
+                        text(if (detail.paused) R.string.source_detail_resume else R.string.source_detail_pause),
+                        caption = if (detail.paused) null else text(R.string.source_detail_pause_caption),
+                        icon = if (detail.paused) Icons.Outlined.PlayCircle else Icons.Outlined.PauseCircle,
+                        enabled = enabled(SourceDetailAction.Pause),
+                        running = detail.running == SourceDetailAction.Pause,
+                        onClick = onTogglePause,
+                    )
+                }
+                if (live && onSignInAgain != null && !detail.needsSignIn) {
+                    action(
+                        text(R.string.add_source_sign_in_again),
+                        icon = Icons.Outlined.Key,
+                        enabled = detail.running == null,
+                        onClick = onSignInAgain,
+                    )
+                }
+                if (live && detail.resync != ResyncOffer.Unavailable) {
+                    action(
+                        text(R.string.source_detail_resync),
+                        icon = Icons.Outlined.RestartAlt,
+                        enabled = enabled(SourceDetailAction.Resync),
+                        running = detail.running == SourceDetailAction.Resync,
+                        onClick = { resyncing = true },
+                    )
+                }
+                if (detail.admin.historyImport != null) {
+                    action(
+                        text(R.string.source_admin_import_menu),
+                        icon = Icons.Outlined.History,
+                        value = if (importRunning) text(R.string.source_detail_importing) else null,
+                        onClick = onImportHistory,
+                    )
+                }
+            }
+            HostGroup(
+                detail,
+                outcome = outcome(SourceDetailAction.Hosts),
+                onOpenNotices = { noticesFor = NoticeSheetKey.Device(it) },
+                onChange = { hostChange = it },
+                onSetUp = onSetUp,
+            )
+        }
+        RowGroup {
+            if (detail.setup.next == NextSetup.Account) link(text(NextSetup.Account.label), icon = Icons.Outlined.Add, onClick = onSetUp)
+            link(text(R.string.source_detail_about), icon = Icons.Outlined.Info, onClick = onOpenAbout)
+        }
+        if (!detail.isInternal) {
+            val removal = outcome(SourceDetailAction.Remove)
+            RowGroup(outcome = removal, footer = if (removal == null) stringResource(R.string.source_detail_remove_footer) else null) {
+                action(
+                    text(R.string.source_detail_remove),
+                    icon = Icons.Outlined.Delete,
+                    danger = true,
+                    enabled = enabled(SourceDetailAction.Remove),
+                    running = detail.running == SourceDetailAction.Remove,
+                    onClick = { removing = true },
+                )
+            }
+        }
     }
 
-    if (showRemoveConfirm) {
-        RemoveSourceDialog(
-            label = detail.label,
-            onConfirm = { showRemoveConfirm = false; onRemove() },
-            onDismiss = { showRemoveConfirm = false },
-        )
+    if (removing) {
+        GroupedSheet(onDismiss = { removing = false }) {
+            RemoveSourceSheetBody(onConfirm = { removing = false; onRemove() }, onCancel = { removing = false })
+        }
     }
-    if (showResyncConfirm) {
+    if (resyncing) {
         when (val offer = detail.resync) {
             is ResyncOffer.Choice -> ResyncSheet(
                 sourceName = detail.label,
                 offer = offer,
                 brainNote = detail.resyncBrainNote,
-                onConfirm = { mode -> showResyncConfirm = false; onResync(mode) },
-                onDismiss = { showResyncConfirm = false },
+                onConfirm = { mode, deviceId -> resyncing = false; onResync(mode, deviceId) },
+                onDismiss = { resyncing = false },
+                members = ResyncMembers(detail.admin.members, detail.admin.memberModes),
             )
             ResyncOffer.WipeOnly -> ConfirmDialog(
                 title = ResyncCopy.WIPE_ONLY_TITLE,
                 body = ResyncCopy.WIPE_ONLY_BODY,
                 confirmLabel = ResyncCopy.WIPE_ONLY_CONFIRM,
-                onConfirm = { showResyncConfirm = false; onResync(ResyncMode.FROM_SCRATCH) },
-                onDismiss = { showResyncConfirm = false },
+                onConfirm = { resyncing = false; onResync(ResyncMode.FROM_SCRATCH, null) },
+                onDismiss = { resyncing = false },
             )
             ResyncOffer.Unavailable -> Unit
         }
     }
-    if (showDebug) {
-        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ModalBottomSheet(
-            onDismissRequest = { showDebug = false },
-            sheetState = sheetState,
-            containerColor = c.bgPrimary,
-        ) {
-            DebugSheetBody(detail.debug)
-        }
-    }
-    noticeSheetContent(detail, noticesFor)?.let { (title, notices) ->
-        NoticeSheet(
-            title = title,
-            groups = listOf(NoticeGroup(deviceLabel = null, notices = notices)),
-            onDismiss = { noticesFor = null },
+    hostChange?.let { change ->
+        HostChangeSheet(
+            change = change,
+            sourceName = detail.label,
+            admin = detail.admin,
+            onConfirm = { device -> hostChange = null; onChangeHost(change, device.id) },
+            onDismiss = { hostChange = null },
         )
     }
+    val groups = noticeGroups(detail, noticesFor)
+    if (groups.isNotEmpty()) NoticeSheet(title = detail.label, groups = groups, onDismiss = { noticesFor = null })
 }
 
-/** Whose notices the open sheet lists: one host device, or those no host device claims. */
+/** Whose notices the open sheet lists: one host device, or all of them. */
 private sealed interface NoticeSheetKey {
-    data object Source : NoticeSheetKey
+    data object All : NoticeSheetKey
     data class Device(val id: String) : NoticeSheetKey
 }
 
-/**
- * Title and notices for the open sheet, resolved against the current [detail] so a live
- * update shows the latest notices; `null` when [key] names nothing with notices.
- */
-private fun noticeSheetContent(detail: SourceDetailUi, key: NoticeSheetKey?): Pair<String, List<NoticeUi>>? {
-    val (title, notices) = when (key) {
-        null -> return null
-        NoticeSheetKey.Source -> detail.label to detail.notices
-        is NoticeSheetKey.Device ->
-            detail.hostDevices.firstOrNull { it.id == key.id }?.let { hostDeviceLabel(it) to it.notices } ?: return null
-    }
-    return if (notices.isEmpty()) null else title to notices
+/** The notices of [key], read from the current [detail] so a live update shows the latest ones. */
+private fun noticeGroups(detail: SourceDetailUi, key: NoticeSheetKey?): List<NoticeGroup> {
+    val hosts = detail.hostDevices.filter { key is NoticeSheetKey.All || (key as? NoticeSheetKey.Device)?.id == it.id }
+        .map { NoticeGroup(hostDeviceLabel(it), it.notices) }
+    val unattributed = if (key is NoticeSheetKey.All) listOf(NoticeGroup(null, detail.notices)) else emptyList()
+    return (unattributed + hosts).filter { it.notices.isNotEmpty() }
 }
 
 private fun hostDeviceLabel(device: SourceHostDeviceUi): String = device.name ?: shortDeviceId(device.id)
 
-// MARK: - Status
+// MARK: - Header
 
+/** A source's icon, name and account, and how it is doing. */
 @Composable
-private fun StatusSection(detail: SourceDetailUi, onOpenSourceNotices: () -> Unit) {
+private fun SourceDetailHeader(detail: SourceDetailUi) {
     val c = OmTheme.colors
-    Column(verticalArrangement = Arrangement.spacedBy(OmSpacing.sm)) {
-        SectionHeaderRule("STATUS") {
-            // Notices no host device claims sit beside the pill; per-device ones sit
-            // beside their device under ABOUT.
-            NoticeButton(detail.notices, target = detail.label, onOpen = onOpenSourceNotices)
-            OmnesisStatePill(
-                state = detail.syncState,
-                paused = detail.paused,
-                label = stateLabel(detail.syncState, detail.paused),
-            )
-        }
-        detail.lastSyncAt?.let { KV("Last sync", formatTimeAgo(it) ?: it) }
-        detail.unit?.let { KV("Unit", it) }
-        if (detail.syncState == "syncing" &&
-            (detail.progressPercent != null || detail.progressDone != null || detail.progressMessage != null)
-        ) {
-            SyncProgressIndicator(
-                label = detail.progressMessage,
-                processed = detail.progressDone ?: 0,
-                total = detail.progressTotal,
-                fraction = detail.progressPercent?.let { (it / 100.0).toFloat() },
-            )
-        }
-        detail.percentIndexed?.let { pct ->
-            val p = pct.coerceIn(0.0, 100.0)
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("Indexed", fontSize = 12.sp, color = c.textSecondary)
-                Spacer(Modifier.weight(1f))
+    Column(Modifier.fillMaxWidth().padding(horizontal = OmSpacing.xs), verticalArrangement = Arrangement.spacedBy(OmSpacing.md)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OmSpacing.md)) {
+            SourceIcon(detail.icon, size = 48.dp)
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    "${p.toInt()}%",
-                    fontSize = 12.sp,
+                    detail.label,
+                    style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.SemiBold,
-                    color = if (p >= 100.0) c.success else c.warning,
-                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                    color = c.textPrimary,
+                    modifier = Modifier.semantics { heading() },
                 )
-            }
-        }
-    }
-}
-
-// MARK: - Actions
-
-@Composable
-private fun ActionsSection(
-    paused: Boolean,
-    inFlight: Boolean,
-    isInternal: Boolean = false,
-    archived: Boolean = false,
-    resync: ResyncOffer,
-    settingsAvailable: Boolean = false,
-    onSyncNow: () -> Unit,
-    onTogglePause: () -> Unit,
-    onDebug: () -> Unit,
-    onResync: () -> Unit,
-    onRemove: () -> Unit,
-    onOpenRecent: () -> Unit,
-    onOpenSettings: () -> Unit = {},
-) {
-    val c = OmTheme.colors
-    // Gateway-internal sources have no sync engine, registration or host
-    // device to act on — Recent items is the whole section. Document
-    // deletion lives on that screen.
-    Column {
-        if (!isInternal) {
-            if (!archived) {
-            ActionRow(
-                icon = Icons.Outlined.Sync,
-                label = if (inFlight) "Working…" else "Sync now",
-                labelColor = c.accent,
-                iconColor = c.accent,
-                showChevron = !inFlight,
-                enabled = !inFlight,
-                onClick = onSyncNow,
-            )
-            ActionDivider()
-            ActionRow(
-                icon = if (paused) Icons.Outlined.PlayCircle else Icons.Outlined.PauseCircle,
-                label = if (paused) "Resume all devices" else "Pause all devices · keep data",
-                labelColor = c.textPrimary,
-                iconColor = c.textPrimary,
-                showChevron = !inFlight,
-                enabled = !inFlight,
-                onClick = onTogglePause,
-            )
-            ActionDivider()
-            }
-            if (settingsAvailable) {
-                ActionRow(
-                    icon = Icons.Outlined.Tune,
-                    label = "Settings",
-                    labelColor = c.textPrimary,
-                    iconColor = c.textPrimary,
-                    showChevron = true,
-                    enabled = true,
-                    onClick = onOpenSettings,
-                )
-                ActionDivider()
-            }
-            ActionRow(
-                icon = Icons.Outlined.BugReport,
-                label = "Debug",
-                labelColor = c.textPrimary,
-                iconColor = c.textPrimary,
-                showChevron = !inFlight,
-                enabled = !inFlight,
-                onClick = onDebug,
-            )
-            ActionDivider()
-            if (!archived && resync != ResyncOffer.Unavailable) {
-                // Red only where the action can do nothing but delete first.
-                val resyncColor = if (resync == ResyncOffer.WipeOnly) c.danger else c.textPrimary
-                ActionRow(
-                    icon = Icons.Outlined.RestartAlt,
-                    label = "Resync",
-                    labelColor = resyncColor,
-                    iconColor = resyncColor,
-                    showChevron = !inFlight,
-                    enabled = !inFlight,
-                    onClick = onResync,
-                )
-                ActionDivider()
-            }
-            ActionRow(
-                icon = Icons.Outlined.Delete,
-                label = "Remove whole source",
-                labelColor = c.danger,
-                iconColor = c.danger,
-                showChevron = !inFlight,
-                enabled = !inFlight,
-                onClick = onRemove,
-            )
-            ActionDivider()
-        }
-
-        ActionRow(
-            icon = Icons.Outlined.Description,
-            label = "Recent items",
-            labelColor = c.textPrimary,
-            iconColor = c.accent,
-            showChevron = true,
-            enabled = true,
-            onClick = onOpenRecent,
-        )
-    }
-}
-
-@Composable
-private fun ActionDivider() {
-    HorizontalDivider(color = OmTheme.colors.borderLight)
-}
-
-@Composable
-private fun ActionRow(
-    icon: ImageVector,
-    label: String,
-    labelColor: Color,
-    iconColor: Color,
-    showChevron: Boolean,
-    enabled: Boolean,
-    onClick: () -> Unit,
-) {
-    val c = OmTheme.colors
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = OmSpacing.md, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(OmSpacing.sm),
-    ) {
-        Box(Modifier.width(20.dp), contentAlignment = Alignment.Center) {
-            Icon(icon, contentDescription = null, tint = iconColor, modifier = Modifier.size(16.dp))
-        }
-        Text(label, fontSize = 14.sp, color = labelColor)
-        Spacer(Modifier.weight(1f))
-        if (showChevron) {
-            Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null, tint = c.textMuted, modifier = Modifier.size(13.dp))
-        }
-    }
-}
-
-// MARK: - About
-
-@Composable
-private fun AboutSection(detail: SourceDetailUi, onOpenDeviceNotices: (String) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(OmSpacing.sm)) {
-        SectionHeaderRule("ABOUT")
-        KV("Type", detail.type, mono = true)
-        KV("Account", detail.accountId, mono = true)
-        if (detail.isInternal) {
-            KV("Host", "Gateway")
-        } else {
-            HostDevices(detail.hostDevices, onOpenDeviceNotices, historical = detail.archived)
-        }
-        KV("Source ID", detail.sourceId, mono = true)
-    }
-}
-
-// MARK: - Shared rows
-
-/**
- * Section header: an uppercase tracked label, a 1dp [border] rule filling the gap, then an
- * optional trailing slot (the STATUS pill). Ports the iOS `FlatSectionHeader`.
- */
-@Composable
-internal fun SectionHeaderRule(title: String, trailing: (@Composable () -> Unit)? = null) {
-    val c = OmTheme.colors
-    Row(
-        Modifier.fillMaxWidth().padding(top = OmSpacing.md),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(OmSpacing.sm),
-    ) {
-        Text(
-            title.uppercase(),
-            fontSize = 12.sp,
-            fontWeight = FontWeight.SemiBold,
-            letterSpacing = 0.5.sp,
-            color = c.textSecondary,
-        )
-        Box(Modifier.weight(1f).height(1.dp).background(c.border))
-        trailing?.invoke()
-    }
-}
-
-@Composable
-private fun KV(key: String, value: String, mono: Boolean = false) {
-    val c = OmTheme.colors
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-        Text(key, fontSize = 12.sp, color = c.textSecondary)
-        Spacer(Modifier.weight(1f).widthIn(min = 12.dp))
-        Text(
-            value,
-            fontSize = 12.sp,
-            color = c.textPrimary,
-            fontFamily = if (mono) FontFamily.Monospace else FontFamily.Default,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.End,
-        )
-    }
-}
-
-@Composable
-private fun HostDevices(devices: List<SourceHostDeviceUi>, onOpenNotices: (String) -> Unit, historical: Boolean = false) {
-    if (devices.isEmpty()) return
-    val c = OmTheme.colors
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-        // Every line is at least one notice icon tall, so the label lines up with the
-        // first device and devices without notices keep the same rhythm.
-        Box(Modifier.heightIn(min = NOTICE_LINE_HEIGHT), contentAlignment = Alignment.CenterStart) {
-            Text(
-                if (historical) "Historical data from" else if (devices.size == 1) "Host device" else "Host devices",
-                fontSize = 12.sp,
-                color = c.textSecondary,
-            )
-        }
-        Spacer(Modifier.weight(1f).widthIn(min = 12.dp))
-        Column(horizontalAlignment = Alignment.End) {
-            devices.forEach { device ->
-                // Icons lead the name so names stay right-aligned whether or not a
-                // device has notices.
-                Row(
-                    Modifier.heightIn(min = NOTICE_LINE_HEIGHT),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    NoticeButton(device.notices, target = hostDeviceLabel(device), onOpen = { onOpenNotices(device.id) })
-                    Text(
-                        hostDeviceLabel(device),
-                        fontSize = 12.sp,
-                        color = c.textPrimary,
-                        fontFamily = if (device.name == null) FontFamily.Monospace else FontFamily.Default,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.End,
-                    )
+                if (detail.accountId != "local" && !detail.isInternal) {
+                    Text(detail.accountId, style = MaterialTheme.typography.bodyMedium, color = c.textSecondary)
                 }
             }
         }
+        Column(verticalArrangement = Arrangement.spacedBy(OmSpacing.sm)) {
+            StatusLine(sourceStatusText(detail.syncState, detail.paused, detail.lastSyncAt), c.pill(detail.syncState, detail.paused).foreground)
+            if (detail.syncState == "syncing" &&
+                (detail.progressPercent != null || detail.progressDone != null || detail.progressMessage != null)
+            ) {
+                SyncProgressIndicator(
+                    label = detail.progressMessage,
+                    processed = detail.progressDone ?: 0,
+                    total = detail.progressTotal,
+                    fraction = detail.progressPercent?.let { (it / 100.0).toFloat() },
+                )
+            }
+            detail.percentIndexed?.takeIf { it < 100 }?.let {
+                Text(
+                    stringResource(R.string.source_detail_searchable, it.toInt()),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = c.textSecondary,
+                )
+            }
+        }
     }
 }
 
-private val NOTICE_LINE_HEIGHT = 24.dp
+// MARK: - Problem
+
+/** What keeps a source from working, and the way to fix it, first on its page. */
+@Composable
+private fun SourceProblem(detail: SourceDetailUi, onSignInAgain: (() -> Unit)?, onOpenNotices: () -> Unit) {
+    val groups = noticeGroups(detail, NoticeSheetKey.All)
+    val all = groups.flatMap { group -> group.notices.map { group.deviceLabel to it } }
+    val severity = worstSeverity(all.map { it.second })
+    val (device, notice) = all.firstOrNull { it.second.severity == severity } ?: return
+    RowGroup {
+        row { ProblemText(notice, device.takeIf { groups.size > 1 }, onSignInAgain) }
+        when {
+            all.size > 1 -> action(text(R.string.source_detail_show_notices, all.size), onClick = onOpenNotices)
+            notice.steps.isNotEmpty() -> action(text(R.string.source_detail_show_steps), onClick = onOpenNotices)
+        }
+    }
+}
 
 @Composable
-private fun ErrorLabel(message: String) {
+private fun ProblemText(notice: NoticeUi, device: String?, onSignInAgain: (() -> Unit)?) {
     val c = OmTheme.colors
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Top) {
-        Icon(Icons.Filled.Warning, contentDescription = null, tint = c.danger, modifier = Modifier.size(14.dp).padding(top = 1.dp))
-        Text(message, fontSize = 13.sp, color = c.danger)
+    GroupedContent {
+        Row(horizontalArrangement = Arrangement.spacedBy(OmSpacing.md), modifier = Modifier.semantics(mergeDescendants = true) {}) {
+            val (icon, tint) = severityGlyph(notice.severity)
+            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.padding(top = 2.dp).size(20.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(notice.title, style = MaterialTheme.typography.titleMedium, color = c.textPrimary)
+                device?.let { Text(stringResource(R.string.source_detail_on_device, it), style = MaterialTheme.typography.bodySmall, color = c.textSecondary) }
+                notice.detail?.takeIf(String::isNotBlank)?.let {
+                    Text(it, style = MaterialTheme.typography.bodyMedium, color = c.textSecondary, maxLines = 6, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+        onSignInAgain?.let {
+            GroupedConfirmButton(
+                SheetConfirm(stringResource(R.string.add_source_sign_in_again), onConfirm = it),
+                Modifier.fillMaxWidth().padding(top = OmSpacing.xs),
+            )
+        }
+    }
+}
+
+// MARK: - Devices
+
+/** The devices that read the source and what each is doing, with what changes them. */
+@Composable
+private fun HostGroup(detail: SourceDetailUi, outcome: ActionOutcome?, onOpenNotices: (String) -> Unit, onChange: (HostChange) -> Unit, onSetUp: () -> Unit) {
+    val changes = detail.admin.hostChanges.filterNot { it == HostChange.Join && detail.setup.coversJoin }
+    val addsDevice = detail.setup.next == NextSetup.Device
+    if (changes.isEmpty() && !addsDevice && detail.hostDevices.size < 2) return
+    val running = detail.running == SourceDetailAction.Hosts
+    RowGroup(
+        header = stringResource(if (detail.archived) R.string.source_detail_data_from else R.string.source_detail_devices),
+        outcome = outcome,
+    ) {
+        detail.hostDevices.forEach { device -> row { HostRow(device) { onOpenNotices(device.id) } } }
+        if (addsDevice) link(text(NextSetup.Device.label), onClick = onSetUp)
+        changes.forEach { change ->
+            action(text(change.menu), enabled = detail.running == null, running = running && change == changes.first()) { onChange(change) }
+        }
     }
 }
 
 @Composable
-internal fun RemoveSourceDialog(label: String, onConfirm: () -> Unit, onDismiss: () -> Unit) {
-    ConfirmDialog(
-        title = "Remove $label from all devices?",
-        body = "Removes the whole logical source, including every member's contribution, " +
-            "and queues deletion of its managed gateway data (documents, index and analytics). " +
-            "Re-add is blocked until cleanup finishes.\n\n" +
-            "Originals on the provider or phone, retained backups and exported copies are not deleted. " +
-            "This is not physical secure erasure.",
-        confirmLabel = "Remove whole source",
-        onConfirm = onConfirm,
-        onDismiss = onDismiss,
+private fun HostRow(device: SourceHostDeviceUi, onOpenNotices: () -> Unit) {
+    val c = OmTheme.colors
+    GroupedRow(
+        hostDeviceLabel(device),
+        caption = device.state?.let { memberStateLabel(LocalContext.current.resources, it, device.lastSyncAt) },
+        captionColor = when (device.state) {
+            MemberState.NeedsSignIn, MemberState.Error -> c.danger
+            MemberState.Syncing -> c.accent
+            else -> c.textSecondary
+        },
+        trailing = { NoticeButton(device.notices, target = hostDeviceLabel(device), onOpen = onOpenNotices) },
     )
 }
 
+// MARK: - Confirmations
+
+/** Asks before a source and all its data are removed. */
 @Composable
-private fun ConfirmDialog(
+internal fun RemoveSourceSheetBody(onConfirm: () -> Unit, onCancel: () -> Unit) = GroupedSheetBody(
+    title = stringResource(R.string.source_departure_remove_title),
+    detail = stringResource(R.string.source_departure_remove_body),
+    cancelTitle = stringResource(R.string.source_admin_cancel),
+    onCancel = onCancel,
+    confirm = SheetConfirm(stringResource(R.string.source_departure_remove_confirm), danger = true, onConfirm = onConfirm),
+) {
+    ConsequenceDetails(stringResource(R.string.source_departure_remove_details))
+}
+
+/** The rarer consequences of a change, folded until asked for. */
+@Composable
+internal fun ConsequenceDetails(text: String) = FoldedGroup(stringResource(R.string.source_admin_details)) {
+    Text(text, style = MaterialTheme.typography.bodyMedium, color = OmTheme.colors.textSecondary)
+}
+
+@Composable
+internal fun ConfirmDialog(
     title: String,
     body: String,
     confirmLabel: String,
@@ -632,38 +610,14 @@ private fun ConfirmDialog(
         onDismissRequest = onDismiss,
         containerColor = c.bgSecondary,
         title = { Text(title, color = c.textPrimary) },
-        text = { Text(body, color = c.textSecondary, style = MaterialTheme.typography.bodySmall) },
+        text = { Text(body, color = c.textSecondary) },
         confirmButton = {
             TextButton(onClick = onConfirm) { Text(confirmLabel, color = c.danger) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel", color = c.accent) }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.source_admin_cancel), color = c.textSecondary) }
         },
     )
-}
-
-@Composable
-private fun DebugSheetBody(debug: Loadable<String>?) {
-    val c = OmTheme.colors
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .padding(horizontal = OmSpacing.lg)
-            .padding(bottom = OmSpacing.xl),
-        verticalArrangement = Arrangement.spacedBy(OmSpacing.md),
-    ) {
-        Text("Debug", style = MaterialTheme.typography.titleMedium, color = c.textPrimary)
-        when (debug) {
-            null, Loadable.Loading -> LoadingRows(style = LoadingStyle.Detail, label = "Fetching debug info…")
-            is Loadable.Error -> ErrorLabel(debug.throwable.message ?: "Couldn't fetch debug info.")
-            is Loadable.Content -> Text(
-                debug.value,
-                fontFamily = FontFamily.Monospace,
-                fontSize = 11.sp,
-                color = c.textPrimary,
-            )
-        }
-    }
 }
 
 // MARK: - Previews

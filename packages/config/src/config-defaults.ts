@@ -214,6 +214,10 @@ export const CONFIG_DEFAULTS = {
       hnswOverFetch: 10,
       alwaysOverFetch: true,
     },
+    parallelReads: {
+      enabled: true,
+      maxThreads: 8,
+    },
     // Mirrors DEFAULT_TEMPORAL_ENABLED / DEFAULT_TEMPORAL_WEIGHT in the gateway's search-config.
     temporal: {
       enabled: true,
@@ -256,8 +260,6 @@ export const CONFIG_DEFAULTS = {
     // `enabled` is retained only so existing config remains valid; consent is per device.
     pushRelay: { enabled: false, url: "https://push.omnesis.app" },
     pushWakeRetry: DEFAULT_PUSH_WAKE_RETRY_SETTINGS,
-    // Mirrors DEFAULTS.ioReservedUserSlots in the gateway's runtime-settings.
-    ioReservedUserSlots: 1,
     // Mirrors SQL_TIMEOUT_DEFAULT_MS in the gateway's sql-query-runner; the
     // cross-check test pins the two together.
     sql: { timeout: "15s" },
@@ -315,8 +317,8 @@ export const CONFIG_DEFAULTS = {
     // Mirrors DEFAULT_ANALYTICS_STREAM_REKEY_MAX_ROWS. DuckDB must replace a
     // table atomically to add the stream column to its primary key.
     analyticsStreamRekeyMaxRows: 100_000,
-    // ioConcurrency, searchWorker.concurrency and cpuConcurrency have
-    // machine-dependent defaults; see NO_STATIC_DEFAULT_PATHS — they carry no
+    // ioConcurrency, ioReservedUserSlots, searchWorker.concurrency and
+    // cpuConcurrency have machine-dependent defaults; see NO_STATIC_DEFAULT_PATHS — they carry no
     // static value here.
     timings: {
       slowRequest: "500ms",
@@ -583,6 +585,7 @@ export const NO_STATIC_DEFAULT_PATHS: readonly string[] = [
   "/brain/transcriptRetention", // legacy per-cognition override; absent inherits activity retention
   "/gateway/storage/maxBytes", // unset/null = no gateway byte quota; disk safeguards still apply
   "/gateway/ioConcurrency", // machine-dependent: clamp(memory budget / 2.5 GiB, 2, 6)
+  "/gateway/ioReservedUserSlots", // follows ioConcurrency: 2 from 4 workers, else 1
   "/gateway/searchWorker/concurrency", // machine-dependent: clamp(memory budget / 5 GiB, 1, 3)
   // machine-dependent: max(1, min(max(2, floor(cores / 2) - 2), memory budget / 4 GiB))
   "/gateway/cpuConcurrency",
@@ -623,6 +626,7 @@ const CONFIG_UNSET_DESCRIPTIONS: Readonly<Record<string, string>> = {
   "/search/diversity/topK": "Uses search.params.candidateLimit.",
   "/search/diversity/maxPerSourceInTopK": "No per-source cap; MMR diversity still applies.",
   "/gateway/ioConcurrency": "Chosen automatically from the gateway's memory budget, up to 6.",
+  "/gateway/ioReservedUserSlots": "2 with at least 4 read workers, otherwise 1.",
   "/gateway/searchWorker/concurrency":
     "Chosen automatically from the gateway's memory budget, up to 3.",
   "/gateway/cpuConcurrency":

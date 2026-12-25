@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { constants } from "node:fs";
-import { lstat, open, opendir, realpath, rmdir } from "node:fs/promises";
+import { lstat, opendir, realpath, rmdir } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { withDesktopInstallLease } from "./bootstrap.js";
 import { DesktopSnapshotRetentionFailure } from "./snapshot-retention-errors.js";
@@ -23,6 +22,8 @@ import { desktopUpdateSnapshotPath, verifyDesktopUpdateSnapshot } from "./update
 import { desktopSnapshotStagingPath, snapshotDirectoryIdentity } from "./snapshot-owner.js";
 import { desktopRuntimeEpoch, type DesktopUpdateState } from "./update-state.js";
 import { runDesktopSnapshotReservation } from "./snapshot-retention-native.js";
+import { desktopPlatform } from "./platform/index.js";
+import { ownerOnlyMode, persistentIdentity, syncDirectory } from "./platform/private-path.js";
 import type { DesktopProfile } from "./environment.js";
 
 export interface DesktopRetainedSnapshotSummary {
@@ -284,12 +285,12 @@ async function snapshotDirectory(profile: DesktopProfile, id: string) {
   if (
     !metadata.isDirectory() ||
     metadata.isSymbolicLink() ||
-    (metadata.mode & 0o077n) !== 0n ||
+    !ownerOnlyMode(metadata) ||
     (process.getuid && metadata.uid !== BigInt(process.getuid())) ||
     (await realpath(path)) !== resolve(path)
   )
     throw new Error("The recovery snapshot must remain a private owned directory");
-  return { device: String(metadata.dev), inode: String(metadata.ino) };
+  return persistentIdentity(metadata);
 }
 /** Only removes an empty metadata draft. The kernel refuses a directory that acquires any contents. */
 async function discardEmptyStagingDirectory(profile: DesktopProfile, id: string): Promise<boolean> {
@@ -309,15 +310,7 @@ async function discardEmptyStagingDirectory(profile: DesktopProfile, id: string)
   }
   if (!empty) return true;
   await rmdir(path);
-  const parent = await open(
-    dirname(path),
-    constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW,
-  );
-  try {
-    await parent.sync();
-  } finally {
-    await parent.close();
-  }
+  await syncDirectory(dirname(path));
   return false;
 }
 function assertRoot(
@@ -347,9 +340,12 @@ export async function cancelDesktopSnapshotCleanup(
     if (ledger.pending.phase !== "planned")
       throw new DesktopSnapshotRetentionFailure("RECOVERY_CLEANUP_PENDING");
     signal.throwIfAborted();
-    // The native receipt must be released before its matching private intent disappears.
-    // Source-only metadata fixtures have no managed runtime or global native reservation.
-    if (dependencies.releaseReservation || desktopRuntimeEpoch())
+    // The native receipt must be released before its matching private intent disappears. Only an
+    // application that owns its code reserves natively; a source checkout has no runtime to ask.
+    if (
+      dependencies.releaseReservation ||
+      (desktopPlatform.codeOwner === "application" && desktopRuntimeEpoch())
+    )
       await (dependencies.releaseReservation ?? runDesktopSnapshotReservation)(
         profile,
         operationId,

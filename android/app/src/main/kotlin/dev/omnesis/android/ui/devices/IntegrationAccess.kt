@@ -1,0 +1,110 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+package dev.omnesis.android.ui.devices
+
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.res.stringResource
+import dev.omnesis.android.R
+import dev.omnesis.android.designsystem.theme.OmTheme
+import dev.omnesis.android.transport.dto.AccessLevelSummary
+import dev.omnesis.android.transport.dto.AccessOverview
+import dev.omnesis.android.transport.dto.DeviceRecord
+import dev.omnesis.android.transport.dto.MAX_ACCESS_NAME_LENGTH
+import dev.omnesis.android.ui.access.AccessLevelPickRow
+import dev.omnesis.android.ui.access.AgentCopyRow
+import dev.omnesis.android.ui.access.levelsForIntegrations
+import dev.omnesis.android.ui.access.utf16Prefix
+import dev.omnesis.android.ui.common.GroupedContent
+import dev.omnesis.android.ui.common.GroupedRow
+import dev.omnesis.android.ui.common.GroupedSection
+import dev.omnesis.android.ui.common.GroupedTextField
+import dev.omnesis.android.ui.common.PickRow
+
+internal const val INTEGRATION_KIND = "integration"
+
+/** What a pairing code is asked for: the kind of device and, for an integration, its name and access level. */
+data class DevicePairingRequest(
+    val kind: String,
+    val name: String = "",
+    /** The level an integration's questions are answered under; null refuses them until one is chosen. */
+    val level: AccessLevelSummary? = null,
+) {
+    /** An integration is named for what it is. Every other kind names itself when it redeems the code. */
+    val integrationName: String? get() = name.trim().takeIf { kind == INTEGRATION_KIND && it.isNotEmpty() }
+    val integrationLevel: AccessLevelSummary? get() = level.takeIf { kind == INTEGRATION_KIND }
+    val ready: Boolean get() = kind != INTEGRATION_KIND || integrationName != null
+}
+
+/** The levels the devices page offers integrations. It is given where the gateway takes that choice from this phone. */
+class IntegrationAccess(
+    /** Null until the levels are read. */
+    val overview: AccessOverview? = null,
+    val onChange: (DeviceRecord) -> Unit = {},
+)
+
+/** The two ways an integration's machine turns its code into a token: with the Omnesis CLI, then without it. */
+internal fun integrationRedeemCommands(gatewayUrl: String, pairingCode: String): Pair<String, String> {
+    val origin = gatewayUrl.trimEnd('/')
+    return "omnesis devices redeem $pairingCode --gateway-url $origin --save ~/.config/omnesis/integration.token" to
+        """
+        curl -X POST $origin/devices/pair \
+          -H 'Content-Type: application/json' \
+          -d '{"pairingCode":"$pairingCode","kind":"integration"}'
+        """.trimIndent()
+}
+
+/** The two things an integration's code is made with: its name, and the access level its questions are answered under. */
+@Composable
+internal fun IntegrationPairFields(request: DevicePairingRequest, overview: AccessOverview?, enabled: Boolean, change: (DevicePairingRequest) -> Unit) {
+    GroupedSection {
+        GroupedContent {
+            GroupedTextField(
+                stringResource(R.string.access_pair_name), request.name,
+                { change(request.copy(name = utf16Prefix(it, MAX_ACCESS_NAME_LENGTH))) },
+                enabled = enabled, prose = true,
+            )
+        }
+    }
+    GroupedSection(stringResource(R.string.access_connect_level_heading), stringResource(R.string.access_integration_explanation)) {
+        overview?.let(::levelsForIntegrations).orEmpty().forEach { level ->
+            AccessLevelPickRow(level, request.level?.id == level.id, enabled) { change(request.copy(level = level)) }
+        }
+        PickRow(stringResource(R.string.pair_level_later), request.level == null, enabled, stringResource(R.string.pair_level_later_help)) {
+            change(request.copy(level = null))
+        }
+    }
+}
+
+/** What to run where the integration runs, and the access level it answers under. */
+@Composable
+internal fun IntegrationRedeemSteps(gatewayUrl: String, pairingCode: String, levelName: String?, repaired: Boolean) {
+    val (cli, http) = integrationRedeemCommands(gatewayUrl, pairingCode)
+    val outcome = when {
+        levelName == null -> stringResource(R.string.pair_level_missing)
+        repaired -> stringResource(R.string.access_pair_level_kept, levelName)
+        else -> stringResource(R.string.access_pair_level_used, levelName)
+    }
+    PairingStepGroup(stringResource(R.string.pair_integration_redeem)) { AgentCopyRow(cli) }
+    PairingStepGroup(stringResource(R.string.pair_integration_http), outcome) { AgentCopyRow(http) }
+}
+
+/** An integration's access level on its device's page, and the way to change it. */
+@Composable
+internal fun IntegrationLevelRow(device: DeviceRecord, access: IntegrationAccess) {
+    val levelId = device.accessLevelId
+    val summary = when {
+        levelId == null -> stringResource(R.string.access_integration_refused)
+        access.overview == null -> "–"
+        else -> levelsForIntegrations(access.overview).firstOrNull { it.id == levelId }?.name ?: stringResource(R.string.access_integration_level_lost)
+    }
+    GroupedRow(
+        stringResource(R.string.access_connect_level_heading),
+        summary,
+        trailing = {
+            TextButton(onClick = { access.onChange(device) }) { Text(stringResource(R.string.access_action_change), color = OmTheme.colors.accent) }
+        },
+    )
+}

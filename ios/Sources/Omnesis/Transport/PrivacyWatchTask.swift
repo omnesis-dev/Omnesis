@@ -194,7 +194,7 @@ struct WatchTaskOptions: Decodable, Sendable {
 }
 
 extension WatchesClient {
-    func waitingTaskOptions(watchId: String, review: WatchReview) async throws -> WatchTaskOptions? {
+    func waitingTaskOptions(watchId: String, review: WatchPage) async throws -> WatchTaskOptions? {
         guard review.awaitingTaskConfirmation == true, review.disclosure?.status != "pending_approval" else { return nil }
         return try await watchTaskOptions(watchId: watchId)
     }

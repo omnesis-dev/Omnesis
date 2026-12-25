@@ -24,6 +24,9 @@ data class DocumentDetail(
      */
     @SerialName("internal") val isInternal: Boolean = false,
     @SerialName("external_id") val externalId: String,
+    /** The device this copy came from, on a source several devices share. */
+    @SerialName("stream_id") val streamId: String? = null,
+    @SerialName("device_name") val deviceName: String? = null,
     val title: String,
     val content: String = "",
     @SerialName("content_hash") val contentHash: String = "",
@@ -42,6 +45,22 @@ data class DocumentDetail(
     /** Where the document sits among the parts of a split whole. Absent for a whole on its own. */
     @Serializable(with = DocumentContinuationViewSerializer::class)
     val continuation: DocumentContinuationView? = null,
+)
+
+/** `GET /documents/:id/dates` — the dates the gateway found in the document's text. */
+@Serializable
+data class DocumentDatesResponse(val dates: List<DocumentDate> = emptyList())
+
+/** One date found in a document. Resolved bounds carry their own granularity: `2026`, `2026-08`, `2026-08-04`. */
+@Serializable
+data class DocumentDate(
+    val kind: String = "",
+    val resolvedStart: String? = null,
+    val resolvedEnd: String? = null,
+    /** `before`, `after`, `since` or `until` on a one-sided range. */
+    val mod: String? = null,
+    /** The words as written. */
+    val text: String = "",
 )
 
 /** `GET /documents/:id/people` -> `{ people: [...] }`. */

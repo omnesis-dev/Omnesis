@@ -3,6 +3,7 @@
 
 package dev.omnesis.android.ui.devices
 
+import dev.omnesis.android.R
 import dev.omnesis.android.transport.client.AdminClient
 import dev.omnesis.android.transport.dto.PairingAddressOption
 import dev.omnesis.android.transport.dto.PairingAddressPlan
@@ -108,17 +109,42 @@ class PairDeviceLogicTest {
     }
 
     @Test
-    fun `a phone or an agent is told which address to use, and each is named`() {
-        assertTrue(pairingChoosesAddress("ios"))
-        assertTrue(pairingChoosesAddress("android"))
-        assertTrue(pairingChoosesAddress("agent"))
-        assertFalse(pairingChoosesAddress("cli"))
+    fun `each kind's steps name the chosen address and carry the code only where a command redeems it`() {
+        fun copies(kind: String) = pairingSteps(kind, "https://gateway.example:7600/", "FICTION-2486").map { it.copy }
+        assertEquals(
+            listOf(
+                "curl -fsSL https://omnesis.dev/install.sh | sh -s -- --collector --gateway-url https://gateway.example:7600",
+                "omnesis pair FICTION-2486 --gateway-url https://gateway.example:7600 --save ~/.config/omnesis/collector-token",
+            ),
+            copies("collector"),
+        )
+        assertEquals(listOf("https://gateway.example:7600/portal/"), copies("portal"))
+        assertEquals(listOf("https://gateway.example:7600"), copies("browser"))
+        assertEquals(
+            listOf(
+                "omnesis pair FICTION-2486 --gateway-url https://gateway.example:7600",
+                "curl -X POST https://gateway.example:7600/devices/pair \\\n" +
+                    "  -H 'Content-Type: application/json' \\\n" +
+                    "  -d '{\"pairingCode\":\"FICTION-2486\"}'",
+            ),
+            copies("cli"),
+        )
+    }
+
+    @Test
+    fun `a code's time left reads as minutes and seconds until it is used up`() {
+        assertEquals("8:59", pairingTimeLeft(539_900, 0))
+        assertEquals("0:05", pairingTimeLeft(15_000, 10_000))
+        assertEquals(null, pairingTimeLeft(10_000, 10_000))
+    }
+
+    @Test
+    fun `every kind the owner sets up by hand is told which address to use, and each is named`() {
+        listOf("collector", "cli", "portal", "ios", "android", "agent", "browser").forEach { assertTrue(it, pairingChoosesAddress(it)) }
+        assertFalse(pairingChoosesAddress("integration"))
         assertFalse(pairingChoosesAddress(null))
-        assertEquals("an iPhone", pairingWithArticle(pairingNoun("ios")))
-        assertEquals("an Android phone", pairingWithArticle(pairingNoun("android")))
-        assertEquals("a device", pairingWithArticle(pairingNoun("agent")))
-        assertEquals("Use a different address", pairAlternativesTitle(plan))
-        assertEquals("Why other addresses aren't offered", pairAlternativesTitle(PairingAddressPlan("ios", listOf(lan, refused), lan.gatewayUrl)))
+        assertEquals(R.string.pair_alternatives, pairAlternativesTitle(plan))
+        assertEquals(R.string.pair_alternatives_refused, pairAlternativesTitle(PairingAddressPlan("ios", listOf(lan, refused), lan.gatewayUrl)))
         assertEquals(null, pairAlternativesTitle(PairingAddressPlan("ios", listOf(lan), lan.gatewayUrl)))
         // Only a usable address is ever marked as the recommendation.
         assertEquals("Tailscale IP · 100.64.0.7", pairAddressTitle(refused, plan.copy(recommendedUrl = refused.gatewayUrl)))
@@ -126,9 +152,24 @@ class PairDeviceLogicTest {
 
     @Test
     fun `agent pair kind is offered without experimental mode`() {
+        assertEquals(listOf("collector", "cli", "portal", "ios", "android", "agent", "browser"), pairKinds(ownerActions = false))
+    }
+
+    @Test
+    fun `an integration is offered where the gateway takes its level from the phone`() {
+        assertEquals(listOf("collector", "cli", "portal", "ios", "android", "agent", "integration", "browser"), pairKinds(ownerActions = true))
+        assertFalse(DevicePairingRequest("integration", name = "  ").ready)
+        assertEquals("Desk bridge", DevicePairingRequest("integration", name = " Desk bridge ").integrationName)
+        assertEquals(null, DevicePairingRequest("cli", name = "Desk bridge").integrationName)
+    }
+
+    @Test
+    fun `an integration redeems its code with the CLI or a request`() {
+        val (cli, http) = integrationRedeemCommands("https://gateway.example:7600/", "FICTION-2486")
+        assertEquals("omnesis devices redeem FICTION-2486 --gateway-url https://gateway.example:7600 --save ~/.config/omnesis/integration.token", cli)
         assertEquals(
-            listOf("collector", "cli", "portal", "ios", "android", "agent", "browser"),
-            PAIR_KINDS,
+            "curl -X POST https://gateway.example:7600/devices/pair \\\n  -H 'Content-Type: application/json' \\\n  -d '{\"pairingCode\":\"FICTION-2486\",\"kind\":\"integration\"}'",
+            http,
         )
     }
 

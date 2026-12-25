@@ -37,6 +37,7 @@ import {
 import { CONFIG_DEFAULTS, type AgentKnowledgeMode } from "@omnesis/config";
 import { SCOPE_ADMIN } from "@omnesis/types";
 import { labFeatureEnabled } from "../lab/store.js";
+import { withActivity } from "../observability/main-activity.js";
 
 import { resolveAnthropicApiKey } from "../model-credentials.js";
 import { directIndexWriteGate } from "../indexer/index-write-gate.js";
@@ -51,8 +52,12 @@ import { PrivacyReviewer } from "../privacy/reviewer.js";
 import { cognitionSpendDay } from "../brain/storage/spend.js";
 import { toCognitionRunUsage } from "../brain/run-driver.js";
 import { renderOperatorInstructionsSection } from "../instructions/render.js";
-import { captureKnowledgeRootContext } from "../brain/knowledge/root-context.js";
-import { namedPagesNote, renderKnowledgePageDirectory } from "../brain/knowledge/page-directory.js";
+import {
+  KNOWLEDGE_CONTEXT_READS,
+  type KnowledgeContextReads,
+} from "../brain/knowledge/context-reads.js";
+import { namedPagesNote } from "../brain/knowledge/page-directory.js";
+import { directReadPort } from "../scheduler/read-port.js";
 import { resolveGatewayLocale } from "../i18n/index.js";
 import {
   createExternalAnswerTools,
@@ -156,6 +161,8 @@ export interface AgentServiceDeps {
   temporalStoreReads?: TemporalStoreReads;
   /** Source membership scans and metadata decoding run on the read worker. */
   sourceBrowseReads?: SourceBrowseReads;
+  /** Read worker for the maintained pages a system prompt opens with; absent, they read on `db`. */
+  knowledgeContextReads?: KnowledgeContextReads;
   /**
    * The operator's `OMNESIS.md`, re-read per prompt build so an edit made in a
    * terminal editor reaches the next conversation without a restart. Absent on
@@ -412,6 +419,8 @@ export function createAgentService(
   const omnesisChatRuntime = deps.getOmnesisChatRuntime();
   const useBrainKnowledgeMode = deps.useBrainKnowledgeMode ?? "check_stale_claims";
   const knowledgeReads = useBrainKnowledgeMode !== "off";
+  const knowledgeContextReads =
+    deps.knowledgeContextReads ?? directReadPort(KNOWLEDGE_CONTEXT_READS, db);
   const allowVerifiedAnswers = useBrainKnowledgeMode === "check_stale_claims";
   /** The configured source types a run may reach; every type when unscoped. */
   const permittedSourceTypes = (authorization?: CorpusAuthorization): string[] => [
@@ -445,10 +454,13 @@ export function createAgentService(
     // telling their own agent how to behave, and it applies whoever asked —
     // what may actually leave the machine is still the privacy reviewer's call.
     const operatorInstructions = deps.getOperatorInstructions?.() ?? "";
-    const root =
+    const [rootContext, pageDirectory] =
       restricted || !knowledgeReads
-        ? { text: "", support: [] }
-        : captureKnowledgeRootContext(db, deps.getKnowledgeRootMaxChars?.());
+        ? ["", ""]
+        : await Promise.all([
+            knowledgeContextReads.knowledgeRootContext(deps.getKnowledgeRootMaxChars?.()),
+            knowledgeContextReads.knowledgePageDirectory(),
+          ]);
     const prompt = buildSystemPrompt({
       audience: options.audience,
       now: new Date(),
@@ -462,8 +474,7 @@ export function createAgentService(
       watchesEnabled: !restricted && labFeatureEnabled(db, "watches"),
       selfMemory,
       selfPersonId,
-      knowledgeRootContext:
-        restricted || !knowledgeReads ? root.text : root.text + renderKnowledgePageDirectory(db),
+      knowledgeRootContext: rootContext + pageDirectory,
       knowledgeReads: knowledgeReads && !options.authorization?.scopePolicies.length,
       memoryWrites: options.memoryWrites === true && !restricted,
       temporal: !restricted,
@@ -646,6 +657,8 @@ export interface AgentLifecycleDeps {
   temporalStoreReads?: TemporalStoreReads;
   /** Source membership scans and metadata decoding run on the read worker. */
   sourceBrowseReads?: SourceBrowseReads;
+  /** Read worker for the maintained pages a system prompt opens with; absent, they read on `db`. */
+  knowledgeContextReads?: KnowledgeContextReads;
   /** Read worker for the Privacy page's exchange pages. */
   privacyExchangeReads?: PrivacyExchangeReads;
   /** Worker-coordinated bounded index cleanup for activity retention. */
@@ -1066,6 +1079,9 @@ export class AgentLifecycle {
         ...(this.deps.mentionWorthGateActive
           ? { mentionWorthGateActive: this.deps.mentionWorthGateActive }
           : {}),
+        ...(this.deps.knowledgeContextReads
+          ? { knowledgeContextReads: this.deps.knowledgeContextReads }
+          : {}),
         ...(this.deps.sourceBrowseReads ? { sourceBrowseReads: this.deps.sourceBrowseReads } : {}),
         ...(this.deps.temporalStoreReads
           ? { temporalStoreReads: this.deps.temporalStoreReads }
@@ -1099,8 +1115,10 @@ export class AgentLifecycle {
       this.deps;
     if (!this.privacyStateRecovered) {
       const now = Date.now();
-      const recovered = await writeGate.recoverInterruptedAnswerTasks(now);
-      const expired = await writeGate.expirePrivacyApprovals(now);
+      const { recovered, expired } = await withActivity("agent.recoverPrivacyState", async () => ({
+        recovered: await writeGate.recoverInterruptedAnswerTasks(now),
+        expired: await writeGate.expirePrivacyApprovals(now),
+      }));
       if (recovered > 0 || expired > 0) {
         log.info(
           `privacy state recovered at boot: ${recovered} interrupted task(s), ${expired} expired approval(s)`,

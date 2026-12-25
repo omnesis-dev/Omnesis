@@ -1,0 +1,746 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later
+ * Copyright (c) 2026 Adrien Conrath
+ */
+#agent-access {
+  --panel: #131e2c;
+  --edge: #2c4056;
+  --secondary: #c2cfe0;
+  --route: #64b9ff;
+  --orange: #ff945f;
+  scroll-margin-top: 48px;
+  padding-block: clamp(40px, 6vh, 72px);
+  .section-label {
+    margin-bottom: 10px;
+    letter-spacing: 0.16em;
+  }
+  .section-label::before {
+    width: 30px;
+    height: 3px;
+  }
+  .section-title {
+    margin-bottom: 6px;
+  }
+  .section-subtitle {
+    font-size: clamp(16px, 1.5vw, 18px);
+    line-height: 1.5;
+    max-width: none;
+    padding-bottom: 36px;
+  }
+  .journeys {
+    display: grid;
+    grid-template-columns: 24.5% 67%;
+    gap: 8.5%;
+    position: relative;
+    user-select: none;
+  }
+  small {
+    font-size: 13px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    font-weight: 700;
+    color: var(--route);
+    display: block;
+    margin-bottom: 9px;
+  }
+  .routes {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    fill: none;
+    stroke-width: 1.5;
+    stroke-linejoin: round;
+    stroke-linecap: round;
+  }
+  .routes path {
+    opacity: 0.96;
+  }
+  .faded {
+    opacity: 0.35;
+  }
+  .routes .faded {
+    opacity: 0.09;
+  }
+  .routes .traced {
+    opacity: 1;
+    stroke-width: 2;
+  }
+  .box,
+  .gate,
+  .endpoint {
+    border: 1px solid var(--edge);
+    border-radius: 12px;
+    background: var(--panel);
+  }
+  .box + .box {
+    margin-top: 12px;
+  }
+  .lanes {
+    display: grid;
+    grid-template-rows: 1fr 1fr;
+    row-gap: 12px;
+  }
+  .lane {
+    display: grid;
+    align-items: center;
+    grid-template-columns: 36.5% 35% 1fr;
+    gap: 7.3%;
+  }
+  .lane + .lane {
+    --route: var(--orange);
+  }
+  .endpoint {
+    display: grid;
+    place-items: center;
+    justify-self: end;
+    margin-top: 29px;
+    position: relative;
+    width: 74px;
+    height: 74px;
+    border-radius: 16px;
+  }
+  .endpoint img {
+    width: 62%;
+  }
+  .endpoint span {
+    position: absolute;
+    top: calc(100% + 7px);
+    font-weight: 700;
+    font-size: 16px;
+  }
+  .gate {
+    display: grid;
+    overflow: hidden;
+    grid-template-columns: 42px minmax(0, 1fr);
+    align-items: center;
+    min-height: 164px;
+  }
+  .marks {
+    align-self: stretch;
+    display: grid;
+    grid-template-rows: repeat(6, 1fr);
+    padding-block: 6px;
+    border-right: 1px solid var(--edge);
+    background: #808ead08;
+  }
+  .marks div,
+  .marks span {
+    display: grid;
+    place-items: center;
+  }
+  .marks span {
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    color: #edfff6;
+    background: #075739;
+  }
+  .marks .denied,
+  .marks .filtered {
+    color: #ffd2d2;
+    background: #702f38;
+  }
+  .marks .ask {
+    color: #ffd05c;
+    background: #543f12;
+  }
+  .marks svg {
+    width: 13px;
+    height: 13px;
+    stroke-width: 2.8;
+  }
+  .marks .traced span,
+  .rule .traced {
+    outline: 1px solid var(--route);
+    outline-offset: 2px;
+  }
+  .quote,
+  .rule {
+    padding: 10px;
+    line-height: 1.5;
+    font-weight: 500;
+  }
+  .quote {
+    text-align: center;
+    font-size: 16px;
+    line-height: 1.4;
+    text-wrap: balance;
+  }
+  .quote span {
+    color: var(--route);
+  }
+  .rule {
+    justify-self: center;
+    font-size: 14px;
+  }
+  .rule b,
+  .rule div,
+  .person {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    flex-wrap: wrap;
+  }
+  .rule b {
+    font-size: 13px;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--route);
+    margin-bottom: 16px;
+  }
+  .rule div + div {
+    margin-top: 14px;
+  }
+  .rule img {
+    width: 22px;
+    height: 22px;
+    margin-right: 6px;
+  }
+  .person {
+    gap: 4px;
+    border-radius: 5px;
+  }
+  .person svg {
+    width: 15px;
+    height: 15px;
+  }
+  .tag {
+    padding: 2px 8px;
+    border-radius: 16px;
+    font-size: 13px;
+  }
+  .tag,
+  .mailtag {
+    background: #253f65;
+    color: #e4efff;
+  }
+  [data-match="personal"],
+  [data-record="personal"] .mailtag {
+    background: #41325d;
+    color: #f1e8ff;
+  }
+  [data-match="work"],
+  [data-record="work"] .mailtag {
+    background: #094d40;
+    color: #dcfff5;
+  }
+  .inbox {
+    min-width: 0;
+    --ink: #f5f6fa;
+    --ghost: #a5a7ad;
+    --mail: #1b1b1e;
+    --chat: #090b0c;
+    --sep: #292b2d;
+    --tint: #253753;
+  }
+  :root[data-theme="light"] & .inbox {
+    --ink: #121316;
+    --ghost: #686973;
+    --mail: white;
+    --chat: white;
+    --sep: #e6e6ea;
+    --tint: #e3eeff;
+  }
+  .inbox .box {
+    font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+    color: var(--ink);
+    box-shadow: 0 9px 26px #0002;
+    border-radius: 15px;
+    border-color: var(--border);
+    background: var(--mail);
+    padding: 9px 0 4px;
+    min-width: 0;
+  }
+  .inbox .chats {
+    background: var(--chat);
+  }
+  .inbox .pick {
+    font: inherit;
+    line-height: 1.3;
+    color: inherit;
+    min-height: 0;
+    height: auto;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 6px 10px;
+    border: 0;
+    position: relative;
+    letter-spacing: -0.015em;
+  }
+  .inbox .pick.traced {
+    background: var(--tint);
+  }
+  .pick:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+  }
+  .face {
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    background: url(/media/agent-portraits.webp) 0 0/200% 200%;
+  }
+  .f0 {
+    background: #3966e3;
+    color: white;
+    transform: rotate(38deg);
+  }
+  .f1 {
+    background: #00867d;
+    color: white;
+  }
+  .f2 {
+    background-position: 100% 100%;
+  }
+  .f4 {
+    background-position: 100% 0;
+  }
+  .f5 {
+    background-position: 0 100%;
+  }
+  .applabel,
+  .chatname,
+  .chatname span {
+    display: flex;
+    align-items: center;
+    margin-inline: 12px;
+    gap: 9px;
+  }
+  .applabel,
+  .chatname span {
+    font-size: 12px;
+    color: var(--ghost);
+    gap: 5px;
+  }
+  .applabel {
+    margin-bottom: 2px;
+  }
+  .applabel img,
+  .chatname img {
+    height: 16px;
+    width: 16px;
+  }
+  .applabel span {
+    margin-left: auto;
+  }
+  .pick .copy {
+    flex: 1;
+    min-width: 0;
+    font-size: 14px;
+  }
+  .copy > * {
+    display: block;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    overflow: hidden;
+  }
+  .copy b {
+    font-size: 14px;
+  }
+  .subject {
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .copy .snippet {
+    color: var(--ghost);
+    font-size: 12px;
+    margin: 1px 0 0;
+  }
+  .pick .meta {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 9px;
+    font-size: 11px;
+    align-self: flex-start;
+    color: var(--ghost);
+  }
+  .meta svg {
+    color: var(--ghost);
+  }
+  [data-record="travel"] .meta svg {
+    fill: #ffcb55;
+    stroke: #ffcb55;
+  }
+  .mail .face {
+    align-self: flex-start;
+  }
+  .mail .meta {
+    position: absolute;
+    top: 6px;
+    right: 10px;
+  }
+  .mail .subject {
+    padding-right: 22px;
+  }
+  .mail .copy b {
+    padding-right: 48px;
+  }
+  .chatname {
+    font-size: 19px;
+    letter-spacing: -0.04em;
+    font-weight: 750;
+  }
+  .chatname span {
+    margin: 0 0 0 auto;
+    letter-spacing: 0;
+    font-weight: 500;
+  }
+  .chats .face {
+    width: 32px;
+    height: 32px;
+  }
+  .chats .pick + .pick:before {
+    content: "";
+    position: absolute;
+    left: 51px;
+    right: 0;
+    top: 0;
+    border-top: 1px solid var(--sep);
+  }
+  [data-record="laura"] time {
+    color: #20ba66;
+  }
+  [data-record="laura"] em {
+    border-radius: 50%;
+    background: #24d366;
+    color: #08180d;
+    font: 600 11px Arial;
+    padding: 3px 6px;
+    margin: 0;
+  }
+  .mail .pick + .pick:before {
+    content: "";
+    position: absolute;
+    left: 49px;
+    right: 0;
+    top: 0;
+    border-top: 1px solid var(--sep);
+  }
+  .mail .meta {
+    gap: 2px;
+  }
+  .mailtag {
+    font-size: 11px;
+    border-radius: 4px;
+    padding: 2px 5px;
+  }
+
+  .mail .snippet {
+    padding-right: 54px;
+  }
+  .mail .pick {
+    min-height: 65px;
+  }
+  .pick::after {
+    content: "";
+    position: absolute;
+    right: -4px;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--route);
+    z-index: 1;
+  }
+  :root[data-theme="light"] & {
+    --panel: white;
+    --edge: #d0dbe7;
+    --secondary: #415069;
+    --route: #1766b3;
+    --orange: #ad4517;
+    .endpoint img[src$="chatgpt.svg"] {
+      filter: invert(1);
+    }
+    .tag,
+    .mailtag {
+      color: #204d9e;
+      background: #dfebff;
+    }
+    [data-match="personal"],
+    [data-record="personal"] .mailtag {
+      color: #743296;
+      background: #f0e2fa;
+    }
+    [data-match="work"],
+    [data-record="work"] .mailtag {
+      color: #096548;
+      background: #d6f6ed;
+    }
+  }
+  @media (max-width: 1180px) {
+    .journeys {
+      grid-template-columns: 27% 66%;
+      gap: 7%;
+    }
+    .lane {
+      grid-template-columns: 38% 35% 1fr;
+      gap: 5%;
+    }
+    .quote,
+    .rule {
+      padding: 6px;
+      font-size: 14px;
+    }
+    .rule div {
+      gap: 4px;
+    }
+    .tag {
+      padding: 3px 7px;
+    }
+    .endpoint {
+      width: 58px;
+      height: 58px;
+    }
+    .endpoint span {
+      font-size: 14px;
+    }
+    .gate {
+      grid-template-columns: 32px minmax(0, 1fr);
+    }
+    .mail .face {
+      width: 27px;
+      height: 27px;
+    }
+    .inbox .pick {
+      padding-inline: 9px;
+      gap: 7px;
+    }
+  }
+  @media (max-width: 940px) {
+    .journeys {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 76px;
+      margin-bottom: 26px;
+    }
+    .pick::after {
+      display: none;
+    }
+
+    .routes {
+      overflow: visible;
+      stroke-width: 1.25;
+    }
+    .inbox,
+    .lanes {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      column-gap: 12px;
+    }
+    .inbox .box {
+      display: grid;
+      grid-template-rows: auto repeat(3, 1fr);
+    }
+    .box + .box {
+      margin-top: 0;
+    }
+    .lanes {
+      grid-template-rows: auto auto auto;
+      row-gap: 32px;
+    }
+    .lane {
+      grid-template-columns: minmax(0, 1fr);
+      grid-row: span 3;
+      grid-template-rows: subgrid;
+      gap: inherit;
+      align-items: stretch;
+    }
+    .filters,
+    .policy {
+      display: grid;
+      grid-template-rows: auto auto 1fr;
+      background: var(--panel);
+      border: 1px solid var(--edge);
+      border-radius: 12px;
+      overflow: hidden;
+    }
+    .gate {
+      display: contents;
+    }
+    .marks {
+      grid-row: 1;
+      grid-template-rows: auto;
+      grid-template-columns: repeat(6, 1fr);
+      border-right: 0;
+      border-bottom: 1px solid var(--edge);
+      padding: 0;
+    }
+    .marks div {
+      min-height: 29px;
+    }
+    small {
+      margin: 10px 0 0;
+      text-align: center;
+      font-size: 11px;
+      color: var(--route);
+    }
+    .rule b {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+    .rule,
+    .quote {
+      align-self: center;
+      padding: 10px;
+    }
+    .rule div + div {
+      margin-top: 7px;
+    }
+    .endpoint {
+      justify-self: center;
+      margin: 0;
+      width: 50px;
+      height: 50px;
+      border-radius: 14px;
+    }
+  }
+  @media (max-width: 600px) {
+    .inbox,
+    .lanes {
+      column-gap: 8px;
+    }
+    .inbox .box {
+      padding: 5px 0;
+      border-radius: 11px;
+    }
+    .chatname,
+    .applabel {
+      height: 25px;
+      margin: 0 8px;
+    }
+    .chatname {
+      font-size: 15px;
+    }
+    .inbox .pick {
+      padding: 5px 7px;
+      gap: 5px;
+      min-height: 61px;
+    }
+    .inbox .face {
+      width: 23px;
+      height: 23px;
+    }
+    .face svg {
+      width: 14px;
+    }
+    .mail .snippet,
+    .meta time,
+    .meta svg,
+    .chats .meta {
+      display: none;
+    }
+    .mail .copy b,
+    .mail .subject {
+      padding: 0;
+    }
+    .mail .meta {
+      top: auto;
+      bottom: 5px;
+      right: 7px;
+    }
+    .mail .copy {
+      align-self: flex-start;
+    }
+    .mailtag {
+      font-size: 10px;
+      padding: 1px 4px;
+    }
+    .inbox .pick + .pick:before {
+      left: 34px;
+    }
+    .copy b {
+      font-size: 13px;
+    }
+    .subject,
+    .copy .snippet {
+      font-size: 11px;
+      white-space: normal;
+    }
+    .subject {
+      font-weight: 500;
+    }
+    .marks span {
+      width: 17px;
+      height: 17px;
+    }
+    .quote,
+    .rule {
+      font-size: 13px;
+      padding: 8px 4px;
+    }
+    .rule img {
+      width: 15px;
+      height: 15px;
+      margin: 0;
+    }
+    .tag {
+      font-size: 11px;
+      padding: 2px 5px;
+    }
+    .person {
+      font-size: 12px;
+      gap: 2px;
+    }
+    .person svg {
+      width: 13px;
+    }
+  }
+  @media (max-width: 370px) {
+    .inbox .face,
+    .applabel span {
+      display: none;
+    }
+    .inbox .pick + .pick:before {
+      left: 7px;
+    }
+    .chatname {
+      font-size: 0;
+    }
+    .chatname span {
+      margin: 0;
+    }
+    .rule div {
+      gap: 2px;
+    }
+    .tag {
+      padding-inline: 3px;
+    }
+    .person {
+      font-size: 11px;
+    }
+    small {
+      font-size: 10px;
+    }
+  }
+  .trace-result {
+    position: absolute;
+    margin-top: -29px;
+    color: var(--text-primary);
+    font-size: 14px;
+    line-height: 1.5;
+    pointer-events: none;
+  }
+  @media (max-width: 940px) {
+    .section-subtitle {
+      padding-bottom: 20px;
+    }
+    .trace-result:not(:empty) {
+      position: fixed;
+      bottom: max(8px, env(safe-area-inset-bottom));
+      inset-inline: 12px;
+      z-index: 30;
+      background: var(--panel);
+      border: 1px solid var(--edge);
+      border-radius: 8px;
+      padding: 10px;
+      margin: 0;
+    }
+  }
+}

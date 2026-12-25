@@ -55,7 +55,9 @@ beforeEach(() => {
     if (error instanceof HttpError) return errorResponse(c, error);
     throw error;
   });
+  const access = new AccessService(db, directWriteGate(db));
   app.use("*", async (c, next) => {
+    c.set("isOwnerPhone", (deviceId) => access.isOwnerPhone(deviceId));
     if (c.req.header("X-Test-Portal") === "yes") {
       c.set("auth", {
         authMethod: "portal-session",
@@ -75,7 +77,7 @@ beforeEach(() => {
     }
     await next();
   });
-  mountOAuthAccessRoutes(app, new AccessService(db, directWriteGate(db)), {
+  mountOAuthAccessRoutes(app, access, {
     publicAddress: fixedPublicAddress(ORIGIN),
   });
 });
@@ -354,7 +356,7 @@ describe("access level management", () => {
     expect(anonymous.status).toBe(401);
   });
 
-  test("changes only from a portal session presenting its CSRF token", async () => {
+  test("changes only by the owner: no other bearer token, no portal session without its CSRF token", async () => {
     const created = await send("POST", "/admin/access/levels", {
       name: "answers",
       rules: UNREVIEWED_ANSWER_RULES,

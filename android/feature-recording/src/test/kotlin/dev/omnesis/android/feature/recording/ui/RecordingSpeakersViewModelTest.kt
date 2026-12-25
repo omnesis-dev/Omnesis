@@ -234,7 +234,9 @@ class RecordingSpeakersViewModelTest {
         assertNull(speaker.name)
         assertTrue(vm.state.value.saving.isEmpty())
         assertEquals("The change could not be saved. Try again.", vm.state.value.message)
-        vm.dismissMessage()
+        assertEquals(1, vm.state.value.messageAbout)
+        vm.name(1, "Maya")
+        advanceUntilIdle()
         assertNull(vm.state.value.message)
     }
 
@@ -340,13 +342,5 @@ class RecordingSpeakersViewModelTest {
         assertTrue(vm.state.value.participants.isEmpty())
         assertFalse(vm.state.value.savingParticipants)
         assertEquals("That person is no longer known to the gateway.", vm.state.value.message)
-    }
-
-    @Test fun formatsTalkTime() {
-        assertEquals("Under a minute", formatTalkTime(5_000))
-        assertEquals("1 min", formatTalkTime(61_000))
-        assertEquals("4 min", formatTalkTime(240_000))
-        assertEquals("1 h", formatTalkTime(3_600_000))
-        assertEquals("1 h 5 min", formatTalkTime(3_900_000))
     }
 }

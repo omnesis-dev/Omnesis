@@ -117,11 +117,8 @@ struct AuditTimelineRowFrame<Content: View>: View {
                 .lineLimit(1)
                 .accessibilityLabel(privacyAbsoluteDate(at))
             if navigates {
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(Theme.textMuted)
+                GroupedChevron()
                     .padding(.top, 3)
-                    .accessibilityHidden(true)
             }
         }
         .padding(.vertical, Theme.Spacing.sm)

@@ -83,6 +83,28 @@ class SearchViewModel @Inject constructor(
         }
     }
 
+    /**
+     * Adds or removes a source type's filter. With other words in the query the search runs again;
+     * a filter alone waits for the words it narrows.
+     */
+    fun toggleSource(type: String) {
+        val query = SourceFilterQuery.toggling(type, _state.value.query)
+        when {
+            query.isBlank() -> onClear()
+            _state.value.query.isBlank() -> onQueryChange(query)
+            else -> {
+                onQueryChange(query)
+                search()
+            }
+        }
+    }
+
+    /** Runs the current query again with one more filter. */
+    fun narrow(key: String, value: String) {
+        onQueryChange(narrowedQuery(_state.value.query, key, value))
+        search()
+    }
+
     fun search() {
         val s = _state.value
         val trimmed = s.query.trim()

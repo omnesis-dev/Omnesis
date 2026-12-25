@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dev.omnesis.android.session.SessionManager
 import dev.omnesis.android.transport.GatewayException
+import dev.omnesis.android.transport.client.GatewaySettingsClient
 import dev.omnesis.android.transport.dto.BackendConfig
 import dev.omnesis.android.transport.dto.CodexLoginFlow
 import dev.omnesis.android.transport.dto.ModelCredentialEntry
@@ -97,7 +98,8 @@ class BackendsViewModel @Inject constructor(
     }
 
     fun load() {
-        _state.update { Loadable.Loading }
+        // What is on screen stays there while it is read again.
+        _state.update { if (it is Loadable.Content) it else Loadable.Loading }
         viewModelScope.launch {
             runCatching {
                 val admin = session.requireSession().admin
@@ -187,6 +189,24 @@ class BackendsViewModel @Inject constructor(
                 },
                 onFailure = { e -> _probes.update { it + (key to ProbeState.Fail(gatewayMessage(e))) } },
             )
+        }
+    }
+
+    /** Asks Anthropic for its models again. */
+    fun refreshAnthropic() = refreshCatalog { it.refreshAnthropicModels() }
+
+    /** Looks again at Claude Code on the gateway's computer. */
+    fun refreshClaudeCode() = refreshCatalog { it.refreshClaudeCodeModels() }
+
+    private fun refreshCatalog(refresh: suspend (GatewaySettingsClient) -> Unit) {
+        _busy.update { true }
+        _notice.update { null }
+        viewModelScope.launch {
+            runCatching { refresh(session.requireSession().gatewaySettings) }.fold(
+                onSuccess = { load() },
+                onFailure = { e -> _notice.update { Notice(false, "Refresh failed: ${gatewayMessage(e)}") } },
+            )
+            _busy.update { false }
         }
     }
 

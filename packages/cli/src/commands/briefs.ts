@@ -12,8 +12,8 @@
  *
  * Every subcommand talks to the gateway's /admin/brain/* routes. Reads
  * serve stored history whenever the feature is visible; writes 404 unless
- * the feature is active (experimental mode on AND a background-agent
- * model assigned) — the gate check below turns that into a clear message
+ * the feature is active (Brain enabled in Lab and a runnable
+ * Agent or Brain agent model) — the gate check below turns that into a clear message
  * instead of a bare 404.
  */
 
@@ -303,7 +303,7 @@ export async function assertBriefsActive(): Promise<void> {
   const hint =
     gate?.modelAssigned === true
       ? "Start the gateway with OMNESIS_EXPERIMENTAL=1 and enable Brain in Settings → Omnesis Lab."
-      : "Start the gateway with OMNESIS_EXPERIMENTAL=1, enable Brain in Settings → Omnesis Lab, and assign a background-agent model.";
+      : "Start the gateway with OMNESIS_EXPERIMENTAL=1, enable Brain in Settings → Omnesis Lab, and check the Agent model or the background-agent model override.";
   throw new CliError(
     `${c.red}Omnesis Brain is experimental and currently inactive.${c.reset}\n${hint}`,
     EXIT_USER_ERROR,

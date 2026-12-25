@@ -1,0 +1,45 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- Copyright (c) 2026 Adrien Conrath -->
+<!-- The colours of Omnesis's own resources in Windows' contrast themes. Controls/PaletteTheme.cs adds the light and the dark ones. -->
+<ResourceDictionary
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <ResourceDictionary.ThemeDictionaries>
+        <ResourceDictionary x:Key="HighContrast">
+            <StaticResource x:Key="OmnesisDestructiveBackground" ResourceKey="ButtonBackground" />
+            <StaticResource x:Key="OmnesisDestructiveBackgroundPointerOver" ResourceKey="ButtonBackgroundPointerOver" />
+            <StaticResource x:Key="OmnesisDestructiveBackgroundPressed" ResourceKey="ButtonBackgroundPressed" />
+            <StaticResource x:Key="OmnesisDestructiveBackgroundDisabled" ResourceKey="ButtonBackgroundDisabled" />
+            <StaticResource x:Key="OmnesisDestructiveForeground" ResourceKey="ButtonForeground" />
+            <StaticResource x:Key="OmnesisDestructiveForegroundPointerOver" ResourceKey="ButtonForegroundPointerOver" />
+            <StaticResource x:Key="OmnesisDestructiveForegroundPressed" ResourceKey="ButtonForegroundPressed" />
+            <StaticResource x:Key="OmnesisDestructiveForegroundDisabled" ResourceKey="ButtonForegroundDisabled" />
+            <StaticResource x:Key="OmnesisDestructiveBorderBrush" ResourceKey="ButtonBorderBrush" />
+            <StaticResource x:Key="OmnesisDestructiveBorderBrushPointerOver" ResourceKey="ButtonBorderBrushPointerOver" />
+            <StaticResource x:Key="OmnesisDestructiveBorderBrushPressed" ResourceKey="ButtonBorderBrushPressed" />
+            <StaticResource x:Key="OmnesisDestructiveBorderBrushDisabled" ResourceKey="ButtonBorderBrushDisabled" />
+            <SolidColorBrush x:Key="OmnesisBrandBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+            <SolidColorBrush x:Key="OmnesisOwnWordsBrush" Color="{ThemeResource SystemColorWindowColor}" />
+            <SolidColorBrush x:Key="OmnesisWindowBrush" Color="{ThemeResource SystemColorWindowColor}" />
+            <SolidColorBrush x:Key="OmnesisSidebarBrush" Color="{ThemeResource SystemColorWindowColor}" />
+            <SolidColorBrush x:Key="OmnesisRowBrush" Color="{ThemeResource SystemColorWindowColor}" />
+            <SolidColorBrush x:Key="OmnesisSelectedBrush" Color="{ThemeResource SystemColorWindowColor}" />
+            <SolidColorBrush x:Key="OmnesisHighlightBrush" Color="{ThemeResource SystemColorWindowColor}" />
+            <SolidColorBrush x:Key="OmnesisTileBrush" Color="{ThemeResource SystemColorWindowColor}" />
+            <SolidColorBrush x:Key="OmnesisComposerBorderBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+            <SolidColorBrush x:Key="OmnesisComposerFocusBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+            <SolidColorBrush x:Key="OmnesisLandingBaseBrush" Color="{ThemeResource SystemColorWindowColor}" />
+            <SolidColorBrush x:Key="OmnesisLandingLiftBrush" Color="{ThemeResource SystemColorWindowColor}" />
+            <SolidColorBrush x:Key="OmnesisLandingHaloBrush" Color="{ThemeResource SystemColorWindowColor}" />
+            <SolidColorBrush x:Key="OmnesisLandingEdgeBrush" Color="{ThemeResource SystemColorWindowColor}" />
+            <SolidColorBrush x:Key="OmnesisLandingComposerBrush" Color="{ThemeResource SystemColorWindowColor}" />
+            <SolidColorBrush x:Key="OmnesisLandingComposerBorderBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+            <SolidColorBrush x:Key="OmnesisPart0Brush" Color="{ThemeResource SystemColorHighlightColor}" />
+            <SolidColorBrush x:Key="OmnesisPart1Brush" Color="{ThemeResource SystemColorHotlightColor}" />
+            <SolidColorBrush x:Key="OmnesisPart2Brush" Color="{ThemeResource SystemColorHighlightColor}" />
+            <SolidColorBrush x:Key="OmnesisPart3Brush" Color="{ThemeResource SystemColorHotlightColor}" />
+            <SolidColorBrush x:Key="OmnesisPart4Brush" Color="{ThemeResource SystemColorHighlightColor}" />
+            <SolidColorBrush x:Key="OmnesisPart5Brush" Color="{ThemeResource SystemColorHotlightColor}" />
+        </ResourceDictionary>
+    </ResourceDictionary.ThemeDictionaries>
+</ResourceDictionary>
