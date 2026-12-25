@@ -1928,6 +1928,13 @@
     <string name="add_source_reconnecting">Сейчас Omnesis недоступен. Этот экран продолжает попытки.</string>
     <string name="add_source_open_sign_in">Открыть страницу входа</string>
     <string name="add_source_return_here">Затем вернитесь сюда. Этот экран продолжит сам.</string>
+    <string name="add_source_comes_back">Когда вы завершите вход, этот телефон вернёт вас сюда.</string>
+    <string name="add_source_declined">Вы отклонили вход, поэтому ничего не подключено.</string>
+    <string name="add_source_refused_by_provider">Провайдер завершил вход, не предоставив доступ.</string>
+    <string name="sign_in_page_done_title">Назад в Omnesis</string>
+    <string name="sign_in_page_done">Omnesis получил данные входа и завершает его. Эту страницу можно закрыть.</string>
+    <string name="sign_in_page_refused_title">Вход не выполнен</string>
+    <string name="sign_in_page_refused">Ничего не подключено. Закройте эту страницу и вернитесь в Omnesis.</string>
     <string name="add_source_loopback_screen_waits">Последняя страница этого входа загружается только на %1$s. Откройте там эту ссылку в любом браузере. Этот экран ждёт и продолжит сам.</string>
     <string name="add_source_loopback_waiting">Ожидание входа на %1$s…</string>
     <string name="add_source_share_link">Поделиться ссылкой</string>

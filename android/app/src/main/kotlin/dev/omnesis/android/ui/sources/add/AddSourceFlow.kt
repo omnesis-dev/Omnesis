@@ -7,6 +7,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import dev.omnesis.android.R
+import dev.omnesis.android.session.SignInBrowser
 import dev.omnesis.android.transport.SettingDraft
 import dev.omnesis.android.transport.sourcesetup.AddSourceRequest
 import dev.omnesis.android.transport.sourcesetup.HostDevice
@@ -50,6 +51,7 @@ class AddSourceFlow(
     private val gateway: SourceSetupGateway,
     private val scope: CoroutineScope,
     private val detached: CoroutineScope,
+    private val browser: SignInBrowser,
     /** Called when the sources the gateway lists have changed. */
     private val onChange: () -> Unit = {},
 ) : SignInHost {
@@ -359,7 +361,7 @@ class AddSourceFlow(
         return ask?.let { Stage.Credentials(it) } ?: newSignIn()
     }
 
-    private fun newSignIn() = Stage.SigningIn(SourceSignIn(gateway, detached))
+    private fun newSignIn() = Stage.SigningIn(SourceSignIn(gateway, detached, browser))
 
     override fun submitCredentials(fields: Map<String, String>) {
         val ask = (stage as? Stage.Credentials)?.ask ?: return
