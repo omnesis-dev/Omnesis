@@ -107,6 +107,11 @@ export interface SourceWsHandlerDeps {
    * dedup or resolve.
    */
   onSourcesChanged?: () => void;
+  /**
+   * Arguments for the Node that runs each auth subprocess, before its script.
+   * Tests preload a module there that stands in for the providers' servers.
+   */
+  authNodeArgs?: readonly string[];
   /** Synchronous admission notification for the Collector's watchdog fence. */
   onOwnershipChanged?: () => void;
 }
@@ -391,7 +396,7 @@ export function createSourceWsHandlers(deps: SourceWsHandlerDeps): SourceWsHandl
     // Source mode spawns node with the tsx loader on `auth-subprocess.ts`;
     // compiled mode spawns node on the emitted dist sibling directly.
     const entry = resolveSubprocessEntry("./auth-subprocess.ts", import.meta.url);
-    const args = [...entry.args, body.sourceType];
+    const args = [...(deps.authNodeArgs ?? []), ...entry.args, body.sourceType];
     if (body.params) args.push(JSON.stringify(body.params));
 
     // Forward the host paths and keyring settings authentication needs, while
@@ -453,6 +458,7 @@ export function createSourceWsHandlers(deps: SourceWsHandlerDeps): SourceWsHandl
       accountId: body.accountId || undefined,
       credentials: cleanedCredentials,
       publicBaseUrl: body.publicBaseUrl || undefined,
+      signInPage: body.signInPage,
       renders: body.renders,
     });
 

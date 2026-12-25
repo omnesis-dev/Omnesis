@@ -1,0 +1,34 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- Copyright (c) 2026 Adrien Conrath -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Omnesis sign-in</title>
+    <link rel="stylesheet" href="page.css" />
+    <script type="module" src="page.js"></script>
+  </head>
+  <body>
+    <main>
+      <section id="bad-link" hidden>
+        <h1>Start from Omnesis</h1>
+        <p>
+          This page only passes a sign-in back to your own Omnesis. Open Omnesis and start the
+          sign-in there.
+        </p>
+      </section>
+      <section id="no-storage" hidden>
+        <h1>This browser blocks site storage</h1>
+        <p>
+          This page has to remember which Omnesis you came from while you sign in. Allow storage for
+          this site, or go back to Omnesis and choose the other way to sign in.
+        </p>
+      </section>
+      <noscript>
+        <h1>This page needs JavaScript</h1>
+        <p>Turn it on for this page, then start the sign-in again from Omnesis.</p>
+      </noscript>
+    </main>
+  </body>
+</html>

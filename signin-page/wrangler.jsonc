@@ -1,0 +1,12 @@
+{
+  // The page a provider sends a browser to when its sign-in ends in a plain
+  // browser tab. Static files only: there is no Worker script, so no code of
+  // this project runs on a request and none is logged.
+  "name": "omnesis-signin-page",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "./public", "html_handling": "drop-trailing-slash" },
+  "observability": { "enabled": false },
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [{ "pattern": "signin.omnesis.app", "custom_domain": true }],
+}

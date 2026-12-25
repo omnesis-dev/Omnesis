@@ -87,6 +87,10 @@ export interface RedirectChallenge extends ChallengeCommon {
    * `gateway` — on the host's own callback route, which works from any
    * browser that can reach the gateway.
    *
+   * `page` — on the page named by {@link page}, which sends the browser on to
+   * the gateway. The client opens that page rather than {@link url}, so the
+   * page can note which gateway the sign-in belongs to.
+   *
    * `elsewhere` — nowhere this host can see. The provider's own page runs the
    * whole exchange and reports the outcome through a channel of its own, so
    * the operator's browser can be on any machine and no redirect comes back.
@@ -97,7 +101,9 @@ export interface RedirectChallenge extends ChallengeCommon {
    * which is what every OAuth provider in this tree does, because a browser
    * on another machine has no other way through.
    */
-  via: "loopback" | "gateway" | "elsewhere";
+  via: "loopback" | "gateway" | "page" | "elsewhere";
+  /** The registered return address of the sign-in page, when `via` is `page`. */
+  page?: string;
   /** When the authorization URL stops being valid, if it does. */
   expiresAt?: string;
 }
@@ -394,6 +400,11 @@ export interface AuthSession {
    * offering `via: "gateway"`.
    */
   readonly publicBaseUrl?: string;
+  /**
+   * Whether the client driving this flow can open a sign-in through a sign-in
+   * page. A provider that has one registered offers `via: "page"` only then.
+   */
+  readonly signInPage?: boolean;
   /** Logger, clock and the account's own directory. */
   readonly host: ProviderHost;
 

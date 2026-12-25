@@ -295,6 +295,9 @@ const authBeginRequest = z.object({
     .refine((r) => Object.keys(r).length <= 32, "too many credential fields")
     .optional(),
   publicBaseUrl: z.string().url().optional(),
+  // Whether the client driving this flow can open a sign-in through a sign-in
+  // page, so the provider may end it there instead of on `localhost`.
+  signInPage: z.boolean().optional(),
   // Which challenge kinds the client driving this flow can draw. Declared,
   // because this object is strict: a field the gateway sends and this schema
   // does not name is stripped here and never reaches the collector.

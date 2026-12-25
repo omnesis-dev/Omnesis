@@ -14,6 +14,7 @@ import { friendlyOauthError, renderOauthCallbackPage } from "../../oauth-callbac
 import { gt, resolveRequestLocale } from "../../../i18n/index.js";
 import {
   authAnswerBody,
+  authCancelBody,
   authCodeBody,
   authStartBody,
   authWidgetResultBody,
@@ -88,6 +89,7 @@ export function mountAuthRoutes(app: RouteApp, deps: AdminRoutesDeps): void {
           credentials: body.credentials,
           publicBaseUrl: publicBaseUrl?.(),
           renders: body.renders,
+          signInPage: body.signInPage,
         },
         30_000,
       );
@@ -222,7 +224,7 @@ export function mountAuthRoutes(app: RouteApp, deps: AdminRoutesDeps): void {
 
   app.post("/admin/auth-flows/:id/code", scope.admin(), validateJson(authCodeBody), async (c) => {
     const id = c.req.param("id");
-    const { code } = c.req.valid("json");
+    const { code, scope: granted } = c.req.valid("json");
     if (!authFlows) throw new ServiceUnavailableError("auth orchestration unavailable");
     if (!wsServer) throw new ServiceUnavailableError("no WS");
 
@@ -241,7 +243,12 @@ export function mountAuthRoutes(app: RouteApp, deps: AdminRoutesDeps): void {
     }
 
     try {
-      await wsServer.sendCommand(latch.flow.deviceId, "auth.code", { flowId: id, code }, 30_000);
+      await wsServer.sendCommand(
+        latch.flow.deviceId,
+        "auth.code",
+        { flowId: id, code, ...(granted ? { scope: granted } : {}) },
+        30_000,
+      );
       return c.json({ ok: true });
     } catch (err) {
       authFlows.update(id, {
@@ -348,16 +355,27 @@ export function mountAuthRoutes(app: RouteApp, deps: AdminRoutesDeps): void {
     if (!flow) throw new NotFoundError("flow not found");
     if (!wsServer) throw new ServiceUnavailableError("no WS");
     if (flow.state === "completed" || flow.state === "error") return c.json({ ok: true });
+    // Clients that only stop a flow send no body at all.
+    const body = authCancelBody.safeParse(await c.req.json().catch(() => ({})));
+    const denied = body.success && body.data.reason === "denied";
+    const detail = denied
+      ? friendlyOauthError("access_denied", resolveRequestLocale(c.req.header("accept-language")))
+      : undefined;
     // Latch before awaiting the collector: late success/QR events cannot
     // change a cancellation into a completed connection.
     authFlows?.ingestEvent(id, {
       type: "complete",
       ok: false,
-      error: "cancelled",
-      code: "user-cancelled",
+      error: detail ?? "cancelled",
+      code: denied ? "denied" : "user-cancelled",
     });
     try {
-      await wsServer.sendCommand(flow.deviceId, "auth.cancel", { flowId: id }, 5_000);
+      await wsServer.sendCommand(
+        flow.deviceId,
+        "auth.cancel",
+        { flowId: id, ...(denied ? { reason: "denied", detail } : {}) },
+        5_000,
+      );
     } catch {
       /* collector may already be gone — registry cleanup still applies */
     }

@@ -182,6 +182,13 @@ const TARGETS = [
     externals: [],
     hasDefault: false,
   },
+  {
+    key: "@omnesis/core/sign-in-return",
+    out: "omnesis-sign-in-return.js",
+    entry: "@omnesis/core/sign-in-return",
+    externals: [],
+    hasDefault: false,
+  },
 ];
 
 function formatKb(bytes) {

@@ -36,6 +36,8 @@ export interface SessionInputs {
   reauthAccountId?: string;
   /** The gateway's externally reachable origin, when it has one. */
   publicBaseUrl?: string;
+  /** Whether the client can open a sign-in through a sign-in page. */
+  signInPage?: boolean;
   /** Where this install keeps its state. */
   configDir: string;
   /** The provider's own directory name under {@link SessionInputs.configDir}. */
@@ -156,6 +158,8 @@ export function makeSession(inputs: SessionInputs): AuthSession {
     // without one produces an authorize URL the gateway rejects after the
     // operator has already consented — the worst moment to find out.
     publicBaseUrl: flowId ? publicBaseUrl : undefined,
+    // The page ends at the same gateway route, so it needs the flow id too.
+    signInPage: flowId !== "" && inputs.signInPage === true,
     // Whatever a client of the older shape collected up front: the credential
     // fields from its wizard, and the source parameters from its form.
     supplied,

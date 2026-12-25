@@ -89,6 +89,8 @@ export interface StdinReceiver {
    * stream-end rules as `flowId()`.
    */
   publicBaseUrl(): Promise<string | undefined>;
+  /** Whether the client that started this flow can use a provider's sign-in page. */
+  signInPage(): Promise<boolean>;
   /**
    * Which challenge kinds the client that started this flow can draw.
    *
@@ -186,6 +188,7 @@ export function createStdinReceiver(
     accountId?: string;
     credentials?: Record<string, string>;
     publicBaseUrl?: string;
+    signInPage?: boolean;
     renders?: string[];
   }
   let settleInit: (init: InitFields) => void;
@@ -222,6 +225,7 @@ export function createStdinReceiver(
         accountId: message.accountId,
         credentials: message.credentials,
         publicBaseUrl: message.publicBaseUrl,
+        signInPage: message.signInPage,
         renders: message.renders,
       });
       return;
@@ -363,6 +367,7 @@ export function createStdinReceiver(
     accountId: () => initPromise.then((init) => init.accountId),
     credentials: () => initPromise.then((init) => init.credentials),
     publicBaseUrl: () => initPromise.then((init) => init.publicBaseUrl),
+    signInPage: () => initPromise.then((init) => init.signInPage === true),
     renders: () => initPromise.then((init) => init.renders),
     receiveAnswer: (id: string) => {
       if (aborted) return Promise.reject(new AnswerUnavailable(aborted.reason, aborted.message));

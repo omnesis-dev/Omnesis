@@ -407,14 +407,26 @@ export const authStartBody = z.object({
   // narrower set lets a provider refuse at once rather than emitting a
   // challenge nothing renders and waiting out its timeout.
   renders: z.array(z.string().min(1).max(32)).max(16).optional(),
+  // Whether this client opens a sign-in through a provider's registered
+  // sign-in page (`via: "page"`). One that does not say so is never sent there.
+  signInPage: z.boolean().optional(),
 });
 export type AuthStartBody = z.infer<typeof authStartBody>;
 
 // POST /admin/auth-flows/:id/code
 export const authCodeBody = z.object({
   code: nonEmptyString,
+  // The redirect's own `scope`, from a client that caught it. Some platforms
+  // report what was granted there and nowhere else.
+  scope: z.string().max(4096).optional(),
 });
 export type AuthCodeBody = z.infer<typeof authCodeBody>;
+
+// POST /admin/auth-flows/:id/cancel. `denied` is for a client that caught the
+// provider's refusal; without a body the operator stopped the flow.
+export const authCancelBody = z.object({
+  reason: z.enum(["cancelled", "denied"]).optional(),
+});
 
 // POST /admin/auth-flows/:id/widget-result — hosted-widget (`link-widget`)
 // result delivery. The client posts the opaque widget result token (e.g. a

@@ -163,6 +163,23 @@ export const AUTH_CHALLENGE_FIXTURES: readonly WireFixture[] = [
 
 export const CONTRACT_MESSAGE_FIXTURES: readonly WireFixture[] = [
   {
+    name: "auth-challenge-redirect-page",
+    note: "A redirect that ends on a sign-in page names that page, which the client opens instead of the provider's address.",
+    value: {
+      flowId: "fixture-flow",
+      type: "challenge",
+      id: "question-page",
+      challenge: {
+        kind: "redirect",
+        title: "Connect account",
+        url: "https://accounts.example.com/authorize?state=fixture-flow&redirect_uri=https%3A%2F%2Fsignin.example.com%2Freturn",
+        via: "page",
+        page: "https://signin.example.com/return",
+      },
+      expectsAnswer: true,
+    },
+  },
+  {
     name: "auth-complete-extras",
     note: "Terminal auth preserves connection deadlines, notices and the retry remedy across the gateway.",
     value: {

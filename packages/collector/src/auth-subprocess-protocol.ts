@@ -101,8 +101,10 @@ const wireChallenge = z.discriminatedUnion("kind", [
     via: z.enum({
       loopback: "loopback",
       gateway: "gateway",
+      page: "page",
       elsewhere: "elsewhere",
     } satisfies { [K in Extract<WireChallenge, { kind: "redirect" }>["via"]]: K }),
+    page: z.string().optional(),
     expiresAt: z.string().optional(),
   }),
   z.object({
@@ -235,6 +237,8 @@ export type AuthSubprocessInbound =
       accountId?: string;
       credentials?: Record<string, string>;
       publicBaseUrl?: string;
+      // Whether the client can open a sign-in through a sign-in page.
+      signInPage?: boolean;
       // Which challenge kinds the client that started this flow can draw.
       // Omitted uses legacy capabilities; an empty list means none.
       renders?: string[];
@@ -271,6 +275,7 @@ const initMessage = z.object({
   // `callbacks.publicBaseUrl` so OAuth/aggregator sources build
   // `${publicBaseUrl}/oauth/callback`. Absent → local-only fallback.
   publicBaseUrl: z.string().url().optional(),
+  signInPage: z.boolean().optional(),
 });
 
 const codeMessage = z.object({
