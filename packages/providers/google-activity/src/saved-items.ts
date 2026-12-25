@@ -18,8 +18,8 @@ export const SAVED_LIST_DOCUMENT_TYPE = "saved-list";
 const LIST_ITEM_LIMIT = 5000;
 
 /**
- * One thing the owner chose to keep: a bookmark, a starred place, an entry on
- * a saved list, a channel subscribed to, a video on a playlist.
+ * One thing the owner chose to keep: a bookmark, a starred or labeled place, an
+ * entry on a saved list, a channel subscribed to, a video on a playlist.
  */
 export interface SavedItem {
   id: string;
@@ -52,8 +52,8 @@ export const googleSavedItemsSchema: AnalyticsTableSchema = {
   tableName: GOOGLE_SAVED_ITEMS_TABLE,
   displayName: "Google saved items",
   description:
-    "Things kept in the Google account: Chrome bookmarks, starred places, entries on saved " +
-    "lists, YouTube subscriptions and playlist videos",
+    "Things kept in the Google account: Chrome bookmarks, starred places, places given a " +
+    "label such as Home or Work, entries on saved lists, YouTube subscriptions and playlist videos",
   columns: [
     { name: "id", type: "VARCHAR", description: "Stable id derived from the item's content" },
     { name: "account", type: "VARCHAR", description: "The Google account the item belongs to" },

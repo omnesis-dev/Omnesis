@@ -16,6 +16,7 @@ export const RESOURCES = [
   "chrome",
   "chrome_bookmarks",
   "maps_starred",
+  "maps_labeled",
   "maps_reviews",
   "saved_collections",
   "youtube_subscriptions",
@@ -82,6 +83,12 @@ const INFO: Record<Resource, ResourceInfo> = {
   maps_starred: {
     group: "maps.starred_places",
     label: "Starred places",
+    family: "saved",
+    timeFiltered: false,
+  },
+  maps_labeled: {
+    group: "maps.aliased_places",
+    label: "Labeled places",
     family: "saved",
     timeFiltered: false,
   },

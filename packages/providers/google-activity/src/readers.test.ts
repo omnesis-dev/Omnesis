@@ -144,6 +144,35 @@ test("starred places are read from either spelling Google has used", async () =>
   expect(unreadable).toBe(1);
 });
 
+test("a labeled place keeps its record when it moves to another address", async () => {
+  const labeled = (home: string) => ({
+    "Maps/My labeled places/Labeled places.json": JSON.stringify({
+      type: "FeatureCollection",
+      features: [
+        place({ name: "Home", address: home }),
+        place({ name: "Work", address: "1 Example Road" }, [0, 0]),
+      ],
+    }),
+  });
+  const before = await read("maps_labeled", labeled("42 Example Street"));
+  expect(before.records).toMatchObject([
+    {
+      kind: "maps_labeled",
+      collection: "",
+      title: "Home",
+      address: "42 Example Street",
+      latitude: 51.5,
+      longitude: -0.1,
+    },
+    { title: "Work", address: "1 Example Road", latitude: null, longitude: null },
+  ]);
+  const after = await read("maps_labeled", labeled("7 Example Lane"));
+  expect(after.records).toMatchObject([{ title: "Home", address: "7 Example Lane" }, {}]);
+  expect(after.records.map((record) => record.id)).toEqual(
+    before.records.map((record) => record.id),
+  );
+});
+
 test("a review keeps its stars and text; stars alone are still a review", async () => {
   const { records } = await read("maps_reviews", {
     "Maps (your places)/Reviews.json": JSON.stringify({

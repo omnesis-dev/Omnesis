@@ -1872,9 +1872,9 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
                 <td>
                   What Google keeps for an account in the European Economic Area, Switzerland or the
                   United Kingdom: Search, YouTube, Maps, Play and Shopping activity, Chrome history
-                  and bookmarks, starred places and saved lists, Maps reviews, YouTube subscriptions
-                  and playlists, and Play purchases, as analytics tables plus documents. Offered
-                  only when the collector runs with
+                  and bookmarks, starred and labeled places, saved lists, Maps reviews, YouTube
+                  subscriptions and playlists, and Play purchases, as analytics tables plus
+                  documents. Offered only when the collector runs with
                   <code>OMNESIS_EXPERIMENTAL=1</code>. See
                   <a href="#google-activity">Google Activity</a>.
                 </td>
@@ -1916,7 +1916,8 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
               </tr>
               <tr>
                 <td>
-                  Chrome bookmarks, starred places, saved lists, YouTube subscriptions and playlists
+                  Chrome bookmarks, starred places, labeled places (such as Home and Work), saved
+                  lists, YouTube subscriptions and playlists
                 </td>
                 <td><code>google_saved_items</code></td>
                 <td>One per bookmark folder, list or playlist</td>

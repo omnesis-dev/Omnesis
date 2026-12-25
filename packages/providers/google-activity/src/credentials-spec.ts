@@ -89,7 +89,7 @@ export const googleActivityCredentialsSpec: ProviderCredentialsSpec = {
           "Pick **External**, then **Create**. Fill in the app name (e.g. Omnesis) and your " +
           "email. If the project already has a consent screen, keep it.\n\n" +
           "On the **Data access** page (older console: **Scopes**), click **Add or remove " +
-          "scopes**, filter by **Data Portability API**, and tick these thirteen. The name " +
+          "scopes**, filter by **Data Portability API**, and tick these fourteen. The name " +
           "after the last dot of each scope is what to look for:\n\n" +
           SCOPE_LIST +
           "\n\nA scope left out here is data Omnesis cannot ask for; Google refuses the " +

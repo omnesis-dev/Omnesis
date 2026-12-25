@@ -269,13 +269,17 @@ function isFeatureList(key: string | null): boolean {
   return key === null || key.toLowerCase() === "features";
 }
 
-function starredPlacesReader({ resource, account, sink }: ReaderContext): ExportReader {
+/** A list of places, each known by the key it is given. */
+function placeListReader(
+  { resource, account, sink }: ReaderContext,
+  keyOf: (place: Place) => string,
+): ExportReader {
   return jsonRecords(sink, (raw, key) => {
     if (!isFeatureList(key)) return true;
     const place = readPlace(raw);
     if (!place) return false;
     const item: SavedItem = {
-      id: savedItemId(account, resource, "", place.url ?? `${place.name}\n${place.address ?? ""}`),
+      id: savedItemId(account, resource, "", keyOf(place)),
       kind: resource,
       collection: "",
       title: place.name,
@@ -289,6 +293,18 @@ function starredPlacesReader({ resource, account, sink }: ReaderContext): Export
     sink.add(item);
     return true;
   });
+}
+
+function starredPlacesReader(ctx: ReaderContext): ExportReader {
+  return placeListReader(ctx, (place) => place.url ?? `${place.name}\n${place.address ?? ""}`);
+}
+
+/**
+ * Places the owner gave a label, such as Home or Work. The label is what a place
+ * is known by, so one moved to a new address replaces the old address.
+ */
+function labeledPlacesReader(ctx: ReaderContext): ExportReader {
+  return placeListReader(ctx, (place) => place.name);
 }
 
 function reviewsReader({ account, sink }: ReaderContext): ExportReader {
@@ -478,6 +494,7 @@ const READERS: Record<Resource, (ctx: ReaderContext) => ExportReader> = {
   chrome: chromeHistoryReader,
   chrome_bookmarks: chromeBookmarksReader,
   maps_starred: starredPlacesReader,
+  maps_labeled: labeledPlacesReader,
   maps_reviews: reviewsReader,
   saved_collections: savedCollectionsReader,
   youtube_subscriptions: youtubeSubscriptionsReader,
