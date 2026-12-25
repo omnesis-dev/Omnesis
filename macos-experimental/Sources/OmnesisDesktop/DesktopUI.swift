@@ -298,6 +298,7 @@ struct DesktopIconTile: View {
     var badge: String?
     /// Draws the icon as a ``DesktopIconBadge``, so tiles offered side by side share one treatment.
     var badgedIcon = false
+    var logoStrip: [DesktopIdentityArt] = []
     var symbolTint: Color?
     let action: () -> Void
     @State private var hovered = false
@@ -306,7 +307,14 @@ struct DesktopIconTile: View {
         Button(action: action) {
             VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.small) {
                 HStack(alignment: .top) {
-                    if let symbolTint {
+                    if !logoStrip.isEmpty {
+                        HStack(spacing: 6) {
+                            ForEach(logoStrip.indices, id: \.self) { index in
+                                DesktopIdentityIcon(art: logoStrip[index], size: 16)
+                            }
+                        }
+                        .frame(height: 32)
+                    } else if let symbolTint {
                         Image(systemName: art.symbol)
                             .font(.system(size: 21, weight: .medium))
                             .foregroundStyle(symbolTint)

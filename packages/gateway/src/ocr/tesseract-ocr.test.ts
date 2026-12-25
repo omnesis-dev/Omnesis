@@ -13,6 +13,7 @@ vi.mock("../process-launcher/index.js", async (original) => ({
 beforeEach(() => {
   run.mockReset();
 });
+import { availableNativeOcr } from "./index.js";
 import { TesseractOcr, tesseractAvailable } from "./tesseract-ocr.js";
 
 const enc = (s: string) => new TextEncoder().encode(s);
@@ -133,6 +134,26 @@ describe("TesseractOcr", () => {
       expect((error as Error).message).not.toContain("private image bytes");
     },
   );
+
+  test("automatic OCR prefers Vision and only falls back with usable default language data", async () => {
+    const vision = await import("./apple-vision-ocr.js");
+    const problem = vi.spyOn(vision, "appleVisionProblem").mockResolvedValue(null);
+    try {
+      expect(await availableNativeOcr()).toBe("apple-vision");
+      expect(run).not.toHaveBeenCalled();
+      problem.mockResolvedValue("unavailable");
+      run
+        .mockResolvedValueOnce({ exitCode: 0, stdout: enc("eng\nfra\n") })
+        .mockResolvedValueOnce({ exitCode: 0, stdout: enc("fra\n") })
+        .mockResolvedValueOnce({ exitCode: null, failure: "spawn" });
+      expect(await availableNativeOcr()).toBe("tesseract");
+      expect(await availableNativeOcr()).toBeUndefined();
+      expect(await availableNativeOcr()).toBeUndefined();
+      expect(run).toHaveBeenCalledWith("tesseract", ["--list-langs"], { timeoutMs: 5000 });
+    } finally {
+      problem.mockRestore();
+    }
+  });
 
   test("binary availability needs no npm wrapper and refuses nonzero exits", async () => {
     run

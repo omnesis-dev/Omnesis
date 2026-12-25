@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import AppKit
+import DesktopCore
 import Foundation
 import Omnesis
 @testable import OmnesisDesktop
@@ -15,6 +16,34 @@ final class DesktopApprovalNotificationsStripTests: XCTestCase {
     private final class Permission {
         var denied = true
         var reads = 0
+    }
+
+    func testLibraryRequestsNotificationPermissionBeforeAnyApprovalArrives() async throws {
+        for mode in ["home", "joined"] {
+            let store = DesktopStore.preview()
+            store.state = try JSONDecoder().decode(DesktopState.self, from: JSONSerialization.data(withJSONObject: [
+                "phase": "ready", "mode": mode, "encrypted": true,
+                "connection": ["url": "https://library.example.test", "token": "invented-approval-token"],
+            ]))
+            store.destination = .search
+            let notifier = RecordingApprovalNotifier()
+            store.approvals.notifier = notifier
+            // Exercise the library's permission hook without a live connection or a system prompt.
+            store.approvals.pollsAutomatically = true
+            let hosting = NSHostingView(rootView: DesktopRootView().environment(store))
+            hosting.frame = NSRect(x: 0, y: 0, width: 1000, height: 700)
+            let window = NSWindow(contentRect: hosting.frame, styleMask: [.titled, .closable], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.contentView = hosting
+            window.makeKeyAndOrderFront(nil)
+            defer { window.close() }
+            let deadline = ContinuousClock.now + .seconds(3)
+            while !notifier.authorizationRequested, ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(25))
+            }
+            XCTAssertTrue(notifier.authorizationRequested, mode)
+            XCTAssertTrue(store.approvals.waiting.isEmpty)
+        }
     }
 
     func testTurningNotificationsOnInSystemSettingsTakesTheStripDownOnReturn() async throws {

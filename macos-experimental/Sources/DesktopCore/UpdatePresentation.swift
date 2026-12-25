@@ -127,7 +127,7 @@ public struct DesktopUpdateAction: Equatable, Sendable {
         let version = update.targetVersion ?? update.currentVersion
         switch update.phase {
         case .applicationReplaced:
-            self.init(command: "updateApplyCurrent", title: "Finish Update", confirmation: nil)
+            self.init(command: "updateApplyCurrent", title: "Try Again", confirmation: nil)
         case .available:
             guard let token = update.confirmation else { return nil }
             self.init(command: "updateApply", title: "Update to \(version)", confirmation: token)
@@ -152,9 +152,8 @@ public extension DesktopUpdatePresentation {
     /// How a screen that finds the library held by this update names it, or nil to keep its own words.
     var heldTitle: String? {
         switch phase {
-        case .applicationReplaced where targetVersion == currentVersion:
-            "Switch to this copy of Omnesis \(currentVersion)"
-        case .applicationReplaced, .verified, .candidateStarted: "Omnesis was updated to \(targetVersion ?? currentVersion)"
+        case .applicationReplaced: "Finish updating Omnesis"
+        case .verified, .candidateStarted: "Omnesis was updated to \(targetVersion ?? currentVersion)"
         case .applicationOlder: "This Omnesis is older than your library"
         default: nil
         }
@@ -162,10 +161,10 @@ public extension DesktopUpdatePresentation {
 
     var heldDetail: String? {
         switch phase {
-        case .applicationReplaced where targetVersion == currentVersion:
-            "The version is the same. Omnesis verifies this copy before switching. Updates don’t create a backup."
-        case .applicationReplaced, .verified:
-            "Finish the update to keep collecting. Updates don’t create a backup."
+        case .applicationReplaced:
+            "Omnesis needs to verify the installed app and restart its background service."
+        case .verified:
+            "Finish the update to keep collecting."
         case .candidateStarted:
             "Finish the update once your library is ready."
         case .applicationOlder: message

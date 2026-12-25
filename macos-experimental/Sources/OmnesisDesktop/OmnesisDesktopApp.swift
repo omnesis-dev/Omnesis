@@ -27,7 +27,9 @@ struct OmnesisDesktopApp: App {
         ), router: DesktopActionRouter.shared)
         // One window: everything, Settings included, opens inside it.
         Window("Omnesis", id: "main") {
-            DesktopRootView().environment(store).id(store.apiContextEpoch).frame(minWidth: 860, minHeight: 600)
+            DesktopRootView().environment(store).id(store.apiContextEpoch)
+                .frame(minWidth: 860, minHeight: 600)
+                .omnesisTheme(sceneManaged: true)
         }
             .defaultSize(width: 1080, height: 740)
             .commands {
@@ -165,8 +167,6 @@ struct DesktopRootView: View {
                     prerequisiteBanners
                     failureBanner
                 }
-                // The library is open in front of the person: the moment to ask whether Omnesis may notify.
-                .task { if store.approvals.pollsAutomatically { DesktopApprovalNotifications.shared.requestAuthorizationIfNeeded() } }
                 .padding(.bottom, showsStrips ? DesktopDesignTokens.Space.medium : 0)
                 .zIndex(1)
                 page.frame(maxWidth: .infinity, maxHeight: .infinity).clipped()
@@ -186,7 +186,12 @@ struct DesktopRootView: View {
                 // and the pages pushed over the previous place go with it. The stack itself, the
                 // split view's detail column, stays the same.
                 .id(store.destination ?? .ask)
-        }.navigationTitle("Omnesis")
+        }
+        .navigationTitle("Omnesis")
+        // Ask before the first approval arrives.
+        .task {
+            if store.approvals.pollsAutomatically { store.approvals.notifier.requestAuthorizationIfNeeded() }
+        }
     }
 
     /// Whether any strip shows above the page.

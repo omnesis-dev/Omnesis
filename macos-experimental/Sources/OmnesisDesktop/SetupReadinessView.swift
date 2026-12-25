@@ -64,7 +64,7 @@ struct DesktopSetupReadinessView: View {
     /// The sources this Mac collects: their permissions, then their connections.
     @ViewBuilder private var collection: some View {
         if store.sourceMetadataFailure != nil {
-            DesktopChecklistRow(kind: .working, title: "Checking your sources…")
+            connectionFailure
         } else if store.state.usesLibraryOnly {
             DesktopChecklistRow(kind: .off, title: "This Mac doesn’t collect", detail: "Your other computers collect for your library.")
         } else if !store.sourcesLoaded || (!store.sources.isEmpty && store.api?.connection.collectorDeviceId == nil) {
@@ -85,7 +85,9 @@ struct DesktopSetupReadinessView: View {
                 DesktopChecklistRow(kind: .working, title: "Checking permissions…")
             }
             DesktopRowSeparator()
-            if store.sourceConnectionsReady, store.localCollectionIdentityReady {
+            if store.sourceCheckFailed {
+                connectionFailure
+            } else if store.sourceConnectionsReady, store.localCollectionIdentityReady {
                 DesktopChecklistRow(kind: .ready, title: "Sources connected")
             } else if store.collectionHealth.loaded, store.collectionHealth.failure == nil,
                       store.sourceConnections == .needsAction || !store.localCollectionIdentityReady {
@@ -102,6 +104,17 @@ struct DesktopSetupReadinessView: View {
             } else {
                 DesktopChecklistRow(kind: .working, title: "Checking your sources…")
             }
+        }
+    }
+
+    private var connectionFailure: some View {
+        DesktopChecklistRow(
+            kind: .attention, title: "Couldn’t check your sources",
+            detail: "Check your connection to the library. Omnesis will retry automatically."
+        ) {
+            Button("Open Sources") { store.destination = .sources }
+                .buttonStyle(DesktopButtonStyle(primary: DesktopSetupRepair.first(in: store) == .sources))
+                .accessibilityIdentifier("setup-source-connection")
         }
     }
 

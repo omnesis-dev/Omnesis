@@ -1,0 +1,6 @@
+{
+  "journeys": ["checklist", "shell/window"],
+  "notNeeded": {
+    "linux-windows": "The shared checklist checks the library connection and opens Sources on failure. The Mac power adapter check reads pmset. The SwiftUI title and signed login item are specific to macOS."
+  }
+}

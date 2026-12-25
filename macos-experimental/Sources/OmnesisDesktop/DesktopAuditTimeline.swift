@@ -82,7 +82,6 @@ struct DesktopAuditView: View {
     @State private var openedSession: DirectAuditSessionSummary?
     @State private var openedReview: PrivacySubscriptionApprovalSummary?
     @State private var openedHeld: PrivacyApprovalSummary?
-    @State private var showingPolicies = false
     /// Older pages are kept while they are shown, so the page stops refreshing by itself.
     @State private var lookingBack = false
 
@@ -96,13 +95,9 @@ struct DesktopAuditView: View {
 
     var body: some View {
         DesktopPage(title: "Audit", subtitle: "What assistants asked, read and watched, and what left your library.") {
-            HStack(spacing: DesktopDesignTokens.Space.small) {
-                if lookingBack {
-                    Button("Show Newest") { refresh(reset: true) }.buttonStyle(DesktopButtonStyle())
-                        .accessibilityIdentifier("audit-show-newest")
-                }
-                Button { showingPolicies = true } label: { Label("Privacy policies", systemImage: "hand.raised") }
-                    .buttonStyle(DesktopButtonStyle()).accessibilityIdentifier("audit-policies")
+            if lookingBack {
+                Button("Show Newest") { refresh(reset: true) }.buttonStyle(DesktopButtonStyle())
+                    .accessibilityIdentifier("audit-show-newest")
             }
         } content: {
             if let timeline {
@@ -126,7 +121,6 @@ struct DesktopAuditView: View {
         .desktopPage(item: $openedHeld, onDismiss: { refresh(reset: false) }) { approval in
             DesktopHeldAnswerView(approval: approval).environment(store)
         }
-        .desktopPage(isPresented: $showingPolicies) { DesktopPrivacyPoliciesView().environment(store) }
         .task(id: store.apiContextEpoch) {
             if let context = store.apiContext { await DesktopAssistantMarks.shared.load(context) }
         }
@@ -197,7 +191,6 @@ struct DesktopAuditTimelineContent: View {
     @Binding var filter: AuditTimelineFilter
     let open: (AuditTimelineEntry) -> Void
     let loadOlder: (AuditTimelineKind) -> Void
-    @Environment(DesktopStore.self) private var store
 
     private var kind: AuditTimelineKind {
         timeline.kinds.contains(filter.kind) ? filter.kind : .all
@@ -286,13 +279,7 @@ struct DesktopAuditTimelineContent: View {
         var marks: [String: DesktopIdentityArt] = [:]
         for source in timeline.sources {
             for entry in timeline.stream(source).entries where marks[entry.agent] == nil {
-                let art: DesktopIdentityArt
-                switch entry.value {
-                case .answer(let exchange): art = DesktopAssistantBrand.art(for: exchange.externalAgent)
-                case .direct(let session): art = DesktopAssistantBrand.art(for: session.clientName)
-                case .review(let approval): art = DesktopAssistantBrand.art(for: approval.integration)
-                case .activity(let item): art = DesktopAssistantBrand.art(for: item.connection.externalAgent)
-                }
+                let art = DesktopAuditEntryRow.art(for: entry.value)
                 if art.image != nil { marks[entry.agent] = art }
             }
         }
@@ -326,11 +313,7 @@ struct DesktopAuditTimelineContent: View {
             title: title,
             message: canLookBack ? "Load older activity to look further back."
                 : "Questions, direct reads and watch activity appear here as assistants use Omnesis."
-        ) {
-            if !narrowed, store.state.canOpenLibrary {
-                Button("Connect an Assistant") { store.destination = .assistants }.buttonStyle(DesktopButtonStyle(primary: true))
-            }
-        }
+        )
     }
 
     private func older(_ window: AuditTimelineWindow) -> some View {
@@ -374,6 +357,20 @@ struct DesktopAuditEntryRow: View {
     let showsKind: Bool
     let action: () -> Void
 
+    /// Use the same reported identity for the filter and the row, including watch events.
+    static func art(for value: AuditTimelineValue) -> DesktopIdentityArt {
+        switch value {
+        case .answer(let exchange): return DesktopAssistantBrand.art(for: exchange.externalAgent)
+        case .direct(let session): return DesktopAssistantBrand.art(for: session.clientName)
+        case .review(let approval):
+            let mark = DesktopAssistantBrand.art(for: approval.integration)
+            return mark.image == nil ? DesktopIdentityArt(symbol: "eye") : mark
+        case .activity(let item):
+            let mark = DesktopAssistantBrand.art(for: item.connection.externalAgent)
+            return mark.image == nil ? DesktopIdentityArt(symbol: "bell") : mark
+        }
+    }
+
     var body: some View {
         switch entry.value {
         case .answer(let exchange):
@@ -381,7 +378,7 @@ struct DesktopAuditEntryRow: View {
                 title: exchange.question,
                 detail: line([showsKind ? "Answer" : nil, externalAgentNarrativeName(exchange.externalAgent),
                               privacyExternalAgentFacts(exchange.externalAgent).connection, privacyFeedFiringDetail(exchange)]),
-                art: DesktopAssistantBrand.art(for: exchange.externalAgent),
+                art: Self.art(for: entry.value),
                 status: DesktopAuditOutcome.status(exchange.outcome),
                 action: action
             ).accessibilityIdentifier("audit-exchange-\(exchange.id)")
@@ -393,14 +390,14 @@ struct DesktopAuditEntryRow: View {
                     directAuditSessionLabel(session),
                     directAuditCallCountLabel(session.eventCount),
                 ]),
-                art: DesktopAssistantBrand.art(for: session.clientName),
+                art: Self.art(for: entry.value),
                 action: action
             ).accessibilityIdentifier("audit-direct-\(session.id)")
         case .review(let approval):
             DesktopListRow(
                 title: watchReviewSentence(approval),
                 detail: line([showsKind ? "Watch" : nil, watchReviewSummary(approval)]),
-                art: DesktopIdentityArt(symbol: "eye"),
+                art: Self.art(for: entry.value),
                 status: DesktopAuditFeed.status(watchReviewStatus(approval)),
                 action: action
             ).accessibilityIdentifier("audit-review-\(approval.id)")
@@ -409,7 +406,7 @@ struct DesktopAuditEntryRow: View {
             DesktopListRow(
                 title: display.sentence,
                 detail: line([showsKind ? "Watch" : nil, display.detail]),
-                art: DesktopIdentityArt(symbol: "bell"),
+                art: Self.art(for: entry.value),
                 status: DesktopAuditFeed.status(display.status)
             ).accessibilityIdentifier("audit-activity-\(item.id)")
         }

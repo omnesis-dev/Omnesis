@@ -1,6 +1,0 @@
-{
-  "journeys": ["lifecycle/updates"],
-  "notNeeded": {
-    "linux-windows": "The shared desktop app already displays Finishing the update in app/updates.ts. The Mac app now does so during the automatic Finder replacement."
-  }
-}

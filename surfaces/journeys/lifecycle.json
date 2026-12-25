@@ -12,6 +12,7 @@
       "DesktopCore/RemovalPresentation.swift",
       "DesktopCore/Restore*.swift",
       "OmnesisDesktop/Recovery*.swift",
+      "OmnesisDesktop/DesktopReset.swift",
       "OmnesisDesktop/RemovalView.swift",
       "OmnesisDesktop/Restore*.swift"
     ],

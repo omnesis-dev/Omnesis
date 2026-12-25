@@ -1,0 +1,8 @@
+{
+  "journeys": ["library"],
+  "notNeeded": {
+    "phones": "The width correction is for the SwiftUI Layout in the Mac search view. The other result screens do not use its row measurements.",
+    "portal": "The width correction is for the SwiftUI Layout in the Mac search view. The other result screens do not use its row measurements.",
+    "linux-windows": "The width correction is for the SwiftUI Layout in the Mac search view. The other result screens do not use its row measurements."
+  }
+}

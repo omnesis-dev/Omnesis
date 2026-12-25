@@ -39,6 +39,18 @@ final class MacServerGuidanceTests: XCTestCase {
         XCTAssertEqual(ready[0].steps.map(\.done), [true, true, true, false])
     }
 
+    func testBatteryKeepsThePowerAdapterSettingWhenAddingRestartInfo() {
+        for minutes in [0, 10] {
+            let observation = DesktopMacServerPowerObservation.parse(
+                custom: "Battery Power:\n sleep 1\nAC Power:\n sleep \(minutes)\n",
+                battery: "Now drawing from 'Battery Power'"
+            ).with(restart: .automatic)
+            XCTAssertEqual(observation.status, .onBattery)
+            let groups = DesktopMacServerGuidance.steps(for: observation, macOSMajorVersion: 15)
+            XCTAssertEqual(groups[0].steps.map(\.done), [false, minutes == 0, minutes == 0, false])
+        }
+    }
+
     func testADesktopMacSeesThePowerFailureStepOnlyWhenItOffersIt() {
         let off = DesktopMacServerGuidance.steps(
             for: DesktopMacServerPowerObservation(status: .ready, autoRestart: false),

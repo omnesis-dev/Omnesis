@@ -325,7 +325,6 @@ struct DesktopAssistantPermissionsEditor: View {
                 defaultPolicyFamilyId: model.overview?.defaultPolicyFamilyId,
                 selection: Binding(get: { answer.policyFamilyId }, set: { model.draft.answer?.policyFamilyId = $0 })
             )
-            .padding(DesktopDesignTokens.Space.medium)
         }
         DesktopRowSeparator()
         DesktopAssistantApprovalPicker(choice: Binding(
