@@ -1165,7 +1165,9 @@ omnesis.example.com {
           bar, including everything after <code>?</code>, and paste it into the portal's
           <strong>Or paste the redirect URL / code</strong> box or the CLI's
           <strong>Paste the full redirect URL or code</strong> prompt. The collector completes the
-          sign-in and keeps the credentials on its own machine.
+          sign-in and keeps the credentials on its own machine. The
+          <a href="#browser-extension-sign-in">browser extension</a> does this for you in the
+          portal.
         </p>
 
         <h2 id="phones">Phones</h2>
@@ -1384,6 +1386,15 @@ omnesis.example.com {
           gateway that offers no search to the browser, text entered after <code>om</code> goes to
           Chrome's default search engine, as the address bar says before you press Enter; that is
           what the extension's <code>search</code> permission is for.
+        </p>
+        <p id="browser-extension-sign-in">
+          When you add a source in the portal and the provider's sign-in ends on a
+          <code>localhost</code> page that does not open on this computer, the extension passes that
+          address to the portal and the tab says how the sign-in ended. There is nothing to switch
+          on: it works while this browser is paired, in a portal opened at the gateway address you
+          paired it with. Opened at another address of the same gateway, the portal asks you to
+          paste the address instead. The extension looks only for the sign-in you started, for at
+          most fifteen minutes, and leaves other <code>localhost</code> pages alone.
         </p>
         <p>
           Page capture and optional capabilities have separate compatibility checks. Unsupported
