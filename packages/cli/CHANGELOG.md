@@ -1,5 +1,23 @@
 # omnesis
 
+## 0.10.5
+
+### Patch Changes
+
+- 733eacd: Fix Finish Update in the experimental Mac app when temporary Codex links still point to an earlier version. Updates started by this version leave the encrypted library in place without creating a backup. You can still make one in Settings → Backups. If you are on 0.10.3 or stuck on Finish Update, quit Omnesis and replace it in Applications using the signed DMG for your Mac. Starting an in-app update from 0.10.4 still creates one recovery copy before the new app takes over.
+- @omnesis/agent@0.10.5
+  - @omnesis/agent-integration@0.10.5
+  - @omnesis/cli-shared@0.10.5
+  - @omnesis/cloud-relay@0.10.5
+  - @omnesis/collector@0.10.5
+  - @omnesis/config@0.10.5
+  - @omnesis/core@0.10.5
+  - @omnesis/eval@0.10.5
+  - @omnesis/gateway@0.10.5
+  - @omnesis/gateway-client@0.10.5
+  - @omnesis/source-sdk@0.10.5
+  - @omnesis/types@0.10.5
+
 ## 0.10.4
 
 ### Patch Changes
