@@ -286,6 +286,8 @@ describe.skipIf(!browserAvailable)("a sign-in brought back to the portal", () =>
     waitForCondition(async () => (await sourceIds()).includes(id), 20_000, `${id} was added`);
 
   beforeAll(async () => {
+    // Google Activity is experimental: without this the sign-in subprocess does not know it.
+    vi.stubEnv("OMNESIS_EXPERIMENTAL", "1");
     scratch = mkdtempSync(join(tmpdir(), "omnesis-sign-in-e2e-"));
     mkdirSync(configDir());
     api = createServer((req, res) => {
@@ -393,6 +395,7 @@ describe.skipIf(!browserAvailable)("a sign-in brought back to the portal", () =>
 
   afterAll(async () => {
     vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
     await Promise.all([away?.close(), here?.close()]);
     await dispose?.();
     await harness?.destroy();
