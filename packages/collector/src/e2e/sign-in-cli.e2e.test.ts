@@ -123,6 +123,7 @@ describe("a sign-in started with the omnesis command", () => {
 
   test("with the address taken, the sign-in can still be finished elsewhere", async () => {
     const holder: Server = createServer((_, res) => res.end("another program"));
+    // stability-ok: the registered redirect address names this port, and holding it is the case under test.
     await new Promise<void>((done) => holder.listen(3103, "127.0.0.1", done));
     try {
       const { signIn, output, exit } = await start();
