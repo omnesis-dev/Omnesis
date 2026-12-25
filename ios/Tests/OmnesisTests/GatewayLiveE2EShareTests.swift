@@ -55,7 +55,7 @@ final class GatewayLiveE2EShareTests: GatewayLiveE2ECase {
         XCTAssertEqual(selection.skipped, 0)
         guard selection.parts.map(\.kind) == [.url, .text, .file] else { return XCTFail("Missing shared items") }
         let draft = ShareDraft()
-        draft.install(selection, preferences: try access.preferences())
+        try draft.install(selection, preferences: access.preferences())
         XCTAssertTrue(draft.parts[0].enrich)
         draft.parts[0].enrich = false
         draft.annotation = "Choose colours for the atlas"

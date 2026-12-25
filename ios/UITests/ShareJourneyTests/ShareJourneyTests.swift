@@ -31,6 +31,8 @@ final class ShareJourneyTests: XCTestCase {
         choice.tap()
         let field = sender.descendants(matching: .any)["share.annotation"]
         XCTAssertTrue(field.waitForExistence(timeout: 20), sender.debugDescription)
+        let warning = sender.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Only the items shown'"))
+        XCTAssertFalse(warning.firstMatch.exists, sender.debugDescription)
         return field
     }
 
@@ -64,7 +66,8 @@ final class ShareJourneyTests: XCTestCase {
         let sender = XCUIApplication()
         sender.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         sender.launch()
-        let first = openComposer(in: sender)
+        let first = openComposer(in: sender, sample: "text")
+        XCTAssertTrue(sender.switches["Enrich this link"].firstMatch.exists, sender.debugDescription)
         first.tap()
         first.typeText("Discarded sketch")
         sender.buttons["Cancel"].firstMatch.tap()

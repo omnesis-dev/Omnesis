@@ -12,15 +12,18 @@ final class ShareSender: UIResponder, UIApplicationDelegate {
     func application(
         _ application: UIApplication,
         didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]?
-    ) -> Bool {
+    )
+        -> Bool {
         let window = UIWindow(frame: UIScreen.main.bounds)
         let screen = UIViewController()
         screen.view.backgroundColor = .systemBackground
         let controls = UIStackView()
         controls.axis = .vertical
         controls.spacing = 20
+        guard let url = URL(string: "https://example.invalid/simulator-share") else { return false }
         let samples: [(String, Any)] = [
-            ("Share sample link", "https://example.invalid/simulator-share"),
+            ("Share sample link", url),
+            ("Share sample text", url.absoluteString),
             ("Share sample PDF", Self.document()),
             ("Share sample image", Self.image()),
         ]

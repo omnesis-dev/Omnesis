@@ -380,6 +380,18 @@ extension ShareCaptureTests {
         XCTAssertEqual(try Data(contentsOf: XCTUnwrap(part.source)), bytes)
     }
 
+    func testPlainTextProviderAndItsAttributedCopyYieldOneLinkWithoutWarning() async throws {
+        let value = "https://example.invalid/simulator-share"
+        let input = NSExtensionItem()
+        let provider = NSItemProvider(item: value as NSString, typeIdentifier: UTType.plainText.identifier)
+        input.attachments = [provider]
+        input.attributedContentText = NSAttributedString(string: value)
+        let selection = try await ShareProviderLoader(folder: root).read([input])
+        XCTAssertEqual(selection.skipped, 0)
+        XCTAssertEqual(selection.parts.map(\.kind), [.url])
+        XCTAssertEqual(selection.parts.first?.value, value)
+    }
+
     func testRealProvidersPreserveLinkAndTextOrderOnce() async throws {
         let input = NSExtensionItem()
         let link = try XCTUnwrap(NSURL(string: "https://example.org/watch?t=83"))

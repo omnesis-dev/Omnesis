@@ -60,9 +60,9 @@ struct ShareProviderLoader {
         }
         guard !types.contains(where: ShareFilePolicy.blocked),
               !ShareFilePolicy.blockedName(provider.suggestedName ?? "") else { throw ShareError.unsupported }
-        if !types.contains(.fileURL), types.contains(where: { $0.conforms(to: .plainText) || $0 == .text }),
-           provider.canLoadObject(ofClass: NSString.self),
-           let text = try? await Self.string(provider) {
+        if !types.contains(.fileURL),
+           let type = types.first(where: { $0.conforms(to: .plainText) || $0 == .text }),
+           let text = try? await Self.string(provider, type: type) {
             return try SharePart.fromText(text, title: title)
         }
         let destination = folder.appendingPathComponent(UUID().uuidString)
@@ -102,11 +102,29 @@ struct ShareProviderLoader {
         return [file]
     }
 
-    private static func string(_ provider: NSItemProvider) async throws -> String {
-        try await withCheckedThrowingContinuation { continuation in
-            provider.loadObject(ofClass: NSString.self) { object, _ in
-                guard let text = object as? String else { return continuation.resume(throwing: ShareError.unsupported) }
-                continuation.resume(returning: text)
+    private static func string(_ provider: NSItemProvider, type: UTType) async throws -> String {
+        // UIKit sends strings across the extension boundary as public.plain-text.
+        // That representation can be readable even without an NSString bridge.
+        if provider.canLoadObject(ofClass: NSString.self) {
+            let value: String? = await withCheckedContinuation { continuation in
+                provider.loadObject(ofClass: NSString.self) { object, _ in
+                    continuation.resume(returning: object as? String)
+                }
+            }
+            if let value { return value }
+        }
+        return try await withCheckedThrowingContinuation { continuation in
+            provider.loadItem(forTypeIdentifier: type.identifier, options: nil) { item, _ in
+                if let text = item as? String {
+                    continuation.resume(returning: text)
+                } else if let text = item as? NSAttributedString {
+                    continuation.resume(returning: text.string)
+                } else if let bytes = item as? Data, bytes.count <= 65536 * 4,
+                          let text = String(data: bytes, encoding: .utf8), !text.utf8.contains(0) {
+                    continuation.resume(returning: text)
+                } else {
+                    continuation.resume(throwing: ShareError.unsupported)
+                }
             }
         }
     }

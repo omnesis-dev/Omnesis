@@ -30,7 +30,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -39,10 +41,10 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dev.omnesis.android.R
 import dev.omnesis.android.designsystem.components.OmnesisCard
+import dev.omnesis.android.designsystem.theme.OmSpacing
 import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.transport.dto.LinkDepth
 import dev.omnesis.android.ui.notes.noteTime
-import dev.omnesis.android.ui.settings.SectionLabel
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -137,7 +139,13 @@ internal fun ShareSettingsContent(
 ) {
     var removing by remember { mutableStateOf<String?>(null) }
     Spacer(Modifier.height(16.dp))
-    SectionLabel(stringResource(R.string.share_settings))
+    Text(
+        stringResource(R.string.share_settings).uppercase(),
+        style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 0.5.sp),
+        fontWeight = FontWeight.SemiBold,
+        color = OmTheme.colors.textSecondary,
+        modifier = Modifier.padding(top = OmSpacing.sm, bottom = OmSpacing.xs),
+    )
     OmnesisCard(Modifier.fillMaxWidth(), padding = 16.dp) {
         Text(stringResource(R.string.share_preferences), style = MaterialTheme.typography.titleMedium)
         Spacer(Modifier.height(6.dp))
