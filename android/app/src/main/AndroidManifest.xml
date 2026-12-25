@@ -18,11 +18,15 @@
     <!-- Package visibility (API 30+): SpeechRecognizer.isRecognitionAvailable needs to
          see the device's recognition service, and a document's "Open in source" action
          shows only when some installed app opens its link, whatever the link's scheme.
-         Pairing with a gateway's Tailscale address opens the Tailscale app when it is installed. -->
+         Pairing with a gateway's Tailscale address opens the Tailscale app when it is installed.
+         A source's sign-in opens in a Custom Tab of the browser that offers them. -->
     <queries>
         <package android:name="com.tailscale.ipn" />
         <intent>
             <action android:name="android.speech.RecognitionService" />
+        </intent>
+        <intent>
+            <action android:name="android.support.customtabs.action.CustomTabsService" />
         </intent>
         <intent>
             <action android:name="android.intent.action.VIEW" />
@@ -73,6 +77,14 @@
                     android:scheme="omnesis-step-up"
                     android:host="done" />
             </intent-filter>
+            <!-- The provider's sign-in page sending a source's sign-in back. The app takes it only for
+                 the sign-in it has open, by the state that sign-in was started with. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="omnesis" android:host="sign-in" />
+            </intent-filter>
             <!-- Read-only task destinations from a widget. Task completion uses
                  an app-private receiver, never a URI-triggered mutation. -->
             <intent-filter>
@@ -111,6 +123,12 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/shared_files" />
         </provider>
+
+        <!-- Exported for the browser, which binds to it while a sign-in's tab is in front. It does
+             nothing and offers no calls. -->
+        <service
+            android:name=".session.SignInKeepAliveService"
+            android:exported="true" />
 
         <receiver
             android:name=".widgets.TasksWidgetProvider"

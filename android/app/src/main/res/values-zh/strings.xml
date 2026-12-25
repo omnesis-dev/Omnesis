@@ -1877,6 +1877,13 @@
     <string name="add_source_reconnecting">目前无法连接到 Omnesis。此屏幕会继续尝试。</string>
     <string name="add_source_open_sign_in">打开登录页面</string>
     <string name="add_source_return_here">完成后请返回这里。此屏幕会自动继续。</string>
+    <string name="add_source_comes_back">登录完成后，此手机会带您回到这里。</string>
+    <string name="add_source_declined">您拒绝了登录，因此未连接任何内容。</string>
+    <string name="add_source_refused_by_provider">提供商结束了登录，未授予访问权限。</string>
+    <string name="sign_in_page_done_title">返回 Omnesis</string>
+    <string name="sign_in_page_done">Omnesis 已收到登录信息，正在完成登录。您可以关闭此页面。</string>
+    <string name="sign_in_page_refused_title">未登录</string>
+    <string name="sign_in_page_refused">未连接任何内容。您可以关闭此页面并返回 Omnesis。</string>
     <string name="add_source_loopback_screen_waits">此登录的最后一页只能在 %1$s 上加载。请在那台电脑的任意浏览器中打开此链接。此屏幕会继续等待并自动继续。</string>
     <string name="add_source_loopback_waiting">正在等待在 %1$s 上登录…</string>
     <string name="add_source_share_link">分享链接</string>

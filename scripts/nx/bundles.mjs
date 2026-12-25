@@ -250,6 +250,7 @@ const nativeBridgeBundles = new Map([
   ["scripts/android-logic.sh", "android-logic"],
   ["scripts/android-render.sh", "android-render"],
   ["scripts/run-android-e2e.sh", "android-e2e"],
+  ["scripts/ci/android-sign-in-e2e.sh", "android-e2e"],
 ]);
 
 // Words that name the gateway wire the iOS and Android apps decode: routes,
@@ -429,7 +430,7 @@ const areas = [
     bundles: ["ios-e2e", "android-e2e"],
   },
   {
-    test: (p) => /^android\/.*\/transport\/e2e\//.test(p),
+    test: (p) => /^android\/(?:.*\/transport\/e2e|sign-in-tests)\//.test(p),
     bundles: ["android-e2e"],
   },
   { test: (p) => p.startsWith("extension/"), bundles: ["browser-capture"] },

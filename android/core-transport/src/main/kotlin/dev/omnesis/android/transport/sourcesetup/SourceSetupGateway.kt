@@ -36,6 +36,8 @@ data class SignInRequest(
     /** The kinds of step this app draws. */
     @EncodeDefault
     val renders: List<String> = RENDERED_STEPS,
+    /** Whether the sign-in may come back through the provider's registered sign-in page. */
+    val signInPage: Boolean? = null,
 ) {
     companion object {
         val RENDERED_STEPS = listOf("redirect", "code", "qr", "fields", "widget", "wait")
@@ -73,10 +75,14 @@ interface SourceSetupGateway {
 
     suspend fun startSignIn(request: SignInRequest): String
     suspend fun signIn(flowId: String): SignInRecord
-    suspend fun sendSignInCode(flowId: String, code: String)
+
+    /** [scope] is what the provider's redirect said was granted, from a client that caught it. */
+    suspend fun sendSignInCode(flowId: String, code: String, scope: String? = null)
     suspend fun answerSignIn(flowId: String, challengeId: String, answer: Map<String, String>)
     suspend fun sendWidgetResult(flowId: String, token: String, metadata: JsonObject)
-    suspend fun cancelSignIn(flowId: String)
+
+    /** Stops a sign-in; [denied] when the person declined it on the provider's page. */
+    suspend fun cancelSignIn(flowId: String, denied: Boolean = false)
 
     /** Has the computer load the sign-in it just renewed. */
     suspend fun finishSigningInAgain(deviceId: String, providerType: String, accountId: String)
@@ -162,8 +168,8 @@ class SourceSetupClient(
     override suspend fun signIn(flowId: String): SignInRecord =
         SignInRecord.from(http.getPrivateJson(flow(flowId))) ?: throw GatewayException.Decoding("sign-in record without a state")
 
-    override suspend fun sendSignInCode(flowId: String, code: String) {
-        send(flow(flowId, "code"), texts("code" to code))
+    override suspend fun sendSignInCode(flowId: String, code: String, scope: String?) {
+        send(flow(flowId, "code"), texts(listOfNotNull("code" to code, scope?.let { "scope" to it }).toMap()))
     }
 
     override suspend fun answerSignIn(flowId: String, challengeId: String, answer: Map<String, String>) {
@@ -186,8 +192,8 @@ class SourceSetupClient(
         )
     }
 
-    override suspend fun cancelSignIn(flowId: String) {
-        send(flow(flowId, "cancel"), JsonObject(emptyMap()))
+    override suspend fun cancelSignIn(flowId: String, denied: Boolean) {
+        send(flow(flowId, "cancel"), if (denied) texts("reason" to "denied") else JsonObject(emptyMap()))
     }
 
     override suspend fun finishSigningInAgain(deviceId: String, providerType: String, accountId: String) {
