@@ -460,6 +460,42 @@ describe("Find panel", () => {
       }),
     );
   });
+  it("opens streamed results with Enter before the search request settles, never a previous search's", async () => {
+    const p = panel(
+      { initialQuery: "invented" },
+      { resultsQuery: "invented", runId: "00000000-0000-4000-8000-000000000001" },
+    );
+    const original = p.send.getMockImplementation()!;
+    let searchRun: string | undefined;
+    p.send.mockImplementation(async (message: unknown) => {
+      const msg = message as { type: string; runId?: string };
+      if (msg.type !== "find-query") return original(message);
+      searchRun = msg.runId;
+      return new Promise<never>(() => undefined);
+    });
+    await vi.waitFor(() => expect(searchRun).toBeDefined());
+    await vi.waitFor(() => expect(p.document.querySelectorAll(".find-result")).toHaveLength(2));
+    function enter() {
+      const event = new p.window.Event("keydown", { bubbles: true, cancelable: true });
+      Object.assign(event, { key: "Enter", ctrlKey: true });
+      p.input.dispatchEvent(event);
+      return event.defaultPrevented;
+    }
+    // The previous search's cards are still on screen while the new one starts.
+    expect(enter()).toBe(false);
+    expect(p.send).not.toHaveBeenCalledWith(expect.objectContaining({ type: "find-result" }));
+    // The new search's first cards arrive through storage while its request is still open.
+    p.update({ runId: searchRun, running: true });
+    await vi.waitFor(() => {
+      expect(enter()).toBe(true);
+      expect(p.send).toHaveBeenCalledWith({
+        type: "find-result",
+        resultId: "first",
+        runId: searchRun,
+        newCopy: true,
+      });
+    });
+  });
   it("streams current decision/explanation/cards and hides stale decisions during a different typed query", async () => {
     const p = panel();
     await vi.waitFor(() => expect(p.document.querySelectorAll(".find-result")).toHaveLength(2));
