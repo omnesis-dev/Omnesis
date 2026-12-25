@@ -4,24 +4,33 @@
 package dev.omnesis.android.ui.sources.add
 
 import androidx.lifecycle.SavedStateHandle
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 
 /** Which setups outlive their screen. */
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+@OptIn(ExperimentalCoroutinesApi::class)
 class SetupKeeperTest {
     private val keeper = SetupKeeper()
     private val screen = SavedStateHandle()
     private val left = mutableListOf<String>()
+
+    @Before
+    fun useTestMain() = Dispatchers.setMain(UnconfinedTestDispatcher())
+
+    @After
+    fun restoreMain() = Dispatchers.resetMain()
 
     private fun opened() = keeper.open<String>(screen).also { it.flow = "sign-in" }
 
