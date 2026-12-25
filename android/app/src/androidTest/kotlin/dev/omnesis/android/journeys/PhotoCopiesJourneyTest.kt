@@ -116,7 +116,11 @@ class PhotoCopiesJourneyTest : JourneyTest() {
         tapNode(hasText("Set up 1"))
         tapNode(hasText("Agree & continue"))
         val allow = By.res(Pattern.compile(".*permissioncontroller:id/permission_allow(_all)?_button"))
-        waitUntil(PAIRING_TIMEOUT_MS, { "Android never asked for the photos" }) { device.hasObject(allow) }
+        waitUntil(PAIRING_TIMEOUT_MS, { "Android never asked for the photos" }) {
+            // A system app that stalled while the emulator booted leaves its "isn't responding" window over the question.
+            device.findObject(By.res("android:id/aerr_wait"))?.click()
+            device.hasObject(allow)
+        }
         device.findObject(allow).click()
         waitFor(hasText("Photos are on"), "Photos did not turn on", PAIRING_TIMEOUT_MS)
         tapNode(hasText("Finish"))

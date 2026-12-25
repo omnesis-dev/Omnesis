@@ -60,6 +60,10 @@ class PhonePhotos(private val device: UiDevice) {
         val scanned = shell("content call --uri content://media --method scan_file --arg $path")
         val row = shell("content query --uri $LIBRARY --projection _id --where _display_name='$fileName'")
         val id = checkNotNull(Regex("_id=(\\d+)").find(row)?.groupValues?.get(1)) { "MediaStore did not take $path: $scanned / $row" }
+        // Android 14 leaves a file the shell copied in marked as still being written, and shows such a file to nobody else.
+        shell("content update --uri $LIBRARY/$id --bind is_pending:i:0")
+        val state = shell("content query --uri $LIBRARY/$id --projection is_pending")
+        check("is_pending=0" in state) { "MediaStore still hides $path: $state" }
         added += id
         return id
     }
