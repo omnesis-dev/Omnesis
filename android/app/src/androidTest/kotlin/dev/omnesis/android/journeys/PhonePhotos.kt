@@ -23,6 +23,9 @@ class PhonePhotos(private val device: UiDevice) {
     private val run = System.currentTimeMillis()
     private val added = mutableListOf<String>()
 
+    /** The MediaStore ids of the pictures added here and still in the library. */
+    val ids: Set<String> get() = added.toSet()
+
     /** Every picture shows [CORNERS] when it is the right way up, clockwise from the top left. */
     fun jpeg(uprightWidth: Int, uprightHeight: Int): ByteArray = file(uprightWidth, uprightHeight, Matrix()).readBytes()
 

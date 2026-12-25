@@ -36,8 +36,8 @@ class ChosenPhotosJourneyTest : JourneyTest() {
 
     /**
      * Choose only the newest of three photos while turning Photos on → the app says it sees the
-     * chosen ones and only that one is indexed. Then, in Android's settings, add the oldest, which
-     * is indexed although newer ones already were, and at last allow every photo.
+     * chosen ones and only that one is indexed. Then, in Android's settings, add the oldest (from
+     * Android 15 on), which is indexed although newer ones already were, and at last allow every photo.
      */
     @Test
     fun onlyTheChosenPhotosAreIndexed() {
@@ -52,13 +52,16 @@ class ChosenPhotosJourneyTest : JourneyTest() {
         // Past the first read of the library, a sync looks only for photos added since.
         repeat(2) { syncPhotos() }
 
-        inAndroidsPhotoSettings {
-            tapSystem(By.desc(EDIT_CHOICE))
-            choose(OLDEST)
+        // Android 14's settings page can allow every photo but has nothing to edit the choice with.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            inAndroidsPhotoSettings {
+                tapSystem(By.desc(EDIT_CHOICE))
+                choose(OLDEST)
+            }
+            syncUntilIndexed(setOf(newest, oldest))
         }
-        syncUntilIndexed(setOf(newest, oldest))
 
-        inAndroidsPhotoSettings { tapSystem(By.res(Pattern.compile(".*:id/allow_radio_button"))) }
+        inAndroidsPhotoSettings { tapSystem(By.res(Pattern.compile(".*:id/allow(_always)?_radio_button"))) }
         syncUntilIndexed(setOf(newest, oldest, middle))
     }
 
@@ -80,7 +83,7 @@ class ChosenPhotosJourneyTest : JourneyTest() {
     /** Ticks one more photo in Android's picker, which lists the newest first, and confirms. */
     private fun choose(position: Int) {
         val photo = By.desc(Pattern.compile("Photo taken on .*"))
-        waitUntil(PAIRING_TIMEOUT_MS, { "Android's picker never showed the three photos" }) { device.findObjects(photo).size == 3 }
+        waitUntil(PAIRING_TIMEOUT_MS, { "Android's picker never showed the three photos" }) { device.findObjects(photo).size >= 3 }
         device.findObjects(photo).sortedWith(compareBy<UiObject2>({ it.visibleBounds.top }, { it.visibleBounds.left }))[position].click()
         tapSystem(By.res(Pattern.compile(".*:id/button_add")).enabled(true))
     }
@@ -111,7 +114,8 @@ class ChosenPhotosJourneyTest : JourneyTest() {
         var indexed = emptySet<String>()
         waitUntil(PAIRING_TIMEOUT_MS, { "indexed $indexed instead of $expected" }) {
             syncPhotos()
-            indexed = gateway.photoDocuments().keys
+            // A failed journey leaves its screenshot in the phone's library, older than these photos.
+            indexed = gateway.photoDocuments().keys intersect photos.ids
             indexed.containsAll(expected)
         }
         assertEquals(expected, indexed)
