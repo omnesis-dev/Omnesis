@@ -183,11 +183,16 @@ declare global {
         currentWindow?: boolean;
         lastFocusedWindow?: boolean;
         windowId?: number;
+        url?: string[];
       }): Promise<Tab[]>;
       function get(tabId: number): Promise<Tab>;
       function update(tabId: number, details: { active?: boolean; url?: string }): Promise<Tab>;
       function update(details: { active?: boolean; url?: string }): Promise<Tab>;
-      function sendMessage<T = unknown>(tabId: number, message: unknown): Promise<T>;
+      function sendMessage<T = unknown>(
+        tabId: number,
+        message: unknown,
+        options?: { frameId: number },
+      ): Promise<T>;
       function captureVisibleTab(
         windowId: number,
         options: { format?: "jpeg" | "png"; quality?: number },
@@ -201,6 +206,19 @@ declare global {
         ): void;
       };
       const onRemoved: { addListener(callback: (tabId: number) => void): void };
+    }
+    namespace webNavigation {
+      const onErrorOccurred: {
+        addListener(
+          callback: (details: {
+            tabId: number;
+            frameId: number;
+            url: string;
+            error: string;
+          }) => void,
+          filter: { url: Array<{ hostEquals: string; schemes: string[] }> },
+        ): void;
+      };
     }
     namespace windows {
       const WINDOW_ID_CURRENT: number;

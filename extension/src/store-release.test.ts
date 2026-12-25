@@ -108,6 +108,7 @@ describe("Chrome Web Store release contract", () => {
       "contextMenus",
       "sidePanel",
       "tabs",
+      "webNavigation",
       "favicon",
       "search",
     ]);
@@ -191,6 +192,9 @@ describe("Chrome Web Store release contract", () => {
         "options.js",
         "popup.html",
         "popup.js",
+        "portal-content.js",
+        "sign-in.html",
+        "sign-in.js",
         "ui.css",
       ]);
       expect(Object.keys(archive.files).some((path) => path.endsWith(".map"))).toBe(false);

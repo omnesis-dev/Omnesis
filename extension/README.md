@@ -17,7 +17,8 @@ src/push/          the chrome-free push pipeline: durable queue, bounded transpo
 src/capture/       the chrome-free capture engine: URL normalization, Markdown extraction, the dwell
                    state machine (lifecycle.ts), the tab→worker handoff queue, the policy cache
 src/chrome/        the glue that runs in the browser: the service worker (background.ts), the content
-                   script (content.ts), the popup and options controllers, storage keys, messages
+                   script (content.ts), the popup and options controllers, storage keys, messages,
+                   and the return of a sign-in to the portal (portal-content.ts, sign-in-*.ts)
 src/safari/        the same capture code for Safari on iPhone and iPad: a background that reaches the
                    gateway only through the app (native-bridge.ts), the page entry, a small popup
 public-safari/     the Safari build's manifest.json, popup.html and popup.css
@@ -136,6 +137,53 @@ against a real gateway with a stand-in for the app.
   synced. The popup and the toolbar badge render one composed status (`status.ts`) so they never
   disagree.
 
+- **Sign-ins that end on `localhost`.** See the next section.
+
+## Bringing a sign-in back to the portal
+
+Some providers end a sign-in by sending the browser to `http://localhost:<port>/…`, which only
+answers on the collector's own computer. On any other one the tab fails to load, with the answer
+in its address. While the gateway's portal says it is waiting for such a sign-in, the extension
+hands it that address and turns the failed tab into `sign-in.html`, which says how it ended.
+
+`chrome/portal-bridge.ts` runs in the portal of the paired gateway and nowhere else: it is
+registered for `<gatewayUrl>/portal/*` when the browser is paired and removed when it is unpaired.
+It speaks with the page by `window.postMessage`, always to the page's exact origin, and both sides
+check `event.source` and `event.origin`. Every message carries `source: "omnesis-sign-in"` and the
+`id` the portal chose for that sign-in (at most 128 characters).
+
+| From      | Message                                          | Meaning                                                                                |
+| --------- | ------------------------------------------------ | -------------------------------------------------------------------------------------- |
+| portal    | `hello`                                          | Is an extension paired with this gateway here?                                         |
+| extension | `ready`, `version: 1`                            | Yes. No answer means no; the portal waits 1.5 s and goes on without it.                |
+| portal    | `expect`, `url`                                  | The sign-in page about to open. Wait for `expecting` before opening it.                |
+| extension | `expecting`                                      | Watching. No answer when the address does not end on `localhost` with a `state`.       |
+| extension | `returned`, `address`                            | The address the browser could not open, sent once.                                     |
+| portal    | `finished`, `outcome: done \| refused \| failed` | How it ended, which the tab then shows. Also sent when it ended without the extension. |
+| portal    | `cancel`                                         | The portal no longer waits.                                                            |
+
+A portal says `hello` again for each sign-in: the extension can be paired or unpaired while the
+page is open. The portal's half is `packages/gateway/portal/js/lib/sign-in-bridge.js`.
+
+`chrome/sign-in-background.ts` holds the sign-ins in `chrome.storage.session`, because the worker
+is stopped while the person is at the provider. That storage is in memory and closed to content
+scripts. A sign-in is kept for at most fifteen minutes; its address and `state` are dropped as
+soon as the portal has the answer, and nothing about it is logged.
+
+`webNavigation.onErrorOccurred`, filtered by Chrome to `http://` pages on `localhost`, `127.0.0.1`
+and `[::1]`, tells the worker of a page that did not load. It never hears of one that did, so a
+local development server is not seen at all. A failed page is compared with the waiting sign-ins
+by `readReturnAddress` (host, port, path and `state`) and otherwise forgotten. The permission adds
+no warning of its own: Chrome shows the one `tabs` already carries.
+
+What it does not do:
+
+- It answers only at the address the browser is paired with. It knows no other address of the
+  gateway, and in a portal opened at one it is silent.
+- With no portal to take the address (closed, reloaded, or replaced by the sign-in itself), the
+  failed page stays as it is, for the person to copy.
+- The Safari build has none of it; on iPhone the app itself brings sign-ins back.
+
 ## Working on it
 
 ```
@@ -144,6 +192,7 @@ npx vitest run extension                       # unit suite (linkedom for DOM, f
 npx tsc --build extension && npx tsc -p extension/tsconfig.tests.json --noEmit
 npm run test:e2e -- packages/collector/src/e2e/browser-capture.e2e.test.ts     # push module under Node vs a real gateway
 npm run test:e2e -- packages/collector/src/e2e/browser-extension.e2e.test.ts   # the built extension in headless Chromium
+npm run test:e2e -- packages/collector/src/e2e/browser-sign-in-return.e2e.test.ts  # a sign-in brought back to the portal
 ```
 
 The headless suite builds with `OMNESIS_EXTENSION_TEST_BUILD=1`, which applies
