@@ -3,7 +3,7 @@
 
 import { usesLibraryOnly } from "../../app/lifecycle.js";
 import { Model } from "../../runtime/model.js";
-import { needsAccess, needsAttention, reports } from "../sources/health.js";
+import { needsAttention, problemKind, reports } from "../sources/health.js";
 import { policyOf } from "../sources/actions.js";
 import type { App } from "../../app/app.js";
 import type { LifecycleState } from "../../app/lifecycle.js";
@@ -237,7 +237,7 @@ export class ChecklistReadiness extends Model implements Readiness {
       );
     });
     if (id === "access") {
-      return own.some(needsAccess)
+      return own.some((report) => problemKind(report) === "access")
         ? {
             state: "attention",
             title: "Omnesis needs your permission",
@@ -245,7 +245,7 @@ export class ChecklistReadiness extends Model implements Readiness {
           }
         : READY;
     }
-    return own.some((report) => needsAttention(report) && !needsAccess(report))
+    return own.some((report) => needsAttention(report) && problemKind(report) !== "access")
       ? { state: "attention", title: "A source needs you" }
       : READY;
   }
