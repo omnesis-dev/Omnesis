@@ -22,6 +22,8 @@ export interface ArchiveJobState {
 /** What starting an export came to. */
 export type InitiateOutcome =
   | { kind: "started"; jobId: string }
+  /** Google already built this same export within the last 24 hours, and still has it. */
+  | { kind: "existing"; jobId: string; retryAt: string }
   /** This resource was already exported within the last 24 hours. */
   | { kind: "too-soon"; retryAt: string }
   /** The consent was for a single export, and it has been used. */
@@ -68,7 +70,7 @@ function errorMetadata(body: GoogleErrorBody, key: string): string | undefined {
 }
 
 /**
- * The Data Portability API, reduced to the five calls an export cycle makes.
+ * The Data Portability API, reduced to the four calls an export cycle makes.
  *
  * Every read of an account's data goes through an archive job: start one,
  * ask after it until it completes, then download what it produced.
@@ -163,6 +165,17 @@ export class PortabilityClient {
       return { kind: "started", jobId: result.body.archiveJobId };
     }
     const reason = errorReason(result.body);
+    const nextAllowed = (): string => {
+      const named = errorMetadata(result.body, "timestamp_after_24hrs");
+      const parsed = named ? Date.parse(named) : Number.NaN;
+      return Number.isFinite(parsed)
+        ? new Date(parsed).toISOString()
+        : new Date(this.options.now().getTime() + DEFAULT_EXPORT_SPACING_MS).toISOString();
+    };
+    const existing = errorMetadata(result.body, "job_id");
+    if (result.status === 409 && reason === "ALREADY_EXISTS_TIME_BASED" && existing) {
+      return { kind: "existing", jobId: existing, retryAt: nextAllowed() };
+    }
     if (result.status === 429 && reason === "RESOURCE_EXHAUSTED_ONE_TIME") {
       return { kind: "one-time-spent" };
     }
@@ -170,12 +183,7 @@ export class PortabilityClient {
       (result.status === 429 || result.body.error?.status === "FAILED_PRECONDITION") &&
       reason === "RESOURCE_EXHAUSTED_TIME_BASED"
     ) {
-      const named = errorMetadata(result.body, "timestamp_after_24hrs");
-      const parsed = named ? Date.parse(named) : Number.NaN;
-      const retryAt = Number.isFinite(parsed)
-        ? new Date(parsed).toISOString()
-        : new Date(this.options.now().getTime() + DEFAULT_EXPORT_SPACING_MS).toISOString();
-      return { kind: "too-soon", retryAt };
+      return { kind: "too-soon", retryAt: nextAllowed() };
     }
     if (result.status === 403 && result.body.error?.status === "PERMISSION_DENIED") {
       return { kind: "not-granted" };
@@ -232,11 +240,5 @@ export class PortabilityClient {
       oneTime: list(result.body.oneTimeResources),
       timeBased: list(result.body.timeBasedResources),
     };
-  }
-
-  /** Give the consent back: Google revokes the grant and discards its archives. */
-  async resetAuthorization(signal?: AbortSignal): Promise<void> {
-    const result = await this.call("POST", "/authorization:reset", {}, signal);
-    if (result.status !== 200) throw this.failure(result, "ending the connection at Google");
   }
 }

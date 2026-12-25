@@ -55,16 +55,16 @@ export const googleActivityCredentialsSpec: ProviderCredentialsSpec = {
       "Google offers this data through its Data Portability API, and only where the law requires " +
       "it to, which is why other countries are left out. An app many people sign in to needs " +
       "a paid security review to use it; a project of your own reads only your own account. " +
-      "You can reuse the project you made for Gmail and Calendar, but this needs the extra " +
-      "steps below.",
+      "Use a project of its own rather than the one behind Gmail and Calendar: Google removes " +
+      "access for a whole project at once, so ending this connection would end those too.",
     estMinutes: 10,
     steps: [
       {
         kind: "open-url",
         title: "Create or choose a Google Cloud project",
         body:
-          "Open the Cloud Console and create a new project (any name, e.g. omnesis), or " +
-          "select one you already have.",
+          "Open the Cloud Console and create a new project (any name, e.g. omnesis-activity). " +
+          "One you already have works too, best if no other source uses it.",
         url: "https://console.cloud.google.com/projectcreate",
       },
       {

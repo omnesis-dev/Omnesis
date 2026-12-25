@@ -115,7 +115,7 @@ test("each status Google can answer with becomes the failure a sync can act on",
   google.apiFailure = { status: 503, body: {} };
   expect(await kindOf(api.retry("job-1"))).toBe("transient");
   google.apiFailure = { status: 400, body: {} };
-  expect(await kindOf(api.resetAuthorization())).toBe("unknown");
+  expect(await kindOf(api.retry("job-1"))).toBe("unknown");
   google.apiFailure = { status: 200, body: { state: "ARCHIVED" } };
   expect(await kindOf(api.jobState("job-1"))).toBe("unknown");
 
@@ -125,6 +125,33 @@ test("each status Google can answer with becomes the failure a sync can act on",
     now: () => NOW,
   });
   expect(await kindOf(offline.jobState("job-1"))).toBe("network");
+});
+
+test("an export Google already built is named instead of started again", async () => {
+  const google = new FakeGoogle();
+  const refused = (reason: string) => ({
+    status: 409,
+    body: {
+      error: {
+        code: 409,
+        status: "ALREADY_EXISTS",
+        details: [
+          {
+            reason,
+            metadata: { job_id: "job-9", timestamp_after_24hrs: "2026-12-21T08:30:00Z" },
+          },
+        ],
+      },
+    },
+  });
+  google.initiateResponse = refused("ALREADY_EXISTS_TIME_BASED");
+  expect(await client(google).initiate("chrome.bookmarks", undefined)).toEqual({
+    kind: "existing",
+    jobId: "job-9",
+    retryAt: "2026-12-21T08:30:00.000Z",
+  });
+  google.initiateResponse = refused("SOMETHING_ELSE");
+  expect(await kindOf(client(google).initiate("chrome.bookmarks", undefined))).toBe("unknown");
 });
 
 test("a finished job reports its download addresses and the time it covers", async () => {

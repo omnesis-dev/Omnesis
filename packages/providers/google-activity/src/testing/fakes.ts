@@ -142,9 +142,10 @@ export class FakeGoogle {
   accessTypes: { oneTimeResources?: string[]; timeBasedResources?: string[] } = {};
   /** Answers the next `initiate` instead of starting a job, then is cleared. */
   initiateResponse?: { status: number; body: unknown };
+  /** The one resource group {@link initiateResponse} waits for; any when unset. */
+  initiateFor?: string;
   /** Answers every Data Portability call instead of the fake, while set. */
   apiFailure?: { status: number; body: unknown };
-  resets = 0;
   private nextJob = 1;
 
   readonly fetch: FetchLike = (input, init) => Promise.resolve(this.answer(input, init));
@@ -177,7 +178,8 @@ export class FakeGoogle {
     if (this.apiFailure) return json(this.apiFailure.status, this.apiFailure.body);
     const path = url.slice(PORTABILITY_API.length);
     if (path === "/portabilityArchive:initiate") {
-      if (this.initiateResponse) {
+      const asked = (JSON.parse(body ?? "{}") as { resources?: string[] }).resources?.[0];
+      if (this.initiateResponse && (!this.initiateFor || this.initiateFor === asked)) {
         const answer = this.initiateResponse;
         this.initiateResponse = undefined;
         return json(answer.status, answer.body);
@@ -193,10 +195,6 @@ export class FakeGoogle {
       return json(200, { archiveJobId: id, accessType: "ACCESS_TYPE_TIME_BASED" });
     }
     if (path === "/accessType:check") return json(200, this.accessTypes);
-    if (path === "/authorization:reset") {
-      this.resets++;
-      return json(200, {});
-    }
     const state = /^\/archiveJobs\/([^/]+)\/portabilityArchiveState$/u.exec(path);
     if (state && method === "GET") {
       const job = this.jobs.get(decodeURIComponent(state[1] as string));
