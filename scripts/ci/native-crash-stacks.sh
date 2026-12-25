@@ -15,13 +15,19 @@
 #           `ulimit -c unlimited`, inherited by every process it starts.
 #   report  print each core's crashing thread and every thread's backtrace
 #           with gdb (installed on demand), newest first, then delete the cores.
-#           Prints nothing more than a line when no process crashed.
+#           Beside the backtrace, native-crash-frames.py names the faulting
+#           access, the instructions at the pc, and the file + offset (or kind
+#           of anonymous memory) behind each frame and each likely return
+#           address on the stack, since a frame in code V8 generated at run
+#           time shows only `?? ()`. Prints nothing more than a line when no
+#           process crashed.
 #
 # A core file is named core.<command>.<pid>.<time>; the E2E harnesses name the
 # gateway's pid when it dies during boot, so the two can be matched.
 set -euo pipefail
 
 CORES="${RUNNER_TEMP:?RUNNER_TEMP is not set}/native-cores"
+FRAMES_SCRIPT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/native-crash-frames.py"
 # The newest cores get a full backtrace; any beyond these are only listed.
 MAX_REPORTED=3
 
@@ -69,6 +75,7 @@ report_cores() {
       timeout 300 gdb -batch -nx -q \
         -ex 'set pagination off' \
         -ex 'echo \n--- crashing thread ---\n' -ex 'bt 60' \
+        -x "$FRAMES_SCRIPT" \
         -ex 'echo \n--- threads ---\n' -ex 'info threads' \
         -ex 'echo \n--- every thread ---\n' -ex 'thread apply all bt 30' \
         "$exe" "$core" 2>&1 || echo "gdb could not read ${core}"
