@@ -1,0 +1,6 @@
+{
+  "journeys": ["lifecycle"],
+  "notNeeded": {
+    "linux-windows": "Settings already offers reset in maintenance.ts for local and joined libraries and a transfer guide in backups.ts. The installer platforms already adopt replacement code on the first command in coordinator.ts."
+  }
+}
