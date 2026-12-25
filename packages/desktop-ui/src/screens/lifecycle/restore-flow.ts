@@ -79,6 +79,7 @@ const restoreStatus = z.looseObject({
   kind: z.literal("desktopRestoreStatus"),
   status: z.enum(["idle", "pending", "complete", "rolled-back", "recovery-required"]),
   canRecover: z.boolean(),
+  recoveryCopyRetained: z.boolean().default(false),
   operationId: z.uuid().optional(),
   // Choices saved before the restore are only shown, so damaged ones never hide the status.
   review: review.optional().catch(undefined),
@@ -114,6 +115,8 @@ export class RestoreFlow extends Model {
   readonly #app: App;
   /** Takes over the window before the library closes under the page. */
   onReplacing: () => void = () => {};
+  /** Gives the window back: the library was not touched after all. */
+  onUntouched: () => void = () => {};
   #slot: z.infer<typeof importSlot> | undefined;
   #file: { name: string; bytes: number } | undefined;
   #imported = false;
@@ -122,6 +125,8 @@ export class RestoreFlow extends Model {
   #status: RestoreStatus | undefined;
   #envelope: { name: string; content: Record<string, unknown> } | undefined;
   #replacing = false;
+  /** The restore on record before the one this page asked for. */
+  #earlier: string | undefined;
   #started = false;
   #verified = false;
   #busy = false;
@@ -275,6 +280,7 @@ export class RestoreFlow extends Model {
     const plan = this.#preview;
     if (this.#replacing || !plan || plan.needsRecoveryCode) return Promise.resolve();
     this.#replacing = true;
+    this.#earlier = this.#status?.operationId;
     this.#envelope = undefined;
     this.onReplacing();
     return this.#run(async () => {
@@ -290,7 +296,10 @@ export class RestoreFlow extends Model {
     this.#started = true;
     this.onReplacing();
     return this.#run(async () => {
-      this.#app.session.accept(await this.#request("connect"));
+      const { session } = this.#app;
+      session.accept(await this.#request("connect"));
+      // A start that was refused is answered with a state that says why.
+      if (session.state?.phase === "error") throw new Error(session.state.message);
       await this.#verify();
     }, "Your library didn’t finish its startup checks. The recovery copy is still there.");
   }
@@ -299,6 +308,7 @@ export class RestoreFlow extends Model {
     const operationId = this.#status?.operationId;
     if (!this.canGoBack || operationId === undefined) return Promise.resolve();
     this.#replacing = true;
+    this.#earlier = undefined;
     this.#started = false;
     this.onReplacing();
     return this.#run(async () => {
@@ -308,11 +318,46 @@ export class RestoreFlow extends Model {
   }
 
   check(): Promise<void> {
-    return this.#run(async () => {
-      this.#status = await this.#currentStatus();
-      // Without an operation of its own, the library was never replaced.
-      if (this.#replacing && this.#status.status === "idle") this.#replacing = false;
-    }, "Omnesis couldn’t check the restore. Try again.");
+    return this.#run(() => this.#settle(), "Omnesis couldn’t check the restore. Try again.");
+  }
+
+  /** Goes on from where a replacement that gave no clear answer really stands. */
+  async #settle(): Promise<void> {
+    const status = await this.#currentStatus();
+    this.#status = status;
+    if (!this.#replacing || this.#verified) return;
+    const answered = status.operationId !== this.#earlier;
+    if (answered && status.status === "rolled-back") {
+      this.#outcome = {
+        kind: "desktopRestoreResult",
+        status: "rolled-back",
+        runtimeStopped: true,
+        recoveryCopyRetained: status.recoveryCopyRetained,
+      };
+    } else if (this.#outcome) {
+      return;
+    } else if (status.status === "pending" || status.status === "recovery-required") {
+      this.#replacing = false;
+    } else if (!answered) {
+      await this.#untouched();
+    } else if (status.status === "complete") {
+      this.#verified = true;
+    }
+  }
+
+  /** The library stayed as it was. Its backup has to be reviewed again, so room is made for it. */
+  async #untouched(): Promise<void> {
+    const importId = this.#slot?.importId;
+    this.#slot = undefined;
+    this.#file = undefined;
+    this.#imported = false;
+    this.#preview = undefined;
+    this.#replacing = false;
+    this.onUntouched();
+    // The lifecycle has usually dropped the copy already.
+    if (importId) await this.#request("restoreImportCancel", { importId }).catch(() => undefined);
+    await this.#app.session.retry("status");
+    this.#slot = importSlot.parse(await this.#request("restorePrepareImport"));
   }
 
   /** Stops what is running and drops the imported copy, unless the library was already replaced. */
@@ -326,7 +371,8 @@ export class RestoreFlow extends Model {
     try {
       this.#status = await this.#currentStatus();
       // An apply acknowledged after the cancellation is still a real one.
-      const untouched = !this.#outcome && ["idle", "complete"].includes(this.#status.status);
+      const unfinished = ["pending", "recovery-required"].includes(this.#status.status);
+      const untouched = !this.#outcome && !unfinished;
       if (untouched && this.#slot) {
         await this.#request("restoreImportCancel", { importId: this.#slot.importId });
         this.#slot = undefined;
@@ -418,7 +464,7 @@ export class RestoreFlow extends Model {
       if (!cancelled) this.#failure = failureText(error, otherwise);
       // A lost answer can follow a library that really was replaced.
       if (this.#replacing && !this.#cancelling) {
-        this.#status = await this.#currentStatus().catch(() => this.#status);
+        await this.#settle().catch(() => undefined);
       }
     }
     this.#busy = false;

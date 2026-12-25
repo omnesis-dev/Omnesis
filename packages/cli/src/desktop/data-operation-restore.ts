@@ -38,7 +38,6 @@ const payloadSchema = z
         root: rootSchema,
         keyDigest: digest,
         markerDigest: digest,
-        rootChangeTime: z.string().regex(/^\d+$/u),
       })
       .strict(),
   })
@@ -118,7 +117,7 @@ export async function restoreUnderDesktopDataAuthority(
       throw new Error("The import slot belongs to a different operation");
     const protection = await DesktopRestoreProtection.capture(profile, signal);
     try {
-      if (!protection.matchesProtection(payload.protection))
+      if (!protection.matches(payload.protection))
         throw new Error("The library protection changed");
       await assertDesktopRestoreCapacity(profile, {
         expandedBytes: payload.expandedBytes,

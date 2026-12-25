@@ -311,14 +311,13 @@ export class DesktopBackupRestoreService {
         canRecover: false,
         recoveryCopyRetained: false,
       };
+    // Only a library that was put in place can be started. Anything before that can be undone.
     const status =
-      intent.phase === "complete"
-        ? "complete"
-        : intent.phase === "rolled-back"
-          ? "rolled-back"
-          : intent.phase === "recovery-required"
-            ? "recovery-required"
-            : "pending";
+      intent.phase === "complete" || intent.phase === "rolled-back"
+        ? intent.phase
+        : intent.phase === "committed" || intent.phase === "starting"
+          ? "pending"
+          : "recovery-required";
     return {
       kind: "desktopRestoreStatus",
       status,

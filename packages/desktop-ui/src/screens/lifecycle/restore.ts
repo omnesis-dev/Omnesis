@@ -32,6 +32,7 @@ export class RestoreScreen extends Screen {
       }),
     );
     flow.onReplacing = () => app.takeOver(this);
+    flow.onUntouched = () => app.handBack(this);
     // Leaving the page drops the imported copy. A library being replaced keeps the page, and one
     // that is being replaced as the application closes is left to finish or to be recovered.
     this.own(() => {
@@ -53,6 +54,7 @@ export class RestoreScreen extends Screen {
           ui.statusCard({ name: "restore-error", kind: "failed", title: flow.failure }),
         this.#content(),
         flow.busy &&
+          flow.step !== "checking" &&
           ui.progress({
             name: "restore-progress",
             label: flow.cancelling
@@ -150,8 +152,9 @@ export class RestoreScreen extends Screen {
             name: "restore-interrupted",
             kind: "attention",
             title: "An earlier restore isn’t finished",
-            message:
-              "Omnesis keeps your library stopped until you start it, or go back to the library you had before.",
+            message: flow.canStart
+              ? "Omnesis keeps your library stopped until you start it, or go back to the library you had before."
+              : "Omnesis keeps your library stopped until you go back to the one you had before.",
           }),
           this.#continue("Start Omnesis"),
         ];
@@ -286,13 +289,11 @@ export class RestoreScreen extends Screen {
         title: back ? "Your previous library is back in place" : "Your backup is in place",
         message: "Start Omnesis so it can check that the library opens and is encrypted.",
       }),
-      outcome &&
+      outcome?.recoveryCopyRetained &&
         ui.text({
           name: "restore-recovery-copy",
           tone: "secondary",
-          text: outcome.recoveryCopyRetained
-            ? "A protected copy of the library you had before is kept."
-            : "The protected copy made before the restore is no longer kept.",
+          text: "A protected copy of the library you had before is kept.",
         }),
       outcome?.status === "committed" &&
         ui.group(
@@ -395,12 +396,7 @@ export class RestoreScreen extends Screen {
       },
       Object.entries(review.modelAssignments)
         .sort(([a], [b]) => a.localeCompare(b))
-        .map(([role, model]) =>
-          ui.row({
-            title: roleTitle(role),
-            value: model ?? "No model chosen",
-          }),
-        ),
+        .map(([role, model]) => model !== null && ui.row({ title: roleTitle(role), value: model })),
       rules.slice(0, MAX_RULES).map((rule) =>
         ui.row({
           title: name(rule.sourceId),
