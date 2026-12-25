@@ -2132,4 +2132,13 @@
     <string name="home_notices_less">收起</string>
     <string name="judge_same_person_question">他们是同一个人吗？</string>
     <string name="judge_individuals_question">两者都是人吗？</string>
+    <string name="approvals_waiting">待批准</string>
+    <string name="approvals_devices">请求加入的设备</string>
+    <string name="approvals_access">请求连接的应用</string>
+    <string name="approvals_answers">待审核的回答</string>
+    <string name="approvals_watches">新的 Watch</string>
+    <string name="approvals_changes">Watch 指令的更改</string>
+    <string name="approvals_tasks">待确认的 Claude 任务</string>
+    <string name="approvals_empty_title">没有等待你处理的内容</string>
+    <string name="approvals_empty_body">当应用或设备需要你批准时，会显示在这里。</string>
 </resources>

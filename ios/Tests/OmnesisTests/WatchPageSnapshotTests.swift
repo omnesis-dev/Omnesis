@@ -27,7 +27,6 @@ extension PreviewSnapshotTests {
                 onRetry: {},
                 disclosure: page.disclosure,
                 disclosed: page.disclosure != nil,
-                onRevoke: {},
                 onAudit: {},
                 page: page,
                 controls: controls
@@ -120,6 +119,20 @@ extension PreviewSnapshotTests {
                 hookState: WatchHookState(hook: nil)
             )
         }, name: "watch-delivery-older-gateway")
+        snapshot(
+            WatchHookEditor(
+                app: agent,
+                hook: PreviewMocks.watchHookSigned,
+                askConnections: [],
+                takesNewHook: false,
+                busy: false,
+                failure: nil,
+                onSave: { _ in },
+                onUseApp: {},
+                onCancel: {}
+            ),
+            name: "watch-hook-editor-older-gateway"
+        )
     }
 
     func testWatchHookEditor() {

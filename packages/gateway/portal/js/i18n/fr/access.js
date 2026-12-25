@@ -14,19 +14,24 @@ export const access = {
     "one": "Un agent attend votre approbation pour se connecter.",
     "other": "{number} agents attendent votre approbation pour se connecter."
   },
-  "access.attention.review.access": "Examiner l’accès",
   "access.attention.answers": {
     "one": "Une réponse attend votre examen.",
     "other": "{number} réponses attendent votre examen."
   },
-  "access.attention.review.answers": "Examiner les réponses",
   "access.attention.watches": {
     "one": "Une Watch attend votre approbation.",
     "other": "{number} décisions de Watch attendent votre approbation."
   },
-  "access.attention.review.watches": "Examiner les Watches",
-  "access.waitingBanner.label": "Appareils en attente d’approbation",
-  "access.waitingBanner.review": "Examiner",
+  "access.approvals.kind.devices": "Appareils qui demandent à rejoindre",
+  "access.approvals.kind.access": "Apps qui demandent à se connecter",
+  "access.approvals.kind.answers": "Réponses à examiner",
+  "access.approvals.kind.watches": "Nouvelles watches",
+  "access.approvals.kind.changes": "Modifications d’instructions de watches",
+  "access.approvals.kind.tasks": "Tâches Claude à confirmer",
+  "access.approvals.emptyTitle": "Rien ne vous attend",
+  "access.approvals.emptyBody": "Quand une app ou un appareil a besoin de votre approbation, cela s’affiche ici.",
+  "access.attention.all": { one: "Une approbation vous attend.", other: "{number} approbations vous attendent." },
+  "access.approvals.review": "Examiner",
   "access.waiting.ariaLabel": "Appareils en attente de votre accord",
   "access.waiting.title": "En attente de votre accord",
   "access.cloudConsent.usingModel": "Utilisation de {modelName}",

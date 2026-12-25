@@ -142,7 +142,7 @@ final class WatchPageTests: XCTestCase {
             (200, paused), (200, #"{"watch":{"id":"watch-invoices","name":"n","status":"active"}}"#), (200, "{}"),
             (200, #"{"restamped":[{"id":"a","resumed":true},{"id":"b","resumed":false}],"refused":[{"id":"c"}]}"#),
             (200, #"{"test":{"route":{"kind":"webhook"},"results":[{"host":"a.example.com","delivered":false,"failure":"timeout"}]}}"#),
-            (204, ""), (204, ""),
+            (204, ""),
         ])
         let api = client(http)
         let id = "watch-invoices"
@@ -155,11 +155,10 @@ final class WatchPageTests: XCTestCase {
         let test = try await api.testWatchRoute(watchId: id)
         XCTAssertEqual(watchRouteTestLine(test).label, "a.example.com did not accept it: timeout")
         try await api.removeWatch(watchId: id)
-        try await api.purgeSubscription(id: "subscription-1")
         let sent = http.requests.map { "\($0.httpMethod ?? "") \($0.url?.path ?? "")" }
         XCTAssertEqual(sent, [
             "POST \(root)/pause", "POST \(root)/resume", "POST \(root)/restamp", "POST /admin/watch/restamp",
-            "POST \(root)/route-test", "DELETE \(root)", "DELETE /admin/privacy/subscriptions/subscription-1",
+            "POST \(root)/route-test", "DELETE \(root)",
         ])
     }
 

@@ -2174,4 +2174,13 @@
     <string name="home_notices_less">Свернуть</string>
     <string name="judge_same_person_question">Это один и тот же человек?</string>
     <string name="judge_individuals_question">Оба — люди?</string>
+    <string name="approvals_waiting">Ожидают одобрения</string>
+    <string name="approvals_devices">Устройства, которые просят подключиться</string>
+    <string name="approvals_access">Приложения, которые просят доступ</string>
+    <string name="approvals_answers">Ответы на проверку</string>
+    <string name="approvals_watches">Новые Watch</string>
+    <string name="approvals_changes">Изменения инструкций Watch</string>
+    <string name="approvals_tasks">Задачи Claude на подтверждение</string>
+    <string name="approvals_empty_title">Ничего не ожидает</string>
+    <string name="approvals_empty_body">Когда приложению или устройству понадобится ваше одобрение, это появится здесь.</string>
 </resources>

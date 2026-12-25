@@ -131,13 +131,12 @@ class WatchesLiveE2ETest {
     }
 
     @Test
-    fun aRemovedWatchLeavesARecordThatCanBeErased() = runBlocking<Unit> {
+    fun aRemovedWatchIsGoneAndItsAccessWithIt() = runBlocking<Unit> {
         val spare = live.fixture.spareWatchId
-        val subscription = watches.page(spare).disclosure!!.subscriptionId
+        assertEquals("active", watches.page(spare).disclosure?.status)
         watches.remove(spare)
-        assertFalse(watches.list().any { it.id == spare && it.status == "active" })
-        watches.purgeRecord(subscription)
-        failure<GatewayException> { watches.purgeRecord(subscription) }
-        assertFalse(watches.agentActivity(watchId = spare).items.any { it.subscriptionId == subscription })
+        assertFalse(watches.list().any { it.id == spare })
+        failure<GatewayException> { watches.page(spare) }
+        failure<GatewayException> { watches.setPaused(spare, paused = true) }
     }
 }

@@ -567,11 +567,12 @@ Expires in 599s. Scopes: admin, read, push:claim, write:apple-health, write:acti
         </p>
         <p>
           Both apps open on <a href="agent">the agent</a> chat. The menu reaches Search, Tasks,
-          Sources, People, Tell Omnesis and Audit, lists recent conversations under a field that
-          <a href="agent">searches all of them</a>, and carries Settings and a new conversation at
-          its foot. Swipe right (on the iPhone Tasks screen, from the left edge), or use the menu
-          button, and the screen you are on slides aside to uncover it; tap the strip still showing
-          to come back. There is no tab bar.
+          Sources, People, Tell Omnesis and Audit, starts with
+          <strong>Approvals waiting</strong> while something needs your decision, lists recent
+          conversations under a field that <a href="agent">searches all of them</a>, and carries
+          Settings and a new conversation at its foot. Swipe right (on the iPhone Tasks screen, from
+          the left edge), or use the menu button, and the screen you are on slides aside to uncover
+          it; tap the strip still showing to come back. There is no tab bar.
         </p>
         <p>
           On a person's page you can merge them with someone else, undo a merge, and filter their
@@ -1347,14 +1348,21 @@ Expires in 599s. Scopes: admin, read, push:claim, write:apple-health, write:acti
 
         <h2 id="privacy-controls">Privacy controls</h2>
         <p>
+          <strong>Approvals waiting</strong> is the first row of the menu while anything waits for
+          your decision, with how many. It counts devices asking to join, apps asking to connect,
+          answers to review, new watches, changes to a watch's instructions and Claude tasks to
+          confirm, as far as the gateway offers them. When one kind waits, the row opens it; when
+          several do, it opens a page with one row for each. With nothing waiting, the row is not
+          there.
+        </p>
+        <p>
           The Audit screen lists what external agents asked and what left the gateway, and lets the
-          phone approve or deny each pending answer. While a decision is waiting, the Audit entry in
-          the menu carries a count. Opening or returning to the app presents a pending review, and a
-          new request can open while the app is already in front. Tapping a privacy-review
-          notification opens the review it names. Each review opens at its approval controls; scroll
-          up to inspect the answer and the reviewer's explanation before deciding. On iOS, speech
-          and microphone permissions are requested when you choose dictation or recording; opening a
-          review does not request them.
+          phone approve or deny each pending answer. Opening or returning to the app presents a
+          pending review, and a new request can open while the app is already in front. Tapping a
+          privacy-review notification opens the review it names. Each review opens at its approval
+          controls; scroll up to inspect the answer and the reviewer's explanation before deciding.
+          On iOS, speech and microphone permissions are requested when you choose dictation or
+          recording; opening a review does not request them.
         </p>
         <p>
           When an AI agent asks to connect, the phone gets a notification with no details in it. Tap

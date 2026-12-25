@@ -286,10 +286,6 @@ func watchPausedByLabel(_ page: WatchPage) -> String? {
     }
 }
 
-func canPurgePrivacySubscription(_ status: String) -> Bool {
-    status == "revoked" || status == "expired"
-}
-
 /// One line of a watch's story: asked for, decided, changed.
 struct WatchDecisionEntry: Equatable, Identifiable {
     let id: String

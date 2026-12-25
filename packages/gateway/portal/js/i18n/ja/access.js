@@ -12,17 +12,22 @@ export const access = {
   "access.attention.access": {
     "other": "{number}件のエージェントが、接続の承認を待っています。"
   },
-  "access.attention.review.access": "アクセスを確認",
   "access.attention.answers": {
     "other": "{number}件の回答が確認を待っています。"
   },
-  "access.attention.review.answers": "回答を確認",
   "access.attention.watches": {
     "other": "{number}件のWatchの判断が承認を待っています。"
   },
-  "access.attention.review.watches": "Watchを確認",
-  "access.waitingBanner.label": "承認待ちのデバイス",
-  "access.waitingBanner.review": "確認",
+  "access.approvals.kind.devices": "参加を求めているデバイス",
+  "access.approvals.kind.access": "接続を求めているアプリ",
+  "access.approvals.kind.answers": "確認が必要な回答",
+  "access.approvals.kind.watches": "新しいWatch",
+  "access.approvals.kind.changes": "Watchの指示の変更",
+  "access.approvals.kind.tasks": "確認が必要なClaudeタスク",
+  "access.approvals.emptyTitle": "待っているものはありません",
+  "access.approvals.emptyBody": "アプリやデバイスがあなたの承認を必要とすると、ここに表示されます。",
+  "access.attention.all": { other: "{number}件の承認が待っています。" },
+  "access.approvals.review": "確認",
   "access.waiting.ariaLabel": "あなたの承認を待っているデバイス",
   "access.waiting.title": "あなたの承認待ち",
   "access.cloudConsent.usingModel": "{modelName}を使用すると",

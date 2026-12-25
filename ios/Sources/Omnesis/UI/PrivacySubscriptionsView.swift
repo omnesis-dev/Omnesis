@@ -321,7 +321,7 @@ struct PrivacySubscriptionApprovalDetailView: View {
         }
         taskBusy = nil
         await load(showsProgress: false)
-        await store.refreshPrivacyPendingCount()
+        await store.refreshPendingDecisions()
     }
 
     /// Re-reads the request on returning to the app and on every signal,

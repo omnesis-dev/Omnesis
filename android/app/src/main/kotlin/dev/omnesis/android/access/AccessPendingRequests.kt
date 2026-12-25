@@ -37,7 +37,8 @@ data class AccessPendingRequestsState(
     private val dismissedIds: Set<String>? = null,
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
-    private val waiting: List<AccessPendingRequest>
+    /** The requests the owner can still decide, dismissed from the banner or not. */
+    val waiting: List<AccessPendingRequest>
         get() = clock().let { now -> requests.filter { it.expiresAt > now } }
 
     /** The banner's offer, or null when nothing waits or the set waiting now was dismissed. */

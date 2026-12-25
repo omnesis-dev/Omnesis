@@ -1628,23 +1628,16 @@ class AdminClientTest {
     @Test
     fun subscription_privacy_mutations_use_distinct_trusted_routes() = runTest {
         repeat(2) { server.enqueue(MockResponse().setBody("{}")) }
-        server.enqueue(
-            MockResponse().setBody(
-                """{"subscription":{"id":"subscription-example","status":"revoked"}}""",
-            ),
-        )
         val client = client()
 
         client.approvePrivacySubscription("approval/example")
         client.denyPrivacySubscription("approval/example")
-        client.revokePrivacySubscription("subscription/example")
 
-        val requests = List(3) { server.takeRequest() }
+        val requests = List(2) { server.takeRequest() }
         assertEquals(
             listOf(
                 "/admin/privacy/subscription-approvals/approval%2Fexample/resolve",
                 "/admin/privacy/subscription-approvals/approval%2Fexample/resolve",
-                "/admin/privacy/subscriptions/subscription%2Fexample/revoke",
             ),
             requests.map { it.path },
         )

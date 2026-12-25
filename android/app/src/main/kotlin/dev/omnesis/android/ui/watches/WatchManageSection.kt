@@ -213,42 +213,28 @@ internal fun WatchDriftCard(drift: WatchDrift?, ui: WatchManageUi, onRestamp: ()
     }
 }
 
-/** What ends a watch, away from what manages it: remove it, or delete its record once it is over. */
+/** What ends a watch, away from what manages it. */
 @Composable
-internal fun WatchPageMenu(canPurge: Boolean, enabled: Boolean, onRemove: () -> Unit, onPurge: () -> Unit) {
+internal fun WatchPageMenu(enabled: Boolean, onRemove: () -> Unit) {
     var open by rememberSaveable { mutableStateOf(false) }
-    var confirming by rememberSaveable { mutableStateOf<WatchAction?>(null) }
+    var confirming by rememberSaveable { mutableStateOf(false) }
     IconButton(onClick = { open = true }, enabled = enabled, modifier = Modifier.testTag("watch-menu")) {
         Icon(Icons.Outlined.MoreVert, contentDescription = stringResource(R.string.watch_more_actions))
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            if (canPurge) {
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.watch_purge), color = OmTheme.colors.danger) },
-                    onClick = { open = false; confirming = WatchAction.PURGE },
-                )
-            }
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.watch_remove), color = OmTheme.colors.danger) },
-                onClick = { open = false; confirming = WatchAction.REMOVE },
+                onClick = { open = false; confirming = true },
             )
         }
     }
-    when (confirming) {
-        WatchAction.REMOVE -> WatchConfirmDialog(
+    if (confirming) {
+        WatchConfirmDialog(
             title = stringResource(R.string.watch_remove_title),
             message = stringResource(R.string.watch_remove_message),
             confirm = stringResource(R.string.watch_remove),
-            onConfirm = { confirming = null; onRemove() },
-            onDismiss = { confirming = null },
+            onConfirm = { confirming = false; onRemove() },
+            onDismiss = { confirming = false },
         )
-        WatchAction.PURGE -> WatchConfirmDialog(
-            title = stringResource(R.string.watch_purge_title),
-            message = stringResource(R.string.watch_purge_message),
-            confirm = stringResource(R.string.watch_delete),
-            onConfirm = { confirming = null; onPurge() },
-            onDismiss = { confirming = null },
-        )
-        else -> Unit
     }
 }
 

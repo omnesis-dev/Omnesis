@@ -52,7 +52,6 @@ data class WatchDeliveryActions(
     val editHook: () -> Unit = {},
     val testHook: () -> Unit = {},
     val rotateHook: () -> Unit = {},
-    val removeHook: () -> Unit = {},
     val forgetSecret: () -> Unit = {},
 )
 
@@ -68,7 +67,7 @@ internal fun WatchDeliveryContent(
     modifier: Modifier = Modifier,
 ) {
     val resources = LocalContext.current.resources
-    var confirming by rememberSaveable { mutableStateOf<WatchAction?>(null) }
+    var replacingSecret by rememberSaveable { mutableStateOf(false) }
     // One its owner has not confirmed receives nothing yet, so the route is still what counts.
     val hook = ui.hook?.hook?.takeUnless { it.awaitingOwner }
     val waiting = ui.hook?.hook?.takeIf { it.awaitingOwner }
@@ -88,41 +87,20 @@ internal fun WatchDeliveryContent(
                     enabled = ui.busy == null,
                     running = ui.busy == WatchAction.ROTATE_HOOK,
                     modifier = Modifier.testTag("watch-hook-rotate"),
-                ) { confirming = WatchAction.ROTATE_HOOK }
+                ) { replacingSecret = true }
                 resultOf(ui, WatchAction.ROTATE_HOOK, resources)
             }
         }
-        if (ui.hook?.hook != null) {
-            val remove = stringResource(R.string.watch_hook_remove)
-            RowGroup {
-                action(
-                    remove,
-                    danger = true,
-                    enabled = ui.busy == null,
-                    running = ui.busy == WatchAction.REMOVE_HOOK,
-                    modifier = Modifier.testTag("watch-hook-remove"),
-                ) { confirming = WatchAction.REMOVE_HOOK }
-                resultOf(ui, WatchAction.REMOVE_HOOK, resources)
-            }
-        }
     }
-    when (confirming) {
-        WatchAction.REMOVE_HOOK -> WatchConfirmDialog(
-            title = stringResource(R.string.watch_hook_remove_title),
-            message = resources.watchHookRemovalText(ui.hook?.hook),
-            confirm = stringResource(R.string.watch_hook_remove),
-            onConfirm = { confirming = null; actions.removeHook() },
-            onDismiss = { confirming = null },
-        )
-        WatchAction.ROTATE_HOOK -> WatchConfirmDialog(
+    if (replacingSecret) {
+        WatchConfirmDialog(
             title = stringResource(R.string.watch_secret_replace_title),
             message = stringResource(R.string.watch_secret_replace_message),
             confirm = stringResource(R.string.watch_secret_replace),
-            onConfirm = { confirming = null; actions.rotateHook() },
-            onDismiss = { confirming = null },
+            onConfirm = { replacingSecret = false; actions.rotateHook() },
+            onDismiss = { replacingSecret = false },
             destructive = false,
         )
-        else -> Unit
     }
 }
 
@@ -190,7 +168,7 @@ private fun WhereFiringsGo(page: WatchPage, ui: WatchManageUi, hook: WatchHook?,
         }
         if (hookFailure != null) {
             outcome(hookFailure, failed = true)
-        } else if (ui.hook != null && ui.canEditHook && ui.hook.hook?.awaitingOwner != true) {
+        } else if (ui.canChangeDestination) {
             action(
                 change,
                 icon = Icons.AutoMirrored.Outlined.CallSplit,
@@ -199,6 +177,7 @@ private fun WhereFiringsGo(page: WatchPage, ui: WatchManageUi, hook: WatchHook?,
                 modifier = Modifier.testTag("watch-hook-change"),
                 onClick = actions.editHook,
             )
+            resultOf(ui, WatchAction.REMOVE_HOOK, resources)
         }
     }
 }

@@ -9,7 +9,7 @@ import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import { showSettings } from "../links.js";
 import { passkeyPrompt } from "../passkey.js";
 import { kindIcon, type AgentKind } from "./agents.js";
-import { openRequest, waitingGroup, type ShowsRequests } from "./approvals-page.js";
+import { openRequest, waitingGroup } from "./approvals-page.js";
 import {
   chatApps,
   developerTools,
@@ -63,8 +63,7 @@ const pairing = z.looseObject({ pairingCode: z.string().min(1), expiresAt: z.num
 type Pairing = z.infer<typeof pairing>;
 
 /** The steps for one assistant, and what arrives from it while they are followed. */
-export class ConnectScreen extends Screen implements ShowsRequests {
-  readonly showsRequests = "assistants";
+export class ConnectScreen extends Screen {
   readonly #address: ConnectAddress;
   readonly #trouble = this.adopt(new Trouble("connect-failure"));
   #code = "";

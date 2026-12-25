@@ -97,7 +97,7 @@ struct WatchesView: View {
             PrivacySubscriptionApprovalDetailView(approvalId: approvalId) {
                 Task {
                     await load()
-                    await store.refreshPrivacyPendingCount()
+                    await store.refreshPendingDecisions()
                 }
             }
         case .compiling(let request):

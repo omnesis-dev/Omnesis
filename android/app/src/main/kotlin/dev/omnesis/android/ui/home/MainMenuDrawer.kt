@@ -37,6 +37,7 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Inbox
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.People
 import androidx.compose.material.icons.outlined.PushPin
@@ -146,8 +147,9 @@ fun MainMenuDrawer(
     tasksAvailable: Boolean = false,
     /** Today's open tasks, named on the Tasks row as "Tasks (n)". */
     tasksTodayCount: Int = 0,
-    /** Privacy decisions waiting on the operator: held answers plus any watch requests. */
-    privacyPendingCount: Int = 0,
+    /** Everything waiting for the owner's decision, which the first row counts. */
+    waitingApprovals: Int = 0,
+    onOpenApprovals: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val colors = OmTheme.colors
@@ -192,7 +194,20 @@ fun MainMenuDrawer(
 
             // --- menu rows ---
             // Every row here is a place to go, which is why starting a conversation is
-            // not among them and lives on the action bar instead.
+            // not among them and lives on the action bar instead. What waits for the owner's
+            // decision comes first, and only while something waits.
+            if (waitingApprovals > 0) {
+                item {
+                    MenuRow(
+                        id = "approvals",
+                        icon = Icons.Outlined.Inbox,
+                        label = stringResource(R.string.approvals_waiting),
+                        active = currentRoute == APPROVALS_ROUTE,
+                        onClick = onOpenApprovals,
+                        badge = waitingApprovals,
+                    )
+                }
+            }
             item {
                 MenuRow(
                     id = "search",
@@ -257,12 +272,6 @@ fun MainMenuDrawer(
                     label = "Audit",
                     active = currentRoute?.startsWith("privacy") == true,
                     onClick = { onNavigate("privacy") },
-                    badge = privacyPendingCount,
-                    badgeDescription = if (privacyPendingCount == 1) {
-                        "1 decision waiting for you"
-                    } else {
-                        "$privacyPendingCount decisions waiting for you"
-                    },
                 )
             }
 
@@ -627,10 +636,8 @@ private fun MenuRow(
     onClick: () -> Unit,
     warning: MenuRowWarning? = null,
     trailingAction: MenuRowAction? = null,
-    /** Unread count, shown as a pill. In-app attention only — never an OS badge. */
+    /** How many of what [label] names, shown as a pill. */
     badge: Int = 0,
-    /** What the pill's number counts, for a screen reader. */
-    badgeDescription: String? = null,
 ) {
     val colors = OmTheme.colors
     Row(
@@ -651,7 +658,7 @@ private fun MenuRow(
             Text(label, modifier = Modifier.weight(1f),
                 style = TextStyle(fontSize = 18.sp, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal),
                 color = colors.textPrimary)
-            if (badge > 0) MenuBadge(count = badge, description = badgeDescription)
+            if (badge > 0) MenuBadge(badge)
         }
         if (warning != null) {
             IconButton(onClick = warning.onClick, modifier = Modifier.size(48.dp)) {
@@ -800,26 +807,17 @@ private fun ConvEmptyState() {
 }
 
 /**
- * Small count pill for a menu row.
- *
- * A bare numeral beside a label reads as "Privacy, 3", so [description] says what the number
- * counts. It defaults to unread items, which is what most rows carry; a queue of decisions
- * passes its own phrasing.
- *
- * In-app only: this is opt-in attention on a surface the user already opened, never an OS
- * app-icon badge or a push. Caps at `99+` so a backlog never widens the row.
+ * The number on a menu row. In-app attention only, on a surface the owner already opened: never an
+ * OS app-icon badge or a push. Caps at `99+` so a backlog never widens the row.
  */
 @Composable
-private fun MenuBadge(count: Int, description: String? = null) {
+private fun MenuBadge(count: Int) {
     val colors = OmTheme.colors
     Box(
         Modifier
             .clip(CircleShape)
             .background(colors.accent)
-            .padding(horizontal = 7.dp, vertical = 2.dp)
-            // The row is one merged node for a screen reader; the numeral inside is
-            // replaced by the phrase, not read beside it.
-            .clearAndSetSemantics { contentDescription = description ?: "$count unread" },
+            .padding(horizontal = 7.dp, vertical = 2.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(

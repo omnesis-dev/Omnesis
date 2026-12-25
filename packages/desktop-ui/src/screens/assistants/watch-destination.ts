@@ -6,22 +6,25 @@ import { Screen } from "../../app/navigator.js";
 import { withPasskey } from "../../library/step-up.js";
 import { ui, type UiNode } from "../../runtime/element.js";
 import { passkeyPrompt } from "../passkey.js";
-import { Trouble } from "./shared.js";
+import { sentence, Trouble } from "./shared.js";
 import { watchPath, type WatchHook } from "./watches.js";
 import type { App } from "../../app/app.js";
 
-type Format = "signed" | "claude_task";
+/** `app` is the assistant that asked for the watch, which matches go to without a hook. */
+type Format = "app" | "signed" | "claude_task";
 
 interface Destination {
   readonly watchId: string;
   readonly hook: WatchHook | undefined;
   /** The connection that keeps the watch. */
   readonly grantId: string;
+  /** Its name. */
+  readonly keeper: string;
   readonly connections: readonly { readonly grantId: string; readonly name: string }[];
   readonly saved: () => void;
 }
 
-/** Sends one watch's matches to an address of the owner's instead of the assistant that asked. */
+/** Where one watch's matches go: to the assistant that asked, or to an address of the owner's. */
 export class WatchDestinationScreen extends Screen {
   readonly #trouble = this.adopt(new Trouble("watch-destination-failure"));
   #format: Format;
@@ -37,17 +40,23 @@ export class WatchDestinationScreen extends Screen {
     private readonly from: Destination,
   ) {
     super();
-    this.#format = from.hook?.format === "claude_task" ? "claude_task" : "signed";
+    this.#format = !from.hook
+      ? "app"
+      : from.hook.format === "claude_task"
+        ? "claude_task"
+        : "signed";
     this.#url = from.hook?.url ?? "";
     this.#ask = from.hook?.askGrantId ?? from.grantId;
   }
 
   get #ready(): boolean {
+    if (this.#format === "app") return this.from.hook !== undefined;
     return this.#url.trim() !== "" && (this.#format === "signed" || this.#token.trim() !== "");
   }
 
   async #save(): Promise<void> {
     if (this.#saving || !this.#ready) return;
+    if (this.#format === "app") return this.#returnToKeeper();
     const { app } = this;
     const { owner, api } = app.library;
     const url = this.#url.trim();
@@ -75,6 +84,31 @@ export class WatchDestinationScreen extends Screen {
       else app.nav.leave(this);
     } catch (error) {
       if (!this.disposed) this.#trouble.show(error, "This destination could not be saved.");
+    } finally {
+      this.#saving = false;
+      if (!this.disposed) this.changed();
+    }
+  }
+
+  /** Matches go to the assistant that asked again, once the owner agreed to end the other way. */
+  async #returnToKeeper(): Promise<void> {
+    const { app } = this;
+    const agreed = await app.nav.confirm({
+      name: "watch-hook-remove-confirm",
+      title: `Send matches to ${this.from.keeper} again?`,
+      message: "They no longer go to the address you chose, and its secret stops working.",
+      action: "Change Destination",
+    });
+    if (!agreed || this.disposed) return;
+    this.#saving = true;
+    this.#trouble.clear();
+    this.changed();
+    try {
+      await app.library.api.send("DELETE", `${watchPath(this.from.watchId)}/hook`);
+      this.from.saved();
+      app.nav.leave(this);
+    } catch (error) {
+      if (!this.disposed) this.#trouble.show(error, "This destination could not be changed.");
     } finally {
       this.#saving = false;
       if (!this.disposed) this.changed();
@@ -115,12 +149,15 @@ export class WatchDestinationScreen extends Screen {
         }),
       );
     }
+    const toKeeper = this.#format === "app";
     const task = this.#format === "claude_task";
     return ui.dialog(
       {
         name: "watch-destination",
-        title: "Send matches somewhere else",
-        subtitle: "Matches then go only there, no longer to the assistant that asked.",
+        title: "Where matches go",
+        subtitle: toKeeper
+          ? undefined
+          : `Matches then go only there, no longer to ${this.from.keeper}.`,
         size: "medium",
         onClose: close,
         actions: [
@@ -144,6 +181,11 @@ export class WatchDestinationScreen extends Screen {
         disabled: this.#saving,
         options: [
           {
+            value: "app",
+            title: sentence(this.from.keeper),
+            detail: "The assistant that asked for this watch.",
+          },
+          {
             value: "signed",
             title: "A signed webhook",
             detail: "Any address of yours. A private one may use plain http.",
@@ -156,14 +198,15 @@ export class WatchDestinationScreen extends Screen {
         ],
         onChange: (value) => this.#set(() => (this.#format = value as Format)),
       }),
-      ui.textRow({
-        name: "watch-destination-url",
-        label: task ? "API trigger address" : "Address",
-        input: "url",
-        value: this.#url,
-        disabled: this.#saving,
-        onChange: (value) => this.#set(() => (this.#url = value)),
-      }),
+      !toKeeper &&
+        ui.textRow({
+          name: "watch-destination-url",
+          label: task ? "API trigger address" : "Address",
+          input: "url",
+          value: this.#url,
+          disabled: this.#saving,
+          onChange: (value) => this.#set(() => (this.#url = value)),
+        }),
       task && [
         ui.textRow({
           name: "watch-destination-token",

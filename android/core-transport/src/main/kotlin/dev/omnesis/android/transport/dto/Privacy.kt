@@ -790,32 +790,6 @@ data class PrivacySubscriptionApprovalEnvelope(
 )
 
 @Serializable
-data class PrivacySubscriptionDetail(
-    val id: String = "",
-    val workflowHandle: String = "",
-    val integration: PrivacyExternalAgentIdentity = PrivacyExternalAgentIdentity(),
-    val status: String = "",
-    val interpretedCondition: PrivacyInterpretedCondition = PrivacyInterpretedCondition(),
-    val revisionId: String = "",
-    val revision: Int = 0,
-    val createdAt: Long = 0,
-    val updatedAt: Long = 0,
-    val expiresAt: Long = 0,
-    val revokedAt: Long? = null,
-    val firingCount: Int = 0,
-    val lastFiredAt: Long? = null,
-    val condition: PrivacySubscriptionCondition = PrivacySubscriptionCondition(),
-    val reaction: PrivacySubscriptionReaction = PrivacySubscriptionReaction(),
-    val categories: List<String> = emptyList(),
-    val policyRevision: String = "",
-)
-
-@Serializable
-data class PrivacySubscriptionEnvelope(
-    val subscription: PrivacySubscriptionDetail,
-)
-
-@Serializable
 data class PrivacySubscriptionFiring(
     val id: String = "",
     val subscriptionId: String = "",

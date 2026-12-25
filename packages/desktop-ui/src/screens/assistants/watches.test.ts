@@ -88,17 +88,17 @@ describe("the list of watches", () => {
     library.on("GET", ROOT, { watches: [watch({ status: "paused" })] });
     await open();
     expect(ui.get("watch-w1").props.status).toMatchObject({ label: "Stopped" });
-    expect(changeable()).toEqual(["delete"]);
+    expect(changeable()).toEqual(["remove"]);
   });
 
-  it("deletes one only after asking", async () => {
+  it("removes one only after asking", async () => {
     library.on("DELETE", PATH, () => void library.on("GET", ROOT, { watches: [] }));
     await open();
-    await ui.act("watch-w1", "menu", "delete");
-    await ui.act("watch-delete-confirm", "choose", "cancel");
+    await ui.act("watch-w1", "menu", "remove");
+    await ui.act("watch-remove-confirm", "choose", "cancel");
     expect(library.to("DELETE", PATH)).toHaveLength(0);
-    await ui.act("watch-w1", "menu", "delete");
-    await ui.act("watch-delete-confirm", "choose", "confirm");
+    await ui.act("watch-w1", "menu", "remove");
+    await ui.act("watch-remove-confirm", "choose", "confirm");
     expect(ui.find("watches-none")).toBeDefined();
   });
 
@@ -123,11 +123,13 @@ describe("one watch", () => {
     expect(ui.get("watch-route").props.text).toContain("Desk helper next checks");
   });
 
-  it("leaves its page once deleted", async () => {
+  it("leaves its page once removed, and offers no other way to stop it than a pause", async () => {
     library.on("DELETE", PATH, {});
     await open("w1");
-    await ui.act("watch-delete");
-    await ui.act("watch-delete-confirm", "choose", "confirm");
+    const actions = ui.page.slots.get("actions");
+    expect(actions?.map(({ props }) => props.title)).toEqual(["Pause", "Remove…"]);
+    await ui.act("watch-remove");
+    await ui.act("watch-remove-confirm", "choose", "confirm");
     expect(ui.page.name).toBe("watches");
   });
 
@@ -166,6 +168,10 @@ describe("one watch", () => {
     library.on("PUT", `${PATH}/hook`, { secret: "made-up-secret" });
     await open("w1");
     await ui.act("watch-destination-change");
+    expect(ui.get("watch-destination-format").props.value).toBe("app");
+    expect(ui.get("watch-destination-save").props.disabled).toBe(true);
+    expect(ui.find("watch-destination-url")).toBeUndefined();
+    await ui.act("watch-destination-format", "change", "signed");
     expect(ui.get("watch-destination-save").props.disabled).toBe(true);
     await ui.act("watch-destination-url", "change", "https://hooks.example.com/ferry");
     await ui.act("watch-destination-save");
@@ -178,6 +184,29 @@ describe("one watch", () => {
     expect(ui.calls.at(-1)).toMatchObject({ method: "copyText", params: { sensitive: true } });
     await ui.act("watch-destination-done");
     expect(ui.text()).not.toContain("made-up-secret");
+  });
+
+  it("sends matches back to the assistant that asked as a choice of destination, after asking", async () => {
+    const hook = { ...task, id: "h2", format: "signed", awaitingOwner: false };
+    library.on("GET", PATH, detail({ delivery: { hook, grantId: "grant-c1" } }));
+    library.on("GET", `${PATH}/hook`, { hook, askConnections: [] });
+    library.on("DELETE", `${PATH}/hook`, {});
+    await open("w1");
+    expect(ui.get("watch-hook").props.menu).toBeUndefined();
+    await ui.act("watch-destination-change");
+    expect(ui.get("watch-destination-format").props.options).toMatchObject([
+      { value: "app", title: "Desk helper" },
+      { value: "signed" },
+      { value: "claude_task" },
+    ]);
+    await ui.act("watch-destination-format", "change", "app");
+    await ui.act("watch-destination-save");
+    await ui.act("watch-hook-remove-confirm", "choose", "cancel");
+    expect(library.to("DELETE", `${PATH}/hook`)).toHaveLength(0);
+    await ui.act("watch-destination-save");
+    await ui.act("watch-hook-remove-confirm", "choose", "confirm");
+    expect(library.to("DELETE", `${PATH}/hook`)).toHaveLength(1);
+    expect(ui.find("watch-destination")).toBeUndefined();
   });
 
   it("turns the owner's own notification on at once, and back when it was refused", async () => {

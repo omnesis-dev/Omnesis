@@ -91,7 +91,6 @@
     <string name="watch_failed_pause">Не удалось приостановить Watch.</string>
     <string name="watch_failed_resume">Не удалось возобновить Watch.</string>
     <string name="watch_failed_remove">Не удалось удалить Watch.</string>
-    <string name="watch_failed_purge">Не удалось удалить запись о Watch.</string>
     <string name="watch_failed_test">Не удалось отправить тест.</string>
     <string name="watch_failed_hook_load">Не удалось загрузить хук этого Watch.</string>
     <string name="watch_failed_hook_save">Не удалось сохранить хук.</string>
@@ -119,11 +118,7 @@
     <string name="watch_more_actions">Другие действия с этим Watch</string>
     <string name="watch_remove">Удалить Watch</string>
     <string name="watch_remove_title">Удалить этот Watch?</string>
-    <string name="watch_remove_message">Он перестанет следить, и все записанные срабатывания будут удалены. Отменить это нельзя.</string>
-    <string name="watch_purge">Удалить запись навсегда</string>
-    <string name="watch_purge_title">Удалить эту запись навсегда?</string>
-    <string name="watch_purge_message">Watch останется. Удалится запись о том, что вы одобрили и что было отправлено. Отменить это нельзя.</string>
-    <string name="watch_delete">Удалить</string>
+    <string name="watch_remove_message">Он перестанет следить, и приложения, для которых он работал, больше не смогут спрашивать о найденном. Записанные совпадения будут удалены, а запись о том, чем уже поделились, сохранится. Отменить это нельзя.</string>
     <string name="watch_cancel">Отмена</string>
     <string name="watches_drift_one">1 Watch ждёт вашего согласия, чтобы продолжить</string>
     <string name="watches_drift_many">Watch, которые ждут вашего согласия, чтобы продолжить: %1$d</string>
@@ -216,11 +211,6 @@
     <string name="watch_notifies_you">Уведомляет вас</string>
     <string name="watch_recorded_only_detail">Этот Watch никого не уведомляет.</string>
     <string name="watch_records_only">Только записывает</string>
-    <string name="watch_revoke">Отозвать доступ этого Watch</string>
-    <string name="watch_revoke_confirm">Отозвать</string>
-    <string name="watch_revoke_failed">Не удалось отозвать: %1$s</string>
-    <string name="watch_revoke_message">Watch останется, но больше не будет вызывать приложение. То, что уже отправлено, сохранится.</string>
-    <string name="watch_revoke_title">Отозвать доступ этого Watch?</string>
     <string name="watch_secret_close_message">Показать его снова нельзя. Без него получатель не сможет проверять срабатывания.</string>
     <string name="watch_secret_close_title">Закрыть, не скопировав секрет?</string>
     <string name="watch_secret_copy">Скопировать секрет</string>

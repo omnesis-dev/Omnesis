@@ -2146,4 +2146,13 @@
     <string name="home_notices_less">Weniger anzeigen</string>
     <string name="judge_same_person_question">Sind sie dieselbe Person?</string>
     <string name="judge_individuals_question">Sind beide Personen?</string>
+    <string name="approvals_waiting">Offene Genehmigungen</string>
+    <string name="approvals_devices">Geräte, die beitreten möchten</string>
+    <string name="approvals_access">Apps, die sich verbinden möchten</string>
+    <string name="approvals_answers">Antworten zum Prüfen</string>
+    <string name="approvals_watches">Neue Watches</string>
+    <string name="approvals_changes">Änderungen an Watch-Anweisungen</string>
+    <string name="approvals_tasks">Claude-Aufgaben zum Bestätigen</string>
+    <string name="approvals_empty_title">Nichts wartet auf Sie</string>
+    <string name="approvals_empty_body">Wenn eine App oder ein Gerät Ihre Genehmigung braucht, erscheint es hier.</string>
 </resources>
