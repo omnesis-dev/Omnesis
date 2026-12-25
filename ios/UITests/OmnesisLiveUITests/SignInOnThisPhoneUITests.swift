@@ -1,0 +1,334 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import Network
+import XCTest
+
+/// Signing in to a source from the app, as a person does: through the system's
+/// browser sheet, at a provider that checks everything a real one checks, on the
+/// gateway and computers of `scripts/run-ios-e2e.sh`.
+final class SignInOnThisPhoneUITests: XCTestCase {
+    private struct Config: Decodable {
+        let gatewayURL: URL
+        let apiToken: String
+        let tlsFingerprint: String
+    }
+
+    private static let configPath = "/tmp/omnesis-ios-e2e-config.json"
+    private static let shots = URL(fileURLWithPath: "/tmp/omnesis-snapshots")
+    private static let account = "maya.files@example.com"
+    private static let sourceId = "example-files:\(account)"
+    /// Where the provider sends the browser back to.
+    private static let returnPort: UInt16 = 3103
+
+    private var gateway: JourneyGateway!
+    private var app: XCUIApplication!
+    private let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+
+    override func setUpWithError() throws {
+        continueAfterFailure = false
+        guard let data = FileManager.default.contents(atPath: Self.configPath) else {
+            throw XCTSkip("\(Self.configPath) not found: run scripts/run-ios-e2e.sh")
+        }
+        let config = try JSONDecoder().decode(Config.self, from: data)
+        gateway = JourneyGateway(url: config.gatewayURL, token: config.apiToken, fingerprint: config.tlsFingerprint)
+        try removeSource()
+        app = XCUIApplication()
+        app.launchEnvironment["DEMO_PLAIN_GLASS"] = "1"
+        app.launchEnvironment["DEMO_PAIRING_JSON"] = try gateway.automationPairingJSON(deviceName: "Sign-in iPhone")
+    }
+
+    override func tearDownWithError() throws {
+        if let app, app.state != .notRunning {
+            if testRun?.hasSucceeded == false { shoot("failed") }
+            app.terminate()
+        }
+        app = nil
+        gateway = nil
+    }
+
+    // MARK: - Coming back
+
+    func testApprovingAddsTheAccountAndSigningInAgainRenewsIt() throws {
+        openExampleFiles()
+        shoot("1-page")
+        openPage()
+        shoot("2-provider")
+        // What else reaches the address on this phone is not the sign-in.
+        for target in ["/favicon.ico", "/oauth2callback?code=forged&state=forged"] {
+            XCTAssertTrue(try send("GET \(target)", host: "localhost", port: Self.returnPort).hasPrefix("HTTP/1.1 404"), target)
+        }
+        tapLink("Approve")
+        waitForAccount()
+        shoot("3-added")
+        XCTAssertTrue(try hasSource(), "the gateway does not list \(Self.sourceId)")
+
+        tap(app.buttons["Done"], "Done")
+        let row = element(containing: Self.account)
+        XCTAssertTrue(row.waitForExistence(timeout: 30), "Sources does not list the account")
+        row.tap()
+        let again = app.buttons["Sign in again"]
+        for _ in 0 ..< 4 where !(again.waitForExistence(timeout: 5) && again.isHittable) {
+            app.swipeUp()
+        }
+        tap(again, "Sign in again")
+        openPage()
+        tapLink("Approve")
+        XCTAssertTrue(element(containing: "Signed in to Files again.").waitForExistence(timeout: 60), "the sign-in was not renewed")
+        shoot("4-again")
+    }
+
+    func testDecliningSaysSoAndTheNextTryWorks() throws {
+        openExampleFiles()
+        openPage()
+        tapLink("Decline")
+        let declined = app.staticTexts["You declined the sign-in, so nothing was connected."]
+        XCTAssertTrue(declined.waitForExistence(timeout: 30), "the app does not say that the sign-in was declined")
+        shoot("declined")
+        XCTAssertFalse(try hasSource())
+        tap(app.buttons["Sign in again"], "Sign in again")
+        openPage()
+        tapLink("Approve")
+        waitForAccount()
+    }
+
+    /// Something else on this phone holds the address: the sign-in goes through
+    /// the sign-in page, which opens the app by its own address.
+    func testAnAddressInUseGoesThroughTheSignInPage() throws {
+        let parameters = NWParameters.tcp
+        parameters.requiredLocalEndpoint = try .hostPort(host: "127.0.0.1", port: XCTUnwrap(.init(rawValue: Self.returnPort)))
+        let holder = try NWListener(using: parameters)
+        let held = expectation(description: "the address is held")
+        holder.stateUpdateHandler = { if case .ready = $0 { held.fulfill() } }
+        holder.newConnectionHandler = { $0.cancel() }
+        holder.start(queue: .global())
+        defer { holder.cancel() }
+        wait(for: [held], timeout: 10)
+
+        openExampleFiles()
+        openPage()
+        let via = try XCTUnwrap(openChallenge()["via"] as? String)
+        XCTAssertEqual(via, "page")
+        shoot("through-page")
+        tapLink("Approve")
+        waitForAccount()
+    }
+
+    func testClosingThePageLeavesTheSignInOpen() {
+        openExampleFiles()
+        openPage()
+        closePage()
+        let again = app.buttons["Open again"]
+        XCTAssertTrue(again.waitForExistence(timeout: 15), "the step does not offer to open the page again")
+        shoot("closed")
+        openPage(with: again)
+        tapLink("Approve")
+        waitForAccount()
+    }
+
+    /// The person looks up a code in another app for long enough that iOS
+    /// suspends this one, then comes back and approves.
+    func testApprovingAfterATimeInAnotherAppWorks() {
+        openExampleFiles()
+        openPage()
+        XCUIDevice.shared.press(.home)
+        let other = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
+        other.launch()
+        _ = app.wait(for: .runningBackgroundSuspended, timeout: 60)
+        Thread.sleep(forTimeInterval: 20)
+        app.activate()
+        shoot("back-in-front")
+        tapLink("Approve")
+        waitForAccount()
+    }
+
+    func testTheAddressCanStillBePasted() throws {
+        openExampleFiles()
+        openPage()
+        closePage()
+        let code = try approvedAddress()
+        tap(app.buttons["Didn’t come back by itself?"], "the paste box's line")
+        let field = app.textFields.firstMatch
+        for _ in 0 ..< 3 where !(field.exists && field.isHittable) {
+            app.swipeUp()
+        }
+        tap(field, "the paste box")
+        field.typeText(code)
+        shoot("paste")
+        field.typeText("\n")
+        waitForAccount()
+    }
+
+    func testLeavingTheScreenStopsTheSignInAndTheNextOneWorks() throws {
+        openExampleFiles()
+        openPage()
+        closePage()
+        tap(app.buttons["Cancel"], "Cancel")
+        let tile = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Example Files'")).firstMatch
+        XCTAssertTrue(tile.waitForExistence(timeout: 15), "Cancel did not go back to the catalogue")
+        XCTAssertThrowsError(try send("GET /", host: "localhost", port: Self.returnPort), "the phone still listens")
+        tile.tap()
+        chooseComputer()
+        openPage()
+        tapLink("Approve")
+        waitForAccount()
+    }
+
+    // MARK: - Steps
+
+    /// Menu → Sources → Add a source → Example Files on the study computer.
+    private func openExampleFiles() {
+        app.launch()
+        let sources = app.buttons["menu.sources"]
+        retap(until: sources, has: "exists == true AND enabled == true", or: "the menu did not open") {
+            tap(app.buttons["menu.toggle"], "the menu button")
+        }
+        retap(until: sources, has: "enabled == false", or: "tapping Sources never left the menu") { sources.tap() }
+        let add = app.buttons["sources.add"]
+        XCTAssertTrue(add.waitForExistence(timeout: 30), "the Add a source button never appeared")
+        retap(until: app.navigationBars["Add a source"], has: "exists == true", or: "the button did not open Add a source") {
+            if add.isHittable { add.tap() }
+        }
+        let search = app.searchFields.firstMatch
+        tap(search, "the catalogue's filter")
+        search.typeText("Example Files\n")
+        tap(app.buttons.matching(NSPredicate(format: "label CONTAINS 'Example Files'")).firstMatch, "Example Files")
+        chooseComputer()
+    }
+
+    private func chooseComputer() {
+        tap(app.buttons["study computer"], "the study computer")
+    }
+
+    /// Opens the provider's page and answers the system's question about it.
+    private func openPage(with button: XCUIElement? = nil) {
+        tap(button ?? app.buttons["Open the sign-in page"], "the button that opens the page")
+        let proceed = springboard.buttons["Continue"]
+        XCTAssertTrue(proceed.waitForExistence(timeout: 30), "the system never asked about the page")
+        retap(until: proceed, has: "exists == false", or: "the system's question stayed") { proceed.tap() }
+        XCTAssertTrue(link("Approve").waitForExistence(timeout: 60), "the provider's page never appeared")
+    }
+
+    /// The system sheet's own button, whose name differs between iOS versions.
+    private func closePage() {
+        for name in ["Cancel", "Close", "Done"] {
+            let button = app.otherElements.matching(identifier: "TopBrowserBar").buttons[name].firstMatch
+            if button.exists { return button.tap() }
+        }
+        let anyBar = app.buttons.matching(NSPredicate(format: "label IN {'Cancel', 'Close'}"))
+        for index in (0 ..< anyBar.count).reversed() where anyBar.element(boundBy: index).isHittable {
+            return anyBar.element(boundBy: index).tap()
+        }
+        XCTFail("the sheet has no button that closes it:\n\(app.debugDescription)")
+    }
+
+    private func link(_ name: String) -> XCUIElement {
+        app.webViews.links[name]
+    }
+
+    private func tapLink(_ name: String) {
+        let link = link(name)
+        tap(link, name)
+        XCTAssertTrue(link.waitForNonExistence(timeout: 30), "the sheet did not close after \(name)")
+    }
+
+    private func waitForAccount() {
+        XCTAssertTrue(
+            element(containing: "Example Files (\(Self.account)) added.").waitForExistence(timeout: 60),
+            "the app does not say that the account was added"
+        )
+    }
+
+    private func element(containing text: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
+    }
+
+    private func tap(_ element: XCUIElement, _ what: String) {
+        XCTAssertTrue(element.waitForExistence(timeout: 30), "\(what) never appeared")
+        element.tap()
+    }
+
+    /// Keeps the screen as it is now, in the result and beside the previews.
+    private func shoot(_ name: String) {
+        let shot = XCUIScreen.main.screenshot()
+        let attachment = XCTAttachment(screenshot: shot)
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        try? FileManager.default.createDirectory(at: Self.shots, withIntermediateDirectories: true)
+        let test = self.name.split(separator: " ").last?.dropLast() ?? "sign-in"
+        try? shot.pngRepresentation.write(to: Self.shots.appendingPathComponent("live-\(test)-\(name).png"))
+    }
+
+    // MARK: - The gateway and the provider
+
+    private func hasSource() throws -> Bool {
+        let items = try gateway.request("GET", "/admin/sources", body: nil)["items"] as? [[String: Any]] ?? []
+        return items.contains { $0["id"] as? String == Self.sourceId }
+    }
+
+    /// Removes what an earlier test added. The gateway refuses the source again
+    /// until its data is gone.
+    private func removeSource() throws {
+        guard try hasSource() else { return }
+        _ = try gateway.request("DELETE", "/admin/sources/\(Self.sourceId)", body: nil)
+        for _ in 0 ..< 60 {
+            if try !hasSource() { return }
+            Thread.sleep(forTimeInterval: 0.5)
+        }
+        XCTFail("\(Self.sourceId) was never removed")
+    }
+
+    /// The question of the sign-in that is open now.
+    private func openChallenge() throws -> [String: Any] {
+        let reply = try gateway.request("GET", "/admin/auth-flows", body: nil)
+        let flows = (reply["items"] ?? reply["flows"]) as? [[String: Any]] ?? []
+        let open = flows.filter { !["completed", "error"].contains($0["state"] as? String) }
+        let pending = open.compactMap { $0["pendingChallenge"] as? [String: Any] }
+        return try XCTUnwrap(pending.last?["challenge"] as? [String: Any], "no sign-in is open: \(reply)")
+    }
+
+    /// The address the browser would end on, had it not come back.
+    private func approvedAddress() throws -> String {
+        let url = try XCTUnwrap((openChallenge()["url"] as? String).flatMap(URLComponents.init(string:)))
+        let page = try send(
+            "GET \(url.percentEncodedPath)?\(url.percentEncodedQuery ?? "")",
+            host: XCTUnwrap(url.host),
+            port: UInt16(XCTUnwrap(url.port))
+        )
+        let link = try XCTUnwrap(page.range(of: "id=\"approve\" href=\""))
+        return try XCTUnwrap(page[link.upperBound...].split(separator: "\"").first).replacingOccurrences(of: "&#38;", with: "&")
+    }
+
+    /// One plain HTTP exchange, which App Transport Security keeps `URLSession` from.
+    private func send(_ request: String, host: String, port: UInt16) throws -> String {
+        let connection = try NWConnection(host: .init(host), port: XCTUnwrap(.init(rawValue: port)), using: .tcp)
+        defer { connection.cancel() }
+        let done = DispatchSemaphore(value: 0)
+        final class Reply: @unchecked Sendable {
+            var data = Data()
+            var error: NWError?
+        }
+        let reply = Reply()
+        func read() {
+            connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { data, _, isOver, error in
+                reply.data += data ?? Data()
+                reply.error = error
+                if isOver || error != nil { done.signal() } else { read() }
+            }
+        }
+        connection.stateUpdateHandler = { state in
+            // A refused connection waits for the network to change.
+            guard case .waiting(let error) = state else { return }
+            reply.error = error
+            done.signal()
+        }
+        connection.start(queue: .global())
+        let head = "\(request) HTTP/1.1\r\nHost: \(host):\(port)\r\nConnection: close\r\n\r\n"
+        connection.send(content: Data(head.utf8), completion: .contentProcessed { _ in })
+        read()
+        guard done.wait(timeout: .now() + 15) == .success else { throw URLError(.timedOut) }
+        if let error = reply.error, reply.data.isEmpty { throw error }
+        return try XCTUnwrap(String(bytes: reply.data, encoding: .utf8))
+    }
+}

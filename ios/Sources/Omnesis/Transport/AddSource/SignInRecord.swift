@@ -14,7 +14,10 @@ struct SignInChallenge: Decodable, Equatable {
     var url: String?
     /// Where the browser ends up: `loopback` is the collector's own machine,
     /// `gateway` the gateway's callback, `elsewhere` the provider's page.
+    /// `page` a sign-in page that passes the sign-in on.
     var via: String?
+    /// The return address of that sign-in page.
+    var page: String?
     var data: String?
     var pattern: String?
     var patternHint: String?
@@ -29,7 +32,7 @@ struct SignInChallenge: Decodable, Equatable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case kind, title, instructions, url, via, data, pattern, patternHint, fields, prefill, renderer, payload
+        case kind, title, instructions, url, via, page, data, pattern, patternHint, fields, prefill, renderer, payload
     }
 
     init(from decoder: Decoder) throws {
@@ -39,6 +42,7 @@ struct SignInChallenge: Decodable, Equatable {
         instructions = values.readable(String.self, .instructions)
         url = values.readable(String.self, .url)
         via = values.readable(String.self, .via)
+        page = values.readable(String.self, .page)
         data = values.readable(String.self, .data)
         pattern = values.readable(String.self, .pattern)
         patternHint = values.readable(String.self, .patternHint)
@@ -155,6 +159,8 @@ enum SignInStep: Equatable {
         var acceptsPaste: Bool
         /// The last page loads only on the machine that runs the collector.
         var finishesOnCollector: Bool
+        /// How the sign-in comes back by itself when it is opened on this phone.
+        var route: SignInRoute?
     }
 
     struct Code: Equatable {
@@ -203,7 +209,8 @@ enum SignInStep: Equatable {
             self = .page(Page(
                 url: url,
                 acceptsPaste: acceptsAuthCode,
-                finishesOnCollector: SignInAddress.returnsToLoopback(url)
+                finishesOnCollector: SignInAddress.returnsToLoopback(url),
+                route: acceptsAuthCode ? SignInRoute(authorizationUrl: url) : nil
             ))
         } else if record.message == nil, record.state == "starting" {
             self = .starting
@@ -223,7 +230,8 @@ enum SignInStep: Equatable {
                 title: title,
                 instructions: challenge.instructions,
                 acceptsPaste: pending.expectsAnswer,
-                finishesOnCollector: challenge.via == "loopback"
+                finishesOnCollector: challenge.via == "loopback",
+                route: pending.expectsAnswer ? SignInRoute(challenge, url: url) : nil
             ))
         case ("qr", _, let data?):
             self = .scan(Code(data: data, title: title, instructions: challenge.instructions))
@@ -242,6 +250,16 @@ enum SignInStep: Equatable {
             self = .waiting(title)
         default:
             self = .unsupported(title: challenge.title, instructions: challenge.instructions)
+        }
+    }
+}
+
+extension SignInRoute {
+    fileprivate init?(_ challenge: SignInChallenge, url: String) {
+        switch (challenge.via, challenge.page) {
+        case ("loopback", _): self.init(authorizationUrl: url)
+        case ("page", let page?): self.init(page: page, authorizationUrl: url)
+        default: return nil
         }
     }
 }

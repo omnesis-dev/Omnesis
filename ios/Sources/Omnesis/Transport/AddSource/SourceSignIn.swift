@@ -41,22 +41,54 @@ final class SourceSignIn {
     var answerProblem: String?
     /// What came of the last answer, when nothing is wrong.
     private(set) var note: String?
+    /// The provider's page, opened on this phone.
+    let visit: SignInVisit
+    /// Whether the sign-in comes back here by itself. It does not when this
+    /// phone uses the address it returns to for something else.
+    private(set) var comesBack = true
+    /// A code that came back and that the gateway has not been given yet.
+    private(set) var unsentCode: CaughtCode?
 
     @ObservationIgnored private let gateway: AddSourceGateway
     @ObservationIgnored private let interval: Duration
     @ObservationIgnored private var flowId: String?
     @ObservationIgnored private var pause: Task<Void, Never>?
     @ObservationIgnored private var isCancelled = false
+    @ObservationIgnored private var refusal: Problem?
+    /// The way through the sign-in page is tried once: asked for, then opened.
+    @ObservationIgnored private var pageAttempt = PageAttempt.none
 
-    init(gateway: AddSourceGateway, interval: Duration = .milliseconds(1200)) {
+    struct CaughtCode: Equatable {
+        var code: String
+        var scope: String?
+    }
+
+    private enum PageAttempt { case none, asked, starting, done }
+
+    init(
+        gateway: AddSourceGateway,
+        browser: SignInBrowser? = nil,
+        interval: Duration = .milliseconds(1200)
+    ) {
         self.gateway = gateway
         self.interval = interval
+        visit = SignInVisit(browser: browser ?? SystemSignInBrowser())
+        visit.onReturn = { [weak self] in self?.take($0) }
     }
 
     /// A sign-in stopped at one step, for previews.
-    init(gateway: AddSourceGateway, showing step: SignInStep, isReconnecting: Bool = false, problem: String? = nil) {
+    init(
+        gateway: AddSourceGateway,
+        showing step: SignInStep,
+        isReconnecting: Bool = false,
+        problem: String? = nil,
+        visit phase: SignInVisit.Phase = .notOpened,
+        unsentCode: CaughtCode? = nil
+    ) {
         self.gateway = gateway
         interval = .seconds(3600)
+        visit = SignInVisit(browser: SystemSignInBrowser(), phase: phase)
+        self.unsentCode = unsentCode
         self.step = step
         self.isReconnecting = isReconnecting
         answerProblem = problem
@@ -64,23 +96,37 @@ final class SourceSignIn {
 
     /// Starts the sign-in and follows it to its end.
     func run(_ request: SignInRequest, acceptsAuthCode: Bool) async -> Outcome {
+        defer { visit.end() }
+        var request = request
         do {
-            let flowId = try await gateway.startSignIn(request)
-            self.flowId = flowId
-            // The person left while the gateway was starting it.
-            if isCancelled { return stop(flowId) }
-            return await follow(flowId, acceptsAuthCode: acceptsAuthCode)
+            while true {
+                let flowId = try await gateway.startSignIn(request)
+                self.flowId = flowId
+                // The person left while the gateway was starting it.
+                if isCancelled { return stop(flowId) }
+                if let outcome = await follow(flowId, acceptsAuthCode: acceptsAuthCode) { return outcome }
+                self.flowId = nil
+                show(.starting)
+                try? await gateway.cancelSignIn(flowId: flowId, reason: nil)
+                if isCancelled { return .cancelled }
+                request.signInPage = true
+                pageAttempt = .starting
+            }
         } catch {
             return isCancelled ? .cancelled : .failed(Problem(message: AddSourceFailure.message(for: error)))
         }
     }
 
-    private func follow(_ flowId: String, acceptsAuthCode: Bool) async -> Outcome {
+    /// Reads the sign-in to its end; nil when it has to start over through the
+    /// sign-in page.
+    private func follow(_ flowId: String, acceptsAuthCode: Bool) async -> Outcome? {
         var failures = 0
         while !isCancelled {
+            if let refusal { return .failed(refusal) }
+            if pageAttempt == .asked { return nil }
             do {
                 let record = try await gateway.signIn(flowId: flowId)
-                if isCancelled { break }
+                if isCancelled || refusal != nil { continue }
                 failures = 0
                 isReconnecting = false
                 if record.state == "completed" { return .finished(record) }
@@ -109,6 +155,14 @@ final class SourceSignIn {
         step = next
         answerProblem = nil
         note = nil
+        unsentCode = nil
+        guard pageAttempt == .starting, case .page(let page) = next else { return }
+        pageAttempt = .done
+        if case .throughPage = page.route {
+            Task { await openPage() }
+        } else {
+            comesBack = false
+        }
     }
 
     private func rest(_ duration: Duration) async {
@@ -128,15 +182,63 @@ final class SourceSignIn {
     func cancel() {
         guard !isCancelled else { return }
         isCancelled = true
+        visit.end()
         pause?.cancel()
         if let flowId { _ = stop(flowId) }
     }
 
-    private func stop(_ flowId: String) -> Outcome {
+    private func stop(_ flowId: String, reason: SignInCancelReason? = nil) -> Outcome {
         self.flowId = nil
         let gateway = gateway
-        Task { try? await gateway.cancelSignIn(flowId: flowId) }
+        Task { try? await gateway.cancelSignIn(flowId: flowId, reason: reason) }
         return .cancelled
+    }
+
+    // MARK: - Signing in on this phone
+
+    /// Opens the provider's page over the app and waits for it to come back.
+    func openPage() async {
+        guard !isCancelled, case .page(let page) = step, let route = page.route, await !(visit.open(route)) else { return }
+        // Something else on this phone uses the address the sign-in returns to.
+        if pageAttempt == .none {
+            pageAttempt = .asked
+            readNow()
+        } else {
+            comesBack = false
+        }
+    }
+
+    /// Takes an address this app was opened with.
+    func receive(_ address: URL) {
+        guard case .page(let page) = step, let route = page.route else { return }
+        visit.receive(address, on: route)
+    }
+
+    private func take(_ back: SignInReturn) {
+        switch back {
+        case .ignored: break
+        case .code(let code, let scope):
+            unsentCode = CaughtCode(code: code, scope: scope)
+            Task { await sendCaughtCode() }
+        case .refused(let denied):
+            refusal = Problem(message: denied ? AddSourceCopy.signInDeclined : AddSourceCopy.signInRefused)
+            if let flowId { _ = stop(flowId, reason: denied ? .denied : .failed) }
+            readNow()
+        }
+    }
+
+    /// Hands the gateway the code that came back. The code cannot be had twice,
+    /// so a connection that is gone for a moment is waited out.
+    func sendCaughtCode() async {
+        guard let caught = unsentCode else { return }
+        for attempt in 1 ... 5 {
+            let isUnreachable = await send(settled: AddSourceCopy.codeSubmitted) { gateway, flowId in
+                try await gateway.sendSignInCode(flowId: flowId, code: caught.code, scope: caught.scope)
+            }
+            guard isUnreachable, unsentCode == caught, !isCancelled else { return unsentCode = nil }
+            guard attempt < 5 else { return }
+            try? await Task.sleep(for: interval * attempt)
+        }
     }
 
     // MARK: - Answers
@@ -146,7 +248,7 @@ final class SourceSignIn {
         do {
             let code = try SignInAddress.code(from: input)
             await send(settled: AddSourceCopy.codeSubmitted) { gateway, flowId in
-                try await gateway.sendSignInCode(flowId: flowId, code: code)
+                try await gateway.sendSignInCode(flowId: flowId, code: code, scope: nil)
             }
         } catch {
             answerProblem = (error as? SignInAddress.PasteProblem)?.message ?? AddSourceCopy.codeInvalid
@@ -167,11 +269,15 @@ final class SourceSignIn {
         }
     }
 
+    /// Answers whether the gateway could not be reached, so the same answer is
+    /// worth sending again.
+    @discardableResult
     private func send(
         settled: String?,
         _ request: @Sendable (AddSourceGateway, String) async throws -> Void
-    ) async {
-        guard let flowId, !isSending else { return }
+    ) async
+        -> Bool {
+        guard let flowId, !isSending else { return false }
         isSending = true
         answerProblem = nil
         defer {
@@ -186,8 +292,10 @@ final class SourceSignIn {
                 note = AddSourceCopy.codeAlready
             } else if !isCancelled {
                 answerProblem = AddSourceFailure.message(for: error)
+                return AddSourceFailure.isPassing(error)
             }
         }
+        return false
     }
 }
 

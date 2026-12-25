@@ -109,8 +109,8 @@ final class ScriptedAddSourceGateway: AddSourceGateway, @unchecked Sendable {
     }
 
     @MainActor
-    func sendSignInCode(flowId: String, code: String) async throws {
-        try call("code", code)
+    func sendSignInCode(flowId: String, code: String, scope: String?) async throws {
+        try call("code", [code, scope].compactMap { $0 }.joined(separator: " "))
     }
 
     @MainActor
@@ -124,8 +124,8 @@ final class ScriptedAddSourceGateway: AddSourceGateway, @unchecked Sendable {
     }
 
     @MainActor
-    func cancelSignIn(flowId: String) async throws {
-        try call("cancel", flowId)
+    func cancelSignIn(flowId: String, reason: SignInCancelReason?) async throws {
+        try call("cancel", reason.map { "\(flowId) \($0.rawValue)" } ?? flowId)
     }
 
     @MainActor

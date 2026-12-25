@@ -168,9 +168,12 @@ enum PrivacyApprovalAutoOpenPolicy {
         /// still outranks a decision that opens itself.
         var pushRoutedMeanwhile = false
         var capturePending = false
+        /// The provider's page of a sign-in is open over the app; closing it
+        /// would lose the sign-in.
+        var signInPageOpen = false
 
         var isOccupied: Bool {
-            alreadyPresenting || pushPending || pushRoutedMeanwhile || capturePending
+            alreadyPresenting || pushPending || pushRoutedMeanwhile || capturePending || signInPageOpen
         }
     }
 

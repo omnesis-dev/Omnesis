@@ -1,0 +1,9 @@
+{
+  "journeys": ["assistants/approvals"],
+  "notNeeded": {
+    "portal": "Only the iPhone app shows a provider's sign-in page inside its own window, where an approval that opens by itself would replace it. The others open that page in a browser or a window of its own.",
+    "android": "Only the iPhone app shows a provider's sign-in page inside its own window, where an approval that opens by itself would replace it. The others open that page in a browser or a window of its own.",
+    "macos": "Only the iPhone app shows a provider's sign-in page inside its own window, where an approval that opens by itself would replace it. The others open that page in a browser or a window of its own.",
+    "linux-windows": "Only the iPhone app shows a provider's sign-in page inside its own window, where an approval that opens by itself would replace it. The others open that page in a browser or a window of its own."
+  }
+}
