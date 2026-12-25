@@ -1,6 +1,0 @@
-{
-  "area": "renderers",
-  "changed": "gtk",
-  "status": "settled",
-  "reason": "A side pane that is on screen but was not laid out yet is shown or hidden without sliding, because libadwaita divides the speed of the slide by the width of the pane. WinUI's pane does not compute its place from that width."
-}

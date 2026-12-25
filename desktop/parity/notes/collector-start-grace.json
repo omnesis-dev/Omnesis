@@ -1,6 +1,0 @@
-{
-  "area": "checklist",
-  "changed": "shared",
-  "status": "settled",
-  "reason": "The shared page allows the background part of this computer more time to be heard from after the library opened. The Mac app says that this Mac needs to reconnect only when it has no identity to collect with, whenever the library last heard from it, so SetupRepairPriority.swift needs no such time."
-}
