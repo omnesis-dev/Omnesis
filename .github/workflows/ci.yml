@@ -659,7 +659,7 @@ jobs:
       - name: Exercise sandboxed share enrichment with the installed browser
         env:
           OMNESIS_TEST_SHARE_BROWSER: "1"
-        run: npm run test:unit:vitest -- packages/gateway/src/share-links/enrichment-process.test.ts
+        run: exec node scripts/run-check.mjs unit packages/gateway/src/share-links/enrichment-process.test.ts
 
       - name: lane [portal]
         run: exec node scripts/run-check.mjs portal
