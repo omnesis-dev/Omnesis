@@ -235,6 +235,8 @@ class PhotosIntegration @Inject constructor(
     fun launchInitialSync(coordinator: PhotosSyncCoordinator, scope: CoroutineScope) {
         if (settings.copiesDeletionPending) scope.launch { coordinator.deletePendingCopies() }
         if (!settings.photosEnabled) return
+        // Android forgets the media observer when the phone restarts or the app is force-stopped.
+        PhotosMediaObserverJobService.install(context)
         scope.launch { syncThenSendCopies(coordinator) }
     }
 
