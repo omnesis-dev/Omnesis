@@ -26,6 +26,7 @@ it.skipIf(process.platform !== "linux")(
       "desktop/src/Omnesis.Desktop.Gtk/bin/automation/Debug/net10.0/omnesis-desktop",
     );
     const ready = join(state, "ready");
+    const library = join(state, "library-pid");
     const pictures = join(state, "pictures");
     function run(...args: string[]) {
       execFileSync(script, args, {
@@ -49,6 +50,11 @@ it.skipIf(process.platform !== "linux")(
   mv "$OMNESIS_JOURNEYS_STATE/home-path" "$OMNESIS_JOURNEYS_STATE/ready"
   wait
 ) &
+# The library leads a group of its own, as one started without systemd does.
+setsid bash -c '
+  trap "sleep 0.15; echo library closed; exit" TERM
+  echo $$ > "$OMNESIS_JOURNEYS_STATE/library-pid"
+  while :; do sleep 0.05; done' &
 wait
 `,
         { mode: 0o755 },
@@ -58,15 +64,18 @@ wait
       for (let i = 0; i < 2; i++) {
         run("start", "gallery");
         try {
-          await expect.poll(() => existsSync(ready)).toBe(true);
+          await expect.poll(() => existsSync(ready) && existsSync(library)).toBe(true);
         } finally {
           run("stop", pictures);
         }
         const home = readFileSync(ready, "utf8").trim();
+        const pid = readFileSync(library, "utf8").trim();
         rmSync(ready);
-        expect(readFileSync(join(pictures, "application.log"), "utf8")).toContain(
-          `closed ${home}/.local/share`,
-        );
+        rmSync(library);
+        const log = readFileSync(join(pictures, "application.log"), "utf8");
+        expect(log).toContain(`closed ${home}/.local/share`);
+        expect(log).toContain("library closed");
+        expect(existsSync(`/proc/${pid}`)).toBe(false);
         homes.add(home);
       }
       expect(homes.size).toBe(2);
