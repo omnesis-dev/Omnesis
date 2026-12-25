@@ -14,13 +14,19 @@ const { discoverMock, localUrlMock } = vi.hoisted(() => ({
 
 vi.mock("@omnesis/core", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@omnesis/core")>();
-  return { ...actual, discoverGatewayViaMdns: discoverMock, localGatewayRequestUrl: localUrlMock };
+  return {
+    ...actual,
+    readPairingTokenFile: vi.fn(actual.readPairingTokenFile),
+    discoverGatewayViaMdns: discoverMock,
+    localGatewayRequestUrl: localUrlMock,
+  };
 });
 
 import {
   makeCommand,
   parseResponsePayload,
   readCollectorPairingState,
+  readPairingTokenFile,
   tokenFingerprint,
   writeCollectorPairingState,
   writeCollectorTokenFile,
@@ -422,6 +428,23 @@ describe("resolveCollectorToken", () => {
       outcome: "needs-pairing",
     });
     expect(requests.every((url) => !url.includes("/admin/devices"))).toBe(true);
+  });
+
+  test("never bootstraps past an unconfirmed collector token read", async () => {
+    process.env.OMNESIS_TOKEN = "omn_fictional_admin";
+    const failure = new Error("unreadable token", {
+      cause: Object.assign(new Error("helper timed out"), {
+        code: "ENOENT",
+        cleanupFailure: undefined,
+      }),
+    });
+    vi.mocked(readPairingTokenFile).mockRejectedValueOnce(failure);
+    const request = vi.fn<typeof fetch>();
+    globalThis.fetch = request;
+
+    await expect(resolveCollectorToken(GATEWAY, dir)).rejects.toBe(failure);
+    expect(readPairingTokenFile).toHaveBeenLastCalledWith(dir, "collector-token");
+    expect(request).not.toHaveBeenCalled();
   });
 
   test("keeps a saved token the gateway still accepts, and records that it worked", async () => {
