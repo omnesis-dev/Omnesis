@@ -1009,14 +1009,16 @@ omnesis storage cancel JOB_ID --yes</pre>
           On your own hardware, start a model such as Qwen3-VL-Embedding with vLLM, add its address
           as a backend, and assign the model. The first command runs on the machine with the
           graphics card. If that is not the gateway's machine, use its address in the second command
-          and add <code>--allow-remote</code>:
+          and add <code>--allow-remote</code>. Without <code>--max-model-len</code>, vLLM reserves
+          about 28 GB for long texts that image search never sends:
         </p>
         <div class="term">
           <div class="term-body">
             <p>
               <span class="t-prompt">$</span>
               <span class="t-cmd"
-                >vllm serve Qwen/Qwen3-VL-Embedding-2B --runner pooling --port 8004</span
+                >vllm serve Qwen/Qwen3-VL-Embedding-2B --runner pooling --max-model-len 2048 --port
+                8004</span
               >
             </p>
             <p>
