@@ -17,7 +17,7 @@ import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright";
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import { GatewayWsClient, HttpGatewayClient } from "@omnesis/gateway-client";
 import { DEFAULT_SIGN_IN_PAGE, readProviderCredentials } from "@omnesis/core";
 import googleActivityDefinition from "@omnesis/provider-google-activity";
@@ -44,7 +44,7 @@ const DEFINITIONS = [
 ];
 const DESCRIPTORS = DEFINITIONS.flatMap((definition) => extractDescriptors(definition));
 const CAPABILITIES = {
-  hostname: "study.example.com",
+  hostname: "study",
   platform: "linux",
   hostableSourceTypes: DESCRIPTORS.map((d) => SourceType(d.id)),
 };
@@ -62,6 +62,8 @@ const GOOGLE_ACCOUNT = "maya.reeves@example.com";
 const OUTLOOK_ACCOUNT = "maya.outlook@example.com";
 const NOTION_WORKSPACE = "11111111-2222-4333-8444-555555555555";
 const STRAVA_ATHLETE = 555010;
+/** What the gateway's computer is called on the network, for a browser that is not on it. */
+const GATEWAY_NAME = "study.example.com";
 const OUTLOOK_CLIENT = "00000000-0000-4000-8000-000000000001";
 
 const CREDENTIALS = {
@@ -152,6 +154,12 @@ function providerApi(
   if (host === "dataportability.googleapis.com" && path.endsWith("/accessType:check")) {
     return json({});
   }
+  if (host === "api.notion.com" && path === "/v1/users") {
+    return json({ object: "list", results: [], has_more: false, next_cursor: null });
+  }
+  if (host === "api.notion.com" && path === "/v1/users/me") {
+    return json({ object: "user", id: "fictional-bot", type: "bot", bot: {} });
+  }
   if (path === "/consumers/v2.0/.well-known/openid-configuration") {
     const base = "https://login.microsoftonline.com/consumers/oauth2/v2.0";
     return json({
@@ -207,7 +215,7 @@ describe.skipIf(!browserAvailable)("a sign-in brought back to the portal", () =>
     const context = await browser.newContext({ ignoreHTTPSErrors: true, locale: "en-US" });
     contexts.push(context);
     context.setDefaultTimeout(15_000);
-    await context.route(/^https:\/\/(?!localhost)/, (route) => {
+    await context.route(/^https:\/\/(?!localhost|study\.example\.com)/, (route) => {
       const url = new URL(route.request().url());
       const provider = providers[url.host as keyof Providers];
       if (provider) return route.fulfill(provider.authorize(url.toString()));
@@ -220,17 +228,31 @@ describe.skipIf(!browserAvailable)("a sign-in brought back to the portal", () =>
     return context;
   }
 
+  /** Where the portal is open in `browser`: under the gateway's network name when away. */
+  const originIn = (browser: Browser | null) => {
+    const url = new URL(harness.gatewayUrl);
+    if (browser === away) url.hostname = GATEWAY_NAME;
+    return url.origin;
+  };
+  const originOf = (page: Page) => originIn(page.context().browser());
+
   async function openPortal(context: BrowserContext): Promise<Page> {
     const page = await context.newPage();
     await page.goto(
-      `${harness.gatewayUrl}/portal/?token=${encodeURIComponent(harness.bootstrapToken)}`,
+      `${originOf(page)}/portal/?token=${encodeURIComponent(harness.bootstrapToken)}`,
     );
     await page.locator("nav.sidebar-nav").waitFor();
     return page;
   }
 
   async function startAdding(portal: Page, type: string): Promise<void> {
-    await portal.goto(`${harness.gatewayUrl}/portal/sources/add/${type}`);
+    await portal.goto(`${originOf(portal)}/portal/sources/add/${type}`);
+    // A provider an earlier test signed in to offers that account first.
+    const another = portal.getByText(/^\+ Connect a different/);
+    await another.or(portal.locator(".add-source-auth-card")).first().waitFor();
+    // Without one, the same step passes by itself while it looks for accounts.
+    if (await another.isVisible()) await another.click({ timeout: 2_000 }).catch(() => {});
+    await portal.locator(".add-source-auth-card").waitFor();
   }
 
   /** The tab that opens when `click` runs. */
@@ -241,6 +263,18 @@ describe.skipIf(!browserAvailable)("a sign-in brought back to the portal", () =>
   }
   const signIn = (portal: Page) =>
     tabOf(portal, () => portal.getByRole("link", { name: "Sign in", exact: true }).click());
+
+  /** Signs in where the browser cannot follow the redirect, and pastes the address it stopped at. */
+  async function pasteFromHere(portal: Page): Promise<string> {
+    await portal.getByText("Continue here anyway").click();
+    const tab = await tabOf(portal, () => portal.getByText("Open the sign-in page here").click());
+    const failed = tab.waitForEvent("requestfailed");
+    await tab.locator("#approve").click();
+    const address = (await failed).url();
+    await portal.locator(".add-source-auth-code-form input").fill(address);
+    await portal.getByRole("button", { name: "Submit code" }).click();
+    return address;
+  }
 
   const expectAdded = (id: string) =>
     waitForCondition(async () => (await sourceIds()).includes(id), 20_000, `${id} was added`);
@@ -267,8 +301,8 @@ describe.skipIf(!browserAvailable)("a sign-in brought back to the portal", () =>
       });
     });
     await new Promise<void>((resolve) => api.listen(0, "127.0.0.1", resolve));
-    const network = new URL("./fake-provider-network.mjs", import.meta.url);
-    network.searchParams.set("to", `http://127.0.0.1:${(api.address() as AddressInfo).port}`);
+    const preload = new URL("./fake-provider-network.mjs", import.meta.url);
+    preload.searchParams.set("to", `http://127.0.0.1:${(api.address() as AddressInfo).port}`);
 
     harness = new MultiCollectorHarness();
     await harness.start();
@@ -283,6 +317,20 @@ describe.skipIf(!browserAvailable)("a sign-in brought back to the portal", () =>
     });
     const gateway = new HttpGatewayClient(harness.gatewayUrl, paired.token);
     engine = new SyncEngine(gateway);
+    // A provider also looks things up from this process when its source is
+    // added; those requests get the same answers as the sign-in subprocess.
+    const realFetch = globalThis.fetch;
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+      const url = new URL(request.url);
+      if (["localhost", "127.0.0.1"].includes(url.hostname)) return realFetch(input, init);
+      const answer = providerApi(providers, url.host, url.pathname, "", {});
+      if (answer.status === 404) unexpected.push(`${url.host}${url.pathname}`);
+      return Promise.resolve(new Response(answer.body, answer));
+    });
+    // Syncing an added source would call the real provider from this process.
+    vi.spyOn(engine, "startSourceSyncLoops").mockResolvedValue(undefined);
+    vi.spyOn(engine, "enableSource").mockResolvedValue(true);
     const manager = new SourceManager(
       engine,
       gateway,
@@ -293,14 +341,12 @@ describe.skipIf(!browserAvailable)("a sign-in brought back to the portal", () =>
       sourceManager: manager,
       gateway,
       emitEvent: (type, payload) => ws.emitEvent(type, payload),
-      authNodeArgs: ["--import", network.href],
+      authNodeArgs: ["--import", preload.href],
     });
     ws = new GatewayWsClient(harness.gatewayUrl, paired.token, { capabilities: CAPABILITIES });
     ws.onCommand(async (command) => {
       const handled = handlers.handle(command);
       if (handled !== undefined) return handled;
-      // An added source stays on the gateway: syncing it is another suite's
-      // subject and would call the real provider from this process.
       return { ok: true };
     });
     ws.connect();
@@ -314,11 +360,13 @@ describe.skipIf(!browserAvailable)("a sign-in brought back to the portal", () =>
       body: JSON.stringify({ fields: { client_id: OUTLOOK_CLIENT } }),
     });
     const callbackPorts = [3000, 3001, 3002, 3003, 3004];
+    const network = [
+      `MAP ${GATEWAY_NAME} 127.0.0.1`,
+      ...callbackPorts.map((port) => `MAP localhost:${port} 127.0.0.1:9`),
+    ];
     [away, here] = await Promise.all([
       chromium.launch({
-        args: [
-          `--host-resolver-rules=${callbackPorts.map((p) => `MAP localhost:${p} 127.0.0.1:9`).join(",")}`,
-        ],
+        args: [`--host-resolver-rules=${network.join(",")}`],
       }),
       chromium.launch(),
     ]);
@@ -338,6 +386,7 @@ describe.skipIf(!browserAvailable)("a sign-in brought back to the portal", () =>
   });
 
   afterAll(async () => {
+    vi.unstubAllGlobals();
     await Promise.all([away?.close(), here?.close()]);
     await dispose?.();
     await harness?.destroy();
@@ -349,15 +398,36 @@ describe.skipIf(!browserAvailable)("a sign-in brought back to the portal", () =>
     ["gmail", "google", `gmail:${GOOGLE_ACCOUNT}`],
     ["notion-pages", "notion", `notion-pages:${NOTION_WORKSPACE}`],
     ["strava-activities", "strava", `strava-activities:${STRAVA_ATHLETE}`],
-  ] as const)("%s comes back through the sign-in page", async (type, fileKey, sourceId) => {
-    await saveCredentials(fileKey, DEFAULT_SIGN_IN_PAGE);
-    const portal = await openPortal(await profile(away));
-    await startAdding(portal, type);
-    const tab = await signIn(portal);
-    await tab.locator("#approve").click();
-    await tab.waitForURL(`${harness.gatewayUrl}/oauth/callback?**`);
-    await expectAdded(sourceId);
-  });
+  ] as const)(
+    "%s comes back through the sign-in page, and again when signed in anew",
+    async (type, fileKey, sourceId) => {
+      await saveCredentials(fileKey, DEFAULT_SIGN_IN_PAGE);
+      const portal = await openPortal(await profile(away));
+      await startAdding(portal, type);
+      const tab = await signIn(portal);
+      await tab.locator("#approve").click();
+      await tab.waitForURL(`${originOf(portal)}/oauth/callback?**`);
+      await expectAdded(sourceId);
+
+      ws.emitEvent("sync.status", {
+        sourceId,
+        providerId: sourceId.replace(type, fileKey),
+        state: "needs-auth",
+        errorMessage: "Sign in again.",
+      });
+      await portal.goto(`${originOf(portal)}/portal/sources`);
+      await portal.getByRole("button", { name: "Reauthenticate" }).click();
+      const again = await signIn(portal);
+      await again.locator("#approve").click();
+      await again.waitForURL(`${originOf(portal)}/oauth/callback?**`);
+      await portal.getByText(/re-authenticated\.$/).waitFor();
+      ws.emitEvent("sync.status", {
+        sourceId,
+        providerId: sourceId.replace(type, fileKey),
+        state: "completed",
+      });
+    },
+  );
 
   test("Google Activity comes back through the sign-in page", async () => {
     await saveCredentials("google-activity", DEFAULT_SIGN_IN_PAGE);
@@ -368,7 +438,7 @@ describe.skipIf(!browserAvailable)("a sign-in brought back to the portal", () =>
     await portal.getByRole("button", { name: "Continue" }).click();
     const tab = await signIn(portal);
     await tab.locator("#approve").click();
-    await tab.waitForURL(`${harness.gatewayUrl}/oauth/callback?**`);
+    await tab.waitForURL(`${originOf(portal)}/oauth/callback?**`);
     await expectAdded(`${type}:${GOOGLE_ACCOUNT}`);
   });
 
@@ -379,7 +449,7 @@ describe.skipIf(!browserAvailable)("a sign-in brought back to the portal", () =>
     await startAdding(portal, "google-calendar");
     const tab = await signIn(portal);
     await tab.locator("#decline").click();
-    await tab.waitForURL(`${harness.gatewayUrl}/oauth/callback?**`);
+    await tab.waitForURL(`${originOf(portal)}/oauth/callback?**`);
     await portal.locator(".sources-banner-v2.error").waitFor();
     expect(await sourceIds()).toEqual(before);
   });
@@ -405,21 +475,21 @@ describe.skipIf(!browserAvailable)("a sign-in brought back to the portal", () =>
 
   test("with the page down, the other way pastes the localhost address", async () => {
     await saveCredentials("strava", DEFAULT_SIGN_IN_PAGE);
+    const { exchanges } = providers["www.strava.com"];
+    const before = exchanges.length;
     const portal = await openPortal(await profile(away, { page: false }));
-    await startAdding(portal, "strava-routes");
+    await startAdding(portal, "strava-activities");
     const dead = await signIn(portal);
     expect(dead.url()).not.toContain("strava.com");
     await portal.getByText("It did not come back?").click();
     await portal.getByRole("button", { name: "Sign in another way" }).click();
-    await portal.getByText("Continue here anyway").click();
-    const tab = await tabOf(portal, () => portal.getByText("Open the sign-in page here").click());
-    const failed = tab.waitForEvent("requestfailed");
-    await tab.locator("#approve").click();
-    const address = (await failed).url();
-    expect(address).toContain("http://localhost:3003/oauth2callback?");
-    await portal.locator(".add-source-auth-code-form input").fill(address);
-    await portal.getByRole("button", { name: "Submit code" }).click();
-    await expectAdded(`strava-routes:${STRAVA_ATHLETE}`);
+    expect(await pasteFromHere(portal)).toContain("http://localhost:3003/oauth2callback?");
+    await waitForCondition(
+      () => Promise.resolve(exchanges.length > before),
+      20_000,
+      "the pasted code was exchanged",
+    );
+    expect(exchanges.at(-1)).toMatchObject({ status: 200 });
   });
 
   test("credentials saved without the page gain it in place and keep the secret", async () => {
@@ -456,13 +526,7 @@ describe.skipIf(!browserAvailable)("a sign-in brought back to the portal", () =>
   test("Outlook is pasted from a browser on another computer", async () => {
     const portal = await openPortal(await profile(away));
     await startAdding(portal, "onedrive");
-    const link = (await portal.locator(".add-source-auth-url-row a").getAttribute("href"))!;
-    const tab = await portal.context().newPage();
-    await tab.goto(link);
-    const failed = tab.waitForEvent("requestfailed");
-    await tab.locator("#approve").click();
-    await portal.locator(".add-source-auth-code-form input").fill((await failed).url());
-    await portal.getByRole("button", { name: "Submit code" }).click();
+    expect(await pasteFromHere(portal)).toContain("http://localhost:3001/auth/callback?");
     await expectAdded(`onedrive:${OUTLOOK_ACCOUNT}`);
   });
 
@@ -475,8 +539,10 @@ describe.skipIf(!browserAvailable)("a sign-in brought back to the portal", () =>
     let authUrl = "";
     await waitForCondition(
       async () => {
-        const flow = await call<{ authUrl?: string }>(`/admin/auth-flows/${flowId}`);
-        authUrl = flow.authUrl ?? "";
+        const flow = await call<{ pendingChallenge?: { challenge: { url?: string } } }>(
+          `/admin/auth-flows/${flowId}`,
+        );
+        authUrl = flow.pendingChallenge?.challenge.url ?? "";
         return authUrl !== "";
       },
       15_000,

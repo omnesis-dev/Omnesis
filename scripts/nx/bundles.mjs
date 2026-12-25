@@ -185,6 +185,7 @@ export const bundles = {
       "scheduler-heartbeat.e2e.test.ts",
       "gateway-startup.e2e.test.ts",
       "sign-in-return.e2e.test.ts",
+      "sign-in-cli.e2e.test.ts",
       "gateway-lifecycle.e2e.test.ts",
       "cut-off-upload.e2e.test.ts",
       "installation-telemetry.e2e.test.ts",
