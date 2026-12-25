@@ -25,7 +25,7 @@ export const sourcesJourneys: readonly Journey[] = [
   {
     id: "source-add",
     title: "Open a source from the catalogue, then the setup of one not added yet",
-    areas: ["sources"],
+    areas: ["sources/add"],
     starts: "library",
     async run(stage) {
       await stage.click("sidebar-place-sources");
@@ -79,7 +79,7 @@ export const sourcesJourneys: readonly Journey[] = [
   {
     id: "source-settings",
     title: "Change how often a source is checked, save it and put it back",
-    areas: ["sources"],
+    areas: ["sources/settings"],
     starts: "library",
     async run(stage) {
       await stage.click("sidebar-place-sources");

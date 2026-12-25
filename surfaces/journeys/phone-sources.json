@@ -1,0 +1,92 @@
+{
+  "title": "Sources a phone collects itself",
+  "where": {
+    "portal": "no: The data is on the phone.",
+    "phones": "yes",
+    "desktop": "no: The data is on the phone."
+  },
+  "files": {
+    "ios": ["Omnesis/Collector/", "Omnesis/Coordinators/*Sync*.swift"],
+    "android": [
+      "distribution/",
+      "/android/app/src/full/",
+      "/android/app/src/play/",
+      "/android/core-transport/src/main/kotlin/dev/omnesis/android/transport/MobileSourceActivation.kt",
+      "/android/core-transport/src/main/kotlin/dev/omnesis/android/transport/PermissionHealth.kt",
+      "/android/core-transport/src/main/kotlin/dev/omnesis/android/transport/GatewayCaptureOwner.kt"
+    ]
+  },
+  "journeys": {
+    "photos": {
+      "title": "Photos",
+      "files": {
+        "ios": ["Omnesis/Photos/"],
+        "android": ["/android/feature-photos/"]
+      }
+    },
+    "health": {
+      "title": "Health data",
+      "files": {
+        "ios": ["Omnesis/AppleHealth/"],
+        "android": ["/android/feature-health/"]
+      }
+    },
+    "movement": {
+      "title": "Walking, running, cycling and driving",
+      "files": {
+        "ios": ["Omnesis/ActivitySegments/"],
+        "android": ["/android/feature-activity-segments/"]
+      }
+    },
+    "places": {
+      "title": "Places visited",
+      "where": {
+        "android": "no: Android offers no record of visits to read."
+      },
+      "files": {
+        "ios": ["Omnesis/CoreLocationVisits/"]
+      }
+    },
+    "app-usage": {
+      "title": "Time spent in applications",
+      "where": {
+        "ios": "no: iOS does not let an application read it."
+      },
+      "files": {
+        "android": ["/android/feature-app-usage/"]
+      }
+    },
+    "calls": {
+      "title": "The call log",
+      "where": {
+        "ios": "no: iOS does not let an application read it."
+      },
+      "files": {
+        "android": ["/android/feature-call-log/"]
+      }
+    },
+    "safari": {
+      "title": "Pages read in Safari",
+      "where": {
+        "android": "no: Browsers on Android use the Omnesis browser extension.",
+        "macos": "yes",
+        "linux-windows": "no: Browsers there use the Omnesis browser extension."
+      },
+      "files": {
+        "ios": [
+          "Omnesis/SafariCapture/",
+          "OmnesisSafariExtension/",
+          "Omnesis/UI/SafariCaptureSettingsSection.swift"
+        ],
+        "macos": [
+          "OmnesisDesktop/DesktopSafariCapture*.swift",
+          "OmnesisDesktop/SafariCaptureView.swift",
+          "OmnesisSafariCapture/",
+          "OmnesisSafariExtension/",
+          "SafariCaptureLink/",
+          "SafariCaptureService/"
+        ]
+      }
+    }
+  }
+}

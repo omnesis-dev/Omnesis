@@ -181,6 +181,18 @@ safe to be public.
   them; removed or modified tools need existing scenarios updated. Synthetic
   conversations must be grounded in real documents from the synthetic corpus.
 
+### Interfaces (only if the portal, a phone app or a desktop app changed)
+
+- **Every application.** Does `npm run surfaces` pass? It only sees that files
+  changed, so read the change yourself: does each application the journey belongs
+  in now offer the same steps, choices and words?
+- **Answers.** For every file the change adds in `surfaces/answers/`, open the
+  page it speaks about and check that what it says is true. Work that could be done
+  now is done now, not recorded as `owed`.
+- **Placement.** Does a new journey follow the rules in `surfaces/README.md`? A
+  place that changed to `no`, or a new journey left out of an application for a
+  reason the rules do not give, needs the maintainer's word.
+
 ### iOS (only if views changed)
 
 - **SwiftUI previews.** Are there enough previews for added or modified

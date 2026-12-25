@@ -1,0 +1,74 @@
+{
+  "title": "Devices: pairing, naming, care and removal",
+  "where": {
+    "all": "yes"
+  },
+  "files": {
+    "portal": [
+      "views/device*.js",
+      "lib/device-grouping.js",
+      "lib/device-kind-icon.js",
+      "components/device-connection-pill.js",
+      "components/qr-canvas.js",
+      "access-qr-payload.js"
+    ],
+    "ios": [
+      "Omnesis/UI/Device*.swift",
+      "Omnesis/UI/ForgetDeviceConfirmation.swift",
+      "Omnesis/UI/PairDeviceView.swift",
+      "Omnesis/UI/QRCodeImage.swift",
+      "Omnesis/UI/IntegrationAccess.swift",
+      "Omnesis/Transport/AdminClient+Device*.swift",
+      "Omnesis/Transport/DeviceCareCopy.swift",
+      "Omnesis/Transport/PairingAddresses.swift",
+      "Omnesis/Transport/AdminClient+Pairing.swift",
+      "Omnesis/Transport/AdminClient+FleetDoctor.swift",
+      "Omnesis/Pairing/DeviceActions.swift"
+    ],
+    "android": [
+      "ui/devices/",
+      "/android/core-transport/src/main/kotlin/dev/omnesis/android/transport/dto/Device.kt",
+      "/android/core-transport/src/main/kotlin/dev/omnesis/android/transport/dto/Pairing.kt",
+      "/android/core-transport/src/main/kotlin/dev/omnesis/android/transport/dto/Token.kt",
+      "/android/core-transport/src/main/kotlin/dev/omnesis/android/transport/dto/FleetDoctor.kt",
+      "/android/core-transport/src/main/kotlin/dev/omnesis/android/transport/client/AdminClientFleetDoctor.kt"
+    ],
+    "macos": [
+      "OmnesisDesktop/DesktopDevicePairing.swift",
+      "OmnesisDesktop/DesktopStoreLinks.swift",
+      "OmnesisDesktop/DeviceIcons.swift",
+      "OmnesisDesktop/DevicesView.swift"
+    ],
+    "linux-windows": ["screens/devices/", "library/qr.ts"]
+  },
+  "journeys": {
+    "waiting": {
+      "title": "Devices that ask to join",
+      "files": {
+        "portal": [
+          "components/cloud-pairing-requests.js",
+          "components/waiting-devices.js",
+          "components/tailscale-join-requests.js",
+          "components/relay-device-enrollment.js",
+          "lib/join-candidates.js",
+          "lib/use-tailscale-admin.js"
+        ],
+        "ios": [
+          "Omnesis/UI/TailscaleJoinRequestRow.swift",
+          "Omnesis/UI/PendingRequestBanner.swift",
+          "Omnesis/Transport/AdminClient+TailscaleJoin.swift",
+          "Omnesis/Pairing/PendingPairingRequests.swift",
+          "Omnesis/Pairing/TailscaleJoinRequests.swift",
+          "Omnesis/Pairing/DeviceApprovalKinds.swift"
+        ],
+        "android": [
+          "ui/devices/DeviceApprovalsSheet.kt",
+          "ui/devices/TailscaleJoin*.kt",
+          "access/PairingPendingRequests.kt",
+          "/android/core-transport/src/main/kotlin/dev/omnesis/android/transport/dto/TailscaleJoin.kt"
+        ],
+        "linux-windows": ["screens/assistants/device-request.ts"]
+      }
+    }
+  }
+}

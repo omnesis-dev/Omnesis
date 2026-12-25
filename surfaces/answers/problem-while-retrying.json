@@ -1,0 +1,6 @@
+{
+  "journeys": ["sources"],
+  "owed": {
+    "macos": "The shared application keeps showing what is wrong with a source while the source tries again, until the attempt ends or brings something in. The library reports `syncing` without the error meanwhile, and the macOS app (SourceHealth.swift, `needsAttention`) takes that as the end of the problem, so its card can go and come back at each attempt."
+  }
+}

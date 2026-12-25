@@ -1,6 +1,0 @@
-{
-  "area": "connection",
-  "changed": "shared",
-  "status": "settled",
-  "reason": "The list of what waits also holds a watch's Claude task that the owner has not confirmed. The Mac app has no page of a watch, where such a task is confirmed, so it does not count one."
-}

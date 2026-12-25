@@ -1,0 +1,34 @@
+{
+  "title": "First run: signing in, creating or joining a library",
+  "where": {
+    "portal": "no: The portal opens inside a library that already exists.",
+    "phones": "simpler: A phone joins a library; it never creates one.",
+    "desktop": "yes"
+  },
+  "files": {
+    "ios": [
+      "Omnesis/UI/OnboardingView.swift",
+      "Omnesis/UI/Pairing*.swift",
+      "Omnesis/UI/Account*.swift",
+      "Omnesis/UI/CloudPairingDemoSurface.swift",
+      "Omnesis/UI/QRScannerView.swift",
+      "Omnesis/UI/SignInButtons.swift",
+      "Omnesis/UI/Tailnet*.swift",
+      "Omnesis/UI/GatewayPairingApprovalView.swift",
+      "Omnesis/UI/GatewayRecoveryDialogs.swift",
+      "Omnesis/Coordinators/PairingCoordinator.swift"
+    ],
+    "android": ["ui/onboarding/", "ui/pairing/", "ui/settings/GatewayRecoveryCopy.kt"],
+    "macos": [
+      "DesktopCore/LibraryLocation.swift",
+      "DesktopCore/OnboardingPresentation.swift",
+      "DesktopCore/SetupProgress.swift",
+      "OmnesisDesktop/DesktopStartingView.swift",
+      "OmnesisDesktop/LibraryConnection*.swift",
+      "OmnesisDesktop/NearbyConnectionView.swift",
+      "OmnesisDesktop/Onboarding*.swift",
+      "OmnesisDesktop/RuntimeInteractionView.swift"
+    ],
+    "linux-windows": ["screens/setup/"]
+  }
+}

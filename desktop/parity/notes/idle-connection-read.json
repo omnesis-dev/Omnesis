@@ -1,6 +1,0 @@
-{
-  "area": "connection",
-  "changed": "shared",
-  "status": "settled",
-  "reason": "The shared core's Node client now sends a GET or HEAD again when the library closed the kept-alive connection it was written to. The Mac app reads through URLSession, which already retries an idempotent request on a reused connection found closed, so it needs nothing."
-}

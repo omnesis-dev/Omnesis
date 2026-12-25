@@ -1,0 +1,16 @@
+{
+  "title": "Developer notes about what is on the screen",
+  "where": {
+    "all": "yes"
+  },
+  "files": {
+    "portal": ["lib/dev-*.js", "components/dev-*.js"],
+    "ios": ["Omnesis/DevAnnotations/"],
+    "android": [
+      "ui/devannotate/",
+      "/android/core-transport/src/main/kotlin/dev/omnesis/android/transport/dto/DevAnnotations.kt"
+    ],
+    "macos": ["OmnesisDesktop/DesktopDeveloperNote.swift"],
+    "linux-windows": ["screens/developer-note.ts"]
+  }
+}
