@@ -1916,7 +1916,7 @@
     <string name="image_search_remote">Tu gateway envía las copias pequeñas a %1$s para que se puedan buscar.</string>
     <string name="image_search_previous_model">Hasta que termine, las búsquedas siguen usando el modelo anterior.</string>
     <string name="image_search_remote_recipient">Tu gateway envía las copias pequeñas a %1$s, donde se ejecuta %2$s.</string>
-    <string name="image_search_no_copies">Aún no hay copias pequeñas. Las imágenes nuevas reciben una al sincronizarse; vuelve a sincronizar una fuente para incluir las anteriores.</string>
+    <string name="image_search_no_copies">Aún no hay copias pequeñas. Las imágenes nuevas reciben una al sincronizarse; resincroniza una fuente para incluir las anteriores.</string>
     <string name="image_search_bytes">Las copias pequeñas ocupan %1$s en tu gateway.</string>
     <string name="image_search_confirm_title">¿Enviar copias pequeñas de tus imágenes a %1$s?</string>
     <string name="image_search_confirm_body">%1$s recibirá la copia pequeña de cada imagen que Omnesis guarda, incluidas las fotos del teléfono, las imágenes de mensajes, correos y archivos, y las capturas de páginas web, además de las palabras que buscas. Los originales no se envían.</string>
@@ -1930,8 +1930,8 @@
         <item quantity="other">%1$s imágenes de todas las fuentes se pueden buscar en tu gateway</item>
     </plurals>
     <plurals name="image_search_kept">
-        <item quantity="one">%1$s copia pequeña guardada. Elige un modelo para buscarla.</item>
-        <item quantity="other">%1$s copias pequeñas guardadas. Elige un modelo para buscarlas.</item>
+        <item quantity="one">%1$s copia pequeña guardada. Elige un modelo para buscar en ella.</item>
+        <item quantity="other">%1$s copias pequeñas guardadas. Elige un modelo para buscar en ellas.</item>
     </plurals>
     <plurals name="image_search_failed">
         <item quantity="one">El modelo no pudo leer %1$s imagen.</item>

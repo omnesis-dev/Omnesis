@@ -1435,7 +1435,7 @@ export const content = {
   "content.document.parts.position": "Teil {part} von {parts}",
   "content.document.parts.previous": "Vorheriger Teil",
   "content.document.parts.next": "Nächster Teil",
-  "content.resultCard.imageMatch": "Durch Bild gefunden",
+  "content.resultCard.imageMatch": "Über das Bild gefunden",
   "content.score.image": "Bild: #{rank}",
   "content.search.picturesMatch": { one: "{count} Bild passt", other: "{count} Bilder passen" },
   "content.search.picturesShowOnly": "Nur Bilder anzeigen",

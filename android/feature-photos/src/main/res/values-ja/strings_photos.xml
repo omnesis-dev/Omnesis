@@ -22,8 +22,8 @@
     <string name="photos_copies_delete_now_title">小さなコピーを削除しますか？</string>
     <string name="photos_copies_delete_now_body">写真はテキストでは見つかりますが、写っているものでは見つからなくなります。</string>
     <string name="photos_copies_deletion_pending">gatewayに接続でき次第、小さなコピーを削除します。</string>
-    <string name="photos_copies_stop_note">これには小さなコピーも含まれます。削除するには、先に「写っているもので写真を探す」をオフにしてください。</string>
-    <string name="photos_copies_stop_note_off">これには小さなコピーも含まれます。削除するには、先に「小さなコピーを削除」を使用してください。</string>
+    <string name="photos_copies_stop_note">これには小さなコピーも含まれます。コピーを削除するには、先に「写っているもので写真を探す」をオフにしてください。</string>
+    <string name="photos_copies_stop_note_off">これには小さなコピーも含まれます。コピーを削除するには、先に「小さなコピーを削除」を使用してください。</string>
     <string name="photos_copies_wait_wifi">残りは、このスマートフォンがWi-Fiに接続されているときに送信されます。</string>
     <string name="photos_copies_wait_storage">gatewayの空き容量が不足しています。空きができると送信を再開します。</string>
     <string name="photos_copies_wait_busy">gatewayが混み合っています。まもなく送信を再開します。</string>
@@ -32,10 +32,10 @@
     <string name="photos_copies_older_on_wifi">以前の写真はWi-Fi接続時に送信されます。</string>
     <string name="photos_how_it_works_without_copies">スクリーンショットと写真はこのスマートフォン上で解析され、抽出したテキストとメタデータがgatewayに送信されます。元の写真はこのスマートフォンに残ります。地名にはスマートフォンの位置情報サービスが使われることがあります。ライブラリはスクリーンショット、最近の写真、残りの順に少しずつ処理されます。</string>
     <plurals name="photos_copies_sent">
-        <item quantity="other">このスマートフォンから小さなコピーを%1$s/%2$s枚送信しました</item>
+        <item quantity="other">このスマートフォンから小さなコピーを%2$s枚中%1$s枚送信しました</item>
     </plurals>
     <plurals name="photos_copies_indexing">
-        <item quantity="other">gateway上で、すべてのソースの画像を検索できます（%1$s/%2$s枚）</item>
+        <item quantity="other">gateway上で、すべてのソースの画像%2$s枚中%1$s枚を検索できます</item>
     </plurals>
     <plurals name="photos_copies_ready">
         <item quantity="other">gateway上で、すべてのソースの画像%1$s枚を検索できます</item>

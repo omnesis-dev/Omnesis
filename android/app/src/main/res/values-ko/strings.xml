@@ -1902,7 +1902,7 @@
     <string name="image_search_no_copies">아직 작은 사본이 없습니다. 새 이미지는 동기화될 때 사본이 만들어집니다. 이전 이미지를 포함하려면 소스를 다시 동기화하세요.</string>
     <string name="image_search_bytes">작은 사본이 gateway에서 %1$s를 사용합니다.</string>
     <string name="image_search_confirm_title">이미지의 작은 사본을 %1$s(으)로 보내시겠습니까?</string>
-    <string name="image_search_confirm_body">%1$s에서 Omnesis가 보관하는 모든 이미지의 작은 사본(휴대폰 사진, 메시지·이메일·파일의 이미지, 웹페이지 스크린샷 포함)과 검색어를 받게 됩니다. 원본은 보내지 않습니다.</string>
+    <string name="image_search_confirm_body">%1$s은(는) Omnesis가 보관하는 모든 이미지의 작은 사본(휴대전화 사진, 메시지·이메일·파일의 이미지, 웹페이지 스크린샷 포함)과 검색어를 받습니다. 원본은 전송되지 않습니다.</string>
     <string name="image_search_confirm_action">사본을 보내고 사용</string>
     <plurals name="image_search_indexing">
         <item quantity="other">gateway에서 모든 소스의 이미지 %1$s/%2$s개 검색 가능</item>

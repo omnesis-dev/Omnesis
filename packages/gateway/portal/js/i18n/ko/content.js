@@ -1427,7 +1427,7 @@ export const content = {
   "content.document.parts.position": "{parts}개 중 {part}번째 부분",
   "content.document.parts.previous": "이전 부분",
   "content.document.parts.next": "다음 부분",
-  "content.resultCard.imageMatch": "이미지로 일치",
+  "content.resultCard.imageMatch": "이미지로 찾음",
   "content.score.image": "이미지: #{rank}",
   "content.search.picturesMatch": { other: "이미지 {count}개 일치" },
   "content.search.picturesShowOnly": "이미지만 표시",

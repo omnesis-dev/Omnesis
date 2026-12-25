@@ -1898,7 +1898,7 @@
     <string name="add_source_scope_missing">Questo telefono non è autorizzato a gestire le sorgenti.</string>
     <string name="add_source_empty_body">Aggiungi qui la tua prima sorgente.</string>
     <string name="add_source_use_different_creds">Modifica le credenziali</string>
-    <string name="document_picture_matched">Trovato dall’immagine</string>
+    <string name="document_picture_matched">Trovato tramite l’immagine</string>
     <string name="document_picture_of">Immagine di %1$s</string>
     <string name="document_picture_enlarge">Ingrandisci l’immagine</string>
     <string name="document_picture_close">Chiudi</string>
@@ -1906,22 +1906,22 @@
     <string name="image_search_remote">Il tuo gateway invia le piccole copie a %1$s per renderle ricercabili.</string>
     <string name="image_search_previous_model">Fino al termine, le ricerche usano ancora il modello precedente.</string>
     <string name="image_search_remote_recipient">Il tuo gateway invia le piccole copie a %1$s, che esegue %2$s.</string>
-    <string name="image_search_no_copies">Ancora nessuna piccola copia. Le nuove immagini ne ricevono una quando si sincronizzano; risincronizza una fonte per includere quelle precedenti.</string>
+    <string name="image_search_no_copies">Ancora nessuna piccola copia. Le nuove immagini ne ricevono una quando si sincronizzano; risincronizza una sorgente per includere quelle precedenti.</string>
     <string name="image_search_bytes">Le piccole copie occupano %1$s sul tuo gateway.</string>
     <string name="image_search_confirm_title">Inviare piccole copie delle tue immagini a %1$s?</string>
     <string name="image_search_confirm_body">%1$s riceverà la piccola copia di ogni immagine conservata da Omnesis, comprese le foto del telefono, le immagini di messaggi, email e file e gli screenshot delle pagine web, oltre alle parole che cerchi. Gli originali non vengono inviati.</string>
     <string name="image_search_confirm_action">Invia le copie e usa</string>
     <plurals name="image_search_indexing">
-        <item quantity="one">%1$s immagine su %2$s ricercabile sul tuo gateway, da tutte le fonti</item>
-        <item quantity="other">%1$s immagini su %2$s ricercabili sul tuo gateway, da tutte le fonti</item>
+        <item quantity="one">%1$s di %2$s immagine ricercabile sul tuo gateway, da tutte le sorgenti</item>
+        <item quantity="other">%1$s di %2$s immagini ricercabili sul tuo gateway, da tutte le sorgenti</item>
     </plurals>
     <plurals name="image_search_ready">
-        <item quantity="one">%1$s immagine ricercabile sul tuo gateway, da tutte le fonti</item>
-        <item quantity="other">%1$s immagini ricercabili sul tuo gateway, da tutte le fonti</item>
+        <item quantity="one">%1$s immagine ricercabile sul tuo gateway, da tutte le sorgenti</item>
+        <item quantity="other">%1$s immagini ricercabili sul tuo gateway, da tutte le sorgenti</item>
     </plurals>
     <plurals name="image_search_kept">
-        <item quantity="one">%1$s piccola copia conservata. Scegli un modello per cercarla.</item>
-        <item quantity="other">%1$s piccole copie conservate. Scegli un modello per cercarle.</item>
+        <item quantity="one">%1$s piccola copia conservata. Scegli un modello per renderla ricercabile.</item>
+        <item quantity="other">%1$s piccole copie conservate. Scegli un modello per renderle ricercabili.</item>
     </plurals>
     <plurals name="image_search_failed">
         <item quantity="one">Il modello non è riuscito a leggere %1$s immagine.</item>

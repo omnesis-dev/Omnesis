@@ -3,8 +3,8 @@
 <!-- Copyright (c) 2026 Adrien Conrath -->
 <resources>
     <string name="photos_copies_title">Находить фото по тому, что на них изображено</string>
-    <string name="photos_copies_explained">Хранит маленькую копию каждого фото на вашем gateway, чтобы вы могли искать по его содержимому. Оригиналы остаются на этом телефоне.</string>
-    <string name="photos_copies_remote">Ваш gateway отправляет маленькие копии в %1$s, чтобы их можно было искать.</string>
+    <string name="photos_copies_explained">Хранит маленькую копию каждого фото на вашем gateway, чтобы вы могли искать фото по тому, что на них изображено. Оригиналы остаются на этом телефоне.</string>
+    <string name="photos_copies_remote">Ваш gateway отправляет маленькие копии на %1$s, чтобы по ним можно было искать.</string>
     <string name="photos_copies_no_model">Маленькие копии сохраняются. Чтобы искать по ним, выберите модель поиска по изображениям в разделе «Настройки», «Модели».</string>
     <string name="photos_copies_unavailable">Поиск по изображениям сейчас не работает.</string>
     <string name="photos_copies_delete_title">Удалить и маленькие копии?</string>
@@ -17,10 +17,10 @@
     <string name="photos_copies_cost">Каждая копия занимает около 60 КБ. Уже имеющиеся фото отправляются по Wi-Fi, это может занять часы или дни.</string>
     <string name="photos_copies_no_model_yet">На вашем gateway пока нет модели поиска по изображениям. Выберите её в разделе «Модели».</string>
     <string name="photos_copies_unsupported">Этот gateway не умеет искать по изображениям. Обновите его, чтобы использовать маленькие копии.</string>
-    <string name="photos_copies_delete_body">Новые фото больше не будут копироваться. Если удалить копии, фото можно будет найти по тексту, но не по тому, что на них изображено. Если оставить их, поиск по ним продолжит работать.</string>
+    <string name="photos_copies_delete_body">Новые фото больше не будут копироваться. Если удалить копии, фото по-прежнему можно будет найти по тексту, но не по тому, что на них изображено. Если оставить их, поиск по ним продолжит работать.</string>
     <string name="photos_copies_delete_now">Удалить маленькие копии</string>
     <string name="photos_copies_delete_now_title">Удалить маленькие копии?</string>
-    <string name="photos_copies_delete_now_body">Фото можно будет найти по тексту, но не по тому, что на них изображено.</string>
+    <string name="photos_copies_delete_now_body">Фото по-прежнему можно будет найти по тексту, но не по тому, что на них изображено.</string>
     <string name="photos_copies_deletion_pending">Маленькие копии будут удалены, как только ваш gateway станет доступен.</string>
     <string name="photos_copies_stop_note">Это относится и к маленьким копиям. Чтобы удалить их, сначала выключите «Находить фото по тому, что на них изображено».</string>
     <string name="photos_copies_stop_note_off">Это относится и к маленьким копиям. Чтобы удалить их, сначала нажмите «Удалить маленькие копии».</string>

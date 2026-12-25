@@ -5,7 +5,7 @@
     <string name="photos_copies_title">Trouver des photos d’après ce qu’elles montrent</string>
     <string name="photos_copies_explained">Conserve une petite copie de chaque photo sur votre gateway pour que vous puissiez rechercher ce qu’elle contient. Les originaux restent sur ce téléphone.</string>
     <string name="photos_copies_remote">Votre gateway envoie les petites copies à %1$s pour les rendre consultables par la recherche.</string>
-    <string name="photos_copies_no_model">De petites copies sont conservées. Choisissez un modèle de recherche d’images dans Réglages, Modèles pour les rechercher.</string>
+    <string name="photos_copies_no_model">De petites copies sont conservées. Choisissez un modèle de recherche d’images dans Réglages, Modèles pour les rendre consultables par la recherche.</string>
     <string name="photos_copies_unavailable">La recherche d’images ne fonctionne pas pour le moment.</string>
     <string name="photos_copies_delete_title">Supprimer aussi les petites copies ?</string>
     <string name="photos_copies_delete">Supprimer les copies</string>
@@ -32,15 +32,15 @@
     <string name="photos_copies_older_on_wifi">Les photos plus anciennes sont envoyées en Wi-Fi.</string>
     <string name="photos_how_it_works_without_copies">Les captures d’écran et les photos sont analysées sur ce téléphone, et le texte et les métadonnées extraits vont à votre gateway. Les originaux restent sur ce téléphone. Les noms de lieux peuvent utiliser le service de localisation du téléphone. La photothèque est traitée progressivement : captures d’écran, photos récentes, puis le reste.</string>
     <plurals name="photos_copies_sent">
-        <item quantity="one">%1$s petite copie sur %2$s envoyée depuis ce téléphone</item>
-        <item quantity="other">%1$s petites copies sur %2$s envoyées depuis ce téléphone</item>
+        <item quantity="one">Petite copie envoyée depuis ce téléphone : %1$s sur %2$s</item>
+        <item quantity="other">Petites copies envoyées depuis ce téléphone : %1$s sur %2$s</item>
     </plurals>
     <plurals name="photos_copies_indexing">
-        <item quantity="one">%1$s image sur %2$s consultable sur votre gateway, toutes sources confondues</item>
-        <item quantity="other">%1$s images sur %2$s consultables sur votre gateway, toutes sources confondues</item>
+        <item quantity="one">Image consultable par la recherche sur votre gateway, toutes sources confondues : %1$s sur %2$s</item>
+        <item quantity="other">Images consultables par la recherche sur votre gateway, toutes sources confondues : %1$s sur %2$s</item>
     </plurals>
     <plurals name="photos_copies_ready">
-        <item quantity="one">%1$s image consultable sur votre gateway, toutes sources confondues</item>
-        <item quantity="other">%1$s images consultables sur votre gateway, toutes sources confondues</item>
+        <item quantity="one">%1$s image consultable par la recherche sur votre gateway, toutes sources confondues</item>
+        <item quantity="other">%1$s images consultables par la recherche sur votre gateway, toutes sources confondues</item>
     </plurals>
 </resources>

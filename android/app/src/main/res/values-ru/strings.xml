@@ -1947,12 +1947,12 @@
     <string name="document_picture_enlarge">Увеличить изображение</string>
     <string name="document_picture_close">Закрыть</string>
     <string name="image_search_unavailable">Поиск по изображениям сейчас не работает.</string>
-    <string name="image_search_remote">Ваш gateway отправляет маленькие копии в %1$s, чтобы их можно было искать.</string>
+    <string name="image_search_remote">Ваш gateway отправляет маленькие копии на %1$s, чтобы по ним можно было искать.</string>
     <string name="image_search_previous_model">Пока это не завершится, поиск использует предыдущую модель.</string>
     <string name="image_search_remote_recipient">Ваш gateway отправляет маленькие копии на %1$s, где работает %2$s.</string>
     <string name="image_search_no_copies">Маленьких копий пока нет. Новые изображения получают копию при синхронизации; синхронизируйте источник заново, чтобы добавить старые.</string>
     <string name="image_search_bytes">Маленькие копии занимают %1$s на вашем gateway.</string>
-    <string name="image_search_confirm_title">Отправлять маленькие копии ваших изображений в %1$s?</string>
+    <string name="image_search_confirm_title">Отправлять маленькие копии ваших изображений на %1$s?</string>
     <string name="image_search_confirm_body">%1$s получит маленькую копию каждого изображения, которое хранит Omnesis, включая фото с телефона, изображения из сообщений, писем и файлов и снимки веб-страниц, а также слова, которые вы ищете. Оригиналы не отправляются.</string>
     <string name="image_search_confirm_action">Отправлять копии и использовать</string>
     <plurals name="image_search_indexing">
@@ -1974,10 +1974,10 @@
         <item quantity="other">Маленьких копий сохранено: %1$s. Выберите модель, чтобы искать по ним.</item>
     </plurals>
     <plurals name="image_search_failed">
-        <item quantity="one">Не удалось прочитать изображений: %1$s.</item>
-        <item quantity="few">Не удалось прочитать изображений: %1$s.</item>
-        <item quantity="many">Не удалось прочитать изображений: %1$s.</item>
-        <item quantity="other">Не удалось прочитать изображений: %1$s.</item>
+        <item quantity="one">Модель не смогла прочитать %1$s изображение.</item>
+        <item quantity="few">Модель не смогла прочитать %1$s изображения.</item>
+        <item quantity="many">Модель не смогла прочитать %1$s изображений.</item>
+        <item quantity="other">Модель не смогла прочитать %1$s изображения.</item>
     </plurals>
     <plurals name="search_pictures_match">
         <item quantity="one">Подходит %1$s изображение</item>

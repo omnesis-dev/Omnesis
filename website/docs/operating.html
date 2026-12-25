@@ -1043,6 +1043,12 @@ omnesis storage cancel JOB_ID --yes</pre>
           and the words you search for. It needs the same consent as any other remote model.
         </p>
         <p>
+          A collector on macOS makes copies of HEIC attachments, the format iPhones take photos in,
+          by itself. On Linux it needs <code>heif-convert</code>, from the
+          <code>libheif-examples</code> package on Debian and Ubuntu; without it, and in the Docker
+          image, HEIC attachments get no copy. Photos from the phone apps do not depend on this.
+        </p>
+        <p>
           The gateway reads the small copies it keeps, never the originals, newest first and in the
           background. The Image search page shows how many are searchable, how much disk each
           source's copies take, and lets you delete a source's copies. Because the copies are kept,

@@ -3672,13 +3672,13 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ images consultables sur votre gateway, toutes sources confondues"
+            "value": "%@ images consultables par la recherche sur votre gateway, toutes sources confondues"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ immagini ricercabili sul tuo gateway, da tutte le fonti"
+            "value": "%@ immagini ricercabili sul tuo gateway, da tutte le sorgenti"
           }
         },
         "ja": {
@@ -4832,19 +4832,19 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ images sur %@ consultables sur votre gateway, toutes sources confondues"
+            "value": "Images consultables par la recherche sur votre gateway, toutes sources confondues : %@ sur %@"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ immagini su %@ ricercabili sul tuo gateway, da tutte le fonti"
+            "value": "%@ di %@ immagini ricercabili sul tuo gateway, da tutte le sorgenti"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "gateway上で、すべてのソースの画像を検索できます（%@/%@枚）"
+            "value": "gateway上で、すべてのソースの画像%2$@枚中%1$@枚を検索できます"
           }
         },
         "ko": {
@@ -4890,19 +4890,19 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ petites copies sur %@ envoyées depuis cet iPhone"
+            "value": "Petites copies envoyées depuis cet iPhone : %@ sur %@"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ piccole copie su %@ inviate da questo iPhone"
+            "value": "%@ di %@ piccole copie inviate da questo iPhone"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "このiPhoneから小さなコピーを%@/%@枚送信しました"
+            "value": "このiPhoneから小さなコピーを%2$@枚中%1$@枚送信しました"
           }
         },
         "ko": {
@@ -5754,19 +5754,19 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ copias pequeñas guardadas. Elige un modelo para buscarlas."
+            "value": "%@ copias pequeñas guardadas. Elige un modelo para buscar en ellas."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ petites copies conservées. Choisissez un modèle pour les rechercher."
+            "value": "%@ petites copies conservées. Choisissez un modèle pour les rendre consultables par la recherche."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ piccole copie conservate. Scegli un modello per cercarle."
+            "value": "%@ piccole copie conservate. Scegli un modello per renderle ricercabili."
           }
         },
         "ja": {
@@ -5784,7 +5784,7 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ cópias pequenas mantidas. Escolha um modelo para buscá-las."
+            "value": "%@ cópias pequenas guardadas. Escolha um modelo para buscar nelas."
           }
         },
         "ru": {
@@ -6270,7 +6270,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ erhält die kleine Kopie jedes Bildes, das Omnesis aufbewahrt, einschließlich Handyfotos, Bildern aus Nachrichten, E-Mails und Dateien sowie Screenshots von Webseiten, und die Wörter, nach denen Sie suchen. Originale werden nicht gesendet."
+            "value": "%@ erhält die kleine Kopie jedes Bildes, das Omnesis aufbewahrt, einschließlich Fotos vom Telefon, Bildern aus Nachrichten, E-Mails und Dateien sowie Screenshots von Webseiten, und die Wörter, nach denen Sie suchen. Originale werden nicht gesendet."
           }
         },
         "es": {
@@ -6294,19 +6294,19 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@は、Omnesisが保存しているすべての画像の小さなコピー（スマートフォンの写真、メッセージ・メール・ファイルの画像、ウェブページのスクリーンショットを含む）と、検索語句を受け取ります。元の画像は送信されません。"
+            "value": "%@は、Omnesisが保存しているすべての画像の小さなコピー（スマートフォンの写真、メッセージ・メール・ファイルの画像、Webページのスクリーンショットを含む）と、検索語句を受け取ります。元の画像は送信されません。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@에서 Omnesis가 보관하는 모든 이미지의 작은 사본(휴대폰 사진, 메시지·이메일·파일의 이미지, 웹페이지 스크린샷 포함)과 검색어를 받게 됩니다. 원본은 보내지 않습니다."
+            "value": "%@은(는) Omnesis가 보관하는 모든 이미지의 작은 사본(휴대전화 사진, 메시지·이메일·파일의 이미지, 웹페이지 스크린샷 포함)과 검색어를 받습니다. 원본은 전송되지 않습니다."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ receberá a cópia pequena de cada imagem que o Omnesis mantém, incluindo fotos do celular, imagens de mensagens, e-mails e arquivos e capturas de páginas da web, além das palavras que você busca. Os originais não são enviados."
+            "value": "%@ receberá a cópia pequena de cada imagem que o Omnesis guarda, incluindo fotos do celular, imagens de mensagens, e-mails e arquivos e capturas de páginas da web, além das palavras que você busca. Os originais não são enviados."
           }
         },
         "ru": {
@@ -6318,7 +6318,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ 将收到 Omnesis 保留的每张图片的小尺寸副本，包括手机照片、消息、邮件和文件中的图片以及网页截图，还有你搜索的词语。不会发送原图。"
+            "value": "%@ 将收到 Omnesis 保留的每张图片的小尺寸副本，包括手机照片，消息、邮件和文件里的图片，以及网页截图；还会收到你搜索的词语。原图不会发送。"
           }
         }
       }
@@ -56574,7 +56574,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mantieni copie"
+            "value": "Conserva copie"
           }
         },
         "ja": {
@@ -57120,7 +57120,7 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Хранит маленькую копию каждого фото на вашем gateway, чтобы вы могли искать по его содержимому. Оригиналы остаются на этом телефоне."
+            "value": "Хранит маленькую копию каждого фото на вашем gateway, чтобы вы могли искать фото по тому, что на них изображено. Оригиналы остаются на этом телефоне."
           }
         },
         "zh-Hans": {
@@ -60790,13 +60790,13 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Durch Bild gefunden"
+            "value": "Über das Bild gefunden"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Coincide por la imagen"
+            "value": "Encontrado por la imagen"
           }
         },
         "fr": {
@@ -60808,7 +60808,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Trovato dall’immagine"
+            "value": "Trovato tramite l’immagine"
           }
         },
         "ja": {
@@ -60820,7 +60820,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "이미지로 일치"
+            "value": "이미지로 찾음"
           }
         },
         "pt-BR": {
@@ -64856,7 +64856,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Las fotos nuevas ya no se copiarán. Si eliminas las copias, las fotos se podrán encontrar por su texto, pero no por lo que muestran. Si las conservas, se podrán seguir buscando."
+            "value": "Las fotos nuevas ya no se copiarán. Si eliminas las copias, las fotos se podrán seguir encontrando por su texto, pero no por lo que muestran. Si las conservas, se podrán seguir buscando."
           }
         },
         "fr": {
@@ -64892,13 +64892,13 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Новые фото больше не будут копироваться. Если удалить копии, фото можно будет найти по тексту, но не по тому, что на них изображено. Если оставить их, поиск по ним продолжит работать."
+            "value": "Новые фото больше не будут копироваться. Если удалить копии, фото по-прежнему можно будет найти по тексту, но не по тому, что на них изображено. Если оставить их, поиск по ним продолжит работать."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "新照片将不再被复制。如果删除副本，仍可按文字找到照片，但无法按画面内容查找。如果保留，它们仍可搜索。"
+            "value": "以后不会再为新照片创建副本。如果删除副本，仍可按文字找到照片，但无法按画面内容查找。如果保留，它们仍可搜索。"
           }
         }
       }
@@ -68626,7 +68626,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aún no hay copias pequeñas. Las imágenes nuevas reciben una al sincronizarse; vuelve a sincronizar una fuente para incluir las anteriores."
+            "value": "Aún no hay copias pequeñas. Las imágenes nuevas reciben una al sincronizarse; resincroniza una fuente para incluir las anteriores."
           }
         },
         "fr": {
@@ -68638,13 +68638,13 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ancora nessuna piccola copia. Le nuove immagini ne ricevono una quando si sincronizzano; risincronizza una fonte per includere quelle precedenti."
+            "value": "Ancora nessuna piccola copia. Le nuove immagini ne ricevono una quando si sincronizzano; risincronizza una sorgente per includere quelle precedenti."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "小さなコピーはまだありません。新しい画像は同期時に作成されます。古い画像も含めるには、ソースを再同期してください。"
+            "value": "小さなコピーはまだありません。新しい画像には同期時に作成されます。以前の画像も含めるには、ソースを再同期してください。"
           }
         },
         "ko": {
@@ -81966,7 +81966,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Las fotos se podrán encontrar por su texto, pero no por lo que muestran."
+            "value": "Las fotos se podrán seguir encontrando por su texto, pero no por lo que muestran."
           }
         },
         "fr": {
@@ -82002,7 +82002,7 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Фото можно будет найти по тексту, но не по тому, что на них изображено."
+            "value": "Фото по-прежнему можно будет найти по тексту, но не по тому, что на них изображено."
           }
         },
         "zh-Hans": {
@@ -97256,7 +97256,7 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Отправлять маленькие копии ваших изображений в %@?"
+            "value": "Отправлять маленькие копии ваших изображений на %@?"
           }
         },
         "zh-Hans": {
@@ -101338,19 +101338,19 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Se están guardando copias pequeñas. Elige un modelo de búsqueda de imágenes en Ajustes, Modelos para buscarlas."
+            "value": "Se están guardando copias pequeñas. Elige un modelo de búsqueda de imágenes en Ajustes, Modelos para buscar en ellas."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "De petites copies sont conservées. Choisissez un modèle de recherche d’images dans Réglages, Modèles pour les rechercher."
+            "value": "De petites copies sont conservées. Choisissez un modèle de recherche d’images dans Réglages, Modèles pour les rendre consultables par la recherche."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Le piccole copie vengono conservate. Scegli un modello di ricerca per immagini in Impostazioni, Modelli per cercarle."
+            "value": "Le piccole copie vengono conservate. Scegli un modello di ricerca per immagini in Impostazioni, Modelli per renderle ricercabili."
           }
         },
         "ja": {
@@ -101362,13 +101362,13 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "작은 사본을 보관하고 있습니다. 검색하려면 설정의 모델에서 이미지 검색 모델을 선택하세요."
+            "value": "작은 사본을 보관하고 있습니다. 검색하려면 설정의 ‘모델’에서 이미지 검색 모델을 선택하세요."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "As cópias pequenas estão sendo mantidas. Escolha um modelo de busca de imagens em Configurações, Modelos para buscá-las."
+            "value": "As cópias pequenas estão sendo guardadas. Escolha um modelo de busca de imagens em Configurações, Modelos para buscar nelas."
           }
         },
         "ru": {
@@ -112858,7 +112858,7 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Не удалось прочитать изображений: %@."
+            "value": "Изображений, которые модель не смогла прочитать: %@."
           }
         },
         "zh-Hans": {
@@ -119342,7 +119342,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "이 gateway는 이미지를 검색할 수 없습니다. 작은 사본을 사용하려면 업데이트하세요."
+            "value": "이 gateway는 이미지를 검색할 수 없습니다. 작은 사본을 사용하려면 gateway를 업데이트하세요."
           }
         },
         "pt-BR": {
@@ -120670,13 +120670,13 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "これには小さなコピーも含まれます。削除するには、先に「写っているもので写真を探す」をオフにしてください。"
+            "value": "これには小さなコピーも含まれます。コピーを削除するには、先に「写っているもので写真を探す」をオフにしてください。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "여기에는 작은 사본도 포함됩니다. 삭제하려면 먼저 ‘사진에 보이는 내용으로 찾기’를 끄세요."
+            "value": "여기에는 작은 사본도 포함됩니다. 사본을 삭제하려면 먼저 ‘사진에 보이는 내용으로 찾기’를 끄세요."
           }
         },
         "pt-BR": {
@@ -120728,13 +120728,13 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "これには小さなコピーも含まれます。削除するには、先に「小さなコピーを削除」を使用してください。"
+            "value": "これには小さなコピーも含まれます。コピーを削除するには、先に「小さなコピーを削除」を使用してください。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "여기에는 작은 사본도 포함됩니다. 삭제하려면 먼저 ‘작은 사본 삭제’를 사용하세요."
+            "value": "여기에는 작은 사본도 포함됩니다. 사본을 삭제하려면 먼저 ‘작은 사본 삭제’를 사용하세요."
           }
         },
         "pt-BR": {
@@ -138134,7 +138134,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "gateway에 아직 이미지 검색 모델이 없습니다. 모델에서 선택하세요."
+            "value": "gateway에 아직 이미지 검색 모델이 없습니다. ‘모델’에서 선택하세요."
           }
         },
         "pt-BR": {
@@ -138192,7 +138192,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "gateway가 사용 중입니다. 잠시 후 전송이 계속됩니다."
+            "value": "gateway가 다른 작업을 처리하고 있습니다. 잠시 후 전송이 계속됩니다."
           }
         },
         "pt-BR": {
@@ -138552,13 +138552,13 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ваш gateway отправляет маленькие копии в %@, чтобы их можно было искать."
+            "value": "Ваш gateway отправляет маленькие копии на %@, чтобы по ним можно было искать."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "你的 gateway 会将小尺寸副本发送给 %@，以便可以搜索。"
+            "value": "你的 gateway 会将小尺寸副本发送给 %@，使图片可供搜索。"
           }
         }
       }

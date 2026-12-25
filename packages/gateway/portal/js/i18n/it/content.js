@@ -1413,7 +1413,7 @@ export const content = {
   "content.document.parts.position": "Parte {part} di {parts}",
   "content.document.parts.previous": "Parte precedente",
   "content.document.parts.next": "Parte successiva",
-  "content.resultCard.imageMatch": "Trovato dall’immagine",
+  "content.resultCard.imageMatch": "Trovato tramite l’immagine",
   "content.score.image": "Immagine: #{rank}",
   "content.search.picturesMatch": { one: "{count} immagine corrisponde", other: "{count} immagini corrispondono" },
   "content.search.picturesShowOnly": "Mostra solo le immagini",

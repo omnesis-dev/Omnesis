@@ -5,7 +5,7 @@
     <string name="photos_copies_title">Encontrar fotos pelo que elas mostram</string>
     <string name="photos_copies_explained">Mantém uma cópia pequena de cada foto no seu gateway para que você possa buscar o que há nela. Os originais ficam neste telefone.</string>
     <string name="photos_copies_remote">Seu gateway envia as cópias pequenas para %1$s para que possam ser buscadas.</string>
-    <string name="photos_copies_no_model">As cópias pequenas estão sendo mantidas. Escolha um modelo de busca de imagens em Configurações, Modelos para buscá-las.</string>
+    <string name="photos_copies_no_model">As cópias pequenas estão sendo guardadas. Escolha um modelo de busca de imagens em Configurações, Modelos para buscar nelas.</string>
     <string name="photos_copies_unavailable">A busca de imagens não está funcionando no momento.</string>
     <string name="photos_copies_delete_title">Excluir também as cópias pequenas?</string>
     <string name="photos_copies_delete">Excluir cópias</string>

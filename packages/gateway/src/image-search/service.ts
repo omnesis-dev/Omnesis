@@ -45,7 +45,7 @@ const log = createLogger("gateway:image-search");
 const BATCH = 16;
 const CONCURRENCY = 4;
 const RETRY_MIN_MS = 5_000;
-const RETRY_MAX_MS = 5 * 60_000;
+const RETRY_MAX_MS = 60_000;
 /** Failures in a row before the status says so; one lost request is not an outage. */
 const REPORTED_FAILURES = 2;
 /** How long the loop waits for a model that was failing to answer one query. */

@@ -1922,16 +1922,16 @@
     <string name="image_search_confirm_body">%1$s recevra la petite copie de chaque image conservée par Omnesis, y compris les photos du téléphone, les images des messages, e-mails et fichiers, et les captures de pages web, ainsi que les mots que vous recherchez. Les originaux ne sont pas envoyés.</string>
     <string name="image_search_confirm_action">Envoyer les copies et utiliser</string>
     <plurals name="image_search_indexing">
-        <item quantity="one">%1$s image sur %2$s consultable sur votre gateway, toutes sources confondues</item>
-        <item quantity="other">%1$s images sur %2$s consultables sur votre gateway, toutes sources confondues</item>
+        <item quantity="one">Image consultable par la recherche sur votre gateway, toutes sources confondues : %1$s sur %2$s</item>
+        <item quantity="other">Images consultables par la recherche sur votre gateway, toutes sources confondues : %1$s sur %2$s</item>
     </plurals>
     <plurals name="image_search_ready">
-        <item quantity="one">%1$s image consultable sur votre gateway, toutes sources confondues</item>
-        <item quantity="other">%1$s images consultables sur votre gateway, toutes sources confondues</item>
+        <item quantity="one">%1$s image consultable par la recherche sur votre gateway, toutes sources confondues</item>
+        <item quantity="other">%1$s images consultables par la recherche sur votre gateway, toutes sources confondues</item>
     </plurals>
     <plurals name="image_search_kept">
-        <item quantity="one">%1$s petite copie conservée. Choisissez un modèle pour la rechercher.</item>
-        <item quantity="other">%1$s petites copies conservées. Choisissez un modèle pour les rechercher.</item>
+        <item quantity="one">%1$s petite copie conservée. Choisissez un modèle pour la rendre consultable par la recherche.</item>
+        <item quantity="other">%1$s petites copies conservées. Choisissez un modèle pour les rendre consultables par la recherche.</item>
     </plurals>
     <plurals name="image_search_failed">
         <item quantity="one">Le modèle n’a pas pu lire %1$s image.</item>
