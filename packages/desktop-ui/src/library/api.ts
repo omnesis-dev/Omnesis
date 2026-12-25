@@ -43,6 +43,15 @@ export interface LibraryEvent {
 const REQUEST_TIMEOUT_MS = 70_000;
 const MAX_JSON_BYTES = 32 * 1024 * 1024;
 
+/** Requests that change nothing, so sending one again is safe. */
+const RESENDABLE = new Set(["GET", "HEAD"]);
+
+/** The connection ended under a request before any answer came. */
+const closedUnderfoot = (error: Error): boolean => {
+  const { code } = error as NodeJS.ErrnoException;
+  return code === "ECONNRESET" || code === "EPIPE" || code === "ECONNABORTED";
+};
+
 /** A refusal some routes give as the reason alone, such as "level-in-use". */
 const REASON = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
@@ -234,38 +243,57 @@ export class LibraryApi {
       },
     };
     const { request } = url.protocol === "http:" ? http : https;
-    return new Promise((resolve, reject) => {
-      const outgoing = request(url, settings, (response) => {
-        outgoing.setTimeout(0);
-        const status = response.statusCode ?? 0;
-        if (status >= 200 && status < 300) {
-          resolve(response);
-          return;
-        }
-        readAll(response, 1024 * 1024).then((data) => {
-          let refusal: { error?: unknown; code?: unknown; message?: unknown } = {};
-          try {
-            refusal = JSON.parse(data.toString("utf8")) as typeof refusal;
-          } catch {
-            // The status says enough.
+    const send = (): Promise<http.IncomingMessage> =>
+      new Promise((resolve, reject) => {
+        let answered = false;
+        const outgoing = request(url, settings, (response) => {
+          answered = true;
+          outgoing.setTimeout(0);
+          const status = response.statusCode ?? 0;
+          if (status >= 200 && status < 300) {
+            resolve(response);
+            return;
           }
-          const reason = typeof refusal.error === "string" ? refusal.error : undefined;
-          const named = reason !== undefined && REASON.test(reason);
-          const text = typeof refusal.message === "string" ? refusal.message : undefined;
-          const message =
-            (named ? text : (reason ?? text)) ??
-            `Omnesis could not complete this request (${status}).`;
-          const code = typeof refusal.code === "string" ? refusal.code : named ? reason : undefined;
-          reject(new LibraryRefusal(status, code, message, refusal));
-        }, reject);
+          readAll(response, 1024 * 1024).then((data) => {
+            let refusal: { error?: unknown; code?: unknown; message?: unknown } = {};
+            try {
+              refusal = JSON.parse(data.toString("utf8")) as typeof refusal;
+            } catch {
+              // The status says enough.
+            }
+            const reason = typeof refusal.error === "string" ? refusal.error : undefined;
+            const named = reason !== undefined && REASON.test(reason);
+            const text = typeof refusal.message === "string" ? refusal.message : undefined;
+            const message =
+              (named ? text : (reason ?? text)) ??
+              `Omnesis could not complete this request (${status}).`;
+            const code =
+              typeof refusal.code === "string" ? refusal.code : named ? reason : undefined;
+            reject(new LibraryRefusal(status, code, message, refusal));
+          }, reject);
+        });
+        // Applies until the answer starts; a stream may then stay quiet for as long as it likes.
+        outgoing.setTimeout(options.timeoutMs ?? REQUEST_TIMEOUT_MS, () =>
+          outgoing.destroy(new Error("Your library took too long to answer. Try again.")),
+        );
+        outgoing.on("error", (error) => {
+          // The library closes a connection that has waited a few seconds unused. A request
+          // written to one just as it closes fails before the library reads it, so a read is
+          // asked again. Each such failure takes a closed connection out of the pool, and a
+          // new connection is never retried, so this ends.
+          if (
+            outgoing.reusedSocket &&
+            !answered &&
+            RESENDABLE.has(method) &&
+            !signal.aborted &&
+            closedUnderfoot(error)
+          ) {
+            send().then(resolve, reject);
+          } else reject(error);
+        });
+        outgoing.end(body);
       });
-      // Applies until the answer starts; a stream may then stay quiet for as long as it likes.
-      outgoing.setTimeout(options.timeoutMs ?? REQUEST_TIMEOUT_MS, () =>
-        outgoing.destroy(new Error("Your library took too long to answer. Try again.")),
-      );
-      outgoing.on("error", reject);
-      outgoing.end(body);
-    });
+    return send();
   }
 
   #credential(credential: LibraryRequest["credential"]): Record<string, string> {
