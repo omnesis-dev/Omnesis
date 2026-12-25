@@ -325,6 +325,8 @@ export const sources = {
   "sources.add.doneMovedTail": "{fromName} smette di sincronizzarla. Le credenziali non si spostano — se richiede un accesso, accedi su {device} dalla pagina Sorgenti.",
   "sources.add.doneResumedTitle": "Ripresa {id}.",
   "sources.add.doneResumedTail": "{hostName} la sincronizzerà di nuovo al prossimo ciclo.",
+  "sources.add.doneReconnectedTitle": "Nuovo accesso eseguito per {id} su {device}.",
+  "sources.add.doneReconnectedTail": "Era già configurata, quindi i suoi dati e le sue impostazioni restano invariati. La prossima sincronizzazione userà il nuovo accesso.",
   "sources.add.doneRefusedTitle": "{id} lasciata invariata.",
   "sources.add.addAnother": "Aggiungi un'altra sorgente",
   "sources.add.doneBtn": "Fatto",

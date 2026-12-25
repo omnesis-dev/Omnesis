@@ -325,6 +325,8 @@ export const sources = {
   "sources.add.doneMovedTail": "{fromName} stops syncing it. Credentials do not travel with a move — if it needs a sign-in, sign {device} in from the Sources page.",
   "sources.add.doneResumedTitle": "Resumed {id}.",
   "sources.add.doneResumedTail": "{hostName} syncs it again on the next cycle.",
+  "sources.add.doneReconnectedTitle": "Signed in again to {id} on {device}.",
+  "sources.add.doneReconnectedTail": "It was already set up, so its data and settings are unchanged. Its next sync uses the new sign-in.",
   "sources.add.doneRefusedTitle": "Left {id} alone.",
   "sources.add.addAnother": "Add another source",
   "sources.add.doneBtn": "Done",

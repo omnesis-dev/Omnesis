@@ -17,6 +17,7 @@ const api = vi.hoisted(() => ({
   cancelAuthFlow: vi.fn(),
   discoverSourceAccounts: vi.fn(),
   enableSourceMultiDeviceMode: vi.fn(),
+  finalizeReauth: vi.fn(),
   getAdminConfig: vi.fn(),
   getAdminSources: vi.fn(),
   getCredentialsStatus: vi.fn(),
@@ -100,7 +101,14 @@ class FakeEventSource {
   constructor(public url: string) {
     FakeEventSource.opened.push(this);
   }
-  addEventListener() {}
+  private listener: ((event: { data: string }) => void) | null = null;
+  addEventListener(name: string, listener: (event: { data: string }) => void) {
+    if (name === "auth") this.listener = listener;
+  }
+  /** Deliver one sign-in event, as the gateway streams it. */
+  deliver(payload: unknown) {
+    this.listener?.({ data: JSON.stringify(payload) });
+  }
   close() {
     this.closed = true;
   }
@@ -218,6 +226,61 @@ describe("the routed page binds the flow to history", () => {
     expect(host.textContent).toContain("Synthetic notes added.");
     await click("Done");
     expect(router.replaceRoute).toHaveBeenCalledWith("/portal/sources");
+  });
+});
+
+describe("signing in to an account that is already set up", () => {
+  const mailSource = {
+    ...journalSource,
+    id: "mail-synth:maya@example.com",
+    type: "mail-synth",
+    accountId: "maya@example.com",
+  };
+
+  async function signIn(source: Record<string, unknown>) {
+    api.getAdminSources.mockResolvedValue({ items: [source] });
+    await act(async () => render(h(AddSourcePage, { sourceType: "mail-synth" }), host));
+    await settle();
+    // What is configured loads before the type's flow starts.
+    await settle();
+    expect(FakeEventSource.opened).toHaveLength(1);
+    await act(async () =>
+      FakeEventSource.opened[0].deliver({
+        type: "complete",
+        ok: true,
+        accountId: "maya@example.com",
+      }),
+    );
+    await settle();
+    await settle();
+  }
+
+  test("reads as a renewed connection, and the running source picks it up", async () => {
+    api.finalizeReauth.mockResolvedValue({});
+    await signIn(mailSource);
+    expect(api.finalizeReauth).toHaveBeenCalledWith({
+      deviceId: "studio",
+      providerType: "synthetic",
+      accountId: "maya@example.com",
+    });
+    expect(host.textContent).toContain("Signed in again to mail-synth:maya@example.com");
+    expect(host.querySelector(".sources-banner-v2.error")).toBeNull();
+    expect(api.addSource).not.toHaveBeenCalled();
+  });
+
+  test("a source that could not pick the sign-in up, or is paused, still says so", async () => {
+    api.finalizeReauth.mockRejectedValue(new Error("The collector is offline"));
+    await signIn(mailSource);
+    expect(host.querySelector(".sources-banner-v2.error")?.textContent).toContain(
+      "The collector is offline",
+    );
+
+    await act(() => render(null, host));
+    FakeEventSource.opened = [];
+    api.finalizeReauth.mockClear();
+    await signIn({ ...mailSource, enabled: false });
+    expect(api.finalizeReauth).not.toHaveBeenCalled();
+    expect(host.textContent).toContain("resume it from the Sources page");
   });
 });
 

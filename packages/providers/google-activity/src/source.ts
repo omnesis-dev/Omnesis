@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { extname } from "node:path";
 import { randomUUID } from "node:crypto";
 import { createLogger } from "@omnesis/core";
 import { SyncError } from "@omnesis/types";
@@ -16,7 +17,7 @@ import {
 } from "./resources.js";
 import { Staging } from "./staging.js";
 import { emptyCursor } from "./state.js";
-import { earliestEnd, renewalUrl, sharedResources } from "./tokens.js";
+import { earliestEnd, endsSoon, renewalUrl, sharedResources } from "./tokens.js";
 import type { DocumentContext } from "./itemized.js";
 import type { GoogleActivityCursor, ResourceState } from "./state.js";
 import type { Resource } from "./resources.js";
@@ -47,8 +48,6 @@ const JOB_ABANDON_MS = 8 * DAY_MS;
 const MAX_RETRIES = 3;
 /** Documents one page rebuilds. */
 const DOCUMENTS_PER_PAGE = 25;
-/** The owner is told about the consent's end this long ahead. */
-const CONSENT_NOTICE_MS = 30 * DAY_MS;
 
 const COVERAGE_DETAIL =
   "Google exports what it still holds. Activity from before its history settings were " +
@@ -361,9 +360,11 @@ export class GoogleActivitySource {
     const chunks = await writer.finish();
     const job = state.job;
     const label = resourceLabel(resource);
+    // Their types only: a map or a list can carry a private name.
+    const types = [...new Set(otherNames.map((name) => extname(name) || "no extension"))].join(" ");
     log.info(
       `Read the ${resource} export: ${totals.kept} records kept, ${totals.readFiles} files ` +
-        `read, ${totals.otherFiles} passed over`,
+        `read, ${totals.otherFiles} passed over${types ? ` (${types})` : ""}`,
     );
 
     if (totals.readFiles === 0 && totals.otherFiles > 0) {
@@ -436,9 +437,7 @@ export class GoogleActivitySource {
    */
   private consentIssue(grant: StoredGrant, now: Date): SyncIssue[] {
     const end = earliestEnd(grant.consents);
-    if (!end) return [];
-    const left = Date.parse(end) - now.getTime();
-    if (!(left > 0 && left <= CONSENT_NOTICE_MS)) return [];
+    if (!end || !endsSoon(grant.consents, now) || Date.parse(end) <= now.getTime()) return [];
     const until = end.slice(0, 10);
     return [
       {

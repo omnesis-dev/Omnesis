@@ -64,6 +64,15 @@ export function sharedResources(consents: readonly Consent[]): Resource[] {
   );
 }
 
+/** How long before a consent ends the owner is asked to extend it. */
+const CONSENT_NOTICE_MS = 30 * 24 * 60 * 60 * 1000;
+
+/** Whether the first consent to end does so soon enough to act on. */
+export function endsSoon(consents: readonly Consent[], now: Date): boolean {
+  const end = earliestEnd(consents);
+  return end !== undefined && Date.parse(end) - now.getTime() <= CONSENT_NOTICE_MS;
+}
+
 /** When the first of the account's consents ends, if Google said. */
 export function earliestEnd(consents: readonly Consent[]): string | undefined {
   return consents

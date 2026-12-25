@@ -58,6 +58,7 @@ import {
   resolveSourceAccount,
   updateSourceMemberConfig,
   validateSourceParam,
+  finalizeReauth,
 } from "../api.js";
 import { refreshSourceMeta, sourceIcon } from "../lib/format.js";
 import { navigate, replaceRoute } from "../lib/router.js";
@@ -616,6 +617,7 @@ export function AddSourceFlow({
       onAccount: (accountId, accountIds) => {
         const ctx = flowContextRef.current;
         if (!ctx.descriptor) return;
+        ctx.signedIn = accountIds ?? [accountId];
         const choice = signInAccountsChoice(
           ctx.descriptor.id,
           accountIds ?? [accountId],
@@ -1232,9 +1234,29 @@ export function AddSourceFlow({
     const device = { id: deviceId, name: deviceName(devices, deviceId) };
     const { fresh, configured } = splitConfiguredAccounts(d.id, accounts, registeredSources);
     const joined = [];
+    const reconnected = [];
     const refused = [];
     for (const source of configured) {
       const choice = describeAccountChoice(source, deviceId, devices);
+      // Signing in to an account this device already syncs renews its
+      // connection; the running source is told to pick the new one up.
+      if (
+        choice.kind === "member" &&
+        !choice.paused &&
+        flowContextRef.current.signedIn?.includes(source.accountId)
+      ) {
+        try {
+          await finalizeReauth({
+            deviceId,
+            providerType: d.provider.id,
+            accountId: source.accountId,
+          });
+          reconnected.push({ source, device });
+        } catch (e) {
+          refused.push({ sourceId: source.id, reason: errorText(e) });
+        }
+        continue;
+      }
       const memberConfig = memberConfigForDescriptor(d, collectedParams);
       const desiredMode = d.multiDeviceMode ?? "exclusive";
       if (
@@ -1288,13 +1310,19 @@ export function AddSourceFlow({
     onAdded?.([
       ...sourceIds,
       ...joined.map((j) => j.source.id),
+      ...reconnected.map((r) => r.source.id),
     ]);
-    if (sourceIds.length === 0 && joined.length === 0 && refused.length === 0) {
+    if (
+      sourceIds.length === 0 &&
+      joined.length === 0 &&
+      reconnected.length === 0 &&
+      refused.length === 0
+    ) {
       setFlowNotice(`${d.name} is already configured on ${device.name}.`);
       setStep("notice");
       return;
     }
-    setFinalResult({ sourceIds, joined, refused });
+    setFinalResult({ sourceIds, joined, reconnected, refused });
     setStep("done");
   }
 
@@ -1959,6 +1987,7 @@ function DoneStep({ descriptor, result, onAddAnother, onClose }) {
   const moved = result?.moved || null;
   const resumed = result?.resumed || null;
   const updated = result?.updated || [];
+  const reconnected = result?.reconnected || [];
   const refused = result?.refused || [];
   return html`
     <div class="add-source-form">
@@ -1983,6 +2012,12 @@ function DoneStep({ descriptor, result, onAddAnother, onClose }) {
         <div class="sources-banner-v2 info add-source-done" key=${entry.source.id}>
           <strong>${tRich("sources.add.doneUpdatedTitle", { id: html`<code>${entry.source.id}</code>`, device: entry.device.name })}</strong>
           ${" "}${t("sources.add.doneUpdatedTail")}
+        </div>
+      `)}
+      ${reconnected.map((entry) => html`
+        <div class="sources-banner-v2 info add-source-done" key=${entry.source.id}>
+          <strong>${tRich("sources.add.doneReconnectedTitle", { id: html`<code>${entry.source.id}</code>`, device: entry.device.name })}</strong>
+          ${" "}${t("sources.add.doneReconnectedTail")}
         </div>
       `)}
       ${moved && html`

@@ -262,6 +262,47 @@ test("a single export offered on top of a working connection leaves that connect
   expect((await readGrant(configDir, ACCOUNT))?.consents).toHaveLength(1);
 });
 
+test("reconnecting before the access ends finishes once Google reports it extended", async () => {
+  const configDir = tempDir();
+  await writeClient(configDir);
+  // Something was left unticked; reconnecting does not ask for it again.
+  await writeTestGrant(configDir, { consentExpiresAt: "2026-12-30T00:00:00.000Z" });
+  const google = new FakeGoogle();
+  const refreshed = (days: number) => ({
+    status: 200,
+    body: {
+      access_token: "access-2",
+      expires_in: 3600,
+      refresh_token_expires_in: days * 24 * 60 * 60,
+    },
+  });
+  google.refreshResponse = refreshed(9);
+  const { session, asked, shown } = scriptedSession({
+    configDir,
+    accountId: ACCOUNT,
+    answer: byHand,
+  });
+
+  const waiting = { fetch: google.fetch, renewalPollMs: 5, timeoutMs: 20 };
+  expect((await failureOf(authenticateWith(session, waiting))).code).toBe("timeout");
+
+  const run = authenticateWith(session, { ...waiting, timeoutMs: 5000 });
+  setTimeout(() => (google.refreshResponse = refreshed(180)), 30);
+  expect((await run).accounts[0]?.state).toEqual({
+    status: "connected",
+    expiresAt: "2027-06-18T12:00:00.000Z",
+  });
+  expect(asked).toEqual([]);
+  expect(shown[0]).toMatchObject({
+    kind: "redirect",
+    via: "elsewhere",
+    url: "https://myaccount.google.com/connections/link?project_number=123456789012",
+  });
+  expect((await readGrant(configDir, ACCOUNT))?.consents).toMatchObject([
+    { refreshToken: "refresh-1", consentExpiresAt: "2027-06-18T12:00:00.000Z" },
+  ]);
+});
+
 test("an account that shares everything is not sent to Google again", async () => {
   const configDir = tempDir();
   await writeClient(configDir);

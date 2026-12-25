@@ -12,6 +12,7 @@ import {
   TOKEN_ENDPOINT,
   applyTokenResponse,
   earliestEnd,
+  endsSoon,
   loadClientCredentials,
   postTokenForm,
   readGrant,
@@ -33,6 +34,7 @@ const CALLBACK_PATH = "/oauth2callback";
 /** How long the loopback listener waits for the browser before giving up. */
 const AUTH_TIMEOUT_MS = 5 * 60 * 1000;
 /** A consent shorter than this is worth a word at connect time. */
+const RENEWAL_POLL_MS = 15_000;
 const SHORT_CONSENT_MS = 60 * 24 * 60 * 60 * 1000;
 
 const ACCOUNT_PATTERN = "^[^\\s@/\\\\]+@[^\\s@/\\\\]+\\.[^\\s@/\\\\]+$";
@@ -45,6 +47,7 @@ export interface AuthenticateDeps {
   /** The loopback port to listen on. Defaults to any free one. */
   port?: number;
   timeoutMs?: number;
+  renewalPollMs?: number;
 }
 
 const ACCOUNT_CHALLENGE: FieldsChallenge = {
@@ -266,6 +269,37 @@ async function workingConsents(
   return working;
 }
 
+/**
+ * Send the owner to extend consents that end soon, and wait until Google
+ * reports the later end. Google extends an existing consent only on its own
+ * page, which sends nothing back here.
+ */
+async function renewed(
+  session: AuthSession,
+  consents: readonly Consent[],
+  url: string,
+  options: Parameters<typeof refreshConsent>[1],
+  timing: { pollMs: number; timeoutMs: number },
+): Promise<Consent[]> {
+  session.show({
+    kind: "redirect",
+    via: "elsewhere",
+    title: "Extend the access at Google",
+    instructions:
+      "Open this page while signed in to the same Google account and extend the access by " +
+      "180 days. This screen continues by itself once Google confirms it.",
+    url,
+  });
+  for (let waited = 0; waited < timing.timeoutMs; waited += timing.pollMs) {
+    await new Promise((resolve) => setTimeout(resolve, timing.pollMs));
+    const latest = await workingConsents(consents, options);
+    if (latest.length === consents.length && !endsSoon(latest, options.now())) return latest;
+  }
+  throw new AuthFailure("timeout", "Google has not reported a later end date for this access.", {
+    remedy: `The connection still works until it ends. Extend it at ${url}, then try again.`,
+  });
+}
+
 function connected(accountId: string, consents: Consent[], notices: AuthNotice[]): AuthResult {
   const expiresAt = earliestEnd(consents);
   return {
@@ -307,12 +341,14 @@ export async function authenticateWith(
   const accountId = await resolveAccount(session);
 
   const previous = await readGrant(configDir, accountId).catch(() => null);
-  const working = await workingConsents(previous?.consents ?? [], {
+  const refreshing = {
     configDir,
     fetch: fetchImpl,
     now: () => session.host.now(),
     ...(deps.tokenEndpoint ? { tokenEndpoint: deps.tokenEndpoint } : {}),
-  });
+  };
+  const stored = previous?.consents ?? [];
+  const working = await workingConsents(stored, refreshing);
   const connectedAt = previous?.connectedAt ?? session.host.now().toISOString();
   const save = async (consents: Consent[]): Promise<void> => {
     try {
@@ -323,6 +359,17 @@ export async function authenticateWith(
   };
   const shared = sharedResources(working);
   const missing = RESOURCES.filter((resource) => !shared.includes(resource));
+  // Reconnecting an account whose consents all still work is about their end
+  // date, whatever was left unticked; adding it again is about what is missing.
+  const reconnecting = session.accountId !== undefined && working.length === stored.length;
+  if (endsSoon(working, session.host.now()) && (reconnecting || missing.length === 0)) {
+    const extended = await renewed(session, working, renewalUrl(creds.clientId), refreshing, {
+      pollMs: deps.renewalPollMs ?? RENEWAL_POLL_MS,
+      timeoutMs: deps.timeoutMs ?? AUTH_TIMEOUT_MS,
+    });
+    await save(extended);
+    return connected(accountId, extended, []);
+  }
   if (missing.length === 0) {
     await save(working);
     return connected(accountId, working, [
