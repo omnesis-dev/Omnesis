@@ -234,6 +234,9 @@ describe("worker module graphs", () => {
       "packages/core/src/atomic-write.ts",
       "packages/core/src/security-files.ts",
       "packages/core/src/windows-private-file.ts",
+      // The watchdog logs a stall that is still running; the logger imports only builtins.
+      "packages/core/src/subpath/logger.ts",
+      "packages/core/src/logger.ts",
     ]);
     for (const entry of [
       join(REPO, "packages/core/src/subpath/private-files.ts"),

@@ -50,6 +50,16 @@ One gap can hold several pieces of work back to back: timers that fall due toget
 event loop stalled 27543ms in backgroundJobs.refresh at listSources (packages/gateway/src/data/repositories/SourceRepository.ts:346) (sampled in statusCache.refreshDb)
 ```
 
+A stall line is written when the loop turns again, so a main thread that never returns, such as one waiting on a child program that does not exit, would leave nothing. Once a stall has lasted 10 seconds, and again each time its length doubles, the watchdog thread writes a line of its own while it continues, naming what the main thread is in at that moment and the asynchronous activities in flight:
+
+```
+Main thread blocked for 10s and counting, in unmarked work; in flight: startup.privacyPolicy
+```
+
+It goes to the log file directly. A worker thread's console output is relayed through the main thread, so the line reaches the console only once the main thread turns again; read the log file for it.
+
+The opposite case, a startup that waits on something that never answers while the loop keeps turning, has no stall at all. While the gateway is still starting, it logs every 20 seconds which startup steps are running and which marked activities are in flight (`Startup still running after 40s: between steps; waiting on startup.privacyPolicy`); the awaited startup steps carry `startup.*` marks for this. `scripts/synth-gateway.sh` tells the two cases apart when a gateway does not become ready: it asks the startup status at `/.well-known/omnesis-startup`, reports a request that gets no answer within 5 seconds as a blocked main thread, and prints the end of the log file.
+
 A snapshot during which the main thread moved from one activity to another within the gap is discarded, since its code belongs to neither. A snapshot both taken in another activity and taken late, described below, carries both notes, as in `(sampled in statusCache.refreshDb, 2.0s in)`.
 
 A snapshot has three limits:
@@ -69,6 +79,7 @@ An activity is a code-chosen label set with `withActivity(name, fn)` from `obser
 - agent sessions mark their own entry points through a hook the gateway installs at boot (`setActivityMarker` in `@omnesis/agent`): a turn is in flight as `agent.turn`, a tool call runs as `agent.tool <tool name>`, the fan-out of each session event as `agent.event`, and each message from a Codex app-server or Claude Code child as `agent.codex.message` or `agent.claudeCode.message`. Writing a conversation's transcript is `agent.persistConversation`, and looking up the document a cited analytics record belongs to (for `cite_record` or `trace_connections`) is `agent.recordCitation`;
 - a Brain run executes as `brain.run <kind>`, the detached note-agent drain and interest embedding pass as `noteAgent.drain` and `interest.embedBacklog`;
 - push wake dispatch, a removed source's sweep and realtime voice events carry `push.dispatch`, `sources.sweepRemoved`, `realtime.upstream` and `realtime.client`.
+- the startup steps the gateway awaits carry `startup.analytics`, `startup.privacyPolicy`, `startup.historyCleanup` and `startup.agent`; the privacy policy's file mirror write and the agent's recovery of interrupted Answer state carry `privacyPolicy.writeMirror` and `agent.recoverPrivacyState`.
 
 Code after an `await` runs under no synchronous mark, whoever started it: an `async` entry point is named by its in-flight slot from then on. A stretch of work that matters on its own after an `await` can be wrapped where it runs. Some of these hold their in-flight slot for minutes — an agent turn, a Brain run, a source sweep — so while the agent is busy they appear among the in-flight candidates of most stalls; that makes them leads, not verdicts. There are 64 slots, and work started while all are taken goes untracked.
 
