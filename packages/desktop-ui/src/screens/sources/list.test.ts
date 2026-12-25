@@ -314,6 +314,56 @@ describe("a source that needs its owner", () => {
     expect(ui.page.name).toBe("source-settings");
   });
 
+  it("keeps what is wrong in its place while the source tries again", async () => {
+    const card = `source-problem-mail:local-${HERE}`;
+    const says = (report: object): Promise<void> => {
+      library.health = [{ sourceId: "mail:local", deviceId: HERE, ...report }];
+      return pass(ui, 15_000);
+    };
+    library.sources = [source("mail"), source("notes")];
+    library.health = [
+      { sourceId: "mail:local", deviceId: HERE, state: "error", errorMessage: "It broke." },
+    ];
+    await open();
+    const { props } = ui.get(card);
+    await says({ state: "syncing" });
+    await says({ state: "syncing", progress: { phase: "Connecting" } });
+    expect(ui.get(card).props).toEqual(props);
+    expect(state("mail:local")).toBe("Needs attention");
+    await says({ state: "syncing", progress: { processed: 3 } });
+    expect(ui.find(card)).toBeUndefined();
+    expect(state("mail:local")).toBe("Collecting");
+    await says({ state: "error", errorMessage: "It broke." });
+    expect(ui.get(card)).toBeDefined();
+    await says({ state: "syncing" });
+    await says({ state: "synced" });
+    expect(ui.find(card)).toBeUndefined();
+    await says({ state: "syncing" });
+    expect(ui.find(card)).toBeUndefined();
+  });
+
+  it("keeps a missing permission through an attempt, and drops a lost sign-in once one starts", async () => {
+    const both = (...states: string[]): Record<string, unknown>[] =>
+      ["mail", "notes"].map((type, index) => ({
+        sourceId: `${type}:local`,
+        state: "syncing",
+        members: [{ sourceId: `${type}:local`, deviceId: HERE, state: states[index] }],
+      }));
+    library.sources = [source("mail"), source("notes")];
+    library.health = both("needs-auth", "permission-degraded");
+    await open();
+    expect([state("mail:local"), state("notes:local")]).toEqual([
+      "Sign in again",
+      "Needs permission",
+    ]);
+    library.health = both("syncing", "syncing");
+    await pass(ui, 15_000);
+    expect([state("mail:local"), state("notes:local")]).toEqual(["Collecting", "Needs permission"]);
+    library.health = both("synced", "synced");
+    await pass(ui, 15_000);
+    expect(state("notes:local")).not.toBe("Needs permission");
+  });
+
   it("waits half an hour before a lost connection becomes a problem", async () => {
     library.sources = [source("steps")];
     library.health = [
