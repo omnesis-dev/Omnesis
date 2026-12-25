@@ -185,6 +185,7 @@ describe("Nx change selection", () => {
       "packages/gateway/src/http/schemas/notes.ts",
     ])
       expect(behavioralBundles([path]), path).toContain("ingestion-providers");
+    expect(behavioralBundles(["packages/gateway/src/share-links/render.ts"])).toContain("portal");
     expect(behavioralBundles(["packages/gateway/src/shares/service.ts"])).toEqual(
       expect.arrayContaining(["ios-e2e", "android-e2e"]),
     );

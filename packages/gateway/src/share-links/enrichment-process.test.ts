@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { existsSync } from "node:fs";
+import { chromium } from "playwright-core";
 import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
 import {
   HostedProcessLauncher,
@@ -177,43 +179,52 @@ it("cancels a live extractor on partial output without starting any fallback", a
   expect(requests).toEqual([]);
 }, 45_000);
 
-it("runs an inline-only public page in the sandboxed worker and keeps static text on unsupported hosts", async () => {
-  const workers: ProcessResult[] = [];
-  setProcessLauncher({
-    async run(command, args, opts) {
-      const result = await host.run(command, args, opts);
-      workers.push(result);
-      return result;
-    },
-  });
+// The ordinary unit runners may have only a distro Chromium installer shim.
+// In CI the portal job explicitly runs this case after provisioning Playwright.
+const executable = chromium.executablePath();
+it.runIf(existsSync(executable) || process.env.OMNESIS_TEST_SHARE_BROWSER === "1")(
+  "runs an inline-only public page in the sandboxed worker and keeps static text on unsupported hosts",
+  async () => {
+    expect(existsSync(executable)).toBe(true);
+    vi.stubEnv("OMNESIS_SHARE_CHROMIUM_BIN", executable);
+    const workers: ProcessResult[] = [];
+    setProcessLauncher({
+      async run(command, args, opts) {
+        const result = await host.run(command, args, opts);
+        workers.push(result);
+        return result;
+      },
+    });
 
-  const shell = "Preparing the workshop";
-  const expanded =
-    "Mark a circle on a level surface. Aim the edge north and check the position of the shadow at noon. Leave enough room for the afternoon markers.";
-  const html = `<html><head><title>Workshop</title></head><body>
+    const shell = "Preparing the workshop";
+    const expanded =
+      "Mark a circle on a level surface. Aim the edge north and check the position of the shadow at noon. Leave enough room for the afternoon markers.";
+    const html = `<html><head><title>Workshop</title></head><body>
     <article>${shell}</article>
     <script>document.querySelector("article").textContent = ${JSON.stringify(expanded)};</script>
   </body></html>`;
-  const saved = await enrichShareLink("https://pages.example.org/workshop", options, {
-    read: (url, limits) =>
-      readPublic(url, limits, {
-        resolve: () => Promise.resolve([{ address: "8.8.8.8", family: 4 as const }]),
-        get: () => Promise.resolve({ url, type: "text/html", body: Buffer.from(html) }),
-      }),
-  });
+    const saved = await enrichShareLink("https://pages.example.org/workshop", options, {
+      read: (url, limits) =>
+        readPublic(url, limits, {
+          resolve: () => Promise.resolve([{ address: "8.8.8.8", family: 4 as const }]),
+          get: () => Promise.resolve({ url, type: "text/html", body: Buffer.from(html) }),
+        }),
+    });
 
-  expect(workers).toHaveLength(2);
-  expect(workers[0]?.exitCode).toBe(0);
-  const browser = workers[1]!;
-  expect(browser.failure).toBeUndefined();
-  if (browser.exitCode === 0) {
-    expect(saved).toEqual({ status: "ok", title: "Workshop", text: expanded });
-    return;
-  }
-  // Some unit hosts have no Playwright browser, or prohibit sandbox user
-  // namespaces. A parser crash, timeout or failed page evaluation must fail.
-  expect(browser.stderr).toMatch(
-    /Executable doesn't exist at|Chromium sandboxing failed|No usable sandbox|Failed to move to new namespace|Running as root without --no-sandbox|Host system is missing dependencies|error while loading shared libraries/u,
-  );
-  expect(saved).toEqual({ status: "ok", title: "Workshop", text: shell });
-}, 60_000);
+    expect(workers).toHaveLength(2);
+    expect(workers[0]?.exitCode).toBe(0);
+    const browser = workers[1]!;
+    expect(browser.failure).toBeUndefined();
+    if (browser.exitCode === 0) {
+      expect(saved).toEqual({ status: "ok", title: "Workshop", text: expanded });
+      return;
+    }
+    // Some hosts prohibit sandbox user namespaces. Missing dependencies,
+    // a parser crash, timeout or failed page evaluation must fail.
+    expect(browser.stderr).toMatch(
+      /Chromium sandboxing failed|No usable sandbox|Failed to move to new namespace|Running as root without --no-sandbox/u,
+    );
+    expect(saved).toEqual({ status: "ok", title: "Workshop", text: shell });
+  },
+  60_000,
+);

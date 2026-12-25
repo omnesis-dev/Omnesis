@@ -445,7 +445,10 @@ const areas = [
   },
   { test: (p) => p.startsWith("extension/"), bundles: ["browser-capture"] },
   {
-    test: (p) => p.startsWith("packages/gateway/portal/") || isGatewayHttpContract(p),
+    test: (p) =>
+      p.startsWith("packages/gateway/portal/") ||
+      p.startsWith("packages/gateway/src/share-links/") ||
+      isGatewayHttpContract(p),
     bundles: ["portal"],
   },
   {
