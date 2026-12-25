@@ -151,9 +151,15 @@ LIVE_SUITES=(
   GatewayLiveE2EAccessTests
   GatewayLiveE2ESettingsTests
   GatewayLiveE2EFindingTests
+  GatewayLiveE2EPhotosTests
   GatewayLiveE2EAddSourceTests
   GatewayLiveE2ESourceAdminTests
 )
+# The photo suite reads the simulator's own library, and nobody is there to
+# answer the permission prompt.
+SIMULATOR="$(sed -nE 's/.*(^|,)(id|name)=([^,]+).*/\3/p' <<<"$DEST")"
+xcrun simctl bootstatus "$SIMULATOR" -b >/dev/null
+xcrun simctl privacy "$SIMULATOR" grant photos "$("$ROOT/scripts/ios-resolved-bundle-id.sh" Omnesis)"
 echo "→ Running the live suites against the gateway…"
 # Hand the URL + token to the simulator's test process via a file at a
 # host-readable path. xcodebuild doesn't propagate env vars into the

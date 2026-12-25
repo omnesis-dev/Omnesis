@@ -97,6 +97,7 @@ let package = Package(
                 "GatewayLiveE2EAccessTests.swift",
                 "GatewayLiveE2EAddSourceTests.swift",
                 "GatewayLiveE2EFindingTests.swift",
+                "GatewayLiveE2EPhotosTests.swift",
                 "GatewayLiveE2EPoliciesTests.swift",
                 "GatewayLiveE2ESettingsTests.swift",
                 "GatewayLiveE2ESourceAdminTests.swift",
