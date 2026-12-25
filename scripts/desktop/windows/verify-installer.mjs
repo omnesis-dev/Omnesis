@@ -50,6 +50,17 @@ const runningIn = (folder) =>
     ),
   );
 
+/** What a program that this process starts inherits. */
+const workingFolderOf = (id) =>
+  execFileSync(
+    "powershell.exe",
+    [
+      ...["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass"],
+      ...["-File", join(import.meta.dirname, "working-folder.ps1"), "-Id", String(id)],
+    ],
+    { encoding: "utf8" },
+  ).trim();
+
 const windowOf = (id) => powershell(`(Get-Process -Id ${id}).MainWindowTitle`).trim();
 
 function registered() {
@@ -92,9 +103,9 @@ export async function verifyInstaller(installer) {
   const library = join(local, "Omnesis Desktop");
   if (registered() || existsSync(folder) || existsSync(library))
     throw new Error("This account already has Omnesis or a library of it");
-  const run = (program, args) =>
-    execFileSync(program, args, { env: environment, stdio: "inherit", timeout: 15 * 60_000 });
-  const install = () => run(installer, [...SILENT, `/LOG=${installer}.log`]);
+  const run = (program, args, cwd) =>
+    execFileSync(program, args, { cwd, env: environment, stdio: "inherit", timeout: 15 * 60_000 });
+  const install = (cwd) => run(installer, [...SILENT, `/LOG=${installer}.log`], cwd);
 
   install();
   if (!registered() || !existsSync(shortcut))
@@ -104,9 +115,16 @@ export async function verifyInstaller(installer) {
   if (runningIn(folder).length > 0)
     throw new Error("A silent installation opened the application, or left a program running");
 
-  spawn(join(folder, SHELL_PROGRAM), [], { env: environment, stdio: "ignore" }).unref();
+  // The shortcut starts the application in its own folder.
+  spawn(join(folder, SHELL_PROGRAM), [], {
+    cwd: folder,
+    env: environment,
+    stdio: "ignore",
+  }).unref();
   const before = await openedWindow(folder);
-  install();
+  // As when the application opens the installer of an update: Windows moves no folder that a
+  // running program, such as this installer, works in.
+  install(workingFolderOf(before));
   const after = await openedWindow(folder);
   if (after === before) throw new Error("The update did not replace the running application");
   expectGone([`${folder}.previous`]);
