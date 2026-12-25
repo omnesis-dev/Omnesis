@@ -13,25 +13,43 @@ journeys=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 package=$(dirname "$journeys")
 root=$(cd "$package/../.." && pwd)
 
-# The application leads its own group, including its interface and library. The launcher
-# has exited, so we cannot use wait. Allow the group to flush logs before copying them.
+# Everything that runs in a home this script made. A library started without systemd leads a group of
+# its own, so that it outlives the application; its home is what still tells it apart.
+home_processes() {
+  grep -lzs "^HOME=$OMNESIS_JOURNEYS_STATE/home\\." /proc/[0-9]*/environ | cut -d/ -f3 || true
+}
+
+# The application leads its own group, including its interface. The launcher has exited, so we
+# cannot use wait. Allow everything to flush logs before copying them.
 stop_application() {
-  local pid signal i
+  local pid signal i left
   [[ -f $OMNESIS_JOURNEYS_STATE/pid ]] || return 0
   pid=$(<"$OMNESIS_JOURNEYS_STATE/pid")
   [[ $pid =~ ^[1-9][0-9]+$ && $pid != 1 ]] || return 1
   for signal in TERM KILL; do
-    kill "-$signal" -- "-$pid" 2>/dev/null || true
-    for ((i = 0; i < 60; i++)); do
-      if ! kill -0 -- "-$pid" 2>/dev/null; then
+    left=$(home_processes)
+    # shellcheck disable=SC2086 # One argument for each process.
+    kill "-$signal" -- "-$pid" $left 2>/dev/null || true
+    for ((i = 0; i < 200; i++)); do
+      if ! kill -0 -- "-$pid" 2>/dev/null && [[ -z $(home_processes) ]]; then
         rm -f "$OMNESIS_JOURNEYS_STATE/pid"
         return 0
       fi
       sleep 0.05
     done
   done
-  echo "The desktop process group did not stop." >&2
+  echo "The desktop application or its library did not stop." >&2
   return 1
+}
+
+# What is left behind is a temporary folder: it never changes whether the journeys passed.
+remove_state() {
+  local i
+  for ((i = 0; i < 20; i++)); do
+    rm -rf "$OMNESIS_JOURNEYS_STATE" 2>/dev/null && return 0
+    sleep 0.1
+  done
+  echo "Left $OMNESIS_JOURNEYS_STATE behind: something still writes to it." >&2
 }
 
 case ${1:-} in
@@ -80,7 +98,7 @@ output=${1:?Name a folder for the pictures.}
 shift
 export OMNESIS_JOURNEYS_STATE
 OMNESIS_JOURNEYS_STATE=$(mktemp -d)
-trap 'stop_application; rm -rf "$OMNESIS_JOURNEYS_STATE"' EXIT
+trap 'stop_application; remove_state' EXIT
 node -e '
   const [script, state, library] = process.argv.slice(1);
   const start = (kind) => [script, "start", kind];
