@@ -67455,60 +67455,60 @@
         }
       }
     },
-    "New pictures are covered. Pictures from before need to be fetched again from each source. Nothing is deleted.": {
+    "New pictures are included automatically. Pictures from before need to be fetched again from each source. Nothing is deleted.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Neue Bilder sind abgedeckt. Frühere Bilder müssen aus jeder Quelle erneut abgerufen werden. Es wird nichts gelöscht."
+            "value": "Neue Bilder werden automatisch einbezogen. Frühere Bilder müssen aus jeder Quelle erneut abgerufen werden. Es wird nichts gelöscht."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Las imágenes nuevas ya están cubiertas. Las anteriores deben volver a obtenerse de cada fuente. No se borra nada."
+            "value": "Las imágenes nuevas se incluyen automáticamente. Las anteriores deben volver a obtenerse de cada fuente. No se borra nada."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Les nouvelles images sont prises en charge. Celles d’avant doivent être récupérées à nouveau depuis chaque source. Rien n’est supprimé."
+            "value": "Les nouvelles images sont incluses automatiquement. Celles d’avant doivent être récupérées à nouveau depuis chaque source. Rien n’est supprimé."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Le nuove immagini sono già incluse. Quelle precedenti vanno recuperate di nuovo da ogni sorgente. Non viene eliminato nulla."
+            "value": "Le nuove immagini vengono incluse automaticamente. Quelle precedenti vanno recuperate di nuovo da ogni sorgente. Non viene eliminato nulla."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "新しい画像は対象になっています。以前の画像は、ソースごとに取得し直す必要があります。何も削除されません。"
+            "value": "新しい画像は自動的に対象になります。以前の画像は、ソースごとに取得し直す必要があります。何も削除されません。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "새 이미지는 이미 포함됩니다. 이전 이미지는 각 소스에서 다시 가져와야 합니다. 아무것도 삭제되지 않습니다."
+            "value": "새 이미지는 자동으로 포함됩니다. 이전 이미지는 각 소스에서 다시 가져와야 합니다. 아무것도 삭제되지 않습니다."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "As novas imagens já estão incluídas. As anteriores precisam ser buscadas de novo em cada fonte. Nada é excluído."
+            "value": "As novas imagens são incluídas automaticamente. As anteriores precisam ser buscadas de novo em cada fonte. Nada é excluído."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Новые изображения уже учитываются. Прежние нужно заново получить из каждого источника. Ничего не удаляется."
+            "value": "Новые изображения добавляются автоматически. Прежние нужно заново получить из каждого источника. Ничего не удаляется."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "新图片已包含在内。之前的图片需要从每个数据源重新获取。不会删除任何内容。"
+            "value": "新图片会自动包含在内。之前的图片需要从每个数据源重新获取。不会删除任何内容。"
           }
         }
       }

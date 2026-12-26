@@ -146,7 +146,8 @@ public enum PictureCopy {
 
     public static var olderIntroduction: String {
         String(localized: """
-        New pictures are covered. Pictures from before need to be fetched again from each source. Nothing is deleted.
+        New pictures are included automatically. Pictures from before need to be fetched again from each source. \
+        Nothing is deleted.
         """)
     }
 
