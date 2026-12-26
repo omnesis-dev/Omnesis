@@ -69,8 +69,10 @@ class FakeImapClient implements ImapClient {
           .map((row) => row.uid),
       );
     }
-    const first = Number(query.uid?.split(":", 1)[0] ?? 1);
-    return Promise.resolve(rows.filter((row) => row.uid >= first).map((row) => row.uid));
+    const [first = 1, last = Infinity] = (query.uid?.split(":") ?? []).map(Number);
+    return Promise.resolve(
+      rows.filter((row) => row.uid >= first && row.uid <= last).map((row) => row.uid),
+    );
   }
 
   readonly fetchLimits: number[] = [];
@@ -1332,6 +1334,149 @@ describe("ImapEmailSource", () => {
     expect(infos[0]).toMatchObject({ extracted: false, reason: "no-text" });
     // Still named: the enumeration is a superset of what exists.
     expect(result.presentExternalIds?.some((id) => id.includes("/att/"))).toBe(true);
+  });
+
+  describe("a resync limited to pictures or PDFs", () => {
+    const signal = new AbortController().signal;
+    const photo = { part: "2", filename: "photo.jpg", mimeType: "image/jpeg", size: 90_000 };
+    const lease = { part: "3", filename: "lease.pdf", mimeType: "application/pdf", size: 5_000 };
+    const mail = (uid: number, attachments?: ImapAttachmentPart[]) => ({
+      ...message(uid, "2026-08-02T09:00:00.000Z", `Mail ${uid}`, "Hello."),
+      ...(attachments ? { attachments } : {}),
+    });
+
+    function account(mailboxes: Record<string, ImapMessage[]>) {
+      const client = new FakeImapClient(
+        Object.keys(mailboxes).map((path) => ({ path, flags: new Set<string>() })),
+        Object.fromEntries(
+          Object.entries(mailboxes).map(([path, rows]) => [
+            path,
+            { uidValidity: "41", uidNext: Math.max(0, ...rows.map((row) => row.uid)) + 1 },
+          ]),
+        ),
+        mailboxes,
+      );
+      for (const rows of Object.values(mailboxes)) {
+        for (const row of rows) {
+          for (const part of row.attachments ?? [])
+            client.attachmentData[`${row.uid}:${part.part}`] = new Uint8Array([row.uid]);
+        }
+      }
+      return client;
+    }
+    function sourceOf(
+      client: FakeImapClient,
+      pictures?: SourcePictures,
+      extractAttachment: AttachmentExtractFn = vi.fn(),
+    ) {
+      return new ImapEmailSource(
+        "imap:a@example.com",
+        "imap:a@example.com",
+        () => client,
+        undefined,
+        {
+          attachmentConfig: resolveAttachmentConfig(undefined, { defaultEnabled: true }),
+          extractAttachment,
+          pictures,
+        },
+      );
+    }
+    async function drain(source: ImapEmailSource, content: "pictures" | "pdfs") {
+      const documents: DocumentInput[] = [];
+      let cursor = null;
+      for (let i = 0; i < 20; i++) {
+        const page = await source.syncContent(cursor, { content, signal });
+        documents.push(...page.documents);
+        cursor = JSON.parse(JSON.stringify(page.cursor));
+        if (!page.hasMore) return documents;
+      }
+      throw new Error("the pass never ended");
+    }
+
+    it("fetches only messages holding a picture and downloads only the picture", async () => {
+      const client = account({ INBOX: [mail(1), mail(2, [photo, lease]), mail(3, [lease])] });
+      const noText = () => Promise.resolve({ text: "", truncated: false, noText: true as const });
+      const ordinary = await sourceOf(client, fakePictures(), noText).sync(null);
+      const child = ordinary.documents.find((doc) => doc.title === "photo.jpg")!;
+      client.fetched.length = 0;
+      client.attachmentFetches.length = 0;
+
+      const extract = vi.fn();
+      const pictures = fakePictures();
+      const source = sourceOf(client, pictures, extract);
+      const page = await source.syncContent(null, { content: "pictures", signal });
+      expect(client.fetched).toEqual([[2]]);
+      expect(client.attachmentFetches.map(({ uid, part }) => [uid, part])).toEqual([[2, "2"]]);
+      expect(extract).not.toHaveBeenCalled();
+      expect(pictures.considered.map((p) => p.read)).toEqual(["failed"]);
+      expect(page.documents).toEqual([child]);
+      expect(page).toMatchObject({ hasMore: false, seen: 1, failed: 0 });
+
+      // What an ordinary sync lists as present covers what the pass added.
+      const later = await sourceOf(client).sync(ordinary.cursor);
+      expect(later.presentExternalIds).toContain(child.externalId);
+    });
+
+    it("reads PDFs alone, and counts one that vanished without returning anything", async () => {
+      const client = account({ INBOX: [mail(1, [photo, lease]), mail(2, [lease])] });
+      delete client.attachmentData["2:3"];
+      const extract = vi.fn(async () => ({ text: "Invented lease", truncated: false }));
+      const page = await sourceOf(client, fakePictures(), extract).syncContent(null, {
+        content: "pdfs",
+        signal,
+      });
+      expect(client.attachmentFetches.map(({ uid, part }) => [uid, part])).toEqual([
+        [1, "3"],
+        [2, "3"],
+      ]);
+      expect(page.documents.map((doc) => doc.content)).toEqual(["Invented lease"]);
+      expect(page).toMatchObject({ seen: 2, failed: 1 });
+    });
+
+    it("walks every mailbox, newest first, each page by a new process", async () => {
+      const inbox = Array.from({ length: 70 }, (_, i) => mail(i + 1, [photo]));
+      const client = account({ INBOX: inbox, Archive: [], Work: [mail(9, [photo])] });
+      const first = await sourceOf(client, fakePictures()).syncContent(
+        { path: "INBOX" },
+        { content: "pictures", signal },
+      );
+      expect(client.fetched[0]![0]).toBe(21);
+      expect(first.cursor).toEqual({ path: "INBOX", uidValidity: "41", beforeUid: 21 });
+
+      const documents: DocumentInput[] = [];
+      let cursor = null;
+      for (let hasMore = true; hasMore;) {
+        const page = await sourceOf(client, fakePictures()).syncContent(cursor, {
+          content: "pictures",
+          signal,
+        });
+        documents.push(...page.documents);
+        cursor = page.cursor;
+        hasMore = page.hasMore;
+      }
+      expect(new Set(documents.map((doc) => doc.externalId)).size).toBe(71);
+      expect(documents).toHaveLength(71);
+    });
+
+    it("starts a renumbered mailbox again and ends when its mailboxes are gone", async () => {
+      const client = account({ INBOX: [mail(1, [photo]), mail(2, [photo])] });
+      const again = await sourceOf(client, fakePictures()).syncContent(
+        { path: "INBOX", uidValidity: "40", beforeUid: 2 },
+        { content: "pictures", signal },
+      );
+      expect(again.documents).toHaveLength(2);
+      const gone = await sourceOf(client, fakePictures()).syncContent(
+        { path: "Zebra" },
+        { content: "pictures", signal },
+      );
+      expect(gone).toMatchObject({ documents: [], hasMore: false });
+    });
+
+    it("does not connect when copies are switched off", async () => {
+      const client = account({ INBOX: [mail(1, [photo])] });
+      expect(await drain(sourceOf(client), "pictures")).toEqual([]);
+      expect(client.connectCalls).toBe(0);
+    });
   });
 
   describe("pictures no text was read from", () => {
