@@ -3,7 +3,7 @@
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { openTestApp } from "../../testing/harness.js";
-import { StubLibrary, readyState, refusal } from "../../testing/library-stub.js";
+import { PICTURE, StubLibrary, readyState, refusal } from "../../testing/library-stub.js";
 import { showSearch } from "../links.js";
 import type { App } from "../../app/app.js";
 
@@ -329,11 +329,7 @@ describe("search", () => {
       "/search",
       answer([result("a", { preview, imageMatch: true }), result("b")]),
     );
-    library.on("GET", "/documents/a/preview", () => ({
-      mime: "image/png",
-      data: Buffer.from("picture"),
-      name: undefined,
-    }));
+    library.on("GET", "/documents/a/preview", () => PICTURE);
     const { ui } = await open();
     await ui.act("library-search-input", "submit", "budget");
     const pictures = ui.all().filter((node) => node.kind === "image");
