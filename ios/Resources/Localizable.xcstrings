@@ -52433,6 +52433,64 @@
         }
       }
     },
+    "If you turn this off, new pictures get no description. Descriptions already written stay.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wenn Sie dies ausschalten, erhalten neue Bilder keine Beschreibung. Bereits geschriebene Beschreibungen bleiben erhalten."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Si lo desactivas, las imágenes nuevas no recibirán descripción. Las descripciones ya escritas se conservan."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Si vous désactivez cette fonction, les nouvelles images ne recevront pas de description. Les descriptions déjà rédigées sont conservées."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se la disattivi, le nuove immagini non riceveranno una descrizione. Le descrizioni già scritte restano."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "オフにすると、新しい画像には説明が付きません。すでに書かれた説明は残ります。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 기능을 끄면 새 이미지에는 설명이 작성되지 않습니다. 이미 작성된 설명은 그대로 남습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se desativar, as novas imagens não receberão descrição. As descrições já escritas permanecem."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Если отключить эту функцию, новые изображения не будут получать описания. Уже написанные описания останутся."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关闭后，新图片不会有描述。已写好的描述会保留。"
+          }
+        }
+      }
+    },
     "Image description": {
       "localizations": {
         "de": {
@@ -67451,64 +67509,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "新图片已包含在内。之前的图片需要从每个数据源重新获取。不会删除任何内容。"
-          }
-        }
-      }
-    },
-    "New pictures get no description. Descriptions already written stay.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Neue Bilder erhalten keine Beschreibung. Bereits geschriebene Beschreibungen bleiben erhalten."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Las imágenes nuevas no reciben descripción. Las descripciones ya escritas se conservan."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Les nouvelles images ne reçoivent pas de description. Les descriptions déjà rédigées sont conservées."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Le nuove immagini non ricevono una descrizione. Le descrizioni già scritte restano."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "新しい画像には説明が付きません。すでに書かれた説明は残ります。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "새 이미지에는 설명이 추가되지 않습니다. 이미 작성된 설명은 그대로 남습니다."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "As novas imagens ficam sem descrição. As descrições já escritas permanecem."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Новые изображения останутся без описания. Уже написанные описания сохранятся."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "新图片不会有描述。已写好的描述会保留。"
           }
         }
       }

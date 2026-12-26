@@ -403,7 +403,7 @@ struct DesktopModelCapabilityPage: View {
         let selected = usesAgent ? followsAgent : model.overview?.assignmentDisplays[role]?.configured != true && !settingUp
         let detail = switch role {
         case "agent": "Search keeps working; Omnesis won’t write answers."
-        case DesktopImageDescriptions.role: PictureCopy.clearingKeeps
+        case DesktopImageDescriptions.role: "New pictures get no description. Descriptions already written stay."
         case DesktopImageSearch.role: "Pictures are found by their text only. The small copies stay until you delete them."
         default: "This work is skipped."
         }

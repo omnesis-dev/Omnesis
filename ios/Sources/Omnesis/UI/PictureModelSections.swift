@@ -247,7 +247,7 @@ private struct OlderPicturesRow: View {
                 .disabled(asking)
                 .accessibilityLabel("\(title), \(name)")
                 .frame(minHeight: 32)
-                .alert(PictureCopy.readAllQuestion(name), isPresented: $confirmsReadingAll) {
+                .alert(PictureCopy.readAllQuestion(fullName), isPresented: $confirmsReadingAll) {
                     Button(PictureCopy.readAllConfirm, action: onStart)
                     Button(String(localized: "Cancel"), role: .cancel) {}
                 } message: {
@@ -256,8 +256,26 @@ private struct OlderPicturesRow: View {
         }
     }
 
+    private var type: String {
+        store.map { $0.sourceLabel(forSourceId: source.sourceId) ?? $0.sourceDisplayName(forType: sourceTypeFromId(source.sourceId)) }
+            ?? source.sourceId
+    }
+
+    /// Tells two sources of one type apart. A source that exists once on a
+    /// device has none to name.
+    private var account: String? {
+        let account = store?.sources.first { $0.id == source.sourceId }?.accountId ?? sourceAccountOf(source.sourceId)
+        return account.isEmpty || account == "local" ? nil : account
+    }
+
+    /// "Gmail · maya.reeves@example.org"
     private var name: String {
-        store.map { olderPicturesSourceLine(source.sourceId, store: $0) } ?? source.sourceId
+        account.map { "\(type) · \($0)" } ?? type
+    }
+
+    /// "Gmail (maya.reeves@example.org)", inside a question.
+    private var fullName: String {
+        account.map { "\(type) (\($0))" } ?? type
     }
 
     private func press() {
@@ -269,16 +287,6 @@ private struct OlderPicturesRow: View {
             onStart()
         }
     }
-}
-
-/// "Gmail · maya.reeves@example.org": the account tells two sources of one type
-/// apart. A source that exists once has none to name.
-@available(iOS 17.0, *)
-@MainActor
-func olderPicturesSourceLine(_ sourceId: String, store: AppStore) -> String {
-    sourceAccountOf(sourceId) == "local"
-        ? store.sourceLabel(forSourceId: sourceId) ?? store.sourceDisplayName(forType: sourceTypeFromId(sourceId))
-        : documentSourceLine(sourceId, store: store)
 }
 
 /// Asked before a model is given the pictures to describe: how many there are

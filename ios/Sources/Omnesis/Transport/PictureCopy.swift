@@ -130,7 +130,7 @@ public enum PictureCopy {
 
     /// Said beside the control that takes the model away.
     public static var clearingKeeps: String {
-        String(localized: "New pictures get no description. Descriptions already written stay.")
+        String(localized: "If you turn this off, new pictures get no description. Descriptions already written stay.")
     }
 
     /// Said where the small copies are deleted.

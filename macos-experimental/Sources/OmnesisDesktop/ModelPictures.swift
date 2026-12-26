@@ -184,7 +184,7 @@ struct DesktopOlderPicturesSection: View {
             }
             .accessibilityIdentifier("older-pictures")
             .confirmationDialog(
-                PictureCopy.readAllQuestion(askedAbout.map(name) ?? "this source"),
+                PictureCopy.readAllQuestion(askedAbout.map { store.sourceFullName($0.sourceId) } ?? "this source"),
                 isPresented: Binding(get: { askedAbout != nil }, set: { if !$0 { askedAbout = nil } }),
                 titleVisibility: .visible,
                 presenting: askedAbout

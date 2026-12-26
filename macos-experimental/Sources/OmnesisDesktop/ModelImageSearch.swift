@@ -175,7 +175,7 @@ struct DesktopImageSearchSection: View {
         }
         .accessibilityIdentifier("image-search-copies")
         .confirmationDialog(
-            "Delete the small copies of \(deleting.map { store.sourceIdentity($0.sourceId).name } ?? "this source")?",
+            "Delete the small copies of \(deleting.map { store.sourceFullName($0.sourceId) } ?? "this source")?",
             isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
             titleVisibility: .visible,
             presenting: deleting
