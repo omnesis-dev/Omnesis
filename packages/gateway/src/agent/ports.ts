@@ -298,8 +298,10 @@ export function createGatewaySearchPort(
 /** Sent with results that hold a picture match: the model reads text, never the picture. */
 const IMAGE_MATCH_NOTE =
   "An image model judged the pictures of hits with imageMatch similar to the query; it can be " +
-  "wrong, and you cannot see them. Say that they may show it, show them so the user can check, " +
-  "and do not describe what is in them.";
+  "wrong, and you cannot see them. Say that they may show it, and do not describe what is in " +
+  "them. The user sees a picture only when you cite its document: where you have annotate_many, " +
+  "cite each picture you mention with a short note and no quote, also when its document has " +
+  "little or no text.";
 
 const NO_AUTHORIZED_SOURCE_ID = "\u0000omnesis:no-authorized-source";
 

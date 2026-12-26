@@ -654,6 +654,17 @@ describe("createGatewaySearchPort.search", () => {
     expect(out.results[0]?.mimeType).toBe("application/pdf");
   });
 
+  test("tells the model how to show a picture match, and says nothing without one", async () => {
+    const match = await createGatewaySearchPort(
+      fakePipelineMulti([{ ...baseItem, imageMatch: true }, baseItem]),
+    ).search({ query: "red bicycle" });
+    expect(match.note).toContain("annotate_many");
+    expect(match.note).toContain("no quote");
+    expect(match.note).toContain("little or no text");
+    const text = await createGatewaySearchPort(fakePipeline(baseItem)).search({ query: "budget" });
+    expect(text.note).toBeUndefined();
+  });
+
   test("drops the cut tail of an instant a chunk ends on from its snippet", async () => {
     const port = createGatewaySearchPort(
       fakePipeline({ ...baseItem, chunkText: "Review moved to 2026-10-18T17:28" }),
