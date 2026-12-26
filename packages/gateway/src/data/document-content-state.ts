@@ -96,6 +96,8 @@ export interface StoredReading {
   id: string;
   state: DocumentContentState | "full";
   sourceUpdatedAt: string;
+  /** The hash of the file's whole extracted text; null where none was extracted. */
+  extractedContentHash: string | null;
 }
 
 export function readStoredReading(
@@ -123,6 +125,7 @@ export function readStoredReading(
     id: row.id,
     state: documentContentState(parseMetadata(row.metadata), row.extracted_content_hash),
     sourceUpdatedAt: row.source_updated_at,
+    extractedContentHash: row.extracted_content_hash,
   };
 }
 
