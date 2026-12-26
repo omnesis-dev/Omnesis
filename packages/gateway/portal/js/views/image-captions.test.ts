@@ -209,7 +209,7 @@ describe("Image descriptions on the Models tab", () => {
   });
 
   it("says beside Disable what turning it off leaves", async () => {
-    const kept = "New pictures get no description. Descriptions already written stay.";
+    const kept = "If you turn this off, new pictures get no description. Descriptions already written stay.";
     await open();
     expect(host.textContent).not.toContain(kept);
     await act(() => render(null, host));

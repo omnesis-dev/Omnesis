@@ -284,7 +284,7 @@ describe("image descriptions", () => {
     await page();
     expect(ui.find(`older-pictures-start-${PHOTOS}`)).toBeDefined();
     expect(ui.get("model-choice-image-captioner-none").props.subtitle).toBe(
-      "New pictures get no description. Descriptions already written stay.",
+      "If you turn this off, new pictures get no description. Descriptions already written stay.",
     );
     app.nav.back();
     await ui.settle();

@@ -148,7 +148,7 @@ export class CapabilityScreen extends Screen {
                 : this.#role === IMAGE_ROLE
                   ? "Pictures are found by their text only. The small copies stay until you delete them."
                   : this.#role === CAPTION_ROLE
-                    ? "New pictures get no description. Descriptions already written stay."
+                    ? "If you turn this off, new pictures get no description. Descriptions already written stay."
                     : "This work is skipped.",
             icon: { symbol: "off" },
             selected: false,

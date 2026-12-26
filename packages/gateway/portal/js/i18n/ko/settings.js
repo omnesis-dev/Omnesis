@@ -832,7 +832,7 @@ export const settings = {
   "settings.models.caption.assignConfirm": "이 모델 사용",
   "settings.models.caption.checking": "{model}이(가) 이미지를 읽을 수 있는지 확인하는 중…",
   "settings.models.caption.disableTitle": "이미지 설명을 끄시겠습니까?",
-  "settings.models.caption.disableBody": "새 이미지에는 설명이 작성되지 않습니다. 이미 작성된 설명은 그대로 남습니다.",
+  "settings.models.caption.disableBody": "이 기능을 끄면 새 이미지에는 설명이 작성되지 않습니다. 이미 작성된 설명은 그대로 남습니다.",
   "settings.models.caption.disabled": "이미지 설명이 꺼져 있습니다.",
   "settings.models.caption.deleteKeeps": "이미 작성된 이미지 설명은 그대로 남습니다.",
   "settings.models.image.emptyNew": "아직 작은 사본이 없습니다. 새 이미지는 동기화될 때 사본이 만들어집니다.",

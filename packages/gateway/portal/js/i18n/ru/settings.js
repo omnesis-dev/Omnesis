@@ -856,7 +856,7 @@ export const settings = {
   "settings.models.caption.assignConfirm": "Использовать эту модель",
   "settings.models.caption.checking": "Проверяем, что {model} умеет читать изображения…",
   "settings.models.caption.disableTitle": "Выключить описания изображений?",
-  "settings.models.caption.disableBody": "Новые изображения не получают описания. Уже написанные описания остаются.",
+  "settings.models.caption.disableBody": "Если отключить эту функцию, новые изображения не будут получать описания. Уже написанные описания останутся.",
   "settings.models.caption.disabled": "Описания изображений выключены.",
   "settings.models.caption.deleteKeeps": "Уже написанные описания изображений остаются.",
   "settings.models.image.emptyNew": "Маленьких копий пока нет. Новые изображения получают копию при синхронизации.",

@@ -832,7 +832,7 @@ export const settings = {
   "settings.models.caption.assignConfirm": "このモデルを使う",
   "settings.models.caption.checking": "{model}が画像を読み取れるか確認しています…",
   "settings.models.caption.disableTitle": "画像の説明をオフにしますか？",
-  "settings.models.caption.disableBody": "新しい画像には説明が付きません。すでに書かれた説明は残ります。",
+  "settings.models.caption.disableBody": "オフにすると、新しい画像には説明が付きません。すでに書かれた説明は残ります。",
   "settings.models.caption.disabled": "画像の説明はオフです。",
   "settings.models.caption.deleteKeeps": "すでに書かれた画像の説明は残ります。",
   "settings.models.image.emptyNew": "小さなコピーはまだありません。新しい画像には同期時に作成されます。",

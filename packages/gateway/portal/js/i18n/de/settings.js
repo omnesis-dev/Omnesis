@@ -840,7 +840,7 @@ export const settings = {
   "settings.models.caption.assignConfirm": "Dieses Modell verwenden",
   "settings.models.caption.checking": "Es wird geprüft, ob {model} Bilder lesen kann …",
   "settings.models.caption.disableTitle": "Bildbeschreibungen ausschalten?",
-  "settings.models.caption.disableBody": "Neue Bilder erhalten keine Beschreibung. Bereits geschriebene Beschreibungen bleiben erhalten.",
+  "settings.models.caption.disableBody": "Wenn Sie dies ausschalten, erhalten neue Bilder keine Beschreibung. Bereits geschriebene Beschreibungen bleiben erhalten.",
   "settings.models.caption.disabled": "Die Bildbeschreibungen sind ausgeschaltet.",
   "settings.models.caption.deleteKeeps": "Bereits geschriebene Bildbeschreibungen bleiben erhalten.",
   "settings.models.image.emptyNew": "Noch keine kleinen Kopien. Neue Bilder erhalten beim Synchronisieren eine.",

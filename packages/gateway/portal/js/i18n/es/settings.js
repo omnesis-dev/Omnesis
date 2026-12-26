@@ -840,7 +840,7 @@ export const settings = {
   "settings.models.caption.assignConfirm": "Usar este modelo",
   "settings.models.caption.checking": "Comprobando que {model} puede leer imágenes…",
   "settings.models.caption.disableTitle": "¿Desactivar las descripciones de imágenes?",
-  "settings.models.caption.disableBody": "Las imágenes nuevas no reciben descripción. Las descripciones ya escritas se conservan.",
+  "settings.models.caption.disableBody": "Si lo desactivas, las imágenes nuevas no recibirán descripción. Las descripciones ya escritas se conservan.",
   "settings.models.caption.disabled": "Las descripciones de imágenes están desactivadas.",
   "settings.models.caption.deleteKeeps": "Las descripciones de imágenes ya escritas se conservan.",
   "settings.models.image.emptyNew": "Aún no hay copias pequeñas. Las imágenes nuevas reciben una al sincronizarse.",

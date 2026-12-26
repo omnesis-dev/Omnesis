@@ -849,7 +849,7 @@ export const settings = {
   "settings.models.caption.assignConfirm": "Use this model",
   "settings.models.caption.checking": "Checking that {model} can read pictures…",
   "settings.models.caption.disableTitle": "Turn off image descriptions?",
-  "settings.models.caption.disableBody": "New pictures get no description. Descriptions already written stay.",
+  "settings.models.caption.disableBody": "If you turn this off, new pictures get no description. Descriptions already written stay.",
   "settings.models.caption.disabled": "Image descriptions are off.",
   "settings.models.caption.deleteKeeps": "Image descriptions already written stay.",
   "settings.models.image.emptyNew": "No small copies yet. New pictures get one as they sync.",

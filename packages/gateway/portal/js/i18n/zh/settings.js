@@ -832,7 +832,7 @@ export const settings = {
   "settings.models.caption.assignConfirm": "使用此模型",
   "settings.models.caption.checking": "正在检查 {model} 是否能读取图片…",
   "settings.models.caption.disableTitle": "要关闭图片描述吗？",
-  "settings.models.caption.disableBody": "新图片不会有描述。已写好的描述会保留。",
+  "settings.models.caption.disableBody": "关闭后，新图片不会有描述。已写好的描述会保留。",
   "settings.models.caption.disabled": "图片描述已关闭。",
   "settings.models.caption.deleteKeeps": "已写好的图片描述会保留。",
   "settings.models.image.emptyNew": "还没有小尺寸副本。新图片会在同步时生成副本。",
