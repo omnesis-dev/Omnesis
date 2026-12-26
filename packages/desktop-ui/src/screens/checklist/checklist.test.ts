@@ -277,6 +277,29 @@ describe("whether this computer is ready", () => {
     expect(app.nav.place).toBe("sources");
   });
 
+  it("names the other computer when the library kept there does not answer", async () => {
+    let down = false;
+    library.sources = [source("notes")];
+    library.health = [{ sourceId: "notes:local", state: "synced" }];
+    library.on("GET", "/admin/sync/status", () => {
+      if (down) throw refusal(503);
+      return { items: library.health };
+    });
+    await open(joinedState);
+    expect(ui.all().some(({ name }) => name === "setup-models")).toBe(true);
+    down = true;
+    await pass(ui, 30_000);
+    expect(ui.get("setup-hero").props.title).toBe("Your library can’t be reached");
+    expect(app.readiness.title).toContain("Studio");
+    const names = ui.all().map(({ name }) => name);
+    expect(names).not.toContain("setup-source-connection");
+    expect(names).not.toContain("setup-models");
+    down = false;
+    await pass(ui, 15_000);
+    expect(app.readiness.state).toBe("ready");
+    expect(ui.all().some(({ name }) => name === "setup-models")).toBe(true);
+  });
+
   it.each(["stop", "remove"])(
     "says nothing about a library its owner closes with %s",
     async (command) => {
