@@ -10,7 +10,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.res.stringResource
 import com.github.takahirom.roborazzi.captureRoboImage
+import dev.omnesis.android.R
 import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.designsystem.theme.OmnesisTheme
 import dev.omnesis.android.sources.SourceCatalog
@@ -32,6 +34,7 @@ import dev.omnesis.android.ui.models.ModelPickerContent
 import dev.omnesis.android.ui.models.PictureModelActions
 import dev.omnesis.android.ui.models.PictureModelsUi
 import dev.omnesis.android.ui.models.sampleModelsOverview
+import dev.omnesis.android.ui.settings.gateway.Confirm
 import dev.omnesis.android.ui.sources.ResyncSheetBody
 import kotlinx.coroutines.runBlocking
 import org.junit.Test
@@ -69,7 +72,7 @@ class PictureModelsScreenshotTest {
     private val overview = sampleModelsOverview().let { it.copy(capabilities = it.capabilities + captioner + embedder) }
 
     @Composable
-    private fun Captioner(status: ImageCaptionsStatus, older: List<OlderPictures> = emptyList()) = ModelPickerContent(
+    private fun Captioner(status: ImageCaptionsStatus, older: List<OlderPictures>? = null) = ModelPickerContent(
         cap = captioner, overview = overview, currentlyConfigured = status.phase != ImageCaptionsStatus.Phase.OFF,
         pictures = PictureModelsUi(captions = status, older = older), pictureActions = PictureModelActions(catalog),
     )
@@ -96,11 +99,25 @@ class PictureModelsScreenshotTest {
 
     @Test fun ready() = capture("ready") { Captioner(ImageCaptionsStatus("ready", described = 5_787, images = 5_787, model = "studio/vision")) }
 
+    private val someFailed = ImageCaptionsStatus(
+        "ready", described = 5_770, images = 5_787, model = "northstar/vision-2", recipient = "api.northstar.example", failed = 17, retriesFailed = true,
+    )
+
+    @Test fun ready_failed() = capture("ready_failed") { Captioner(someFailed, older) }
+
+    @Test
+    @Config(qualifiers = "de-w411dp-h1400dp-xxhdpi")
+    fun ready_failed_german() = capture("ready_failed_german", dark = true) { Captioner(someFailed.copy(describeExisting = false), emptyList()) }
+
     @Test fun off() = capture("off") { Captioner(ImageCaptionsStatus("off", images = 5_787)) }
 
-    @Test fun unavailable() = capture("unavailable") {
-        Captioner(ImageCaptionsStatus("unavailable", described = 40, images = 52, reason = "The model server does not answer."))
-    }
+    private val unavailable = ImageCaptionsStatus("unavailable", described = 40, images = 52, reason = "The model server does not answer.")
+
+    @Test fun unavailable() = capture("unavailable") { Captioner(unavailable) }
+
+    @Test
+    @Config(qualifiers = "de-w411dp-h1400dp-xxhdpi")
+    fun unavailable_german() = capture("unavailable_german", dark = true) { Captioner(unavailable) }
 
     @Test fun confirm() = capture("confirm") { DescribeImagesDialog("Vision 2", "api.northstar.example", 5_787, true, {}, {}) }
 
@@ -123,7 +140,7 @@ class PictureModelsScreenshotTest {
         OlderPictures("gmail:maya.reeves@example.org", narrow = true, state = "running", seen = 3_210, added = 148),
         OlderPictures("whatsapp:local", narrow = true, state = "waiting", paused = true),
         OlderPictures("notion:studio", narrow = false, state = "running", seen = 412, added = 57),
-        OlderPictures("google-drive:studio", narrow = true, state = "failed", seen = 90, added = 4),
+        OlderPictures("google-drive:studio", narrow = true, state = "failed", seen = 90, added = 4, reason = "studio-desktop is offline."),
     )
 
     private val ended = listOf(
@@ -133,15 +150,23 @@ class PictureModelsScreenshotTest {
     )
 
     @Composable
-    private fun Embedder(older: List<OlderPictures>, error: String? = null) = ModelPickerContent(
+    private fun Embedder(older: List<OlderPictures>, error: PictureModelsUi.OlderError? = null) = ModelPickerContent(
         cap = embedder, overview = overview, currentlyConfigured = true,
         imageSearch = ImageSearchStatus("ready", "vision/embed-1", images = 5_787, embedded = 5_787, bytes = 354_000_000),
-        pictures = PictureModelsUi(older = older, error = error), pictureActions = PictureModelActions(catalog),
+        pictures = PictureModelsUi(older = older, olderError = error), pictureActions = PictureModelActions(catalog),
     )
 
     @Test fun older_offered() = capture("older_offered") { Embedder(older) }
 
     @Test fun older_under_way() = capture("older_under_way", dark = true) { Embedder(underWay) }
+
+    @Test fun older_offered_dark() = capture("older_offered_dark", dark = true) { Embedder(older) }
+
+    @Test fun older_whole_asks() = capture("older_whole_asks") {
+        Confirm(stringResource(R.string.older_whole_title, "Notion"), stringResource(R.string.older_whole_body), stringResource(R.string.older_whole_confirm), danger = false, onDismiss = {}) {}
+    }
+
+    @Test fun older_none() = capture("older_none") { Embedder(emptyList()) }
 
     @Test fun older_ended() = capture("older_ended") { Embedder(ended) }
 
@@ -151,13 +176,15 @@ class PictureModelsScreenshotTest {
 
     @Test
     @Config(qualifiers = "de-w411dp-h1400dp-xxhdpi")
-    fun older_german() = capture("older_german") { Embedder(older + underWay.last(), error = "studio-desktop ist offline.") }
+    fun older_german() = capture("older_german") { Embedder(older + underWay.last(), error = PictureModelsUi.OlderError("whatsapp:local", "studio-desktop ist offline.")) }
 
     // --- Resync ---
 
     @Composable
-    private fun Resync(content: ResyncContent?, pictures: ResyncContentOffer = ResyncContentOffer("pictures")) = ResyncSheetBody(
-        "Notion", ResyncOffer.Choice(ResyncMode.entries), brainNote = false, onConfirm = {}, onCancel = {},
+    private fun Resync(
+        content: ResyncContent?, pictures: ResyncContentOffer = ResyncContentOffer("pictures"), mode: ResyncMode = ResyncMode.IN_PLACE,
+    ) = ResyncSheetBody(
+        "Notion", ResyncOffer.Choice(ResyncMode.entries), brainNote = mode == ResyncMode.FROM_SCRATCH, onConfirm = {}, onCancel = {}, initialMode = mode,
         contents = mapOf(
             ResyncContent.PICTURES to pictures,
             ResyncContent.PDFS to ResyncContentOffer("pdfs", narrow = true, note = ResyncContentNote.MAY_MISS_EXPIRED),
@@ -165,6 +192,10 @@ class PictureModelsScreenshotTest {
     )
 
     @Test fun resync_everything() = capture("resync_everything") { Resync(null) }
+
+    @Test
+    @Config(qualifiers = "de-w411dp-h1400dp-xxhdpi")
+    fun resync_from_scratch_german() = capture("resync_from_scratch_german", dark = true) { Resync(null, mode = ResyncMode.FROM_SCRATCH) }
 
     @Test fun resync_inline() = capture("resync_inline") {
         Resync(ResyncContent.PICTURES, ResyncContentOffer("pictures", narrow = true, note = ResyncContentNote.MAY_MISS_INLINE))

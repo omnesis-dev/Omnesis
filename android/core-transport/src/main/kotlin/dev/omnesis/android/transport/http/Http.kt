@@ -270,8 +270,8 @@ suspend inline fun <reified B> GatewayHttp.postJsonDiscarding(path: String, body
 }
 
 /** POST with an empty `{}` body, decoding the response into [T]. */
-suspend inline fun <reified T> GatewayHttp.postEmpty(path: String): T =
-    decodeBody(execute(newRequest(urlFor(path)).post("{}".toRequestBody(JSON_MEDIA)).build()))
+suspend inline fun <reified T> GatewayHttp.postEmpty(path: String, query: Map<String, String> = emptyMap()): T =
+    decodeBody(execute(newRequest(urlFor(path, query)).post("{}".toRequestBody(JSON_MEDIA)).build()))
 
 /**
  * Empty-body POST with dynamic raw path segments, discarding the response.

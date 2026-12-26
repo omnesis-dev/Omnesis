@@ -38,6 +38,8 @@ data class SourceRecord(
     val resyncModes: List<String>? = null,
     /** The kinds of content a resync in place can be limited to. Absent on a gateway that cannot limit one. */
     val resyncContents: List<ResyncContentOffer> = emptyList(),
+    /** The resyncs of one kind of content that were asked for. */
+    val contentPasses: List<ContentPass> = emptyList(),
     val archived: Boolean = false,
     val archivedDevices: List<ArchivedSourceDevice> = emptyList(),
     /** Whether the source has any setting its settings screen can show. Null on a gateway that predates it. */
@@ -58,6 +60,13 @@ data class SourceRecord(
         val offers = resyncContents.associateBy { it.content }
         return ResyncContent.entries.filter { it.wire in offers }.associateWith { offers.getValue(it.wire) }
     }
+
+    /** The passes to show on the source's page: those under way, and those that stopped before their end. */
+    fun openContentPasses(): Map<ResyncContent, ContentPass> = ResyncContent.entries.mapNotNull { content ->
+        contentPasses.firstOrNull { it.content == content.wire }
+            ?.takeIf { it.passState?.underWay == true || it.passState == ContentPassState.FAILED }
+            ?.let { content to it }
+    }.toMap()
 
     /** Every host, owner first, with compatibility for gateways that omit [members]. */
     fun hostDeviceIds(): List<String> = if (archived) emptyList() else (if (members.isEmpty()) listOf(deviceId) else members).distinct().filter(String::isNotBlank)

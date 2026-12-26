@@ -114,6 +114,7 @@ fun ModelsScreen(
             catalog = picturesVm.catalog,
             describeWith = { option, existing -> vm.assign(IMAGE_CAPTIONER_ROLE, option, describeExisting = existing) },
             redescribe = picturesVm::redescribeAll,
+            retryFailed = picturesVm::retryFailed,
             describeExisting = picturesVm::describeExisting,
             includeOlder = picturesVm::includeOlder,
             stopOlder = picturesVm::stopOlder,
@@ -294,7 +295,7 @@ fun ModelsContent(
 internal fun ModelHealthWarnings(overview: ModelsOverview) {
     val warnings = overview.inference.health.warnings
     warnings.forEachIndexed { index, warning ->
-        val capability = overview.capabilities.firstOrNull { it.role == warning.role }?.title ?: warning.role
+        val capability = modelRoleTitle(warning.role, overview.capabilities.firstOrNull { it.role == warning.role }?.title)
         GroupedSection(footer = stringResource(R.string.models_health_footer).takeIf { index == warnings.lastIndex }) {
             GroupedRow(
                 stringResource(R.string.models_health_failed, capability),
@@ -359,7 +360,7 @@ private fun CapabilityRow(cap: CapabilityMeta, overview: ModelsOverview, enabled
     val model = display?.takeIf { state != ModelManagement.CapabilityState.OFF }?.let { listOf(it.providerLabel, it.modelName).filter(String::isNotBlank).joinToString(" · ") }
     val quiet = listOfNotNull(modelSourceLabel(cap, overview), behavior).joinToString(" · ").ifEmpty { null }
     GroupedRow(
-        cap.title,
+        modelRoleTitle(cap.role, cap.title),
         caption = model ?: portalOnly,
         icon = ModelCapabilityIcon.icon(cap.icon),
         value = stringResource(
@@ -395,7 +396,7 @@ internal fun modelSourceLabel(cap: CapabilityMeta, overview: ModelsOverview): St
     val settings = overview.modelSettings[cap.role] ?: return null
     if (settings.assignment != null) return null
     if (overview.assignmentDisplays[cap.role]?.configured != true) return null
-    return stringResource(R.string.models_inherited, ModelManagement.roleLabel(source))
+    return stringResource(R.string.models_inherited, modelRoleTitle(source))
 }
 
 /**

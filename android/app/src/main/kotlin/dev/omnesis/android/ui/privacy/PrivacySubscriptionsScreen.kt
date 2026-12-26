@@ -49,6 +49,7 @@ import dev.omnesis.android.designsystem.theme.OmSpacing
 import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.R
 import dev.omnesis.android.transport.dto.PrivacyWatchFiringSample
+import dev.omnesis.android.ui.document.CompactRowPicture
 import dev.omnesis.android.ui.document.DocumentRowPicture
 import dev.omnesis.android.ui.document.PicturesFor
 import dev.omnesis.android.ui.document.rowPicture
@@ -649,7 +650,7 @@ private fun TrustedTextCard(title: String, text: String, footnote: String? = nul
     }
 }
 
-/** What the condition would have matched: each document's title, after its picture when it has one. */
+/** What the condition would have matched: each document's title, after its picture or an icon. */
 @Composable
 private fun WatchSamplesCard(samples: List<PrivacyWatchFiringSample>) {
     val c = OmTheme.colors
@@ -661,12 +662,11 @@ private fun WatchSamplesCard(samples: List<PrivacyWatchFiringSample>) {
                     .fillMaxWidth()
                     .background(c.bgSecondary, RoundedCornerShape(OmRadius.medium))
                     .padding(OmSpacing.md),
+                verticalArrangement = Arrangement.spacedBy(OmSpacing.xs),
             ) {
                 samples.forEach { sample ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        rowPicture(sample.docId)?.let {
-                            DocumentRowPicture(it, iconSize = 18.dp, Modifier.padding(end = OmSpacing.sm), width = 26.dp, height = 18.dp)
-                        }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OmSpacing.sm)) {
+                        DocumentRowPicture(rowPicture(sample.docId), CompactRowPicture)
                         Text(sample.title.orEmpty(), style = MaterialTheme.typography.bodyMedium, color = c.textPrimary)
                     }
                 }

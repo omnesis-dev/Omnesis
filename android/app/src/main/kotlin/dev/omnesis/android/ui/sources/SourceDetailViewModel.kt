@@ -14,9 +14,11 @@ import dev.omnesis.android.session.SessionManager
 import dev.omnesis.android.setup.notices.toNoticeUi
 import dev.omnesis.android.sources.SourceCatalog
 import dev.omnesis.android.transport.ResyncOffer
+import dev.omnesis.android.transport.client.cancelContentPass
 import dev.omnesis.android.transport.client.resyncSourceContent
 import dev.omnesis.android.transport.client.resyncSourceMember
 import dev.omnesis.android.transport.client.sourceWatermark
+import dev.omnesis.android.transport.dto.ContentPass
 import dev.omnesis.android.transport.dto.DeviceRecord
 import dev.omnesis.android.transport.dto.IndexStats
 import dev.omnesis.android.transport.dto.InternalSource
@@ -94,6 +96,8 @@ data class SourceDetailUi(
     val resync: ResyncOffer = ResyncOffer.Choice(ResyncMode.entries),
     /** The kinds of content that can be read again alone. */
     val resyncContents: Map<ResyncContent, ResyncContentOffer> = emptyMap(),
+    /** The resyncs of one kind of content that are under way or stopped early. */
+    val contentPasses: Map<ResyncContent, ContentPass> = emptyMap(),
     /** Whether a resync from scratch says what it does to what the Brain built. */
     val resyncBrainNote: Boolean = false,
     /** The gateway serves this source's settings, so the Settings action is offered. */
@@ -108,10 +112,12 @@ data class SourceDetailUi(
     val signIn: SignInAgainGroup? = null,
     /** How the sources and devices of [signIn] are called. */
     val signInNames: AttentionNames = AttentionNames(),
-)
+) {
+    val contentPassUnderWay: Boolean get() = contentPasses.values.any { it.passState?.underWay == true }
+}
 
 /** The rows of a source's page that act on it. */
-enum class SourceDetailAction { Sync, Pause, Resync, Hosts, Remove }
+enum class SourceDetailAction { Sync, Pause, Resync, StopContentPass, Hosts, Remove }
 
 /** What [action] left behind: a [note], or the [error] it ended with; neither when its row says enough. */
 data class SourceActionResult(val action: SourceDetailAction, val note: SourceActionNote? = null, val error: String? = null)
@@ -302,6 +308,7 @@ class SourceDetailViewModel @Inject constructor(
             notices = attributed.unattributed.toNoticeUi(),
             resync = resyncOfferFor(snap),
             resyncContents = if (snap.isInternal) emptyMap() else snap.record.contentsToResync(),
+            contentPasses = if (snap.isInternal || snap.record.archived) emptyMap() else snap.record.openContentPasses(),
             resyncBrainNote = resyncBrainNote(session.experimentalEnabled.value, session.lab.value),
             settingsAvailable = settingsAvailable,
             admin = admin,
@@ -451,6 +458,23 @@ class SourceDetailViewModel @Inject constructor(
             }
         }
         answer?.let(SourceActionNote.Kind::Answered)
+    }
+
+    /** Stop reading one kind of content again. What it brought stays. */
+    fun stopContentPass(content: ResyncContent) = runAction(SourceDetailAction.StopContentPass) {
+        session.requireSession().admin.cancelContentPass(sourceId, content)
+        null
+    }
+
+    /**
+     * Reads how far the resyncs of one kind of content are until cancelled, as nothing announces
+     * their progress. What cannot be read keeps what was last known.
+     */
+    suspend fun followContentPasses() = followContentPasses(sourceId, { session.requireSession().admin.sources() }) { passes ->
+        val snap = snapshot ?: return@followContentPasses
+        val next = snap.copy(record = snap.record.copy(contentPasses = passes))
+        snapshot = next
+        _state.update { current -> if (current is Loadable.Content) Loadable.Content(build(next)) else current }
     }
 
     /** Add, remove or swap a device that hosts the source. */

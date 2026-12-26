@@ -554,25 +554,6 @@ object ModelManagement {
         "entailment-verifier",
     )
 
-    /**
-     * Human-readable display title for a capability role. Mirrors the `title`
-     * field of `CAPABILITY_METADATA` in `@omnesis/core`. Falls back to the raw
-     * role id for any unknown role so a new gateway role still renders.
-     */
-    fun roleLabel(role: String): String = when (role) {
-        "embedder" -> "Embedder"
-        "agent" -> "Agent"
-        "privacy-reviewer" -> "Privacy reviewer"
-        "background-agent" -> "Brain agent"
-        "entailment-verifier" -> "Entailment verifier"
-        "watch-compiler" -> "Watch compiler"
-        "watch-judge" -> "Watch judge"
-        "transcriber" -> "Transcriber"
-        "ocr" -> "OCR"
-        "image-embedder" -> "Image search"
-        IMAGE_CAPTIONER_ROLE -> "Image descriptions"
-        else -> role
-    }
 
     /**
      * One (model, role) pair a backend can be asked to behaviorally verify: a

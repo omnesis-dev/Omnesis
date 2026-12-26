@@ -12,6 +12,7 @@ import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.Placeholder
@@ -27,6 +28,7 @@ import dev.omnesis.android.designsystem.components.SourceIcon
 import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.sources.SourceCatalog
 import dev.omnesis.android.transport.dto.SearchProvenance
+import dev.omnesis.android.ui.document.CompactRowPicture
 import dev.omnesis.android.ui.document.DocumentRowPicture
 import dev.omnesis.android.ui.document.rowPicture
 
@@ -48,9 +50,10 @@ internal fun SearchGraphContext(
                     val document = part.document
                     if (document == null) append(part.text) else {
                         val key = "doc-$index"
-                        icons[key] = InlineTextContent(Placeholder(14.sp, 14.sp, PlaceholderVerticalAlign.TextCenter)) {
+                        val size = with(LocalDensity.current) { CompactRowPicture.toSp() }
+                        icons[key] = InlineTextContent(Placeholder(size, size, PlaceholderVerticalAlign.TextCenter)) {
                             // The placeholder keeps its size, so the words never wrap anew when a picture arrives.
-                            DocumentRowPicture(rowPicture(document.documentId), iconSize = 14.dp, width = 14.dp, height = 18.dp) {
+                            DocumentRowPicture(rowPicture(document.documentId), CompactRowPicture) {
                                 SourceIcon(model = catalog.iconModel(document.sourceId), size = 14.dp)
                             }
                         }
@@ -64,10 +67,12 @@ internal fun SearchGraphContext(
                     }
                 }
             }
+            // Lines holding a picture leave it room above and below.
+            val lineHeight = if (icons.isEmpty()) 18.sp else 27.sp
             // A branch sits one level under the fact that ends with its colon.
             Row(Modifier.padding(start = (fact.depth * 16).dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(if (fact.depth == 0) "•" else "◦", fontSize = 12.sp, lineHeight = 18.sp, color = colors.textMuted, modifier = Modifier.clearAndSetSemantics {})
-                Text(text, inlineContent = icons, fontSize = 12.sp, lineHeight = 18.sp, color = colors.textSecondary, modifier = Modifier.weight(1f))
+                Text(if (fact.depth == 0) "•" else "◦", fontSize = 12.sp, lineHeight = lineHeight, color = colors.textMuted, modifier = Modifier.clearAndSetSemantics {})
+                Text(text, inlineContent = icons, fontSize = 12.sp, lineHeight = lineHeight, color = colors.textSecondary, modifier = Modifier.weight(1f))
             }
         }
     }

@@ -98,7 +98,6 @@ class ModelManagementTest {
         assertEquals("agent", ModelManagement.catalogRole("agent"))
         assertEquals("agent", ModelManagement.catalogRole("privacy-reviewer"))
         assertEquals("agent", ModelManagement.catalogRole("watch-compiler"))
-        assertEquals("Watch compiler", ModelManagement.roleLabel("watch-compiler"))
         assertTrue(ModelManagement.VERIFIABLE_ROLES.contains("watch-compiler"))
         assertEquals("agent", ModelManagement.catalogRole("watch-judge"))
         assertEquals("transcribe", ModelManagement.catalogRole("transcriber"))
@@ -107,8 +106,7 @@ class ModelManagementTest {
     }
 
     @Test
-    fun watchJudgeIsLabelledAndVerifiable() {
-        assertEquals("Watch judge", ModelManagement.roleLabel("watch-judge"))
+    fun watchJudgeIsVerifiable() {
         assertTrue(ModelManagement.VERIFIABLE_ROLES.contains("watch-judge"))
     }
 
@@ -247,8 +245,7 @@ class ModelManagementTest {
                 anthropic.apply,
             )
             assertTrue(role in ModelManagement.VERIFIABLE_ROLES)
-            assertTrue(ModelManagement.roleLabel(role) != role)
-        }
+            }
     }
 
     @Test
@@ -550,11 +547,8 @@ class ModelManagementTest {
     }
 
     @Test
-    fun verifiableRolesIncludePrivacyReviewerAndUnknownLabelsFallBackToRawId() {
+    fun verifiableRolesIncludePrivacyReviewer() {
         assertTrue("privacy-reviewer" in ModelManagement.VERIFIABLE_ROLES)
-        assertTrue(ModelManagement.roleLabel("privacy-reviewer").isNotBlank())
-        assertTrue(ModelManagement.roleLabel("privacy-reviewer") != "privacy-reviewer")
-        assertEquals("future-role", ModelManagement.roleLabel("future-role"))
     }
 
     // --- Credential-field validation (mirrors validateCredentialFields) ---

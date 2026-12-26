@@ -15,6 +15,7 @@ import dev.omnesis.android.transport.client.imageCaptions
 import dev.omnesis.android.transport.client.olderPictures
 import dev.omnesis.android.transport.client.redescribeImages
 import dev.omnesis.android.transport.client.resyncSourceContent
+import dev.omnesis.android.transport.client.retryFailedDescriptions
 import dev.omnesis.android.transport.dto.ContentPassState
 import dev.omnesis.android.transport.dto.ImageCaptionsStatus
 import dev.omnesis.android.transport.dto.OlderPictures
@@ -48,7 +49,7 @@ class PicturesLiveE2ETest {
         search = SearchClient(live.http)
     }
 
-    private suspend fun older(sourceId: String): OlderPictures? = admin.olderPictures().singleOrNull { it.sourceId == sourceId }
+    private suspend fun older(sourceId: String): OlderPictures? = admin.olderPictures()?.singleOrNull { it.sourceId == sourceId }
 
     private suspend fun olderOnce(sourceId: String, ready: (OlderPictures) -> Boolean): OlderPictures =
         eventually("$sourceId's older pictures", { older(sourceId) }) { it != null && ready(it) }!!
@@ -74,6 +75,8 @@ class PicturesLiveE2ETest {
         val running = olderOnce(album) { it.passState == ContentPassState.RUNNING }
         assertTrue(running.stoppable)
         assertEquals(1 to 1, running.seen to running.added)
+        val listed = admin.sources().single { it.id == album }.openContentPasses().getValue(ResyncContent.PICTURES)
+        assertEquals(Triple(ContentPassState.RUNNING, 1, false), Triple(listed.passState, listed.seen, listed.whole))
         admin.patchSource(album, enabled = false)
         assertTrue(olderOnce(album) { it.paused }.stoppable)
         admin.patchSource(album, enabled = true)
@@ -114,6 +117,10 @@ class PicturesLiveE2ETest {
             assertEquals(summary.preview, search.documentPictures(listOf(id)).getValue(id).preview)
             val picture = DocumentPreviewLoader(live.http, DocumentPreviewCache(cached.root)).imageData(summary.preview!!)
             assertTrue("IMG_2041" in picture.decodeToString())
+            assertTrue(described.retriesFailed)
+            // With no failed picture, trying those again describes none.
+            assertEquals(described.described, admin.retryFailedDescriptions().described)
+            assertEquals(0, admin.imageCaptions().waiting)
             admin.redescribeImages()
             allDescribed()
         } finally {

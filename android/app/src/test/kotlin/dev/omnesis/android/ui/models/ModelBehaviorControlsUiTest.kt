@@ -183,7 +183,7 @@ class ModelBehaviorControlsUiTest {
             }
         }
 
-        val descriptionTop = compose.onNodeWithText(cap.description).fetchSemanticsNode().boundsInRoot.top
+        val descriptionTop = compose.onNodeWithText("The model for chats and Tell Omnesis notes", substring = true).fetchSemanticsNode().boundsInRoot.top
         val inUseTop = compose.onNodeWithText("In use").fetchSemanticsNode().boundsInRoot.top
         assertTrue("capability description should be above the model in use", descriptionTop < inUseTop)
     }

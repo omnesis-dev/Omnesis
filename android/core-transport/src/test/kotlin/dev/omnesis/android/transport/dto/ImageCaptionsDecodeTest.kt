@@ -78,12 +78,12 @@ class ImageCaptionsDecodeTest {
     @Test fun `older pictures read each state, and an unknown one offers nothing`() {
         val rows = decode<ImageSearchAdmin>(
             """{"state":"ready","olderPictures":[{"sourceId":"a","state":"offered","narrow":true},{"sourceId":"b","state":"running","seen":9,"added":2,"note":"whole-source"},{"sourceId":"c","state":"resting"}]}""",
-        ).olderPictures
+        ).olderPictures!!
         assertEquals(listOf(ContentPassState.OFFERED, ContentPassState.RUNNING, null), rows.map { it.passState })
         assertTrue(rows[1].passState!!.underWay)
         assertFalse(rows[0].passState!!.underWay)
         assertEquals(ResyncContentNote.WHOLE_SOURCE, rows[1].note)
-        assertTrue(decode<ImageSearchAdmin>("""{"state":"off"}""").olderPictures.isEmpty())
+        assertNull(decode<ImageSearchAdmin>("""{"state":"off"}""").olderPictures)
     }
 
     @Test fun `what can be done about older pictures follows how they are read and how it ended`() {

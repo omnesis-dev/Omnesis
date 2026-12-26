@@ -31,6 +31,7 @@ import dev.omnesis.android.sources.SourceCatalog
 import dev.omnesis.android.transport.dto.AnswerCitation
 import dev.omnesis.android.transport.dto.PrivacyExchangePresentation
 import dev.omnesis.android.ui.common.TimeFormat
+import dev.omnesis.android.ui.document.CompactRowPicture
 import dev.omnesis.android.ui.document.DocumentRowPicture
 import dev.omnesis.android.ui.document.PicturesFor
 import dev.omnesis.android.ui.document.canOpenLink
@@ -267,7 +268,7 @@ private fun PrivacyCitationRowView(
         ) {
             val source = catalog.familyLabel(row.citation.sourceType).takeIf { it.isNotBlank() }
             val day = privacyCitationDay(value(PrivacyCitationField.DATE))
-            DocumentRowPicture(rowPicture(row.picturedDocument), iconSize = 14.dp, width = 22.dp, height = 15.dp) {
+            DocumentRowPicture(rowPicture(row.picturedDocument), CompactRowPicture) {
                 SourceIcon(catalog.iconModel(row.citation.sourceType), size = 14.dp)
             }
             if (source != null) {

@@ -57,6 +57,23 @@ enum class ContentPassState {
     }
 }
 
+/** One entry of a source listing's `contentPasses`: how far reading that content again has come, over all its devices. */
+@Serializable
+data class ContentPass(
+    /** A [ResyncContent.wire] value. */
+    val content: String = "",
+    /** A [ContentPassState], in lower case. */
+    val state: String = "",
+    val seen: Int = 0,
+    val added: Int = 0,
+    /** Why it stopped early, in a sentence. A gateway that does not say sends none. */
+    val reason: String? = null,
+    /** A re-read of the whole source carries it, which goes on to its end. */
+    val whole: Boolean = false,
+) {
+    val passState: ContentPassState? get() = ContentPassState.of(state)
+}
+
 /** One source on `GET /admin/image-search`'s `olderPictures`. */
 @Serializable
 data class OlderPictures(
@@ -70,6 +87,8 @@ data class OlderPictures(
     val failed: Int = 0,
     /** The source is paused, so what is under way goes on only once it is resumed. */
     val paused: Boolean = false,
+    /** Why it stopped early, in a sentence. A gateway that does not say sends none. */
+    val reason: String? = null,
     /** What the source says to expect; see [ResyncContentNote]. */
     val note: String? = null,
 ) {
@@ -89,4 +108,4 @@ data class OlderPictures(
 
 /** `GET /admin/image-search`, of which the app reads the sources whose older pictures can be fetched. */
 @Serializable
-data class ImageSearchAdmin(val olderPictures: List<OlderPictures> = emptyList())
+data class ImageSearchAdmin(val olderPictures: List<OlderPictures>? = null)

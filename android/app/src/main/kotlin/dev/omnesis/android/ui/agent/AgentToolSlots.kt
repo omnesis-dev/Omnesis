@@ -78,6 +78,7 @@ import dev.omnesis.android.transport.dto.AgentLoopLedgerEntry
 import dev.omnesis.android.transport.dto.AgentLoopSummary
 import dev.omnesis.android.transport.dto.AgentToolResult
 import dev.omnesis.android.transport.dto.AgentTrailEventDoc
+import dev.omnesis.android.ui.document.CompactRowPicture
 import dev.omnesis.android.ui.document.DocumentRowPicture
 import dev.omnesis.android.ui.document.PicturesFor
 import dev.omnesis.android.ui.document.rowPicture
@@ -491,7 +492,7 @@ fun AgentEphemeralSearchCard(
             showSpinner = call.result == null,
         )
         if (call.result != null && results.isNotEmpty()) {
-            AgentRollingSlot(results, currentIndex, slotHeight = 18.dp, animate = !freeze) { ref ->
+            AgentRollingSlot(results, currentIndex, slotHeight = CompactRowPicture, animate = !freeze) { ref ->
                 SlotDocRow(ref, catalog)
             }
         }
@@ -529,7 +530,7 @@ fun AgentEphemeralTrailCard(
             showSpinner = call.result == null,
         )
         if (call.result != null && docs.isNotEmpty()) {
-            AgentRollingSlot(docs, currentIndex, slotHeight = 18.dp, animate = !freeze) { doc ->
+            AgentRollingSlot(docs, currentIndex, slotHeight = CompactRowPicture, animate = !freeze) { doc ->
                 SlotTrailDocRow(doc, catalog)
             }
         }
@@ -739,7 +740,7 @@ fun AgentEphemeralUrlLookupCard(
             showSpinner = call.result == null,
         )
         if (items.isNotEmpty()) {
-            AgentRollingSlot(items, currentIndex, slotHeight = 18.dp, animate = !freeze) { item ->
+            AgentRollingSlot(items, currentIndex, slotHeight = CompactRowPicture, animate = !freeze) { item ->
                 when (item) {
                     is UrlSlotItem.Hit -> SlotDocRow(item.ref, catalog)
                     UrlSlotItem.Miss -> Row(
@@ -1445,10 +1446,10 @@ private fun LoopCountChip(count: Int) {
     }
 }
 
-/** The document's picture in place of its row's 11-dp [icon], as tall as the slot it rolls through. */
+/** The document's picture in place of its row's 11-dp [icon]. */
 @Composable
 private fun SlotPicture(documentId: String, icon: @Composable () -> Unit) =
-    DocumentRowPicture(rowPicture(documentId), iconSize = 11.dp, width = 24.dp, height = 17.dp, icon = icon)
+    DocumentRowPicture(rowPicture(documentId), CompactRowPicture, icon = icon)
 
 /** A trail-doc row — same shape as [SlotDocRow] but reading the trail doc fields. */
 @Composable

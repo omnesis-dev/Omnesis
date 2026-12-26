@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- Copyright (c) 2026 Adrien Conrath -->
+<!-- What each model role is called and does, as the gateway says it in English. -->
+<resources>
+    <string name="model_role_embedder">埋め込みモデル</string>
+    <string name="model_role_embedder_about">ドキュメントをベクトルに変換し、正確な単語だけでなく意味でも検索できるようにします。</string>
+    <string name="model_role_image_search">画像検索</string>
+    <string name="model_role_image_search_about">写真や添付画像を、写っている内容から見つけます。gatewayが保存している小さなコピーを、画像と言葉の両方を理解するモデルで読み取ります。テキスト検索はこのモデルがあってもなくても同じように動作します。</string>
+    <string name="model_role_image_descriptions">画像の説明</string>
+    <string name="model_role_image_descriptions_about">写真や添付画像ごとに短い説明を書き、テキスト検索とアシスタントが写っている内容を利用できるようにします。gatewayが保存している小さなコピーを、画像を理解するチャットモデルで読み取ります。</string>
+    <string name="model_role_agent">エージェント</string>
+    <string name="model_role_agent_about">ポータルとコンパニオンアプリからのチャットとTell Omnesisのメモに使うモデルです。Deep Researchのすべての段階（計画、並行した読み取り、引用付きの最終レポート）も担当します。</string>
+    <string name="model_role_privacy_reviewer">プライバシー審査</string>
+    <string name="model_role_privacy_reviewer_about">回答を外部エージェントに共有する前に、ツールを使わずにプライバシーポリシーと照らして確認します。ここで別のモデルを選ばない限り、エージェントのモデルを使います。</string>
+    <string name="model_role_transcriber">文字起こし</string>
+    <string name="model_role_transcriber_about">ソースの同期時に、ボイスメモや音声を検索できるテキストに変換します。</string>
+    <string name="model_role_ocr">OCR</string>
+    <string name="model_role_ocr_about">画像やスキャンしたPDFから文字を読み取り、検索できるようにします。</string>
+    <string name="model_role_brain_agent">Brainエージェント</string>
+    <string name="model_role_brain_agent_about">ここで別のモデルを選ばない限り、バックグラウンドの作業にエージェントのモデルを使います。タスクの提案、メモリーの整理、モデルによる人物の判断を有効にするには、Omnesis LabでBrainをオンにしてください。</string>
+    <string name="model_role_watch_compiler">Watchコンパイラー</string>
+    <string name="model_role_watch_compiler_about">データの読み取りツールを使って、依頼をWatchに変換します。ここで別のモデルを選ばない限り、エージェントのモデルを使います。</string>
+    <string name="model_role_watch_judge">Watch判定</string>
+    <string name="model_role_watch_judge_about">Omnesis LabでWatchesがオンのときに根拠を評価します。既定ではエージェントのモデルを使います。エージェントがReplayまたはResponses専用のHTTPバックエンドを使う場合は、ここで別のモデルを選んでください。</string>
+    <string name="model_role_entailment_verifier">根拠の検証</string>
+    <string name="model_role_entailment_verifier_about">引用された根拠がメモリーの記述を裏付けているかを確認します。ここで別のモデルを選ばない限り、エージェントのモデルを使います。この確認には小型で高速なチャットモデルで十分です。</string>
+    <string name="model_role_speech_to_speech">音声対話</string>
+    <string name="model_role_speech_to_speech_about">ライブ通話で聞き取りと発話を行います。OpenAI Liveを使い、調査とツールは別に設定したエージェントが担当します。音声はOpenAIに送信されます。</string>
+    <string name="model_role_decision">判定モデル</string>
+    <string name="model_role_decision_about">振り分けと採点の小さな判断を行います。Apple Watchの録音が返答を求めているのか保存するメモなのか、また言及の関連度フィルターがオンのときに、メール内のどの日付を日時の検索から除くかを判断します。判定モデル（gatewayのコンピューター上のOllayaまたはOllama、TypeSafe Jev、ホスト型の判定API）で動作し、文字起こしまたはメールの抜粋を受け取ります。</string>
+    <string name="model_role_decision_about_experimental">実験モードでは、判定ノードのあるWatchの根拠も受け取り、ブラウザーのFindを振り分け、渡された文脈をもとにBrainの優先順位付け、メモリーとタスクの変更の確認、ブリーフに載せる観察の選択を助けます。トークンの対数確率を返すローカルまたはHTTPのチャットモデルも使えますが、スコアに合わせて判定のしきい値を調整する必要がある場合があります。</string>
+</resources>

@@ -39,8 +39,9 @@ internal data class ResyncMembers(val devices: List<DeviceChoice> = emptyList(),
 }
 
 /**
- * The Resync sheet of a source: what to resync where one device can be read again on its own, and
- * how — in place or from scratch — with what the picked way does in plain words. In place is selected on opening, so
+ * The Resync sheet of a source: what to resync where one device can be read again on its own, what to
+ * read again where one kind of content can be read alone, and for everything also how — in place or
+ * from scratch — with what the picked way does in plain words. In place is selected on opening, so
  * confirming without choosing anything deletes nothing; the confirm button turns red only while from scratch is selected.
  * iOS draws the same sheet and the portal the same dialog, in the same words.
  */
@@ -76,7 +77,6 @@ internal fun ResyncSheetBody(
     contents: Map<ResyncContent, ResyncContentOffer> = emptyMap(),
     initialContent: ResyncContent? = null,
 ) {
-    val c = OmTheme.colors
     var picked by rememberSaveable { mutableStateOf(initialMode) }
     var deviceId by rememberSaveable { mutableStateOf(initialDeviceId) }
     val device = members.devices.firstOrNull { it.id == deviceId }.takeIf { members.offered }
@@ -84,13 +84,12 @@ internal fun ResyncSheetBody(
     var pickedContent by rememberSaveable { mutableStateOf(initialContent) }
     val content = pickedContent.takeIf { it in contents && ResyncMode.IN_PLACE in modes }
     val mode = if (content != null) ResyncMode.IN_PLACE else picked.takeIf { it in modes } ?: modes.first()
-    val option = resyncOption(mode, sourceName, brainNote, device)
     GroupedSheetBody(
-        title = ResyncCopy.title(sourceName),
+        title = stringResource(R.string.access_filter_resync, sourceName),
         cancelTitle = stringResource(R.string.source_admin_cancel),
         onCancel = onCancel,
         modifier = modifier,
-        confirm = SheetConfirm(ResyncCopy.confirm(mode), danger = mode == ResyncMode.FROM_SCRATCH) { onConfirm(ResyncRequest(mode, device?.id, content)) },
+        confirm = SheetConfirm(stringResource(mode.confirm), danger = mode == ResyncMode.FROM_SCRATCH) { onConfirm(ResyncRequest(mode, device?.id, content)) },
     ) {
         if (members.offered) {
             RowGroup(header = stringResource(R.string.source_admin_resync_what)) {
@@ -102,35 +101,59 @@ internal fun ResyncSheetBody(
                 deviceChoices(members.devices, device?.id) { deviceId = it }
             }
         }
-        Column(verticalArrangement = Arrangement.spacedBy(OmSpacing.sm)) {
-            RowGroup(header = stringResource(R.string.source_admin_resync_how), footer = content?.let { stringResource(it.body, sourceName) } ?: option.body) {
-                modes.forEach { candidate ->
-                    choice(ResyncCopy.option(candidate, sourceName, brainNote).title, content == null && candidate == mode, text(candidate.summary)) {
-                        picked = candidate
-                        pickedContent = null
+        if (contents.isNotEmpty() && ResyncMode.IN_PLACE in modes) {
+            RowGroup(
+                header = stringResource(R.string.resync_read_again),
+                footer = content?.let {
+                    val expect = if (contents.getValue(it).narrow) R.string.older_pictures_nothing_deleted else R.string.older_whole_body
+                    stringResource(it.body, sourceName) + " " + stringResource(expect)
+                },
+            ) {
+                choice(text(R.string.resync_everything), selected = content == null) { pickedContent = null }
+                contents.forEach { (kind, offer) ->
+                    choice(text(kind.label), content == kind, offer.expectation?.let { text(it) }) {
+                        pickedContent = kind
+                        // Going back to everything afterwards starts from what deletes nothing.
+                        picked = ResyncMode.IN_PLACE
                     }
                 }
-                if (ResyncMode.IN_PLACE in modes) {
-                    contents.forEach { (kind, offer) ->
-                        choice(text(kind.label), content == kind, offer.expectation?.let { text(it) }) { pickedContent = kind }
-                    }
-                }
-            }
-            option.note?.takeIf { content == null }?.let { Text(it, Modifier.padding(horizontal = OmSpacing.xs), style = MaterialTheme.typography.bodySmall, color = c.warning) }
-            val footnote = when {
-                content != null -> stringResource(R.string.older_pictures_nothing_deleted)
-                mode != ResyncMode.IN_PLACE -> null
-                device != null && modes == listOf(ResyncMode.IN_PLACE) -> stringResource(R.string.source_admin_member_footnote)
-                else -> ResyncCopy.footnote(modes)
-            }
-            footnote?.let {
-                Text(it, Modifier.padding(horizontal = OmSpacing.xs), style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
             }
         }
+        if (content == null) HowToResync(sourceName, modes, mode, device, brainNote) { picked = it }
     }
 }
 
-private val ResyncContent.label: Int
+/** In place or from scratch, with what the picked way does. */
+@Composable
+private fun HowToResync(
+    sourceName: String,
+    modes: List<ResyncMode>,
+    mode: ResyncMode,
+    device: DeviceChoice?,
+    brainNote: Boolean,
+    onPick: (ResyncMode) -> Unit,
+) = Column(verticalArrangement = Arrangement.spacedBy(OmSpacing.sm)) {
+    val c = OmTheme.colors
+    RowGroup(
+        header = stringResource(R.string.source_admin_resync_how),
+        footer = if (device == null) stringResource(mode.body, sourceName) else stringResource(mode.deviceBody, device.name, sourceName),
+    ) {
+        modes.forEach { candidate -> choice(text(candidate.title), candidate == mode, text(candidate.summary)) { onPick(candidate) } }
+    }
+    val small = MaterialTheme.typography.bodySmall
+    if (brainNote && mode == ResyncMode.FROM_SCRATCH) {
+        Text(stringResource(R.string.resync_brain_note, sourceName), Modifier.padding(horizontal = OmSpacing.xs), style = small, color = c.warning)
+    }
+    val footnote = when {
+        mode != ResyncMode.IN_PLACE -> null
+        ResyncMode.FROM_SCRATCH in modes -> R.string.resync_footnote
+        device != null -> R.string.source_admin_member_footnote
+        else -> null
+    }
+    footnote?.let { Text(stringResource(it), Modifier.padding(horizontal = OmSpacing.xs), style = small, color = c.textSecondary) }
+}
+
+internal val ResyncContent.label: Int
     get() = when (this) {
         ResyncContent.PICTURES -> R.string.resync_content_pictures
         ResyncContent.PDFS -> R.string.resync_content_pdfs
@@ -150,25 +173,6 @@ private val ResyncContentOffer.expectation: Int?
         note == ResyncContentNote.MAY_MISS_INLINE -> R.string.older_pictures_may_miss_inline
         else -> null
     }
-
-/** What the mode does, in a few words under its name. */
-private val ResyncMode.summary: Int
-    get() = when (this) {
-        ResyncMode.IN_PLACE -> R.string.source_admin_resync_in_place_summary
-        ResyncMode.FROM_SCRATCH -> R.string.source_admin_resync_from_scratch_summary
-    }
-
-/** The option for [mode], said about [device] alone when one is picked. */
-@Composable
-private fun resyncOption(mode: ResyncMode, sourceName: String, brainNote: Boolean, device: DeviceChoice?): ResyncOption {
-    val option = ResyncCopy.option(mode, sourceName, brainNote)
-    if (device == null) return option
-    val body = when (mode) {
-        ResyncMode.IN_PLACE -> R.string.source_admin_member_in_place
-        ResyncMode.FROM_SCRATCH -> R.string.source_admin_member_from_scratch
-    }
-    return option.copy(body = stringResource(body, device.name, sourceName))
-}
 
 @Preview(name = "Resync sheet · in place · dark")
 @Composable

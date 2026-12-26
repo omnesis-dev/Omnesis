@@ -122,7 +122,7 @@ fun ModelPickerContent(
                 outcome()
                 ProviderModels(cap, overview, system, backend, busy, previewSearch, pickAndReturn, onInstall, onCancelDownload, onUninstall)
             }
-            else -> GroupedSheetPage(cap.title, detail = cap.description) {
+            else -> GroupedSheetPage(modelRoleTitle(cap.role, cap.title), detail = modelRoleDescription(cap, overview)) {
                 outcome()
                 ModelInUse(
                     cap,
@@ -134,12 +134,18 @@ fun ModelPickerContent(
                     onSaveBehavior,
                     onBudgetBehavior,
                 )
-                if (cap.role == IMAGE_EMBEDDER_ROLE && imageSearch != null) ImageSearchProgress(imageSearch, offersOlder = pictures.older.isNotEmpty())
+                if (cap.role == IMAGE_EMBEDDER_ROLE && imageSearch != null) ImageSearchProgress(imageSearch, offersOlder = !pictures.older.isNullOrEmpty())
                 val captions = pictures.captions.takeIf { cap.role == IMAGE_CAPTIONER_ROLE }
-                captions?.let { ImageCaptionsProgress(it, pictures.changingCaptions, pictureActions.redescribe, pictureActions.describeExisting) }
+                captions?.let {
+                    ImageCaptionsProgress(
+                        it, pictures.changingCaptions,
+                        pictureActions.redescribe, pictureActions.retryFailed, pictureActions.describeExisting,
+                        error = pictures.captionsError,
+                    )
+                }
                 if (cap.role == IMAGE_EMBEDDER_ROLE || (cap.role == IMAGE_CAPTIONER_ROLE && currentlyConfigured)) {
                     OlderPicturesSection(
-                        pictures.older, pictures.asking, pictures.error,
+                        pictures.older, pictures.asking, pictures.olderError,
                         pictureActions.catalog, pictureActions.includeOlder, pictureActions.stopOlder,
                     )
                 }
@@ -194,6 +200,8 @@ class PictureModelActions(
     /** Assign the model that describes pictures, saying whether those already there are described too. */
     val describeWith: (ModelManagement.PickerOption, describeExisting: Boolean) -> Unit = { _, _ -> },
     val redescribe: () -> Unit = {},
+    /** Describe only the pictures the model failed on. */
+    val retryFailed: () -> Unit = {},
     /** Describe the pictures from before the model was chosen after all. */
     val describeExisting: () -> Unit = {},
     val includeOlder: (sourceId: String) -> Unit = {},
@@ -313,12 +321,12 @@ private fun ClearAssignment(cap: CapabilityMeta, overview: ModelsOverview, curre
         currentlyConfigured
     }
     if (!canClear) return
-    GroupedSection {
+    GroupedSection(footer = stringResource(R.string.image_captions_clear_note).takeIf { cap.role == IMAGE_CAPTIONER_ROLE }) {
         ActionRow(
             if (fallback == null) {
                 stringResource(R.string.models_clear_assignment)
             } else {
-                stringResource(R.string.models_use_default, ModelManagement.roleLabel(fallback))
+                stringResource(R.string.models_use_default, modelRoleTitle(fallback))
             },
             enabled = !busy,
             danger = fallback == null,
