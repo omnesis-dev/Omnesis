@@ -15,7 +15,7 @@ import {
   type OneDriveCursor,
 } from "./onedrive-types.js";
 import type { AttachmentExtractFn } from "@omnesis/core";
-import type { SourcePictures } from "@omnesis/source-sdk";
+import type { SourcePictures, SyncCursor } from "@omnesis/source-sdk";
 
 // ── Test helpers ──────────────────────────────────────────────────────
 
@@ -1617,5 +1617,111 @@ describe("OneDrive full-history inventory authority", () => {
     const final = await createSource(graph).sync(null);
     expect(final.presentExternalIds).toBeUndefined();
     expect(final.membershipCoverage).toBeUndefined();
+  });
+});
+
+describe("OneDriveSource — a resync limited to pictures or PDFs", () => {
+  const signal = new AbortController().signal;
+  const picture = (id: string) =>
+    makeFile(id, { name: `${id}.png`, file: { mimeType: "image/png" }, size: 50_000 });
+  const pdf = (id: string) =>
+    makeFile(id, { name: `${id}.pdf`, file: { mimeType: "application/pdf" }, size: 50_000 });
+  const downloads = (graph: MockGraph) =>
+    graph.getBytes.mock.calls.map(([path]) => /items\/([\w-]+)\//u.exec(path as string)?.[1]);
+
+  test("downloads pictures alone and copies them without reading their text", async () => {
+    const graph = makeMockGraph();
+    graph.get.mockResolvedValue({
+      value: [picture("p1"), pdf("d1"), makeFile("t1"), makeFolder("f1"), makeDeleted("x1")],
+      "@odata.deltaLink": "delta-of-the-pass",
+    });
+    const noText = async () => ({ text: "", truncated: false, noText: true as const });
+    const ordinary = await createSource(graph, {
+      extractAttachment: noText,
+      pictures: fakePictures(),
+    }).sync(null);
+    graph.getBytes.mockClear();
+
+    const extractAttachment = vi.fn();
+    const pictures = fakePictures();
+    const source = createSource(graph, { extractAttachment, pictures });
+    const page = await source.syncContent(null, { content: "pictures", signal });
+    expect(downloads(graph)).toEqual(["p1"]);
+    expect(extractAttachment).not.toHaveBeenCalled();
+    expect(pictures.considered.map((p) => [p.externalId, p.read])).toEqual([["p1", "failed"]]);
+    expect(page.documents).toEqual(ordinary.documents.filter((d) => d.externalId === "p1"));
+    // Nothing of the walk is left behind, its delta link least of all.
+    expect(page).toMatchObject({ hasMore: false, seen: 1, failed: 0, cursor: {} });
+    expect(Object.keys(page)).not.toContain("deletedExternalIds");
+  });
+
+  test("reads PDFs alone; one that cannot be fetched is counted", async () => {
+    const graph = makeMockGraph();
+    graph.get.mockResolvedValue({
+      value: [picture("p1"), pdf("d1"), pdf("d2")],
+      "@odata.deltaLink": "delta",
+    });
+    graph.getBytes.mockImplementation((path: string) =>
+      path.includes("d2")
+        ? Promise.reject(new Error("Graph API error 404: itemNotFound"))
+        : Promise.resolve(new Uint8Array([1, 2, 3])),
+    );
+    const extractAttachment = async () => ({ text: "Invented lease", truncated: false });
+    const source = createSource(graph, { extractAttachment, pictures: fakePictures() });
+    const page = await source.syncContent(null, { content: "pdfs", signal });
+    expect(downloads(graph)).toEqual(["d1", "d2"]);
+    expect(page.documents.map((d) => d.externalId)).toEqual(["d1"]);
+    expect(page).toMatchObject({ hasMore: false, seen: 2, failed: 1 });
+  });
+
+  test("a new process goes on from the saved position", async () => {
+    const graph = makeMockGraph();
+    graph.get.mockImplementation((url: string) =>
+      Promise.resolve(
+        url === "page-2"
+          ? { value: [picture("p2")], "@odata.deltaLink": "delta" }
+          : { value: [picture("p1")], "@odata.nextLink": "page-2" },
+      ),
+    );
+    const make = () =>
+      createSource(graph, { extractAttachment: vi.fn(), pictures: fakePictures() });
+    const first = await make().syncContent(null, { content: "pictures", signal });
+    expect(first).toMatchObject({ hasMore: true, seen: 1 });
+    const second = await make().syncContent(JSON.parse(JSON.stringify(first.cursor)), {
+      content: "pictures",
+      signal,
+    });
+    expect(second).toMatchObject({ hasMore: false, seen: 1 });
+    expect(downloads(graph)).toEqual(["p1", "p2"]);
+  });
+
+  test("a walk Graph disowns starts over, and gives up when that goes on", async () => {
+    const graph = makeMockGraph();
+    graph.get.mockImplementation((url: string) =>
+      url === "page-2"
+        ? Promise.reject(new DeltaExpiredError())
+        : Promise.resolve({ value: [], "@odata.nextLink": "page-2" }),
+    );
+    const source = createSource(graph, { extractAttachment: vi.fn(), pictures: fakePictures() });
+    let cursor: SyncCursor | null = null;
+    const walk = async () => {
+      for (let calls = 0; calls < 20; calls++) {
+        const page = await source.syncContent(cursor, { content: "pictures", signal });
+        cursor = JSON.parse(JSON.stringify(page.cursor));
+        if (!page.hasMore) return;
+      }
+    };
+    await expect(walk()).rejects.toBeInstanceOf(DeltaExpiredError);
+    expect(graph.get.mock.calls.filter(([url]) => url !== "page-2")).toHaveLength(3);
+  });
+
+  test("with copies switched off, the drive is not walked", async () => {
+    const graph = makeMockGraph();
+    const page = await createSource(graph, { extractAttachment: vi.fn() }).syncContent(null, {
+      content: "pictures",
+      signal,
+    });
+    expect(page).toMatchObject({ documents: [], hasMore: false, seen: 0 });
+    expect(graph.get).not.toHaveBeenCalled();
   });
 });

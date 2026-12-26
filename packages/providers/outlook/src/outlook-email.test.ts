@@ -1909,4 +1909,160 @@ describe("OutlookEmailSource", () => {
       expect(result.documents[0].metadata.documentType).toBe("email");
     });
   });
+
+  describe("a resync limited to pictures or PDFs", () => {
+    const signal = new AbortController().signal;
+    const files = {
+      "att-1": { name: "lease.pdf", contentType: "application/pdf", size: 8000 },
+      "att-2": { name: "garden.png", contentType: "image/png", size: 30_000 },
+    };
+    const withBytes = (id: keyof typeof files) => ({
+      "@odata.type": "#microsoft.graph.fileAttachment",
+      id,
+      ...files[id],
+      contentBytes: Buffer.from(`bytes of ${id}`).toString("base64"),
+    });
+    const gone = () => Promise.reject(new Error("Graph API error 404: ErrorItemNotFound"));
+    /** Folders with the ids of their messages, two listed at a time. */
+    let mailbox: Record<string, string[]>;
+    let asked: string[];
+    let missing: Set<string>;
+
+    beforeEach(() => {
+      mailbox = { inbox: ["msg-1"] };
+      asked = [];
+      missing = new Set();
+      graph.get = vi.fn((url: string) => {
+        asked.push(url);
+        if (missing.has(url)) return gone();
+        if (url.startsWith("/me/mailFolders?")) {
+          return Promise.resolve({ value: Object.keys(mailbox).map((id) => makeMailFolder(id)) });
+        }
+        const listing = /^\/me\/mailFolders\/([\w-]+)\/messages(\/delta)?\?/u.exec(url);
+        if (listing) {
+          const ids = mailbox[listing[1]!];
+          if (!ids) return gone();
+          const skip = Number(/\$skip=(\d+)/u.exec(url)?.[1] ?? 0);
+          const value = ids
+            .slice(skip, skip + 2)
+            .map((id) => makeOutlookMessage(id, { hasAttachments: true }));
+          const more = skip + 2 < ids.length;
+          return Promise.resolve({
+            value,
+            ...(more ? { "@odata.nextLink": `${url}&$skip=${skip + 2}` } : {}),
+            ...(listing[2] && !more ? { "@odata.deltaLink": "delta-link" } : {}),
+          });
+        }
+        const one = /\/attachments\/([\w-]+)$/u.exec(url);
+        if (one) return Promise.resolve(withBytes(one[1] as keyof typeof files));
+        if (url.endsWith("/attachments")) {
+          return Promise.resolve({ value: [withBytes("att-1"), withBytes("att-2")] });
+        }
+        if (url.includes("/attachments?")) {
+          const value = Object.keys(files).map((id) => {
+            const { contentBytes: _bytes, ...metadata } = withBytes(id as keyof typeof files);
+            return metadata;
+          });
+          return Promise.resolve({ value });
+        }
+        const message = /^\/me\/messages\/([\w-]+)\?/u.exec(url);
+        if (message) {
+          return Promise.resolve(makeOutlookMessage(message[1]!, { hasAttachments: true }));
+        }
+        return gone();
+      });
+    });
+
+    function passSource(pictures: SourcePictures | undefined, extract?: AttachmentExtractFn) {
+      return createOutlookEmailSource(graph, {
+        attachmentConfig: {
+          enabled: true,
+          maxSizeBytes: 25_000_000,
+          allowedTypes: ["image/png", "application/pdf"],
+          maxTextLength: 500_000,
+        },
+        extractAttachment: extract ?? vi.fn(),
+        pictures,
+      });
+    }
+    const downloads = () => asked.filter((url) => /\/attachments(\/|$)/u.test(url));
+
+    test("downloads the picture alone, its text unread, as an ordinary sync writes it", async () => {
+      const noText = async () => ({ text: "", truncated: false, noText: true as const });
+      const ordinary = await passSource(fakePictures(), noText).sync(null);
+      const child = ordinary.documents.find((d) => d.title === "garden.png")!;
+      expect(child).toBeDefined();
+      asked = [];
+
+      const extract = vi.fn();
+      const pictures = fakePictures();
+      const page = await passSource(pictures, extract).syncContent(null, {
+        content: "pictures",
+        signal,
+      });
+      expect(asked.find((url) => url.includes("/inbox/messages"))).toContain(
+        "hasAttachments eq true",
+      );
+      expect(asked.some((url) => url.includes("delta"))).toBe(false);
+      expect(downloads()).toEqual(["/me/messages/msg-1/attachments/att-2"]);
+      expect(extract).not.toHaveBeenCalled();
+      expect(pictures.considered.map((p) => p.read)).toEqual(["failed"]);
+      expect(page.documents).toEqual([child]);
+      expect(page).toMatchObject({ hasMore: false, seen: 1, failed: 0 });
+    });
+
+    test("reads the PDF alone when asked for PDFs", async () => {
+      const extract = vi.fn(async () => ({ text: "Invented lease", truncated: false }));
+      const page = await passSource(fakePictures(), extract).syncContent(null, {
+        content: "pdfs",
+        signal,
+      });
+      expect(downloads()).toEqual(["/me/messages/msg-1/attachments/att-1"]);
+      expect(page.documents.map((d) => [d.title, d.content])).toEqual([
+        ["lease.pdf", "Invented lease"],
+      ]);
+    });
+
+    test("a message, a file or a folder gone from Outlook brings nothing back", async () => {
+      mailbox = { inbox: ["msg-1", "msg-2"] };
+      missing.add("/me/messages/msg-1/attachments/att-2");
+      missing.add("/me/messages/msg-2/attachments?$select=id,name,contentType,size");
+      const source = passSource(fakePictures());
+      const page = await source.syncContent(null, { content: "pictures", signal });
+      expect(page).toMatchObject({ documents: [], hasMore: false, seen: 2, failed: 2 });
+      expect(Object.keys(page)).not.toContain("deletedExternalIds");
+
+      const after = await source.syncContent(
+        { folderIds: ["deleted-folder", "inbox"] },
+        { content: "pictures", signal },
+      );
+      expect(after).toMatchObject({
+        documents: [],
+        hasMore: true,
+        cursor: { folderIds: ["inbox"] },
+      });
+    });
+
+    test("a new process goes on from the saved position, through every folder once", async () => {
+      mailbox = { inbox: ["msg-1", "msg-2", "msg-3"], trips: ["msg-4"] };
+      const ids: string[] = [];
+      let cursor = null;
+      for (let calls = 0; calls < 10; calls++) {
+        const page = await passSource(fakePictures()).syncContent(cursor, {
+          content: "pictures",
+          signal,
+        });
+        ids.push(...page.documents.map((d) => d.externalId.split("/")[0]!));
+        cursor = JSON.parse(JSON.stringify(page.cursor));
+        if (!page.hasMore) break;
+      }
+      expect(ids).toEqual(["msg-1", "msg-2", "msg-3", "msg-4"]);
+    });
+
+    test("with copies switched off, nothing is asked of Outlook", async () => {
+      const page = await passSource(undefined).syncContent(null, { content: "pictures", signal });
+      expect(page).toMatchObject({ documents: [], hasMore: false, seen: 0 });
+      expect(asked).toEqual([]);
+    });
+  });
 });
