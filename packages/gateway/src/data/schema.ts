@@ -38,6 +38,7 @@ import { createSubscriptionTables } from "../subscriptions/store-schema.js";
 import { createTranscriptionVocabularyTables } from "../transcribe/vocabulary/storage.js";
 import { createDocumentFilterNamesTable } from "../access/filter-names.js";
 import { createDocumentFilterValueTables } from "../access/filter-values.js";
+import { createSourceContentPassTable } from "./migration-source-content-passes.js";
 import { addStorageAuthority } from "./migration-219-storage-authority.js";
 import { createDeviceRetirementTables } from "./migration-222-device-retirement.js";
 import { addHistoryCleanup } from "./migration-220-history-cleanup.js";
@@ -771,6 +772,7 @@ function runSchemaSetupInTxn(db: Db): void {
   createDocumentFilterIndexQueue(db);
   createDocumentFilterValueTables(db);
   createDocumentFilterNamesTable(db);
+  createSourceContentPassTable(db);
   db.exec(`
     CREATE TABLE IF NOT EXISTS snapshot_absence_cascade_outbox (
       id INTEGER PRIMARY KEY AUTOINCREMENT,

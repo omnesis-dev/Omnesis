@@ -27,7 +27,7 @@ import {
   RESYNC_COST_MAX_LENGTH,
   type DocumentProjectionField,
 } from "@omnesis/source-sdk";
-import { FILTER_IDENTIFIER_TYPES, FILTER_LIST_LIMITS } from "@omnesis/types";
+import { FILTER_IDENTIFIER_TYPES, FILTER_LIST_LIMITS, RESYNC_CONTENTS } from "@omnesis/types";
 import { z } from "zod";
 import { SOURCE_ICON_MAX_INPUT_CHARS } from "../../icon-limits.js";
 import { nonEmptyString, sourceVersionShape, urlPatternSpecSchema } from "./common.js";
@@ -435,6 +435,21 @@ export const setSyncStateBody = z.object({
 export type SetSyncStateBody = z.infer<typeof setSyncStateBody>;
 export const sourceSyncMetaBody = setSyncStateBody.omit({ cursor: true, writeEpoch: true });
 export type SourceSyncMetaBody = z.infer<typeof sourceSyncMetaBody>;
+
+// POST /sync-state/:sourceId/content-passes/:content — a content pass moves
+// past a page whose documents and copies are stored.
+export const commitContentPassBody = z.object({
+  /** The request the pass was read under; a pass stopped or asked for again since refuses the page. */
+  requestedAt: z.string().datetime(),
+  wipeEpoch: z.number().int().nonnegative().optional(),
+  outcome: z.enum(["running", "done", "failed"]),
+  /** Where the pass is now; omitted when it did not move. */
+  cursor: z.record(z.string(), z.unknown()).optional(),
+  seen: z.number().int().nonnegative(),
+  added: z.number().int().nonnegative(),
+  failed: z.number().int().nonnegative(),
+});
+
 const syncAttemptId = z.string().uuid();
 export const beginSyncAttemptBody = z.object({ attemptId: syncAttemptId.optional() });
 export const revokeSyncAttemptBody = z
@@ -634,6 +649,14 @@ export const upsertWithCursorBody = z
      * default: the last page of a cycle begun with no cursor is a full read.
      */
     fullReadComplete: z.boolean().optional(),
+    /**
+     * The content pass the documents belong to: they are stored where nothing
+     * is, or where what is stored says less, and nothing else changes. Only on
+     * a page that leaves the cursor in place, since a pass has its own.
+     */
+    contentPass: z
+      .object({ content: z.enum(RESYNC_CONTENTS), requestedAt: z.string().datetime() })
+      .optional(),
   })
   .superRefine((body, ctx) => {
     refineSnapshotClaims(body, ctx);
@@ -650,6 +673,12 @@ export const upsertWithCursorBody = z
         message: "A watermark may only be committed with a terminal sync page",
       });
     }
+    if (body.contentPass && body.cursor !== undefined)
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["contentPass"],
+        message: "A content pass keeps its own position and leaves the source's cursor in place",
+      });
     if (body.cursor === undefined) {
       if (!body.hasMore)
         ctx.addIssue({

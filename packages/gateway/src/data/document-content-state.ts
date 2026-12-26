@@ -73,7 +73,8 @@ export function readingExternalId(document: DocumentInput): string {
     : document.externalId;
 }
 
-function incomingState(document: DocumentInput): DocumentContentState | "full" {
+/** What a document that arrives says it holds. */
+export function incomingState(document: DocumentInput): DocumentContentState | "full" {
   // Only a first part carries the hash of the extracted text, so a later part
   // without one says nothing by it.
   const laterPart = readingExternalId(document) !== document.externalId;
@@ -81,6 +82,14 @@ function incomingState(document: DocumentInput): DocumentContentState | "full" {
     document.metadata,
     laterPart ? "part" : document.extractedContentHash,
   );
+}
+
+/** Whether one reading holds less of a file than another. */
+export function readingIsWeaker(
+  a: DocumentContentState | "full",
+  b: DocumentContentState | "full",
+): boolean {
+  return STRENGTH[a] < STRENGTH[b];
 }
 
 export interface StoredReading {
@@ -146,7 +155,7 @@ export function strongerStoredReading(
   const state = incomingState(document);
   if (state === "full") return null;
   const stored = readStoredReading(db, document, readingExternalId(document), streamId);
-  if (!stored || STRENGTH[stored.state] <= STRENGTH[state]) return null;
+  if (!stored || !readingIsWeaker(state, stored.state)) return null;
   const sameContent =
     state === "pending" ||
     document.metadata.documentType === "attachment" ||

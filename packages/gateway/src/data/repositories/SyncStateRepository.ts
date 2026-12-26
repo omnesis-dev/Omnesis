@@ -4,6 +4,7 @@
 import { invalidateMembershipInventory } from "./MembershipInventoryRepository.js";
 import { clearRestoredClaims } from "./ReplicaDeletionClaimRepository.js";
 import { clearPendingSourcePages } from "./PendingSourcePageRepository.js";
+import { carryContentPassesByWholeRead } from "./SourceContentPassRepository.js";
 import { setSourceAccount } from "./SourceAccountRepository.js";
 import { getSourceFamilyMeta, setSourceFamilyMeta } from "./SourceFamilyMetaRepository.js";
 
@@ -20,7 +21,7 @@ import { CURSOR_COMPAT_KEYS, CURSOR_COMPAT_SCHEMA_VERSION } from "../migrations.
 import type { StoredSyncState } from "../types.js";
 import type { SourceMeta, SourceMetaEntry, SourceSyncMeta, SyncCursor } from "@omnesis/source-sdk";
 import { sourceTypeOf } from "@omnesis/types";
-import type { SyncRemediation } from "@omnesis/types";
+import type { ResyncContent, SyncRemediation } from "@omnesis/types";
 
 /**
  * One source's sync-state row. `deviceId` selects the row: `""` is the shared
@@ -120,6 +121,7 @@ export function resetMemberCursor(
   sourceId: string,
   deviceId: string,
   retainCursor = true,
+  askedContent?: ResyncContent,
 ): void {
   db.prepare(
     `INSERT INTO sync_state (source_id, device_id, cursor, last_synced_at)
@@ -133,6 +135,14 @@ export function resetMemberCursor(
        last_error_remediation = NULL`,
   ).run(sourceId, deviceId, retainCursor ? 1 : 0);
   bumpWipeEpoch(db, sourceId, deviceId);
+  // Rows keyed by a member are its own stream's, which it now reads whole.
+  if (deviceId !== "")
+    carryContentPassesByWholeRead(
+      db,
+      sourceId,
+      deviceId,
+      askedContent && { content: askedContent, streamIds: [deviceId] },
+    );
   // A member sent back to bootstrap vouches for its replica from scratch.
   clearRestoredClaims(db, sourceId, { deviceId });
 }
@@ -218,8 +228,16 @@ export function resetAllMemberCursors(db: Db, sourceId: string): void {
  * them. Membership is resolved by the statements themselves, and every
  * statement is set-based, so the writer's work is bounded by the member
  * count.
+ *
+ * The read this starts brings what the source's content passes would, so it
+ * carries them; `asked` names the content it was started for.
  */
-export function resetSourceCursors(db: Db, sourceId: string, memberRows: boolean): void {
+export function resetSourceCursors(
+  db: Db,
+  sourceId: string,
+  memberRows: boolean,
+  asked?: { content: ResyncContent; streamIds: readonly string[] },
+): void {
   if (memberRows) {
     db.prepare(
       `INSERT OR IGNORE INTO sync_state (source_id, device_id, cursor, last_synced_at)
@@ -238,6 +256,7 @@ export function resetSourceCursors(db: Db, sourceId: string, memberRows: boolean
      WHERE source_id = ?`,
   ).run(sourceId);
   bumpWipeEpoch(db, sourceId);
+  carryContentPassesByWholeRead(db, sourceId, undefined, asked);
 }
 
 /**

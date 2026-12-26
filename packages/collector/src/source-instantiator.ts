@@ -740,6 +740,7 @@ async function setupSourceDefinition(
             documentTemporalProjections: def.documentTemporalProjections,
             multiDeviceMode: ctx.multiDeviceModes?.get(sourceId) ?? def.multiDevice?.mode,
             sourceVersion: resolveOutputRevision(def.contract),
+            narrowContents: def.contentPasses?.map((pass) => pass.content),
           },
         ],
       };
@@ -1068,6 +1069,7 @@ async function setupProviderDefinition(
           sourceVersion: resolveOutputRevision(
             mergeContractDeclarations(def.contract, sourceDef.contract),
           ),
+          narrowContents: sourceDef.contentPasses?.map((pass) => pass.content),
         });
       }
 

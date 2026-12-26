@@ -24,7 +24,11 @@ import {
   DEVICE_HOSTED_SOURCE_TYPES,
   RESYNC_MODES,
   SOURCE_HOSTING_DEVICE_KINDS,
+  type ContentPassStatus,
   type MultiDeviceMode,
+  type PendingContentPass,
+  type ResyncContent,
+  type ResyncContentSupport,
   type ResyncMode,
   SCOPE_WRITE_ALL,
   DeviceId,
@@ -53,6 +57,12 @@ import {
   countRestoredByMember,
   listDeletersByRestorer,
 } from "../../data/repositories/ReplicaDeletionClaimRepository.js";
+import {
+  listContentPasses,
+  pendingContentPasses,
+  type ContentPassCommit,
+  type StoredContentPass,
+} from "../../data/repositories/SourceContentPassRepository.js";
 import { sourceSettingsRevision } from "../../data/repositories/source-settings-revision.js";
 import {
   deviceForgetImpact,
@@ -127,6 +137,11 @@ import { gatewayHostedDefinitions } from "../../internal-source-descriptors.js";
 import { isGatewayInternalSource } from "../../internal-sources.js";
 import { SyncNowCoordinator, type SyncNowRequest, type SyncNowResult } from "../../sync-now.js";
 import { assertSourceJoinDiscoverable } from "./source-join-preflight.js";
+import {
+  contentPassStatuses,
+  sourceResyncContents,
+  type OlderPictures,
+} from "./source-content-passes.js";
 import { SourceStreamCleanupCoordinator } from "./SourceStreamCleanupCoordinator.js";
 import {
   SourceModeTransitionCoordinator,
@@ -149,6 +164,7 @@ import type { DeviceWsServer } from "../../ws.js";
 import type { DisplaySyncStatus, SyncStatusRegistry, SourceSyncStatus } from "../../sync-status.js";
 import type { SyncStateSummary } from "../../data/repositories/SyncStateRepository.js";
 import type { SourceDataRemovalService } from "./SourceDataRemovalService.js";
+import type { CollectorDescriptor } from "./CollectorDescriptorCache.js";
 import type { StatusCache } from "./StatusCache.js";
 
 type Db = Database.Database;
@@ -213,6 +229,8 @@ export interface SourceServiceDeps {
   /** The sync lease of handoff and replicated sources; absent, nothing is lease-gated. */
   syncLease?: SyncLeaseRegistry;
   listDevices: () => readonly DeviceRecord[];
+  /** What a collector last said about the source types it hosts; see `CollectorDescriptorCache`. */
+  lastReportedDescriptors?: (deviceId: DeviceId) => readonly CollectorDescriptor[] | null;
   notifySourceChange: <K extends "source.added" | "source.removed" | "source.updated">(
     type: K,
     deviceId: DeviceId,
@@ -312,6 +330,12 @@ function pushOnlyResyncError(id: SourceId, host: DeviceRecord): HttpError {
   );
 }
 
+function contentResyncLine(id: SourceId, content: ResyncContent, narrow: boolean): string {
+  return narrow
+    ? `Resync of ${id} for its ${content}: a content pass was recorded`
+    : `Resync of ${id} for its ${content}: the whole source is read again in place`;
+}
+
 /** The 400 an add, a join or a move gets when `deviceCanHostType` says no. */
 function cannotHostTypeError(device: DeviceRecord, sourceType: SourceType): HttpError {
   const hostable =
@@ -365,6 +389,13 @@ export type AdminSourceListEntry = SourceRecord & {
    * scoped to one member offers `memberResyncModes` of the source's mode.
    */
   resyncModes: ResyncMode[];
+  /**
+   * What an in-place resync can be limited to. Absent when the source reads
+   * no such files, or its settings keep none of them.
+   */
+  resyncContents?: ResyncContentSupport[];
+  /** How the source's content passes stand, offers included; absent when it has none. */
+  contentPasses?: ContentPassStatus[];
   /** Durable recovery state while a cross-store mode transition is pending. */
   modeTransition: Pick<
     SourceModeTransition,
@@ -984,6 +1015,44 @@ export class SourceService {
     // The stream is the device's cursor row: a hosting member's own id, the
     // shared row for an operator identity, and a refusal for a non-member.
     return this.cursorRowFor(rawId, auth);
+  }
+
+  /**
+   * The content passes the device behind `auth` has to run on a source. Its
+   * position is its own replica's where members each read one, and the
+   * source's otherwise.
+   */
+  pendingContentPasses(rawId: string, auth: { deviceId: DeviceId | null }): PendingContentPass[] {
+    const row = this.cursorRowFor(rawId, auth);
+    const stream = this.streamFor(rawId, auth);
+    return pendingContentPasses(this.deps.db, rawId, stream, stream === row ? null : row);
+  }
+
+  /**
+   * Move a content pass past a stored page. False when the device may not
+   * advance it any more: the pass was stopped or asked for again, a newer
+   * sync took the source over, or another member holds the lease.
+   */
+  async commitContentPass(
+    sourceId: SourceId,
+    content: ResyncContent,
+    page: Pick<
+      ContentPassCommit,
+      "requestedAt" | "wipeEpoch" | "outcome" | "cursor" | "seen" | "added" | "failed"
+    >,
+    auth: { deviceId: DeviceId | null },
+  ): Promise<boolean> {
+    const cursorRow = this.cursorRowFor(sourceId, auth);
+    const gate = await this.pageLeaseGate(sourceId, auth);
+    if (gate.rejected || !gate.reconcile) return false;
+    return this.deps.writeGate.commitContentPass({
+      ...page,
+      sourceId,
+      content,
+      streamId: this.streamFor(sourceId, auth),
+      deviceId: auth.deviceId ?? "",
+      cursorRow,
+    });
   }
 
   containerListState(rawId: string, auth: { deviceId: DeviceId | null }) {
@@ -1854,10 +1923,14 @@ export class SourceService {
       return [];
     };
     const disputedById = countDisputedBySource(this.deps.db);
+    const passesById = this.contentPassesBySource();
     return sources.map((s) => {
       const members = membersOf(s);
-      const transition = transitionsById.get(s.id);
       const host = devices.find((d) => d.id === s.deviceId);
+      const pushOnly = host !== undefined && isPushOnly(host, s.type);
+      const resyncContents = pushOnly ? [] : this.resyncContentsFor(s, members, devices);
+      const contentPasses = contentPassStatuses(passesById.get(s.id) ?? [], resyncContents);
+      const transition = transitionsById.get(s.id);
       const archivedDevices = sourceArchivedDevices(this.deps.db, s.id);
       return {
         ...s,
@@ -1876,7 +1949,9 @@ export class SourceService {
           GATEWAY_HOSTED_SOURCE_TYPES.has(s.type) ||
           (pushHostById.get(s.deviceId) ?? false) ||
           (pushTypesByDeviceId.get(s.deviceId)?.has(s.type) ?? false),
-        resyncModes: host && isPushOnly(host, s.type) ? [] : [...RESYNC_MODES],
+        resyncModes: pushOnly ? [] : [...RESYNC_MODES],
+        ...(resyncContents.length > 0 ? { resyncContents } : {}),
+        ...(contentPasses.length > 0 ? { contentPasses } : {}),
         modeTransition: transition
           ? {
               fromMode: transition.fromMode,
@@ -1887,6 +1962,78 @@ export class SourceService {
           : null,
       };
     });
+  }
+
+  private contentPassesBySource(): Map<string, StoredContentPass[]> {
+    const bySource = new Map<string, StoredContentPass[]>();
+    for (const pass of listContentPasses(this.deps.db)) {
+      const known = bySource.get(pass.sourceId);
+      if (known) known.push(pass);
+      else bySource.set(pass.sourceId, [pass]);
+    }
+    return bySource;
+  }
+
+  /** What an in-place resync reaching these of a source's hosts can be limited to. */
+  private resyncContentsFor(
+    source: SourceRecord,
+    hosts: readonly DeviceId[],
+    devices: readonly DeviceRecord[] = this.deps.listDevices(),
+  ): ResyncContentSupport[] {
+    return sourceResyncContents(
+      source.type,
+      source.config,
+      devices.filter((device) => hosts.includes(device.id)),
+      (deviceId) => this.deps.lastReportedDescriptors?.(deviceId) ?? null,
+    );
+  }
+
+  /** The sources that hold pictures from before their small copies were kept, and how reading them again stands. */
+  olderPictures(): OlderPictures[] {
+    return this.listSourcesForAdmin().flatMap((source): OlderPictures[] => {
+      const pass = source.contentPasses?.find((entry) => entry.content === "pictures");
+      const support = source.resyncContents?.find((entry) => entry.content === "pictures");
+      if (!pass || !support) return [];
+      return [
+        {
+          sourceId: source.id,
+          narrow: support.narrow,
+          state: pass.state,
+          seen: pass.seen,
+          added: pass.added,
+          ...(support.note ? { note: support.note } : {}),
+        },
+      ];
+    });
+  }
+
+  /**
+   * Offer every source a pictures pass whose settings keep small copies again
+   * after they did not: what it synced in between has none.
+   */
+  async offerPicturesAgain(sourceIds: readonly string[]): Promise<void> {
+    const streams = sourceIds.flatMap((sourceId) => {
+      const id = trySourceId(sourceId);
+      const source = id ? getSource(this.deps.db, id) : null;
+      if (!source) return [];
+      return this.contentStreams(source).map((streamId) => ({ sourceId, streamId }));
+    });
+    if (streams.length === 0) return;
+    await this.deps.writeGate.offerContentPass(streams, "pictures");
+  }
+
+  /** The streams a source's documents are in: each member's own where the source is partitioned. */
+  private contentStreams(source: SourceRecord): string[] {
+    return this.modeFor(source) === "partitioned" ? this.membersOf(source) : [""];
+  }
+
+  /** Stop a source's content pass, or set an offer aside. What it brought stays. */
+  async cancelContentPass(id: SourceId, content: ResyncContent): Promise<boolean> {
+    if (!getSource(this.deps.db, id))
+      throw new HttpError(404, "SOURCE_NOT_FOUND", `source ${id} not found`);
+    const cancelled = await this.deps.writeGate.cancelContentPass(id, content);
+    if (cancelled) log.info(`${id}: its ${content} pass was stopped`);
+    return cancelled;
   }
 
   /**
@@ -2713,12 +2860,28 @@ export class SourceService {
    * before anything is touched: there is nothing to read it again from. The
    * device that answers for that is the one whose slice is reset — the owner
    * for the whole source, the named member for its own stream or cursor.
+   *
+   * With `content`, an in-place resync is limited to that kind of file. Where
+   * every host reads it alone, no cursor is reset: a content pass is recorded
+   * and the hosts are told to sync, which is when they run it; one already
+   * syncing runs it at the end of that sync. Otherwise the whole source is
+   * read again in place, and the pass follows that read. `narrow` says which.
+   * A named device limits a pass to its own stream, so only a partitioned
+   * source takes one.
    */
   async resync(
     id: SourceId,
     rawDeviceId: string | undefined,
     requested: ResyncMode,
-  ): Promise<{ mode: ResyncMode; scope: "source" | "stream" | "cursor" } & ResyncDispatch> {
+    content?: ResyncContent,
+  ): Promise<
+    {
+      mode: ResyncMode;
+      scope: "source" | "stream" | "cursor";
+      content?: ResyncContent;
+      narrow?: boolean;
+    } & ResyncDispatch
+  > {
     const { db, writeGate: w, statusCache, sourceDataRemoval, wsServer } = this.deps;
     if (!wsServer) throw new ServiceUnavailableError("no WS server");
     const source = getSource(db, id);
@@ -2728,6 +2891,22 @@ export class SourceService {
     if (rawDeviceId === undefined) {
       const host = getDevice(db, source.deviceId);
       if (host && isPushOnly(host, source.type)) throw pushOnlyResyncError(id, host);
+      if (content !== undefined) {
+        const streamIds = this.contentStreams(source);
+        const targets = this.syncTargets(id);
+        const narrow = this.requireResyncContent(source, this.membersOf(source), content);
+        if (narrow) await w.requestContentPass(id, streamIds, content);
+        else await w.resetSourceCursors(id, hasPerDeviceCursor(sourceMode), { content, streamIds });
+        statusCache.bump();
+        log.info(contentResyncLine(id, content, narrow));
+        return {
+          mode: "in-place",
+          scope: "source",
+          content,
+          narrow,
+          ...(await this.dispatchResync(wsServer, id, targets, !narrow)),
+        };
+      }
       if (requested === "from-scratch") {
         await sourceDataRemoval.deleteSource(id);
         log.info(`Resync of ${id} from scratch: the source was wiped`);
@@ -2751,6 +2930,27 @@ export class SourceService {
       throw new HttpError(409, "DEVICE_NOT_MEMBER", `device ${deviceId} does not host ${id}`);
     }
     if (isPushOnly(member, source.type)) throw pushOnlyResyncError(id, member);
+    if (content !== undefined) {
+      if (sourceMode !== "partitioned") {
+        throw new HttpError(
+          400,
+          "RESYNC_NOT_PER_DEVICE",
+          `${id} syncs as ${sourceMode}: its members share their documents, so its ${content} are read again for the whole source`,
+        );
+      }
+      const narrow = this.requireResyncContent(source, [deviceId], content);
+      if (narrow) await w.requestContentPass(id, [deviceId], content);
+      else await w.resetMemberCursor(id, deviceId, true, content);
+      statusCache.bump();
+      log.info(`${contentResyncLine(id, content, narrow)} (device ${deviceId})`);
+      return {
+        mode: "in-place",
+        scope: "stream",
+        content,
+        narrow,
+        ...(await this.dispatchResync(wsServer, id, [deviceId], !narrow)),
+      };
+    }
     const offered = memberResyncModes(sourceMode);
     if (offered.length === 0) {
       throw new HttpError(
@@ -2773,8 +2973,25 @@ export class SourceService {
     return { mode, scope, ...(await this.dispatchResync(wsServer, id, [deviceId])) };
   }
 
+  /** Whether these hosts read the content alone; refuses one the source does not offer. */
+  private requireResyncContent(
+    source: SourceRecord,
+    hosts: readonly DeviceId[],
+    content: ResyncContent,
+  ): boolean {
+    const support = this.resyncContentsFor(source, hosts).find(
+      (entry) => entry.content === content,
+    );
+    if (support) return support.narrow;
+    throw new HttpError(
+      400,
+      "RESYNC_CONTENT_NOT_OFFERED",
+      `${source.id} cannot be resynced for its ${content} only: it reads no such files, its settings keep none, or no device that hosts it has said what it can read`,
+    );
+  }
+
   /**
-   * Send `source.sync` with `restart` to every online device among `targets`
+   * Send `source.sync` to every online device among `targets`
    * and sort them by their answer (see {@link ResyncDispatch}). A device is
    * counted as started only when it says it started a sync: an answer
    * without counts is taken as started, from a device that does not count;
@@ -2782,12 +2999,15 @@ export class SourceService {
    * skipped; a device on which the source is paused answers it as disabled.
    * A device that is offline, or whose connection failed or refused the
    * command, is left out and syncs on its own schedule — its next run reads
-   * the reset cursor anyway.
+   * the reset cursor anyway. With `restart`, a sync in flight is stopped and
+   * started over, and the source forgets what it holds as read; a content
+   * pass wants neither.
    */
   private async dispatchResync(
     wsServer: DeviceWsServer,
     id: SourceId,
     targets: readonly DeviceId[],
+    restart = true,
   ): Promise<ResyncDispatch> {
     const dispatch: ResyncDispatch = { deviceIds: [], restarting: [], skipped: [], disabled: [] };
     for (const deviceId of targets) {
@@ -2796,7 +3016,7 @@ export class SourceService {
       try {
         answer = await wsServer.sendCommand(deviceId, "source.sync", {
           sourceId: id,
-          restart: true,
+          ...(restart ? { restart } : {}),
         });
       } catch (err) {
         log.warn(

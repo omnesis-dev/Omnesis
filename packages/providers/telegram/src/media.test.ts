@@ -721,9 +721,9 @@ describe("resync", () => {
       (d) => d.metadata.documentType === "attachment",
     )!;
     for (const worse of [
-      { text: "", truncated: false, noText: true as const },
+      { text: "", truncated: false, noText: true },
       { text: "Plat", truncated: false, extra: { ocrIncomplete: true } },
-    ]) {
+    ] satisfies ExtractionResult[]) {
       result = worse;
       r.source.onResync();
       ({ cursor, pages } = await syncAll(r.source, cursor));
@@ -734,7 +734,8 @@ describe("resync", () => {
 
   it("keeps a described picture whose record the host lost", async () => {
     const options = {
-      extractAttachment: () => Promise.resolve({ text: "", truncated: false, noText: true }),
+      extractAttachment: () =>
+        Promise.resolve({ text: "", truncated: false, noText: true as const }),
     };
     const r = await mediaRig(
       [from(1, T0, photo("p1"))],

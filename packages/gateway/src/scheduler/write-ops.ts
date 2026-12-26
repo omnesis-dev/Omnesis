@@ -169,6 +169,10 @@ const WRITE_OP_DEFS: readonly WriteOpDef[] = [
   // A resync that deletes nothing: the operator waits on it, like the wipes above.
   { name: "db.resetMemberCursor", priority: "user" },
   { name: "db.resetSourceCursors", priority: "user" },
+  { name: "db.requestContentPass", priority: "user" },
+  { name: "db.offerContentPass", priority: "user" },
+  { name: "db.cancelContentPass", priority: "user" },
+  { name: "db.commitContentPass", priority: "realtime" },
   { name: "db.setSyncState", priority: "realtime" },
   { name: "db.setSourceMeta", priority: "realtime" },
   // Atomic per-page sync write — bundles up to upsertDocuments +

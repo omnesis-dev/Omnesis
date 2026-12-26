@@ -21,6 +21,7 @@
 export type { Brand } from "./brand.js";
 export * from "./ids.js";
 export * from "./device.js";
+export * from "./resync-content.js";
 
 // Compile-time guard: every branded type this package defines must stay a
 // distinct type. They share one `Brand<>` symbol (see brand.ts), so a literal

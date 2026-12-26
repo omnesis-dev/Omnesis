@@ -976,6 +976,13 @@ export async function main() {
               : [],
           ),
       ),
+      resyncContents: Object.fromEntries(
+        manager
+          .getDescriptors()
+          .flatMap((d) =>
+            d.resyncContents?.length ? [[d.id, [...d.resyncContents]] as const] : [],
+          ),
+      ),
       replicaVersionPolicies: Object.fromEntries(
         manager
           .getDescriptors()

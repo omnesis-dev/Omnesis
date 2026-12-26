@@ -1095,7 +1095,10 @@ export class SyncEngine {
       log.warn(`Sync for ${source.id} ended with error: ${toErrorMessage(err)}`);
     } finally {
       this.inflightSyncs.delete(promise);
-      this.fireRestartIfPending(source);
+      const unfinishedPass = this.runner.takeUnfinishedPass(source.id);
+      if (!this.fireRestartIfPending(source) && unfinishedPass && !this.stopping) {
+        this.dispatcher.triggerSync(source.id, { reason: "scheduled" });
+      }
     }
   }
 
@@ -1108,13 +1111,14 @@ export class SyncEngine {
    * the restart waits for its turn again. The registry drops the pending
    * restart before the fresh run starts, so a fresh run that fails cannot
    * fire it again. A restart owed while the engine is stopping is dropped:
-   * the drain only awaits the runs it found in flight.
+   * the drain only awaits the runs it found in flight. Returns whether one
+   * was owed.
    */
-  private fireRestartIfPending(source: RegisteredSource): void {
-    if (!this.registry.takePendingRestart(source.id)) return;
+  private fireRestartIfPending(source: RegisteredSource): boolean {
+    if (!this.registry.takePendingRestart(source.id)) return false;
     if (this.stopping) {
       log.info(`Dropping the restart of ${source.id}: the collector is stopping`);
-      return;
+      return true;
     }
     const status = this.registry.getStatus(source.id);
     if (status?.state === "syncing" && !this.runner.isRunning(source.id)) {
@@ -1131,6 +1135,7 @@ export class SyncEngine {
         `Restart of ${source.id} started no sync: ${result.error ?? "the source is not eligible"}`,
       );
     }
+    return true;
   }
 }
 

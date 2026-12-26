@@ -62,9 +62,12 @@ import type {
   SourceId,
   ProviderId,
   DocumentIngestionContext,
+  ResyncContent,
+  ResyncContentNote,
   SyncRemediation,
 } from "@omnesis/types";
 import type {
+  ContentPassPage,
   SyncCursor,
   SyncResult,
   SourceIcon,
@@ -433,6 +436,34 @@ export interface SourceInstance<TCursor extends SyncCursor = SyncCursor> {
    * what lands it on its existing record.
    */
   onResync?(): void;
+
+  /**
+   * Read one page of a resync limited to one kind of content. Present on a
+   * source that declares `contentPasses`; without it a resync limited to
+   * pictures or PDFs re-reads the whole source.
+   *
+   * The cursor is the pass's own: null on the first page, then what the page
+   * before returned. The source's ordinary cursor is not involved and must not
+   * be touched, nor may anything be recorded that makes a later ordinary sync
+   * skip, delete or emit an item it would not have.
+   *
+   * - List the items as narrowly as the upstream allows, and download only the
+   *   files of `content`.
+   * - For `pictures`, hand each to `host.pictures.consider` with
+   *   `read: "failed"` and read no text from it: no OCR and no transcription.
+   *   For `pdfs`, extract the text as an ordinary sync does.
+   * - Give a document the id an ordinary sync gives it, and record a new one
+   *   wherever the source keeps account of what it wrote, so its later
+   *   snapshots name it and its later deletions reach it.
+   * - A file that is gone upstream is passed over: nothing stored changes.
+   * - Keep a page small enough to finish within a minute or so. The host runs
+   *   pages after an ordinary sync has nothing left to read, a few at a time,
+   *   and reads a page again when its copies could not be sent.
+   */
+  syncContent?(
+    cursor: SyncCursor | null,
+    options: { content: ResyncContent; signal: AbortSignal },
+  ): Promise<ContentPassPage>;
 
   /**
    * Run a one-time bulk import of historical data from a user-supplied local
@@ -827,6 +858,15 @@ export interface SourceDefinition<
    */
   readsAttachments?: boolean;
   /**
+   * The contents `SourceInstance.syncContent` reads on their own, so a resync
+   * can be limited to pictures or PDFs without reading the rest again. `note`
+   * tells the owner what such a pass can miss: `may-miss-expired` where the
+   * service stops serving old files. For a content left out here, a source
+   * that keeps small copies or reads attachments still offers the scope, and
+   * re-reads whole.
+   */
+  contentPasses?: readonly { content: ResyncContent; note?: ResyncContentNote }[];
+  /**
    * Whether the age limit (`maxAge`) can skip any of this source's items.
    * The gateway applies it to every item it receives, so it does something
    * for every source except one whose items it exempts — contacts, which
@@ -1088,6 +1128,8 @@ export interface ProviderSourceEntry<
   documentPreviews?: boolean;
   /** See `SourceDefinition.readsAttachments`. Set per-source within a provider. */
   readsAttachments?: boolean;
+  /** See `SourceDefinition.contentPasses`. Set per-source within a provider. */
+  contentPasses?: SourceDefinition["contentPasses"];
   /** See `SourceDefinition.maxAgeApplies`. Set per-source within a provider. */
   maxAgeApplies?: boolean;
   /** See `SourceDefinition.selfIdentity`. Set per-source within a provider. */

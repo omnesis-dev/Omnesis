@@ -277,6 +277,7 @@ export class SyncDispatcher {
           restarting.push(sourceId);
         } else {
           log.debug(`Skipping triggered sync for ${sourceId} (state: syncing)`);
+          this.registry.noteAskedDuringSync(sourceId);
           skipped.push(sourceId);
         }
         continue;
