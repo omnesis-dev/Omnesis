@@ -19,6 +19,9 @@ const recoveries: { readonly [R in Recovery]: { name: string; title: string } } 
   account: { name: "source-recovery-account", title: "Use Another Account" },
 };
 
+/** How soon the page notices a computer that can collect the source, while it knows none. */
+const UNAVAILABLE_MS = 5_000;
+
 /** The page that connects one kind of source, or brings one that is already there back to work. */
 export class SourceSetupScreen extends Screen {
   readonly #app: App;
@@ -40,6 +43,12 @@ export class SourceSetupScreen extends Screen {
     this.own(app.library.subscribe(() => this.#flow.follow()));
     this.own(() => this.#pairing?.dispose());
     void app.library.descriptors.refresh();
+    this.every(UNAVAILABLE_MS, async () => {
+      const { descriptor, deviceId } = this.#flow;
+      if (deviceId !== undefined || (descriptor && hasGuide(descriptor))) return;
+      // A computer that just came on, or just joined, is not in the last lists that were read.
+      await Promise.all([app.library.refresh(), app.library.descriptors.refresh()]);
+    });
   }
 
   render(): UiNode {
