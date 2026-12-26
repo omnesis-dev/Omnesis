@@ -16,6 +16,7 @@ import {
 } from "../access/public-json-fetch.js";
 import { isCameraRaw, isExcludedFileName } from "../shares/file-policy.js";
 import { pinnedLookup } from "../pinned-lookup.js";
+import { linkedInPost } from "./identity.js";
 
 /** A policy refusal is different from an unreachable site in the share receipt. */
 export class Refused extends Error {
@@ -117,6 +118,9 @@ export function checkPage(url: URL): void {
   checkOrigin(url);
   if (url.href.length > 4096) throw new Refused();
   const visible = decoded(url.href);
+  // Only exempt a known multiword slug. The query and fragment are still
+  // checked for opaque tokens, as are all other hosts and paths.
+  const opaque = linkedInPost(url) ? decoded(url.search + url.hash) : visible;
   if (
     excludedName(decoded(url.pathname).split(/[;?#]/, 1)[0]!.replace(/\/+$/, "")) ||
     (/(^|\.)vimeo\.com$/.test(url.hostname) &&
@@ -128,7 +132,7 @@ export function checkPage(url: URL): void {
     redactShapedSecrets(visible) !== visible ||
     !judgeCaptureUrl(builtInPolicy, url.href, { gatewayHost: "", now: Date.now() }).allowed ||
     /(?:^|[?&#;])[^?&#;=]*(?:token|signature|secret|session|credential|password)=/i.test(visible) ||
-    /(?:^|[/?&#=])[A-Za-z\d_~-]{48,}(?:$|[/?&#=])/.test(visible)
+    /(?:^|[/?&#=])[A-Za-z\d_~-]{48,}(?:$|[/?&#=])/.test(opaque)
   )
     throw new Refused();
   // Some SPA and redirect handlers parse their own escaped query strings.
@@ -271,6 +275,18 @@ export async function readPublic(
   for (let step = 0; step <= 4; step++) {
     checkOrigin(url);
     (limits.check ?? checkPage)(url);
+    if (linkedInPost(url)) {
+      for (const key of [
+        "rcm",
+        "trk",
+        "utm_source",
+        "utm_medium",
+        "utm_campaign",
+        "utm_content",
+        "utm_term",
+      ])
+        url.searchParams.delete(key);
+    }
     url.hash = "";
     const address = await pin(url.hostname, limits.signal, transport.resolve);
     const result = await transport.get(url, address, limits);

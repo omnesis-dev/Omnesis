@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { serialize } from "node:v8";
-import { resolveSubprocessEntry } from "@omnesis/core";
+import { resolveSubprocessEntry, type OcrFn } from "@omnesis/core";
 import { capCapturedText, redactSecrets } from "@omnesis/provider-web/redact-secrets";
 import { z } from "zod";
 import {
@@ -12,7 +12,7 @@ import {
 } from "../process-launcher/index.js";
 import { isCameraRaw } from "../shares/file-policy.js";
 import { sniffImageKind } from "../ocr/image-prep.js";
-import { describeSharedLink, musicPage } from "./identity.js";
+import { describeSharedLink, musicPage, storyPath } from "./identity.js";
 import { extractMedia, mediaTarget, vtt } from "./media.js";
 import {
   checkPage,
@@ -22,6 +22,8 @@ import {
   type ReadPublic,
   type Resource,
 } from "./public.js";
+import { evidenceText } from "./evidence.js";
+import { postImageText } from "./post-image.js";
 import type { Article } from "./article.js";
 
 interface Options {
@@ -29,6 +31,7 @@ interface Options {
   signal?: AbortSignal;
   cacheDir: string;
   language?: string;
+  ocr?: OcrFn;
 }
 
 interface Enrichment {
@@ -116,6 +119,7 @@ const previewSchema = z.object({
   author_name: z.string().optional(),
   provider_name: z.string().optional(),
   html: z.string().optional(),
+  thumbnail_url: z.string().optional(),
 });
 
 async function preview(
@@ -128,7 +132,7 @@ async function preview(
     ["youtube", "https://www.youtube.com/oembed"],
     ["vimeo", "https://vimeo.com/api/oembed.json"],
     ["TikTok", "https://www.tiktok.com/oembed"],
-    ["twitter", "https://publish.twitter.com/oembed"],
+    ["twitter", "https://publish.x.com/oembed"],
     ["Reddit", "https://www.reddit.com/oembed"],
   ]).get(target.extractor);
   if (!api) return;
@@ -167,6 +171,7 @@ async function preview(
     if (item.title || item.author_name || post?.text)
       return {
         title: item.title,
+        image: item.thumbnail_url,
         text: [item.author_name, item.provider_name, post?.text].filter(Boolean).join("\n"),
       };
   }
@@ -177,10 +182,11 @@ async function preview(
   };
 }
 
-function finish({ text, title, refused }: Article): Enrichment {
+function finish({ text, title, refused, unavailable }: Article): Enrichment {
+  if (unavailable) return { status: "unavailable", text: "" };
   if (refused) throw new Refused();
   const cleanTitle = title && redactSecrets(title.trim().slice(0, 512));
-  const cleanText = redactSecrets(capCapturedText(text.trim()));
+  const cleanText = evidenceText(redactSecrets(capCapturedText(text.trim())), cleanTitle);
   if (!cleanTitle && !cleanText) return { status: "unavailable", text: "" };
   return { status: "ok", title: cleanTitle, text: cleanText };
 }
@@ -215,12 +221,29 @@ export async function enrichShareLink(
     const url = new URL(rawUrl);
     checkPage(url);
     const initial = mediaTarget(url);
+    const finishPost = async (page: URL, result: Article, helperThumbnail = false) => {
+      const clean = finish(result);
+      if (full && clean.status === "ok" && result.image && options.ocr) {
+        const text = await postImageText(
+          page,
+          result.image,
+          deps.read,
+          options.ocr,
+          signal,
+          helperThumbnail,
+        );
+        if (text)
+          return finish({ title: clean.title, text: [clean.text, "Image text", text].join("\n") });
+      }
+      return clean;
+    };
     const enrichMedia = async (target: NonNullable<typeof initial>) => {
       let details: Article | undefined;
       if (full)
         try {
           details = await deps.media(target, options.cacheDir, deps.read, signal, options.language);
-          if (!["twitter", "Reddit"].includes(target.extractor)) return finish(details);
+          if (!["twitter", "Reddit"].includes(target.extractor))
+            return finishPost(target.page, details, true);
         } catch (error) {
           if (error instanceof Refused || hasUnconfirmedProcessCleanup(error)) throw error;
           signal.throwIfAborted();
@@ -231,12 +254,13 @@ export async function enrichShareLink(
         return undefined;
       });
       if (card && details)
-        return finish({
+        return finishPost(target.page, {
           title: card.title || details.title,
+          image: card.image || details.image,
           text: [card.text, details.text].filter(Boolean).join("\n"),
         });
-      if (card) return finish(card);
-      if (details) return finish(details);
+      if (card) return finishPost(target.page, card);
+      if (details) return finishPost(target.page, details, true);
       return undefined;
     };
     if (initial) {
@@ -247,9 +271,12 @@ export async function enrichShareLink(
     // Even the static fallback uses the public item URL without tracking
     // parameters. A media page must never redirect into the file OCR path.
     let mediaPage = !!initial;
+    let story = storyPath(url);
     const resource = await deps.read(initial?.page ?? url, {
       check: (candidate) => {
         checkPage(candidate);
+        story ??= storyPath(candidate);
+        if (story && story !== storyPath(candidate)) throw new Error("Story unavailable");
         music ||= musicPage(candidate);
         mediaPage ||= !!mediaTarget(candidate);
       },
@@ -294,7 +321,8 @@ export async function enrichShareLink(
     if (full && result.render && !result.refused && htmlTypes.includes(resource.type)) {
       try {
         const rendered = await deps.parse(resource, true, signal, true);
-        if (rendered.refused || rendered.text.length > result.text.length) result = rendered;
+        if (rendered.refused || rendered.unavailable || rendered.text.length > result.text.length)
+          result = { ...rendered, title: rendered.title || result.title };
       } catch (error) {
         if (error instanceof Refused || hasUnconfirmedProcessCleanup(error)) throw error;
         signal.throwIfAborted();
@@ -326,7 +354,17 @@ export async function enrichShareLink(
         signal.throwIfAborted();
       }
     }
-    return finish({ ...result, text: [resolved, result.text].filter(Boolean).join("\n") });
+    if (
+      full &&
+      (/^(?:loading|loading\.{3}|loading…|please wait)$/i.test(result.text.trim()) ||
+        (/^(?:Instagram|Reddit|X|TikTok - Make Your Day)$/i.test(result.title ?? "") &&
+          !result.text.trim().replace(/^(?:instagram|reddit|x|tiktok)$/i, "")))
+    )
+      return { status: "unavailable", text: "" };
+    const saved = await finishPost(resource.url, result);
+    if (saved.status === "ok" && resolved)
+      saved.text = [resolved, saved.text].filter(Boolean).join("\n");
+    return saved;
   } catch (error) {
     options.signal?.throwIfAborted();
     if (hasUnconfirmedProcessCleanup(error)) throw error;

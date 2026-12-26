@@ -3,8 +3,11 @@
 
 import { DOMParser } from "linkedom";
 import { capCapturedText, redactSecrets } from "@omnesis/provider-web/redact-secrets";
+import { linkedInPost, storyPath } from "./identity.js";
 
 export interface Article {
+  unavailable?: boolean;
+  image?: string;
   refused?: boolean;
   title?: string;
   text: string;
@@ -104,6 +107,9 @@ const detailFields = [
   "unitText",
   "text",
   "itemListElement",
+  "item",
+  "mainEntity",
+  "caption",
   "dateCreated",
   "citation",
   "isPartOf",
@@ -149,16 +155,14 @@ function structured(json: string, full: boolean): string[] {
 
 /** Parse in a short-lived, heap-limited subprocess. Never inject this DOM
  * into the portal, execute its scripts or follow its discovered URLs. */
-export function article(html: string, full: boolean, music = false): Article {
+export function article(html: string, full: boolean, music = false, url?: URL): Article {
   const document = new DOMParser().parseFromString(html, "text/html");
-  if (
-    document.querySelector(
-      'input[type="password" i],input[autocomplete="one-time-code" i],input[autocomplete^="cc-" i]',
-    )
-  )
-    return { refused: true, text: "" };
+  const restricted = document.querySelector(
+    'input[type="password" i],input[autocomplete="one-time-code" i],input[autocomplete^="cc-" i]',
+  );
   const metadata = new Map<string, string>();
-  for (const tag of document.querySelectorAll("meta")) {
+  const published = restricted ? document.head : document;
+  for (const tag of published.querySelectorAll("meta")) {
     const key = (tag.getAttribute("property") || tag.getAttribute("name"))?.toLowerCase();
     const value = tag.getAttribute("content");
     if (key && value && !metadata.has(key)) metadata.set(key, normalize(value).slice(0, 4096));
@@ -170,6 +174,66 @@ export function article(html: string, full: boolean, music = false): Article {
       document.querySelector("h1")?.textContent ||
       "",
   ).slice(0, 512);
+  const unavailable = { unavailable: true, text: "" };
+  const challenge =
+    /^(?:client challenge|just a moment|access denied|attention required|robot check|security verification|pardon our interruption|are you a robot|please verify you are human|checking your browser|captcha|verify (?:that )?you are human)(?:$|[.!?…|: -])/i;
+  if (
+    [
+      title,
+      normalize(document.title ?? ""),
+      normalize(document.querySelector("h1")?.textContent ?? ""),
+    ].some((t) => challenge.test(t))
+  )
+    return unavailable;
+
+  const canonical = metadata.get("og:url");
+  const page = canonical && URL.canParse(canonical) ? new URL(canonical) : undefined;
+  const samePath =
+    url &&
+    page &&
+    page.origin === url.origin &&
+    page.pathname.replace(/\/$/, "") === url.pathname.replace(/\/$/, "");
+  // A site-wide sign-in widget accompanies public LinkedIn posts. Accept only
+  // the matching publisher card, never a DOM or form from a restricted page.
+  if (
+    url &&
+    linkedInPost(url) &&
+    !document.querySelector('input[autocomplete="one-time-code" i],input[autocomplete^="cc-" i]')
+  ) {
+    const description = metadata.get("og:description");
+    // The share and activity identifiers can differ. Both publisher-declared
+    // addresses must agree on a single activity by the same account and slug.
+    const alias =
+      page &&
+      page.origin === url.origin &&
+      linkedInPost(page) &&
+      document.head.querySelector('link[rel="canonical"]')?.getAttribute("href") === canonical &&
+      /-(?:share|ugcPost)-\d{16,20}-/.test(url.pathname) &&
+      /-activity-\d{16,20}-/.test(page.pathname) &&
+      page.pathname.split(/-activity-\d{16,20}-/)[0] ===
+        url.pathname.split(/-(?:share|ugcPost)-\d{16,20}-/)[0];
+    if (
+      (samePath || alias) &&
+      metadata.get("og:type") === "article" &&
+      metadata.has("og:title") &&
+      description &&
+      !/\blyrics?\b/i.test(title)
+    ) {
+      return { title, text: description, image: full ? metadata.get("og:image") : undefined };
+    }
+    if (!restricted) return unavailable;
+  }
+  if (restricted) return { refused: true, text: "" };
+
+  if (url && storyPath(url)) {
+    if (
+      !samePath ||
+      !["article", "video.other"].includes(metadata.get("og:type") ?? "") ||
+      !metadata.get("og:description") ||
+      !/^\/stories\/[\w.]+\/\d+\/?$/.test(url.pathname)
+    )
+      return unavailable;
+  }
   if (
     music ||
     metadata.get("og:type")?.startsWith("music.") ||
@@ -206,34 +270,43 @@ export function article(html: string, full: boolean, music = false): Article {
     const value = metadata.get(key);
     if (value && !/^https?:\/\//i.test(value)) parts.add(value);
   }
-  const scripts = Boolean(
-    document.querySelector("script[src],script:not([type]),script[type=module]"),
-  );
   let seen = 0;
   for (const script of document.querySelectorAll('script[type="application/ld+json"]')) {
     if (++seen > 8) break;
     const text = script.textContent;
     if (text && text.length <= 256_000) for (const line of structured(text, full)) parts.add(line);
   }
-  let content = "";
   if (full) {
     for (const tag of document.querySelectorAll(
       'script,style,noscript,svg,canvas,iframe,form,button,dialog,nav,aside,footer,template,[hidden],[aria-hidden="true"],[role="navigation"]',
     ))
       tag.remove();
-    const root =
-      document.querySelector("article") ??
-      document.querySelector('main,[role="main"]') ??
-      document.body;
-    for (const tag of root.querySelectorAll("h1,h2,h3,h4,h5,h6,div,p,section,li,tr,td,br"))
+    const main = document.querySelector('main,[role="main"]') ?? document.body;
+    const articles = main.querySelectorAll("article");
+    const root = articles.length === 1 ? articles[0]! : main;
+    for (const tag of root.querySelectorAll("figure img[alt]")) {
+      const alt = tag.getAttribute("alt")?.trim();
+      if (alt && !/^https?:/i.test(alt)) tag.replaceWith(alt.slice(0, 512), "\n");
+    }
+    for (const tag of root.querySelectorAll(
+      "h1,h2,h3,h4,h5,h6,article,div,p,section,li,tr,td,br,figure,figcaption,blockquote,dt,dd,time",
+    ))
       tag.after("\n");
-    content = (root?.textContent ?? "").split("\n").map(normalize).filter(Boolean).join("\n");
+    const content = (root?.textContent ?? "").split("\n").map(normalize).filter(Boolean).join("\n");
+    if (
+      content.length < 1200 &&
+      /(?:verify (?:that )?you are (?:a )?human|checking (?:your browser|if the site connection is secure)|enable javascript and cookies to continue|system maintenance is in progress)/i.test(
+        normalize(content),
+      )
+    )
+      return unavailable;
     if (content) parts.add(content);
   }
   return {
     title: title ? redactSecrets(title) : undefined,
     text: redactSecrets(capCapturedText([...parts].join("\n"))),
-    render: full && scripts && content.length < 120,
+    image: full ? metadata.get("og:image") || metadata.get("twitter:image") : undefined,
+    render: full,
   };
 }
 

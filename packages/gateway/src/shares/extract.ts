@@ -3,6 +3,7 @@
 
 import { ATTACHMENT_PART_CHARS, type OcrFn, type AudioTranscribeFn } from "@omnesis/core";
 import { redactSecrets } from "@omnesis/provider-web/redact-secrets";
+import { evidenceText } from "../share-links/evidence.js";
 import { describeSharedLink } from "../share-links/identity.js";
 import type { Result, StoredItem } from "./storage.js";
 import type { enrichShareLink } from "../share-links/index.js";
@@ -113,20 +114,33 @@ export async function extractItem(
   const supplied = [item.title, item.url, marker, describeSharedLink(item.url, offset)]
     .filter(Boolean)
     .join("\n");
-  if (item.enrich === "off") return { status: "ready", text: supplied };
+  if (item.enrich === "off") return { status: "ready", text: supplied, title: item.title };
   const enrich = deps.enrich ?? (await import("../share-links/index.js")).enrichShareLink;
   signal.throwIfAborted();
-  const response = await enrich(item.url, { mode: item.enrich, signal, cacheDir: deps.cacheDir });
+  const response = await enrich(item.url, {
+    mode: item.enrich,
+    signal,
+    cacheDir: deps.cacheDir,
+    ocr: deps.ocr,
+  });
   signal.throwIfAborted();
   if (response.status !== "ok")
-    return { status: response.status === "blocked" ? "blocked" : "unavailable", text: supplied };
+    return {
+      status: response.status === "blocked" ? "blocked" : "unavailable",
+      text: supplied,
+      title: item.title,
+    };
   const file = response.file
     ? await extractFile(deps, response.file.bytes, response.file.mimeType, signal)
     : undefined;
+  const title = response.title || item.title;
+  const suppliedHeading = item.title?.trim().toLowerCase();
+  const newHeading = suppliedHeading === title?.trim().toLowerCase() ? undefined : title;
+  const evidence = evidenceText(response.text, title);
   return {
     status: file?.status ?? "ready",
-    text: [supplied, response.title, response.text, file?.text].filter(Boolean).join("\n\n"),
-    title: response.title,
+    text: [supplied, newHeading, evidence, file?.text].filter(Boolean).join("\n\n"),
+    title,
     fetchedAt: new Date().toISOString(),
     pages: file?.pages,
     extra: file?.extra,

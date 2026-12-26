@@ -19,8 +19,8 @@ const url = new URL(href);
 let result;
 if (render) {
   const { renderPage } = await import("./render.js");
-  result = article(await renderPage(url, html), true);
+  result = article(await renderPage(url, html), true, false, url);
 } else {
-  result = feed ? podcast(html, full, url) : article(html, full, musicPage(url));
+  result = feed ? podcast(html, full, url) : article(html, full, musicPage(url), url);
 }
 process.stdout.write(JSON.stringify(result));

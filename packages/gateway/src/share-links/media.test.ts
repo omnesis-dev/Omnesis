@@ -301,3 +301,46 @@ it.each([
     }),
   ).rejects.toThrow("not eligible");
 });
+
+it.each([
+  { language: "it-IT", otherOriginal: true },
+  { language: undefined, otherOriginal: false },
+])(
+  "prefers original audio captions over a localized default %#",
+  async ({ language, otherOriginal }) => {
+    const original = captionUrl + "&lang=it";
+    const automatic: Record<string, { ext: string; url: string }[]> = {
+      it: [{ ext: "vtt", url: captionUrl + "&tlang=it" }],
+      "it-orig": [{ ext: "vtt", url: original }],
+    };
+    if (otherOriginal) automatic["en-orig"] = [{ ext: "vtt", url: captionUrl + "&lang=en" }];
+    const read = vi.fn<ReadPublic>((url) =>
+      Promise.resolve({
+        url,
+        type: "text/vtt",
+        body: Buffer.from(vtt),
+      }),
+    );
+    const result = await extractMedia(target, "unused", read, signal, "en", () =>
+      Promise.resolve({
+        ...sample,
+        language,
+        automatic_captions: automatic,
+      }),
+    );
+    expect(result.text).toContain("Automatic captions (it)");
+    expect(read.mock.calls.map(([u]) => u.href)).toEqual([original]);
+  },
+);
+
+it("understands photo permalinks, normalized item routes and short discussions", () => {
+  expect(
+    mediaTarget(new URL("https://x.com/sample/status/123/photo/1?tracking=remove"))?.page.href,
+  ).toBe("https://x.com/sample/status/123");
+  expect(mediaTarget(new URL("https://x.com/i/web/status/123"))?.page.href).toBe(
+    "https://x.com/i/status/123",
+  );
+  expect(mediaTarget(new URL("https://www.reddit.com/r/sample/comments/demo"))?.extractor).toBe(
+    "Reddit",
+  );
+});

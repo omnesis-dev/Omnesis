@@ -45,8 +45,9 @@ export function mediaTarget(url: URL): Target | undefined {
     return { page, extractor: "TikTok", hosts: ["www.tiktok.com", "tiktok.com"] };
   if (
     ["x.com", "www.x.com", "twitter.com", "www.twitter.com"].includes(host) &&
-    /^\/[\w]+\/status\/\d+\/?$/.test(path)
-  )
+    /^\/(?:[\w]+|i\/web)\/status\/\d+(?:\/photo\/[1-4])?\/?$/.test(path)
+  ) {
+    page.pathname = path.replace(/^\/i\/web\//, "/i/").replace(/\/photo\/[1-4]\/?$/, "");
     return {
       page,
       extractor: "twitter",
@@ -60,6 +61,7 @@ export function mediaTarget(url: URL): Target | undefined {
         "cdn.syndication.twimg.com",
       ],
     };
+  }
   if (
     ["www.instagram.com", "instagram.com"].includes(host) &&
     /^\/(?:p|reel|tv)\/[\w-]+\/?$/.test(path)
@@ -71,7 +73,7 @@ export function mediaTarget(url: URL): Target | undefined {
     };
   if (
     ["www.reddit.com", "reddit.com"].includes(host) &&
-    /^\/r\/\w+\/comments\/\w+\/[-\w]+(?:\/\w+)?\/?$/.test(path)
+    /^\/r\/\w+\/comments\/\w+(?:\/[-\w]+(?:\/\w+)?)?\/?$/.test(path)
   )
     return { page, extractor: "Reddit", hosts: ["www.reddit.com", "reddit.com", "old.reddit.com"] };
   if (host === "bsky.app" && /^\/profile\/[\w.-]+\/post\/[\w-]+$/.test(path))
@@ -84,7 +86,7 @@ export function mediaTarget(url: URL): Target | undefined {
 }
 
 const fields =
-  "title,description,channel,uploader,upload_date,duration,chapters,tags,categories,track,availability,is_live,live_status,subtitles,automatic_captions";
+  "title,description,channel,uploader,language,thumbnail,upload_date,duration,chapters,tags,categories,track,availability,is_live,live_status,subtitles,automatic_captions";
 // YouTube's signed caption URLs are ephemeral capabilities. They never leave
 // this function family as stored data, even on failure.
 const track = z.object({ ext: z.string().nullish(), url: z.string().nullish() });
@@ -92,6 +94,8 @@ const tracks = z.record(z.string(), z.array(track)).nullish();
 const infoSchema = z.object({
   title: z.string().min(1),
   description: z.string().nullish(),
+  language: z.string().nullish(),
+  thumbnail: z.string().nullish(),
   channel: z.string().nullish(),
   uploader: z.string().nullish(),
   upload_date: z.string().nullish(),
@@ -264,27 +268,52 @@ async function captions(
       return;
     throw new Refused();
   };
-  const langs = [language.toLowerCase(), language.toLowerCase().split("-")[0]];
-  for (const [label, tracks] of [
+  // Automatic tracks often include dozens of translations. A provider's
+  // explicit original language takes precedence over the gateway locale.
+  const available = [
     ["Published", info.subtitles],
     ["Automatic", info.automatic_captions],
-  ] as const) {
+  ] as const;
+  const originals = Object.keys(info.automatic_captions ?? {}).filter((key) =>
+    /^[a-z]{2,3}(?:-[a-z0-9]+)*-orig$/i.test(key),
+  );
+  // Dubbed videos can expose multiple "-orig" entries, one per audio track.
+  const original = (info.language || (originals.length === 1 ? originals[0] : undefined))
+    ?.toLowerCase()
+    .replace(/-orig$/, "");
+  const match = (key: string, locale: string | undefined) => {
+    if (!locale) return 0;
+    const base = key.toLowerCase().replace(/-orig$/, "");
+    return base === locale ? 2 : base.split("-")[0] === locale.split("-")[0] ? 1 : 0;
+  };
+  type Choice = { label: string; key: string; url: string; native: number; preferred: number };
+  const choices: Choice[] = [];
+  for (const [label, tracks] of available) {
     if (!tracks) continue;
-    const keys = Object.keys(tracks).filter(
-      (k) =>
-        /^[\w-]{1,32}$/.test(k) &&
-        k !== "live_chat" &&
-        tracks[k]?.some((t) => t.ext === "vtt" && t.url),
-    );
-    const preferred =
-      keys.find((k) => k.toLowerCase() === langs[0]) ??
-      keys.find((k) => k.toLowerCase() === langs[1]) ??
-      keys.find((k) => langs.includes(k.split("-")[0]?.toLowerCase())) ??
-      keys.find((k) => k.endsWith("-orig")) ??
-      keys[0];
-    if (!preferred) continue;
-    const candidate = tracks[preferred]?.find((t) => t.ext === "vtt" && t.url);
-    if (!candidate?.url) continue;
+    const candidates: Choice[] = [];
+    for (const [key, formats] of Object.entries(tracks)) {
+      if (!/^[\w-]{1,32}$/.test(key) || key === "live_chat") continue;
+      const url = formats.find((t) => t.ext === "vtt" && t.url)?.url;
+      if (!url || !URL.canParse(url)) continue;
+      const translated = new URL(url).searchParams.has("tlang");
+      candidates.push({
+        label,
+        key,
+        url,
+        native: translated ? 0 : match(key, original),
+        preferred: match(key, language.toLowerCase()),
+      });
+    }
+    const best = candidates.sort(
+      (a, b) =>
+        b.native - a.native ||
+        Number(b.key.endsWith("-orig")) - Number(a.key.endsWith("-orig")) ||
+        b.preferred - a.preferred,
+    )[0];
+    if (best) choices.push(best);
+  }
+  // Stable ties preserve publisher preference. At most two requests.
+  for (const candidate of choices.sort((a, b) => b.native - a.native)) {
     try {
       const url = new URL(candidate.url);
       check(url);
@@ -295,7 +324,8 @@ async function captions(
       });
       checkText(body);
       const text = vtt(target, body.toString());
-      if (text) return label + " captions (" + preferred + ")\n" + text;
+      if (text)
+        return candidate.label + " captions (" + candidate.key.replace(/-orig$/, "") + ")\n" + text;
     } catch {
       // A stale published URL need not hide a valid automatic caption.
       signal.throwIfAborted();
@@ -314,7 +344,7 @@ export async function extractMedia(
     withMediaProxy(target.hosts, signal, async (proxy) =>
       runMediaHelper(target, await ensureHelper(cacheDir, signal, read), proxy, signal),
     ),
-): Promise<{ title: string; text: string }> {
+): Promise<{ title: string; text: string; image?: string }> {
   const info = await execute();
   signal.throwIfAborted();
   const creator = info.channel ?? info.uploader;
@@ -324,11 +354,13 @@ export async function extractMedia(
       "Published: " + info.upload_date.replace(/^(\d{4})(\d{2})(\d{2})$/, "$1-$2-$3"),
     info.duration != null && "Duration: " + info.duration + " seconds",
   ];
+  let image: string | undefined;
   if (
     !info.track &&
     !info.categories?.some((c) => /^music$/i.test(c.trim())) &&
     !/\blyrics?\b/i.test(info.title)
   ) {
+    if (["twitter", "Instagram"].includes(target.extractor)) image = info.thumbnail ?? undefined;
     lines.push(
       info.tags?.slice(0, 24).join(", "),
       info.description?.slice(0, 12000),
@@ -339,5 +371,5 @@ export async function extractMedia(
     );
   }
   signal.throwIfAborted();
-  return { title: info.title, text: lines.filter(Boolean).join("\n") };
+  return { title: info.title, image, text: lines.filter(Boolean).join("\n") };
 }

@@ -197,13 +197,14 @@ describe("structured public content", () => {
     expect(parsed.text).not.toMatch(/private|download|<b>/);
     expect(article(page, false).text).toBe("name: Toast");
   });
-  it("requests rendering only for a thin script-dependent full page", () => {
+  it("requests rendering even for long pages and pages with no script tag", () => {
     const page = '<html><body><div id="root"></div><script src="/main.js"></script></body></html>';
     expect(article(page, false).render).toBe(false);
     expect(article(page, true).render).toBe(true);
     expect(article(page.replace("</div>", "Content ".repeat(30) + "</div>"), true).render).toBe(
-      false,
+      true,
     );
+    expect(article("<html><body>No scripts</body></html>", true).render).toBe(true);
   });
 });
 
@@ -245,7 +246,7 @@ describe("podcast sharing", () => {
 
 describe("public social embeds", () => {
   it.each([
-    ["https://x.com/example/status/123", "publish.twitter.com"],
+    ["https://x.com/example/status/123", "publish.x.com"],
     ["https://www.reddit.com/r/sample/comments/abc/fixture/def", "www.reddit.com"],
   ])(
     "preserves the exact post and discards active content for %s",

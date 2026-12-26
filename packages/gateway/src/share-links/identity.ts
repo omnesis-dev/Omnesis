@@ -45,6 +45,28 @@ export function youtubeId(url: URL): string | undefined {
   return id && /^[\w-]{11}$/.test(id) ? id : undefined;
 }
 
+export function storyPath(url: URL): string | undefined {
+  if (
+    ["www.instagram.com", "instagram.com"].includes(url.hostname) &&
+    url.pathname.startsWith("/stories/")
+  )
+    return url.pathname.replace(/\/$/, "");
+  return undefined;
+}
+
+/** A LinkedIn public share slug can exceed the generic token length limit.
+ * Match only the published post grammar, never opaque path components. */
+export function linkedInPost(url: URL): boolean {
+  return (
+    ["linkedin.com", "www.linkedin.com"].includes(url.hostname) &&
+    /^\/posts\/[a-z0-9.-]+_[a-z0-9_.-]+-(?:activity|share|ugcPost)-\d{16,20}-[\w-]{4}\/?$/i.test(
+      url.pathname,
+    ) &&
+    url.pathname.length <= 350 &&
+    !/[a-z0-9]{40}/i.test(url.pathname)
+  );
+}
+
 export function describeSharedLink(raw: string, offsetSeconds?: number): string {
   if (!URL.canParse(raw)) return "";
   const url = new URL(raw);
@@ -71,6 +93,16 @@ export function describeSharedLink(raw: string, offsetSeconds?: number): string 
       "linkedin.com",
       "LinkedIn activity",
       /\/(?:feed\/update\/urn:li:activity:|posts\/[^/]+-activity-)(\d+)/,
+    ],
+    [
+      "linkedin.com",
+      "LinkedIn share",
+      /\/(?:feed\/update\/urn:li:share:|posts\/[^/]+-share-)(\d+)/,
+    ],
+    [
+      "linkedin.com",
+      "LinkedIn post",
+      /\/(?:feed\/update\/urn:li:ugcPost:|posts\/[^/]+-ugcPost-)(\d+)/,
     ],
     ["threads.net", "Threads post", /^\/@[\w.]+\/post\/([\w-]+)/],
     ["threads.com", "Threads post", /^\/@[\w.]+\/post\/([\w-]+)/],
