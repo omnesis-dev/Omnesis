@@ -3,6 +3,8 @@
 
 package dev.omnesis.android.signin
 
+import android.os.Build
+import android.os.SystemClock
 import android.util.Log
 import android.view.KeyEvent
 import androidx.test.platform.app.InstrumentationRegistry
@@ -30,6 +32,9 @@ class Phone(private val gateway: JourneyGateway) {
      */
     var isInSetup = false
 
+    /** When the screen was last read afresh. */
+    private var readAfreshAt = 0L
+
     private val decision = By.pkg(APP).text("Approve change")
 
     // Looking and touching
@@ -50,9 +55,22 @@ class Phone(private val gateway: JourneyGateway) {
                 device.pressBack()
                 device.wait(Until.gone(decision), 5_000)
             }
+            readAfresh()
             Thread.sleep(250)
         } while (System.currentTimeMillis() < deadline)
         return null
+    }
+
+    /**
+     * Has the next look ask the phone what it shows, every few seconds. In between, looks are
+     * answered from what was read before, which can lack a part of the screen for good when the
+     * phone was too busy to say that it had changed.
+     */
+    private fun readAfresh() {
+        val now = SystemClock.uptimeMillis()
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE || now - readAfreshAt < 5_000) return
+        readAfreshAt = now
+        instrumentation.uiAutomation.clearCache()
     }
 
     fun tap(selector: BySelector, timeoutMs: Long = STEP_MS) {
