@@ -46,6 +46,20 @@ const menu = (id: string) => row(id).menu!.map((item) => item.id);
 const choose = (id: string, choice: string) => ui.act("sources-table", "menu", { row: id, choice });
 
 describe("the list of sources", () => {
+  it("leaves out the ending that keeps two folders of one name apart", async () => {
+    library.kinds = [kind("vault", "Vault")];
+    library.sources = [source("vault", { accountId: "Garden-0123456789abcdef" })];
+    await open();
+    expect(row("vault:Garden-0123456789abcdef").cells[0]!.detail).toBe("Garden");
+    library.sources.push(source("vault", { accountId: "Garden-fedcba9876543210" }));
+    app.library.refresh();
+    await ui.settle();
+    expect(rows().map(({ cells }) => cells[0]!.detail)).toEqual([
+      "Garden-0123456789abcdef",
+      "Garden-fedcba9876543210",
+    ]);
+  });
+
   it("shows every source in order with its state, its items and where it is collected", async () => {
     library.kinds = [kind("notes", "Notes"), kind("mail", "Mail", { unitName: "emails" })];
     library.sources = [
@@ -75,12 +89,12 @@ describe("the list of sources", () => {
     const mail = row("mail:maya@example.com").cells;
     expect(mail[0]).toMatchObject({ text: "Mail", detail: "maya@example.com" });
     expect(mail[1]!.detail).toBe("Reading messages · 100 of 400");
-    expect(mail[2]).toMatchObject({ text: "1", tooltip: "1 email" });
+    expect(mail[2]).toMatchObject({ text: "1 email" });
     expect(row("mail:team@example.com").cells[6]!.text).toBe("Studio");
     expect(ui.get("sources-summary").props.text).toBe("3 sources · 1,305 documents");
     expect(ui.get("sources-status").props).toMatchObject({
       text: "Collecting 25%",
-      tone: "accent",
+      status: "working",
     });
   });
 
@@ -91,19 +105,19 @@ describe("the list of sources", () => {
         states[index] ? [{ sourceId: `${type}:local`, state: states[index] }] : [],
       );
       await pass(ui, 5_000);
-      const { text, tone } = ui.get("sources-status").props;
-      return [text, tone];
+      const { text, status: kind } = ui.get("sources-status").props;
+      return [text, kind];
     };
     await open();
-    expect(await status("synced")).toEqual(["Waiting for updates", "secondary"]);
-    expect(await status("synced", "synced")).toEqual(["All up to date", "success"]);
-    expect(await status("synced", "needs-auth")).toEqual(["1 source needs you", "warning"]);
-    expect(await status("error", "needs-auth")).toEqual(["2 sources need you", "warning"]);
+    expect(await status("synced")).toEqual(["Waiting for updates", "off"]);
+    expect(await status("synced", "synced")).toEqual(["All up to date", "ready"]);
+    expect(await status("synced", "needs-auth")).toEqual(["1 source needs you", "attention"]);
+    expect(await status("error", "needs-auth")).toEqual(["2 sources need you", "attention"]);
     expect(await status("synced", "unavailable")).toEqual([
       "Some sources aren’t collecting",
-      "secondary",
+      "off",
     ]);
-    expect(await status("unavailable", "unavailable")).toEqual(["Computer offline", "secondary"]);
+    expect(await status("unavailable", "unavailable")).toEqual(["Computer offline", "off"]);
   });
 
   it("says the state is the last known one while the library is out of reach", async () => {
@@ -238,6 +252,39 @@ describe("the list of sources", () => {
   });
 });
 
+describe("an empty library on a computer that only uses it", () => {
+  const uses = {
+    ...joinedState,
+    collecting: false,
+    connection: { url: "https://library.example.com", token: "test-token" },
+  };
+
+  it("says where sources are added, and offers none here", async () => {
+    library.sources = [];
+    await open(uses);
+    expect(ui.get("sources-uses-library-only").props.message).toBe(
+      "Sources are added on the computers that collect for your library.",
+    );
+    expect(ui.find("add-source-empty")).toBeUndefined();
+    expect(ui.find("sources-table")).toBeUndefined();
+  });
+
+  it("opens the newest items of a source on a page of their own", async () => {
+    library.sources = [source("notes", { deviceId: THERE })];
+    library.on("GET", "/documents/recent/notes:local", {
+      documents: [
+        { id: "d1", title: "Trail notes", sourceCreatedAt: "2026-01-02T09:00:00Z" },
+        { id: "d2", title: "Q4 budget review", sourceCreatedAt: "2026-01-01T09:00:00Z" },
+      ],
+    });
+    await open(uses);
+    await ui.act("sources-table", "activate", "notes:local");
+    expect(ui.page.name).toBe("source-recent");
+    expect(ui.page.props).toMatchObject({ title: "Recent items", subtitle: "Notes" });
+    expect(ui.get("source-recent-d1").props.title).toBe("Trail notes");
+  });
+});
+
 describe("a source that needs its owner", () => {
   it("asks once to sign in again for the sources that share a sign-in", async () => {
     library.sources = [source("mail"), source("calendar")];
@@ -332,7 +379,7 @@ describe("a source that needs its owner", () => {
     expect(library.to("POST", "/admin/sources/notes:local/sync")).toHaveLength(1);
   });
 
-  it("keeps the text of an error behind the card, in words instead of a network library’s", async () => {
+  it("says the reason on the card, in words instead of a network library’s", async () => {
     library.sources = [source("steps")];
     library.health = [
       {
@@ -345,12 +392,59 @@ describe("a source that needs its owner", () => {
     ];
     await open();
     const name = `source-problem-steps:local-${HERE}`;
-    expect(ui.get(name).props.title).toBe("Steps can’t be collected on this computer");
-    expect(ui.get(name).props.expanded).toBe(false);
+    expect(ui.get(name).props).toMatchObject({
+      title: "Steps can’t be collected on this computer",
+      message:
+        "The device couldn’t complete the request. Check its connection. Omnesis keeps trying.",
+    });
+    // The source is the row right below, so the card has nothing to unfold.
+    expect(ui.get(name).props.detailsTitle).toBeUndefined();
     expect(ui.text()).not.toContain("NSURLErrorDomain");
-    await ui.act(name, "toggle", true);
+  });
+
+  it("says once that a source is tried again", async () => {
+    library.sources = [source("steps")];
+    library.health = [
+      {
+        sourceId: "steps:local",
+        state: "error",
+        deviceId: HERE,
+        errorMessage: "The phone is locked. Omnesis tries again by itself.",
+      },
+    ];
+    await open();
+    expect(ui.get(`source-problem-steps:local-${HERE}`).props.message).toBe(
+      "The phone is locked. Omnesis tries again by itself.",
+    );
+  });
+
+  it("leads to each source that one problem stops", async () => {
+    library.sources = [source("steps"), source("notes")];
+    library.health = ["steps", "notes"].map((type) => ({
+      sourceId: `${type}:local`,
+      state: "error",
+      deviceId: HERE,
+      errorMessage: "The disk is full.",
+    }));
+    await open();
+    const card = ui.all().find(({ name }) => name?.startsWith("source-problem-"))!.name!;
+    expect(ui.get(card).props.detailsTitle).toBe("Sources");
+    await ui.act(card, "toggle", true);
     await ui.act("source-details-steps:local");
     expect(ui.page.name).toBe("source-settings");
+  });
+
+  it("keeps a report too long to read at a glance behind the card", async () => {
+    const report = `SQLITE_CORRUPT at page 7\n${"frame ".repeat(60)}`;
+    library.sources = [source("steps")];
+    library.health = [
+      { sourceId: "steps:local", state: "error", deviceId: HERE, errorMessage: report },
+    ];
+    await open();
+    const name = `source-problem-steps:local-${HERE}`;
+    expect(ui.get(name).props.message).toBe("Omnesis keeps trying.");
+    await ui.act(name, "toggle", true);
+    expect(ui.text()).toContain("SQLITE_CORRUPT");
   });
 
   it("keeps what is wrong in its place while the source tries again", async () => {
@@ -432,7 +526,7 @@ describe("the commands of a source", () => {
     expect(menu("notes:local")).not.toContain("set-up");
     expect(menu("steps:local")).not.toContain("set-up");
     expect(row("mail:local").menu).toContainEqual(
-      expect.objectContaining({ id: "set-up", title: "Add another account" }),
+      expect.objectContaining({ id: "set-up", title: "Add Another Account" }),
     );
     await choose("mail:local", "set-up");
     expect(ui.page.props.title).toBe("Connect Mail");
@@ -469,6 +563,18 @@ describe("the commands of a source", () => {
     expect(library.to("POST", "/admin/sources/notes:local/sync")).toHaveLength(2);
     expect(ui.find("source-failure-notes:local")).toBeUndefined();
     expect(state("notes:local")).toBe("Collection started");
+  });
+
+  it("does not let a request to collect hide what is still wrong", async () => {
+    library.sources = [source("notes")];
+    library.health = [
+      { sourceId: "notes:local", state: "error", deviceId: HERE, errorMessage: "The disk is full" },
+    ];
+    library.on("POST", "/admin/sources/notes:local/sync", {});
+    await open();
+    await choose("notes:local", "sync");
+    expect(library.to("POST", "/admin/sources/notes:local/sync")).toHaveLength(1);
+    expect(state("notes:local")).toBe("Needs attention");
   });
 
   it("closes a refusal, and removes on a second try without asking twice", async () => {

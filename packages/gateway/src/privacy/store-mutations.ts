@@ -290,7 +290,19 @@ export function beginAnswerTask(db: PrivacyDb, input: BeginAnswerTaskInput): Beg
   })();
 }
 
-export function recoverInterruptedAnswerTasks(db: PrivacyDb, now: number): number {
+/** Why an answer ended while it was still being written. */
+const INTERRUPTED = {
+  gateway_restart: "The gateway restarted before this answer completed.",
+  library_restored: "A backup was restored before this answer completed.",
+} as const;
+
+const APPROVAL_EXPIRED = "The approval expired before the user decided.";
+
+export function recoverInterruptedAnswerTasks(
+  db: PrivacyDb,
+  now: number,
+  reason: keyof typeof INTERRUPTED = "gateway_restart",
+): number {
   return db.transaction(() => {
     const tasks = db
       .prepare<[], { id: string; owner_id: string }>(
@@ -312,9 +324,9 @@ export function recoverInterruptedAnswerTasks(db: PrivacyDb, now: number): numbe
         display: auditDisplay({
           title: "Answer interrupted",
           status: "failed",
-          text: "The gateway restarted before this answer completed.",
+          text: INTERRUPTED[reason],
         }),
-        payload: { reason: "gateway_restart" },
+        payload: { reason },
         now,
       });
     }
@@ -777,7 +789,11 @@ export function resolvePrivacyApproval(
   return response;
 }
 
-export function expirePrivacyApprovals(db: PrivacyDb, now: number): number {
+export function expirePrivacyApprovals(
+  db: PrivacyDb,
+  now: number,
+  text = APPROVAL_EXPIRED,
+): number {
   return db.transaction(() => {
     const expired = db
       .prepare<[number], ApprovalJoinedRow>(
@@ -786,13 +802,29 @@ export function expirePrivacyApprovals(db: PrivacyDb, now: number): number {
       .all(now);
     for (const joined of expired) {
       expireJoinedApproval(db, joined, now);
-      appendApprovalExpirationAudit(db, joined, now);
+      appendApprovalExpirationAudit(db, joined, now, text);
     }
     return expired.length;
   })();
 }
 
-function appendApprovalExpirationAudit(db: PrivacyDb, task: ApprovalJoinedRow, now: number): void {
+/** Close every answer a restore finds running or waiting for approval, so none can be released later. */
+export function endOpenAnswerTasks(db: PrivacyDb, now: number): void {
+  db.transaction(() => {
+    recoverInterruptedAnswerTasks(db, now, "library_restored");
+    db.prepare(
+      "UPDATE answer_approvals SET expires_at=min(expires_at,?) WHERE status='pending'",
+    ).run(now);
+    expirePrivacyApprovals(db, now, "A backup was restored before the user decided.");
+  })();
+}
+
+function appendApprovalExpirationAudit(
+  db: PrivacyDb,
+  task: ApprovalJoinedRow,
+  now: number,
+  text = APPROVAL_EXPIRED,
+): void {
   appendApprovalResolutionAudit(db, task, "expired", now);
   appendAnswerAuditEvent(db, {
     id: auditId(),
@@ -802,7 +834,7 @@ function appendApprovalExpirationAudit(db: PrivacyDb, task: ApprovalJoinedRow, n
     display: auditDisplay({
       title: "Nothing released",
       status: "denied",
-      text: "The approval expired before the user decided.",
+      text,
       approvalId: task.approval_id,
     }),
     payload: { reason: "expired", approvalId: task.approval_id },

@@ -41,6 +41,11 @@ const groups: Record<
     "answer_messages",
     "answer_releases",
     "answer_request_tombstones",
+    // The question behind every kept Answer audit event, approval and release, with the
+    // read scope that still guards it. The restore ends the ones that were open.
+    "answer_task_scope",
+    "answer_task_scope_documents",
+    "answer_tasks",
     "answer_workflow_disclosure",
     "answer_workflow_grants",
     "answer_workflows",
@@ -75,7 +80,6 @@ const groups: Record<
     "subscription_approvals",
     "subscription_audit_events",
     "subscription_firing_evidence",
-    "subscription_firing_outcomes",
     "subscription_firings",
     "subscription_grants",
     "subscription_revisions",
@@ -87,10 +91,6 @@ const groups: Record<
   ],
   "discard-work": [
     "answer_completion_deliveries",
-    // The read scope of an Answer task goes with the task.
-    "answer_task_scope",
-    "answer_task_scope_documents",
-    "answer_tasks",
     "device_doctor_runs",
     "device_pairings",
     "knowledge_batch_regions",
@@ -98,6 +98,8 @@ const groups: Record<
     "knowledge_candidate_decision_work",
     "knowledge_cascade_frontier",
     "knowledge_cascade_jobs",
+    // The verdicts of a batch go with its frontier.
+    "knowledge_claim_outcomes",
     "knowledge_conversion_deferrals",
     "knowledge_decision_input_subjects",
     "knowledge_decision_inputs",
@@ -136,6 +138,8 @@ const groups: Record<
     "subscription_deliveries",
     "subscription_firing_answer_authorities",
     "subscription_firing_outcome_authorities",
+    // A run's report belongs to the delivery that started it.
+    "subscription_firing_outcomes",
     "watch_compile_estimates",
   ],
   "rebuild-derived": [
@@ -227,7 +231,6 @@ const groups: Record<
     "knowledge_candidate_sources",
     "knowledge_changes",
     "knowledge_checkpoints",
-    "knowledge_claim_outcomes",
     "knowledge_claims",
     "knowledge_decisions",
     "knowledge_dependencies",

@@ -27,6 +27,42 @@ test("every real current gateway table has an explicitly reviewed restore policy
     rmSync(dir, { recursive: true, force: true });
   }
 });
+test("every kept row finds its parent row in the same library", () => {
+  const origin = (table: string): "destination" | "backup" | "both" | "neither" => {
+    switch (desktopRestoreTablePolicy(table)) {
+      case "keep-target":
+        return "destination";
+      case "import-data":
+      case "pause-data":
+      case "pause-sources":
+      case "review-memberships":
+        return "backup";
+      case "reconcile-devices":
+        return "both";
+      case "reconcile-retirements":
+      case "discard-work":
+      case "rebuild-derived":
+        return "neither";
+    }
+  };
+  const dir = mkdtempSync(join(tmpdir(), "omnesis-restore-parents-"));
+  const db = createDatabase(join(dir, "current.db"), { encryptionKey: randomBytes(32) });
+  try {
+    const orphans = desktopRestoreReviewedTables().flatMap((child) =>
+      (db.pragma(`foreign_key_list("${child}")`) as Array<{ table: string }>)
+        .filter(({ table: parent }) => {
+          const [from, to] = [origin(child), origin(parent)];
+          return from !== "neither" && to !== "both" && from !== to;
+        })
+        .map(({ table: parent }) => `${child} -> ${parent}`),
+    );
+    // The restore deletes evidence whose document the backup does not hold.
+    expect(orphans).toEqual(["subscription_firing_evidence -> documents"]);
+  } finally {
+    db.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
 test("an unknown table, virtual table or injected name fails closed", () => {
   for (const name of [
     "future_device_credentials",
@@ -56,6 +92,9 @@ test("authentication, account trust, consent and access authority always come fr
     "privacy_policy_versions",
     "privacy_policy_families",
     "answer_approvals",
+    "answer_tasks",
+    "answer_task_scope",
+    "answer_task_scope_documents",
     "answer_workflow_grants",
     "subscription_grants",
     "lab_features",
@@ -65,7 +104,6 @@ test("authentication, account trust, consent and access authority always come fr
 });
 test("no copied pending work can deliver private content or delete restored records", () => {
   for (const name of [
-    "answer_tasks",
     "device_pairings",
     "answer_completion_deliveries",
     "subscription_deliveries",

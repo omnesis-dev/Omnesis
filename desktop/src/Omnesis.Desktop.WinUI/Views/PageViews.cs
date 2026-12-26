@@ -90,11 +90,11 @@ internal sealed class PageView : WinView<PageProps>
     private readonly PageEvents events;
     private readonly Kit kit;
     private readonly Grid frame = new();
-    private readonly Grid header = new() { ColumnSpacing = 12 };
+    private readonly Grid header = new();
     private readonly Border headerPlace = new() { Padding = SideMargin };
-    private readonly TextBlock title = Look.NewText("SubtitleTextBlockStyle", wrap: false);
+    private readonly TextBlock title = Look.NewText("SubtitleTextBlockStyle", maxLines: 2);
     private readonly TextBlock shortSubtitle = Look.NewText("CaptionTextBlockStyle", TextTone.Secondary, wrap: false);
-    private readonly StackPanel buttons = new() { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
+    private readonly StackPanel buttons = new() { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0) };
     private readonly Grid introduction = new() { Margin = new Thickness(0, 0, 0, 24) };
     private readonly TextBlock subtitle = Look.NewText("BodyTextBlockStyle", TextTone.Secondary);
     private readonly IconImage icon;
@@ -118,7 +118,7 @@ internal sealed class PageView : WinView<PageProps>
     {
         this.events = events;
         this.kit = kit;
-        icon = new IconImage(kit.Assets, 24, 32);
+        icon = new IconImage(kit.Assets, 24, 36, tile: true);
         children = new PanelSlot(new StackingPanel { Gap = 24 }) { Placing = Prepare };
         actions = new PanelSlot(new StackingPanel { Horizontal = true, Gap = 8 })
         {
@@ -136,20 +136,18 @@ internal sealed class PageView : WinView<PageProps>
         titles.Children.Add(title);
         titles.Children.Add(shortSubtitle);
         AutomationProperties.SetHeadingLevel(title, AutomationHeadingLevel.Level1);
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         header.ColumnDefinitions.Add(new ColumnDefinition());
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        Grid.SetColumn(buttons, 1);
+        Grid.SetColumn(titles, 1);
+        Grid.SetColumn(buttons, 2);
+        header.Children.Add(icon.Element);
         header.Children.Add(titles);
         header.Children.Add(buttons);
         buttons.Children.Add(actions.Panel);
         headerPlace.Child = header;
 
         icon.Element.Margin = new Thickness(0, 0, 12, 0);
-        introduction.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        introduction.ColumnDefinitions.Add(new ColumnDefinition());
-        subtitle.VerticalAlignment = VerticalAlignment.Center;
-        Grid.SetColumn(subtitle, 1);
-        introduction.Children.Add(icon.Element);
         introduction.Children.Add(subtitle);
         column.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         column.RowDefinitions.Add(new RowDefinition());
@@ -230,14 +228,25 @@ internal sealed class PageView : WinView<PageProps>
         title.Show(props.HidesTitle == true ? null : props.Title);
         title.Type("SubtitleTextBlockStyle");
         title.FontSize = scrolling ? 24 : 18;
+        title.MaxLines = scrolling ? 2 : 1;
         AutomationProperties.SetName(frame, props.Title);
         // A sentence belongs above the content; a page that scrolls itself has no room for one.
-        shortSubtitle.Show(scrolling ? null : props.Subtitle);
+        // Beside an icon the two lines belong together. Otherwise what introduces the page moves with it.
+        bool beside = !scrolling || props.Icon is not null;
+        shortSubtitle.Show(beside ? props.Subtitle : null);
+        shortSubtitle.Type(scrolling ? "BodyTextBlockStyle" : "CaptionTextBlockStyle");
+        shortSubtitle.TextWrapping = scrolling ? TextWrapping.Wrap : TextWrapping.NoWrap;
         subtitle.Show(props.Subtitle);
-        introduction.Show(scrolling && (props.Subtitle is not null || props.Icon is not null));
+        introduction.Show(!beside && props.Subtitle is not null);
         header.Margin = scrolling ? new Thickness(0, 24, 0, 16) : new Thickness(0, 8, 0, 8);
         header.MinHeight = scrolling ? 0 : 40;
-        if (changes.Has(nameof(PageProps.Icon))) icon.Show(props.Icon);
+        if (changes.Has(nameof(PageProps.Icon)))
+        {
+            icon.Show(props.Icon);
+            // A person is their picture, as large as the two lines beside it.
+            icon.Resize(24, props.Icon?.Monogram is null ? 36 : 52);
+        }
+
         if (changes.Has(nameof(PageProps.Width)))
         {
             limit.MaxWidth = headerPlace.MaxWidth = (props.Width ?? PageWidth.Reading) switch

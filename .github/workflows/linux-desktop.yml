@@ -70,6 +70,9 @@ jobs:
       - name: Play the journeys
         env:
           OMNESIS_CONFIG_DIR: ${{ runner.temp }}/library
+          # An application that crashes leaves what is needed to find out why beside the pictures.
+          DOTNET_DbgEnableMiniDump: "1"
+          DOTNET_DbgMiniDumpName: ${{ runner.temp }}/journeys/crash.%p
         run: |
           eval "$(scripts/dev-instance.sh info | grep '^export')"
           scripts/desktop/linux/session.sh packages/desktop-ui/journeys/local.sh "$RUNNER_TEMP/journeys"
@@ -135,6 +138,8 @@ jobs:
       - name: Draw them
         env:
           ADW_DEBUG_COLOR_SCHEME: prefer-${{ matrix.theme }}
+          DOTNET_DbgEnableMiniDump: "1"
+          DOTNET_DbgMiniDumpName: ${{ runner.temp }}/windows/crash.%p
         run: scripts/desktop/linux/session.sh packages/desktop-ui/journeys/local.sh "$RUNNER_TEMP/windows" scenes
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: ${{ !cancelled() }}

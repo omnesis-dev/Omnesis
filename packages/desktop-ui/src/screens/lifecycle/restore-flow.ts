@@ -414,6 +414,7 @@ export class RestoreFlow extends Model {
       throw new Error("Your library started, but Omnesis has not finished checking the restore.");
     }
     this.#verified = true;
+    if (expected === "complete") this.#app.session.noteRestored();
   }
 
   /** Reads where the restore stands, once there is something to read. */

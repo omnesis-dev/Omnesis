@@ -24,6 +24,7 @@ internal sealed class TranscriptView : GtkView<TranscriptProps>
     private bool follows = true;
     private bool opening;
     private bool moving;
+    private bool resized;
     private bool grewAbove;
     private double length;
 
@@ -81,6 +82,27 @@ internal sealed class TranscriptView : GtkView<TranscriptProps>
             if (change.Pspec.GetName() == "focus-visible") viewport.SetScrollToFocus(kit.Window.GetFocusVisible());
         }
 
+        void PlaceAgain(Gdk.FrameClock clock, EventArgs layout)
+        {
+            if (!resized) return;
+            resized = false;
+            viewport.QueueAllocate();
+            jump.SetVisible(!AtEnd());
+        }
+
+        // Every window lays itself out on this signal from the time it is realized, so this comes after it.
+        Gdk.FrameClock? clock = null;
+        overlay.OnMap += (_, _) =>
+        {
+            clock = overlay.GetFrameClock();
+            if (clock is not null) clock.OnLayout += PlaceAgain;
+        };
+        overlay.OnUnmap += (_, _) =>
+        {
+            if (clock is not null) clock.OnLayout -= PlaceAgain;
+            clock = null;
+        };
+
         kit.Window.OnNotify += FollowKeyboard;
         AtEnd(() => kit.Window.OnNotify -= FollowKeyboard);
     }
@@ -122,8 +144,8 @@ internal sealed class TranscriptView : GtkView<TranscriptProps>
     }
 
     /// <summary>
-    /// GTK reports a new length before it places the content, so a move here shows in the same frame
-    /// and the text never jumps.
+    /// GTK reports a new length while it places the content, at the position from before. It places
+    /// everything again before it draws when asked to between the two, so the text never jumps.
     /// </summary>
     private void Resized()
     {
@@ -133,7 +155,7 @@ internal sealed class TranscriptView : GtkView<TranscriptProps>
         if (follows) MoveTo(length);
         else if (grewAbove && grown > 0) MoveTo(adjustment.GetValue() + grown);
         if (grown != 0) grewAbove = false;
-        jump.SetVisible(!AtEnd());
+        resized = true;
     }
 
     private void Scrolled()
@@ -308,8 +330,8 @@ internal sealed class UserMessageView : GtkView<UserMessageProps>
         line.SetHalign(Gtk.Align.End);
         line.Append(more.Widget);
         line.Append(bubble);
-        // The text has its own menu for a selection; this one opens around it.
-        context = new ContextMenu(bubble, events.Menu);
+        // The text has its own menu, which is of use only for a selection.
+        context = new ContextMenu(bubble, events.Menu, yields: () => text.GetSelectionBounds(out _, out _));
         AtEnd(context.Close);
         time.SetHalign(Gtk.Align.End);
         time.AddCssClass("caption");
@@ -644,9 +666,9 @@ internal sealed class ComposerView : GtkView<ComposerProps>
 
         box.SetSensitive(props.Disabled != true);
         stop.SetVisible(props.Sending == true);
-        send.SetVisible(props.Sending != true);
+        send.SetTooltipText(props.Sending == true ? "Send After This Answer" : "Send");
         ShowReady();
-        if (changes.Has(nameof(ComposerProps.Focus)) && props.Focus == true) Focus.WhenShown(view, () => view.GrabFocus());
+        if (changes.Has(nameof(ComposerProps.Focus)) && props.Focus is not null) Focus.WhenShown(view, () => view.GrabFocus());
     }
 
     protected override ISlot Slot(string name) => name == Slots.Options ? options : base.Slot(name);
@@ -735,13 +757,15 @@ internal sealed class ComposerView : GtkView<ComposerProps>
     }
 
     private bool CanSubmit() =>
-        shown is { Sending: not true, Disabled: not true, Recording: not true, Transcribing: not true }
+        shown is { Disabled: not true, Recording: not true, Transcribing: not true }
+        && (shown.Sending != true || shown.FollowUps == true)
         && (view.GetBuffer().Read().Trim().Length > 0 || shown.Attachments is { Count: > 0 });
 
     private void ShowReady()
     {
         placeholder.SetVisible(view.GetBuffer().GetCharCount() == 0);
         send.SetSensitive(CanSubmit());
+        send.SetVisible(shown?.Sending != true || CanSubmit());
     }
 
     private void ShowLevel(double value) => level.SetValue(Math.Clamp(value, 0, 1));

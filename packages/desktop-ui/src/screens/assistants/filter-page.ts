@@ -30,7 +30,7 @@ import {
   type FilterPreview,
   type UncheckedPage,
 } from "./filters.js";
-import { capabilityName, filterOf, setFilter, type ReadingCapability } from "./rules.js";
+import { filterOf, readingPurpose, setFilter, type ReadingCapability } from "./rules.js";
 import { Loaded, plural, sentence, Trouble } from "./shared.js";
 import { accountOf } from "./sources-page.js";
 import type { App } from "../../app/app.js";
@@ -276,7 +276,7 @@ export class SourceFilterScreen extends Screen {
     return ui.page(
       {
         name: "source-filter",
-        title: `What should ${capabilityName[capability]} see?`,
+        title: `What to share for ${readingPurpose[capability]}`,
         subtitle: [name, accountOf(app, source)].filter(Boolean).join(" · "),
         icon,
         width: "reading",
@@ -537,7 +537,7 @@ export class SourceFilterScreen extends Screen {
               name: `source-filter-hidden-${item.id}`,
               title: item.title || "Untitled",
               subtitle: item.reason === "older" ? "Must be read again" : "Missing details",
-              onActivate: () => openDocument(this.app, item.id),
+              onActivate: () => openDocument(this.app, item.id, item),
             }),
           ),
           this.#unchecked.nextCursor &&

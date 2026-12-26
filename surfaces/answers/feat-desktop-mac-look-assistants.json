@@ -1,6 +1,0 @@
-{
-  "journeys": ["assistants"],
-  "notNeeded": {
-    "all": "Takes away a second waiting bar and uses the Mac app's page width. The other apps never had the bar."
-  }
-}

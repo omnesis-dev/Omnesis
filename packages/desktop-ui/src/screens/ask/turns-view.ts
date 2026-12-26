@@ -306,7 +306,6 @@ export class TurnsView {
   }
 
   #researcher(part: ResearcherPart): UiNode {
-    const sources = [...new Set(part.documents.flatMap(({ sourceId }) => sourceId ?? []))];
     return ui.toolActivity(
       {
         key: `researcher-${part.id}`,
@@ -315,14 +314,7 @@ export class TurnsView {
         icon: { symbol: "search" },
         state: part.status === undefined ? "running" : part.status === "failed" ? "failed" : "done",
       },
-      sources.length > 0 &&
-        ui.stack(
-          { direction: "horizontal", gap: "tight" },
-          sources.slice(0, 5).map((id) => {
-            const { icon, name } = sourceIdentity(this.#app, id);
-            return ui.icon({ key: id, icon, size: 16, description: name });
-          }),
-        ),
+      readDocuments(this.#app, part),
     );
   }
 
@@ -355,15 +347,17 @@ export class TurnsView {
     }
     return (
       ending &&
-      ui.text({
-        key: "ending",
-        style: "caption",
-        tone: "secondary",
-        text:
-          ending === "stopped"
-            ? "Response stopped. This answer is incomplete."
-            : "This answer reached its length limit and may be incomplete.",
-      })
+      ui.stack(
+        { key: "ending", direction: "horizontal", gap: "tight", align: "center" },
+        ui.icon({ icon: { symbol: ending === "stopped" ? "stop" : "info" }, size: 16 }),
+        ui.text({
+          tone: "secondary",
+          text:
+            ending === "stopped"
+              ? "Response stopped. This answer is incomplete."
+              : "This answer reached its length limit and may be incomplete.",
+        }),
+      )
     );
   }
 
@@ -378,6 +372,24 @@ export class TurnsView {
     this.#changed();
   }
 }
+
+/** The documents a researcher read last, by name. */
+const readDocuments = (app: App, part: ResearcherPart): UiNode[] =>
+  part.documents.slice(-3).map(({ id, title, sourceId }) =>
+    ui.stack(
+      { key: id, direction: "horizontal", gap: "tight", align: "center" },
+      ui.icon({
+        icon: sourceId ? sourceIdentity(app, sourceId).icon : { symbol: "document" },
+        size: 16,
+      }),
+      ui.text({
+        style: "caption",
+        maxLines: 1,
+        spans: [{ text: title, link: id }],
+        onLink: () => openDocument(app, id, { title, sourceId }),
+      }),
+    ),
+  );
 
 /** The researchers of a Deep Research question while they read. */
 export const researchView = (app: App, parts: readonly ResearcherPart[]): UiNode =>
@@ -400,14 +412,7 @@ export const researchView = (app: App, parts: readonly ResearcherPart[]): UiNode
                     : "attention",
             },
           },
-          part.documents.slice(-3).map(({ id, title, sourceId }) =>
-            ui.row({
-              key: id,
-              title,
-              icon: sourceId ? sourceIdentity(app, sourceId).icon : { symbol: "document" },
-              onActivate: () => openDocument(app, id),
-            }),
-          ),
+          readDocuments(app, part),
         ),
       ),
     ),

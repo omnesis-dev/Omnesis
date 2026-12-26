@@ -13,8 +13,6 @@
     "chat-citations": "chat-citations-*",
     "ask-tool-activity": "ask-tool-activity-*",
     "settings-tab-*": "settings-tabs",
-    "ai-hero-sign-in": "ai-hero-change",
-    "ai-hero-use-chatgpt": "ai-hero-change",
     "ai-local-*": "model-choice-*",
     "ai-provider-actions-*": "ai-remove-*",
     "chatgpt-actions": "chatgpt-sign-out",
@@ -40,7 +38,8 @@
     "source-health-*": "source-settings-computer-*",
     "source-row-*": "sources-table",
     "source-actions-*": "sources-table",
-    "source-move-details": "source-move-title",
+    "source-move-title": "source-setup",
+    "source-move-details": "source-setup",
     "collecting-data-*": "collecting-data",
     "computer-address-failure": "inline-pairing-error",
     "computer-address-waiting": "phone-pairing-waiting",
@@ -65,7 +64,7 @@
     "join-collect": "join-choice",
     "join-use-only": "join-choice",
     "recovery-import-code-label": "recovery-import-code",
-    "recovery-protection-code": "recovery-code",
+    "recovery-protection-code": "recovery-step-code",
     "recovery-protection-confirm": "recovery-confirm",
     "recovery-protection-content": "recovery",
     "recovery-protection-error": "recovery-error",
@@ -90,7 +89,7 @@
     },
     {
       "reason": "The title and the line under it are properties of the page itself, not controls.",
-      "controls": ["chat-document-title", "document-metadata-line"]
+      "controls": ["chat-document-title", "document-metadata-line", "person-origin"]
     },
     {
       "reason": "The inspector is the second side of the page's split, which has no name of its own.",
@@ -154,7 +153,6 @@
       "reason": "Linux and Windows have no privacy settings to open, so the page only waits for access and moves on once there is.",
       "controls": [
         "collection-access-settings",
-        "collection-access-waiting",
         "collection-access-granted",
         "collection-access-resumed"
       ]

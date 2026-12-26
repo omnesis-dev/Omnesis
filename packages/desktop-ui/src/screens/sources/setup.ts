@@ -13,10 +13,10 @@ import type { DevicePairing } from "../devices/pairing.js";
 import type { SourceRow } from "../../library/library.js";
 
 const recoveries: { readonly [R in Recovery]: { name: string; title: string } } = {
-  retry: { name: "source-recovery-sign-in", title: "Try again" },
-  finish: { name: "source-recovery-registration", title: "Try again" },
-  credentials: { name: "source-recovery-credentials", title: "Check your access key" },
-  account: { name: "source-recovery-account", title: "Use another account" },
+  retry: { name: "source-recovery-sign-in", title: "Try Again" },
+  finish: { name: "source-recovery-registration", title: "Try Again" },
+  credentials: { name: "source-recovery-credentials", title: "Check Your Access Key" },
+  account: { name: "source-recovery-account", title: "Use Another Account" },
 };
 
 /** The page that connects one kind of source, or brings one that is already there back to work. */
@@ -80,14 +80,14 @@ export class SourceSetupScreen extends Screen {
     if (this.#flow.stage.kind === "done") {
       return target?.purpose === "move" ? `${this.#name} moved` : `${this.#name} is connected`;
     }
-    switch (target?.purpose) {
-      case "signIn":
-        return `Sign in to ${this.#name} again`;
-      case "move":
-        return `Move ${this.#name}`;
-      default:
-        return `Connect ${this.#name}`;
-    }
+    if (target?.purpose === "signIn") return `Sign in to ${this.#name} again`;
+    const { stage, deviceId } = this.#flow;
+    if (stage.kind !== "move" && target?.purpose !== "move") return `Connect ${this.#name}`;
+    const moves =
+      deviceId === undefined
+        ? `Move ${this.#name}`
+        : `Move ${this.#name} to ${deviceInSentence(this.#app, deviceId)}`;
+    return stage.kind === "move" || stage.kind === "form" ? `${moves}?` : moves;
   }
 
   #content(): Children {
@@ -144,7 +144,7 @@ export class SourceSetupScreen extends Screen {
       { direction: "horizontal", justify: "start" },
       ui.button({
         name: "source-cancel-sign-in",
-        title: "Cancel sign-in",
+        title: "Cancel Sign-In",
         onActivate: () => (this.#target ? this.#app.nav.leave(this) : this.#flow.startOver()),
       }),
     );
@@ -199,7 +199,22 @@ export class SourceSetupScreen extends Screen {
     const readsFolder = flow.params.some(
       (param) => param.type === "path" || listSetting(flow.descriptor, param)?.of?.kind === "path",
     );
+    const settings = this.#moreSettings(local);
+    // Alone on the page, the button belongs under the description, not in the far corner.
+    const alone = !fields && !settings && hosts.length <= 1;
     const signsIn = flow.descriptor?.hasAuthFlow === true && !target && !readsFolder;
+    const connect = ui.stack(
+      { direction: "horizontal", justify: alone ? "start" : "end" },
+      ui.button({
+        name: "source-setup-continue",
+        title: signsIn ? `Sign In with ${provider}` : "Connect",
+        style: "suggested",
+        isDefault: true,
+        busy: flow.busy,
+        disabled: flow.busy,
+        onActivate: () => flow.connect(),
+      }),
+    );
     return [
       failure,
       !target &&
@@ -223,19 +238,20 @@ export class SourceSetupScreen extends Screen {
           text: `${app.words.ThisComputer} can’t collect ${this.#name}. ${deviceName(app, deviceId)} can, and what it collects is searchable here too.`,
         }),
       fields,
-      this.#moreSettings(local),
-      ui.stack(
-        { direction: "horizontal", justify: "end" },
-        ui.button({
-          name: "source-setup-continue",
-          title: signsIn ? `Sign in with ${provider}` : "Connect",
-          style: "suggested",
-          isDefault: true,
-          busy: flow.busy,
-          disabled: flow.busy,
-          onActivate: () => flow.connect(),
-        }),
-      ),
+      settings,
+      signsIn && alone
+        ? ui.card(
+            { name: "source-setup-sign-in", padded: true },
+            ui.text({ style: "heading", text: `Allow Omnesis to read ${this.#name}` }),
+            ui.text({
+              text:
+                flow.descriptor?.authType === "oauth"
+                  ? "Sign in and approve the access Omnesis asks for."
+                  : "Omnesis shows each step of the sign-in here.",
+            }),
+            connect,
+          )
+        : connect,
     ];
   }
 
@@ -304,7 +320,7 @@ export class SourceSetupScreen extends Screen {
         flow.descriptor?.hasAuthFlow === true &&
           ui.button({
             name: "source-accounts-another",
-            title: "Use another account",
+            title: "Use Another Account",
             onActivate: () => flow.decide("another"),
           }),
         ui.button({
@@ -326,28 +342,24 @@ export class SourceSetupScreen extends Screen {
     const where = deviceName(app, to);
     return [
       ui.text({
-        name: "source-move-title",
-        style: "heading",
-        text: `Move ${this.#name} to ${deviceInSentence(app, to)}?`,
-      }),
-      ui.text({
         name: "source-move-consequence",
         text: source.enabled
           ? `${where} collects it from now on. What’s already in your library stays, and nothing changes on the other computer’s files or sign-ins.`
           : `When you resume it, ${deviceInSentence(app, to)} collects it. What’s already in your library stays.`,
       }),
       !source.enabled &&
-        ui.text({
+        ui.statusCard({
           name: "source-move-paused",
-          tone: "secondary",
-          text: "It stays paused. Moving it doesn’t resume it.",
+          kind: "paused",
+          title: "It stays paused",
+          message: "Moving it doesn’t resume it.",
         }),
       fields,
       ui.stack(
         { direction: "horizontal", gap: "normal", justify: "end" },
         ui.button({
           name: "source-move-keep",
-          title: "Keep it where it is",
+          title: "Keep It Where It Is",
           onActivate: () => app.nav.leave(this),
         }),
         ui.button({
@@ -382,6 +394,7 @@ export class SourceSetupScreen extends Screen {
 
   #failed({ title, message, offers }: Extract<SetupStage, { kind: "failed" }>): Children {
     const flow = this.#flow;
+    const entered = flow.params.length + flow.addTimeSettings.length > 0;
     return [
       ui.statusCard({
         name: "source-auth-attention",
@@ -396,13 +409,20 @@ export class SourceSetupScreen extends Screen {
           }),
         ),
       }),
-      !this.#target &&
+      ui.stack(
+        { direction: "horizontal", justify: "start", wrap: true },
         ui.button({
-          name: "source-setup-form",
-          title: "Change what you entered",
-          style: "link",
-          onActivate: () => flow.startOver(),
+          name: "source-setup-cancel",
+          title: this.#target?.purpose === "signIn" ? "Cancel Sign-In" : "Cancel",
+          onActivate: () => this.#app.nav.leave(this),
         }),
+        !this.#target &&
+          ui.button({
+            name: "source-setup-form",
+            title: entered ? "Change What You Entered" : "Start Over",
+            onActivate: () => flow.startOver(),
+          }),
+      ),
     ];
   }
 }

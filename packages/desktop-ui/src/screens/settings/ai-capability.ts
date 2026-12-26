@@ -296,9 +296,8 @@ export class CapabilityScreen extends Screen {
     current: ModelChoice | undefined,
   ): Children {
     return [
-      ui.stack(
-        { gap: "tight" },
-        ui.text({ style: "heading", text: "Choose a service" }),
+      ui.group(
+        { title: "Choose a service" },
         ui.grid(
           { minTileWidth: 180 },
           services.map((service) =>

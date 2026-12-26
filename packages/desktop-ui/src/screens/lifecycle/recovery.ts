@@ -85,6 +85,7 @@ export class RecoveryScreen extends Screen {
               ui.button({
                 name: "recovery-check-again",
                 title: "Check Again",
+                style: "suggested",
                 onActivate: () => void this.#load(),
               }),
           }),
@@ -165,7 +166,8 @@ export class RecoveryScreen extends Screen {
 
   #create(draft: Draft, replacing: boolean): UiNode[] {
     const { session } = this.#app;
-    const done = (ready: boolean) => ({ kind: ready ? "ready" : "attention" }) as const;
+    const step = (ready: boolean) =>
+      ({ status: { kind: ready ? "ready" : "attention" }, statusLeads: true }) as const;
     return [
       ui.group(
         {
@@ -174,7 +176,7 @@ export class RecoveryScreen extends Screen {
         ui.row({
           name: "recovery-step-file",
           title: "1. Save the recovery file",
-          status: done(draft.fileSaved),
+          ...step(draft.fileSaved),
           trailing: ui.button({
             name: "recovery-save-file",
             title: draft.fileSaved ? "Save Again…" : "Save File…",
@@ -186,7 +188,10 @@ export class RecoveryScreen extends Screen {
         ui.row({
           name: "recovery-step-code",
           title: "2. Save the code somewhere else",
-          status: done(draft.codeSaved),
+          subtitleSpans: draft.revealed
+            ? [{ text: draft.value.recoveryCode, code: true }]
+            : undefined,
+          ...step(draft.codeSaved),
           trailing: [
             ui.button({
               name: "recovery-reveal",
@@ -205,16 +210,15 @@ export class RecoveryScreen extends Screen {
             }),
           ],
         }),
-        draft.revealed &&
-          ui.code({
-            name: "recovery-code",
-            label: "Recovery code",
-            text: draft.value.recoveryCode,
-            wrap: true,
-          }),
+        ui.row({
+          name: "recovery-step-apart",
+          title: "3. Keep them apart",
+          subtitle: "Whoever has both can open your backups.",
+          ...step(draft.separate),
+        }),
         ui.checkRow({
           name: "recovery-separate",
-          title: "3. I keep the code apart from the file",
+          title: "I keep the code apart from the file",
           value: draft.separate,
           onChange: (value) => {
             draft.separate = value;
@@ -245,6 +249,7 @@ export class RecoveryScreen extends Screen {
           name: "recovery-import-file",
           title: this.#file?.name ?? "Choose your recovery file",
           status: { kind: this.#file ? "ready" : "attention" },
+          statusLeads: true,
           trailing: ui.button({
             name: "recovery-import-choose",
             title: this.#file ? "Change…" : "Choose File…",

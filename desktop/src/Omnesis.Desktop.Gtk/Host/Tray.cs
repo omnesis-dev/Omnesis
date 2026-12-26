@@ -266,7 +266,8 @@ internal sealed class Tray
             if (number == 0) return "@a{sv} {}";
             if (shown is not { } item) return "@a{sv} {'type': <'separator'>}";
             StringBuilder properties = new($"@a{{sv}} {{'label': <{Bus.Quote(item.Title.Replace("_", "__", StringComparison.Ordinal))}>");
-            if (item.Disabled == true) properties.Append(", 'enabled': <false>");
+            // A panel keeps the last value it was told of a property that is left out.
+            properties.Append($", 'enabled': <{(item.Disabled == true ? "false" : "true")}>");
             if (item.Checked is { } on) properties.Append($", 'toggle-type': <'checkmark'>, 'toggle-state': <{(on ? 1 : 0)}>");
             return properties.Append('}').ToString();
         }

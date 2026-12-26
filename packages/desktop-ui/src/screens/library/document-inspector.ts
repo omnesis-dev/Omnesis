@@ -6,6 +6,7 @@ import { friendlyDate, friendlyDay } from "../../app/friendly-date.js";
 import { sourceIdentity } from "../../library/catalog.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import { openDocument, openPerson } from "../links.js";
+import { avatar } from "../people/avatar.js";
 import {
   documentPeople,
   fileState,
@@ -50,12 +51,12 @@ export interface InspectorState {
   readonly loading: boolean;
   readonly loadingMore: ReadonlySet<PagedList>;
   readonly failedMore: ReadonlySet<PagedList>;
-  readonly moreDetails: boolean;
+  readonly identifiersOpen: boolean;
   readonly sourcePeople: boolean;
   readonly view: "kinds" | "timeline";
   readonly trail: readonly TrailEvent[] | "failed" | undefined;
   readonly loadMore: (list: PagedList) => void;
-  readonly toggleDetails: (open: boolean) => void;
+  readonly toggleIdentifiers: (open: boolean) => void;
   readonly toggleSourcePeople: (open: boolean) => void;
   readonly selectView: (view: "kinds" | "timeline") => void;
   readonly showAccess: () => void;
@@ -65,6 +66,7 @@ export interface InspectorState {
 export function documentInspector(state: InspectorState): Children {
   return [
     details(state),
+    tags(state),
     state.loading && ui.skeleton({ key: "surroundings", shape: "rows", count: 5 }),
     people(state),
     enrichment(state),
@@ -73,7 +75,7 @@ export function documentInspector(state: InspectorState): Children {
 }
 
 const fact = (label: string, value: string): UiNode =>
-  ui.row({ key: label, title: label, subtitle: value });
+  ui.row({ key: label, title: label, subtitle: value, property: true });
 
 function details(state: InspectorState): UiNode {
   const { app, document, facts } = state;
@@ -93,11 +95,13 @@ function details(state: InspectorState): UiNode {
       title: "Source",
       subtitle: account && account !== source.name ? `${source.name} · ${account}` : source.name,
       icon: source.icon,
+      property: true,
     }),
     type && fact("Type", type),
     moment("Created", document.source_created_at),
     document.source_updated_at !== document.source_created_at &&
       moment("Updated", document.source_updated_at),
+    moment("Added to library", document.ingested_at),
     collectedOn && fact("Collected on", collectedOn),
     address &&
       ui.row({
@@ -105,11 +109,16 @@ function details(state: InspectorState): UiNode {
         title: "Address",
         subtitle: address,
         maxLines: 2,
+        property: true,
         ...(canOpen(address)
           ? { external: true, onActivate: () => app.run(openAddress(app, address)) }
           : {}),
       }),
-    facts.tags.length > 0 && fact("Tags", facts.tags.join(", ")),
+    facts.relevance !== undefined &&
+      fact("Relevance", formats.number(facts.relevance, { style: "percent" })),
+    facts.extras.map((extra, index) =>
+      ui.row({ key: `extra-${index}`, title: extra.label, subtitle: extra.value, property: true }),
+    ),
     ui.row({
       name: "document-access",
       title: "Who can read this?",
@@ -119,18 +128,12 @@ function details(state: InspectorState): UiNode {
     ui.expander(
       {
         name: "document-identifiers",
-        title: "More details",
+        title: "Identifiers",
         icon: { symbol: "info" },
-        expanded: state.moreDetails,
-        onToggle: state.toggleDetails,
+        expanded: state.identifiersOpen,
+        onToggle: state.toggleIdentifiers,
       },
-      state.moreDetails && [
-        moment("Added to library", document.ingested_at),
-        facts.relevance !== undefined &&
-          fact("Relevance", formats.number(facts.relevance, { style: "percent" })),
-        facts.extras.map((extra, index) =>
-          ui.row({ key: `extra-${index}`, title: extra.label, subtitle: extra.value }),
-        ),
+      state.identifiersOpen && [
         identifier("Document", document.id),
         identifier("In its source", document.external_id),
         identifier("Parent in its source", facts.parent),
@@ -139,6 +142,17 @@ function details(state: InspectorState): UiNode {
     ),
   );
 }
+
+const tags = ({ facts }: InspectorState): Children =>
+  facts.tags.length > 0 &&
+  ui.group(
+    { key: "tags", title: "Tags" },
+    ui.chips({
+      name: "document-tags",
+      label: "Tags",
+      items: facts.tags.map((tag) => ({ id: tag, title: tag })),
+    }),
+  );
 
 const identifier = (label: string, value: string | null | undefined): UiNode | null =>
   value
@@ -156,7 +170,7 @@ function people(state: InspectorState): Children {
         name: `document-person-${person.id}`,
         title: person.name,
         subtitle: person.roles,
-        icon: { symbol: "person" },
+        icon: avatar(person.name),
         badge: person.isSelf ? "You" : undefined,
         onActivate: () => openPerson(app, person.id),
       }),
@@ -231,7 +245,7 @@ function more(state: InspectorState, list: PagedList, title: string): Children {
     ui.button({
       name: MORE_NAMES[list],
       title,
-      style: "flat",
+      style: "link",
       busy: state.loadingMore.has(list),
       onActivate: () => state.loadMore(list),
     }),
@@ -352,7 +366,10 @@ function fileRow(state: InspectorState, file: DocumentFile, index: number): UiNo
       .join(" · "),
     icon: { symbol: fileSymbol(listed?.mimeType ?? document?.mimeType) },
     ...(document
-      ? { onActivate: () => openDocument(app, document.id) }
+      ? {
+          onActivate: () =>
+            openDocument(app, document.id, { title: listed?.name ?? document.title }),
+        }
       : canFollow(address)
         ? { external: true, onActivate: () => app.run(openAddress(app, address)) }
         : {}),
@@ -371,7 +388,7 @@ function connectionRow(state: InspectorState, list: string, link: Connection): U
     title: link.title || "Untitled",
     subtitle: [source?.name, how].filter(Boolean).join(" · "),
     icon: source?.icon ?? { symbol: "document" },
-    onActivate: () => openDocument(app, link.documentId!),
+    onActivate: () => openDocument(app, link.documentId!, link),
   });
 }
 
@@ -427,7 +444,14 @@ function timeline(state: InspectorState): Children {
           event.at && !Number.isNaN(Date.parse(event.at)) ? app.formats.time(event.at) : undefined,
         group: friendlyDay(app.formats, event.at) ?? "Undated",
         icon: source?.icon ?? { symbol: "document" },
-        onActivate: opens && !current ? () => openDocument(app, opens) : undefined,
+        onActivate:
+          opens && !current
+            ? () =>
+                openDocument(app, opens, {
+                  title: event.doc?.title ?? event.record?.title,
+                  sourceId,
+                })
+            : undefined,
       });
     }),
   );

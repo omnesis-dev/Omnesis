@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+using System.Globalization;
 using Microsoft.UI.Xaml.Automation;
 using Windows.Foundation;
 #if AUTOMATION
@@ -106,7 +107,7 @@ internal sealed class TableView : WinView<TableProps>
 #if AUTOMATION
     protected override IEnumerable<AutomationPart> Parts() =>
     [
-        .. headings.SelectMany(heading => Stage.Part(heading.Element, $"sort:{heading.Column.Id}", heading.Column.Title)),
+        .. headings.Where(heading => heading.Column.Sortable == true).SelectMany(heading => Stage.Part(heading.Element, $"sort:{heading.Column.Id}", heading.Column.Title)),
         .. rows.SelectMany(row => row.Parts()),
     ];
 #endif
@@ -416,7 +417,7 @@ internal sealed class TimelineView : WinView<TimelineProps>
     public TimelineView(Kit kit)
     {
         this.kit = kit;
-        items = new PanelSlot(new StackingPanel { Gap = 2 }, hidesWhenEmpty: false) { Placing = child => ((TimelineItemView)child).GroupChanged = Arrange };
+        items = new PanelSlot(new StackingPanel(), hidesWhenEmpty: false) { Placing = child => ((TimelineItemView)child).GroupChanged = Arrange };
         items.Changed += () => kit.AfterPatch(Arrange);
     }
 
@@ -430,31 +431,38 @@ internal sealed class TimelineView : WinView<TimelineProps>
 
     private void Arrange()
     {
-        string? before = null;
-        for (int index = 0; index < items.Children.Count; index++)
+        TimelineItemView? before = null;
+        foreach (TimelineItemView item in items.Children.Cast<TimelineItemView>())
         {
-            TimelineItemView item = (TimelineItemView)items.Children[index];
-            item.ShowHeading(item.Group != before, first: index == 0);
-            before = item.Group;
+            item.Join(before);
+            before = item;
         }
+
+        before?.End();
     }
 }
 
+/// <summary>A card beside its point on the line that joins the items.</summary>
 internal sealed class TimelineItemView : WinView<TimelineItemProps>
 {
+    private const double BandCorner = 12;
     private readonly TimelineItemEvents events;
     private readonly Kit kit;
-    private readonly StackPanel panel = new();
-    private readonly TextBlock heading = Look.NewText("BodyStrongTextBlockStyle");
+    private readonly Border band = new() { Padding = new Thickness(12, 0, 12, 0) };
+    private readonly Grid heading = new() { ColumnSpacing = 12, Margin = new Thickness(0, 12, 0, 10) };
+    private readonly TextBlock headingText = Look.NewText("CaptionTextBlockStyle", TextTone.Secondary, wrap: false);
+    private readonly Border headingLine = new() { Height = 2, VerticalAlignment = VerticalAlignment.Center };
+    private readonly Border above = new() { Width = 2, Height = 21, VerticalAlignment = VerticalAlignment.Top };
+    private readonly Border below = new() { Width = 2, Margin = new Thickness(0, 21, 0, 0) };
     private readonly Surface surface;
     private readonly IconImage icon;
-    private readonly TextBlock title = Look.NewText("BodyTextBlockStyle");
+    private readonly TextBlock title = Look.NewText("BodyStrongTextBlockStyle");
     private readonly TextBlock subtitle = Look.NewText("CaptionTextBlockStyle", TextTone.Secondary);
     private readonly TextBlock time = Look.NewText("CaptionTextBlockStyle", TextTone.Secondary, wrap: false);
     private readonly StatusMark status = new();
     private readonly FontIcon arrow = Symbols.NewIcon(SymbolName.ChevronDown, 12);
     private readonly Button toggle = new() { Width = 32, Height = 32, Padding = new Thickness(0), VerticalAlignment = VerticalAlignment.Center };
-    private readonly Border frame = new() { Margin = new Thickness(44, 4, 8, 12) };
+    private readonly Border frame = new() { Margin = new Thickness(12, 0, 12, 12) };
     private readonly PanelSlot children = PanelSlot.Column(8);
     private readonly PanelSlot actions = PanelSlot.Line(4);
     private bool expanded = true;
@@ -464,7 +472,7 @@ internal sealed class TimelineItemView : WinView<TimelineItemProps>
         this.events = events;
         this.kit = kit;
         icon = new IconImage(kit.Assets, 16, 20);
-        AutomationProperties.SetHeadingLevel(heading, Microsoft.UI.Xaml.Automation.Peers.AutomationHeadingLevel.Level3);
+        AutomationProperties.SetHeadingLevel(headingText, Microsoft.UI.Xaml.Automation.Peers.AutomationHeadingLevel.Level3);
         StackPanel words = new() { VerticalAlignment = VerticalAlignment.Center };
         words.Children.Add(title);
         words.Children.Add(subtitle);
@@ -501,12 +509,39 @@ internal sealed class TimelineItemView : WinView<TimelineItemProps>
         line.Children.Add(toggle);
         frame.Child = children.Panel;
         children.Changed += ShowChildren;
+        headingText.FontWeight = Microsoft.UI.Text.FontWeights.Bold;
+        headingText.CharacterSpacing = 60;
+        heading.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        heading.ColumnDefinitions.Add(new ColumnDefinition());
+        headingLine.Wear(null, ("Background", "AccentTextFillColorPrimaryBrush"));
+        Grid.SetColumn(headingLine, 1);
+        heading.Children.Add(headingText);
+        heading.Children.Add(headingLine);
+
+        StackPanel inside = new();
+        inside.Children.Add(line);
+        inside.Children.Add(frame);
+        Border card = new() { Child = inside, CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1), Margin = new Thickness(0, 0, 0, 10) };
+        card.Wear(null, ("Background", "CardBackgroundFillColorDefaultBrush"), ("BorderBrush", "CardStrokeColorDefaultBrush"));
+
+        // The point lies beside the first line of the card.
+        Border dot = new() { Width = 9, Height = 9, CornerRadius = new CornerRadius(4.5), Margin = new Thickness(0, 17, 0, 0), VerticalAlignment = VerticalAlignment.Top };
+        dot.Wear(null, ("Background", "AccentTextFillColorPrimaryBrush"));
+        foreach (Border piece in new[] { above, below }) piece.Wear(null, ("Background", "CardStrokeColorDefaultBrush"));
+        Grid step = new() { ColumnSpacing = 12 };
+        step.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(9) });
+        step.ColumnDefinitions.Add(new ColumnDefinition());
+        foreach (Border piece in new[] { above, below, dot }) step.Children.Add(piece);
+        Grid.SetColumn(card, 1);
+        step.Children.Add(card);
+
+        StackPanel panel = new();
         panel.Children.Add(heading);
-        panel.Children.Add(line);
-        panel.Children.Add(frame);
+        panel.Children.Add(step);
+        band.Child = panel;
     }
 
-    public override FrameworkElement Element => panel;
+    public override FrameworkElement Element => band;
 
     public override bool Grows => true;
 
@@ -514,20 +549,46 @@ internal sealed class TimelineItemView : WinView<TimelineItemProps>
 
     public Action? GroupChanged { get; set; }
 
-    public void ShowHeading(bool starts, bool first)
+    private bool Inside { get; set; }
+
+    /// <summary>Draws the heading, the line and the band as they follow from the item before.</summary>
+    public void Join(TimelineItemView? before)
     {
-        Look.Show(heading, starts && Group is not null);
-        heading.Margin = new Thickness(12, first ? 0 : 20, 0, 6);
+        bool starts = Group is not null && Group != before?.Group;
+        bool crosses = starts && Inside != (before?.Inside ?? false);
+        Look.Show(heading, starts);
+        Look.Show(headingLine, crosses);
+        headingText.Wear(null, ("Foreground", crosses ? "AccentTextFillColorPrimaryBrush" : "TextFillColorSecondaryBrush"));
+        Look.Show(above, before is not null && !starts);
+        Look.Show(below, true);
+        band.Wear(null, ("Background", Inside ? "OmnesisBandBrush" : "SubtleFillColorTransparentBrush"));
+        double top = Inside && before?.Inside != true ? BandCorner : 0;
+        band.CornerRadius = new CornerRadius(top, top, 0, 0);
+        if (before is null) return;
+        if (starts) Look.Show(before.below, false);
+        if (before.Inside && !Inside) before.CloseBand();
     }
+
+    /// <summary>Ends the line and the band at the last item.</summary>
+    public void End()
+    {
+        Look.Show(below, false);
+        if (Inside) CloseBand();
+    }
+
+    private void CloseBand() => band.CornerRadius = band.CornerRadius with { BottomLeft = BandCorner, BottomRight = BandCorner };
 
     public override void EventsChanged() => ShowButton();
 
     public override void Update(TimelineItemProps props, PropertyChanges changes)
     {
-        if (Group != props.Group)
+        if (Group != props.Group || Inside != (props.Inside == true))
         {
             Group = props.Group;
-            heading.Text = props.Group ?? "";
+            Inside = props.Inside == true;
+            // Windows has no capitals as a style of text; a screen reader gets the words as they are.
+            headingText.Text = props.Group?.ToUpper(CultureInfo.CurrentCulture) ?? "";
+            AutomationProperties.SetName(headingText, props.Group ?? "");
             if (GroupChanged is { } changed) kit.AfterPatch(changed);
         }
 

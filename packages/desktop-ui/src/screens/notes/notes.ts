@@ -15,6 +15,8 @@ const CALM_MS = 30_000;
 /** How much of a note its row shows before the owner opens it. */
 const TITLE = 160;
 const LINES = 4;
+/** A red that reads on a light and on a dark surface. */
+const FAILED_COLOR = "#d0525c";
 
 const surfaces: Readonly<Record<string, string>> = {
   "ios-app": "iPhone app",
@@ -163,57 +165,67 @@ export class NotesScreen extends Screen {
     const { recording, saving, previous } = model;
     if (recording) return this.#recorder(recording);
     const text = model.draft.trim();
-    return [
-      ui.card(
-        { key: "composer", padded: true },
+    return ui.card(
+      { key: "composer", padded: true },
+      ui.stack(
+        { gap: "normal" },
+        ui.textRow({
+          name: "notes-composer",
+          label: "What should Omnesis remember?",
+          input: "multiline",
+          value: model.draft,
+          focus: true,
+          error:
+            text.length > MAX_NOTE
+              ? `A note can have ${app.formats.number(MAX_NOTE)} characters. This one has ${app.formats.number(text.length)}.`
+              : undefined,
+          onChange: (value) => model.write(value),
+          onSubmit: () => app.run(model.save()),
+        }),
+        previous && this.#previous(previous),
         ui.stack(
-          { gap: "normal" },
-          ui.textRow({
-            name: "notes-composer",
-            label: "What should Omnesis remember?",
-            input: "multiline",
-            value: model.draft,
-            focus: true,
-            error:
-              text.length > MAX_NOTE
-                ? `A note can have ${app.formats.number(MAX_NOTE)} characters. This one has ${app.formats.number(text.length)}.`
-                : undefined,
-            onChange: (value) => model.write(value),
-            onSubmit: () => app.run(model.save()),
+          { direction: "horizontal", gap: "normal", align: "center", justify: "fill" },
+          ui.button({
+            name: "notes-dictate",
+            title: "Speak",
+            symbol: "microphone",
+            tooltip: "Speak your note",
+            disabled: !model.canRecord,
+            onActivate: () => app.run(this.#record()),
           }),
-          previous && this.#previous(previous),
-          ui.stack(
-            { direction: "horizontal", gap: "normal", align: "center", justify: "fill" },
-            ui.button({
-              name: "notes-dictate",
-              title: "Speak",
-              symbol: "microphone",
-              tooltip: "Speak your note",
-              disabled: !model.canRecord,
-              onActivate: () => app.run(this.#record()),
-            }),
-            ui.button({
-              name: "notes-save",
-              title: model.saveFailure && !previous && text ? "Try Again" : "Save Note",
-              style: "suggested",
-              busy: saving,
-              disabled: text === "" || text.length > MAX_NOTE || previous !== undefined,
-              onActivate: () => app.run(model.save()),
-            }),
-            model.justSaved &&
-              text === "" &&
-              ui.text({ name: "notes-saved", tone: "success", text: "Saved" }),
-          ),
+          this.#outcome(text),
+          ui.button({
+            name: "notes-save",
+            title: model.saveFailure && !previous && text ? "Try Again" : "Save Note",
+            style: "suggested",
+            busy: saving,
+            disabled: text === "" || text.length > MAX_NOTE || previous !== undefined,
+            onActivate: () => app.run(model.save()),
+          }),
         ),
       ),
-      model.saveFailure &&
-        ui.statusCard({
-          key: "save-failed",
-          name: "notes-save-failed",
-          kind: "failed",
-          title: model.saveFailure,
-        }),
-    ];
+    );
+  }
+
+  /** How the last save went, beside the button that made it. */
+  #outcome(text: string): Children {
+    const model = this.#model;
+    if (model.justSaved && text === "") {
+      return ui.text({ name: "notes-saved", tone: "success", text: "Saved" });
+    }
+    return !model.previous && this.#saveFailure();
+  }
+
+  #saveFailure(): Children {
+    const { saveFailure } = this.#model;
+    return (
+      saveFailure &&
+      ui.stack(
+        { key: "save-failed", direction: "horizontal", gap: "tight", align: "center" },
+        ui.icon({ icon: { symbol: "error", color: FAILED_COLOR }, size: 16 }),
+        ui.text({ name: "notes-save-failed", tone: "danger", style: "caption", text: saveFailure }),
+      )
+    );
   }
 
   #recorder(state: "starting" | "running" | "stopping"): UiNode {
@@ -253,28 +265,31 @@ export class NotesScreen extends Screen {
 
   #previous(previous: Submission): UiNode {
     const voice = previous.kind === "voice";
-    return ui.statusCard({
-      key: "previous",
-      name: "notes-previous",
-      kind: "attention",
-      title: voice ? "Your recording is not saved yet" : "The previous note may not have saved",
-      message: voice
-        ? `Recorded at ${this.#app.formats.time(previous.capturedAt)}.`
-        : noteTitle(previous.text).title,
-      actions: [
-        ui.button({
-          name: "notes-discard-previous",
-          title: "Discard…",
-          onActivate: () => this.#app.run(this.#discard(previous)),
-        }),
-        ui.button({
-          name: "notes-retry-previous",
-          title: voice ? "Save Recording" : "Retry Previous Note",
-          style: "suggested",
-          onActivate: () => this.#app.run(this.#model.save(previous)),
-        }),
-      ],
-    });
+    return ui.statusCard(
+      {
+        key: "previous",
+        name: "notes-previous",
+        kind: "attention",
+        title: voice ? "Your recording is not saved yet" : "The previous note may not have saved",
+        message: voice
+          ? `Recorded at ${this.#app.formats.time(previous.capturedAt)}.`
+          : noteTitle(previous.text).title,
+        actions: [
+          ui.button({
+            name: "notes-discard-previous",
+            title: "Discard…",
+            onActivate: () => this.#app.run(this.#discard(previous)),
+          }),
+          ui.button({
+            name: "notes-retry-previous",
+            title: voice ? "Save Recording" : "Retry Previous Note",
+            style: "suggested",
+            onActivate: () => this.#app.run(this.#model.save(previous)),
+          }),
+        ],
+      },
+      this.#saveFailure(),
+    );
   }
 
   #history(): Children {
@@ -312,7 +327,7 @@ export class NotesScreen extends Screen {
         ui.button({
           name: "notes-load-more",
           title: "Show Older Notes",
-          style: "flat",
+          style: "link",
           onActivate: () => void model.loadMore(),
         }),
     ];
@@ -357,7 +372,7 @@ export class NotesScreen extends Screen {
       title,
       subtitleSpans: spans,
       maxLines: long && !open ? LINES : undefined,
-      icon: { symbol: transcribing || note.transcribedAt ? "microphone" : "note" },
+      expanded: long ? open : undefined,
       status: progressOf(note),
       busy: change === "deleting",
       onActivate: long
@@ -418,7 +433,7 @@ export class NotesScreen extends Screen {
   }
 }
 
-/** What is still happening to a note, or went wrong. A note that was read says nothing. */
+/** How far Omnesis is with a note. One it has not taken up says nothing. */
 function progressOf({ transcription, agent }: NoteEntry): Status | undefined {
   if (transcription === "pending") return { kind: "working", label: "Transcribing" };
   switch (agent?.state) {
@@ -426,6 +441,8 @@ function progressOf({ transcription, agent }: NoteEntry): Status | undefined {
       return { kind: "working", label: "Waiting" };
     case "running":
       return { kind: "working", label: "Reading" };
+    case "done":
+      return { kind: "ready", label: "Read" };
     case "failed":
       return { kind: "failed", label: "Not read" };
     default:

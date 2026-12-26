@@ -5,12 +5,18 @@ import { z } from "zod";
 import { usesLibraryOnly } from "../../app/lifecycle.js";
 import { Screen } from "../../app/navigator.js";
 import { isAbort } from "../../library/api.js";
+import { OwnerQuestion } from "../../library/owner-question.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import { connectPhone, openCollecting, showAddSource, showSettings } from "../links.js";
+import { ownerQuestionCard } from "../owner-question.js";
+import { chatGptInvitation } from "../settings/ai-services.js";
+import { canOfferChatGpt } from "../settings/ai-choices.js";
+import { AiSettings } from "../settings/ai-settings.js";
 import { InstallationReports } from "../settings/reports.js";
 import { Connections, phones } from "../sources/connections.js";
 import { sourceIcon } from "../sources/identity.js";
 import { SourceSetupScreen } from "../sources/setup.js";
+import { KeepAwakeScreen } from "./keep-awake.js";
 import type { App } from "../../app/app.js";
 import type { ChecklistReadiness, Requirement, RequirementId } from "./readiness.js";
 import type { IconTint, Status, SymbolName } from "../../protocol/shapes.js";
@@ -39,6 +45,7 @@ interface Step {
 }
 
 const DONE: Status = { kind: "ready", label: "Done" };
+const NEEDS_OWNER: Status = { kind: "attention", label: "Needs you" };
 
 /** What this computer still needs, then what else the library can do. */
 export class ChecklistScreen extends Screen {
@@ -46,6 +53,8 @@ export class ChecklistScreen extends Screen {
   readonly #readiness: ChecklistReadiness;
   readonly #connections: Connections;
   readonly #reports: InstallationReports;
+  readonly #ai: AiSettings;
+  readonly #owner: OwnerQuestion;
   #model: z.infer<typeof answerModel> | undefined;
 
   constructor(app: App) {
@@ -55,12 +64,15 @@ export class ChecklistScreen extends Screen {
     this.own(this.#readiness.subscribe(() => this.changed()));
     this.#connections = this.adopt(new Connections(app));
     this.#reports = this.adopt(new InstallationReports(app));
+    this.#ai = this.adopt(new AiSettings(app));
+    this.#owner = this.adopt(new OwnerQuestion(app));
     void app.library.descriptors.refresh();
     this.every(MODEL_MS, () => this.#readModel());
   }
 
   override shown(): void {
     void this.#readiness.refreshComputer();
+    void this.#owner.load();
   }
 
   render(): UiNode {
@@ -68,40 +80,64 @@ export class ChecklistScreen extends Screen {
       { name: "setup", title: "Setup", width: "reading" },
       this.#hero(),
       this.#computer(),
+      this.#asksOwner && ownerQuestionCard(this.#app, this.#owner),
       this.#reports.notice(),
       this.#next(),
     );
   }
 
-  #hero(): UiNode | false {
+  /** Asked here once the library found an address that may be the owner's. People asks the rest. */
+  get #asksOwner(): boolean {
+    const { state } = this.#owner;
+    return state.kind === "asking" ? state.candidate !== undefined : state.kind === "saved";
+  }
+
+  /** While ChatGPT is offered on its own, the step about answers would say the same again. */
+  get #invitesChatGpt(): boolean {
+    const { overview } = this.#ai;
+    return overview !== undefined && !this.#app.session.restored && canOfferChatGpt(overview);
+  }
+
+  #hero(): UiNode {
     const { words } = this.#app;
     const { state, requirements } = this.#readiness;
-    // One thing to put right says so in its own row.
-    if (requirements.length < 2) return false;
-    const attention = requirements.filter((one) => one.state === "attention").length;
-    return state === "attention"
-      ? ui.statusCard({
-          name: "setup-hero",
-          kind: "attention",
-          title:
-            attention === 1
-              ? `One thing needs you on ${words.thisComputer}`
-              : `${this.#app.formats.number(attention)} things need you on ${words.thisComputer}`,
-          message: "Start with the first. Omnesis continues by itself.",
-        })
-      : ui.statusCard({
-          name: "setup-hero",
+    const name = "setup-hero";
+    switch (state) {
+      case "ready":
+        return ui.statusCard({
+          name,
+          kind: "ready",
+          title: "You’re all set",
+          message: `Your library is ready to use on ${words.thisComputer}.`,
+        });
+      case "checking":
+        return ui.statusCard({
+          name,
           kind: "working",
           title: `Checking ${words.thisComputer}…`,
           message: "This takes a few seconds.",
         });
+      case "attention": {
+        const count = requirements.filter((one) => one.state === "attention").length;
+        return ui.statusCard({
+          name,
+          kind: "attention",
+          title:
+            count === 1
+              ? `One thing needs you on ${words.thisComputer}`
+              : `${this.#app.formats.number(count)} things need you on ${words.thisComputer}`,
+          message: `${count === 1 ? "Fix it below" : "Start with the first"}. Omnesis continues by itself.`,
+        });
+      }
+    }
   }
 
   #computer(): Children {
     const { words, session } = this.#app;
-    const { requirements, first, pausesWhileAsleep } = this.#readiness;
+    const { requirements, inPlace, first, pausesWhileAsleep } = this.#readiness;
     const useOnly = session.state !== undefined && usesLibraryOnly(session.state);
-    if (requirements.length === 0 && !pausesWhileAsleep && !useOnly) return null;
+    const signs = requirements.length + inPlace.length > 0;
+    if (!signs && !pausesWhileAsleep && !useOnly) return null;
     return ui.group(
       { name: "setup-readiness", title: words.ThisComputer },
       requirements.map((requirement) =>
@@ -113,13 +149,28 @@ export class ChecklistScreen extends Screen {
           title: `Your library pauses while ${words.thisComputer} sleeps`,
           subtitle: `Leave it open and plugged in when you want to reach your library from elsewhere.`,
           status: { kind: "info" },
+          statusLeads: true,
+          trailing: ui.button({
+            name: "setup-keep-awake",
+            title: "Keep It Awake…",
+            onActivate: () => this.#app.nav.push(new KeepAwakeScreen(this.#app)),
+          }),
         }),
+      inPlace.map(({ id, title }) =>
+        ui.row({
+          name: `setup-ready-${id}`,
+          title,
+          status: { kind: "ready" },
+          statusLeads: true,
+        }),
+      ),
       useOnly &&
         ui.row({
           name: "setup-library-only",
           title: `${words.ThisComputer} doesn’t collect`,
           subtitle: "Your other computers collect for your library.",
           status: { kind: "off" },
+          statusLeads: true,
           onActivate: () => openCollecting(this.#app),
         }),
     );
@@ -132,6 +183,7 @@ export class ChecklistScreen extends Screen {
       title,
       subtitle: detail,
       status: { kind: state === "attention" ? "attention" : "working" },
+      statusLeads: true,
       trailing:
         repair &&
         ui.button({
@@ -149,8 +201,8 @@ export class ChecklistScreen extends Screen {
       case "power":
         return {
           name: "setup-power",
-          title: "Open Settings",
-          run: () => app.run(app.call("openSystemSettings", { page: "power" })),
+          title: "Show Steps",
+          run: () => app.nav.push(new KeepAwakeScreen(app)),
         };
       case "storage":
         return {
@@ -197,6 +249,7 @@ export class ChecklistScreen extends Screen {
     const { browser } = this.#connections;
     return ui.group(
       { title: "Optional steps" },
+      this.#invitesChatGpt && chatGptInvitation(app, this.#ai, () => showSettings(app, "ai")),
       ui.grid(
         { minTileWidth: 150 },
         this.#steps().map(({ name, title, detail, symbol, tint, status, run }) =>
@@ -250,19 +303,23 @@ export class ChecklistScreen extends Screen {
             },
           ]
         : []),
-      {
-        name: "setup-models",
-        title: "Set up answers",
-        detail: answers
-          ? (model.modelName ?? "Ready")
-          : model?.configured
-            ? "Your model needs you"
-            : "Choose a model for Ask",
-        symbol: "sparkle",
-        tint: "violet",
-        status: answers ? DONE : model?.configured === true && { kind: "attention" },
-        run: () => showSettings(app, "ai"),
-      },
+      ...(this.#invitesChatGpt
+        ? []
+        : [
+            {
+              name: "setup-models",
+              title: "Set up answers",
+              detail: answers
+                ? (model.modelName ?? "Ready")
+                : model?.configured
+                  ? "Your model needs you"
+                  : "Choose a model for Ask",
+              symbol: "sparkle" as const,
+              tint: "violet" as const,
+              status: answers ? DONE : model?.configured === true && NEEDS_OWNER,
+              run: () => showSettings(app, "ai"),
+            },
+          ]),
       this.#phone(),
       {
         name: "setup-link",
@@ -290,7 +347,7 @@ export class ChecklistScreen extends Screen {
     if (lost.length > 0) {
       const detail =
         all.length === 1 ? "Your phone needs to reconnect" : "A phone needs to reconnect";
-      return { ...tile, detail, status: { kind: "attention" } };
+      return { ...tile, detail, status: NEEDS_OWNER };
     }
     if (all.length === 0) return { ...tile, detail: "Take your library with you" };
     const online = all.some((phone) => phone.online === true);

@@ -37,6 +37,12 @@ export interface Requirement {
   readonly detail?: string;
 }
 
+/** Something this computer needs that is in place, because the system or the library said so. */
+export interface Assurance {
+  readonly id: RequirementId | "library" | "startup";
+  readonly title: string;
+}
+
 type Finding =
   | { readonly state: "ready" | "checking" }
   | { readonly state: "attention"; readonly title: string; readonly detail?: string };
@@ -100,36 +106,99 @@ export class ChecklistReadiness extends Model implements Readiness {
 
   /** Everything that is not in place, in the order to put it right. */
   get requirements(): readonly Requirement[] {
-    const { state, library } = this.#app.session;
-    if (!state || !library) return [];
-    if (this.#installation !== state.installationId) {
-      this.#installation = state.installationId;
-      this.#known.clear();
-      this.#closedSince = undefined;
-    }
-    const unreachable = this.#find("connection", state).state === "attention";
-    const missing = order.flatMap((id): Requirement[] => {
-      // The rest comes from the library, so what it last said waits until it answers again.
-      if (unreachable && fromLibrary.includes(id)) return [];
-      const found = this.#find(id, state);
-      if (found.state !== "checking") this.#known.set(id, found);
-      const shown = found.state === "checking" ? (this.#known.get(id) ?? found) : found;
-      if (shown.state === "ready") return [];
-      return [
-        shown.state === "attention"
-          ? { id, ...shown }
-          : { id, state: "checking", title: this.#checking(id) },
-      ];
-    });
+    const missing = [...this.#findings()].flatMap(([id, found]): Requirement[] =>
+      found.state === "ready"
+        ? []
+        : [
+            found.state === "attention"
+              ? { id, ...found }
+              : { id, state: "checking", title: this.#checking(id) },
+          ],
+    );
     // Several questions about the sources are one check to their owner.
     return missing.filter(
       ({ title }, index) => missing.findIndex((other) => other.title === title) === index,
     );
   }
 
+  /** What is in place. What does not apply to this computer, or was not reported, is left out. */
+  get inPlace(): readonly Assurance[] {
+    const { state } = this.#app.session;
+    const findings = this.#findings();
+    if (!state || findings.size === 0) return [];
+    const ready = (id: RequirementId): boolean => findings.get(id)?.state === "ready";
+    const home = state.mode === "home";
+    const collected = this.#collected(state);
+    const found: readonly (Assurance | false)[] = [
+      ready("connection") &&
+        this.#app.library.failure === undefined && {
+          id: "library",
+          title: "Library connected and protected",
+        },
+      this.opensAtLogin === true && { id: "startup", title: "Opens when you sign in" },
+      home &&
+        this.#computer?.sleeps === false && { id: "power", title: "Stays awake when plugged in" },
+      home && ready("storage") && { id: "storage", title: "Enough free space" },
+      home && ready("route") && { id: "route", title: "Access away from home" },
+      collected !== undefined &&
+        ready("access") && {
+          id: "access",
+          title: collected === 0 ? "No permissions needed yet" : "Permissions granted",
+        },
+      collected !== undefined &&
+        collected > 0 &&
+        ready("sources") &&
+        ready("devices") && { id: "sources", title: "Sources connected" },
+    ];
+    return found.filter((one) => one !== false);
+  }
+
+  /** The answer to every question, or the last one while it is asked again. */
+  #findings(): ReadonlyMap<RequirementId, Finding> {
+    const { state, library } = this.#app.session;
+    if (!state || !library) return new Map();
+    if (this.#installation !== state.installationId) {
+      this.#installation = state.installationId;
+      this.#known.clear();
+      this.#closedSince = undefined;
+    }
+    const unreachable = this.#find("connection", state).state === "attention";
+    return new Map(
+      order
+        // The rest comes from the library, so what it last said waits until it answers again.
+        .filter((id) => !unreachable || !fromLibrary.includes(id))
+        .map((id) => {
+          const found = this.#find(id, state);
+          if (found.state !== "checking") this.#known.set(id, found);
+          return [id, found.state === "checking" ? (this.#known.get(id) ?? found) : found];
+        }),
+    );
+  }
+
+  /** How many sources this computer collects, once each of them has reported. */
+  #collected(state: LifecycleState): number | undefined {
+    const { sources, health, api } = this.#app.library;
+    const local = api.connection.collectorDeviceId;
+    if (usesLibraryOnly(state) || !sources || local === undefined) return undefined;
+    const own = this.#own(local);
+    return own.every(({ id }) => health.get(id) !== undefined) ? own.length : undefined;
+  }
+
   /** This computer pauses with its lid, and with it a library that is kept here. */
   get pausesWhileAsleep(): boolean {
     return this.#app.session.state?.mode === "home" && this.#computer?.portable === true;
+  }
+
+  /** What the system says about this computer sleeping by itself while plugged in. */
+  get sleep(): "checking" | "unknown" | "awake" | "sleeps" {
+    if (!this.#computer) return "checking";
+    const { sleeps } = this.#computer;
+    return sleeps === undefined ? "unknown" : sleeps ? "sleeps" : "awake";
+  }
+
+  /** Whether it runs from a battery. Undefined until the system says. */
+  get portable(): boolean | undefined {
+    return this.#computer?.portable;
   }
 
   /** Whether the application opens when its owner signs in. Undefined until the system says. */
@@ -302,7 +371,7 @@ export class ChecklistReadiness extends Model implements Readiness {
 }
 
 /** What the runtime last found out, for as long as it vouches for it. */
-function admission(
+export function admission(
   evidence: LifecycleState["storageAdmission"],
 ): "ready" | "checking" | "blocked" | "unavailable" {
   if (!evidence || evidence.state === "checking") return "checking";

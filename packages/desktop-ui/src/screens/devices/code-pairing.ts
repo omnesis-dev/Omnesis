@@ -3,9 +3,9 @@
 
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import { copyable } from "../copyable.js";
+import { numberedCard } from "../numbered.js";
 import { codeCard, expiry, withoutCode } from "./code-card.js";
 import { kindTitle } from "./kinds.js";
-import { numbered } from "./numbered.js";
 import { DevicePairing } from "./pairing.js";
 import { DeviceScreen } from "./device-screen.js";
 import type { App } from "../../app/app.js";
@@ -48,7 +48,7 @@ export class CodePairingScreen extends DeviceScreen {
               onActivate: () => this.app.nav.leave(this.#opener),
             }),
           })
-        : [numbered(this.#steps()), this.#code()],
+        : [numberedCard(this.#steps()), this.#code()],
     );
   }
 

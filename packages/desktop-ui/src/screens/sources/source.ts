@@ -11,6 +11,7 @@ import {
   progressFraction,
   progressLabel,
   reports,
+  shownStatus,
   sourceStatus,
   spokenNotices,
 } from "./health.js";
@@ -23,16 +24,9 @@ import { SourceSetupScreen } from "./setup.js";
 import type { App } from "../../app/app.js";
 import type { SourceRow } from "../../library/library.js";
 import type { SourcePolicy } from "./policy.js";
-import type { MenuItem, Status, SymbolName, TextTone } from "../../protocol/shapes.js";
+import type { MenuItem, Status, SymbolName } from "../../protocol/shapes.js";
 
 const HEALTH_MS = 5_000;
-
-const tones: { readonly [K in Status["kind"]]?: TextTone } = {
-  ready: "success",
-  working: "accent",
-  info: "secondary",
-  off: "secondary",
-};
 
 const noticeKinds: Readonly<Record<string, Status["kind"]>> = {
   error: "failed",
@@ -80,7 +74,6 @@ export class SourceScreen extends Screen {
     const removing = app.library.removing.find(({ id }) => id === this.#id);
     const known = source ?? removing ?? this.#last;
     const status = source && !removing && this.#status(source);
-    const tone = status && tones[status.kind];
     return ui.page(
       {
         name: "source-settings",
@@ -88,9 +81,13 @@ export class SourceScreen extends Screen {
         subtitle: source && accountLabel(app, source),
         icon: known && sourceIcon(app, known),
         width: "reading",
-        // The cards below already say what needs the owner.
         actions:
-          tone && ui.badge({ name: "source-settings-status", text: status.label ?? "", tone }),
+          status &&
+          ui.badge({
+            name: "source-settings-status",
+            text: status.label ?? "",
+            status: status.kind,
+          }),
         footer: source && !removing && this.#settings.footer(),
       },
       removing
@@ -114,11 +111,10 @@ export class SourceScreen extends Screen {
   #status(source: SourceRow): Status | undefined {
     const app = this.#app;
     const progress = this.#actions.progress(this.#id);
-    if (progress) return { kind: progress.busy ? "working" : "ready", label: progress.label };
     const { historical } = policyOf(app, source);
-    return historical || !source.enabled
-      ? undefined
-      : sourceStatus(app, source, historical, app.library.health.get(this.#id));
+    const known = sourceStatus(app, source, historical, app.library.health.get(this.#id));
+    // A card says that nothing is known yet.
+    return known || progress ? shownStatus(known, progress) : undefined;
   }
 
   #absent(): UiNode {
@@ -162,7 +158,7 @@ export class SourceScreen extends Screen {
           message,
           actions: ui.button({
             name: "source-settings-action-retry",
-            title: "Try again",
+            title: "Try Again",
             onActivate: () => this.#actions.retry(id),
           }),
           onClose: () => this.#actions.dismiss(id),
@@ -171,7 +167,7 @@ export class SourceScreen extends Screen {
       this.#hero(source, policy),
       this.#stats(source, policy, health),
       this.#collection(source, policy, health),
-      this.#recent.render(),
+      this.#recent.render("Recently collected"),
       source.hasSettings !== false && this.#settings.render(),
       this.#devices(source, policy, health),
       this.#manage(source, policy),
@@ -185,8 +181,8 @@ export class SourceScreen extends Screen {
       return ui.statusCard({
         name: "source-settings-history-only",
         kind: "off",
-        title: "History only",
-        message: `No computer collects ${name} any more. What it collected stays searchable.`,
+        title: `No computer collects ${name} any more`,
+        message: "What it collected stays searchable.",
       });
     }
     if (!source.enabled) {
@@ -204,7 +200,9 @@ export class SourceScreen extends Screen {
           this.#button(source, "resume", "Resume", "play", { style: "suggested" }),
       });
     }
-    return problemGroups(app, [source]).map((group, index) =>
+    const groups = problemGroups(app, [source]);
+    if (groups.length === 0) return this.#silent(source, policy);
+    return groups.map((group, index) =>
       problemCard(app, group, {
         actions: this.#actions,
         name: index === 0 ? "source-settings-problem" : `source-settings-problem-${index}`,
@@ -217,6 +215,32 @@ export class SourceScreen extends Screen {
         },
       }),
     );
+  }
+
+  /** Why nothing is known, or nothing new comes in, without the owner having done anything wrong. */
+  #silent(source: SourceRow, { members }: SourcePolicy): UiNode | undefined {
+    const app = this.#app;
+    const health = app.library.health.get(this.#id);
+    const [only] = members;
+    const collector =
+      members.length === 1 && only !== undefined
+        ? deviceInSentence(app, only)
+        : "the devices collecting it";
+    if (health?.state === "unavailable") {
+      return ui.statusCard({
+        name: "source-settings-offline",
+        kind: "off",
+        title: `Omnesis can’t reach ${collector}`,
+        message: "Collection resumes by itself, and what it collected stays searchable.",
+      });
+    }
+    if (sourceStatus(app, source, false, health) !== undefined) return undefined;
+    return ui.statusCard({
+      name: "source-settings-unknown",
+      kind: "off",
+      title: "Waiting for news",
+      message: `Omnesis hasn’t heard from ${collector} yet.`,
+    });
   }
 
   #stats(source: SourceRow, policy: SourcePolicy, health: SourceHealth | undefined): UiNode {
@@ -356,10 +380,10 @@ export class SourceScreen extends Screen {
     const several = policy.members.length > 1;
     const menu: (MenuItem | false)[] = [
       several &&
-        policy.canReadAgain && { id: "again", title: "Read again there…", symbol: "history" },
+        policy.canReadAgain && { id: "again", title: "Read Again There…", symbol: "history" },
       policy.detachable.includes(id) && {
         id: "detach",
-        title: "Stop collecting there…",
+        title: "Stop Collecting There…",
         symbol: "disconnect",
         destructive: true,
       },
@@ -378,6 +402,8 @@ export class SourceScreen extends Screen {
           : several && report?.lastSyncAt
             ? `Collected ${app.formats.relative(report.lastSyncAt)}`
             : undefined,
+      // The page itself shows how far the only computer is.
+      progress: several && report?.state === "syncing" ? progressFraction(report) : undefined,
       status:
         several && report
           ? sourceStatus(app, source, false, { ...report, members: null })
@@ -398,18 +424,18 @@ export class SourceScreen extends Screen {
     return ui.group(
       { title: "Manage" },
       ui.stack(
-        { direction: "horizontal", gap: "normal", wrap: true },
-        policy.canSync && this.#button(source, "sync", "Collect now", "refresh"),
+        { direction: "horizontal", gap: "tight", wrap: true, justify: "fill" },
+        policy.canSync && this.#button(source, "sync", "Collect Now", "refresh"),
         enabled && !policy.historical && this.#button(source, "pause", "Pause", "pause"),
         policy.canReadAgain &&
-          this.#button(source, "read-again", "Read everything again…", "history"),
+          this.#button(source, "read-again", "Read Everything Again…", "history"),
         history &&
           !policy.historical &&
           this.#button(source, "history", `${history.label}…`, "download"),
         !policy.historical &&
           nextSetup(this.#app, source.type) === "account" &&
           this.#button(source, "set-up", nextSetupTitles.account, "add"),
-        this.#button(source, "remove", "Remove…", "delete", { style: "destructive" }),
+        this.#button(source, "remove", "Remove…", "delete", { style: "flat" }),
       ),
     );
   }
@@ -419,7 +445,7 @@ export class SourceScreen extends Screen {
     command: keyof typeof commandNames,
     title: string,
     symbol: SymbolName,
-    extra: { style?: "suggested" | "destructive" } = {},
+    extra: { style?: "suggested" | "flat" } = {},
   ): UiNode {
     const busy = this.#actions.progress(source.id)?.busy === true;
     return ui.button({

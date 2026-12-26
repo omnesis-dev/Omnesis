@@ -9,12 +9,20 @@ const NOTICE = "omnesis.closed";
 
 /**
  * Closing the window leaves Omnesis collecting, which nothing on the screen shows. The owner is told
- * the first time, and never again on this computer.
+ * the first time, and never again on this computer. Opening the window again answers the notice, which
+ * the desktop may have kept from an earlier run.
  */
 export function explainClosing(app: App): void {
   const { runtime, preferences, session } = app;
+  let answered = false;
   runtime.on("visibility", (visible) => {
-    if (visible || !session.library || preferences.get(EXPLAINED, z.boolean(), false)) return;
+    const explained = preferences.get(EXPLAINED, z.boolean(), false);
+    if (visible) {
+      if (explained && !answered) app.run(app.call("withdrawNotification", { id: NOTICE }));
+      answered = explained;
+      return;
+    }
+    if (explained || !session.library) return;
     preferences.set(EXPLAINED, true);
     app.run(
       app.call("notify", {

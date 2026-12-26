@@ -157,8 +157,10 @@ export class StoragePanel extends Panel {
 
   // Space
 
-  /** Only when something is wrong with the space. */
-  #pressure({ pressure }: StorageSnapshot): UiNode | undefined {
+  /** Whether there is room for what comes in, and what to do when there is not. */
+  #pressure(snapshot: StorageSnapshot): UiNode | undefined {
+    const { pressure } = snapshot;
+    const amounts = this.#amounts(snapshot);
     const reasons = pressure.reasons ?? [];
     const disk = reasons.includes("disk-used") || reasons.includes("disk-reserve");
     const next = !reasons.includes("quota")
@@ -173,16 +175,40 @@ export class StoragePanel extends Panel {
         name: "storage-status",
         kind: "paused",
         title: "Collection is paused to protect storage",
-        message: `Search still works. ${next}`,
+        message: `Search still works. ${amounts} ${next}`,
       });
     }
-    if (pressure.state !== "warning") return undefined;
+    if (pressure.state === "warning") {
+      return ui.statusCard({
+        name: "storage-status",
+        kind: "attention",
+        title: "Storage is running low",
+        message: `${amounts} ${next}`.trim(),
+      });
+    }
+    if (pressure.state !== "normal") return undefined;
     return ui.statusCard({
       name: "storage-status",
-      kind: "attention",
-      title: "Storage is running low",
-      message: next,
+      kind: "ready",
+      title: "There’s room for new information",
+      message: amounts,
     });
+  }
+
+  /** What the library takes of its limit and what the disk has left, as far as they were measured. */
+  #amounts({ pressure, physical, policy }: StorageSnapshot): string {
+    const { formats } = this.#app;
+    const used = pressure.usageBytes ?? physical?.totalBytes;
+    const free = (pressure.volumes ?? []).map(({ availableBytes }) => availableBytes);
+    return [
+      used !== undefined &&
+        policy.maxBytes != null &&
+        `Using ${formats.bytes(used)} of your ${formats.bytes(policy.maxBytes)} limit.`,
+      free.length > 0 &&
+        `${formats.bytes(Math.min(...free))} free on the disk of ${libraryComputer(this.#app)}.`,
+    ]
+      .filter(Boolean)
+      .join(" ");
   }
 
   #space(snapshot: StorageSnapshot): UiNode {
@@ -465,7 +491,10 @@ export class StoragePanel extends Panel {
     return [
       ui.text({
         name: "storage-retention-summary",
-        text: `This removes history before ${formats.date(preview.cutoff)}, about ${formats.bytes(preview.removable)}.`,
+        text:
+          preview.removable === 0
+            ? `Nothing here is known to be from before ${formats.date(preview.cutoff)}. History is removed as it gets that old.`
+            : `This removes history before ${formats.date(preview.cutoff)}, about ${formats.bytes(preview.removable)}.`,
       }),
       bars.length > 1 &&
         ui.histogram({
@@ -555,17 +584,7 @@ export class StoragePanel extends Panel {
     const cutoff = startOfDay(this.#before);
     const valid = cutoff !== undefined && cutoff.getTime() <= Date.now();
     return ui.group(
-      {
-        title: "Remove older history now",
-        actions: ui.button({
-          name: "storage-review-cleanup",
-          title: "Remove…",
-          style: "destructive",
-          busy: this.#work.is("cleanup"),
-          disabled: !valid,
-          onActivate: () => valid && void this.#startCleanup(cutoff),
-        }),
-      },
+      { title: "Remove older history now" },
       ui.selectRow({
         name: "storage-cleanup-target",
         title: "What to remove",
@@ -581,12 +600,24 @@ export class StoragePanel extends Panel {
         label: "From before",
         input: "date",
         value: this.#before,
-        ...(valid ? {} : { error: "Choose a day in the past." }),
+        ...(valid
+          ? { help: `Everything from before ${this.#app.formats.date(cutoff)}` }
+          : { error: "Choose a day in the past." }),
         onChange: (value) => {
           this.#before = value;
           this.changed();
         },
       }),
+      ui.stack(
+        { direction: "horizontal" },
+        ui.button({
+          name: "storage-review-cleanup",
+          title: "Review Removal…",
+          busy: this.#work.is("cleanup"),
+          disabled: !valid,
+          onActivate: () => valid && void this.#startCleanup(cutoff),
+        }),
+      ),
       snapshot.cleanupJobs.map((job) => this.#job(job)),
     );
   }

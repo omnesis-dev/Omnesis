@@ -69,7 +69,7 @@ async function open(id = "doc-1", item?: string) {
   const harness = await openTestApp(readyState);
   opened = harness.app;
   harness.app.show("search");
-  openDocument(harness.app, id, item);
+  openDocument(harness.app, id, { item });
   await harness.ui.settle();
   return harness;
 }
@@ -414,6 +414,41 @@ describe("a document", () => {
     expect(ui.find("developer-note")).toBeUndefined();
   });
 
+  it("keeps the name it was opened by until it has been read", async () => {
+    let answer = (_: object): void => {};
+    library.on("GET", "/documents/doc-2", () => new Promise((resolve) => void (answer = resolve)));
+    const { app, ui } = await open();
+    openDocument(app, "doc-2", { title: "Weekend plans", sourceId: SOURCE });
+    await ui.settle();
+    expect(ui.page.props.title).toBe("Weekend plans");
+    expect(ui.page.props.icon).toBeDefined();
+    expect(ui.get("chat-document-loading").kind).toBe("skeleton");
+    answer(plain({ id: "doc-2", title: "Weekend plans, again" }));
+    await ui.settle();
+    expect(ui.page.props.title).toBe("Weekend plans, again");
+  });
+
+  it("shows its facts and tags, and folds only the identifiers", async () => {
+    library.on(
+      "GET",
+      "/documents/doc-1",
+      plain({
+        ingested_at: "2026-03-02T09:00:00Z",
+        metadata: metadata({ tags: ["travel", "spring", "travel"] }),
+      }),
+    );
+    const { ui } = await open();
+    expect(ui.text()).toContain("Added to library");
+    expect(ui.get("document-tags").props.items).toMatchObject([
+      { title: "travel" },
+      { title: "spring" },
+    ]);
+    const identified = (): boolean => ui.all().some(({ props }) => props.label === "Document ID");
+    expect(identified()).toBe(false);
+    await ui.act("document-identifiers", "toggle", true);
+    expect(identified()).toBe(true);
+  });
+
   it("says when a document is gone and tries again", async () => {
     library.on("GET", "/documents/doc-1", () => {
       throw refusal(404);
@@ -447,6 +482,7 @@ describe("who can read a document", () => {
     const { ui } = await open();
     await ui.act("document-access");
     expect(ui.page.props.title).toBe("Who can read this?");
+    expect(ui.page.props.subtitle).toBe("Only you can see this check.");
     expect(ui.text()).toContain("Example Assistant");
     const rows = ui.get("document-access-work").slots.get("children")!;
     expect(rows.map((row) => (row.props.status as { label?: string } | undefined)?.label)).toEqual([

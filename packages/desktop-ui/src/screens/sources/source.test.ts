@@ -61,6 +61,99 @@ describe("the page of a source", () => {
     expect(ui.find("source-recent-d5")).toBeDefined();
   });
 
+  it("says that it waits for news until its computer reported", async () => {
+    library.health = [];
+    await open();
+    expect(ui.find("source-settings-status")).toBeUndefined();
+    expect(ui.get("source-settings-unknown").props.message).toBe(
+      "Omnesis hasn’t heard from this computer yet.",
+    );
+    library.health = [{ sourceId: "notes:local", state: "synced" }];
+    await pass(ui, 30_000);
+    expect(ui.find("source-settings-unknown")).toBeUndefined();
+    expect(ui.get("source-settings-status").props.text).toBe("Up to date");
+  });
+
+  it("explains what an unreachable computer means for its source", async () => {
+    library.devices.push(computer(THERE, "Studio"));
+    library.sources = [source("notes", { deviceId: THERE })];
+    library.health = [{ sourceId: "notes:local", state: "unavailable" }];
+    await open();
+    expect(ui.get("source-settings-offline").props.title).toBe("Omnesis can’t reach Studio");
+    expect(ui.find("source-settings-unknown")).toBeUndefined();
+  });
+
+  it("shows how far its collection is", async () => {
+    library.health = [
+      {
+        sourceId: "notes:local",
+        state: "syncing",
+        progress: { total: 40, processed: 10, phase: "Reading notes" },
+      },
+    ];
+    await open();
+    expect(ui.get("source-settings-progress").props).toMatchObject({
+      label: "Reading notes · 10 of 40",
+      value: 0.25,
+    });
+    expect(ui.get("source-settings-status").props.text).toBe("Collecting 25%");
+  });
+
+  it("shows how far each computer is when several collect it", async () => {
+    library.devices.push(computer(THERE, "Studio"));
+    library.sources = [source("notes", { multiDeviceMode: "partitioned", members: [HERE, THERE] })];
+    const member = (deviceId: string, progress: object) => ({
+      sourceId: "notes:local",
+      deviceId,
+      state: "syncing",
+      progress,
+    });
+    library.health = [
+      {
+        sourceId: "notes:local",
+        state: "syncing",
+        members: [
+          member(HERE, { total: 10, processed: 3, phase: "Checking files" }),
+          member(THERE, { processed: 25, phase: "Reading folders" }),
+        ],
+      },
+    ];
+    await open();
+    expect(ui.find("source-settings-progress")).toBeUndefined();
+    expect(ui.get(`source-settings-computer-${HERE}`).props).toMatchObject({
+      subtitle: "Checking files · 3 of 10",
+      progress: 0.3,
+      status: { kind: "working", label: "Collecting 30%" },
+    });
+    expect(ui.get(`source-settings-computer-${THERE}`).props).toMatchObject({
+      subtitle: "Reading folders · 25 so far",
+      status: { kind: "working", label: "Collecting" },
+    });
+  });
+
+  it("says which permission is missing, and how to give it", async () => {
+    library.health = [
+      {
+        sourceId: "notes:local",
+        state: "permission-degraded",
+        deviceId: HERE,
+        remediation: {
+          summary: "Omnesis can’t open the notes folder.",
+          steps: ["Open the folder’s properties.", "Allow your account to read it."],
+        },
+      },
+    ];
+    library.on("POST", `${PATH}/sync`, {});
+    await open();
+    expect(ui.get("source-settings-problem").props).toMatchObject({
+      kind: "attention",
+      title: "Omnesis needs permission to read Notes",
+    });
+    expect(ui.text()).toContain("1. Open the folder’s properties.");
+    await ui.act("source-settings-fix");
+    expect(library.to("POST", `${PATH}/sync`)).toHaveLength(1);
+  });
+
   it("leads with Resume while it is paused", async () => {
     library.sources[0]!.enabled = false;
     library.on("PATCH", PATH, ({ body }: { body: unknown }) => {
@@ -68,6 +161,10 @@ describe("the page of a source", () => {
     });
     await open();
     expect(ui.get("source-settings-paused").props.title).toBe("Notes is paused");
+    expect(ui.get("source-settings-status").props).toMatchObject({
+      text: "Paused",
+      status: "paused",
+    });
     await ui.act("source-settings-resume");
     expect(library.to("PATCH", PATH)[0]!.body).toEqual({ enabled: true });
     expect(ui.find("source-settings-paused")).toBeUndefined();
@@ -104,7 +201,7 @@ describe("the page of a source", () => {
     library.on("PATCH", PATH, {});
     await open();
     await ui.act(`source-settings-move-${THERE}`);
-    expect(ui.page.props.title).toMatch(/^Move /);
+    expect(ui.page.props.title).toBe("Move Notes to Studio?");
     await ui.act("source-move-confirm");
     expect(library.to("PATCH", PATH)[0]!.body).toEqual({
       deviceId: THERE,
@@ -113,9 +210,31 @@ describe("the page of a source", () => {
     expect(ui.page.props.title).toBe("Notes moved");
   });
 
+  it("says that a paused source stays paused before it moves", async () => {
+    library.devices.push(computer(THERE, "Studio"));
+    const devices = [
+      { id: HERE, name: "Desk" },
+      { id: THERE, name: "Studio" },
+    ];
+    library.kinds = [kind("notes", "Notes", { devices })];
+    library.sources[0]!.enabled = false;
+    library.on("PATCH", PATH, {});
+    await open();
+    await ui.act(`source-settings-move-${THERE}`);
+    expect(ui.page.props.title).toBe("Move Notes to Studio?");
+    expect(ui.get("source-move-consequence").props.text).toContain("When you resume it, Studio");
+    expect(ui.get("source-move-paused").props).toMatchObject({
+      kind: "paused",
+      title: "It stays paused",
+    });
+    await ui.act("source-move-keep");
+    expect(ui.page.name).toBe("source-settings");
+    expect(library.to("PATCH", PATH)).toEqual([]);
+  });
+
   it("adds another account of its kind", async () => {
     await open();
-    expect(ui.get("source-settings-another-account").props.title).toBe("Add another account");
+    expect(ui.get("source-settings-another-account").props.title).toBe("Add Another Account");
     expect(ui.find("source-settings-another-device")).toBeUndefined();
     await ui.act("source-settings-another-account");
     expect(ui.page.props.title).toBe("Connect Notes");
@@ -144,7 +263,7 @@ describe("the page of a source", () => {
       kind("notes", "Web pages", { pushBased: true, singleInstance: true, setupGuide: "browser" }),
     ];
     await open();
-    expect(ui.get("source-settings-another-device").props.title).toBe("Set up on another device");
+    expect(ui.get("source-settings-another-device").props.title).toBe("Set Up on Another Device");
   });
 
   it("shows each computer that collects it, to read again or stop there alone", async () => {
@@ -375,6 +494,56 @@ describe("the settings of a source", () => {
     expect(ui.find("source-settings-omnesis-save")).toBeUndefined();
   });
 
+  it("can change while the source is paused, beside what was collected before", async () => {
+    library.sources[0]!.enabled = false;
+    library.health = [
+      {
+        sourceId: "notes:local",
+        state: "paused",
+        lastSyncAt: new Date(Date.now() - 7_200_000).toISOString(),
+      },
+    ];
+    await open();
+    expect(ui.get("source-settings-paused").props.message).toBe(
+      "What it collected stays searchable.",
+    );
+    expect(ui.text()).toContain("2 hours ago");
+    expect(ui.get("source-setting-depth").props.disabled).toBeFalsy();
+  });
+
+  it("are locked while they are saved", async () => {
+    let answer = (_: object): void => {};
+    library.on("PATCH", SETTINGS, () => new Promise((resolve) => (answer = resolve)));
+    await open();
+    await ui.act("source-setting-depth", "change", "5");
+    await ui.act("source-settings-omnesis-save");
+    expect(ui.get("source-settings-omnesis-save").props).toMatchObject({
+      busy: true,
+      disabled: true,
+    });
+    expect(ui.get("source-setting-depth").props.disabled).toBe(true);
+    answer({ settings: settings({ revision: "r2" }) });
+    await ui.settle();
+    expect(ui.get("source-setting-depth").props.disabled).toBeFalsy();
+    expect(ui.get("source-settings-omnesis-notice").props.title).toBe("Saved");
+  });
+
+  it("leave only the history and its removal where there is nothing to set", async () => {
+    library.sources = [source("notes", { archived: true })];
+    library.on("GET", SETTINGS, settings({ fields: [], shared: {}, members: [] }));
+    await open();
+    expect(ui.get("source-settings-history-only").props.title).toBe(
+      "No computer collects Notes any more",
+    );
+    expect(ui.get("source-settings-status").props).toMatchObject({
+      text: "History only",
+      status: "off",
+    });
+    expect(ui.text()).not.toContain("What to collect");
+    expect(ui.find("source-settings-outdated")).toBeUndefined();
+    expect(ui.find("source-settings-remove")).toBeDefined();
+  });
+
   it("returns a value to the usual one, or an edit to what is saved", async () => {
     library.on("PATCH", SETTINGS, { settings: settings() });
     await open();
@@ -384,6 +553,27 @@ describe("the settings of a source", () => {
     await ui.act("source-setting-reset-depth");
     await ui.act("source-settings-omnesis-save");
     expect(patches()).toEqual([{ revision: "r1", unset: ["depth"] }]);
+  });
+
+  it("says under each setting where its value comes from and when a change applies", async () => {
+    const base = settings();
+    library.on(
+      "GET",
+      SETTINGS,
+      settings({
+        fields: base.fields.map((field) =>
+          field.name === "depth" ? { ...field, change: "next-sync" } : field,
+        ),
+        shared: { ...base.shared, depth: { value: 2, origin: "default" } },
+      }),
+    );
+    await open();
+    const help = (name: string) => ui.get(`source-setting-${name}`).props.help;
+    expect(help("depth")).toBe("Default · Applies the next time Omnesis collects.");
+    expect(help("maxAge")).toBe("Inherited from all sources · Applies to new items.");
+    expect(ui.find("source-setting-reset-depth")).toBeUndefined();
+    await ui.act("source-setting-depth", "change", "5");
+    expect(help("depth")).toBe("Changed, not saved yet · Applies the next time Omnesis collects.");
   });
 
   it("does not save a value the declaration forbids", async () => {
@@ -461,9 +651,12 @@ describe("the settings of a source", () => {
       return settings({ providerSettings: "legacy" });
     });
     await open();
-    expect(ui.find("source-settings-omnesis-error")).toBeDefined();
+    expect(ui.get("source-settings-omnesis-error").props).toMatchObject({
+      kind: "failed",
+      title: "Omnesis couldn’t open these settings",
+    });
     answers = true;
-    await pass(ui, 5_000);
+    await ui.act("source-settings-omnesis-retry");
     expect(ui.get("source-settings-omnesis-note").props.text).toContain("older Omnesis");
   });
 });

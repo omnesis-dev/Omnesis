@@ -142,7 +142,8 @@ export function documentFacts(document: LibraryDocument, formats: Formats): Docu
     sourceUrl: text(metadata.sourceUrl),
     appUrl: text(metadata.appUrl),
     relevance: number(metadata.relevanceScore),
-    tags: texts(metadata.tags),
+    // A file has the name of each folder above it, and two of them can be alike.
+    tags: [...new Set(texts(metadata.tags))],
     files: (Array.isArray(extra.attachments) ? extra.attachments.map(values) : []).map((file) => ({
       name: text(file.filename) ?? "Attachment",
       mimeType: text(file.mimeType),

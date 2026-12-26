@@ -299,6 +299,7 @@ class PolicySectionScreen extends Screen {
         name: "policy-section-text",
         label: "Section text",
         input: "multiline",
+        document: true,
         value: this.#typed ?? shownInField(sectionBody(this.section)),
         onChange: (text) => this.#type(text),
       }),

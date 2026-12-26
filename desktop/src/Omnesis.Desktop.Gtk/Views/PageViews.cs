@@ -90,7 +90,7 @@ internal sealed class PageStackView : GtkView<PageStackProps>
 
 internal sealed class PageView : GtkView<PageProps>
 {
-    private const int ReadingWidth = 720;
+    public const int ReadingWidth = 720;
     private const int WideWidth = 1000;
 
     // Wider than any screen. A clamp computes with multiples of its limit, so the largest integer overflows.
@@ -100,6 +100,7 @@ internal sealed class PageView : GtkView<PageProps>
     private const int Margins = 56;
 
     private const int ActionGap = 6;
+    private const int TitleHeight = 36;
     private readonly Kit kit;
     private readonly Gtk.Overlay layers = Gtk.Overlay.New();
     private readonly Adw.ToolbarView view = Adw.ToolbarView.New();
@@ -143,7 +144,7 @@ internal sealed class PageView : GtkView<PageProps>
         layers.SetMeasureOverlay(view, true);
         Page = Adw.NavigationPage.New(layers, "Omnesis");
         AtEnd(() => ground?.Dispose());
-        icon = new IconImage(kit.Assets, kit.Appearance, 28, 40);
+        icon = new IconImage(kit.Assets, kit.Appearance, 28, 40, badgesSymbols: true);
         AtEnd(icon.Dispose);
         header.SetTitleWidget(title);
         startButtons = new WindowButtons(kit.Window, Gtk.PackType.Start);
@@ -162,7 +163,16 @@ internal sealed class PageView : GtkView<PageProps>
 
         banner = new BoxSlot(Gtk.Box.New(Gtk.Orientation.Vertical, 0)) { Placing = child => (child as StatusCardView)?.BecomeStrip() };
         view.AddTopBar(banner.Box);
-        actions = new BoxSlot(Gtk.Box.New(Gtk.Orientation.Horizontal, ActionGap)) { Placing = _ => kit.AfterPatch(PlaceActions) };
+        actions = new BoxSlot(Gtk.Box.New(Gtk.Orientation.Horizontal, ActionGap))
+        {
+            Placing = child =>
+            {
+                child.Widget.SetValign(Gtk.Align.Center);
+                kit.AfterPatch(PlaceActions);
+            },
+        };
+        // As high as the title beside it, so anything lower stands at its middle.
+        actions.Box.SetSizeRequest(-1, TitleHeight);
         header.PackEnd(menu);
         actions.Box.SetValign(Gtk.Align.Start);
         lowerActions.AddCssClass("toolbar");
@@ -265,6 +275,8 @@ internal sealed class PageView : GtkView<PageProps>
         subtitle.SetText(props.Subtitle ?? "");
         subtitle.SetVisible(props.Subtitle is not null);
         icon.Show(props.Icon);
+        // A person is their picture, as large as the two lines beside it.
+        icon.Resize(28, props.Icon?.Monogram is null ? 40 : 56);
         if (changes.Has(nameof(PageProps.Width)))
         {
             int width = (props.Width ?? PageWidth.Reading) switch
@@ -346,9 +358,11 @@ internal sealed class PageView : GtkView<PageProps>
         // Another start is another page to the reader, which begins at its top.
         if (start != landed) scroller.GetVadjustment()!.SetValue(0);
         landed = start;
+        // A message in the middle of a page is all that it shows; below something else it follows that.
+        bool alone = children.Children.Count() == 1;
         foreach (GtkView child in children.Children)
         {
-            if (scrolls == false || child.FillsPage) child.Widget.SetVexpand(true);
+            child.Widget.SetVexpand(scrolls == false || (child.FillsPage && (alone || child is not EmptyView)));
             if (child is LandingView landing) landing.ScrollsByItself(scrolls == false);
         }
     }

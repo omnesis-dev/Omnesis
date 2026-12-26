@@ -10,10 +10,17 @@ export type Capability = (typeof capabilities)[number];
 export type ReadingCapability = "answer" | "direct";
 
 export const capabilityName: { readonly [K in Capability]: string } = {
-  answer: "Answer",
-  direct: "Direct",
-  notes: "Notes",
+  answer: "Ask questions",
+  direct: "Read original documents",
+  notes: "Add notes",
 };
+/** What the sources of a reading capability are for, inside a sentence. */
+export const readingPurpose: { readonly [K in ReadingCapability]: string } = {
+  answer: "asking questions",
+  direct: "reading documents",
+};
+/** Said wherever an assistant that only asks questions would be left without that. */
+export const NEEDS_ANSWER = `This assistant needs “${capabilityName.answer}”.`;
 
 const sourceModes = ["all", "allowlist", "denylist"] as const;
 export type WatchMode = "off" | "policy" | "ask";
@@ -243,20 +250,20 @@ export function rulesProblem(rules: Rules, known: readonly string[]): string | u
   for (const capability of ["answer", "direct"] as const) {
     const rule = rules[capability];
     if (!rule) continue;
-    const name = capabilityName[capability];
+    const purpose = readingPurpose[capability];
     if (rule.sources.sourceIds.length > MAX_SOURCES) {
-      return `${name} can record at most ${MAX_SOURCES} sources.`;
+      return `Choose at most ${MAX_SOURCES} sources for ${purpose}.`;
     }
     const reads =
       known.length === 0 ? allowsNewSources(rule) : known.some((id) => isAllowed(rule, id));
-    if (!reads) return `Choose at least one source for ${name}.`;
+    if (!reads) return `Choose at least one source for ${purpose}.`;
   }
   if (watchMode(rules) !== "off" && !readsEverything(rules)) {
-    return "Watches need Answer for all sources, without filters.";
+    return `Watches need “${capabilityName.answer}” for all sources, without filters.`;
   }
   const { answer } = rules;
   if (answer?.release?.mode === "reviewed" && !answer.release.policyFamilyId) {
-    return "Choose a privacy policy for Answer.";
+    return "Choose a privacy policy for answers.";
   }
   return undefined;
 }

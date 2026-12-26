@@ -440,6 +440,9 @@ internal sealed class TileView : WinView<TileProps>
     private readonly StackPanel content = new() { Spacing = 4, Padding = new Thickness(16) };
     private readonly IconImage icon;
     private readonly TextBlock title = Look.NewText("BodyStrongTextBlockStyle", maxLines: 2);
+    private readonly Grid heading = new() { ColumnDefinitions = { new() { Width = GridLength.Auto }, new() } };
+    private readonly StatusMark sign = new(showsLabel: false);
+    private readonly FontIcon chosen = Symbols.NewIcon(Symbols.GlyphOf(SymbolName.Check), 16);
     private readonly TextBlock detail = Look.NewText("CaptionTextBlockStyle", TextTone.Secondary, maxLines: 2);
     private readonly StackPanel marks = new() { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(0, 4, 0, 0) };
     private readonly StatusMark status = new();
@@ -451,7 +454,7 @@ internal sealed class TileView : WinView<TileProps>
     public TileView(TileEvents events, Kit kit)
     {
         this.events = events;
-        icon = new IconImage(kit.Assets, 32, 32);
+        icon = new IconImage(kit.Assets, 18, 36, tile: true);
         icon.Element.Margin = new Thickness(0, 0, 0, 8);
         surface = new Surface(content, events.Activate);
         more = new MoreMenu(holder, events.Menu);
@@ -461,12 +464,22 @@ internal sealed class TileView : WinView<TileProps>
         Grid overlay = new();
         overlay.Children.Add(surface.Element);
         overlay.Children.Add(more.Button);
+        chosen.HorizontalAlignment = HorizontalAlignment.Right;
+        chosen.VerticalAlignment = VerticalAlignment.Top;
+        chosen.Margin = new Thickness(16);
+        chosen.IsHitTestVisible = false;
+        chosen.Wear(null, ("Foreground", Look.ColorOf(TextTone.Accent)!));
+        overlay.Children.Add(chosen);
         holder.Content = overlay;
         marks.Children.Add(status.Element);
         marks.Children.Add(badge.Element);
         marks.Children.Add(busy.Element);
         content.Children.Add(icon.Element);
-        content.Children.Add(title);
+        sign.Element.Margin = new Thickness(0, 0, 8, 0);
+        Grid.SetColumn(title, 1);
+        heading.Children.Add(sign.Element);
+        heading.Children.Add(title);
+        content.Children.Add(heading);
         content.Children.Add(detail);
         content.Children.Add(marks);
         content.Children.Add(children.Panel);
@@ -481,18 +494,23 @@ internal sealed class TileView : WinView<TileProps>
     {
         bool centred = props.Square == true;
         HorizontalAlignment across = centred ? HorizontalAlignment.Center : HorizontalAlignment.Left;
-        foreach (FrameworkElement part in new FrameworkElement[] { icon.Element, title, detail, marks, children.Panel }) part.HorizontalAlignment = across;
+        foreach (FrameworkElement part in new FrameworkElement[] { icon.Element, heading, detail, marks }) part.HorizontalAlignment = across;
+        children.Panel.HorizontalAlignment = centred ? HorizontalAlignment.Center : HorizontalAlignment.Stretch;
         title.TextAlignment = detail.TextAlignment = centred ? TextAlignment.Center : TextAlignment.Left;
         content.VerticalAlignment = VerticalAlignment.Top;
         content.MinHeight = centred ? 128 : 0;
         if (changes.Has(nameof(TileProps.Icon))) icon.Show(props.Icon);
         title.Text = props.Title;
         detail.Show(props.Detail);
-        status.Show(props.Status);
+        // A state without words is a sign beside the title; one with words has a line of its own.
+        Status? worded = props.Status?.Label is null ? null : props.Status;
+        sign.Show(worded is null ? props.Status : null);
+        status.Show(worded);
         badge.Show(props.Badge);
         busy.Show(props.Busy == true);
-        marks.Show(props.Status is not null || props.Badge is not null || props.Busy == true);
+        marks.Show(worded is not null || props.Badge is not null || props.Busy == true);
         surface.Chosen = props.Selected == true;
+        chosen.Show(props.Selected == true && props.Menu is null);
         surface.Describe(props.Detail is null ? props.Title : $"{props.Title}, {props.Detail}");
         holder.IsEnabled = props.Disabled != true;
         holder.Opacity = props.Disabled == true ? 0.5 : 1;

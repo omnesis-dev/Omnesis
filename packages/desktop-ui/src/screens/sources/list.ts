@@ -11,7 +11,7 @@ import { SourceActions, policyOf } from "./actions.js";
 import { AddSourceScreen, choiceTile, findingSources, TILE_WIDTH } from "./add.js";
 import { firstChoices } from "./choices.js";
 import { Connections } from "./connections.js";
-import { overallStatus, progressLabel, reports, sourceStatus } from "./health.js";
+import { overallStatus, progressLabel, reports, shownStatus, sourceStatus } from "./health.js";
 import { accountLabel, amount, deviceName, sourceIcon, sourceName } from "./identity.js";
 import { chooseInMenu, sourceMenu } from "./menu.js";
 import { collectedBy, problemCard, problemGroups } from "./problems.js";
@@ -20,19 +20,9 @@ import { SourceSetupScreen } from "./setup.js";
 import { SourceScreen } from "./source.js";
 import type { App } from "../../app/app.js";
 import type { SourceRow } from "../../library/library.js";
-import type { Column, DataRow, Status, TextTone } from "../../protocol/shapes.js";
+import type { Column, DataRow, Status } from "../../protocol/shapes.js";
 
 const HEALTH_MS = 5_000;
-
-const statusTones: { readonly [K in Status["kind"]]: TextTone } = {
-  ready: "success",
-  working: "accent",
-  info: "secondary",
-  attention: "warning",
-  failed: "danger",
-  paused: "secondary",
-  off: "secondary",
-};
 
 const columns: Column[] = [
   { id: "source", title: "Source", weight: 3, priority: 0 },
@@ -74,7 +64,7 @@ export class SourcesScreen extends Screen {
           !this.#uses &&
           ui.button({
             name: "add-source",
-            title: "Add a source",
+            title: "Add a Source",
             symbol: "add",
             style: "suggested",
             onActivate: () => this.#add(),
@@ -111,7 +101,8 @@ export class SourcesScreen extends Screen {
         : "Sources are added on the computers that collect for your library.",
       actions: ui.button({
         name: "sources-start-collecting",
-        title: `Collect from ${words.thisComputer}`,
+        title: `Collect from ${words.thisComputerTitle}`,
+        style: "suggested",
         onActivate: () => openCollecting(this.#app),
       }),
     });
@@ -142,7 +133,7 @@ export class SourcesScreen extends Screen {
         },
         ui.button({
           name: "add-source-empty",
-          title: "Add a source",
+          title: "Add a Source",
           style: "suggested",
           onActivate: () => this.#add(),
         }),
@@ -181,7 +172,7 @@ export class SourcesScreen extends Screen {
           message,
           actions: ui.button({
             name: `source-failure-retry-${id}`,
-            title: "Try again",
+            title: "Try Again",
             onActivate: () => actions.retry(id),
           }),
           onClose: () => actions.dismiss(id),
@@ -266,7 +257,7 @@ export class SourcesScreen extends Screen {
     );
     return ui.stack(
       { direction: "horizontal", gap: "normal", align: "center", wrap: true },
-      ui.badge({ name: "sources-status", text: label ?? "", tone: statusTones[kind] }),
+      ui.badge({ name: "sources-status", text: label ?? "", status: kind }),
       ui.text({
         name: "sources-summary",
         tone: "secondary",
@@ -305,7 +296,7 @@ export class SourcesScreen extends Screen {
       id: source.id,
       busy: progress?.busy === true,
       menu: this.#uses
-        ? [{ id: "recent", title: "Recent items", symbol: "clock" }]
+        ? [{ id: "recent", title: "Recent Items", symbol: "clock" }]
         : sourceMenu(app, source).map((item) =>
             progress?.busy && item.id !== "recent" ? { ...item, disabled: true } : item,
           ),
@@ -316,16 +307,13 @@ export class SourcesScreen extends Screen {
           icon: sourceIcon(app, source),
         },
         {
-          status: progress
-            ? { kind: progress.busy ? "working" : "ready", label: progress.label }
-            : this.#status(source),
+          status: shownStatus(this.#status(source), progress),
           detail: under.length > 0 ? under.join("\n") : undefined,
         },
         count === undefined
           ? none
           : {
-              text: formats.number(count),
-              tooltip: amount(
+              text: amount(
                 app,
                 count,
                 health?.unitName ?? library.descriptors.get(source.type)?.unitName,

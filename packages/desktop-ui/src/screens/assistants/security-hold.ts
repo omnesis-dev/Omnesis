@@ -3,6 +3,7 @@
 
 import { Screen } from "../../app/navigator.js";
 import { ui, type UiNode } from "../../runtime/element.js";
+import { numberedCard } from "../numbered.js";
 import { OwnerMessage, refusalCode, Trouble } from "./shared.js";
 import type { App } from "../../app/app.js";
 import type { HoldWatch, SecurityHold } from "./relay.js";
@@ -29,6 +30,7 @@ export const securityHoldBanner = (app: App, watch: HoldWatch): UiNode | undefin
     name: "security-hold-banner",
     kind: "attention",
     title: TITLE,
+    message: "A new device joins once you approve it on the computer that keeps your library.",
     actions: ui.button({
       name: "security-hold-review",
       title: "Review",
@@ -82,7 +84,7 @@ class SecurityHoldScreen extends Screen {
   }
 
   render(): UiNode {
-    const { hold, app } = this;
+    const { hold } = this;
     const details = [
       `Omnesis security hold: ${hold.foreignCertificate ? "certificate not created by this library" : "certificate issuer record changed"}`,
       ...hold.evidence.map((item) => `Evidence: ${item}`),
@@ -96,11 +98,16 @@ class SecurityHoldScreen extends Screen {
           ? "Omnesis found a security certificate for your library’s address that your library didn’t create, so it asks you before any new device joins."
           : "The record that says who may create security certificates for your library’s address changed, so Omnesis asks you before any new device joins.",
       }),
-      ui.group(
-        { title: "What to do" },
-        steps(hold).map((text, index) =>
-          ui.text({ key: index, text: `${app.formats.number(index + 1)}. ${text}` }),
-        ),
+      ui.group({ title: "What to do" }, numberedCard(steps(hold))),
+      ui.stack(
+        { direction: "horizontal", justify: "end" },
+        ui.button({
+          name: "security-hold-resume",
+          title: "Go Back to Automatic Approval…",
+          style: "suggested",
+          busy: this.#working,
+          onActivate: () => void this.#resume(),
+        }),
       ),
       ui.code({
         name: "security-hold-details",
@@ -109,15 +116,6 @@ class SecurityHoldScreen extends Screen {
         copyable: true,
         wrap: true,
       }),
-      ui.stack(
-        { direction: "horizontal", justify: "end" },
-        ui.button({
-          name: "security-hold-resume",
-          title: "Go Back to Automatic Approval…",
-          busy: this.#working,
-          onActivate: () => void this.#resume(),
-        }),
-      ),
     );
   }
 }

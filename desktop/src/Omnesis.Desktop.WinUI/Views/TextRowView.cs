@@ -14,6 +14,7 @@ namespace Omnesis.Desktop.WinUI.Views;
 /// </summary>
 internal sealed class TextRowView : WinView<TextRowProps>
 {
+    private const double FieldWidth = 360;
     private readonly TextRowEvents events;
     private readonly ContentControl holder = Look.NewHolder();
     private readonly RowCard card;
@@ -51,7 +52,7 @@ internal sealed class TextRowView : WinView<TextRowProps>
     public override void Update(TextRowProps props, PropertyChanges changes)
     {
         shown = props;
-        if (field is null) Create(props.Input ?? TextInput.Text);
+        if (field is null) Create(props);
         if (typed.Show(props.Value, field!.Text) is { } text) field.Text = text;
         field.Placeholder = props.Placeholder ?? "";
         AutomationProperties.SetName(field.Input, props.Label);
@@ -76,14 +77,22 @@ internal sealed class TextRowView : WinView<TextRowProps>
             form.Children.Add(label);
             form.Children.Add(line);
             form.Children.Add(note);
+            if (shown?.Input == TextInput.Multiline) trailing.Panel.VerticalAlignment = VerticalAlignment.Top;
+            if (Parent is not GroupView) return;
+            // Too tall for the end of a row, so it takes the row's card for itself.
+            Border surface = new() { CornerRadius = new CornerRadius(4), BorderThickness = new Thickness(1), Padding = new Thickness(16, 12, 16, 16) };
+            surface.Wear(null, ("Background", "OmnesisRowBrush"), ("BorderBrush", "CardStrokeColorDefaultBrush"));
+            holder.Content = null;
+            surface.Child = form;
+            holder.Content = surface;
             return;
         }
 
         card.Stand(nested: Parent is ExpanderView);
-        line.Width = 300;
+        line.Width = FieldWidth;
         form.Children.Add(line);
         form.Children.Add(note);
-        note.MaxWidth = 300;
+        note.MaxWidth = FieldWidth;
         note.HorizontalAlignment = HorizontalAlignment.Left;
         holder.Content = card;
         card.Content = form;
@@ -93,14 +102,15 @@ internal sealed class TextRowView : WinView<TextRowProps>
 
     protected override ISlot Slot(string slot) => slot == Slots.Trailing ? trailing : base.Slot(slot);
 
-    private void Create(TextInput input)
+    private void Create(TextRowProps props)
     {
+        TextInput input = props.Input ?? TextInput.Text;
         field = input switch
         {
             TextInput.Text or TextInput.Email or TextInput.Url or TextInput.Number or TextInput.Time => new LineField(input),
             TextInput.Secret => new SecretField(),
             TextInput.Date => new DateField(),
-            TextInput.Multiline => new ParagraphField(),
+            TextInput.Multiline => new ParagraphField(whole: props.Document == true),
         };
         line.Children.Insert(0, field.Element);
         field.Changed += TakeText;
@@ -249,13 +259,15 @@ internal sealed class DateField : LineField
 
 internal sealed class ParagraphField : LineField
 {
-    public ParagraphField()
+    /// <param name="whole">The field holds a whole text, not a remark.</param>
+    public ParagraphField(bool whole)
         : base(TextInput.Text)
     {
         Box.AcceptsReturn = true;
         Box.TextWrapping = TextWrapping.Wrap;
-        Box.MinHeight = 88;
-        Box.MaxHeight = 260;
+        Box.MinHeight = whole ? 320 : 88;
+        Box.MaxHeight = whole ? 560 : 260;
+        if (whole) Box.FontFamily = Look.Resource<FontFamily>("OmnesisMonospace");
         ScrollViewer.SetVerticalScrollBarVisibility(Box, ScrollBarVisibility.Auto);
     }
 }

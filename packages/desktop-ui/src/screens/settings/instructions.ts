@@ -60,26 +60,6 @@ export class InstructionsScreen extends Screen {
         subtitle:
           "Omnesis reads these before every answer. Write in plain sentences, for example “I live in Lisbon” or “Keep answers short”.",
         width: "reading",
-        footer:
-          saved &&
-          ui.stack(
-            { direction: "horizontal", justify: "end", align: "center", gap: "normal", wrap: true },
-            this.#done &&
-              !changed &&
-              ui.text({
-                name: "instructions-saved",
-                tone: "secondary",
-                text: "Saved. Omnesis uses these from the next answer.",
-              }),
-            ui.button({
-              name: "instructions-save",
-              title: "Save",
-              style: "suggested",
-              busy: this.#work.is("save"),
-              disabled: !changed || tooLong,
-              onActivate: () => void this.#save(),
-            }),
-          ),
       },
       this.#work.card(),
       this.#conflict &&
@@ -116,6 +96,25 @@ export class InstructionsScreen extends Screen {
             },
           })
         : !this.#unreadable && ui.skeleton({ shape: "text", count: 6 }),
+      saved &&
+        ui.stack(
+          { direction: "horizontal", align: "center", gap: "normal", wrap: true },
+          ui.button({
+            name: "instructions-save",
+            title: "Save",
+            style: "suggested",
+            busy: this.#work.is("save"),
+            disabled: !changed || tooLong,
+            onActivate: () => void this.#save(),
+          }),
+          this.#done &&
+            !changed &&
+            ui.text({
+              name: "instructions-saved",
+              tone: "secondary",
+              text: "Saved. Omnesis uses these from the next answer.",
+            }),
+        ),
     );
   }
 

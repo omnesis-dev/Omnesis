@@ -22,6 +22,10 @@ export class BackupsPanel extends Panel {
   readonly #app: App;
   readonly #backups: Backups;
   readonly #work = this.adopt(new Work());
+  /** Starting a backup, whose failure replaces what the page says about the last one. */
+  readonly #start = this.adopt(new Work());
+  /** The last backup there was when the owner asked for another. */
+  #before: string | undefined;
 
   constructor(app: App) {
     super();
@@ -59,11 +63,11 @@ export class BackupsPanel extends Panel {
           name: "backup-create",
           title: action,
           style: kind === "ready" ? "normal" : "suggested",
-          busy: this.#work.is("backup"),
-          onActivate: () =>
-            void this.#work.run("backup", "The backup didn’t start. Try again.", () =>
-              this.#backups.backUp(),
-            ),
+          busy: this.#start.is("backup"),
+          onActivate: () => {
+            this.#before = latest?.id;
+            void this.#start.run("backup", "The backup didn’t start", () => this.#backups.backUp());
+          },
         }),
       });
     if (this.#backups.backingUp) {
@@ -73,6 +77,17 @@ export class BackupsPanel extends Panel {
         title: "Backing up your library…",
         message: "You can keep using Omnesis.",
       });
+    }
+    const { problem } = this.#start;
+    // A backup made since, such as in the portal, is better news than the attempt that failed.
+    if (problem && latest?.id === this.#before) {
+      const kept = latest && canSave(latest) && "Your last backup is still there.";
+      return card(
+        "failed",
+        problem.title,
+        [problem.details, kept].filter(Boolean).join(" "),
+        "Try Again",
+      );
     }
     if (this.#backups.backupFailed) {
       return card(
@@ -100,16 +115,17 @@ export class BackupsPanel extends Panel {
     }
     const date = madeAt(latest);
     // The clock of the library's computer can be ahead of this one.
+    const ahead = date !== undefined && date.getTime() > Date.now();
     const title = !date
       ? "Your last backup has no date"
-      : date.getTime() > Date.now()
+      : ahead
         ? `Backup dated ${formats.dateTime(date)}`
         : `Backed up ${formats.relative(date)}`;
     const readable = isReadable(latest);
     return card(
-      date && !readable ? "ready" : "attention",
+      date && !ahead && !readable ? "ready" : "attention",
       title,
-      readable ? `${formats.bytes(latest.bytes)} · Not fully encrypted` : undefined,
+      `${formats.bytes(latest.bytes)} · ${readable ? "Not fully encrypted" : "Encrypted"}`,
       "Back Up Now",
     );
   }

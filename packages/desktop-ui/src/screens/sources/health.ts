@@ -186,6 +186,20 @@ export function sourceStatus(
   }
 }
 
+/**
+ * The state to show beside a source: what the owner just asked for, unless something is wrong, which
+ * a request that was only accepted does not change.
+ */
+export function shownStatus(
+  known: Status | undefined,
+  progress?: { readonly label: string; readonly busy: boolean },
+): Status {
+  if (progress?.busy) return { kind: "working", label: progress.label };
+  const needsOwner = known?.kind === "attention" || known?.kind === "failed";
+  if (progress && !needsOwner) return { kind: "info", label: progress.label };
+  return known ?? { kind: "off", label: "Waiting for news" };
+}
+
 /** One state for every source together, as far as each has reported. */
 export function overallStatus(
   sources: readonly (Status | undefined)[],

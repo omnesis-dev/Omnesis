@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { midSentence } from "../../app/friendly-date.js";
 import { markdownBlocks } from "../../app/markdown.js";
 import { Screen } from "../../app/navigator.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
@@ -184,7 +185,9 @@ export class PolicyScreen extends Screen {
     const model = this.#model;
     const { document } = model;
     const { value } = document;
-    const blocked = model.use.value && model.deletionBlocked;
+    const use = model.use.value;
+    const used = use && !reachesNobody(reachOf(use.access, model.id));
+    const blocked = use && model.deletionBlocked;
     return ui.page(
       {
         name: "policy",
@@ -192,7 +195,7 @@ export class PolicyScreen extends Screen {
         subtitle: [
           model.isDefault ? "Default privacy policy" : "Privacy policy",
           value?.version !== undefined && `Version ${value.version}`,
-          value?.updatedAt && `saved ${shortDate(this.app, value.updatedAt)}`,
+          value?.updatedAt && `saved ${midSentence(shortDate(this.app, value.updatedAt) ?? "")}`,
         ]
           .filter(Boolean)
           .join(" · "),
@@ -235,7 +238,10 @@ export class PolicyScreen extends Screen {
             ui.group(
               {
                 title: "Used by",
-                ...(blocked ? { description: blocked } : {}),
+                description:
+                  [used && "Saving a change applies to all of them at once.", blocked]
+                    .filter(Boolean)
+                    .join(" ") || undefined,
               },
               reachRows(model),
             ),
@@ -290,6 +296,7 @@ export class PolicyScreen extends Screen {
         name: "policy-editor",
         label: "Privacy policy text",
         input: "multiline",
+        document: true,
         value: shownInField(model.draft),
         ...(model.dirty && model.problem ? { error: model.problem } : {}),
         onChange: (text) => {
@@ -480,6 +487,10 @@ class PolicyReviewScreen extends Screen {
         ),
       },
       this.#trouble.render(),
+      ui.text({
+        text: "Check what assistants may share in answers. Lines marked + will be added. Lines marked − will be removed.",
+        tone: "secondary",
+      }),
       credentialReview(this.#before.policy, this.#after),
       this.#comparison.render(this.#before.policy, this.#after, "Changes to the privacy policy"),
       ui.group(
@@ -594,11 +605,19 @@ class PolicyVersionScreen extends Screen {
             }),
             this.#showing === "text"
               ? formatted("policy-version-text", text)
-              : this.#comparison.render(
-                  this.#current.policy,
-                  text,
-                  "Changes that restoring this version makes",
-                ),
+              : [
+                  text !== this.#current.policy &&
+                    ui.text({
+                      name: "policy-version-consequence",
+                      tone: "secondary",
+                      text: "Restoring this version makes these changes to the current policy.",
+                    }),
+                  this.#comparison.render(
+                    this.#current.policy,
+                    text,
+                    "Changes that restoring this version makes",
+                  ),
+                ],
           ],
     );
   }

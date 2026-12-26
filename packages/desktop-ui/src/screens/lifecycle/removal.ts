@@ -52,12 +52,13 @@ export class RemovalScreen extends Screen {
       ...(joined || home
         ? [
             ui.statusCard({
+              name: "removal-note",
               kind: joined ? "info" : "attention",
               title: joined
                 ? "Your library stays on the other computer"
                 : `${words.ThisComputer} keeps your library`,
               message: joined
-                ? undefined
+                ? `Both options affect only ${words.thisComputer}.`
                 : "Your other devices can’t search or ask until you set Omnesis up again.",
             }),
           ]
@@ -75,6 +76,7 @@ export class RemovalScreen extends Screen {
           },
           {
             value: "erase",
+            destructive: true,
             title: joined
               ? "Erase local data and connections"
               : `Erase my library on ${words.thisComputer}`,
@@ -91,6 +93,12 @@ export class RemovalScreen extends Screen {
       ...this.#problem(),
       ui.stack(
         { direction: "horizontal", justify: "end", gap: "normal" },
+        ui.button({
+          name: "removal-cancel",
+          title: "Cancel",
+          disabled: session.busy,
+          onActivate: () => this.#app.release(this),
+        }),
         ui.button({
           name: "removal-confirm",
           title: this.#erase ? "Erase and Remove…" : "Remove Omnesis…",

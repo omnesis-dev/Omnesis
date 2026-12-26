@@ -29,12 +29,7 @@ let ui: TestApplication;
 
 beforeEach(() => {
   library = new StubApprovals();
-  library.on("GET", "/agent/conversations", { conversations: [] });
   library.on("GET", "/status", { documents: { total: 1200 } });
-  library.on("GET", "/portal/source-meta.json", {
-    notes: { displayName: "Notes" },
-    mail: { displayName: "Mail" },
-  });
   library.on("GET", "/admin/sources", { items: [source("notes"), source("mail")] });
   library.on("GET", "/admin/devices", {
     items: [{ id: THIS_COMPUTER, name: "Study", kind: "collector", online: true }],
@@ -91,6 +86,7 @@ describe("the tray", () => {
   it("says how collecting goes and asks every source for what is new", async () => {
     await open({ hasTray: true });
     expect(item("status")?.title).toBe("Last sync complete · 1,200 items");
+    expect(item("sources")?.title).toBe("2 sources · 2 enabled");
     await ui.act("tray", "choose", "sync");
     expect(library.to("POST", "/admin/sync-now").map(({ body }) => body)).toEqual([
       { sourceIds: ["notes", "mail"] },
@@ -110,6 +106,9 @@ describe("the tray", () => {
     await ui.act("tray", "choose", "status");
     expect(app.nav.place).toBe("sources");
     expect(ui.calls.at(-1)?.method).toBe("presentWindow");
+    app.show("ask");
+    await ui.act("tray", "choose", "sources");
+    expect(app.nav.place).toBe("sources");
   });
 
   it("pauses and resumes what this computer collects", async () => {
@@ -167,6 +166,10 @@ describe("closing the window", () => {
     await ui.settle();
     expect(ui.calls.at(-1)?.method).toBe("presentWindow");
     await shown(true);
+    expect(ui.calls.at(-1)).toMatchObject({
+      method: "withdrawNotification",
+      params: { id: "omnesis.closed" },
+    });
     await shown(false);
     expect(told()).toHaveLength(1);
   });
@@ -335,6 +338,22 @@ describe("an application that opens itself again", () => {
     await open({}, { handoverPath });
     expect(app.nav.place).toBe("ask");
     expect(existsSync(handoverPath)).toBe(false);
+  });
+});
+
+describe("a computer that runs out of space", () => {
+  it("says so above every page but Setup, which it opens", async () => {
+    ({ app, ui } = await openTestApp({
+      ...readyState,
+      storageAdmission: { state: "blocked", validUntil: Number.MAX_SAFE_INTEGER },
+    }));
+    app.show("search");
+    await ui.settle();
+    expect(ui.get("required-setup").props.title).toBe("This computer is almost out of space");
+    expect(ui.find("required-setup-dismiss")).toBeUndefined();
+    await ui.act("required-setup-action");
+    expect(app.nav.place).toBe("setup");
+    expect(ui.find("required-setup")).toBeUndefined();
   });
 });
 

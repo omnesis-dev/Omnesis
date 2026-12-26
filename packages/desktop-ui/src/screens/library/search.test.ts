@@ -4,10 +4,10 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { openTestApp } from "../../testing/harness.js";
 import { StubLibrary, readyState, refusal } from "../../testing/library-stub.js";
+import { pictureOf } from "../../testing/source-pictures.js";
 import { showSearch } from "../links.js";
 import type { App } from "../../app/app.js";
 
-const icon = `data:image/png;base64,${Buffer.from("icon").toString("base64")}`;
 const source = (type: string) => ({
   id: `${type}:maya@example.com`,
   type,
@@ -45,7 +45,7 @@ beforeEach(() => {
   library = new StubLibrary();
   library.on("GET", "/admin/sources", { items: [source("mail"), source("wiki")] });
   library.on("GET", "/portal/source-meta.json", {
-    mail: { label: "Example Mail", icon, accentColor: "#112233" },
+    mail: { label: "Example Mail", icon: pictureOf("mail")!.imageDataUri, accentColor: "#112233" },
   });
   library.on("GET", "/search/readiness", { indexer: { status: "ready" } });
   library.on("POST", "/search", answer([result("a")]));
@@ -64,16 +64,16 @@ describe("search", () => {
     await ui.act("library-search-submit");
     expect(ui.get("search-results").props.title).toBe("1 result");
     const row = ui.get("search-document-a").props;
-    expect(row).toMatchObject({ title: "Item a", value: "1 Mar 2024" });
+    expect(row).toMatchObject({ title: "Item a" });
     expect(row.icon).toMatchObject({ asset: expect.stringContaining("source-icon-") });
     expect(row.subtitleSpans).toEqual([
-      { text: "Example Mail · Jamie Lopez", tone: "secondary" },
-      { text: "\n" },
       { text: "The " },
       { text: "café", highlight: true },
       { text: " " },
       { text: "budget", highlight: true },
       { text: " is ready." },
+      { text: "\n" },
+      { text: "Example Mail · 1 Mar 2024 · Jamie Lopez", tone: "tertiary" },
     ]);
     expect(library.to("POST", "/search")[0]!.body).toMatchObject({
       text: "cafe budget",
@@ -124,6 +124,8 @@ describe("search", () => {
       { id: "mail", title: "Example Mail", removable: true },
       { id: "wiki", title: "Wiki" },
     ]);
+    expect(ui.get("library-search-sources").props).toMatchObject({ title: "Sources" });
+    expect(ui.get("library-search-sources").props.iconOnly).toBeUndefined();
     expect(texts()).toEqual(["budget", "budget source:wiki", "budget source:mail source:wiki"]);
     await ui.act("search-sources", "remove", "mail");
     expect(texts().at(-1)).toBe("budget source:wiki");
@@ -270,7 +272,7 @@ describe("search", () => {
     await ui.act("library-search-input", "submit", "budget");
     expect(ui.find("search-diagnostics-stages")).toBeUndefined();
     expect(ui.text()).not.toContain("BM25");
-    await ui.act("library-search-diagnostics", "change", true);
+    await ui.act("library-search-diagnostics");
     const line = (name: string): unknown => ui.get(`search-diagnostics-${name}`).props.subtitle;
     expect(line("original")).toBe("“budget from:maya last week”");
     expect(line("effective")).toBe("“budget”");
@@ -295,12 +297,14 @@ describe("search", () => {
     );
     const { ui } = await open();
     await ui.act("library-search-input", "submit", "budget");
-    await ui.act("library-search-diagnostics", "change", true);
+    await ui.act("library-search-diagnostics");
     expect(ui.get("search-diagnostics-vector").props.subtitle).toBe(
       "skipped — embedder still loading",
     );
     expect(ui.get("search-diagnostics-bm25").props.subtitle).toBe("0 candidates · 2ms");
     expect(ui.get("search-diagnostics-filters").props.subtitle).toBe("none");
+    await ui.act("library-search-diagnostics");
+    expect(ui.find("search-diagnostics-filters")).toBeUndefined();
   });
 
   it("shows the pictures of results that have one", async () => {

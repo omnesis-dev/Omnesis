@@ -141,6 +141,7 @@ export class Updates extends Model {
   readonly #preferences: Preferences;
   readonly #host: UpdatesHost;
   #update: UpdateState | undefined;
+  #unread: string | undefined;
   #progress: UpdateProgress | undefined;
   #releaseChecked = false;
   #running: UpdateCommand | undefined;
@@ -176,6 +177,11 @@ export class Updates extends Model {
 
   get update(): UpdateState | undefined {
     return this.#update;
+  }
+
+  /** Why nothing is known about updates yet, when asking failed. */
+  get unread(): string | undefined {
+    return this.#unread;
   }
 
   get progress(): UpdateProgress | undefined {
@@ -240,12 +246,18 @@ export class Updates extends Model {
     if (this.#session.busy) return;
     this.#session.dismissFailure();
     this.#unopenedInstaller = undefined;
+    this.#unread = undefined;
     try {
       const { installerPath } = await this.#request(command, confirmation);
       if (installerPath && command === "updateApply") await this.#open(installerPath);
     } catch (error) {
       if (error instanceof LifecycleError && error.code === "CANCELLED") return;
-      this.#session.fail(error);
+      if (this.#update) {
+        this.#session.fail(error);
+        return;
+      }
+      this.#unread = this.#session.explain(error);
+      this.changed();
     }
   }
 
@@ -327,6 +339,7 @@ export class Updates extends Model {
       );
       if (!answer.success) throw new Error("Omnesis couldn’t check for updates. Try again.");
       this.#update = answer.data;
+      this.#unread = undefined;
       if (command === "updateCheck") {
         this.#releaseChecked = true;
         this.#save({ checkedAt: Date.now(), failedAt: undefined });

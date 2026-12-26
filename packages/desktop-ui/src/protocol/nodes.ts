@@ -188,7 +188,10 @@ export const nodes = {
       direction: optional(oneOf("Direction", "vertical", "horizontal")),
       gap: optional(oneOf("Gap", "none", "tight", "normal", "loose")),
       align: optional(alignment, "Placement across the stack."),
-      justify: optional(alignment, "Placement along the stack."),
+      justify: optional(
+        alignment,
+        "Placement along the stack. Fill, when named on a horizontal stack, puts the last child at the far end and leaves the free space before it.",
+      ),
       wrap: optional(boolean),
     },
     events: {},
@@ -256,16 +259,29 @@ export const nodes = {
       title: required(string),
       subtitle: optional(string),
       subtitleSpans: optional(list(span), "Replaces subtitle."),
+      property: optional(
+        boolean,
+        "The row states a fact about something: draw the title as a small secondary label, and the subtitle under it in normal size and colour.",
+      ),
       icon: optional(icon),
       value: optional(string),
       status: optional(status),
+      statusLeads: optional(
+        boolean,
+        "Draw the sign of the status before the title, where the icon goes, so the signs of a list stand in one column. Its label stays at the end of the row.",
+      ),
       badge: optional(string),
       disabled: optional(boolean),
       busy: optional(boolean),
       selected: optional(boolean),
       destructive: optional(boolean),
       external: optional(boolean, "Opens outside the application."),
+      expanded: optional(
+        boolean,
+        "Present when activating the row unfolds more of it in place, instead of leading elsewhere.",
+      ),
       maxLines: optional(integer, "Limit for the subtitle."),
+      progress: optional(number, "From 0 to 1: a thin bar under the subtitle."),
       menu: optional(list(menuItem)),
     },
     events: { activate: null, menu: string, link: string },
@@ -280,8 +296,12 @@ export const nodes = {
       status: optional(status),
       value: optional(string),
       expanded: required(boolean),
+      checked: optional(
+        boolean,
+        "Present when the item can be chosen together with others: a check box at the very start of the row, before the icon, that does not unfold it.",
+      ),
     },
-    events: { toggle: boolean },
+    events: { toggle: boolean, check: boolean },
     slots: ["children", "trailing"],
     edits: { property: "expanded", event: "toggle" },
   }),
@@ -352,6 +372,10 @@ export const nodes = {
       input: optional(
         oneOf("TextInput", "text", "secret", "number", "email", "url", "date", "time", "multiline"),
       ),
+      document: optional(
+        boolean,
+        "A multiline field that holds a whole text written in Markdown: monospaced, and tall enough to work in.",
+      ),
       disabled: optional(boolean),
       busy: optional(boolean),
       focus: optional(boolean, "Take the keyboard focus when it appears."),
@@ -419,7 +443,15 @@ export const nodes = {
   }),
   badge: node({
     doc: "A short label on an item.",
-    props: { text: required(string), tone: optional(textTone), icon: optional(icon) },
+    props: {
+      text: required(string),
+      tone: optional(textTone),
+      icon: optional(icon),
+      status: optional(
+        statusKind,
+        "The text names this state: draw the capsule, sign and colours that a row has for it. Replaces tone and icon.",
+      ),
+    },
     events: {},
     slots: [],
   }),
@@ -478,6 +510,10 @@ export const nodes = {
     doc: "What is happening or went wrong, and what the owner can do about it.",
     props: {
       kind: required(statusKind),
+      symbol: optional(
+        symbolName,
+        "Drawn in the accent colour in place of the sign of the kind, for a card that offers or asks something rather than warning.",
+      ),
       title: required(string),
       message: optional(string),
       detailsTitle: optional(string),
@@ -531,6 +567,10 @@ export const nodes = {
       label: optional(string),
       copyable: optional(boolean),
       wrap: optional(boolean),
+      compare: optional(
+        boolean,
+        "The owner reads it next to another screen: large monospaced characters with wide spacing, in the middle of the width. A copy button only when copyable is true.",
+      ),
     },
     events: { copy: null },
     slots: [],
@@ -578,6 +618,10 @@ export const nodes = {
       group: optional(string, "Heading shown when it differs from the item before."),
       icon: optional(icon),
       status: optional(status),
+      inside: optional(
+        boolean,
+        "It happened on the owner's own computers. Such items in a row share one shaded band, and the headings where it starts and ends are lines across the page.",
+      ),
       expanded: optional(boolean, "Present when the children can be hidden."),
     },
     events: { activate: null, toggle: boolean },
@@ -624,7 +668,14 @@ export const nodes = {
 
   landing: node({
     doc: "The start of something: the product mark, a title and what comes next, in the middle of the page. Taller content scrolls.",
-    props: { title: required(string), message: optional(string) },
+    props: {
+      title: required(string),
+      message: optional(string),
+      align: optional(
+        alignment,
+        "Only start differs: the mark, title, message and caption then begin at the left edge of the column that holds the children, which itself stays in the middle of the page.",
+      ),
+    },
     events: {},
     slots: ["caption", "children"],
   }),
@@ -687,8 +738,15 @@ export const nodes = {
       recording: optional(boolean),
       transcribing: optional(boolean),
       sending: optional(boolean, "An answer is under way and can be stopped."),
+      followUps: optional(
+        boolean,
+        "What is written while an answer is under way can be sent too, to wait for its end.",
+      ),
       disabled: optional(boolean),
-      focus: optional(boolean),
+      focus: optional(
+        number,
+        "Take the keyboard focus when it appears, and again each time this number changes.",
+      ),
     },
     events: {
       change: string,

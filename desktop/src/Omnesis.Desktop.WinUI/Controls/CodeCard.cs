@@ -62,6 +62,14 @@ internal sealed class CodeCard
 
     public CopyButton Copy { get; }
 
+    /// <summary>Draws the text large and spaced, to be read next to another screen.</summary>
+    public void Compare(bool compares)
+    {
+        text.FontSize = compares ? 24 : 13;
+        text.CharacterSpacing = compares ? 120 : 0;
+        text.TextAlignment = compares ? TextAlignment.Center : TextAlignment.Left;
+    }
+
     public void Show(string next, string? name, bool copyable, bool wrap)
     {
         if (text.Text != next) text.Text = next;

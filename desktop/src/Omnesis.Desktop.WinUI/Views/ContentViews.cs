@@ -138,11 +138,11 @@ internal sealed class ImageView : WinView<ImageProps>
         if (changes.Has(nameof(ImageProps.Asset)))
         {
             image.Source = assets.Find(props.Asset) is { } asset ? Pictures.Load(asset, LongestSide) : null;
-            if (props.Asset is null) Motion.Pulse(frame, 0.5f, TimeSpan.FromSeconds(1.6));
+            if (image.Source is null) Motion.Pulse(frame, 0.5f, TimeSpan.FromSeconds(1.6));
             else Motion.Stop(frame);
         }
 
-        frame.Wear(null, ("Background", props.Asset is null ? "OmnesisSelectedBrush" : "SubtleFillColorTransparentBrush"));
+        frame.Wear(null, ("Background", image.Source is null ? "OmnesisSelectedBrush" : "SubtleFillColorTransparentBrush"));
         frame.CornerRadius = new CornerRadius(props.Rounded == true ? 8 : 0);
         AutomationProperties.SetName(image, props.Description);
         AutomationProperties.SetName(button, props.Description);
@@ -182,25 +182,31 @@ internal sealed class BadgeView : WinView<BadgeProps>
 {
     private readonly IconImage icon;
     private readonly BadgeLabel badge;
+    private readonly StatusMark state = new();
+    private readonly Grid grid = new() { HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center };
 
     public BadgeView(Kit kit)
     {
         icon = new IconImage(kit.Assets, 12, 14);
         badge = new BadgeLabel(icon);
+        grid.Children.Add(badge.Element);
+        grid.Children.Add(state.Element);
     }
 
-    public override FrameworkElement Element => badge.Element;
+    public override FrameworkElement Element => grid;
 
     public override void Update(BadgeProps props, PropertyChanges changes)
     {
         icon.Show(props.Icon);
-        badge.Show(props.Text, props.Tone);
+        badge.Show(props.Status is null ? props.Text : null, props.Tone);
+        state.Show(props.Status is { } kind ? new Status { Kind = kind, Label = props.Text } : null);
     }
 }
 
 /// <summary>Icon, words and spinner of a button or a menu button.</summary>
 internal sealed class ButtonContent
 {
+    private const double LinkSide = 4;
     private readonly IconImage icon;
     private readonly BusyMark busy = new();
     private readonly TextBlock label = new() { TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
@@ -236,9 +242,11 @@ internal sealed class ButtonContent
         else button.Wear(resource);
         bool link = style == ButtonStyle.Link;
         bool pill = style == ButtonStyle.Pill;
+        // The words of a link line up with the text above it, and its surface under the pointer reaches past them.
+        button.Margin = new Thickness(link ? -LinkSide : 0, 0, 0, 0);
         button.MinHeight = link ? 0 : 32;
         button.MinWidth = onlyIcon ? 32 : 0;
-        if (link) button.ClearValue(Control.PaddingProperty);
+        if (link) button.Padding = new Thickness(LinkSide, 5, LinkSide, 6);
         else button.Padding = onlyIcon ? new Thickness(7) : pill ? new Thickness(14, 5, 14, 6) : new Thickness(11, 5, 11, 6);
         if (pill) button.CornerRadius = new CornerRadius(16);
         else button.ClearValue(Control.CornerRadiusProperty);
@@ -304,6 +312,9 @@ internal sealed class MenuButtonView : WinView<MenuButtonProps>
     private readonly FontIcon arrow = Symbols.NewIcon(SymbolName.ChevronDown, 10);
     private readonly ItemMenu menu;
 
+    /// <summary>The button is a sign alone.</summary>
+    public bool ShowsOnlyIcon { get; private set; }
+
     public MenuButtonView(MenuButtonEvents events, Kit kit)
     {
         content = new ButtonContent(kit);
@@ -319,6 +330,7 @@ internal sealed class MenuButtonView : WinView<MenuButtonProps>
     {
         Icon? icon = ButtonContent.IconOf(props.Symbol, props.Icon);
         content.Show(button, props.Title, icon, props.Style, props.IconOnly == true, props.Busy == true, selected: false, tooltip: null);
+        ShowsOnlyIcon = props.IconOnly == true && icon is not null;
         arrow.Show(props.IconOnly != true);
         button.IsEnabled = props.Disabled != true;
         if (changes.Has(nameof(MenuButtonProps.Items))) menu.Show(props.Items);
@@ -344,7 +356,10 @@ internal sealed class SearchFieldView : WinView<SearchFieldProps>
         panel.Children.Add(box);
         panel.Children.Add(busy.Element);
         panel.Children.Add(trailing.Panel);
-        box.TextChanged += (_, _) => TakeText();
+        TypedEventHandler<AutoSuggestBox, AutoSuggestBoxTextChangedEventArgs> changed = (_, _) => TakeText();
+        box.TextChanged += changed;
+        // It reports its last change after a moment, when the page may be gone and the field with it.
+        AtEnd(() => box.TextChanged -= changed);
         box.QuerySubmitted += (_, _) =>
         {
             // The field reports a change a little later than the key that made it, which can be after this one.
@@ -408,15 +423,17 @@ internal sealed class ChipsView : WinView<ChipsProps>
     public override void Update(ChipsProps props, PropertyChanges changes)
     {
         AutomationProperties.SetName(panel, props.Label);
-        foreach (ChipButton gone in chips.Where(chip => props.Items.All(item => item.Id != chip.Id)).ToArray())
+        // The id is what a press reports, so chips of one id are one chip.
+        Chip[] items = props.Items.DistinctBy(item => item.Id).ToArray();
+        foreach (ChipButton gone in chips.Where(chip => items.All(item => item.Id != chip.Id)).ToArray())
         {
             chips.Remove(gone);
             panel.Children.Remove(gone.Element);
         }
 
-        for (int index = 0; index < props.Items.Count; index++)
+        for (int index = 0; index < items.Length; index++)
         {
-            Chip item = props.Items[index];
+            Chip item = items[index];
             int at = chips.FindIndex(chip => chip.Id == item.Id);
             ChipButton chip = at < 0 ? new ChipButton(item.Id, kit, events) : chips[at];
             if (at >= 0) chips.RemoveAt(at);
@@ -525,7 +542,8 @@ internal sealed class EmptyView : WinView<EmptyProps>
 
     public override FrameworkElement Element => panel;
 
-    public override bool FillsPage => true;
+    /// <summary>In the middle when it is all that is there; below something else it follows that.</summary>
+    public override bool FillsPage => panel.Parent is Panel { Children.Count: 1 };
 
     public override void Update(EmptyProps props, PropertyChanges changes)
     {
@@ -558,14 +576,14 @@ internal sealed class LandingView : WinView<LandingProps>
     };
 
     private readonly PanelSlot caption = PanelSlot.Line(8);
+    private readonly Viewbox mark = Look.NewMark(112);
 
     public LandingView()
     {
-        Viewbox mark = Look.NewMark(72);
-        mark.Margin = new Thickness(0, 0, 0, 12);
+        // The drawing keeps an eighth of its side free all around, which would indent it from the title.
+        mark.Margin = new Thickness(-14, -14, -14, 0);
         AutomationProperties.SetAccessibilityView(mark, AccessibilityView.Raw);
-        title.TextAlignment = message.TextAlignment = TextAlignment.Center;
-        caption.Panel.HorizontalAlignment = HorizontalAlignment.Center;
+        children.Changed += PartComposer;
         caption.Panel.Margin = new Thickness(0, 4, 0, 0);
         StackPanel column = new() { Spacing = 8, MaxWidth = Width, VerticalAlignment = VerticalAlignment.Center, Padding = new Thickness(0, 24, 0, 48) };
         column.Children.Add(mark);
@@ -585,8 +603,21 @@ internal sealed class LandingView : WinView<LandingProps>
 
     public override void Update(LandingProps props, PropertyChanges changes)
     {
+        bool starts = props.Align == Alignment.Start;
+        title.TextAlignment = message.TextAlignment = starts ? TextAlignment.Left : TextAlignment.Center;
+        mark.HorizontalAlignment = caption.Panel.HorizontalAlignment = starts ? HorizontalAlignment.Left : HorizontalAlignment.Center;
         title.Text = props.Title;
         message.Show(props.Message);
+    }
+
+    /// <summary>Keeps a button apart from the composer under it, which it does not belong to.</summary>
+    private void PartComposer()
+    {
+        for (int index = 0; index < children.Children.Count; index++)
+        {
+            if (children.Children[index] is ComposerView composer)
+                composer.Element.Margin = new Thickness(0, index > 0 && children.Children[index - 1] is ButtonView ? 12 : 0, 0, 0);
+        }
     }
 
     protected override ISlot Slot(string name) => name switch
@@ -678,7 +709,8 @@ internal sealed class CodeView : WinView<CodeProps>
     public override void Update(CodeProps props, PropertyChanges changes)
     {
         title.Show(props.Label);
-        card.Show(props.Text, name: null, props.Copyable != false, props.Wrap == true);
+        card.Show(props.Text, name: null, props.Compare == true ? props.Copyable == true : props.Copyable != false, props.Wrap == true || props.Compare == true);
+        card.Compare(props.Compare == true);
     }
 
 #if AUTOMATION

@@ -21,6 +21,7 @@ export function signInCode(app: App, { stage }: AccountProgress): UiNode | undef
       name: "account-step-code",
       label: "Sign-in code",
       text: code,
+      compare: true,
       copyable: true,
       onCopy: () => app.run(app.call("copyText", { text: code })),
     }),

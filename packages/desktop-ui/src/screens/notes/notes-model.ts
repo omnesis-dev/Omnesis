@@ -27,7 +27,6 @@ const noteEntry = z.looseObject({
   surface: z.string().nullish(),
   deviceId: z.string().nullish(),
   transcription: z.string().nullish(),
-  transcribedAt: z.string().nullish(),
   agent: z
     .looseObject({
       state: z.string(),
