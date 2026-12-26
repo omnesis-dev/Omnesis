@@ -300,6 +300,11 @@ const registered = (host: Host, mode: Mode) =>
 const idOf = (mode: Mode) => `${typeOf(mode)}:shelf`;
 const adminPath = (mode: Mode) => `/admin/sources/${encodeURIComponent(idOf(mode))}`;
 
+/** Room for something to happen that must not. A slow machine only makes the check that follows weaker. */
+const aMoment = () =>
+  // stability-ok: nothing signals that an event stayed away, and no assertion needs this to be long enough
+  new Promise<void>((resolve) => setTimeout(resolve, 500));
+
 const read = <T>(file: string, run: (db: Database.Database) => T): T => {
   const db = new Database(file, { readonly: true });
   try {
@@ -479,7 +484,7 @@ describe("fetching older pictures, interrupted", () => {
     await runTo(alpha, mode, 2);
     await send("PATCH", adminPath(mode), { enabled: false });
     alpha.machine.release();
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    await aMoment();
     expect(copies(mode)).toBeLessThanOrEqual(3);
     await send("PATCH", adminPath(mode), { enabled: true });
     await registered(alpha, mode);
@@ -514,7 +519,7 @@ describe("fetching older pictures, interrupted", () => {
     await harness.json(adminPath(mode), { method: "DELETE" });
     alpha.machine.release();
     await vi.waitFor(() => expect(documents(mode)).toEqual([]), WAIT);
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    await aMoment();
     expect(documents(mode)).toEqual([]);
     const left = read(harness.getDbPath(), (db) =>
       db
@@ -558,7 +563,7 @@ describe.each(["replicated", "handoff"] as const)("shared by two machines: %s", 
     await reaches(mode, { state: "running", seen: 3, added: 3 });
     // The other one syncs meanwhile and leaves the pass alone.
     await syncNow(mode);
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    await aMoment();
     expect(other.machine.pages).toEqual([]);
 
     reader.collector.kill();
@@ -576,7 +581,7 @@ describe.each(["replicated", "handoff"] as const)("shared by two machines: %s", 
     await restartCollector(reader, mode);
     reader.machine.forget();
     await syncNow(mode);
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    await aMoment();
     expect(reader.machine.pages).toEqual([]);
     expect(reader.machine.syncs).not.toContain("all");
     expect(other.machine.syncs).not.toContain("all");
