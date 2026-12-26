@@ -12,6 +12,10 @@ export const sources = {
   "sources.resync.cancel": "取消",
   "sources.resync.confirmDelete": "删除并重新同步",
   "sources.resync.confirm": "重新同步",
+  "sources.resync.picturesTitle": "仅图片",
+  "sources.resync.picturesBody": "重新读取 {label} 中的图片，并添加缺少的图片。",
+  "sources.resync.pdfsTitle": "仅 PDF",
+  "sources.resync.pdfsBody": "重新读取 {label} 中的 PDF，并添加缺少的文字。",
   "sources.notices.problem": {
     "other": "{count} 个问题"
   },

@@ -105,9 +105,12 @@ const NO_DECISION_RE =
  * Classify a model id into the capability roles it can serve.
  *
  * Generative models serve every text-completion role: `agent`,
- * `privacy-reviewer`, `background-agent`, `watch-compiler`, `watch-judge` and
- * `entailment-verifier`, and `decision` (answered from the model's token
- * probabilities) unless the family reasons before answering. Those roles
+ * `privacy-reviewer`, `background-agent`, `watch-compiler`, `watch-judge`,
+ * `entailment-verifier` and `image-captioner`, and `decision` (answered from
+ * the model's token probabilities) unless the family reasons before answering.
+ * An id does not say whether a chat model reads pictures: `image-captioner` is
+ * narrowed by published modalities where they are known, and settled by asking
+ * the model about a picture when it is assigned. Those roles
  * deliberately offer exactly the models the Agent capability does; `embedder`,
  * `transcriber`, and `ocr` are exclusive.
  * Non-suggestable families (TTS / image / moderation / cross-encoder scorers)
@@ -135,6 +138,7 @@ export function classifyModelRoles(modelId: string): CapabilityRole[] {
     "watch-compiler",
     "watch-judge",
     "entailment-verifier",
+    "image-captioner",
     ...(NO_DECISION_RE.test(modelId) ? [] : (["decision"] as const)),
   ];
 }

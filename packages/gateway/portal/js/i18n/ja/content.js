@@ -65,6 +65,8 @@ export const content = {
   "content.docPreview.alt": "{title}のプレビュー",
   "content.docPreview.thisDocument": "このドキュメント",
   "content.docPreview.captured": "{ago}に取得したプレビュー",
+  "content.caption.title": "画像の説明",
+  "content.caption.byAi": "AIが作成（{model}）。間違っていることがあります。",
   "content.score.bm25": "BM25: #{rank}",
   "content.score.vec": "Vec: #{rank}",
   "content.score.time": "時間: #{rank}",

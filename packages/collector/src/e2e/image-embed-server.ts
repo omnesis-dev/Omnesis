@@ -16,7 +16,7 @@ export type Subject = (typeof SUBJECTS)[number];
 
 /** Colours of the plain squares a gateway checks a model with, told apart by their first pixel. */
 const COLOURS = ["red", "green", "blue", "yellow"] as const;
-function colourOf(png: Buffer): string {
+export function colourOf(png: Buffer): string {
   const at = png.indexOf("IDAT");
   const pixels = inflateSync(png.subarray(at + 4, at + 4 + png.readUInt32BE(at - 4)));
   const [r, g, b] = [pixels[1]! > 128, pixels[2]! > 128, pixels[3]! > 128];

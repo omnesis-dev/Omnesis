@@ -217,6 +217,62 @@ describe("image search", () => {
     );
   });
 
+  it("fetches older pictures one source at a time, and stops when asked", async () => {
+    const MAIL = "mail:maya@example.com";
+    const older = (sourceId: string, more: object) => ({
+      ...{ sourceId, narrow: true, state: "offered", seen: 0, added: 0 },
+      ...more,
+    });
+    const passes = (...olderPictures: object[]) => state({ olderPictures });
+    withImages(passes(older(PHOTOS, { narrow: false }), older(MAIL, { note: "may-miss-expired" })));
+    const resync = `/admin/sources/${PHOTOS}/resync`;
+    const cancel = `/admin/sources/${PHOTOS}/content-passes/pictures/cancel`;
+    const running = older(PHOTOS, { state: "running", seen: 1200, added: 1 });
+    tests.library.on("POST", resync, () => {
+      tests.library.on("GET", "/admin/image-search", passes(running));
+    });
+    tests.library.on("POST", cancel, () => {
+      tests.library.on("GET", "/admin/image-search", passes(older(PHOTOS, { state: "failed" })));
+    });
+    const { ui, page } = await open();
+    await page();
+    expect(ui.get("older-pictures").props.description).toContain("Nothing is deleted.");
+    expect(ui.get(`older-pictures-${PHOTOS}`).props.subtitle).toContain(
+      "The whole source is read again. This can take long.",
+    );
+    expect(ui.get(`older-pictures-${MAIL}`).props.subtitle).toBe(
+      "Pictures the service no longer keeps cannot be fetched.",
+    );
+    expect(ui.find("image-search-phones")).toBeUndefined();
+    expect(ui.get("older-pictures-phones").props.text).toContain("catch up by themselves");
+    // Opening the page starts nothing.
+    expect(tests.library.to("POST", resync)).toEqual([]);
+
+    await ui.act(`older-pictures-start-${PHOTOS}`);
+    expect(tests.library.to("POST", resync).map(({ body }) => body)).toEqual([
+      { mode: "in-place", content: "pictures" },
+    ]);
+    expect(ui.get(`older-pictures-${PHOTOS}`).props.subtitle).toBe(
+      "1,200 pictures checked, 1 added",
+    );
+    await ui.act(`older-pictures-stop-${PHOTOS}`);
+    expect(tests.library.to("POST", cancel)).toHaveLength(1);
+    expect(ui.get(`older-pictures-start-${PHOTOS}`).props.title).toMatch(/^Try again$/i);
+  });
+
+  it("says when older pictures could not be started", async () => {
+    withImages(state({ olderPictures: [{ sourceId: PHOTOS, state: "offered" }] }));
+    tests.library.on("POST", `/admin/sources/${PHOTOS}/resync`, () => {
+      throw refusal(500);
+    });
+    const { ui, page } = await open();
+    await page();
+    await ui.act(`older-pictures-start-${PHOTOS}`);
+    expect(ui.get("older-pictures-problem").props.title).toBe(
+      "This could not be started. Try again.",
+    );
+  });
+
   it("asks a library without image search only once", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
     withImages(() => {

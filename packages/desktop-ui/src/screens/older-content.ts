@@ -1,0 +1,8 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+/** Said wherever only the pictures or the PDFs of a source are read again. */
+export const KEEPS_EVERYTHING =
+  "Nothing is deleted. What can no longer be fetched keeps what Omnesis already read from it.";
+/** For a source that cannot find those without reading everything. */
+export const WHOLE_SOURCE = "The whole source is read again. This can take long.";

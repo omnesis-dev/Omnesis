@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import { join as fixtureJoin } from "node:path";
 import { tmpdir as fixtureTmpdir } from "node:os";
 import { describe, test, expect, afterEach } from "vitest";
+import { CAPTION_LABEL } from "../data/caption-view.js";
 import { createIndexDatabase, setIndexedDocument } from "../indexer/db.js";
 import { dedupeByContentHash } from "./dedupe.js";
 import { closeTempDb } from "./test-utils.js";
@@ -81,6 +82,21 @@ describe("dedupeByContentHash", () => {
       "two",
       "text",
     ]);
+  });
+
+  test("keeps pictures that read the same and whose descriptions differ", () => {
+    const db = newDb();
+    for (const id of ["kite", "boat", "copy"]) setIndexedDocument(db, id, "H1", 1);
+    const described = (id: string, score: number, text: string) => ({
+      ...makeResult(id, score),
+      chunkText: `${CAPTION_LABEL} ${text}`,
+    });
+    const results = [
+      described("kite", 0.9, "A red kite."),
+      described("boat", 0.8, "A blue boat."),
+      described("copy", 0.7, "A red kite."),
+    ];
+    expect(dedupeByContentHash(db, results, 10).map((r) => r.documentId)).toEqual(["kite", "boat"]);
   });
 
   test("respects limit after dedupe", () => {

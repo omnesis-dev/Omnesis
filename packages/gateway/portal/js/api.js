@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { t } from "./lib/i18n.js";
-import { offeredModes } from "./lib/resync-options.js";
+import { offeredContents, offeredModes } from "./lib/resync-options.js";
 import { clearScopeLabels } from "./components/source-filter-labels.js";
 
 import { portalDeviceName, portalInstallId } from "./lib/storage.js";
@@ -1418,23 +1418,29 @@ export const getSourceWatermark = (sourceId) =>
  * `{ ok, mode, scope: "source" | "stream" | "cursor", deviceIds, … }` —
  * `mode` is what was applied, `scope` the slice it applied to, `deviceIds`
  * the devices the sync command reached (empty when none is online; the sync
- * then waits for one). A refusal's `code` is DEVICE_NOT_MEMBER,
+ * then waits for one). `content` limits an in-place resync to a source's
+ * pictures or PDFs, where the source offers it. A refusal's `code` is DEVICE_NOT_MEMBER,
  * RESYNC_NOT_PER_DEVICE (a per-device resync on a source whose mode has no
  * per-device cursor) or RESYNC_PUSH_ONLY.
  */
-export async function resyncSource(sourceId, { deviceId, mode }) {
+export async function resyncSource(sourceId, { deviceId, mode, content }) {
   // A portal tab can outlive its gateway. Recheck before posting, including
   // when a filter editor starts a resync without opening the source dialog.
   const { items } = await getAdminSources();
   const source = items.find((row) => row.id === sourceId);
   const memberGone = deviceId !== undefined &&
     (!deviceId || !Array.isArray(source?.members) || !source.members.includes(deviceId));
-  if (memberGone || !offeredModes(source, deviceId).includes(mode))
+  if (memberGone || !offeredModes(source, deviceId).includes(mode) ||
+    (content && !offeredContents(source, deviceId).some((offer) => offer.content === content)))
     throw new Error(t("sources.resync.unavailable"));
   return request("POST", `/admin/sources/${encodeURIComponent(sourceId)}/resync`, {
-    body: deviceId ? { deviceId, mode } : { mode },
+    body: { ...(deviceId ? { deviceId } : {}), mode, ...(content ? { content } : {}) },
   });
 }
+
+/** Stop a source's resync of only its pictures or PDFs; what it brought stays. */
+export const cancelContentPass = (sourceId, content) =>
+  request("POST", `/admin/sources/${encodeURIComponent(sourceId)}/content-passes/${encodeURIComponent(content)}/cancel`, { body: {} });
 
 export const removeAdminSource = (sourceId) =>
   request("DELETE", `/admin/sources/${encodeURIComponent(sourceId)}`);
@@ -2030,6 +2036,10 @@ export const getModelsOverview = () => request("GET", "/admin/models");
 export const getImageSearch = () => request("GET", "/admin/image-search");
 /** Forget what the image model made of every kept copy and embed them all again. */
 export const reembedImages = () => request("POST", "/admin/image-search/reembed", { body: {} });
+/** Image descriptions: their state, and how many of the kept copies have one. */
+export const getImageCaptions = () => request("GET", "/admin/image-captions");
+/** Write the description of every kept copy again. */
+export const redescribeImages = () => request("POST", "/admin/image-captions/redescribe", { body: {} });
 /** Delete the small copies kept for one source; its documents stay. Returns `{ deleted }`. */
 export const deleteSourcePreviews = (sourceId) =>
   request("DELETE", "/documents/previews", { query: { sourceId } });

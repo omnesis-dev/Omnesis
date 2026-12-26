@@ -42,6 +42,7 @@ import {
 } from "../schemas/index.js";
 import { toRecentDocumentDto, toListedDocumentDto } from "../dto/document-dto.js";
 import { assertExternalDocumentWrite, isGatewayInternalSource } from "../../internal-sources.js";
+import { withCaptionsOnRows } from "../../data/caption-view.js";
 import { documentsMetadataCodec, syncStateCursorCodec } from "../../data/json-columns.js";
 import { documentIdPrefixFilter, likePrefixSeek } from "../../data/like-prefix-seek.js";
 import { getExtractedDatesForDocument } from "../../enrichment/dates/storage.js";
@@ -50,13 +51,14 @@ import { getSourceDocumentProfile } from "../../data/repositories/SourceDocument
 import { BadRequestError, NotFoundError } from "../errors.js";
 import { filterListDigestsFor, publishFilterLists } from "../../access/filter-lists.js";
 import { sourceFilterIndexingActive } from "../../access/filter-indexing.js";
+import { withPreviews } from "../../previews/attach.js";
 import { decodePageCursor, encodePageCursor } from "../pagination-cursor.js";
 import { documentsRateLimiter } from "../../rate-limit.js";
 import { credentialRateLimitKey, isLoopbackRequest } from "./admin/internals.js";
 import type { RouteApp } from "./types.js";
 import type { DocumentService } from "../services/DocumentService.js";
 import type { DocumentPreviewService } from "../../previews/service.js";
-import type { DocumentPreviewRef } from "../../previews/store.js";
+import type { InboundRef, OutboundRef } from "../../data/repositories/DocumentLinksRepository.js";
 import type { SourceService } from "../services/SourceService.js";
 import type { WriteGate } from "../../write-gate.js";
 import type { AnalyticsRecentCursor } from "../../analytics-db.js";
@@ -654,7 +656,7 @@ export function mountDocumentCoreRoutes(app: RouteApp, deps: DocumentRoutesDeps)
           // choice: internal sources have no sync that could bring a
           // document back, so deletion is a single action.
           internal: isGatewayInternalSource(sourceId),
-          documents: withPreviews(result.items.map(toRecentDocumentDto), previews),
+          documents: withPreviews(result.items.map(toRecentDocumentDto), previews, ownId),
           pageInfo: buildPage([], {
             hasMore: result.hasMore,
             limit,
@@ -870,7 +872,7 @@ export function mountDocumentCoreRoutes(app: RouteApp, deps: DocumentRoutesDeps)
       )
       .all(...unique) as Array<Record<string, unknown>>;
     const docs: Record<string, Record<string, unknown>> = {};
-    for (const row of rows) {
+    for (const row of summary ? rows : withCaptionsOnRows(db, rows)) {
       if (isKnowledgeDocumentReadable(db, row.id as string, row.source_id as string))
         docs[row.id as string] = row;
     }
@@ -898,7 +900,10 @@ export function mountDocumentRefsRoute(
     if (matches.length > 1) throw new BadRequestError("Ambiguous ID prefix", { matches });
 
     const refs = documentService.getRefs(matches[0]!);
-    return c.json(refs);
+    return c.json({
+      outbound: withPreviews(refs.outbound, previews, linkedDocumentId),
+      inbound: withPreviews(refs.inbound, previews, linkedDocumentId),
+    });
   });
 
   for (const direction of ["inbound", "outbound"] as const) {
@@ -937,7 +942,8 @@ export function mountDocumentRefsRoute(
               sortId: page.lastSortId,
             })
           : undefined;
-      return c.json(buildPage(page.items, { hasMore: page.hasMore, limit, nextCursor }));
+      const items = withPreviews(page.items, previews, linkedDocumentId);
+      return c.json(buildPage(items, { hasMore: page.hasMore, limit, nextCursor }));
     });
   }
 
@@ -1056,7 +1062,10 @@ export function mountDocumentRefsRoute(
       limit: Number.isFinite(limit) ? limit : undefined,
       cursor: cursorRaw ?? null,
     });
-    return c.json(result);
+    return c.json({
+      ...result,
+      edges: withPreviews(result.edges, previews, (edge) => edge.otherDocId),
+    });
   });
 
   /**
@@ -1154,7 +1163,7 @@ export function mountDocumentRefsRoute(
       };
     });
 
-    return c.json({ attachments: withPreviews(children, previews) });
+    return c.json({ attachments: withPreviews(children, previews, ownId) });
   });
 
   app.get("/links/stats", scope.read(), (c) => {
@@ -1163,18 +1172,11 @@ export function mountDocumentRefsRoute(
   });
 }
 
-/** Attach each document's `preview` where it has one; documents without one are unchanged. */
-function withPreviews<T extends { id: string }>(
-  documents: T[],
-  previews: DocumentPreviewService | undefined,
-): Array<T & { preview?: DocumentPreviewRef }> {
-  if (!previews || documents.length === 0) return documents;
-  const refs = previews.refsFor(documents.map((document) => document.id));
-  return documents.map((document) => {
-    const preview = refs.get(document.id);
-    return preview ? { ...document, preview } : document;
-  });
-}
+const ownId = (row: { id: string }): string => row.id;
+
+/** The document at the other end of a link; an unresolved link names none. */
+const linkedDocumentId = (ref: InboundRef | OutboundRef): string | null =>
+  "targetDocId" in ref ? ref.targetDocId : ref.sourceDocId;
 
 /**
  * The `/documents/:id` greedy GET. MUST be registered AFTER /documents/list,
@@ -1225,7 +1227,7 @@ export function mountDocumentByIdRoute(
         ? getSourceDocumentProfile(db, sourceTypeOf(row.source_id as string))?.items?.noun
         : undefined;
       return {
-        ...row,
+        ...withCaptionsOnRows(db, [row], () => items !== undefined)[0]!,
         internal: isGatewayInternalSource(typeof row.source_id === "string" ? row.source_id : ""),
         ...(preview ? { preview } : {}),
         ...(items ? { items } : {}),

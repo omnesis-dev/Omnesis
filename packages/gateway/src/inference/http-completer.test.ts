@@ -99,6 +99,52 @@ describe("HttpCompleter.complete — success", () => {
     expect(capturedBody.reasoning_effort).toBeUndefined();
   });
 
+  it.each([
+    [
+      "chat-completions",
+      {
+        messages: [
+          {
+            role: "user",
+            content: [
+              { type: "image_url", image_url: { url: "data:image/jpeg;base64,AQID" } },
+              { type: "text", text: "describe" },
+            ],
+          },
+        ],
+      },
+    ],
+    [
+      "responses",
+      {
+        input: [
+          {
+            role: "user",
+            content: [
+              { type: "input_image", image_url: "data:image/jpeg;base64,AQID" },
+              { type: "input_text", text: "describe" },
+            ],
+          },
+        ],
+      },
+    ],
+  ] as const)("sends pictures inline over %s", async (protocol, expected) => {
+    let body: unknown;
+    mockFetch((_url, init) => {
+      body = JSON.parse(init.body as string);
+      return protocol === "responses"
+        ? new Response(JSON.stringify({ output_text: "a pier" }))
+        : completionResponse("a pier");
+    });
+    const completer = new HttpCompleter({ baseUrl: FAKE_URL, model: FAKE_MODEL, protocol });
+    await expect(
+      completer.complete("describe", {
+        images: [{ bytes: new Uint8Array([1, 2, 3]), mimeType: "image/jpeg" }],
+      }),
+    ).resolves.toBe("a pier");
+    expect(body).toMatchObject(expected);
+  });
+
   it("honors an explicitly pinned chat-completions protocol on OpenAI", async () => {
     let capturedUrl = "";
     mockFetch((url) => {

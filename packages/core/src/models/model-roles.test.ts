@@ -11,6 +11,7 @@ const GENERATIVE_ROLES = [
   "watch-compiler",
   "watch-judge",
   "entailment-verifier",
+  "image-captioner",
   "decision",
 ];
 

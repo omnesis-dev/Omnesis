@@ -6,6 +6,7 @@ import { ui, type UiNode } from "../runtime/element.js";
 import { Model } from "../runtime/model.js";
 import { isAbort } from "./api.js";
 import type { App } from "../app/app.js";
+import type { Icon } from "../protocol/shapes.js";
 
 export const previewRef = z.looseObject({
   url: z.string(),
@@ -60,6 +61,12 @@ export class Pictures extends Model {
 
   failed(preview: PreviewRef): boolean {
     return this.#failed.has(identifier(preview));
+  }
+
+  /** The picture in the place of a row's icon, once it is there, so the row keeps its height. */
+  icon(preview: PreviewRef | null | undefined, otherwise: Icon): Icon {
+    const asset = preview ? this.asset(preview) : undefined;
+    return asset === undefined ? otherwise : { asset, symbol: otherwise.symbol ?? "image" };
   }
 
   /** The picture at the end of an item's row; undefined for an item without one. */

@@ -181,6 +181,7 @@ import { registerWebPreviewAdmission } from "./sources/web/preview-admission.js"
 import { DocumentPreviewService } from "./previews/service.js";
 import { cascadeDeletedDocuments } from "./document-deletion-cascade.js";
 import { createDeclaredPreviewAdmission } from "./previews/declared-admission.js";
+import { mountImageCaptionRoutes } from "./http/routes/admin/image-captions.js";
 import { mountImageSearchRoutes } from "./http/routes/admin/image-search.js";
 import { mountDocumentPreviewRoutes } from "./http/routes/document-previews.js";
 import { getOwnedWebDomains } from "./owned-web-domains.js";
@@ -269,6 +270,7 @@ import type { SqlQueryRunner } from "./sql-query-runner.js";
 import type { TlsLifecyclePort } from "./http/routes/admin/internals.js";
 import type { AgentCertificateTrust } from "./tls-lifecycle/agent-trust.js";
 import type { DocumentPreviewStore } from "./previews/store.js";
+import type { ImageCaptionService } from "./image-captions/service.js";
 import type { ImageSearchService } from "./image-search/service.js";
 import type { PushPlan } from "@omnesis/core/push";
 import type Database from "better-sqlite3";
@@ -366,6 +368,8 @@ export function createServer(
     previewStore?: DocumentPreviewStore;
     /** Image search over the preview store; absent with it. */
     imageSearch?: ImageSearchService;
+    /** Image descriptions over the same store; absent with it. */
+    imageCaptions?: ImageCaptionService;
     /**
      * Optional background-jobs registry.
      */
@@ -1816,6 +1820,7 @@ export function createServer(
     getWatchCompilerStatus: opts?.getWatchCompilerStatus,
     getDictationStatus: opts?.getDictationStatus,
     ...(opts?.imageSearch ? { imageSearch: opts.imageSearch } : {}),
+    ...(opts?.imageCaptions ? { imageCaptions: opts.imageCaptions } : {}),
     getWatchCaptureStatus: () => watchRouting.status(),
     getCaptureStatus: () => captureRouting.status(),
     getNoteAgentStatus: opts?.getNoteAgentStatus,
@@ -2271,6 +2276,7 @@ export function createServer(
   if (opts?.imageSearch) {
     mountImageSearchRoutes(app, opts.imageSearch, () => sourceService.olderPictures());
   }
+  if (opts?.imageCaptions) mountImageCaptionRoutes(app, opts.imageCaptions);
 
   // Documents core (CRUD, count/stats/recent, list/ids/exists).
   mountDocumentCoreRoutes(app, {
@@ -2702,6 +2708,7 @@ export function createServer(
     browserFind,
     new BrowserFindStreamService({
       authority: browserFind,
+      ...(previewService ? { previews: previewService } : {}),
       runner: new FindSearchService({
         searchPipeline: opts?.searchPipeline,
         getDecision: opts?.getDecision ?? (() => null),

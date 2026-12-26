@@ -14,6 +14,7 @@ import {
 } from "./ai-choices.js";
 import { CapabilityScreen } from "./ai-capability.js";
 import { AiServicesScreen, openService } from "./ai-services.js";
+import { CAPTION_ROLE, descriptionProgress } from "./ai-descriptions.js";
 import { IMAGE_ROLE, imageProgress } from "./ai-images.js";
 import { BUILT_IN, usesBuiltIn } from "./ai-native.js";
 import { privateMark, serviceIcon } from "./ai-marks.js";
@@ -104,6 +105,8 @@ export class AiPanel extends Panel {
       title: words.title,
       subtitle:
         (capability.role === IMAGE_ROLE && imageProgress(this.#app, this.#ai.images.state)) ||
+        (capability.role === CAPTION_ROLE &&
+          descriptionProgress(this.#app, this.#ai.descriptions.state)) ||
         (follows ? USES_AGENT : words.detail),
       icon: display?.configured ? this.#ai.icon(display.providerId) : { symbol: words.symbol },
       value:

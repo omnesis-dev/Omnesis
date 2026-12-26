@@ -27,7 +27,8 @@ import { t } from "../lib/i18n.js";
  *   what can be resynced, the whole source first. A single entry is not drawn.
  * @param {(scope: object) => {modes: Array<{id: string, title: string, body: string, note: string|null}>, footnote: string|null}} props.optionsFor —
  *   the modes one scope offers (`resyncOptions`).
- * @param {(choice: {scopeId: string, mode: string}) => void} props.onConfirm
+ * @param {(choice: {scopeId: string, mode: string, content?: string}) => void} props.onConfirm —
+ *   `content` when only the pictures or PDFs are read again, always in place.
  * @param {() => void} props.onCancel
  */
 export function ResyncModal({ title, scopes, optionsFor, onConfirm, onCancel }) {
@@ -46,6 +47,11 @@ export function ResyncModal({ title, scopes, optionsFor, onConfirm, onCancel }) 
     if (invalidated) onCancel?.();
     else if (chosenMode === RESYNC_FROM_SCRATCH && mode !== chosenMode) setChosenMode(null);
   }, [invalidated, onCancel, chosenMode, mode]);
+  const confirm = () => {
+    if (!scope || !mode) return;
+    const { content } = modes.find((m) => m.id === mode);
+    onConfirm?.({ scopeId: scope.id, ...(content ? { mode: RESYNC_IN_PLACE, content } : { mode }) });
+  };
   const cancelRef = useRef(null);
 
   const modalRef = useRef(null);
@@ -126,7 +132,7 @@ export function ResyncModal({ title, scopes, optionsFor, onConfirm, onCancel }) 
             type="button"
             class="btn-primary ${mode === RESYNC_FROM_SCRATCH ? "danger" : ""}"
             disabled=${!scope || !mode}
-            onClick=${() => scope && mode && onConfirm?.({ scopeId: scope.id, mode })}
+            onClick=${confirm}
           >
             ${mode === RESYNC_FROM_SCRATCH ? t("sources.resync.confirmDelete") : t("sources.resync.confirm")}
           </button>

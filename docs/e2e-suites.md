@@ -24,6 +24,8 @@ One suite, or one group of related suites, per entry, each on its own line, so t
 
 - `image-search.e2e.test.ts` (on `MultiCollectorHarness` with two paired phones hosting one partitioned photo source and a loopback model server that embeds pictures and words: small copies are kept and nothing is embedded until a model is assigned; a photo whose text names nothing is found by what it shows, marked `imageMatch`, and an ordinary search brings up none; a photo arriving later is found; a changed model re-reads the kept copies while the previous one keeps answering; a restart asks the model about no picture again; reading all again; one phone deleting its copies leaves its photos and the other phone's copies; text results survive the model server going away).
 
+- `image-captions.e2e.test.ts` (on `MultiCollectorHarness` with a loopback chat server that names the colour of the picture it is sent: nothing is described until the role is assigned and a model that cannot see pictures is refused; a photo whose text names nothing becomes findable by words only its description holds, and an external agent's search and fetch return that description labelled as written by AI; the source sending the document again changes nothing; a replaced picture is described anew and no longer found by the old words; a restart asks about no picture again while describing all again asks about each; deleting the copies and clearing the role keep the descriptions).
+
 - `link-extraction.e2e.test.ts` (asserts linkBackfill + linkStatsRefresh populate `document_links` + `link_stats`).
 
 - `people-graph.e2e.test.ts` (asserts interactionScoresRefresh fires, mergeRulesEval propagates user-issued merges, autoDetect endpoint stays healthy).

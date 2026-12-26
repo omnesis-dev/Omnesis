@@ -17,7 +17,26 @@ import {
   type OneShotCapabilities,
 } from "./anthropic-messages.js";
 import type Anthropic from "@anthropic-ai/sdk";
-import type { CompleteCapability } from "@omnesis/core";
+import type { CompleteCapability, CompletionImage, CompletionOptions } from "@omnesis/core";
+
+/** The user turn: plain text, or pictures followed by the text about them. */
+function userContent(
+  prompt: string,
+  images: readonly CompletionImage[],
+): string | Anthropic.ContentBlockParam[] {
+  if (images.length === 0) return prompt;
+  return [
+    ...images.map((image): Anthropic.ImageBlockParam => ({
+      type: "image",
+      source: {
+        type: "base64",
+        media_type: image.mimeType as Anthropic.Base64ImageSource["media_type"],
+        data: Buffer.from(image.bytes).toString("base64"),
+      },
+    })),
+    { type: "text", text: prompt },
+  ];
+}
 
 export class AnthropicCompleter implements CompleteCapability {
   readonly name = "anthropic";
@@ -33,26 +52,16 @@ export class AnthropicCompleter implements CompleteCapability {
     this.oneShot = new AnthropicOneShot(capabilities);
   }
 
-  async complete(
-    prompt: string,
-    opts?: {
-      maxTokens?: number;
-      temperature?: number;
-      stop?: readonly string[];
-    },
-  ): Promise<string> {
+  async complete(prompt: string, opts?: CompletionOptions): Promise<string> {
     return (await this.completeWithUsage(prompt, opts)).text;
   }
 
   /** The reply and the tokens it cost, so a caller can record its spend. */
   async completeWithUsage(
     prompt: string,
-    opts?: {
-      maxTokens?: number;
-      temperature?: number;
-      stop?: readonly string[];
-    },
+    opts?: CompletionOptions,
   ): Promise<{ text: string; usage: { promptTokens: number; completionTokens: number } | null }> {
+    opts?.signal?.throwIfAborted();
     const request = {
       model: this.modelId,
       max_tokens: opts?.maxTokens ?? 150,
@@ -60,11 +69,14 @@ export class AnthropicCompleter implements CompleteCapability {
       // request outright past that, so truncate rather than fail a call whose
       // caller legitimately passed more.
       ...(opts?.stop && opts.stop.length > 0 ? { stop_sequences: [...opts.stop].slice(0, 4) } : {}),
-      messages: [{ role: "user" as const, content: prompt }],
+      messages: [{ role: "user" as const, content: userContent(prompt, opts?.images ?? []) }],
     };
     const response = await this.oneShot.send((shape) =>
       this.temperature.send(opts?.temperature ?? 0.3, (temperature) =>
-        this.client.messages.create(withTemperature(applyShape(request, shape), temperature)),
+        this.client.messages.create(
+          withTemperature(applyShape(request, shape), temperature),
+          ...(opts?.signal ? [{ signal: opts.signal }] : []),
+        ),
       ),
     );
     const usage = response.usage

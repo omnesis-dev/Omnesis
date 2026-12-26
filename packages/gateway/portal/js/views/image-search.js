@@ -15,6 +15,7 @@ import { t } from "../lib/i18n.js";
 import { formatNumber } from "../lib/locale-format.js";
 import { formatBytes } from "../lib/model-format.js";
 import { sourceAccountOf } from "../lib/source-id.js";
+import { OlderPictures } from "./older-pictures.js";
 
 const SETUP_DOCS_URL = "https://omnesis.dev/docs/operating#image-search";
 
@@ -123,11 +124,12 @@ function usePushedSources() {
   return ids;
 }
 
-export function ImageSearchSection({ imageSearch, assignmentReason = null }) {
+/** `keepsDescriptions` says the gateway writes descriptions, which outlive the copies they came from. */
+export function ImageSearchSection({ imageSearch, assignmentReason = null, keepsDescriptions = false }) {
   const { status, failed, refresh } = imageSearch;
   const [asking, setAsking] = useState(null); // null | { kind: "reembed" } | { kind: "delete", source }
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState(null); // { error: boolean, text }
+  const [message, setMessage] = useState(null); // { error: boolean, text, whileState? }
   const pushed = usePushedSources();
 
   if (!status) {
@@ -135,12 +137,13 @@ export function ImageSearchSection({ imageSearch, assignmentReason = null }) {
       ${failed ? html`<div class="cap-detail-warn" role="alert">${t("settings.models.image.loadError")}</div>` : null}`;
   }
 
-  const run = async (work, errorText) => {
+  /** `whileState` is the only state in which what `work` says is still true. */
+  const run = async (work, errorText, whileState) => {
     setAsking(null);
     setBusy(true);
     setMessage(null);
     try {
-      setMessage({ error: false, text: await work() });
+      setMessage({ error: false, text: await work(), whileState });
       await refresh();
     } catch (error) {
       setMessage({ error: true, text: error?.serverMessage ?? errorText });
@@ -151,7 +154,7 @@ export function ImageSearchSection({ imageSearch, assignmentReason = null }) {
   const reembed = () => run(async () => {
     await reembedImages();
     return t("settings.models.image.reembedStarted");
-  }, t("settings.models.image.reembedError"));
+  }, t("settings.models.image.reembedError"), "indexing");
   const deleteCopies = (source) => run(async () => {
     const { deleted } = await deleteSourcePreviews(source.sourceId);
     return t("settings.models.image.deleted", { count: deleted, images: formatNumber(deleted) });
@@ -162,14 +165,18 @@ export function ImageSearchSection({ imageSearch, assignmentReason = null }) {
     ${status.state === "off"
       ? html`<${Explanation} />`
       : html`<${Status} status=${status} assignmentReason=${assignmentReason} busy=${busy} onReembed=${() => setAsking({ kind: "reembed" })} />`}
-    ${message ? html`<div class=${message.error ? "cap-detail-warn" : "cap-detail-hint"} role=${message.error ? "alert" : "status"}>${message.text}</div>` : null}
+    ${message && (!message.whileState || message.whileState === status?.state) ? html`<div class=${message.error ? "cap-detail-warn" : "cap-detail-hint"} role=${message.error ? "alert" : "status"}>${message.text}</div>` : null}
     <${Copies} status=${status} busy=${busy} onDelete=${(source) => setAsking({ kind: "delete", source })} />
-    <p class="cap-detail-hint">${t("settings.models.image.phonePhotos")}</p>
+    <${OlderPictures} imageSearch=${imageSearch} />
+    ${status.olderPictures ? null : html`<p class="cap-detail-hint">${t("settings.models.image.phonePhotos")}</p>`}
     <${ConfirmModal}
       open=${asking !== null}
       title=${deleting ? t("settings.models.image.deleteTitle", { source: sourceLabel(deleting.sourceId) }) : t("settings.models.image.reembedTitle")}
       body=${deleting
-        ? t(pushed.has(deleting.sourceId) ? "settings.models.image.deleteBodyDevice" : "settings.models.image.deleteBody")
+        ? [
+            t(pushed.has(deleting.sourceId) ? "settings.models.image.deleteBodyDevice" : "settings.models.image.deleteBody"),
+            keepsDescriptions ? t("settings.models.caption.deleteKeeps") : null,
+          ].filter(Boolean).join(" ")
         : t("settings.models.image.reembedBody")}
       confirmLabel=${deleting ? t("settings.models.image.delete") : t("settings.models.image.reembedConfirm")}
       cancelLabel=${t("settings.models.keyForm.cancel")}

@@ -28,7 +28,7 @@
  */
 
 import { z } from "zod";
-import { MULTI_DEVICE_MODES } from "@omnesis/types";
+import { MULTI_DEVICE_MODES, isDeviceCaptionPrefix } from "@omnesis/types";
 import { connectionPathSchema } from "./connection-path.js";
 import { sourceContractWireRangeSchema } from "./source-contract-wire.js";
 import {
@@ -107,6 +107,9 @@ const deviceCapabilitySchema = z
     hostableSourceTypes: z.array(sourceTypeSchema).optional(),
     pushBasedSourceTypes: z.array(sourceTypeSchema).optional(),
     multiDeviceModes: z.record(sourceTypeSchema, z.enum(MULTI_DEVICE_MODES)).optional(),
+    deviceCaptions: z
+      .record(sourceTypeSchema, z.object({ linePrefix: z.string().refine(isDeviceCaptionPrefix) }))
+      .optional(),
     // Lenient on purpose: a content or a note a newer collector names must
     // not fail its hello; the gateway reads the ones it knows.
     resyncContents: z

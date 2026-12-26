@@ -1093,7 +1093,7 @@ describe("CodexRuntimeService parsers", () => {
         expect(status.models).toEqual(["gpt-example-frontier"]);
         expect(status.modelRoles).toEqual({
           "gpt-example-frontier": CODEX_SUPPORTED_ROLES.filter(
-            (role) => !textOnly || role !== "ocr",
+            (role) => !textOnly || (role !== "ocr" && role !== "image-captioner"),
           ),
         });
         await service.dispose();

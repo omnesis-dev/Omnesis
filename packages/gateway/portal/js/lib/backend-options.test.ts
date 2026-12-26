@@ -49,6 +49,11 @@ describe("runtimes of the gateway's operating system", () => {
 });
 
 describe("buildModelPickerOptions", () => {
+  it("image descriptions: Anthropic, and never the bundled chat models, which read no pictures", () => {
+    const kinds = buildModelPickerOptions(overview(), "image-captioner").map((o: { kind: string }) => o.kind);
+    expect(kinds).toEqual(["preset", "preset", "anthropic", "add-custom"]);
+  });
+
   it("keeps a custom backend key for selection while using its catalog serving-provider logo", () => {
     const data = overview({
       inference: { backends: { "custom-host": { type: "http", status: "ok", modelRoles: { "gpt-example": ["agent"] } } } },

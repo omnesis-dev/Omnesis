@@ -62,6 +62,7 @@ import { addInventoryFullRead } from "./migration-inventory-full-read.js";
 import { createWatchActivityByWatchIndexes } from "./migration-watch-activity-by-watch.js";
 import { KEYED_SCHEMA_VERSION } from "./schema-version.js";
 import { createDocumentDeletionsTable } from "./document-deletions.js";
+import { createDocumentCaptionsTable } from "./document-captions.js";
 import { createDocumentItemTables } from "./document-items.js";
 import type { Db } from "./types.js";
 
@@ -404,6 +405,12 @@ export const KEYED_MIGRATIONS: readonly KeyedMigration[] = [
       "store the names each record's mentions carry, for searches of the filter people picker",
     invalidatesSourceCursors: false,
     up: createDocumentFilterNamesTable,
+  },
+  {
+    key: "2026-12-26-document-captions",
+    description: "store the descriptions the image-captioner model writes of pictures",
+    invalidatesSourceCursors: false,
+    up: createDocumentCaptionsTable,
   },
   {
     // The offers it writes name sources that hold documents by then; a source

@@ -10,6 +10,7 @@ import { sourceContractWireRangeSchema } from "@omnesis/core";
 import {
   DEVICE_KINDS,
   MULTI_DEVICE_MODES,
+  isDeviceCaptionPrefix,
   isValidScope,
   Scope,
   trySourceType,
@@ -59,6 +60,11 @@ const sourceTypeSchema = z.string().transform((s, ctx) => {
   return sourceType;
 });
 
+/** How a source marks the picture descriptions its device writes; see `DeviceCaptionMark`. */
+export const deviceCaptionMarkSchema = z.object({
+  linePrefix: z.string().refine(isDeviceCaptionPrefix, { message: "invalid line prefix" }),
+});
+
 /** Device capability — open record; collectors and native clients each carry their own shape. */
 export const deviceCapabilitySchema = z
   .object({
@@ -66,6 +72,7 @@ export const deviceCapabilitySchema = z
     hostableSourceTypes: z.array(sourceTypeSchema).optional(),
     pushBasedSourceTypes: z.array(sourceTypeSchema).optional(),
     multiDeviceModes: z.record(sourceTypeSchema, z.enum(MULTI_DEVICE_MODES)).optional(),
+    deviceCaptions: z.record(sourceTypeSchema, deviceCaptionMarkSchema).optional(),
     // Lenient on purpose: a content or a note a newer collector names must
     // not fail its hello; the gateway reads the ones it knows.
     resyncContents: z

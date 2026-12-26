@@ -23,6 +23,7 @@ import { isSafeUrlCanonicalizerPattern } from "../../known-url-pattern-safety.js
 import { accountDescriptorSchema } from "./account-descriptor.js";
 import {
   deviceCapabilitySchema,
+  deviceCaptionMarkSchema,
   deviceKindSchema,
   nonEmptyString,
   scopeArraySchema,
@@ -714,6 +715,7 @@ export const sourceDocumentProfilesBody = z.object({
         documentTypes: z.array(nonEmptyString).optional(),
         personRoles: z.array(z.enum(PERSON_ROLES)).optional(),
         metadataFields: z.array(documentMetadataFieldSpecSchema).optional(),
+        deviceCaption: deviceCaptionMarkSchema.optional(),
         // See `filter` on a field.
         personFilter: filterDeclarationSchema.optional(),
         items: z

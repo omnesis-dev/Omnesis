@@ -19,6 +19,7 @@
       "components/attachment-strip.js",
       "components/document-*.js",
       "components/facets.js",
+      "components/image-caption.js",
       "components/image-match-bar.js",
       "components/indexer-warming-card.js",
       "components/metadata-panel.js",

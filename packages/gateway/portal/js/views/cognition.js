@@ -40,6 +40,7 @@ import {
   getStatus,
   getCognitionTranscript,
 } from "../api.js";
+import { DocumentIcon } from "../components/document-icon.js";
 import { DevAnnotateButton } from "../components/dev-annotate-button.js";
 import { CalibrationTab } from "./cognition-calibration.js";
 import { InterestTab } from "./cognition-interest.js";
@@ -292,8 +293,8 @@ export function IdList({ kind, ids }) {
   </span>`;
 }
 
-// A linked document reference rendered as its source icon + title, still
-// linking to the doc page. The icon comes from the source registry via
+// A linked document reference rendered as its picture or source icon + title,
+// still linking to the doc page. The icon comes from the source registry via
 // `sourceIconUrl` (no hardcoded per-source glyphs); a doc whose enrichment
 // is missing — a deleted document, or a plain-string id — falls back to the
 // bare-id link, exactly like every other id in this view.
@@ -314,9 +315,12 @@ export function DocChip({ doc }) {
       navigate(href);
     }}
   >
-    ${iconUrl
-      ? html`<img class="source-icon" src=${iconUrl} alt=${sourceType} />`
-      : html`<span class="cognition-doc-icon-fallback" aria-hidden="true">📄</span>`}
+    <${DocumentIcon}
+      documentId=${id}
+      icon=${iconUrl
+        ? html`<img class="source-icon" src=${iconUrl} alt=${sourceType} />`
+        : html`<span class="cognition-doc-icon-fallback" aria-hidden="true">📄</span>`}
+    />
     <span class="cognition-doc-chip-title">${title}</span>
   </a>`;
 }

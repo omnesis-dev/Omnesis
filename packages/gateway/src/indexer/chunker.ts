@@ -7,6 +7,7 @@
  */
 
 import { deriveAuthor, readConversationTurns, renderConversationTurn } from "@omnesis/core";
+import { CAPTION_LABEL } from "../data/caption-view.js";
 import { normalizeContent } from "./normalize.js";
 import { readChunkBoundaries } from "./chunk-boundaries.js";
 import { buildEmbeddingInput, buildEmbeddingPreamble } from "./embedding-input.js";
@@ -31,7 +32,23 @@ export class DocumentChunker implements Chunker {
     private overlap = DEFAULT_OVERLAP,
   ) {}
 
+  /** The body's chunks, then the description of the picture the document is, if it has one. */
   chunk(doc: IndexableDocument): Chunk[] {
+    const chunks = this.chunkBody(doc);
+    if (doc.caption) {
+      const preamble = this.buildPreamble(doc);
+      for (const text of this.mergeSegments([`${CAPTION_LABEL} ${doc.caption.text}`])) {
+        chunks.push({
+          index: chunks.length,
+          text,
+          embeddingInput: buildEmbeddingInput(preamble, text),
+        });
+      }
+    }
+    return chunks;
+  }
+
+  private chunkBody(doc: IndexableDocument): Chunk[] {
     const type = doc.metadata.documentType ?? "unknown";
     const preamble = this.buildPreamble(doc);
 

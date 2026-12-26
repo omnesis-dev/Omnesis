@@ -15,6 +15,7 @@ import {
 } from "@omnesis/core";
 import { validateConfig, type OmnesisConfig } from "@omnesis/config";
 import { managedRuntimeEnv } from "../testing/managed-runtime.js";
+import { probeImage } from "../image-search/dialects.js";
 import { InferenceRegistry } from "./registry.js";
 import type { LookupAddress } from "node:dns";
 import type { BackendStatus, CatalogEntry, Manifest } from "@omnesis/core";
@@ -519,6 +520,7 @@ describe("InferenceRegistry.resolve", () => {
     "watch-judge",
     "entailment-verifier",
     "ocr",
+    "image-captioner",
   ] as const)("supports Codex for %s and preserves remote-inference policy", (role) => {
     const reg = makeRegistry();
     reg.loadConfig(
@@ -1169,6 +1171,7 @@ describe("InferenceRegistry.getOverview", () => {
         "watch-compiler",
         "watch-judge",
         "entailment-verifier",
+        "image-captioner",
         "decision",
       ]);
       expect(roles["gpt-4o"]).toEqual([
@@ -1178,6 +1181,7 @@ describe("InferenceRegistry.getOverview", () => {
         "watch-compiler",
         "watch-judge",
         "entailment-verifier",
+        "image-captioner",
         "decision",
       ]);
       // Anything not served by the live probe is absent.
@@ -1269,6 +1273,7 @@ describe("InferenceRegistry.probeBackends", () => {
         "watch-compiler",
         "watch-judge",
         "entailment-verifier",
+        "image-captioner",
         "decision",
       ]);
     } finally {
@@ -1290,7 +1295,9 @@ describe("InferenceRegistry.probeBackends", () => {
         modalities:
           model === "picture-maker"
             ? { input: ["text"], output: ["image"] }
-            : { input: ["text"], output: ["text"] },
+            : model === "picture-reader"
+              ? { input: ["text", "image"], output: ["text"] }
+              : { input: ["text"], output: ["text"] },
         toolCall: model !== "text-only-judge",
         logoUrl: "/model-logos/example.svg",
       }),
@@ -1302,7 +1309,7 @@ describe("InferenceRegistry.probeBackends", () => {
     globalThis.fetch = async () =>
       new Response(
         JSON.stringify({
-          data: [{ id: "picture-maker" }, { id: "text-only-judge" }, { id: "unknown-model" }],
+          data: [{ id: "picture-maker" }, { id: "text-only-judge" }, { id: "picture-reader" }],
         }),
         { status: 200 },
       );
@@ -1312,7 +1319,8 @@ describe("InferenceRegistry.probeBackends", () => {
       expect(roles["picture-maker"]).toEqual([]);
       expect(roles["text-only-judge"]).not.toContain("agent");
       expect(roles["text-only-judge"]).toContain("entailment-verifier");
-      expect(roles["unknown-model"]).toContain("agent");
+      expect(roles["text-only-judge"]).not.toContain("image-captioner");
+      expect(roles["picture-reader"]).toEqual(expect.arrayContaining(["agent", "image-captioner"]));
     } finally {
       globalThis.fetch = originalFetch;
     }
@@ -2509,6 +2517,39 @@ describe("InferenceRegistry.verifyModel", () => {
     expect(resolved.reason).toBeUndefined();
     expect(reg.getOverview().backends["ollama"]!.verdicts).toBeUndefined();
     expect(reg.transcriberAwaitsVerification()).toBe(true);
+  });
+
+  it("vets an image-descriptions model by showing it pictures", async () => {
+    const reg = ollamaLike(["llava", "qwen3"]);
+    await reg.probeBackends();
+    const vet = (value: string) => reg.vetAssignment("image-captioner", value);
+    // This server answers 400 to a picture.
+    expect(await vet("ollama/qwen3")).toEqual({
+      ok: false,
+      reason: expect.stringMatching(
+        /^Backend "ollama" cannot describe pictures with qwen3: it does not accept pictures here \(HTTP 400\)/,
+      ),
+    });
+    const answering = (reply: (body: string) => Response) => {
+      globalThis.fetch = vi.fn(async (_url: string | URL, init?: RequestInit) =>
+        reply(String(init?.body)),
+      ) as unknown as typeof globalThis.fetch;
+    };
+    const says = (content: string) =>
+      jsonRes({ choices: [{ message: { content }, finish_reason: "stop" }] });
+    const blue = Buffer.from(probeImage([30, 60, 210]).bytes).toString("base64");
+    answering((body) => says(body.includes(blue) ? "Blue." : "Yellow"));
+    expect(await vet("ollama/llava")).toEqual({ ok: true });
+    // A server that drops the picture leaves the model to guess.
+    answering(() => says("Blue"));
+    expect(await vet("ollama/qwen3")).toMatchObject({
+      ok: false,
+      reason: expect.stringContaining("did not see the test pictures"),
+    });
+    answering(() => jsonRes({}, 503));
+    expect(await vet("ollama/llava")).toEqual({ ok: true });
+    expect(await vet("tesseract")).toMatchObject({ ok: false });
+    expect(await vet("local/qwen2.5-1.5b")).toMatchObject({ ok: false });
   });
 
   it("asks again after an unanswered probe, and stops once the backend answers", async () => {

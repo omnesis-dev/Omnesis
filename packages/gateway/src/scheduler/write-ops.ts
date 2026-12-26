@@ -506,6 +506,8 @@ const WRITE_OP_DEFS: readonly WriteOpDef[] = [
   { name: "live.recordVoiceUsage", priority: "background" },
   { name: "cognition.recordCognitionSpend", priority: "background" },
   { name: "cognition.recordDecision", priority: "background" },
+  { name: "captions.set", priority: "background" },
+  { name: "captions.hideReplaced", priority: "background" },
   // Loop/observation/notes mutations issued by the Brain's tools mid-run —
   // background like the rest: agent runs never contend with ingest.
   { name: "cognition.openLoopCreate", priority: "background" },

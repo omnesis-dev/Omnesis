@@ -389,12 +389,13 @@
         </p>
         <p>
           In the portal and the apps, a result whose document has a small image — a page screenshot,
-          a copy of a photo or picture attachment, a thumbnail of a video or PDF — shows it, as do a
-          source's recent list and the sources of an answer. A document page shows the files the
-          document carries as a row of tiles above its text, each with its thumbnail or a
-          placeholder for its file type and its filename. Selecting a tile opens the original where
-          the source keeps it; the small button on the tile opens the attachment's own document
-          page.
+          a copy of a photo or picture attachment, a thumbnail of a video or PDF — shows it in place
+          of its icon, as does every other row that names the document: recent lists, linked and
+          similar documents, the timeline, the sources of an answer and the documents a watch or an
+          agent used. A document page shows the files the document carries as a row of tiles above
+          its text, each with its thumbnail or a placeholder for its file type and its filename.
+          Selecting a tile opens the original where the source keeps it; the small button on the
+          tile opens the attachment's own document page.
         </p>
         <h3 id="image-search">Image search</h3>
         <p>
@@ -412,7 +413,23 @@
           apply to pictures as they do to text. Words that name a time, such as “last summer”,
           narrow by date and are not looked for in the picture. When the image model does not answer
           within three seconds, the search returns its text results. Agents get picture results too,
-          but read only the document's text: they can say that a photo matches, not describe it.
+          and show a picture by citing its document. They read only text: unless the picture has a
+          description, they can say that it matches, not what is in it.
+        </p>
+        <h3 id="image-descriptions">Image descriptions</h3>
+        <p>
+          With an <a href="operating#image-descriptions">image description model</a> assigned, each
+          picture also gets a short written description, which is searched like any other text of
+          its document: by keyword and by meaning. The agent and connected agents that may read the
+          document receive the description with it and can cite the picture for what it says. A
+          result found this way shows the matching passage of the description, labelled
+          <em>Image description (written by AI)</em>.
+        </p>
+        <p>
+          A description can be wrong, so it is kept apart from the document's own text and labelled
+          as written by AI wherever it is read; the document page and the source of an answer also
+          name the model. Document exports in JSONL carry it as a separate
+          <code>caption</code> field.
         </p>
         <h3 id="reading-a-document">Reading a document</h3>
         <p>
