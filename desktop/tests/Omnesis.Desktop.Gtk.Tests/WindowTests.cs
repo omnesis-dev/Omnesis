@@ -496,7 +496,7 @@ public sealed class WindowTests
         }
     }
 
-    private static (Kit Kit, GtkViewFactory Factory) Open()
+    internal static (Kit Kit, GtkViewFactory Factory) Open()
     {
         Adw.ApplicationWindow window = Adw.ApplicationWindow.New(Adw.Application.New(null, Gio.ApplicationFlags.NonUnique));
         Adw.ToastOverlay toasts = Adw.ToastOverlay.New();

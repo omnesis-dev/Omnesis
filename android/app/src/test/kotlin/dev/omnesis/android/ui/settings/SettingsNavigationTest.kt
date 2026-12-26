@@ -3,11 +3,13 @@
 
 package dev.omnesis.android.ui.settings
 
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.runtime.getValue
@@ -78,6 +80,26 @@ class SettingsNavigationTest {
             assertEquals(1, devicesOpened)
             assertEquals(1, policiesOpened)
         }
+    }
+
+    @Test
+    fun choosingALanguageShowsItOnTheRowAndClosesTheList() {
+        compose.setContent {
+            var language by remember { mutableStateOf<AppLanguageMode?>(AppLanguageMode.AUTO) }
+            OmnesisTheme(darkTheme = false) {
+                SettingsContent(
+                    gateway = null, connection = ConnectionState.Disconnected, mode = AppearanceMode.SYSTEM,
+                    appVersion = sampleAppVersion(), onClose = {}, onSetAppearance = {}, onSaveUrl = { null }, onUnpair = {},
+                    languageMode = language, onSetLanguage = { language = it },
+                )
+            }
+        }
+        compose.onNodeWithText("Language").performScrollTo().performClick()
+        // A touch does not reach a sheet's own window here, so the row is asked directly.
+        compose.onNodeWithText("Français").performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
+        compose.onNodeWithText("Deutsch").assertDoesNotExist()
+        compose.onNodeWithText("Français").assertExists()
     }
 
     private fun showGateway(accessOffered: Boolean, notices: GatewayNotices = GatewayNotices(), onCode: () -> Unit = {}, onUnpair: () -> Unit = {}) {

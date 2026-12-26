@@ -322,7 +322,29 @@ class MobileJourneyTest {
         return id to checkNotNull(gateway.finalShareReceipt(id))
     }
 
+    /**
+     * Settings → Language → Français → the app restarts its screen in French → back to
+     * the phone's own language. The system applies the choice, so only a device shows it.
+     */
+    @Test
+    fun choosingALanguageChangesTheApp() {
+        launchPaired()
+        tap("menu.toggle")
+        tap("menu.settings")
+        scrollToAndTap("Language")
+        scrollToAndTap("Français")
+        waitFor(hasText("Langue") and hasText("Français"), "Settings did not turn French with French as the choice")
+        scrollToAndTap("Langue")
+        scrollToAndTap("Auto")
+        waitFor(hasText("Language") and hasText("Auto"), "Settings did not return to the phone's language")
+    }
+
     // --- steps ---
+
+    private fun scrollToAndTap(text: String) {
+        waitFor(hasText(text), "\"$text\" never appeared")
+        compose.onAllNodes(hasText(text)).onFirst().performScrollTo().performClick()
+    }
 
     private fun setAirplaneMode(enabled: Boolean) {
         device.executeShellCommand("cmd connectivity airplane-mode ${if (enabled) "enable" else "disable"}")

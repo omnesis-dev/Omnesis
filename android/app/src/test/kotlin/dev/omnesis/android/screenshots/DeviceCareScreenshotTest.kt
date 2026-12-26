@@ -71,6 +71,7 @@ class DeviceCareScreenshotTest {
     @Test fun list_with_updates_and_trouble() = both("devices_care_list") {
         val devices = listOf(
             studio,
+            studio.copy(id = "dev-long", name = "northstar-workshop-build-server-0123456789", versionState = "current", updateDisposition = null),
             studio.copy(id = "dev-attic", name = "attic-pi", versionState = "current", version = "0.10.0", updateDisposition = null),
             studio.copy(id = "dev-loft", name = "loft-nuc", updateState = "dispatched", desiredVersion = "0.10.0", updateDisposition = null),
             studio.copy(id = "dev-old", name = "old-laptop", version = "0.5.0", versionState = "unsupported", updateDisposition = null),
