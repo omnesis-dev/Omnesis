@@ -55,7 +55,7 @@ struct DesktopChatSourcesView: View {
             }
         }
         .background(DesktopTheme.canvas)
-        .documentPictures(for: events.compactMap(\.openedDocumentId))
+        .documentPictures(for: events.compactMap(\.openedDocumentId), described: true)
     }
 
     private func accent(_ sourceId: String?) -> Color {

@@ -256,7 +256,7 @@ final class DesktopImageSearchTests: XCTestCase {
                 && !DesktopAccessibilityDriver.contains("Preview of Coast trip packing list", in: view)
                 && Self.askedForPictures(library, 2)
         }
-        XCTAssertEqual(library.fixture.requests.filter { $0.url?.path == "/documents/bulk" }.count, 2, "Once for each appearance drawn")
+        XCTAssertEqual(library.fixture.requests.filter { $0.url?.path == "/documents/bulk" }.count, 4, "Pictures, then their descriptions, for each appearance drawn")
     }
 
     // MARK: Fixture

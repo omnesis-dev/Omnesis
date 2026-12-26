@@ -23,6 +23,7 @@ private struct DesktopDocumentPicturesModifier: ViewModifier {
     @Environment(DesktopStore.self) private var store: DesktopStore?
     @Environment(\.documentPictures) private var given
     let documentIds: Set<String>
+    let described: Bool
     let context: DesktopAPIContext?
     @State private var found = DocumentPictures()
     @State private var asked: Set<String> = []
@@ -43,7 +44,7 @@ private struct DesktopDocumentPicturesModifier: ViewModifier {
         do {
             found = try await found.merging(context.perform { api in
                 try await SearchClient(baseURL: api.connection.url, token: api.connection.token, session: api.session)
-                    .documentPictures(ids: missing.sorted())
+                    .documentPictures(ids: missing.sorted(), described: described)
             })
         } catch {
             asked.subtract(missing)
@@ -52,8 +53,11 @@ private struct DesktopDocumentPicturesModifier: ViewModifier {
 }
 
 extension View {
-    func documentPictures(for documentIds: some Sequence<String>, context: DesktopAPIContext? = nil) -> some View {
-        modifier(DesktopDocumentPicturesModifier(documentIds: Set(documentIds), context: context))
+    /// `described` also asks what a model wrote about the pictures, for rows that show it.
+    func documentPictures(
+        for documentIds: some Sequence<String>, described: Bool = false, context: DesktopAPIContext? = nil
+    ) -> some View {
+        modifier(DesktopDocumentPicturesModifier(documentIds: Set(documentIds), described: described, context: context))
     }
 }
 

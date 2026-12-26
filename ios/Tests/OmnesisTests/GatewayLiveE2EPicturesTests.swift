@@ -39,7 +39,7 @@ final class GatewayLiveE2EPicturesTests: GatewayLiveE2ECase {
         let caption = try await search.getDocument(id: id).caption
         XCTAssertEqual(caption?.text, Self.description)
         XCTAssertEqual(caption?.model, "scripted-vision")
-        let pictures = try await search.documentPictures(ids: [id])
+        let pictures = try await search.documentPictures(ids: [id], described: true)
         XCTAssertNotNil(pictures.previews[id])
         XCTAssertEqual(pictures.captions[id]?.text, Self.description)
 

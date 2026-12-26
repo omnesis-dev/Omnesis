@@ -321,14 +321,62 @@ final class PictureWireTests: XCTestCase {
         XCTAssertNotNil(inbound.preview)
     }
 
-    func testTheBulkLookupBringsPicturesAndDescriptions() async throws {
-        let session = Session(["/documents/bulk": """
-        {"docs":{"photo-1":{"id":"photo-1","caption":{"text":"A lake.","model":"m"}},"mail-1":{"id":"mail-1"}}}
-        """])
-        let client = try SearchClient(
-            baseURL: XCTUnwrap(URL(string: "https://gateway.example.com:7600")), token: "read", session: session
-        )
-        let pictures = try await client.documentPictures(ids: ["photo-1", "mail-1"])
-        XCTAssertEqual(pictures, DocumentPictures(captions: ["photo-1": DocumentCaption(text: "A lake.", model: "m")]))
+    /// Answers as the gateway does: only the full reply carries what a model wrote.
+    private final class BulkGateway: URLSessionLike, @unchecked Sendable {
+        struct Asked: Decodable, Equatable {
+            let ids: [String]
+            let summary: Bool
+        }
+
+        private let lock = NSLock()
+        private var stored: [Asked] = []
+        private let fullStatus: Int
+
+        init(fullStatus: Int = 200) {
+            self.fullStatus = fullStatus
+        }
+
+        var asked: [Asked] {
+            lock.withLock { stored }
+        }
+
+        func data(for request: URLRequest) async throws -> (Data, URLResponse) {
+            let body = try JSONDecoder().decode(Asked.self, from: XCTUnwrap(request.httpBody))
+            lock.withLock { stored.append(body) }
+            let caption = body.summary ? "" : #","caption":{"text":"A lake.","model":"m"}"#
+            let preview = #""preview":{"url":"/documents/photo-1/preview","contentType":"image/jpeg","width":768,"height":576,"#
+                + #""capturedAt":"2026-06-20T10:41:00Z"}"#
+            let reply = #"{"docs":{"photo-1":{"id":"photo-1",\#(preview)\#(caption)},"mail-1":{"id":"mail-1"}}}"#
+            let response = try XCTUnwrap(HTTPURLResponse(
+                url: XCTUnwrap(request.url), statusCode: body.summary ? 200 : fullStatus, httpVersion: "HTTP/1.1", headerFields: [:]
+            ))
+            return (Data(reply.utf8), response)
+        }
+
+        func client() throws -> SearchClient {
+            try SearchClient(
+                baseURL: XCTUnwrap(URL(string: "https://gateway.example.com:7600")), token: "read", session: self
+            )
+        }
+    }
+
+    func testDescriptionsAreAskedOnlyForThePicturesThatShowThem() async throws {
+        let gateway = BulkGateway()
+        let client = try gateway.client()
+        let plain = try await client.documentPictures(ids: ["photo-1", "mail-1"])
+        XCTAssertEqual(Array(plain.previews.keys), ["photo-1"])
+        XCTAssertTrue(plain.captions.isEmpty)
+        XCTAssertEqual(gateway.asked, [.init(ids: ["photo-1", "mail-1"], summary: true)])
+
+        let described = try await client.documentPictures(ids: ["photo-1", "mail-1"], described: true)
+        XCTAssertEqual(described.previews, plain.previews)
+        XCTAssertEqual(described.captions, ["photo-1": DocumentCaption(text: "A lake.", model: "m")])
+        XCTAssertEqual(gateway.asked.last, .init(ids: ["photo-1"], summary: false))
+    }
+
+    func testPicturesStandWhenTheirDescriptionsCannotBeRead() async throws {
+        let pictures = try await BulkGateway(fullStatus: 500).client().documentPictures(ids: ["photo-1"], described: true)
+        XCTAssertEqual(Array(pictures.previews.keys), ["photo-1"])
+        XCTAssertTrue(pictures.captions.isEmpty)
     }
 }

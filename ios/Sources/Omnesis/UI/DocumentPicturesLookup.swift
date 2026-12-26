@@ -29,6 +29,7 @@ private struct DocumentPicturesModifier: ViewModifier {
     @Environment(AppStore.self) private var store: AppStore?
     @Environment(\.documentPictures) private var given
     let documentIds: Set<String>
+    let described: Bool
     @State private var found = DocumentPictures()
     @State private var wanted: Set<String> = []
     @State private var asked: Set<String> = []
@@ -51,7 +52,7 @@ private struct DocumentPicturesModifier: ViewModifier {
         guard !missing.isEmpty, let search = store?.search else { return }
         asked.formUnion(missing)
         do {
-            found = try await found.merging(search.documentPictures(ids: missing.sorted()))
+            found = try await found.merging(search.documentPictures(ids: missing.sorted(), described: described))
         } catch {
             asked.subtract(missing)
         }
@@ -60,8 +61,9 @@ private struct DocumentPicturesModifier: ViewModifier {
 
 @available(iOS 17.0, *)
 extension View {
-    func documentPictures(for documentIds: some Sequence<String>) -> some View {
-        modifier(DocumentPicturesModifier(documentIds: Set(documentIds)))
+    /// `described` also asks what a model wrote about the pictures, for rows that show it.
+    func documentPictures(for documentIds: some Sequence<String>, described: Bool = false) -> some View {
+        modifier(DocumentPicturesModifier(documentIds: Set(documentIds), described: described))
     }
 }
 

@@ -35,29 +35,39 @@ extension SearchClient {
     static let bulkDocumentLimit = 100
 
     /// POST `/documents/bulk` — the kept picture of each listed document that
-    /// has one, and what a model wrote about it. The documents an answer cites
-    /// arrive as references that carry neither, so a list of them asks here.
-    public func documentPictures(ids: [String]) async throws -> DocumentPictures {
+    /// has one. The documents an answer cites arrive as references that carry
+    /// none, so a list of them asks here. `described` adds what a model wrote
+    /// about those pictures, which only the documents' full reply carries; the
+    /// pictures stand without it.
+    public func documentPictures(ids: [String], described: Bool = false) async throws -> DocumentPictures {
+        var pictures = DocumentPictures()
+        for (id, row) in try await pictureRows(ids: ids, summary: true) {
+            pictures.previews[id] = row.preview
+        }
+        guard described, !pictures.previews.isEmpty else { return pictures }
+        let rows = await (try? pictureRows(ids: pictures.previews.keys.sorted(), summary: false)) ?? [:]
+        pictures.captions = rows.compactMapValues(\.caption)
+        return pictures
+    }
+
+    private func pictureRows(ids: [String], summary: Bool) async throws -> [String: DocumentPictureRow] {
         struct Body: Encodable {
             let ids: [String]
-            let summary = true
+            let summary: Bool
         }
         struct Wrap: Decodable { let docs: [String: DocumentPictureRow]? }
 
-        var pictures = DocumentPictures()
+        var rows: [String: DocumentPictureRow] = [:]
         for start in stride(from: 0, to: ids.count, by: Self.bulkDocumentLimit) {
             let batch = Array(ids[start ..< min(start + Self.bulkDocumentLimit, ids.count)])
             let (data, _) = try await dispatch(
                 method: "POST",
                 path: "/documents/bulk",
-                body: encoder.encode(Body(ids: batch))
+                body: encoder.encode(Body(ids: batch, summary: summary))
             )
-            for (id, row) in try decodeOrThrow(Wrap.self, from: data).docs ?? [:] {
-                pictures.previews[id] = row.preview
-                pictures.captions[id] = row.caption
-            }
+            try rows.merge(decodeOrThrow(Wrap.self, from: data).docs ?? [:]) { _, new in new }
         }
-        return pictures
+        return rows
     }
 
     /// The kept pictures alone.

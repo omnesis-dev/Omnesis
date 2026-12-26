@@ -259,7 +259,8 @@ private struct TimelinePane: View {
             let loaded = try await client.documentTrail(documentId)
             // Before the rows show, so none of them grows under the reader. The
             // timeline stands without them.
-            pictures = await (try? client.documentPictures(ids: loaded.events.pictureDocumentIds(related: true).sorted())) ?? pictures
+            let shown = loaded.events.pictureDocumentIds(related: true).sorted()
+            pictures = await (try? client.documentPictures(ids: shown, described: true)) ?? pictures
             trail = loaded
             loadError = nil
         } catch {
