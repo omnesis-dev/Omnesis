@@ -21,7 +21,7 @@
     <string name="photos_copies_delete_now">小さなコピーを削除</string>
     <string name="photos_copies_delete_now_title">小さなコピーを削除しますか？</string>
     <string name="photos_copies_delete_now_body">写真はテキストでは見つかりますが、写っているものでは見つからなくなります。</string>
-    <string name="photos_copies_descriptions_stay">これらの写真の作成済みの説明は残ります。</string>
+    <string name="photos_copies_descriptions_stay">すでに書かれた画像の説明は残ります。</string>
     <string name="photos_copies_deletion_pending">gatewayに接続でき次第、小さなコピーを削除します。</string>
     <string name="photos_copies_stop_note">これには小さなコピーも含まれます。コピーを削除するには、先に「写っているもので写真を探す」をオフにしてください。</string>
     <string name="photos_copies_stop_note_off">これには小さなコピーも含まれます。コピーを削除するには、先に「小さなコピーを削除」を使用してください。</string>

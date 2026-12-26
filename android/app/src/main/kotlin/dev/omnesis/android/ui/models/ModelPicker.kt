@@ -90,9 +90,8 @@ fun ModelPickerContent(
     var showAddSheet by remember { mutableStateOf(false) }
     // A model that would receive the small copies elsewhere, waiting for a yes.
     var remoteImageModel by remember { mutableStateOf<ModelManagement.PickerOption?>(null) }
-    // A model that would describe the pictures, waiting for what to do with those already there.
+    // A model that would describe the pictures, waiting for the owner to agree.
     var describingModel by remember { mutableStateOf<ModelManagement.PickerOption?>(null) }
-    val existingPictures = pictures.captions?.images ?: 0
     val applyAndReturn: (ModelManagement.PickerOption) -> Unit = { option ->
         provider = null
         onPick(option)
@@ -101,7 +100,7 @@ fun ModelPickerContent(
         val recipient = imageCopiesRecipient(option, overview)
         when {
             cap.role == IMAGE_EMBEDDER_ROLE && recipient != null -> remoteImageModel = option
-            cap.role == IMAGE_CAPTIONER_ROLE && (recipient != null || existingPictures > 0) -> describingModel = option
+            cap.role == IMAGE_CAPTIONER_ROLE -> describingModel = option
             else -> applyAndReturn(option)
         }
     }
@@ -135,9 +134,9 @@ fun ModelPickerContent(
                     onSaveBehavior,
                     onBudgetBehavior,
                 )
-                if (cap.role == IMAGE_EMBEDDER_ROLE && imageSearch != null) ImageSearchProgress(imageSearch)
+                if (cap.role == IMAGE_EMBEDDER_ROLE && imageSearch != null) ImageSearchProgress(imageSearch, offersOlder = pictures.older.isNotEmpty())
                 val captions = pictures.captions.takeIf { cap.role == IMAGE_CAPTIONER_ROLE }
-                captions?.let { ImageCaptionsProgress(it, pictures.redescribing, pictureActions.redescribe) }
+                captions?.let { ImageCaptionsProgress(it, pictures.changingCaptions, pictureActions.redescribe, pictureActions.describeExisting) }
                 if (cap.role == IMAGE_EMBEDDER_ROLE || (cap.role == IMAGE_CAPTIONER_ROLE && currentlyConfigured)) {
                     OlderPicturesSection(
                         pictures.older, pictures.asking, pictures.error,
@@ -163,7 +162,7 @@ fun ModelPickerContent(
         DescribeImagesDialog(
             model = option.label,
             recipient = imageCopiesRecipient(option, overview),
-            images = existingPictures,
+            images = pictures.captions?.images ?: 0,
             describeExisting = pictures.captions?.describeExisting ?: true,
             onConfirm = { existing ->
                 describingModel = null
@@ -195,6 +194,8 @@ class PictureModelActions(
     /** Assign the model that describes pictures, saying whether those already there are described too. */
     val describeWith: (ModelManagement.PickerOption, describeExisting: Boolean) -> Unit = { _, _ -> },
     val redescribe: () -> Unit = {},
+    /** Describe the pictures from before the model was chosen after all. */
+    val describeExisting: () -> Unit = {},
     val includeOlder: (sourceId: String) -> Unit = {},
     val stopOlder: (sourceId: String) -> Unit = {},
 )

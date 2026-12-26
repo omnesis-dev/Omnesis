@@ -13,6 +13,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import dev.omnesis.android.R
@@ -73,13 +74,12 @@ private fun OlderPicturesRow(
     val c = OmTheme.colors
     val state = row.passState ?: return
     val number = NumberFormat.getIntegerInstance()
-    val counts = arrayOf(number.format(row.seen), number.format(row.added))
     val progress = when (state) {
         ContentPassState.OFFERED -> null
         ContentPassState.WAITING -> stringResource(R.string.older_pictures_waiting)
-        ContentPassState.RUNNING -> stringResource(R.string.older_pictures_running, *counts)
-        ContentPassState.DONE -> stringResource(R.string.older_pictures_done, *counts)
-        ContentPassState.FAILED -> stringResource(R.string.older_pictures_failed, *counts)
+        ContentPassState.RUNNING -> pluralStringResource(R.plurals.older_pictures_running, row.seen, number.format(row.seen), number.format(row.added))
+        ContentPassState.DONE -> pluralStringResource(R.plurals.older_pictures_done, row.added, number.format(row.added))
+        ContentPassState.FAILED -> stringResource(R.string.older_pictures_failed)
     }
     val startable = state == ContentPassState.OFFERED || state == ContentPassState.FAILED
     val enabled = asking == null

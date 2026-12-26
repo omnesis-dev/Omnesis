@@ -15,6 +15,7 @@ import dev.omnesis.android.transport.client.imageCaptions
 import dev.omnesis.android.transport.client.olderPictures
 import dev.omnesis.android.transport.client.redescribeImages
 import dev.omnesis.android.transport.client.resyncSourceContent
+import dev.omnesis.android.transport.client.setDescribeExisting
 import dev.omnesis.android.transport.dto.ImageCaptionsStatus
 import dev.omnesis.android.transport.dto.OlderPictures
 import dev.omnesis.android.transport.dto.ResyncContent
@@ -35,7 +36,8 @@ data class PictureModelsUi(
     val older: List<OlderPictures> = emptyList(),
     /** The source an answer is awaited for, whose button is held. */
     val asking: String? = null,
-    val redescribing: Boolean = false,
+    /** A change to what is described is awaiting its answer. */
+    val changingCaptions: Boolean = false,
     /** Why the last thing asked for did not happen. */
     val error: String? = null,
 ) {
@@ -96,10 +98,14 @@ class PictureModelsViewModel internal constructor(
         change(request) { it.copy(asking = null) }
     }
 
-    fun redescribeAll() {
-        if (_state.value.redescribing) return
-        _state.update { it.copy(redescribing = true, error = null) }
-        change({ it.redescribeImages() }) { it.copy(redescribing = false) }
+    fun redescribeAll() = changeCaptions { it.redescribeImages() }
+
+    fun describeExisting() = changeCaptions { it.setDescribeExisting(true) }
+
+    private fun changeCaptions(request: suspend (AdminClient) -> Unit) {
+        if (_state.value.changingCaptions) return
+        _state.update { it.copy(changingCaptions = true, error = null) }
+        change(request) { it.copy(changingCaptions = false) }
     }
 
     private fun change(request: suspend (AdminClient) -> Unit, settled: (PictureModelsUi) -> PictureModelsUi) {

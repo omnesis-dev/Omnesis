@@ -100,28 +100,23 @@ internal fun ResyncSheetBody(
                 deviceChoices(members.devices, device?.id) { deviceId = it }
             }
         }
-        if (contents.isNotEmpty() && ResyncMode.IN_PLACE in modes) {
-            RowGroup(
-                header = stringResource(R.string.resync_content_header),
-                footer = content?.let {
-                    listOfNotNull(
-                        stringResource(R.string.older_pictures_whole_source).takeIf { _ -> contents[it] == false },
-                        stringResource(R.string.older_pictures_nothing_deleted),
-                    ).joinToString(" ")
-                },
-            ) {
-                choice(text(R.string.resync_content_all), selected = content == null) { pickedContent = null }
-                contents.keys.forEach { kind -> choice(text(kind.label), selected = content == kind) { pickedContent = kind } }
-            }
-        }
-        if (content == null) Column(verticalArrangement = Arrangement.spacedBy(OmSpacing.sm)) {
-            RowGroup(header = stringResource(R.string.source_admin_resync_how), footer = option.body) {
+        Column(verticalArrangement = Arrangement.spacedBy(OmSpacing.sm)) {
+            RowGroup(header = stringResource(R.string.source_admin_resync_how), footer = content?.let { stringResource(it.body, sourceName) } ?: option.body) {
                 modes.forEach { candidate ->
-                    choice(ResyncCopy.option(candidate, sourceName, brainNote).title, candidate == mode, text(candidate.summary)) { picked = candidate }
+                    choice(ResyncCopy.option(candidate, sourceName, brainNote).title, content == null && candidate == mode, text(candidate.summary)) {
+                        picked = candidate
+                        pickedContent = null
+                    }
+                }
+                if (ResyncMode.IN_PLACE in modes) {
+                    contents.forEach { (kind, narrow) ->
+                        choice(text(kind.label), content == kind, text(R.string.older_pictures_whole_source).takeIf { !narrow }) { pickedContent = kind }
+                    }
                 }
             }
-            option.note?.let { Text(it, Modifier.padding(horizontal = OmSpacing.xs), style = MaterialTheme.typography.bodySmall, color = c.warning) }
+            option.note?.takeIf { content == null }?.let { Text(it, Modifier.padding(horizontal = OmSpacing.xs), style = MaterialTheme.typography.bodySmall, color = c.warning) }
             val footnote = when {
+                content != null -> stringResource(R.string.older_pictures_nothing_deleted)
                 mode != ResyncMode.IN_PLACE -> null
                 device != null && modes == listOf(ResyncMode.IN_PLACE) -> stringResource(R.string.source_admin_member_footnote)
                 else -> ResyncCopy.footnote(modes)
@@ -137,6 +132,12 @@ private val ResyncContent.label: Int
     get() = when (this) {
         ResyncContent.PICTURES -> R.string.resync_content_pictures
         ResyncContent.PDFS -> R.string.resync_content_pdfs
+    }
+
+private val ResyncContent.body: Int
+    get() = when (this) {
+        ResyncContent.PICTURES -> R.string.resync_content_pictures_body
+        ResyncContent.PDFS -> R.string.resync_content_pdfs_body
     }
 
 /** What the mode does, in a few words under its name. */

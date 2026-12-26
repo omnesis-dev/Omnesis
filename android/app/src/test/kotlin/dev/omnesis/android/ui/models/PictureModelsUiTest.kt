@@ -5,6 +5,9 @@ package dev.omnesis.android.ui.models
 
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -54,11 +57,11 @@ class PictureModelsUiTest {
         OmnesisTheme(darkTheme = false) {
             ModelPickerContent(
                 cap = capability, overview = overview, currentlyConfigured = configured, previewSelectedBackend = backend,
-                onPick = { done += "pick ${it.id}" },
                 pictures = ui,
                 pictureActions = PictureModelActions(
                     describeWith = { option, existing -> done += "describe ${option.id} existing=$existing" },
                     redescribe = { done += "again" },
+                    describeExisting = { done += "existing" },
                     includeOlder = { done += "include $it" },
                     stopOlder = { done += "stop $it" },
                 ),
@@ -75,7 +78,7 @@ class PictureModelsUiTest {
         show("northstar", PictureModelsUi(ImageCaptionsStatus("off", images = 1_204)))
         choose("northstar/vision")
         compose.onNodeWithText("api.northstar.example will receive", substring = true).assertIsDisplayed()
-        compose.onNodeWithText("You already have 1,204 pictures.").assertIsDisplayed()
+        compose.onNodeWithText("Your gateway already keeps 1,204 pictures.").assertIsDisplayed()
         assertTrue(done.isEmpty())
         compose.onNodeWithTag("models.imageCaptions.existing").performClick()
         compose.onNodeWithText("Send copies and use").performClick()
@@ -87,15 +90,25 @@ class PictureModelsUiTest {
         show("here", PictureModelsUi(ImageCaptionsStatus("off", images = 3)))
         choose("here/vision")
         compose.onNodeWithText("will receive", substring = true).assertDoesNotExist()
-        compose.onNodeWithText("Use this model").performClick()
+        compose.onNode(hasText("Use this model") and hasAnyAncestor(isDialog())).performClick()
         compose.waitForIdle()
         assertEquals(listOf("describe here/vision existing=true"), done)
     }
 
-    @Test fun with_no_pictures_and_no_one_else_involved_nothing_is_asked() {
+    @Test fun with_no_pictures_yet_there_is_nothing_to_choose_about_them() {
         show("here", PictureModelsUi(ImageCaptionsStatus("off")))
         choose("here/vision")
-        assertEquals(listOf("pick here/vision"), done)
+        compose.onNodeWithText("can be wrong", substring = true).assertExists()
+        compose.onNodeWithTag("models.imageCaptions.existing").assertDoesNotExist()
+        compose.onNodeWithText("Cancel").performClick()
+        compose.waitForIdle()
+        assertTrue(done.isEmpty())
+    }
+
+    @Test fun pictures_left_out_can_be_described_after_all() {
+        show(null, PictureModelsUi(ImageCaptionsStatus("ready", described = 1, images = 9, describeExisting = false)), configured = true)
+        compose.onNodeWithTag("models.imageCaptions.describeExisting").performScrollTo().performClick()
+        assertEquals(listOf("existing"), done)
     }
 
     @Test fun describing_all_again_waits_for_a_yes() {
@@ -105,7 +118,7 @@ class PictureModelsUiTest {
         compose.waitForIdle()
         assertTrue(done.isEmpty())
         compose.onNodeWithText("Describe all again").performScrollTo().performClick()
-        compose.onAllNodesWithText("Describe all again")[1].performClick()
+        compose.onNodeWithText("Describe again").performClick()
         compose.waitForIdle()
         assertEquals(listOf("again"), done)
     }
@@ -120,7 +133,7 @@ class PictureModelsUiTest {
         show(null, PictureModelsUi(older = sources), configured = true)
         compose.onAllNodesWithText("whole source is read again", substring = true).fetchSemanticsNodes().let { assertEquals(1, it.size) }
         compose.onAllNodesWithText("Include older pictures")[1].performScrollTo().performClick()
-        compose.onNodeWithText("Checked: 40. Added: 12.").assertExists()
+        compose.onNodeWithText("40 pictures checked, 12 added").assertExists()
         compose.onNodeWithText("Stop").performScrollTo().performClick()
         assertEquals(listOf("include notes:local", "stop chat:local"), done)
     }

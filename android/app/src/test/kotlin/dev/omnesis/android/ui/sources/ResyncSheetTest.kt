@@ -215,29 +215,32 @@ class ResyncSheetUiTest {
     fun only_one_kind_of_content_is_read_again_in_place_whatever_was_chosen_before() {
         val confirmed = mutableListOf<ResyncRequest>()
         showContents { confirmed += it }
-        compose.onNode(hasText("Everything")).assertIsSelected()
         compose.onNode(hasText("From scratch")).performScrollTo().performClick()
         compose.onNodeWithText("Only pictures").performScrollTo().performClick()
-        compose.onNodeWithText("From scratch").assertDoesNotExist()
+        compose.onNode(hasText("From scratch")).assertIsNotSelected()
         compose.onNodeWithText("Delete and resync").assertDoesNotExist()
         compose.onNodeWithText("whole source is read again", substring = true).assertExists()
+        compose.onNodeWithText("Reads pictures in Gmail again", substring = true).assertExists()
         compose.onNodeWithText("Nothing is deleted.", substring = true).assertExists()
         compose.onNodeWithText("Resync").performClick()
         assertEquals(listOf(ResyncRequest(ResyncMode.IN_PLACE, content = ResyncContent.PICTURES)), confirmed)
     }
 
     @Test
-    fun a_source_that_can_narrow_warns_of_nothing() {
-        showContents()
+    fun a_mode_chosen_after_a_kind_of_content_reads_everything() {
+        val confirmed = mutableListOf<ResyncRequest>()
+        showContents { confirmed += it }
         compose.onNodeWithText("Only PDFs").performScrollTo().performClick()
-        compose.onNodeWithText("whole source is read again", substring = true).assertDoesNotExist()
+        compose.onNode(hasText("In place")).performScrollTo().performClick()
+        compose.onNodeWithText("Resync").performClick()
+        assertEquals(listOf(ResyncRequest(ResyncMode.IN_PLACE)), confirmed)
     }
 
     @Test
     fun without_contents_the_sheet_does_not_ask_what_to_read() {
         showSheet()
         compose.onNodeWithText("Only pictures").assertDoesNotExist()
-        compose.onNodeWithText("Everything").assertDoesNotExist()
+        compose.onNodeWithText("Only PDFs").assertDoesNotExist()
     }
 
     private fun showMembers(modes: List<ResyncMode>, onConfirm: (ResyncMode, String?) -> Unit) = compose.setContent {

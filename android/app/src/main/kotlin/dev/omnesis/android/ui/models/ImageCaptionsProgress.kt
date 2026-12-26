@@ -43,7 +43,14 @@ import java.text.NumberFormat
  * descriptions model's page, and the way to have it describe them all again.
  */
 @Composable
-internal fun ImageCaptionsProgress(status: ImageCaptionsStatus, busy: Boolean, onRedescribe: () -> Unit, modifier: Modifier = Modifier) {
+internal fun ImageCaptionsProgress(
+    status: ImageCaptionsStatus,
+    /** An answer is awaited, so nothing else can be asked for. */
+    busy: Boolean,
+    onRedescribe: () -> Unit,
+    onDescribeExisting: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val c = OmTheme.colors
     val number = NumberFormat.getIntegerInstance()
     val phase = status.phase
@@ -58,6 +65,7 @@ internal fun ImageCaptionsProgress(status: ImageCaptionsStatus, busy: Boolean, o
             pluralStringResource(R.plurals.image_captions_describing, status.images, number.format(status.described), number.format(status.images))
         else -> pluralStringResource(R.plurals.image_captions_ready, status.described, number.format(status.described))
     }
+    val newOnly = phase != ImageCaptionsStatus.Phase.OFF && !status.describeExisting
     var asking by remember { mutableStateOf(false) }
     GroupedSection(modifier = modifier) {
         GroupedContent(Modifier.testTag("models.imageCaptions")) {
@@ -67,17 +75,25 @@ internal fun ImageCaptionsProgress(status: ImageCaptionsStatus, busy: Boolean, o
                 color = if (phase == ImageCaptionsStatus.Phase.UNAVAILABLE) c.warning else c.textPrimary,
             )
             if (phase == ImageCaptionsStatus.Phase.DESCRIBING && status.images > 0) ShareBar(status.described.toFloat() / status.images)
-            if (phase != ImageCaptionsStatus.Phase.OFF && !status.describeExisting) Detail(stringResource(R.string.image_captions_new_only))
+            if (newOnly) Detail(stringResource(R.string.image_captions_new_only))
             if (status.failed > 0) Detail(pluralStringResource(R.plurals.image_captions_failed, status.failed, number.format(status.failed)))
             status.recipient?.takeIf { it.isNotBlank() && phase != ImageCaptionsStatus.Phase.OFF }?.let {
                 Detail(stringResource(R.string.image_captions_recipient, it))
             }
+            Detail(stringResource(R.string.image_captions_by_ai))
+        }
+        if (newOnly) {
+            ActionRow(
+                stringResource(R.string.image_captions_existing_toggle),
+                enabled = !busy,
+                modifier = Modifier.testTag("models.imageCaptions.describeExisting"),
+                onClick = onDescribeExisting,
+            )
         }
         if (phase != ImageCaptionsStatus.Phase.OFF && status.images > 0) {
             ActionRow(
                 stringResource(R.string.image_captions_again),
-                enabled = phase != ImageCaptionsStatus.Phase.UNAVAILABLE,
-                busy = busy,
+                enabled = !busy && phase != ImageCaptionsStatus.Phase.UNAVAILABLE,
                 modifier = Modifier.testTag("models.imageCaptions.again"),
             ) { asking = true }
         }
@@ -93,7 +109,7 @@ internal fun DescribeAgainDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
         containerColor = c.bgSecondary,
         title = { Text(stringResource(R.string.image_captions_again_title), color = c.textPrimary) },
         text = { Text(stringResource(R.string.image_captions_again_body), color = c.textSecondary) },
-        confirmButton = { TextButton(onClick = onConfirm) { Text(stringResource(R.string.image_captions_again), color = c.accent) } },
+        confirmButton = { TextButton(onClick = onConfirm) { Text(stringResource(R.string.image_captions_again_confirm), color = c.accent) } },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text(stringResource(R.string.access_action_cancel), color = c.textSecondary) }
         },
@@ -101,7 +117,7 @@ internal fun DescribeAgainDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
 }
 
 /**
- * Asked before a model is given the pictures to describe: who receives them when it is not the
+ * Asked before any model is given the pictures to describe: who receives them when it is not the
  * gateway's own machine, how many there are already, and whether those are described too.
  */
 @Composable
@@ -118,10 +134,16 @@ internal fun DescribeImagesDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = c.bgSecondary,
-        title = { Text(stringResource(R.string.image_captions_confirm_title, model), color = c.textPrimary) },
+        title = {
+            Text(
+                recipient?.let { stringResource(R.string.image_search_confirm_title, it) } ?: stringResource(R.string.image_captions_confirm_title, model),
+                color = c.textPrimary,
+            )
+        },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(OmSpacing.md)) {
                 recipient?.let { Text(stringResource(R.string.image_captions_confirm_body, it), color = c.textSecondary) }
+                Text(stringResource(R.string.image_captions_written) + " " + stringResource(R.string.image_captions_by_ai), color = c.textSecondary)
                 if (images > 0) {
                     Text(
                         pluralStringResource(R.plurals.image_captions_existing, images, NumberFormat.getIntegerInstance().format(images)),
@@ -136,7 +158,10 @@ internal fun DescribeImagesDialog(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(OmSpacing.md),
                     ) {
-                        Text(stringResource(R.string.image_captions_existing_toggle), Modifier.weight(1f), color = c.textPrimary)
+                        Column(Modifier.weight(1f)) {
+                            Text(stringResource(R.string.image_captions_existing_toggle), color = c.textPrimary)
+                            Text(stringResource(R.string.image_captions_existing_hint), style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+                        }
                         GroupedSwitch(existing)
                     }
                 }

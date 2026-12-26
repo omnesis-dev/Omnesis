@@ -654,7 +654,7 @@ private fun TrustedTextCard(title: String, text: String, footnote: String? = nul
 private fun WatchSamplesCard(samples: List<PrivacyWatchFiringSample>) {
     val c = OmTheme.colors
     Column(verticalArrangement = Arrangement.spacedBy(OmSpacing.sm)) {
-        Text("Examples from replay", style = MaterialTheme.typography.titleSmall, color = c.textPrimary)
+        Text(stringResource(R.string.privacy_watch_samples), style = MaterialTheme.typography.titleSmall, color = c.textPrimary)
         PicturesFor(samples.mapNotNullTo(mutableSetOf()) { it.docId }) {
             Column(
                 Modifier

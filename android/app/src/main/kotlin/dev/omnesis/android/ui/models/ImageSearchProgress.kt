@@ -33,14 +33,14 @@ internal const val IMAGE_EMBEDDER_ROLE = "image-embedder"
  * who else receives them and the room they take.
  */
 @Composable
-internal fun ImageSearchProgress(status: ImageSearchStatus, modifier: Modifier = Modifier) {
+internal fun ImageSearchProgress(status: ImageSearchStatus, offersOlder: Boolean = false, modifier: Modifier = Modifier) {
     val c = OmTheme.colors
     val number = NumberFormat.getIntegerInstance()
     val headline = when {
         status.phase == ImageSearchStatus.Phase.UNKNOWN -> return
         status.phase == ImageSearchStatus.Phase.UNAVAILABLE ->
             status.reason?.takeIf { it.isNotBlank() } ?: stringResource(R.string.image_search_unavailable)
-        status.images == 0 -> stringResource(R.string.image_search_no_copies)
+        status.images == 0 -> stringResource(if (offersOlder) R.string.image_captions_none else R.string.image_search_no_copies)
         status.phase == ImageSearchStatus.Phase.OFF ->
             pluralStringResource(R.plurals.image_search_kept, status.images, number.format(status.images))
         status.phase == ImageSearchStatus.Phase.INDEXING ->

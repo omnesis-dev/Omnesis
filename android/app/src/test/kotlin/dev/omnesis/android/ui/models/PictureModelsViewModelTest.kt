@@ -89,7 +89,7 @@ class PictureModelsViewModelTest {
     }
 
     @Test fun including_a_source_asks_for_its_pictures_in_place_and_reads_the_new_state() = runBlocking {
-        answers["POST /admin/sources/gmail%3Aa/resync"] = """{"ok":true,"mode":"in-place","content":"pictures","narrow":true}"""
+        answers["POST /admin/sources/gmail:a/resync"] = """{"ok":true,"mode":"in-place","content":"pictures","narrow":true}"""
         answers["GET /admin/image-search"] = older("waiting")
         val vm = viewModel()
         vm.includeOlder("gmail:a")
@@ -106,7 +106,16 @@ class PictureModelsViewModelTest {
         vm.stopOlder("gmail:a")
         val ui = vm.until { it.error != null && it.asking == null }
         assertTrue(ui.error!!.isNotBlank())
-        assertEquals(listOf("POST /admin/sources/gmail%3Aa/content-passes/pictures/cancel"), asked.filter { it.startsWith("POST") })
+        assertEquals(listOf("POST /admin/sources/gmail:a/content-passes/pictures/cancel{}"), asked.filter { it.startsWith("POST") })
+    }
+
+    @Test fun existing_pictures_can_be_described_after_all() = runBlocking {
+        answers["PATCH /admin/config"] = """{"ok":true}"""
+        answers["GET /admin/image-captions"] = """{"state":"describing","described":0,"images":9,"describeExisting":true}"""
+        val vm = viewModel(ImageCaptionsStatus("ready", images = 9, describeExisting = false))
+        vm.describeExisting()
+        vm.until { it.captions?.describeExisting == true && !it.changingCaptions }
+        assertTrue(asked.any { it == """PATCH /admin/config{"inference":{"imageCaptions":{"describeExisting":true}}}""" })
     }
 
     @Test fun describing_all_again_starts_from_what_is_already_known() = runBlocking {
@@ -115,7 +124,7 @@ class PictureModelsViewModelTest {
         val vm = viewModel(ImageCaptionsStatus("ready", described = 9, images = 9))
         assertEquals(9, vm.state.value.captions?.described)
         vm.redescribeAll()
-        val ui = vm.until { it.captions?.described == 0 && !it.redescribing }
+        val ui = vm.until { it.captions?.described == 0 && !it.changingCaptions }
         assertEquals(ImageCaptionsStatus.Phase.DESCRIBING, ui.captions?.phase)
     }
 }

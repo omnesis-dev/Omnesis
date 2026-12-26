@@ -114,6 +114,7 @@ fun ModelsScreen(
             catalog = picturesVm.catalog,
             describeWith = { option, existing -> vm.assign(IMAGE_CAPTIONER_ROLE, option, describeExisting = existing) },
             redescribe = picturesVm::redescribeAll,
+            describeExisting = picturesVm::describeExisting,
             includeOlder = picturesVm::includeOlder,
             stopOlder = picturesVm::stopOlder,
         )

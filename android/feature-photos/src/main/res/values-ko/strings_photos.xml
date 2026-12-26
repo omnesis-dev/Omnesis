@@ -21,7 +21,7 @@
     <string name="photos_copies_delete_now">작은 사본 삭제</string>
     <string name="photos_copies_delete_now_title">작은 사본을 삭제하시겠습니까?</string>
     <string name="photos_copies_delete_now_body">사진을 텍스트로는 찾을 수 있지만 보이는 내용으로는 찾을 수 없습니다.</string>
-    <string name="photos_copies_descriptions_stay">이 사진에 이미 작성된 설명은 유지됩니다.</string>
+    <string name="photos_copies_descriptions_stay">이미 작성된 이미지 설명은 그대로 남습니다.</string>
     <string name="photos_copies_deletion_pending">gateway에 연결되는 대로 작은 사본이 삭제됩니다.</string>
     <string name="photos_copies_stop_note">여기에는 작은 사본도 포함됩니다. 사본을 삭제하려면 먼저 ‘사진에 보이는 내용으로 찾기’를 끄세요.</string>
     <string name="photos_copies_stop_note_off">여기에는 작은 사본도 포함됩니다. 사본을 삭제하려면 먼저 ‘작은 사본 삭제’를 사용하세요.</string>

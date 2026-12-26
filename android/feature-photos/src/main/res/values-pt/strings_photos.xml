@@ -21,7 +21,7 @@
     <string name="photos_copies_delete_now">Excluir cópias pequenas</string>
     <string name="photos_copies_delete_now_title">Excluir as cópias pequenas?</string>
     <string name="photos_copies_delete_now_body">As fotos ainda poderão ser encontradas pelo texto, mas não pelo que mostram.</string>
-    <string name="photos_copies_descriptions_stay">As descrições já escritas dessas fotos são mantidas.</string>
+    <string name="photos_copies_descriptions_stay">As descrições de imagens já escritas permanecem.</string>
     <string name="photos_copies_deletion_pending">As cópias pequenas serão excluídas assim que seu gateway estiver acessível.</string>
     <string name="photos_copies_stop_note">Isso inclui as cópias pequenas. Para excluí-las, desative primeiro “Encontrar fotos pelo que elas mostram”.</string>
     <string name="photos_copies_stop_note_off">Isso inclui as cópias pequenas. Para excluí-las, use primeiro “Excluir cópias pequenas”.</string>

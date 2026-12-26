@@ -21,7 +21,7 @@
     <string name="photos_copies_delete_now">删除小尺寸副本</string>
     <string name="photos_copies_delete_now_title">要删除小尺寸副本吗？</string>
     <string name="photos_copies_delete_now_body">仍可按文字找到照片，但无法按画面内容查找。</string>
-    <string name="photos_copies_descriptions_stay">这些照片已撰写的描述会保留。</string>
+    <string name="photos_copies_descriptions_stay">已写好的图片描述会保留。</string>
     <string name="photos_copies_deletion_pending">一旦可以访问你的 gateway，就会删除小尺寸副本。</string>
     <string name="photos_copies_stop_note">这也包括小尺寸副本。如要删除它们，请先关闭“按画面内容查找照片”。</string>
     <string name="photos_copies_stop_note_off">这也包括小尺寸副本。如要删除它们，请先使用“删除小尺寸副本”。</string>
