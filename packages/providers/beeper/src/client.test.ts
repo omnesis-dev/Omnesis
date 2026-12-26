@@ -128,7 +128,7 @@ describe("BeeperClient", () => {
     const fake = new FakeBeeper();
     const rejected: string[] = [];
     const tokens: TokenSource = {
-      accessToken: () => Promise.resolve("stale-token"),
+      credential: () => Promise.resolve({ token: "stale-token" }),
       rejected: (token) => {
         rejected.push(token);
         return Promise.resolve();
