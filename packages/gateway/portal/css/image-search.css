@@ -83,7 +83,7 @@
 .image-search-count { color: var(--text-secondary); font-variant-numeric: tabular-nums; }
 @media (max-width: 560px) {
   .image-search-copies li { flex-wrap: wrap; }
-  .image-search-count { order: 3; flex-basis: 100%; padding-left: 28px; }
+  .image-search-count { order: 3; flex-basis: 100%; padding-left: 32px; }
 }
 
 .image-search-steps { display: flex; flex-direction: column; gap: 8px; margin-bottom: 14px; font-size: 13px; line-height: 1.5; color: var(--text-secondary); }
@@ -100,7 +100,7 @@
 .older-pictures li .btn-tiny { flex-shrink: 0; }
 
 .caption-existing { margin-block: 12px; }
-.caption-existing p { margin: 0 0 8px; }
+.caption-existing p { margin: 12px 0 0; }
 .caption-existing-choice { display: flex; align-items: flex-start; gap: 8px; color: var(--text-primary); cursor: pointer; }
 .caption-existing-choice input { flex-shrink: 0; margin-top: 3px; }
 .caption-existing-choice small { display: block; font-size: 12px; color: var(--text-secondary); }

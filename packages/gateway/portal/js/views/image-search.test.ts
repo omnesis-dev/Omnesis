@@ -121,6 +121,16 @@ describe("Image search on the Models tab", () => {
     expect(api.getImageSearch).toHaveBeenCalledTimes(2);
   });
 
+  it("names the account of the source whose copies it asks about", async () => {
+    api.getModelsOverview.mockResolvedValue(overview({ assigned: true }));
+    api.getImageSearch.mockResolvedValue(status());
+    await open();
+    const [, mail] = [...host.querySelectorAll(".image-search-copies li button")];
+    expect(mail.getAttribute("aria-label")).toContain("(maya@example.com)");
+    await act(async () => { mail.dispatchEvent(new window.Event("click")); });
+    expect(host.querySelector("[role=dialog]").textContent).toMatch(/Delete the small copies of .+ \(maya@example\.com\)\?/);
+  });
+
   it("names the phone's own switch when a phone sends the pictures", async () => {
     api.getModelsOverview.mockResolvedValue(overview({ assigned: true }));
     api.getImageSearch.mockResolvedValue(status());

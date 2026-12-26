@@ -37,6 +37,7 @@ const SECTION_KEYS = {
   sql: "nav.section.sql", "omnesis-md": "nav.section.omnesisMd", "background-jobs": "nav.section.backgroundJobs",
   config: "nav.section.config", "host-tailscale": "nav.section.hostTailscale", mcp: "nav.section.mcp",
   "own-address": "nav.section.ownAddress", lab: "nav.section.lab", overview: "nav.section.overview",
+  models: "settings.tab.models",
 };
 const sectionLabel = (value) => {
   if (SECTION_KEYS[value]) return t(SECTION_KEYS[value]);

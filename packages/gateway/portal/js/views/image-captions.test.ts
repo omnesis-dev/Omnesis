@@ -177,6 +177,13 @@ describe("Image descriptions on the Models tab", () => {
     expect(button("Try these again")).toBeUndefined();
   });
 
+  it("says the earlier descriptions still serve when it stops in the middle of describing again", async () => {
+    api.getModelsOverview.mockResolvedValue(overview({ assigned: true }));
+    api.getImageCaptions.mockResolvedValue(captions({ state: "unavailable", described: 0, waiting: 310, again: 310 }));
+    await open();
+    expect(host.querySelector(".image-search-status").textContent).toContain("Each picture keeps its earlier description until the new one is written.");
+  });
+
   it.each([
     [{ failed: 3, retriesFailed: true }, true],
     [{ failed: 3 }, false],
@@ -421,9 +428,11 @@ describe.each([ROLE, "image-embedder"])("Older pictures on the page of %s", (rol
     api.getImageSearch.mockResolvedValue(search({ olderPictures: [older({ state: "running", seen: 5, added: 1 })] }));
     await press("Include older pictures", section());
     expect(focused).toHaveBeenLastCalledWith("Stop");
+    // One more came in since the page last asked.
+    api.getImageSearch.mockResolvedValueOnce(search({ olderPictures: [older({ state: "running", seen: 9, added: 2 })] }));
     api.getImageSearch.mockResolvedValue(search({ olderPictures: [older()] }));
     await press("Stop", section());
-    expect(text(rows()[0])).toContain("Stopped. 1 picture added.");
+    expect(text(rows()[0])).toContain("Stopped. 2 pictures added.");
     expect(focused).toHaveBeenLastCalledWith("Include older pictures");
   });
 

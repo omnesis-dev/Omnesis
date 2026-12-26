@@ -14724,7 +14724,7 @@ div.source-activity-popover-link:hover {
   font-size: 13px;
   color: var(--text-muted);
 }
-.cap-detail-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+.cap-detail-actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .cap-detail-hint {
   padding: 10px 14px;
   border-radius: 8px;

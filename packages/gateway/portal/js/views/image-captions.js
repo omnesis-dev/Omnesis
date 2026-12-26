@@ -49,6 +49,7 @@ function Status({ status, assignmentReason, busy, onRedescribe, onRetryFailed, o
     return html`<div class="image-search-status" role="status">
       <strong>${t("settings.models.caption.unavailable")}</strong>
       ${described > 0 ? html`<p>${t("settings.models.caption.ready", { count: described, images: formatNumber(described) })}</p>` : null}
+      ${status.again > 0 ? html`<p>${t("settings.models.caption.againKeeps")}</p>` : null}
       ${status.reason && status.reason !== assignmentReason ? html`<p class="cap-detail-desc">${status.reason}</p>` : null}
     </div>`;
   }

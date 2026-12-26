@@ -9,11 +9,10 @@ import { html } from "htm/preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { deleteSourcePreviews, getAdminSources, reembedImages } from "../api.js";
 import { ConfirmModal } from "../components/confirm-modal.js";
-import { sourceIcon, sourceLabel } from "../lib/format.js";
+import { sourceAccountLabel, sourceFullLabel, sourceIcon, sourceLabel } from "../lib/format.js";
 import { imageSearchProgressText } from "../lib/image-search.js";
 import { t } from "../lib/i18n.js";
 import { formatByteSize, formatNumber } from "../lib/locale-format.js";
-import { sourceAccountOf } from "../lib/source-id.js";
 import { OlderPictures } from "./older-pictures.js";
 
 const SETUP_DOCS_URL = "https://omnesis.dev/docs/operating#image-search";
@@ -84,12 +83,12 @@ function Copies({ status, busy, onDelete, headingRef }) {
     <ul>
       ${sources.map((source) => {
         const name = sourceLabel(source.sourceId);
-        const account = sourceAccountOf(source.sourceId);
+        const account = sourceAccountLabel(source.sourceId);
         return html`<li key=${source.sourceId}>
           <span class="image-search-source-icon">${sourceIcon(source.sourceId)}</span>
           <span class="image-search-source">
             <span>${name}</span>
-            ${account && account !== "local" ? html`<small>${account}</small>` : null}
+            ${account ? html`<small>${account}</small>` : null}
           </span>
           <span class="image-search-count">
             ${t("settings.models.image.count", { count: source.images, images: formatNumber(source.images) })} · ${formatByteSize(source.bytes)}
@@ -97,7 +96,7 @@ function Copies({ status, busy, onDelete, headingRef }) {
           <button
             type="button"
             class="btn-tiny danger"
-            aria-label=${t("settings.models.image.deleteAria", { source: name })}
+            aria-label=${t("settings.models.image.deleteAria", { source: sourceFullLabel(source.sourceId) })}
             disabled=${busy}
             onClick=${() => onDelete(source)}
           >${t("settings.models.image.delete")}</button>
@@ -177,7 +176,7 @@ export function ImageSearchSection({ imageSearch, assignmentReason = null, keeps
     ${status.olderPictures ? null : html`<p class="cap-detail-hint">${t("settings.models.image.phonePhotos")}</p>`}
     <${ConfirmModal}
       open=${asking !== null}
-      title=${deleting ? t("settings.models.image.deleteTitle", { source: sourceLabel(deleting.sourceId) }) : t("settings.models.image.reembedTitle")}
+      title=${deleting ? t("settings.models.image.deleteTitle", { source: sourceFullLabel(deleting.sourceId) }) : t("settings.models.image.reembedTitle")}
       body=${deleting
         ? [
             t(pushed.has(deleting.sourceId) ? "settings.models.image.deleteBodyDevice" : "settings.models.image.deleteBody"),

@@ -10,26 +10,13 @@ import { html } from "htm/preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { cancelContentPass, resyncSource } from "../api.js";
 import { ConfirmModal } from "../components/confirm-modal.js";
-import { sourceIcon, sourceLabel } from "../lib/format.js";
+import { sourceAccountLabel, sourceFullLabel, sourceIcon, sourceLabel } from "../lib/format.js";
 import { t } from "../lib/i18n.js";
 import { formatNumber } from "../lib/locale-format.js";
 import { RESYNC_IN_PLACE } from "../lib/resync-options.js";
-import { sourceAccountOf } from "../lib/source-id.js";
 
 const PICTURES = "pictures";
 const ACTIVE = new Set(["waiting", "running"]);
-
-/** The account of a source that names one. */
-function accountOf(sourceId) {
-  const account = sourceAccountOf(sourceId);
-  return account && account !== "local" ? account : null;
-}
-
-/** A source named on its own, where two accounts of one type could be meant. */
-function fullName(sourceId) {
-  const account = accountOf(sourceId);
-  return account ? `${sourceLabel(sourceId)} (${account})` : sourceLabel(sourceId);
-}
 
 /** Whether the gateway can only read the whole source again to find its pictures. */
 const readsWhole = (pass) =>
@@ -50,8 +37,8 @@ function passText({ state, paused, reason, seen = 0, added = 0 }) {
 /** `stoppedAt` is how many pictures had been added when the owner stopped the pass here. */
 function OlderPicturesRow({ pass, busy, error, stoppedAt, onStart, onStop }) {
   const { sourceId, state } = pass;
-  const name = fullName(sourceId);
-  const account = accountOf(sourceId);
+  const name = sourceFullLabel(sourceId);
+  const account = sourceAccountLabel(sourceId);
   const active = ACTIVE.has(state);
   // Some could not be read: they can be asked for again.
   const unread = active ? 0 : (pass.failed ?? 0);
@@ -139,9 +126,12 @@ export function OlderPictures({ imageSearch, modelChosen = true }) {
       t("settings.models.older.startError"),
     );
   };
-  const stop = ({ sourceId, added = 0 }) => run(
+  const stop = ({ sourceId, added: shown = 0 }) => run(
     sourceId,
     async () => {
+      // The count on screen is as old as the last poll, and stopping clears it.
+      const latest = (await imageSearch.refresh())?.olderPictures?.find((pass) => pass.sourceId === sourceId);
+      const added = latest && latest.state !== "offered" ? latest.added : shown;
       await cancelContentPass(sourceId, PICTURES);
       setStopped((current) => ({ ...current, [sourceId]: added }));
     },
@@ -167,7 +157,7 @@ export function OlderPictures({ imageSearch, modelChosen = true }) {
     <p class="cap-detail-desc">${t("settings.models.older.phones")}</p>
     <${ConfirmModal}
       open=${asking !== null}
-      title=${t("settings.models.older.wholeTitle", { source: asking ? fullName(asking) : "" })}
+      title=${t("settings.models.older.wholeTitle", { source: asking ? sourceFullLabel(asking) : "" })}
       body=${`${t("settings.models.older.longRead")} ${t("settings.models.older.nothingDeleted")}`}
       confirmLabel=${t("settings.models.image.reembedConfirm")}
       cancelLabel=${t("settings.models.keyForm.cancel")}
