@@ -230,6 +230,8 @@ internal sealed class BlockList : IDisposable
         {
             this.newLabel = newLabel;
             grid.AddCssClass("omn-rich-table");
+            grid.SetHalign(Gtk.Align.Start);
+            grid.SetOverflow(Gtk.Overflow.Hidden);
             Gtk.ScrolledWindow scroller = Gtk.ScrolledWindow.New();
             scroller.SetPolicy(Gtk.PolicyType.Automatic, Gtk.PolicyType.Never);
             scroller.SetChild(grid);

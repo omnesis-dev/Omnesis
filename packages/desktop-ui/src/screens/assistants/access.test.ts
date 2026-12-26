@@ -113,7 +113,9 @@ describe("an access level", () => {
     await type("access-level-name", "Travel");
     expect(ui.get("access-level-save").props.disabled).toBe(true);
     await ui.act("assistant-access-sources");
+    expect(ui.get("level-sources-list").props.title).toMatch(/^0 of \d+ allowed$/);
     await ui.act("assistant-access-sources-notes:one", "change", true);
+    expect(ui.get("level-sources-list").props.title).toMatch(/^1 of \d+ allowed$/);
     app.nav.back();
     await ui.settle();
     await ui.act("access-level-save");

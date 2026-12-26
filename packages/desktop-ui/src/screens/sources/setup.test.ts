@@ -333,7 +333,9 @@ describe("a source on a computer", () => {
     expect(ui.get("collection-access-denied").props.title).toBe(
       "Allow Omnesis to read Notes on this computer",
     );
+    expect(ui.text()).toContain("What Omnesis needs");
     expect(ui.text()).toContain("Read the notes database.");
+    expect(ui.get("collection-access-waiting").props.label).toBe("Waiting for access…");
     status = "readable";
     await pass(ui, 10_000);
     expect(ui.page.props.title).toBe("Notes is connected");
@@ -421,9 +423,14 @@ describe("a source with accounts", () => {
     const flow = signIn(redirect());
     await open("mail");
     expect(ui.get("source-setup-continue").props.title).toBe("Sign In with Example");
+    expect(ui.find("source-setup-sign-in")).toBeDefined();
+    expect(ui.text()).toContain("Allow Omnesis to read Mail");
     await ui.act("source-setup-continue");
     expect(opened()).toEqual([SIGN_IN]);
-    expect(ui.get("source-auth-waiting").props.label).toBe("Sign in to Example");
+    expect(ui.get("source-auth-waiting").props).toMatchObject({
+      label: "Sign in to Example",
+      detail: "Sign in and approve the access Omnesis asks for.",
+    });
     await ui.act("source-auth-reopen");
     expect(opened()).toHaveLength(2);
     await flow.say({
@@ -490,6 +497,7 @@ describe("a source with accounts", () => {
     expect(ui.find("source-auth-answer")).toBeUndefined();
     await pass(ui, 70_000);
     expect(ui.text()).toContain("Did your browser show an error page?");
+    expect(ui.text()).toContain("copy the whole address from your browser’s address bar");
     expect(ui.find("source-auth-reopen")).toBeDefined();
     expect(ui.get("source-auth-submit").props.disabled).toBe(true);
     await ui.act("source-auth-answer", "change", "http://127.0.0.1:3000/?code=abc");
@@ -765,7 +773,12 @@ describe("a source with accounts", () => {
           fileKey: "example",
           required: true,
           fields: [
-            { name: "id", label: "Client ID", pattern: "^id-" },
+            {
+              name: "id",
+              label: "Client ID",
+              pattern: "^id-",
+              patternHint: "Looks like id-1234",
+            },
             { name: "secret", label: "Client secret", secret: true },
           ],
           wizard: {
@@ -798,7 +811,10 @@ describe("a source with accounts", () => {
     await ui.act("source-credentials-next");
     await ui.act("source-credentials-id", "change", "wrong");
     await ui.act("source-credentials-connect");
-    expect(ui.get("source-credentials-id").props.error).toContain("Client ID");
+    expect(ui.get("source-credentials-id").props.error).toBe(
+      "This doesn’t look like the Client ID. Looks like id-1234. Copy it again.",
+    );
+    expect(ui.text()).toContain("Omnesis keeps them on this computer.");
     expect(ui.get("source-credentials-secret").props.error).toBe("Enter the Client secret.");
     await ui.act("source-credentials-id", "change", "id-1");
     await ui.act("source-credentials-secret", "change", "invented");
@@ -976,6 +992,9 @@ describe("signing in again", () => {
       expect(ui.find(`source-recovery-${way}`)).toBeUndefined();
     }
     expect(ui.find("source-setup-form")).toBeUndefined();
+    expect(ui.get("source-setup-cancel").props.title).toBe("Cancel Sign-In");
+    await ui.act("source-setup-cancel");
+    expect(ui.find("source-setup-cancel")).toBeUndefined();
   });
 
   it("refuses another account without touching the source", async () => {

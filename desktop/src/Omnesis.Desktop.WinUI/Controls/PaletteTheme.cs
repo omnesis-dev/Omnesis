@@ -259,6 +259,7 @@ internal static class PaletteTheme
         ("OmnesisRemovedBrush", Palette.Danger, 0.28),
         ("OmnesisBandBrush", Palette.Accent, 0.07),
         ("OmnesisDangerBorderBrush", Palette.Danger, 0.55),
+        ("OmnesisWarningBorderBrush", Palette.Warning, 0.55),
         ("OmnesisTileBrush", Palette.Accent, 0.1),
         ("OmnesisVioletTileBrush", Palette.Violet, 0.12),
         ("OmnesisMintTileBrush", Palette.Mint, 0.12),

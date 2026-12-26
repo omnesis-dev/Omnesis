@@ -46,6 +46,13 @@ const menu = (id: string) => row(id).menu!.map((item) => item.id);
 const choose = (id: string, choice: string) => ui.act("sources-table", "menu", { row: id, choice });
 
 describe("the list of sources", () => {
+  it("leaves out the ending that keeps two folders of one name apart", async () => {
+    library.kinds = [kind("vault", "Vault")];
+    library.sources = [source("vault", { accountId: "Garden-0123456789abcdef" })];
+    await open();
+    expect(row("vault:Garden-0123456789abcdef").cells[0]!.detail).toBe("Garden");
+  });
+
   it("shows every source in order with its state, its items and where it is collected", async () => {
     library.kinds = [kind("notes", "Notes"), kind("mail", "Mail", { unitName: "emails" })];
     library.sources = [
@@ -75,12 +82,12 @@ describe("the list of sources", () => {
     const mail = row("mail:maya@example.com").cells;
     expect(mail[0]).toMatchObject({ text: "Mail", detail: "maya@example.com" });
     expect(mail[1]!.detail).toBe("Reading messages · 100 of 400");
-    expect(mail[2]).toMatchObject({ text: "1", tooltip: "1 email" });
+    expect(mail[2]).toMatchObject({ text: "1 email" });
     expect(row("mail:team@example.com").cells[6]!.text).toBe("Studio");
     expect(ui.get("sources-summary").props.text).toBe("3 sources · 1,305 documents");
     expect(ui.get("sources-status").props).toMatchObject({
       text: "Collecting 25%",
-      tone: "accent",
+      status: "working",
     });
   });
 
@@ -91,19 +98,19 @@ describe("the list of sources", () => {
         states[index] ? [{ sourceId: `${type}:local`, state: states[index] }] : [],
       );
       await pass(ui, 5_000);
-      const { text, tone } = ui.get("sources-status").props;
-      return [text, tone];
+      const { text, status: kind } = ui.get("sources-status").props;
+      return [text, kind];
     };
     await open();
-    expect(await status("synced")).toEqual(["Waiting for updates", "secondary"]);
-    expect(await status("synced", "synced")).toEqual(["All up to date", "success"]);
-    expect(await status("synced", "needs-auth")).toEqual(["1 source needs you", "warning"]);
-    expect(await status("error", "needs-auth")).toEqual(["2 sources need you", "warning"]);
+    expect(await status("synced")).toEqual(["Waiting for updates", "off"]);
+    expect(await status("synced", "synced")).toEqual(["All up to date", "ready"]);
+    expect(await status("synced", "needs-auth")).toEqual(["1 source needs you", "attention"]);
+    expect(await status("error", "needs-auth")).toEqual(["2 sources need you", "attention"]);
     expect(await status("synced", "unavailable")).toEqual([
       "Some sources aren’t collecting",
-      "secondary",
+      "off",
     ]);
-    expect(await status("unavailable", "unavailable")).toEqual(["Computer offline", "secondary"]);
+    expect(await status("unavailable", "unavailable")).toEqual(["Computer offline", "off"]);
   });
 
   it("says the state is the last known one while the library is out of reach", async () => {
@@ -383,9 +390,39 @@ describe("a source that needs its owner", () => {
       message:
         "The device couldn’t complete the request. Check its connection. Omnesis keeps trying.",
     });
-    expect(ui.get(name).props.expanded).toBe(false);
+    // The source is the row right below, so the card has nothing to unfold.
+    expect(ui.get(name).props.detailsTitle).toBeUndefined();
     expect(ui.text()).not.toContain("NSURLErrorDomain");
-    await ui.act(name, "toggle", true);
+  });
+
+  it("says once that a source is tried again", async () => {
+    library.sources = [source("steps")];
+    library.health = [
+      {
+        sourceId: "steps:local",
+        state: "error",
+        deviceId: HERE,
+        errorMessage: "The phone is locked. Omnesis tries again by itself.",
+      },
+    ];
+    await open();
+    expect(ui.get(`source-problem-steps:local-${HERE}`).props.message).toBe(
+      "The phone is locked. Omnesis tries again by itself.",
+    );
+  });
+
+  it("leads to each source that one problem stops", async () => {
+    library.sources = [source("steps"), source("notes")];
+    library.health = ["steps", "notes"].map((type) => ({
+      sourceId: `${type}:local`,
+      state: "error",
+      deviceId: HERE,
+      errorMessage: "The disk is full.",
+    }));
+    await open();
+    const card = ui.all().find(({ name }) => name?.startsWith("source-problem-"))!.name!;
+    expect(ui.get(card).props.detailsTitle).toBe("Sources");
+    await ui.act(card, "toggle", true);
     await ui.act("source-details-steps:local");
     expect(ui.page.name).toBe("source-settings");
   });

@@ -177,6 +177,7 @@ export class Library extends Model {
       if (this.disposed || turn < this.#answered) return;
       this.#answered = turn;
       this.#sources = sources.items;
+      this.catalog.hold(sources.items.map(({ id }) => id));
       this.#removing = sources.pendingRemovals ?? [];
       this.#devices = devices.items;
       this.#failure = undefined;

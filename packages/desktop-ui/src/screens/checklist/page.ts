@@ -5,8 +5,10 @@ import { z } from "zod";
 import { usesLibraryOnly } from "../../app/lifecycle.js";
 import { Screen } from "../../app/navigator.js";
 import { isAbort } from "../../library/api.js";
+import { OwnerQuestion } from "../../library/owner-question.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import { connectPhone, openCollecting, showAddSource, showSettings } from "../links.js";
+import { ownerQuestionCard } from "../owner-question.js";
 import { chatGptInvitation } from "../settings/ai-services.js";
 import { canOfferChatGpt } from "../settings/ai-choices.js";
 import { AiSettings } from "../settings/ai-settings.js";
@@ -43,6 +45,7 @@ interface Step {
 }
 
 const DONE: Status = { kind: "ready", label: "Done" };
+const NEEDS_OWNER: Status = { kind: "attention", label: "Needs you" };
 
 /** What this computer still needs, then what else the library can do. */
 export class ChecklistScreen extends Screen {
@@ -51,6 +54,7 @@ export class ChecklistScreen extends Screen {
   readonly #connections: Connections;
   readonly #reports: InstallationReports;
   readonly #ai: AiSettings;
+  readonly #owner: OwnerQuestion;
   #model: z.infer<typeof answerModel> | undefined;
 
   constructor(app: App) {
@@ -61,12 +65,14 @@ export class ChecklistScreen extends Screen {
     this.#connections = this.adopt(new Connections(app));
     this.#reports = this.adopt(new InstallationReports(app));
     this.#ai = this.adopt(new AiSettings(app));
+    this.#owner = this.adopt(new OwnerQuestion(app));
     void app.library.descriptors.refresh();
     this.every(MODEL_MS, () => this.#readModel());
   }
 
   override shown(): void {
     void this.#readiness.refreshComputer();
+    void this.#owner.load();
   }
 
   render(): UiNode {
@@ -74,11 +80,16 @@ export class ChecklistScreen extends Screen {
       { name: "setup", title: "Setup", width: "reading" },
       this.#hero(),
       this.#computer(),
-      this.#invitesChatGpt &&
-        chatGptInvitation(this.#app, this.#ai, () => showSettings(this.#app, "ai")),
+      this.#asksOwner && ownerQuestionCard(this.#app, this.#owner),
       this.#reports.notice(),
       this.#next(),
     );
+  }
+
+  /** Asked here once the library found an address that may be the owner's. People asks the rest. */
+  get #asksOwner(): boolean {
+    const { state } = this.#owner;
+    return state.kind === "asking" ? state.candidate !== undefined : state.kind === "saved";
   }
 
   /** While ChatGPT is offered on its own, the step about answers would say the same again. */
@@ -238,6 +249,7 @@ export class ChecklistScreen extends Screen {
     const { browser } = this.#connections;
     return ui.group(
       { title: "Optional steps" },
+      this.#invitesChatGpt && chatGptInvitation(app, this.#ai, () => showSettings(app, "ai")),
       ui.grid(
         { minTileWidth: 150 },
         this.#steps().map(({ name, title, detail, symbol, tint, status, run }) =>
@@ -304,7 +316,7 @@ export class ChecklistScreen extends Screen {
                   : "Choose a model for Ask",
               symbol: "sparkle" as const,
               tint: "violet" as const,
-              status: answers ? DONE : model?.configured === true && { kind: "attention" as const },
+              status: answers ? DONE : model?.configured === true && NEEDS_OWNER,
               run: () => showSettings(app, "ai"),
             },
           ]),
@@ -335,7 +347,7 @@ export class ChecklistScreen extends Screen {
     if (lost.length > 0) {
       const detail =
         all.length === 1 ? "Your phone needs to reconnect" : "A phone needs to reconnect";
-      return { ...tile, detail, status: { kind: "attention" } };
+      return { ...tile, detail, status: NEEDS_OWNER };
     }
     if (all.length === 0) return { ...tile, detail: "Take your library with you" };
     const online = all.some((phone) => phone.online === true);

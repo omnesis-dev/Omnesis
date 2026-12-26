@@ -110,10 +110,11 @@ describe("getting answers", () => {
     expect(ui.get("chatgpt-code").props).toMatchObject({ text: "ABCD-1234", compare: true });
   });
 
-  it("leads from the offer to every other way", async () => {
+  it("leaves the other ways to the lists on the page", async () => {
     withModels(modelsAnswer({ codex }));
     const { ui } = await tests.open("ai");
-    await ui.act("ai-hero-other");
+    expect(ui.find("ai-hero-other")).toBeUndefined();
+    await ui.act("model-capability-agent");
     expect(ui.page.props.title).toBe("Answers questions");
   });
 
@@ -407,6 +408,10 @@ describe("choosing a model", () => {
       const follow = ui.get("model-choice-privacy-reviewer-none").props;
       expect(follow.title).toContain("Agent model");
       expect(follow.selected).toBe(true);
+      // The platform marks a chosen row, so the page adds no sign of its own.
+      expect(ui.get("model-choice-privacy-reviewer-none").slots.get("trailing")?.length ?? 0).toBe(
+        0,
+      );
       expect(ui.get("model-choice-privacy-reviewer-acme/acme-large").props.selected).toBe(false);
     });
 

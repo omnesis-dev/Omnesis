@@ -301,7 +301,12 @@ export class RestoreScreen extends Screen {
           ui.row({ title: "Sources", value: formats.number(outcome.sourcesPaused) }),
           ui.row({ title: "Watches", value: formats.number(outcome.watchesPaused) }),
           ui.row({ title: "Automatic deletion", value: "Paused" }),
-          ui.row({ title: "Models", value: "Choose again in Settings" }),
+          ui.row({
+            name: "restore-models",
+            title: "Models",
+            subtitle: "Your connections are kept. Choose what each is used for in Settings.",
+            value: "Paused",
+          }),
         ),
       savedChoices && this.#savedChoices(savedChoices),
       this.#continue("Start Omnesis and Finish"),

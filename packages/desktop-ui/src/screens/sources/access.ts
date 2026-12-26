@@ -176,7 +176,13 @@ export class AccessCheck extends Model {
               ? "This page moves on by itself once Omnesis can read it."
               : "Give access on that computer. This page moves on by itself.",
           },
-          needs.map((summary) => ui.text({ key: summary, text: `${summary}.` })),
+          needs.length > 0 &&
+            ui.stack(
+              { key: "needs", gap: "tight" },
+              ui.text({ text: "What Omnesis needs", style: "caption", tone: "secondary" }),
+              needs.map((summary) => ui.text({ key: summary, text: `${summary}.` })),
+            ),
+          ui.progress({ name: "collection-access-waiting", label: "Waiting for access…" }),
         );
       case "unavailable":
         return ui.statusCard({

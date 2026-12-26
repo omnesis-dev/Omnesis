@@ -20,19 +20,9 @@ import { SourceSetupScreen } from "./setup.js";
 import { SourceScreen } from "./source.js";
 import type { App } from "../../app/app.js";
 import type { SourceRow } from "../../library/library.js";
-import type { Column, DataRow, Status, TextTone } from "../../protocol/shapes.js";
+import type { Column, DataRow, Status } from "../../protocol/shapes.js";
 
 const HEALTH_MS = 5_000;
-
-const statusTones: { readonly [K in Status["kind"]]: TextTone } = {
-  ready: "success",
-  working: "accent",
-  info: "secondary",
-  attention: "warning",
-  failed: "danger",
-  paused: "secondary",
-  off: "secondary",
-};
 
 const columns: Column[] = [
   { id: "source", title: "Source", weight: 3, priority: 0 },
@@ -267,7 +257,7 @@ export class SourcesScreen extends Screen {
     );
     return ui.stack(
       { direction: "horizontal", gap: "normal", align: "center", wrap: true },
-      ui.badge({ name: "sources-status", text: label ?? "", tone: statusTones[kind] }),
+      ui.badge({ name: "sources-status", text: label ?? "", status: kind }),
       ui.text({
         name: "sources-summary",
         tone: "secondary",
@@ -323,8 +313,7 @@ export class SourcesScreen extends Screen {
         count === undefined
           ? none
           : {
-              text: formats.number(count),
-              tooltip: amount(
+              text: amount(
                 app,
                 count,
                 health?.unitName ?? library.descriptors.get(source.type)?.unitName,

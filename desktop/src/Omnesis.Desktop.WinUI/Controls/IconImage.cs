@@ -20,6 +20,7 @@ internal sealed class IconImage
     private Icon? icon;
     private int size;
     private int imageSize;
+    private bool warns;
 
     /// <param name="size">The side of a symbol in logical pixels.</param>
     /// <param name="imageSize">The side of a picture or logo, and of the rounded square behind either.</param>
@@ -43,6 +44,18 @@ internal sealed class IconImage
 
     public FrameworkElement Element => frame;
 
+    /// <summary>A plain symbol takes the colour of what cannot be taken back.</summary>
+    public bool Warns
+    {
+        get => warns;
+        set
+        {
+            if (warns == value) return;
+            warns = value;
+            Draw();
+        }
+    }
+
     /// <param name="next">Nothing hides the icon and leaves no gap.</param>
     public void Show(Icon? next)
     {
@@ -60,6 +73,8 @@ internal sealed class IconImage
         Draw();
     }
 
+    private (string Ink, string Tile) Brushes => warns ? ("SystemFillColorCriticalBrush", "OmnesisDangerTileBrush") : Symbols.BrushesOf(icon?.Tint ?? IconTint.Accent);
+
     private static string InkOf(bool dark) => $"#{(dark ? Palette.Ink.Dark : Palette.Ink.Light):x6}";
 
     private void Draw()
@@ -68,14 +83,16 @@ internal sealed class IconImage
         if (icon is null) return;
         bool dark = frame.ActualTheme == ElementTheme.Dark;
         // At the size of a row's icon, a square of its own would only shrink the symbol in it.
+        bool filled = icon.Tile == true;
         bool tinted = icon.Tint is not null || (tile && icon.Asset is null && icon.Background is null);
-        bool badge = icon.Background is not null || tinted || (icon.Badge == true && imageSize >= SmallestBadge);
+        bool badge = filled || icon.Background is not null || tinted || (icon.Badge == true && imageSize >= SmallestBadge);
         frame.Width = badge || tile ? imageSize : double.NaN;
         frame.Height = badge || tile ? imageSize : double.NaN;
         frame.CornerRadius = new CornerRadius(icon.Monogram is not null ? imageSize / 2.0 : badge ? Math.Max(4, imageSize / 5.0) : 0);
         frame.ClearValue(Border.BackgroundProperty);
-        if ((dark ? icon.DarkBackground ?? icon.Background : icon.Background) is { } background) frame.Background = new SolidColorBrush(Pictures.ColorFrom(background));
-        else if (badge) frame.Wear(null, ("Background", tinted ? Symbols.BrushesOf(icon.Tint ?? IconTint.Accent).Tile : "SystemFillColorAttentionBackgroundBrush"));
+        if (filled) frame.ClearValue(FrameworkElement.StyleProperty);
+        else if ((dark ? icon.DarkBackground ?? icon.Background : icon.Background) is { } background) frame.Background = new SolidColorBrush(Pictures.ColorFrom(background));
+        else if (badge) frame.Wear(null, ("Background", tinted ? Brushes.Tile : "SystemFillColorAttentionBackgroundBrush"));
         else frame.ClearValue(FrameworkElement.StyleProperty);
 
         if (icon.Monogram is { } letters)
@@ -86,7 +103,7 @@ internal sealed class IconImage
             return;
         }
 
-        int drawn = badge ? imageSize * 5 / 8 : tile ? imageSize * 6 / 7 : imageSize;
+        int drawn = filled ? imageSize : badge ? imageSize * 7 / 10 : tile ? imageSize * 6 / 7 : imageSize;
         if (assets.Find(dark ? icon.DarkAsset ?? icon.Asset : icon.Asset) is { } asset)
         {
             double scale = frame.XamlRoot?.RasterizationScale ?? 1;
@@ -103,7 +120,7 @@ internal sealed class IconImage
         string? color = icon.Color ?? (icon.Background is null ? null : InkOf(dark: false));
         symbol.ClearValue(IconElement.ForegroundProperty);
         symbol.ClearValue(FrameworkElement.StyleProperty);
-        if (tinted && color is null) symbol.Wear(null, ("Foreground", Symbols.BrushesOf(icon.Tint ?? IconTint.Accent).Ink));
+        if (tinted && color is null) symbol.Wear(null, ("Foreground", Brushes.Ink));
         else if (color is not null) symbol.Foreground = new SolidColorBrush(Pictures.ColorFrom(color));
         frame.Child = symbol;
     }

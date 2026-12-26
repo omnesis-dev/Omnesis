@@ -3,9 +3,9 @@
 
 import { Screen } from "../../app/navigator.js";
 import { ui, type UiNode } from "../../runtime/element.js";
+import { numberedCard, type NumberedStep } from "../numbered.js";
 import type { App } from "../../app/app.js";
 import type { Platform } from "../../protocol/host.js";
-import type { Step } from "../../protocol/shapes.js";
 
 /** The words of each system’s own settings for sleep while plugged in. */
 const settings: { readonly [P in Platform]: { readonly open: string; readonly change: string } } = {
@@ -50,7 +50,7 @@ export class KeepAwakeScreen extends Screen {
           kind: "ready",
           title: `${words.ThisComputer} stays awake while plugged in`,
         }),
-      ui.steps({ name: "keep-awake-steps", items: this.#steps(awake) }),
+      numberedCard(this.#steps(awake), "keep-awake-steps"),
       ui.stack(
         { direction: "horizontal" },
         ui.button({
@@ -67,25 +67,20 @@ export class KeepAwakeScreen extends Screen {
     );
   }
 
-  #steps(awake: boolean): Step[] {
+  #steps(awake: boolean): NumberedStep[] {
     const { hello, readiness, words } = this.#app;
     const { open, change } = settings[hello.platform];
-    const state = awake ? "done" : "pending";
     // A system that does not say what kind of computer this is gets the steps of both.
     const portable = readiness.portable !== false;
     return [
-      ...(portable
-        ? [{ id: "plug", title: "Plug in its power adapter.", state: "pending" as const }]
-        : []),
-      { id: "open", title: open, state },
-      { id: "change", title: change, state },
+      ...(portable ? [{ text: "Plug in its power adapter." }] : []),
+      { text: open, done: awake },
+      { text: change, done: awake },
       ...(portable
         ? [
             {
-              id: "lid",
-              title: "Keep the lid open.",
+              text: "Keep the lid open.",
               detail: `Closing it usually puts ${words.thisComputer} to sleep.`,
-              state: "pending" as const,
             },
           ]
         : []),

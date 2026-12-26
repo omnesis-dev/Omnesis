@@ -14816,6 +14816,11 @@
       "reason": "Invented example name from CLAUDE.md in a desktop interface test."
     },
     {
+      "value": "Cancel Sign-In",
+      "paths": ["packages/desktop-ui/src/screens/sources/setup.test.ts"],
+      "reason": "Words of a button or a page title of the desktop interface, not a person."
+    },
+    {
       "value": "Separate Library",
       "paths": ["packages/desktop-ui/src/screens/setup/setup.test.ts"],
       "reason": "Words of a button or a page title of the desktop interface, not a person."

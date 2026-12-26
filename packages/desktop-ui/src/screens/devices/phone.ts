@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
+import { numbered } from "../numbered.js";
 import { expiry, pairingTrouble, pairingWait } from "./code-card.js";
 import { kindTitle } from "./kinds.js";
 import { DevicePairing } from "./pairing.js";
@@ -91,24 +92,23 @@ export class PhonePairingScreen extends DeviceScreen {
       },
       ui.stack(
         { gap: "loose" },
-        ui.stack(
-          { gap: "tight", align: "start" },
-          ui.text({ text: `1. Install Omnesis on your ${phone}.` }),
-          ui.button({
-            name: "phone-pairing-store",
-            title: `Open in ${store.name}`,
-            style: "link",
-            symbol: "external",
-            onActivate: () => app.run(app.call("openUrl", { url: store.url })),
-          }),
-        ),
-        ui.text({
-          text: this.#repairs
-            ? "2. Open it and choose Reconnect."
-            : "2. Open it and choose the option to scan a QR code.",
-        }),
-        ui.text({ text: "3. Point the camera at the code." }),
-        ui.text({ tone: "secondary", text: "The code works at home and away, once." }),
+        numbered([
+          {
+            text: `Install Omnesis on your ${phone}.`,
+            content: ui.button({
+              name: "phone-pairing-store",
+              title: `Open in ${store.name}`,
+              style: "link",
+              symbol: "external",
+              onActivate: () => app.run(app.call("openUrl", { url: store.url })),
+            }),
+          },
+          this.#repairs
+            ? "Open it and choose Reconnect."
+            : "Open it and choose the option to scan a QR code.",
+          "Point the camera at the code.",
+        ]),
+        ui.text({ tone: "secondary", text: "The code works at home and away." }),
       ),
     );
   }

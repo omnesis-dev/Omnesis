@@ -64,7 +64,7 @@ describe("the page of a source", () => {
   it("says that it waits for news until its computer reported", async () => {
     library.health = [];
     await open();
-    expect(ui.get("source-settings-status").props.text).toBe("Waiting for news");
+    expect(ui.find("source-settings-status")).toBeUndefined();
     expect(ui.get("source-settings-unknown").props.message).toBe(
       "Omnesis hasn’t heard from this computer yet.",
     );
@@ -79,7 +79,7 @@ describe("the page of a source", () => {
     library.sources = [source("notes", { deviceId: THERE })];
     library.health = [{ sourceId: "notes:local", state: "unavailable" }];
     await open();
-    expect(ui.get("source-settings-offline").props.message).toContain("can’t reach Studio");
+    expect(ui.get("source-settings-offline").props.title).toBe("Omnesis can’t reach Studio");
     expect(ui.find("source-settings-unknown")).toBeUndefined();
   });
 
@@ -122,6 +122,7 @@ describe("the page of a source", () => {
     expect(ui.find("source-settings-progress")).toBeUndefined();
     expect(ui.get(`source-settings-computer-${HERE}`).props).toMatchObject({
       subtitle: "Checking files · 3 of 10",
+      progress: 0.3,
       status: { kind: "working", label: "Collecting 30%" },
     });
     expect(ui.get(`source-settings-computer-${THERE}`).props).toMatchObject({
@@ -160,6 +161,10 @@ describe("the page of a source", () => {
     });
     await open();
     expect(ui.get("source-settings-paused").props.title).toBe("Notes is paused");
+    expect(ui.get("source-settings-status").props).toMatchObject({
+      text: "Paused",
+      status: "paused",
+    });
     await ui.act("source-settings-resume");
     expect(library.to("PATCH", PATH)[0]!.body).toEqual({ enabled: true });
     expect(ui.find("source-settings-paused")).toBeUndefined();
@@ -527,7 +532,13 @@ describe("the settings of a source", () => {
     library.sources = [source("notes", { archived: true })];
     library.on("GET", SETTINGS, settings({ fields: [], shared: {}, members: [] }));
     await open();
-    expect(ui.get("source-settings-history-only").props.title).toBe("History only");
+    expect(ui.get("source-settings-history-only").props.title).toBe(
+      "No computer collects Notes any more",
+    );
+    expect(ui.get("source-settings-status").props).toMatchObject({
+      text: "History only",
+      status: "off",
+    });
     expect(ui.text()).not.toContain("What to collect");
     expect(ui.find("source-settings-outdated")).toBeUndefined();
     expect(ui.find("source-settings-remove")).toBeDefined();
@@ -640,9 +651,12 @@ describe("the settings of a source", () => {
       return settings({ providerSettings: "legacy" });
     });
     await open();
-    expect(ui.find("source-settings-omnesis-error")).toBeDefined();
+    expect(ui.get("source-settings-omnesis-error").props).toMatchObject({
+      kind: "failed",
+      title: "Omnesis couldn’t open these settings",
+    });
     answers = true;
-    await pass(ui, 5_000);
+    await ui.act("source-settings-omnesis-retry");
     expect(ui.get("source-settings-omnesis-note").props.text).toContain("older Omnesis");
   });
 });

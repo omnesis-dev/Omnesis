@@ -191,6 +191,9 @@ describe("a new device", () => {
     devices(device);
     library.on("POST", "/admin/cloud-pairing/decision", {});
     await open();
+    expect(ui.get("approval-device-r1").props.subtitle).toMatch(
+      /^Approve only if you are setting it up now and it shows 0417 92\. Expires in .+\.$/,
+    );
     await ui.act("approval-device-r1");
   });
   const decisions = () => library.to("POST", "/admin/cloud-pairing/decision");
@@ -280,6 +283,9 @@ describe("a computer that asks to collect", () => {
     library.on("GET", PATH, { requests: [join] });
     library.on("POST", `${PATH}/j1/decision`, {});
     await open();
+    expect(ui.get("tailscale-join-j1").props.subtitle).toMatch(
+      /^Approve only if you are setting it up now\. Expires in .+\.$/,
+    );
     await ui.act("tailscale-join-j1");
   });
 

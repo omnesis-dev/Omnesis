@@ -100,6 +100,7 @@ describe("the backups section", () => {
     withBackups([{ ...sealed, createdAt: new Date(Date.now() + 86_400_000).toISOString() }]);
     const { ui } = await tests.open("backups");
     expect(ui.get("backup-status").props.title).toContain("Backup dated");
+    expect(ui.get("backup-status").props.kind).toBe("attention");
   });
 
   it("says when the backup didn’t start", async () => {

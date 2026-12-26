@@ -80,7 +80,7 @@ internal sealed class StatusMark
         bool written = showsLabel && status.Label is not null;
         label.Show(written ? words : null);
         // The word keeps the colour of text: in the colour of the state it would be hard to read on its tint.
-        if (written) Element.Wear(null, ("Background", Look.SurfaceOf(Symbols.ToneOf(status.Kind))));
+        if (written) Element.Wear(null, ("Background", Symbols.TileOf(status.Kind)));
         else Element.ClearValue(FrameworkElement.StyleProperty);
         Element.CornerRadius = new CornerRadius(written ? 12 : 0);
         Element.Padding = written ? new Thickness(signed ? 6 : 10, 3, 10, 4) : default;
@@ -105,8 +105,8 @@ internal sealed class BadgeLabel
 
     public Border Element { get; } = new()
     {
-        CornerRadius = new CornerRadius(4),
-        Padding = new Thickness(6, 1, 6, 2),
+        CornerRadius = new CornerRadius(10),
+        Padding = new Thickness(8, 1, 8, 2),
         HorizontalAlignment = HorizontalAlignment.Left,
         VerticalAlignment = VerticalAlignment.Center,
         BorderThickness = new Thickness(1),

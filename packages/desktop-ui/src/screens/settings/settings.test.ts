@@ -46,6 +46,7 @@ describe("the general section", () => {
   it("links to the owner’s account pages, also from a computer that joined", async () => {
     tests.library.on("GET", "/admin/cloud-relay", relay);
     const { ui } = await tests.open("general", joined);
+    expect(ui.get("settings-manage-account").props.subtitle).toContain("in your browser");
     await ui.act("settings-manage-account");
     expect(ui.calls).toContainEqual({
       method: "openUrl",
@@ -349,6 +350,7 @@ describe("collecting on a computer that joined", () => {
       .on("GET", "/admin/devices/device-1/forget-impact", impact)
       .on("DELETE", "/admin/devices/device-1", {});
     const { ui } = await openStop();
+    expect(ui.get("collecting-data").props.options).toMatchObject([{}, { destructive: true }]);
     await ui.act("collecting-data", "change", "delete");
     await ui.act("collecting-confirm-stop");
     expect(tests.library.to("DELETE", "/admin/devices/device-1")).toEqual([]);
@@ -371,6 +373,11 @@ describe("collecting on a computer that joined", () => {
 
   it("starts collecting on a computer that only uses the library", async () => {
     const { ui, lifecycle } = await tests.open("general", useOnly);
+    expect(ui.get("settings-collecting").props).toMatchObject({
+      title: "Collects from this computer",
+      subtitle: "This computer only uses your library.",
+      value: "Off",
+    });
     await ui.act("settings-collecting");
     expect(ui.get("collecting-off")).toBeDefined();
     lifecycle.answers.set("setCollecting", () => joined);
@@ -394,6 +401,8 @@ describe("performance", () => {
     withMemory();
     const { ui, commands } = await tests.open("memory");
     expect(ui.get("memory-usage").props.value).toBe("2 GB");
+    expect(ui.get("memory-library").props.title).toBe("Library");
+    expect(ui.text()).toContain("AI models on this computer use memory separately.");
     await ui.act("memory-library-size", "change", "100");
     expect(ui.get("memory-save").props.disabled).toBe(true);
     await ui.act("memory-library-size", "change", "1024");

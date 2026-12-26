@@ -381,8 +381,12 @@ export class SignIn extends Model {
         { key: "waiting", padded: true },
         ui.progress({
           name: "source-auth-waiting",
-          label: title ?? "Finish signing in, in your browser",
-          detail: instructions ?? "Omnesis goes on by itself once you have.",
+          label: title ?? `Allow Omnesis to read ${this.#request.descriptor.name}`,
+          detail: instructions ?? "Sign in and approve the access Omnesis asks for.",
+        }),
+        ui.text({
+          tone: "secondary",
+          text: "This happens in your browser. Omnesis goes on by itself once you have.",
         }),
         ui.button({
           name: "source-auth-reopen",
@@ -396,7 +400,8 @@ export class SignIn extends Model {
           ui.group(
             {
               title: "Did your browser show an error page?",
-              description: "Copy that page’s address and paste it here.",
+              description:
+                "If the page after you approved doesn’t load, copy the whole address from your browser’s address bar and paste it here.",
             },
             this.#addressRow(),
           ),

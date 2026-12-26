@@ -52,20 +52,18 @@ export class UpdatesScreen extends Screen {
   #unknown(): UiNode {
     const { updates, session } = this.#app;
     if (updates.running) return ui.skeleton({ shape: "rows", count: 1 });
-    const again = ui.button({
-      name: "update-retry",
-      title: "Try Again",
-      style: "suggested",
-      disabled: session.busy,
-      onActivate: () => void updates.run("updateStatus"),
-    });
-    // The failure above the page already says what went wrong.
-    if (session.failure !== undefined) return ui.stack({ direction: "horizontal" }, again);
     return ui.statusCard({
       name: "update-status",
       kind: "attention",
       title: "Omnesis couldn’t look for updates",
-      actions: again,
+      message: updates.unread,
+      actions: ui.button({
+        name: "update-retry",
+        title: "Try Again",
+        style: "suggested",
+        disabled: session.busy,
+        onActivate: () => void updates.run("updateStatus"),
+      }),
     });
   }
 
@@ -105,7 +103,7 @@ export class UpdatesScreen extends Screen {
         return status(
           "attention",
           `${target} is available`,
-          `You have ${update.currentVersion}. Omnesis downloads and checks the new version first.`,
+          `You have ${update.currentVersion}. Omnesis downloads and checks the new version, opens its installer, then restarts.`,
           this.#next(update),
         );
       case "verified":
@@ -121,7 +119,7 @@ export class UpdatesScreen extends Screen {
         return status(
           "attention",
           "Finish updating Omnesis",
-          "Finish the update to keep collecting.",
+          "Omnesis still has to check the installed version and restart its background service before it collects again.",
           this.#next(update),
         );
       case "application-relaunch":
@@ -222,16 +220,18 @@ export class UpdatesScreen extends Screen {
   #progress(): UiNode {
     const { updates, formats, session } = this.#app;
     const { progress } = updates;
+    const name = "update-progress";
+    const label = updateProgressText(progress, formats);
     return ui.stack(
       { gap: "normal" },
-      ui.progress({
-        name: "update-progress",
-        label: updateProgressText(progress, formats),
-        value:
-          progress?.stage === "download" && progress.totalBytes
-            ? Math.min(1, (progress.bytes ?? 0) / progress.totalBytes)
-            : undefined,
-      }),
+      progress?.stage === "download" && progress.totalBytes
+        ? ui.progress({
+            name,
+            label,
+            value: Math.min(1, (progress.bytes ?? 0) / progress.totalBytes),
+          })
+        : // The card already turns while it works.
+          ui.text({ name, text: label, tone: "secondary" }),
       updates.canCancel &&
         ui.button({ name: "update-cancel", title: "Cancel", onActivate: () => session.cancel() }),
     );
@@ -344,6 +344,7 @@ export class UpdatesScreen extends Screen {
     return ui.group(
       {
         title: "Automatic updates",
+        description: "Omnesis doesn’t install new versions by itself. You choose when.",
         actions: ui.button({
           name: "update-check",
           title: "Check Now",

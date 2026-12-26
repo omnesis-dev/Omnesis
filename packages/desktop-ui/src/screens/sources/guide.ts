@@ -34,41 +34,43 @@ export function companionGuide(
   }
   const companion = guide.pairing;
   return [
-    ui.stack(
-      { gap: "normal" },
+    ui.card(
+      { padded: true },
       ui.text({ name: "source-guide-title", text: guide.title, style: "heading" }),
       guide.paragraphs.map((text, index) => ui.text({ key: index, text })),
       guide.note && ui.text({ text: guide.note, tone: "secondary" }),
-    ),
-    ui.stack(
-      { direction: "horizontal", gap: "normal", wrap: true },
-      (guide.links ?? []).map((link, index) =>
-        ui.button({
-          name: `source-guide-link-${index}`,
-          title: link.label,
-          symbol: "external",
-          ...(index === 0 ? { style: "suggested" as const } : {}),
-          onActivate: () => open(link.url),
-        }),
-      ),
+      guide.links &&
+        guide.links.length > 0 &&
+        ui.stack(
+          { direction: "horizontal", gap: "normal", wrap: true },
+          guide.links.map((link, index) =>
+            ui.button({
+              name: `source-guide-link-${index}`,
+              title: link.label,
+              symbol: "external",
+              ...(index === 0 ? { style: "suggested" as const } : {}),
+              onActivate: () => open(link.url),
+            }),
+          ),
+        ),
     ),
     companion && [
-      ui.stack(
-        { gap: "tight" },
+      ui.card(
+        { padded: true },
         ui.text({ name: "source-guide-pairing", text: companion.label, style: "heading" }),
         ui.text({
           tone: "secondary",
           text: "Open its settings and enter your library’s address and the code shown here. The code works once, for a few minutes.",
         }),
-      ),
-      pairing
-        ? codeCard(app, pairing)
-        : ui.button({
+        !pairing &&
+          ui.button({
             name: "inline-pairing-create",
             title: "Show a Pairing Code",
             symbol: "key",
             onActivate: () => pair(new DevicePairing(app, { kind: companion.deviceKind })),
           }),
+      ),
+      pairing && codeCard(app, pairing),
     ],
   ];
 }

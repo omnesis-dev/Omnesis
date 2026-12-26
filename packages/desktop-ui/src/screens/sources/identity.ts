@@ -15,6 +15,9 @@ const identity = (app: App, { type, accountId }: Named) =>
 export const sourceName = (app: App, source: Named): string => identity(app, source).name;
 export const sourceIcon = (app: App, source: Named): Icon => identity(app, source).icon;
 
+/** Keeps two folders of one name apart until the source's first collection gives the account a label. */
+const GENERATED_ENDING = /-[0-9a-f]{16}$/;
+
 /** The account in the owner's words, or nothing when the name already says it all. */
 export function accountLabel(app: App, source: SourceRow): string | undefined {
   const { accountId, type } = source;
@@ -27,7 +30,9 @@ export function accountLabel(app: App, source: SourceRow): string | undefined {
     );
     return twins.length > 0 && accountId !== label ? `${label} · ${accountId}` : label;
   }
-  return ["local", "default", type, name].includes(accountId) ? undefined : accountId;
+  return ["local", "default", type, name].includes(accountId)
+    ? undefined
+    : accountId.replace(GENERATED_ENDING, "");
 }
 
 /** This computer as the library knows it, when it collects. */

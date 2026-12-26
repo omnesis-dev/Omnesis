@@ -122,7 +122,7 @@ class SetupScreen extends Screen {
       ui.button({
         name: "setup-settings",
         title: "Settings…",
-        style: "flat",
+        style: "link",
         onActivate: () => this.#app.show("settings"),
       }),
     );
@@ -308,7 +308,7 @@ class SetupScreen extends Screen {
             ui.button({
               name: "create-library",
               title: "Create a Separate Library",
-              style: "flat",
+              style: "link",
               onActivate: create,
             }),
             this.#primary("find-library", "Sign In to Find My Library", join),
@@ -317,7 +317,7 @@ class SetupScreen extends Screen {
             ui.button({
               name: "find-library",
               title: "I Already Have a Library",
-              style: "flat",
+              style: "link",
               onActivate: join,
             }),
             this.#primary("create-library", "Create My First Library", create),
@@ -512,16 +512,21 @@ class SetupScreen extends Screen {
     const accepted = terms !== undefined && this.#acceptedTerms === terms;
     const create = !closed && this.#intent === "create";
     const needsInvitation = create && policy !== "open";
+    const { restoring } = this.#app;
     const open = (url: string) => () => this.#app.run(this.#app.call("openUrl", { url }));
     return {
-      title: closed
-        ? "Do you already have an Omnesis account?"
-        : create
-          ? "Create your Omnesis account"
-          : "Sign in to Omnesis",
-      subtitle: closed
-        ? undefined
-        : "Your account connects your devices. Your private library stays on the computer where you keep it.",
+      title: restoring
+        ? "Connect your account to finish the restore"
+        : closed
+          ? "Do you already have an Omnesis account?"
+          : create
+            ? "Create your Omnesis account"
+            : "Sign in to Omnesis",
+      subtitle: restoring
+        ? "Your account is connected before the library starts. The restore is finished once Omnesis has checked that the library opens."
+        : closed
+          ? undefined
+          : "Your account connects your devices. Your private library stays on the computer where you keep it.",
       body: [
         this.#inlineFailure(),
         !terms &&
@@ -533,7 +538,8 @@ class SetupScreen extends Screen {
           }),
         !create &&
           ui.text({
-            text: `This connects a new library on ${words.thisComputer}. It won’t move or merge any libraries you already use.`,
+            name: "account-library-note",
+            text: `This connects ${restoring ? "the" : "a new"} library on ${words.thisComputer}${restoring ? " to your account" : ""}. It won’t move or merge any libraries you already use.`,
           }),
         closed &&
           ui.text({
@@ -589,7 +595,7 @@ class SetupScreen extends Screen {
           ui.button({
             name: "account-intent-switch",
             title: create ? "I Already Have an Account" : "Create an Account",
-            style: "flat",
+            style: "link",
             onActivate: () => this.#change(() => (this.#intent = create ? "existing" : "create")),
           }),
         this.#primary(
@@ -605,7 +611,8 @@ class SetupScreen extends Screen {
         ),
       ],
       // A library waits behind this page, chosen by mistake or unlinked from its account.
-      leave: this.#settings(),
+      // A restore keeps the window to itself until it is finished.
+      leave: !restoring && this.#settings(),
     };
   }
 
@@ -770,7 +777,7 @@ class SetupScreen extends Screen {
               name: "waiting-local-prolonged",
               kind: "attention",
               title: "Your library is taking longer to start",
-              message: "Omnesis keeps checking automatically. Your library is safe.",
+              message: `Omnesis keeps checking automatically. Your library is safe. If this lasts more than a few minutes, restart ${words.thisComputer} and open Omnesis again.`,
             })
           : ui.text({
               tone: "secondary",
@@ -792,7 +799,7 @@ class SetupScreen extends Screen {
         ui.button({
           name: "change-setup-choice",
           title: "Change Setup Choice",
-          style: "flat",
+          style: "link",
           onActivate: () => void session.command("status"),
         }),
       leave: state.mode !== undefined && this.#settings(),

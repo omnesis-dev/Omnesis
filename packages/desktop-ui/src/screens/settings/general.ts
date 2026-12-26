@@ -2,18 +2,12 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { z } from "zod";
-import {
-  chooseOpenAtLogin,
-  chooseTheme,
-  chosenTheme,
-  opensAtLogin,
-  type Theme,
-} from "../../app/desktop-choices.js";
 import { isSecureUrl } from "../../app/lifecycle.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import { keepAwakeScreen } from "../checklist/index.js";
 import { admission } from "../checklist/readiness.js";
 import { openCollecting } from "../links.js";
+import { ComputerChoices } from "./computer-choices.js";
 import { ConnectionScreen, reachFromAway, relayStatus, type RelayStatus } from "./connection.js";
 import { Maintenance } from "./maintenance.js";
 import { keepsLibraryHere, libraryComputer, paced, Panel, Work } from "./shared.js";
@@ -29,12 +23,6 @@ interface Condition {
 const STEADY_MS = 60_000;
 const UNSETTLED_MS = 5_000;
 
-const themes: readonly { value: Theme; title: string }[] = [
-  { value: "system", title: "Same as the system" },
-  { value: "light", title: "Light" },
-  { value: "dark", title: "Dark" },
-];
-
 /** The account pages of the service this library is connected through. */
 export function accountPage(status: RelayStatus | undefined): string | undefined {
   const service = status?.config?.relayUrl;
@@ -47,18 +35,17 @@ export class GeneralPanel extends Panel {
   readonly #openStorage: () => void;
   readonly #work = this.adopt(new Work());
   readonly #maintenance: Maintenance;
+  readonly #choices: ComputerChoices;
   #relay: RelayStatus | undefined;
   /** The last question about the connection went unanswered. */
   #unanswered = false;
-  /** Choices shown while the application applies them. */
-  #theme: Theme | undefined;
-  #login: boolean | undefined;
 
   constructor(app: App, openStorage: () => void) {
     super();
     this.#app = app;
     this.#openStorage = openStorage;
     this.#maintenance = this.adopt(new Maintenance(app));
+    this.#choices = this.adopt(new ComputerChoices(app));
     this.own(app.readiness.subscribe(() => this.changed()));
     this.every(
       1000,
@@ -95,21 +82,12 @@ export class GeneralPanel extends Panel {
     return [
       this.#work.card(),
       this.#maintenance.card(),
+      this.#choices.card(),
       this.#storageWarning(home),
       this.#connected(),
       this.#library(home),
       this.#computer(home),
-      ui.group(
-        { title: "Appearance" },
-        ui.selectRow({
-          name: "desktop-appearance",
-          title: "Colors",
-          icon: { symbol: "eye" },
-          value: this.#theme ?? chosenTheme(this.#app),
-          options: themes,
-          onChange: (value) => this.#setTheme(value as Theme),
-        }),
-      ),
+      this.#choices.appearance(),
       home && ui.group({ title: "Protection" }, this.#maintenance.recoveryKey()),
       this.#maintenance.render(this.#portal(home)),
     ];
@@ -175,6 +153,7 @@ export class GeneralPanel extends Panel {
         ui.row({
           name: "settings-manage-account",
           title: "Manage my account",
+          subtitle: "Opens your Omnesis account in your browser.",
           icon: { symbol: "person" },
           external: true,
           onActivate: () => this.#app.run(this.#app.call("openUrl", { url: account })),
@@ -276,20 +255,13 @@ export class GeneralPanel extends Panel {
     const awake = this.#awake();
     return ui.group(
       { title: words.ThisComputer },
-      ui.switchRow({
-        name: "settings-startup",
-        title: "Open Omnesis when you sign in",
-        subtitle:
-          "For requests and notifications. " +
-          (home
-            ? "Your library starts when you sign in either way."
-            : collects
-              ? "Collection starts when you sign in either way."
-              : "Your library stays where it is either way."),
-        icon: { symbol: "power" },
-        value: this.#login ?? opensAtLogin(this.#app),
-        onChange: (enabled) => this.#setOpenAtLogin(enabled),
-      }),
+      this.#choices.startup(
+        home
+          ? "Your library starts when you sign in either way."
+          : collects
+            ? "Collection starts when you sign in either way."
+            : "Your library stays where it is either way.",
+      ),
       home &&
         ui.row({
           name: "settings-awake",
@@ -302,10 +274,10 @@ export class GeneralPanel extends Panel {
       !home &&
         ui.row({
           name: "settings-collecting",
-          title: collects ? `Collects from ${words.thisComputer}` : `Only uses your library`,
+          title: `Collects from ${words.thisComputer}`,
           subtitle: collects
             ? "Its mail, messages and files are added to your library."
-            : `Nothing on ${words.thisComputer} is added to your library.`,
+            : `${words.ThisComputer} only uses your library.`,
           icon: { symbol: "collection" },
           value: collects ? "On" : "Off",
           onActivate: () => openCollecting(this.#app),
@@ -327,30 +299,6 @@ export class GeneralPanel extends Panel {
       disabled: session.busy && !this.#work.is("portal"),
       onActivate: () => this.#openPortal(),
     });
-  }
-
-  #setTheme(theme: Theme): void {
-    this.#theme = theme;
-    void this.#work
-      .run("theme", "The appearance didn’t change. Try again.", () => chooseTheme(this.#app, theme))
-      .finally(() => {
-        this.#theme = undefined;
-        this.changed();
-      });
-  }
-
-  #setOpenAtLogin(enabled: boolean): void {
-    this.#login = enabled;
-    void this.#work
-      .run(
-        "login",
-        `Omnesis couldn’t turn this ${enabled ? "on" : "off"}. Check the apps your system starts when you sign in.`,
-        () => chooseOpenAtLogin(this.#app, enabled),
-      )
-      .finally(() => {
-        this.#login = undefined;
-        this.changed();
-      });
   }
 
   #openPortal(): void {

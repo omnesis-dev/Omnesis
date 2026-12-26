@@ -59,6 +59,10 @@ function groupName(app: App, sources: readonly SourceRow[]): string {
 
 const LONGEST_REASON = 160;
 
+/** Whether a device already said that it goes on by itself. */
+const TRIES =
+  /\b(?:keeps? trying|(?:tr(?:y|ies)|retr(?:y|ies)) (?:again )?(?:by itself|automatically))\b/i;
+
 /** The reason as the card says it, unless it is a report too long to read at a glance. */
 function spokenReason({ summary }: SourceProblem): string | undefined {
   const reason = summary.trim();
@@ -149,9 +153,10 @@ export function problemCard(app: App, group: ProblemGroup, options: ProblemOptio
       selectable: true,
       text: problem.technical,
     });
-  const details = open
-    ? [!access && guidance, detailLinks(app, sources, open)]
-    : technical || (!access && guidance);
+  // One source is its own row or page; several need a way to each.
+  const links = open && sources.length > 1 && detailLinks(app, sources, open);
+  const shown = !access && guidance;
+  const details = technical || (shown || links ? [shown, links] : undefined);
   return ui.statusCard(
     {
       key: group.id,
@@ -164,12 +169,14 @@ export function problemCard(app: App, group: ProblemGroup, options: ProblemOptio
           : `${name} can’t be collected on ${where}`,
       message: access
         ? `Allow it on ${where}. Collection resumes by itself.`
-        : [reason, !guides && "Omnesis keeps trying."].filter(Boolean).join(" ") || undefined,
+        : [reason, !guides && !TRIES.test(reason ?? "") && "Omnesis keeps trying."]
+            .filter(Boolean)
+            .join(" ") || undefined,
       ...(details
         ? {
             detailsTitle: technical
               ? "Technical details"
-              : access || !guidance
+              : !shown
                 ? "Sources"
                 : guides
                   ? "What to do"

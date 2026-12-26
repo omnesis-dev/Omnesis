@@ -253,7 +253,6 @@ export class PersonScreen extends Screen {
         actions: this.#actions(person),
       },
       this.#progress(),
-      person.isSelf && ui.badge({ name: "person-you", text: "You", tone: "accent" }),
       this.#mergedInto(person),
       this.#learned(person),
       this.#identities(person),
@@ -280,6 +279,7 @@ export class PersonScreen extends Screen {
     const app = this.#app;
     const name = person.canonicalName || "Unnamed person";
     return [
+      person.isSelf && ui.badge({ name: "person-you", text: "You", tone: "accent" }),
       person.isSelf &&
         ui.button({
           name: "person-change-owner",
@@ -423,7 +423,7 @@ export class PersonScreen extends Screen {
       ui.button({
         name: `${name}-more`,
         title,
-        style: "flat",
+        style: "link",
         busy: list.loadingMore,
         onActivate: () => void list.more(),
       }),
@@ -612,7 +612,7 @@ export class PersonScreen extends Screen {
           ui.button({
             name: "person-documents-more",
             title: "Load More Documents",
-            style: "flat",
+            style: "link",
             onActivate: () => void list.more(),
           })),
     ];

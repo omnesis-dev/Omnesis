@@ -139,10 +139,15 @@ export class Session extends Model {
   }
 
   fail(error: unknown): void {
-    this.#host.record(error);
-    this.#failure = failureText(error);
+    this.#failure = this.explain(error);
     this.#checkFailed = false;
     this.changed();
+  }
+
+  /** Records a failure for a page that shows it itself, and says it in words. */
+  explain(error: unknown): string {
+    this.#host.record(error);
+    return failureText(error);
   }
 
   /** Lets one part of the application answer interactions of a kind, such as those of an update. */

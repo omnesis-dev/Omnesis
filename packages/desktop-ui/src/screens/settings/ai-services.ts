@@ -42,29 +42,40 @@ export function openService(
   app.nav.push(screen);
 }
 
-/** The shortest way to answers, for a library that has none yet. */
-export function chatGptInvitation(app: App, ai: AiSettings, other: () => void): UiNode {
-  return ui.statusCard({
-    name: "chatgpt-invitation",
-    kind: "info",
-    title: "Get answers with ChatGPT",
-    message:
-      "Use your ChatGPT account. No API key needed. When you ask a question, Omnesis sends it and relevant information from your library to ChatGPT.",
-    actions: [
-      ui.button({
-        name: "ai-hero-other",
-        title: "Other Options",
-        style: "flat",
-        onActivate: other,
+/**
+ * The shortest way to answers, for a library that has none yet.
+ *
+ * @param other Leads to the other services, on a page that does not list them itself.
+ */
+export function chatGptInvitation(app: App, ai: AiSettings, other?: () => void): UiNode {
+  return ui.card(
+    { name: "chatgpt-invitation", padded: true },
+    ui.stack(
+      {},
+      ui.stack(
+        { direction: "horizontal", align: "center" },
+        ui.icon({ icon: ai.icon("openai", "chat"), size: 40 }),
+        ui.stack(
+          { gap: "none" },
+          ui.text({ style: "heading", text: "Get answers with ChatGPT" }),
+          ui.text({ tone: "secondary", text: "Use your ChatGPT account. No API key needed." }),
+        ),
+      ),
+      ui.text({
+        text: "When you ask a question, Omnesis sends it and relevant information from your library to ChatGPT.",
       }),
-      ui.button({
-        name: "ai-hero-sign-in",
-        title: "Sign In with ChatGPT",
-        style: "suggested",
-        onActivate: () => app.nav.push(new ChatGptScreen(app, ai, undefined, true)),
-      }),
-    ],
-  });
+      ui.stack(
+        { direction: "horizontal", justify: "end", wrap: true },
+        other && ui.button({ name: "ai-hero-other", title: "Other Options", onActivate: other }),
+        ui.button({
+          name: "ai-hero-sign-in",
+          title: "Sign In with ChatGPT",
+          style: "suggested",
+          onActivate: () => app.nav.push(new ChatGptScreen(app, ai, undefined, true)),
+        }),
+      ),
+    ),
+  );
 }
 
 /** That a service is connected, and what it does for the owner’s questions now. */

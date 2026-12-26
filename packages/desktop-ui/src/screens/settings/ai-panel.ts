@@ -95,7 +95,7 @@ export class AiPanel extends Panel {
       });
     }
     if (this.#invites(overview)) {
-      return chatGptInvitation(this.#app, this.#ai, () => this.#open("agent"));
+      return chatGptInvitation(this.#app, this.#ai);
     }
     if (this.#keptServices(overview)) {
       return ui.statusCard({

@@ -91,6 +91,9 @@ describe("writing a note", () => {
     await ui.act("notes-composer", "change", "Call the plumber");
     await ui.act("notes-save");
     expect(ui.get("notes-save-failed").props.text).toBe("Your note was not saved. Try again.");
+    expect(ui.all().map(({ props }) => props.icon)).toContainEqual(
+      expect.objectContaining({ symbol: "error" }),
+    );
     expect(ui.get("notes-save").props.title).toMatch(/^Try/);
     library.on("POST", "/notes", ({ body }: StubRequest) => note("saved", body as object));
     await ui.act("notes-save");

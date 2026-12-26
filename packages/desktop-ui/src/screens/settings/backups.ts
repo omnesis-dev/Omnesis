@@ -110,14 +110,15 @@ export class BackupsPanel extends Panel {
     }
     const date = madeAt(latest);
     // The clock of the library's computer can be ahead of this one.
+    const ahead = date !== undefined && date.getTime() > Date.now();
     const title = !date
       ? "Your last backup has no date"
-      : date.getTime() > Date.now()
+      : ahead
         ? `Backup dated ${formats.dateTime(date)}`
         : `Backed up ${formats.relative(date)}`;
     const readable = isReadable(latest);
     return card(
-      date && !readable ? "ready" : "attention",
+      date && !ahead && !readable ? "ready" : "attention",
       title,
       `${formats.bytes(latest.bytes)} · ${readable ? "Not fully encrypted" : "Encrypted"}`,
       "Back Up Now",

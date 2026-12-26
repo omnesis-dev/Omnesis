@@ -616,7 +616,7 @@ export class DocumentScreen extends Screen {
           name: "document-earlier",
           title: `Show Earlier ${nouns.slice(0, 1).toUpperCase()}${nouns.slice(1)}`,
           symbol: "history",
-          style: "flat",
+          style: "link",
           onActivate: () => {
             const first = Math.max(0, this.#from - SEGMENTS_AT_ONCE);
             this.#count += this.#from - first;

@@ -104,8 +104,10 @@ export function sourcesView(app: App, evidence: readonly Evidence[]): UiNode {
             ui.button({
               name: `chat-document-source-${item.key}`,
               title: source ? `Open in ${source.name}` : "Open the original",
+              tooltip: source ? `Open in ${source.name}` : "Open the original",
               symbol: "external",
               style: "flat",
+              iconOnly: true,
               onActivate: () => app.run(app.call("openUrl", { url: original })),
             }),
         },

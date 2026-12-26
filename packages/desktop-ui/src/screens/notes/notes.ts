@@ -15,6 +15,8 @@ const CALM_MS = 30_000;
 /** How much of a note its row shows before the owner opens it. */
 const TITLE = 160;
 const LINES = 4;
+/** A red that reads on a light and on a dark surface. */
+const FAILED_COLOR = "#d0525c";
 
 const surfaces: Readonly<Record<string, string>> = {
   "ios-app": "iPhone app",
@@ -218,7 +220,11 @@ export class NotesScreen extends Screen {
     const { saveFailure } = this.#model;
     return (
       saveFailure &&
-      ui.text({ name: "notes-save-failed", tone: "danger", style: "caption", text: saveFailure })
+      ui.stack(
+        { key: "save-failed", direction: "horizontal", gap: "tight", align: "center" },
+        ui.icon({ icon: { symbol: "error", color: FAILED_COLOR }, size: 16 }),
+        ui.text({ name: "notes-save-failed", tone: "danger", style: "caption", text: saveFailure }),
+      )
     );
   }
 
@@ -321,7 +327,7 @@ export class NotesScreen extends Screen {
         ui.button({
           name: "notes-load-more",
           title: "Show Older Notes",
-          style: "flat",
+          style: "link",
           onActivate: () => void model.loadMore(),
         }),
     ];

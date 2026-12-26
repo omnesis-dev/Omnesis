@@ -182,25 +182,31 @@ internal sealed class BadgeView : WinView<BadgeProps>
 {
     private readonly IconImage icon;
     private readonly BadgeLabel badge;
+    private readonly StatusMark state = new();
+    private readonly Grid grid = new() { HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center };
 
     public BadgeView(Kit kit)
     {
         icon = new IconImage(kit.Assets, 12, 14);
         badge = new BadgeLabel(icon);
+        grid.Children.Add(badge.Element);
+        grid.Children.Add(state.Element);
     }
 
-    public override FrameworkElement Element => badge.Element;
+    public override FrameworkElement Element => grid;
 
     public override void Update(BadgeProps props, PropertyChanges changes)
     {
         icon.Show(props.Icon);
-        badge.Show(props.Text, props.Tone);
+        badge.Show(props.Status is null ? props.Text : null, props.Tone);
+        state.Show(props.Status is { } kind ? new Status { Kind = kind, Label = props.Text } : null);
     }
 }
 
 /// <summary>Icon, words and spinner of a button or a menu button.</summary>
 internal sealed class ButtonContent
 {
+    private const double LinkSide = 4;
     private readonly IconImage icon;
     private readonly BusyMark busy = new();
     private readonly TextBlock label = new() { TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
@@ -236,9 +242,11 @@ internal sealed class ButtonContent
         else button.Wear(resource);
         bool link = style == ButtonStyle.Link;
         bool pill = style == ButtonStyle.Pill;
+        // The words of a link line up with the text above it, and its surface under the pointer reaches past them.
+        button.Margin = new Thickness(link ? -LinkSide : 0, 0, 0, 0);
         button.MinHeight = link ? 0 : 32;
         button.MinWidth = onlyIcon ? 32 : 0;
-        if (link) button.ClearValue(Control.PaddingProperty);
+        if (link) button.Padding = new Thickness(LinkSide, 5, LinkSide, 6);
         else button.Padding = onlyIcon ? new Thickness(7) : pill ? new Thickness(14, 5, 14, 6) : new Thickness(11, 5, 11, 6);
         if (pill) button.CornerRadius = new CornerRadius(16);
         else button.ClearValue(Control.CornerRadiusProperty);
@@ -304,6 +312,9 @@ internal sealed class MenuButtonView : WinView<MenuButtonProps>
     private readonly FontIcon arrow = Symbols.NewIcon(SymbolName.ChevronDown, 10);
     private readonly ItemMenu menu;
 
+    /// <summary>The button is a sign alone.</summary>
+    public bool ShowsOnlyIcon { get; private set; }
+
     public MenuButtonView(MenuButtonEvents events, Kit kit)
     {
         content = new ButtonContent(kit);
@@ -319,6 +330,7 @@ internal sealed class MenuButtonView : WinView<MenuButtonProps>
     {
         Icon? icon = ButtonContent.IconOf(props.Symbol, props.Icon);
         content.Show(button, props.Title, icon, props.Style, props.IconOnly == true, props.Busy == true, selected: false, tooltip: null);
+        ShowsOnlyIcon = props.IconOnly == true && icon is not null;
         arrow.Show(props.IconOnly != true);
         button.IsEnabled = props.Disabled != true;
         if (changes.Has(nameof(MenuButtonProps.Items))) menu.Show(props.Items);
@@ -569,6 +581,7 @@ internal sealed class LandingView : WinView<LandingProps>
         // The drawing keeps an eighth of its side free all around, which would indent it from the title.
         mark.Margin = new Thickness(-14, -14, -14, 0);
         AutomationProperties.SetAccessibilityView(mark, AccessibilityView.Raw);
+        children.Changed += PartComposer;
         caption.Panel.Margin = new Thickness(0, 4, 0, 0);
         StackPanel column = new() { Spacing = 8, MaxWidth = Width, VerticalAlignment = VerticalAlignment.Center, Padding = new Thickness(0, 24, 0, 48) };
         column.Children.Add(mark);
@@ -593,6 +606,16 @@ internal sealed class LandingView : WinView<LandingProps>
         mark.HorizontalAlignment = caption.Panel.HorizontalAlignment = starts ? HorizontalAlignment.Left : HorizontalAlignment.Center;
         title.Text = props.Title;
         message.Show(props.Message);
+    }
+
+    /// <summary>Keeps a button apart from the composer under it, which it does not belong to.</summary>
+    private void PartComposer()
+    {
+        for (int index = 0; index < children.Children.Count; index++)
+        {
+            if (children.Children[index] is ComposerView composer)
+                composer.Element.Margin = new Thickness(0, index > 0 && children.Children[index - 1] is ButtonView ? 12 : 0, 0, 0);
+        }
     }
 
     protected override ISlot Slot(string name) => name switch

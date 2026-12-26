@@ -549,6 +549,8 @@ public sealed record RowProps
     public bool? Expanded { get; init; }
     /// <summary>Limit for the subtitle.</summary>
     public int? MaxLines { get; init; }
+    /// <summary>From 0 to 1: a thin bar under the subtitle.</summary>
+    public double? Progress { get; init; }
     public IReadOnlyList<MenuItem>? Menu { get; init; }
 }
 
@@ -668,6 +670,8 @@ public sealed record TextRowProps
     public string? Help { get; init; }
     public string? Error { get; init; }
     public TextInput? Input { get; init; }
+    /// <summary>A multiline field that holds a whole text written in Markdown: monospaced, and tall enough to work in.</summary>
+    public bool? Document { get; init; }
     public bool? Disabled { get; init; }
     public bool? Busy { get; init; }
     /// <summary>Take the keyboard focus when it appears.</summary>
@@ -774,6 +778,8 @@ public sealed record BadgeProps
     public required string Text { get; init; }
     public TextTone? Tone { get; init; }
     public Icon? Icon { get; init; }
+    /// <summary>The text names this state: draw the capsule, sign and colours that a row has for it. Replaces tone and icon.</summary>
+    public StatusKind? Status { get; init; }
 }
 
 /// <summary>A command.</summary>

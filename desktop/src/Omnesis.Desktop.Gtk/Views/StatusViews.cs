@@ -114,10 +114,10 @@ internal sealed class StatusCardView : GtkView<StatusCardProps>
         PlaceActions();
     }
 
-    /// <summary>One thing to do stands beside the words, more than one below them.</summary>
+    /// <summary>One thing to do stands beside the words, with the menu of the rest. More than one stand below them.</summary>
     private void PlaceActions()
     {
-        bool wanted = strip || (!floating && !kit.Narrow && actions.Children.Count == 1 && !toggle.GetVisible() && !children.Children.Any());
+        bool wanted = strip || (!floating && !kit.Narrow && actions.Children.Count(action => action is not MenuButtonView { ShownTitle: null }) == 1 && !toggle.GetVisible() && !children.Children.Any());
         if (wanted == beside) return;
         beside = wanted;
         (actions.Box.GetParent() as Gtk.Box)?.Remove(actions.Box);
@@ -236,8 +236,10 @@ internal sealed class ProgressView : GtkView<ProgressProps>
 
 internal sealed class StepsView : GtkView<StepsProps>
 {
-    private readonly Gtk.Box box = Gtk.Box.New(Gtk.Orientation.Vertical, 14);
+    private readonly Gtk.Box box = Gtk.Box.New(Gtk.Orientation.Vertical, 0);
     private readonly List<StepWidget> steps = [];
+
+    public StepsView() => box.AddCssClass("omn-steps");
 
     public override Gtk.Widget Widget => box;
 
@@ -272,6 +274,7 @@ internal sealed class StepsView : GtkView<StepsProps>
 
         public StepWidget()
         {
+            Widget.AddCssClass("omn-step");
             image.SetPixelSize(20);
             spinner.SetSizeRequest(20, 20);
             foreach (Gtk.Widget mark in new Gtk.Widget[] { image, spinner })

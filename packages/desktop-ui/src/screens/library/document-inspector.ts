@@ -245,7 +245,7 @@ function more(state: InspectorState, list: PagedList, title: string): Children {
     ui.button({
       name: MORE_NAMES[list],
       title,
-      style: "flat",
+      style: "link",
       busy: state.loadingMore.has(list),
       onActivate: () => state.loadMore(list),
     }),

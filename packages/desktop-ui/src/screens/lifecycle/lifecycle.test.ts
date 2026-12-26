@@ -156,6 +156,8 @@ describe("updates", () => {
     const { ui, app } = await open(home, updatesScreen, { updateCheck: () => available });
     await ui.act("update-check");
     expect(ui.get("update-status").props.title).toBe("Omnesis 1.3.0 is available");
+    expect(ui.get("update-status").props.message).toContain("then restarts");
+    expect(ui.text()).toContain("Omnesis doesn’t install new versions by itself.");
     expect(ui.find("available-update")).toBeUndefined();
     expect(app.updates.notice).toBeUndefined();
   });
@@ -231,7 +233,8 @@ describe("updates", () => {
     expect(ui.get("update-progress").props.value).toBe(0.25);
     report({ stage: "prepare" });
     await ui.settle();
-    expect(ui.get("update-progress").props.label).toBe("Preparing the update…");
+    expect(ui.get("update-progress").kind).toBe("text");
+    expect(ui.get("update-progress").props.text).toBe("Preparing the update…");
     report({ stage: "switch" });
     await ui.settle();
     expect(ui.find("update-cancel")).toBeUndefined();
@@ -266,8 +269,11 @@ describe("updates", () => {
         return idle;
       },
     });
-    expect(ui.get("runtime-error").props.title).toBe("The update service did not answer.");
-    expect(ui.find("update-status")).toBeUndefined();
+    expect(ui.find("runtime-error")).toBeUndefined();
+    expect(ui.get("update-status").props).toMatchObject({
+      title: "Omnesis couldn’t look for updates",
+      message: "The update service did not answer.",
+    });
     refuse = false;
     await ui.act("update-retry");
     expect(ui.get("update-status").props.title).toBe("Omnesis 1.2.0");
@@ -279,6 +285,7 @@ describe("updates", () => {
       updateStatus: () => ({ ...idle, phase: "application-replaced" }),
     });
     expect(ui.get("update-status").props.title).toBe("Finish updating Omnesis");
+    expect(ui.get("update-status").props.message).toContain("restart its background service");
     await ui.act("update-primary");
     expect(commands()).toContain("updateApplyCurrent");
   });
@@ -295,7 +302,9 @@ describe("updates", () => {
       kind: "working",
       title: "Finishing the update…",
     });
-    expect(ui.get("update-progress").props.label).toBe("Preparing the update…");
+    // The card turns while it works, so its last line is only words.
+    expect(ui.get("update-progress").kind).toBe("text");
+    expect(ui.get("update-progress").props.text).toBe("Preparing the update…");
     expect(ui.get("update-cancel")).toBeDefined();
     expect(ui.find("update-primary")).toBeUndefined();
   });
@@ -459,7 +468,10 @@ describe("removal", () => {
     const { ui } = await open({ ...home, mode: "joined", homeName: "Studio" }, removalScreen, {
       removePreview: (params) => plan(params!.eraseData === true),
     });
-    expect(ui.text()).toContain("Your library stays on the other computer");
+    expect(ui.get("removal-note").props).toMatchObject({
+      title: "Your library stays on the other computer",
+      message: "Both options affect only this computer.",
+    });
     await ui.act("removal-choice", "change", "erase");
     await ui.act("removal-confirm");
     expect(ui.get("removal-question").props).toMatchObject({
@@ -554,9 +566,11 @@ describe("recovery key", () => {
       statusLeads: true,
     });
     await ui.act("recovery-reveal");
-    expect(ui.get("recovery-code").props.text).toBe("MAPLE-RIVER-0042");
+    expect(ui.get("recovery-step-code").props.subtitleSpans).toEqual([
+      { text: "MAPLE-RIVER-0042", code: true },
+    ]);
     await ui.act("recovery-reveal");
-    expect(ui.find("recovery-code")).toBeUndefined();
+    expect(ui.get("recovery-step-code").props.subtitleSpans).toBeUndefined();
     await ui.act("recovery-separate", "change", true);
     expect(ui.get("recovery-step-apart").props.status).toEqual({ kind: "ready" });
   });
@@ -606,6 +620,7 @@ describe("recovery key", () => {
       },
     });
     await ui.act("recovery-restore");
+    expect(ui.get("recovery-import-file").props.statusLeads).toBe(true);
     ui.results.set("pickFiles", [file]);
     await ui.act("recovery-import-choose");
     await vi.waitFor(() => expect(ui.get("recovery-import-file").props.title).toBe("key.json"));
@@ -730,6 +745,11 @@ describe("restoring a backup", () => {
     );
     await ui.act("pending-restore");
     await ui.act("restore-start");
+    expect(ui.page.props.title).toBe("Connect your account to finish the restore");
+    expect(ui.find("setup-settings")).toBeUndefined();
+    await ui.act("account-intent-switch");
+    expect(ui.get("account-library-note").props.text).toContain("connects the library on");
+    await ui.act("account-intent-switch");
     await ui.act("invitation-code", "change", "INVITE-1");
     await ui.act("account-terms", "change", true);
     lifecycle.answers.set("connect", () => {
@@ -765,6 +785,8 @@ describe("restoring a backup", () => {
     await ui.act("pending-restore");
     await ui.act("restore-start");
     expect(ui.get("account-signup-closed")).toBeDefined();
+    expect(ui.page.props.title).toBe("Connect your account to finish the restore");
+    expect(ui.text()).not.toContain("new library");
     expect(ui.get("connect-account").props.title).toBe("Connect My Account");
     expect(ui.find("restore-finished")).toBeUndefined();
   });
@@ -860,6 +882,10 @@ describe("restoring a backup", () => {
       },
     });
     expect(ui.get("restore-applied").props.kind).toBe("attention");
+    expect(ui.get("restore-models").props).toMatchObject({
+      subtitle: expect.stringContaining("connections are kept"),
+      value: "Paused",
+    });
     lifecycle.state = { phase: "waiting", mode: "home", pending: "restore" };
     await ui.act("restore-later");
     expect(ui.page.props.title).toBe("Omnesis is finishing a restore");

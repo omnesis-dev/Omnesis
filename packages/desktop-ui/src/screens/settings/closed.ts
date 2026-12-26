@@ -6,6 +6,7 @@ import { needsPairingRepair, waitsForLocalLibrary } from "../../app/lifecycle.js
 import { ui, type UiNode } from "../../runtime/element.js";
 import { restoreScreen } from "../lifecycle/index.js";
 import { openCollecting } from "../links.js";
+import { ComputerChoices } from "./computer-choices.js";
 import { Maintenance } from "./maintenance.js";
 import type { App } from "../../app/app.js";
 import type { StatusKind } from "../../protocol/shapes.js";
@@ -14,11 +15,13 @@ import type { StatusKind } from "../../protocol/shapes.js";
 export class ClosedSettingsScreen extends Screen {
   readonly #app: App;
   readonly #maintenance: Maintenance;
+  readonly #choices: ComputerChoices;
 
   constructor(app: App) {
     super();
     this.#app = app;
     this.#maintenance = this.adopt(new Maintenance(app));
+    this.#choices = this.adopt(new ComputerChoices(app));
     this.own(app.session.subscribe(() => this.changed()));
   }
 
@@ -28,13 +31,15 @@ export class ClosedSettingsScreen extends Screen {
     return ui.page(
       { name: "closed-settings", title: "Settings", width: "reading" },
       this.#maintenance.card(),
+      this.#choices.card(),
       status &&
         ui.statusCard({
           name: "settings-library-status",
           kind: status.kind,
           title: status.title,
         }),
-      this.#collecting(),
+      this.#computer(),
+      this.#choices.appearance(),
       !joined &&
         ui.group(
           { title: "Protection" },
@@ -102,6 +107,14 @@ export class ClosedSettingsScreen extends Screen {
     }
   }
 
+  /** What was decided for this computer, once it has something of Omnesis to open. */
+  #computer(): UiNode | undefined {
+    const { session, words } = this.#app;
+    const { state } = session;
+    if (state?.mode === undefined || state.retired) return undefined;
+    return ui.group({ title: words.ThisComputer }, this.#choices.startup(), this.#collecting());
+  }
+
   /** What this computer does for a library that is out of reach, once it has joined one. */
   #collecting(): UiNode | undefined {
     const { session, words } = this.#app;
@@ -109,16 +122,13 @@ export class ClosedSettingsScreen extends Screen {
     if (state?.mode !== "joined" || state.phase !== "waiting" || !state.collecting)
       return undefined;
     if (state.stopped || state.retired || state.pendingSignIn) return undefined;
-    return ui.group(
-      { title: words.ThisComputer },
-      ui.row({
-        name: "settings-collecting",
-        title: `Collects from ${words.thisComputer}`,
-        subtitle: "Its mail, messages and files are added to your library.",
-        icon: { symbol: "collection" },
-        value: "On",
-        onActivate: () => openCollecting(this.#app),
-      }),
-    );
+    return ui.row({
+      name: "settings-collecting",
+      title: `Collects from ${words.thisComputer}`,
+      subtitle: "Its mail, messages and files are added to your library.",
+      icon: { symbol: "collection" },
+      value: "On",
+      onActivate: () => openCollecting(this.#app),
+    });
   }
 }

@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { LifecycleError, type LifecycleState } from "../../app/lifecycle.js";
 import { openTestApp } from "../../testing/harness.js";
 import { pass, stopClock } from "../../testing/timers.js";
+import { openAtLoginByDefault } from "../../app/desktop-choices.js";
 import type { App } from "../../app/app.js";
 
 const accountRequired: LifecycleState = {
@@ -386,6 +387,7 @@ describe("setup", () => {
     expect(ui.find("waiting-local-prolonged")).toBeUndefined();
     await pass(ui, 31_000);
     expect(ui.get("waiting-local-prolonged").props.title).toContain("taking longer");
+    expect(ui.get("waiting-local-prolonged").props.message).toContain("restart this computer");
   });
 
   it("installs search when it is missing, and says why that failed", async () => {
@@ -684,6 +686,27 @@ describe("settings while no library is open", () => {
       title: "Starting your library",
     });
     expect(ui.find("settings-collecting")).toBeUndefined();
+  });
+
+  it("keeps the choices that need no library", async () => {
+    const { app, ui } = await open({ phase: "waiting", mode: "home", installationId: "home-1" });
+    await ui.act("setup-settings");
+    await ui.act("desktop-appearance", "change", "dark");
+    expect(ui.get("desktop-appearance").props.value).toBe("dark");
+    expect(ui.get("settings-startup").props.subtitle).toBe("For requests and notifications.");
+    await ui.act("settings-startup", "change", false);
+    expect(ui.calls).toContainEqual({ method: "setOpenAtLogin", params: { enabled: false } });
+    // Opening the library for the first time does not turn it on again.
+    await openAtLoginByDefault(app, "home-1");
+    expect(ui.calls).not.toContainEqual({ method: "setOpenAtLogin", params: { enabled: true } });
+  });
+
+  it("offers only the appearance before anything is set up", async () => {
+    const { app, ui } = await open({ phase: "welcome" });
+    app.show("settings");
+    await ui.settle();
+    expect(ui.get("desktop-appearance")).toBeDefined();
+    expect(ui.find("settings-startup")).toBeUndefined();
   });
 
   it("says that a joined computer collects, and changes that only with its library", async () => {

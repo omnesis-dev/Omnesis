@@ -201,7 +201,13 @@ class NewPolicyScreen extends Screen {
         footer:
           template &&
           ui.stack(
-            { direction: "horizontal", justify: "end" },
+            { direction: "horizontal", justify: "end", align: "center", wrap: true },
+            !name &&
+              ui.text({
+                name: "policy-create-hint",
+                tone: "secondary",
+                text: "Name the policy to create it.",
+              }),
             ui.button({
               name: "policy-create",
               title: "Create Policy",
@@ -232,7 +238,11 @@ class NewPolicyScreen extends Screen {
               },
             }),
             ui.group(
-              { title: "Start from" },
+              {
+                title: "Start from",
+                description:
+                  "Each template is a full policy you can edit after creating it. Nothing uses a new policy until you choose it for an assistant’s access.",
+              },
               ui.grid(
                 { minTileWidth: 260 },
                 templates.map((item) =>

@@ -15,7 +15,7 @@ import { refusal } from "../../testing/library-stub.js";
 import { pass, stopClock } from "../../testing/timers.js";
 import { openCollecting } from "../links.js";
 import type { App } from "../../app/app.js";
-import type { MenuItem } from "../../protocol/shapes.js";
+import type { Icon, MenuItem } from "../../protocol/shapes.js";
 
 vi.mock("node:timers/promises", () => import("../../testing/timers.js"));
 
@@ -128,6 +128,7 @@ describe("the list of devices", () => {
       ],
     });
     await open();
+    expect(ui.text()).toContain("Your devices");
     const drawn = (name: string) => ui.all().filter((node) => node.name === name).length;
     // The pages behind stay drawn, so each one opened adds its own.
     for (const pages of [1, 2, 3]) {
@@ -139,6 +140,9 @@ describe("the list of devices", () => {
   });
 
   it("invites the first device", async () => {
+    await open();
+    expect(ui.text()).not.toContain("Your devices");
+    await app.close();
     library.devices = [];
     await open();
     expect(ui.text()).toContain("Use your library everywhere");
@@ -281,6 +285,9 @@ describe("connecting a phone", () => {
       gatewayUrl: "https://home.example.com",
     });
     expect((ui.get("phone-pairing-qr").props.modules as string[]).length).toBeGreaterThan(20);
+    const numbers = ui.all().flatMap(({ props }) => (props.icon as Icon)?.monogram ?? []);
+    expect(numbers).toEqual(["1", "2", "3"]);
+    expect(ui.text()).toContain("The code works at home and away.");
     await ui.act("phone-pairing-store");
     expect(ui.calls.at(-1)?.params.url).toContain("apps.apple.com");
     library.devices.push(phone());
@@ -314,7 +321,9 @@ describe("connecting a phone", () => {
   it("leads to Setup when the library has no address a phone can use", async () => {
     library.on("GET", "/admin/cloud-relay", relay({ certificate: { state: "failed" } }));
     await connect();
-    expect(ui.get("phone-pairing-error").props.message).toContain("couldn’t secure the address");
+    expect(ui.get("phone-pairing-error").props.message).toBe(
+      "Omnesis couldn’t secure the address of this computer. Review remote access in Setup.",
+    );
     expect(library.to("POST", PAIR)).toEqual([]);
     await ui.act("phone-pairing-setup");
     expect(app.nav.place).toBe("setup");

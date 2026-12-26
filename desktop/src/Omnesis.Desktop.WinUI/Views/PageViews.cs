@@ -92,7 +92,7 @@ internal sealed class PageView : WinView<PageProps>
     private readonly Grid frame = new();
     private readonly Grid header = new();
     private readonly Border headerPlace = new() { Padding = SideMargin };
-    private readonly TextBlock title = Look.NewText("SubtitleTextBlockStyle", wrap: false);
+    private readonly TextBlock title = Look.NewText("SubtitleTextBlockStyle", maxLines: 2);
     private readonly TextBlock shortSubtitle = Look.NewText("CaptionTextBlockStyle", TextTone.Secondary, wrap: false);
     private readonly StackPanel buttons = new() { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0) };
     private readonly Grid introduction = new() { Margin = new Thickness(0, 0, 0, 24) };
@@ -228,6 +228,7 @@ internal sealed class PageView : WinView<PageProps>
         title.Show(props.HidesTitle == true ? null : props.Title);
         title.Type("SubtitleTextBlockStyle");
         title.FontSize = scrolling ? 24 : 18;
+        title.MaxLines = scrolling ? 2 : 1;
         AutomationProperties.SetName(frame, props.Title);
         // A sentence belongs above the content; a page that scrolls itself has no room for one.
         // Beside an icon the two lines belong together. Otherwise what introduces the page moves with it.

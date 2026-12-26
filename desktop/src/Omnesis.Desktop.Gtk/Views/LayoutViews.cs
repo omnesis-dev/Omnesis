@@ -396,6 +396,9 @@ internal sealed class TileView : GtkView<TileProps>
     private readonly Gtk.Box content = Gtk.Box.New(Gtk.Orientation.Vertical, 6);
     private readonly IconImage icon;
     private readonly Gtk.Label title = Gtk.Label.New(null);
+    private readonly Gtk.Box heading = Gtk.Box.New(Gtk.Orientation.Horizontal, 6);
+    private readonly StatusMark sign = new(showsLabel: false);
+    private readonly Gtk.Image chosen = Gtk.Image.NewFromIconName("object-select-symbolic");
     private readonly Gtk.Label detail = Gtk.Label.New(null);
     private readonly Gtk.Box marks = Gtk.Box.New(Gtk.Orientation.Horizontal, 6);
     private readonly StatusMark status = new();
@@ -420,6 +423,12 @@ internal sealed class TileView : GtkView<TileProps>
         AtEnd(context.Close);
         overlay.SetChild(surface.Widget);
         overlay.AddOverlay(more.Widget);
+        chosen.AddCssClass("omn-chosen-sign");
+        chosen.AddCssClass("omn-tile-chosen");
+        chosen.SetHalign(Gtk.Align.End);
+        chosen.SetValign(Gtk.Align.Start);
+        chosen.SetCanTarget(false);
+        overlay.AddOverlay(chosen);
 
         title.AddCssClass("heading");
         detail.AddCssClass("caption");
@@ -437,7 +446,9 @@ internal sealed class TileView : GtkView<TileProps>
         marks.Append(badge.Widget);
         marks.Append(busy.Widget);
         content.Append(icon.Widget);
-        content.Append(title);
+        heading.Append(sign.Widget);
+        heading.Append(title);
+        content.Append(heading);
         content.Append(detail);
         content.Append(marks);
         content.Append(children.Box);
@@ -452,7 +463,7 @@ internal sealed class TileView : GtkView<TileProps>
     {
         bool centred = props.Square == true;
         Gtk.Align across = centred ? Gtk.Align.Center : Gtk.Align.Start;
-        foreach (Gtk.Widget part in new Gtk.Widget[] { icon.Widget, title, detail, marks }) part.SetHalign(across);
+        foreach (Gtk.Widget part in new Gtk.Widget[] { icon.Widget, heading, detail, marks }) part.SetHalign(across);
         children.Box.SetHalign(centred ? Gtk.Align.Center : Gtk.Align.Fill);
         foreach (Gtk.Label label in new[] { title, detail })
         {
@@ -464,11 +475,15 @@ internal sealed class TileView : GtkView<TileProps>
         title.SetText(props.Title);
         detail.SetVisible(props.Detail is not null);
         detail.SetText(props.Detail ?? "");
-        status.Show(props.Status);
+        // A state without words is a sign beside the title; one with words has a line of its own.
+        Status? worded = props.Status?.Label is null ? null : props.Status;
+        sign.Show(worded is null ? props.Status : null);
+        status.Show(worded);
         badge.Show(props.Badge);
         busy.Show(props.Busy == true);
-        marks.SetVisible(props.Status is not null || props.Badge is not null || props.Busy == true);
+        marks.SetVisible(worded is not null || props.Badge is not null || props.Busy == true);
         surface.Widget.SetClass("omn-chosen", props.Selected == true);
+        chosen.SetVisible(props.Selected == true && props.Menu is null);
         surface.Describe(props.Detail is null ? props.Title : $"{props.Title}, {props.Detail}");
         surface.Widget.SetAccessibleSelected(props.Selected == true);
         overlay.SetSensitive(props.Disabled != true);

@@ -98,6 +98,7 @@ export function historyChoice(
           {
             value: "delete",
             title: "Delete it",
+            destructive: true,
             detail: `Remove what only ${device} collected from your library.`,
           },
         ],

@@ -24,16 +24,9 @@ import { SourceSetupScreen } from "./setup.js";
 import type { App } from "../../app/app.js";
 import type { SourceRow } from "../../library/library.js";
 import type { SourcePolicy } from "./policy.js";
-import type { MenuItem, Status, SymbolName, TextTone } from "../../protocol/shapes.js";
+import type { MenuItem, Status, SymbolName } from "../../protocol/shapes.js";
 
 const HEALTH_MS = 5_000;
-
-const tones: { readonly [K in Status["kind"]]?: TextTone } = {
-  ready: "success",
-  working: "accent",
-  info: "secondary",
-  off: "secondary",
-};
 
 const noticeKinds: Readonly<Record<string, Status["kind"]>> = {
   error: "failed",
@@ -81,7 +74,6 @@ export class SourceScreen extends Screen {
     const removing = app.library.removing.find(({ id }) => id === this.#id);
     const known = source ?? removing ?? this.#last;
     const status = source && !removing && this.#status(source);
-    const tone = status && tones[status.kind];
     return ui.page(
       {
         name: "source-settings",
@@ -89,9 +81,13 @@ export class SourceScreen extends Screen {
         subtitle: source && accountLabel(app, source),
         icon: known && sourceIcon(app, known),
         width: "reading",
-        // The cards below already say what needs the owner.
         actions:
-          tone && ui.badge({ name: "source-settings-status", text: status.label ?? "", tone }),
+          status &&
+          ui.badge({
+            name: "source-settings-status",
+            text: status.label ?? "",
+            status: status.kind,
+          }),
         footer: source && !removing && this.#settings.footer(),
       },
       removing
@@ -116,12 +112,9 @@ export class SourceScreen extends Screen {
     const app = this.#app;
     const progress = this.#actions.progress(this.#id);
     const { historical } = policyOf(app, source);
-    // A card says that it is paused, or that only its history is left.
-    if (!progress && (historical || !source.enabled)) return undefined;
-    return shownStatus(
-      sourceStatus(app, source, historical, app.library.health.get(this.#id)),
-      progress,
-    );
+    const known = sourceStatus(app, source, historical, app.library.health.get(this.#id));
+    // A card says that nothing is known yet.
+    return known || progress ? shownStatus(known, progress) : undefined;
   }
 
   #absent(): UiNode {
@@ -188,8 +181,8 @@ export class SourceScreen extends Screen {
       return ui.statusCard({
         name: "source-settings-history-only",
         kind: "off",
-        title: "History only",
-        message: `No computer collects ${name} any more. What it collected stays searchable.`,
+        title: `No computer collects ${name} any more`,
+        message: "What it collected stays searchable.",
       });
     }
     if (!source.enabled) {
@@ -237,8 +230,8 @@ export class SourceScreen extends Screen {
       return ui.statusCard({
         name: "source-settings-offline",
         kind: "off",
-        title: "Computer offline",
-        message: `Omnesis can’t reach ${collector}. Collection resumes by itself, and what it collected stays searchable.`,
+        title: `Omnesis can’t reach ${collector}`,
+        message: "Collection resumes by itself, and what it collected stays searchable.",
       });
     }
     if (sourceStatus(app, source, false, health) !== undefined) return undefined;
@@ -409,6 +402,8 @@ export class SourceScreen extends Screen {
           : several && report?.lastSyncAt
             ? `Collected ${app.formats.relative(report.lastSyncAt)}`
             : undefined,
+      // The page itself shows how far the only computer is.
+      progress: several && report?.state === "syncing" ? progressFraction(report) : undefined,
       status:
         several && report
           ? sourceStatus(app, source, false, { ...report, members: null })
@@ -429,7 +424,7 @@ export class SourceScreen extends Screen {
     return ui.group(
       { title: "Manage" },
       ui.stack(
-        { direction: "horizontal", gap: "normal", wrap: true },
+        { direction: "horizontal", gap: "normal", wrap: true, justify: "fill" },
         policy.canSync && this.#button(source, "sync", "Collect Now", "refresh"),
         enabled && !policy.historical && this.#button(source, "pause", "Pause", "pause"),
         policy.canReadAgain &&

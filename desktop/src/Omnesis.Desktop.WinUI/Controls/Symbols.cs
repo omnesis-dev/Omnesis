@@ -21,7 +21,7 @@ internal static class Symbols
         SymbolName.Ask => "\uE8F2",
         SymbolName.Assistants => "\uE99A",
         SymbolName.Attach => "\uE723",
-        SymbolName.Audit => "\uE9F9",
+        SymbolName.Audit => "\uEA18",
         SymbolName.Back => "\uE72B",
         SymbolName.Backup => "\uE78C",
         SymbolName.Browser => "\uEB41",
@@ -37,13 +37,13 @@ internal static class Symbols
         SymbolName.Cloud => "\uE753",
         SymbolName.Code => "\uE943",
         SymbolName.Collection => "\uE7B8",
-        SymbolName.Computer => "\uE977",
+        SymbolName.Computer => "\uE7F4",
         SymbolName.Connection => "\uE703",
         SymbolName.Copy => "\uE8C8",
         SymbolName.Database => "\uE81E",
         SymbolName.Delete => "\uE74D",
         SymbolName.Devices => "\uE772",
-        SymbolName.Disconnect => "\uE8CD",
+        SymbolName.Disconnect => "\uF384",
         SymbolName.Document => "\uE8A5",
         SymbolName.Download => "\uE896",
         SymbolName.Edit => "\uE70F",
@@ -74,8 +74,8 @@ internal static class Symbols
         SymbolName.Network => "\uE968",
         SymbolName.Note => "\uE70B",
         SymbolName.Notification => "\uEA8F",
-        SymbolName.Off => "\uF140",
-        SymbolName.Pause => "\uE769",
+        SymbolName.Off => "\uECC9",
+        SymbolName.Pause => "\uF8AE",
         SymbolName.People => "\uE716",
         SymbolName.Performance => "\uEC4A",
         SymbolName.Person => "\uE77B",
@@ -83,7 +83,7 @@ internal static class Symbols
         SymbolName.Pin => "\uE718",
         SymbolName.Play => "\uE768",
         SymbolName.Power => "\uE7E8",
-        SymbolName.Privacy => "\uE83D",
+        SymbolName.Privacy => "\uEA18",
         SymbolName.Puzzle => "\uEA86",
         SymbolName.Qr => "\uED14",
         SymbolName.Quote => "\uE9B2",
@@ -96,10 +96,10 @@ internal static class Symbols
         SymbolName.Server => "\uE839",
         SymbolName.Settings => "\uE713",
         SymbolName.Shield => "\uEA18",
-        SymbolName.Source => "\uF0E2",
+        SymbolName.Source => "\uE81E",
         SymbolName.Sparkle => "\uE794",
         SymbolName.Star => "\uE734",
-        SymbolName.Stop => "\uE71A",
+        SymbolName.Stop => "\uEE95",
         SymbolName.Storage => "\uEDA2",
         SymbolName.Tag => "\uE8EC",
         SymbolName.Terminal => "\uE756",
@@ -122,7 +122,6 @@ internal static class Symbols
     {
         SymbolName.Ask => GlyphOf(SymbolName.Edit),
         SymbolName.Assistants => GlyphOf(SymbolName.Link),
-        SymbolName.Audit => GlyphOf(SymbolName.Privacy),
         _ => GlyphOf(symbol),
     };
 
@@ -139,9 +138,10 @@ internal static class Symbols
     public static string TileOf(StatusKind kind) => kind switch
     {
         StatusKind.Ready => "OmnesisMintTileBrush",
-        StatusKind.Attention or StatusKind.Paused => "OmnesisWarningTileBrush",
+        StatusKind.Attention => "OmnesisWarningTileBrush",
         StatusKind.Failed => "OmnesisDangerTileBrush",
-        StatusKind.Working or StatusKind.Info or StatusKind.Off => "OmnesisTileBrush",
+        StatusKind.Working or StatusKind.Info => "OmnesisTileBrush",
+        StatusKind.Paused or StatusKind.Off => "SystemFillColorNeutralBackgroundBrush",
     };
 
     /// <summary>The mark of a state, or null for work under way, which moves.</summary>
@@ -151,8 +151,8 @@ internal static class Symbols
         StatusKind.Working => null,
         StatusKind.Attention => "\uE7BA",
         StatusKind.Failed => CircleError,
-        StatusKind.Paused => "\uE769",
-        StatusKind.Off => "\uF140",
+        StatusKind.Paused => GlyphOf(SymbolName.Pause),
+        StatusKind.Off => GlyphOf(SymbolName.Off),
         StatusKind.Info => "\uE946",
     };
 
@@ -160,9 +160,9 @@ internal static class Symbols
     {
         StatusKind.Ready => TextTone.Success,
         StatusKind.Working or StatusKind.Info => TextTone.Accent,
-        StatusKind.Attention or StatusKind.Paused => TextTone.Warning,
+        StatusKind.Attention => TextTone.Warning,
         StatusKind.Failed => TextTone.Danger,
-        StatusKind.Off => TextTone.Secondary,
+        StatusKind.Paused or StatusKind.Off => TextTone.Secondary,
     };
 
     public static string Describe(StatusKind kind) => kind switch

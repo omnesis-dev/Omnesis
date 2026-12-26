@@ -28,6 +28,8 @@
   box-shadow: none;
   color: @palette_accent;
   font-weight: normal;
+  /* Its words line up with the text above it, and its surface under the pointer reaches past them. */
+  margin-left: -6px;
   min-height: 24px;
   padding: 2px 6px;
 }
@@ -253,6 +255,10 @@ button.omn-surface:active {
   padding: 14px;
 }
 
+.omn-tile-chosen {
+  margin: 14px;
+}
+
 .omn-tile-menu {
   margin: 6px;
 }
@@ -284,6 +290,10 @@ row.omn-chosen-row {
 /* The colour of a state is too weak for words on this ground; its icon still has it. */
 row.omn-chosen-row label {
   color: @palette_ink;
+}
+
+image.omn-chosen-sign {
+  color: @palette_accent;
 }
 
 .card.omn-tone-secondary {
@@ -348,6 +358,10 @@ row.omn-destructive .omn-icon-badge {
   color: @palette_danger;
 }
 
+.omn-icon-tile {
+  border-radius: 7px;
+}
+
 .omn-avatar {
   background-image: linear-gradient(to bottom, alpha(white, 0.14), alpha(white, 0));
   border-radius: 99px;
@@ -408,6 +422,7 @@ row.omn-destructive .omn-icon-badge {
   background: @palette_elevated;
   border-radius: 12px;
   box-shadow: inset 0 0 0 1px @palette_border;
+  color: @palette_ink;
   padding: 12px 14px;
 }
 
@@ -456,35 +471,32 @@ row.omn-destructive .omn-icon-badge {
   min-width: 18px;
 }
 
-.omn-status-card.omn-tone-accent {
-  background: mix(@palette_elevated, @palette_accent, 0.08);
-  color: inherit;
-}
-
 .omn-status-card.omn-tone-success {
   background: mix(@palette_elevated, @palette_success, 0.06);
-  color: inherit;
 }
 
 .omn-status-card.omn-tone-warning {
   background: @palette_warning_surface;
-  color: inherit;
-}
-
-.omn-status-card.omn-tone-danger {
-  color: inherit;
-}
-
-.omn-status-card.omn-tone-accent {
-  box-shadow: inset 0 0 0 1px mix(@palette_elevated, @palette_accent, 0.35);
-}
-
-.omn-status-card.omn-tone-warning {
   box-shadow: inset 0 0 0 1px mix(@palette_warning_surface, @palette_warning, 0.45);
 }
 
 .omn-status-card.omn-tone-danger {
   box-shadow: inset 0 0 0 1px mix(@palette_danger_surface, @palette_danger, 0.45);
+}
+
+/* Steps of work under way, as the rows of one card. */
+.omn-steps {
+  background: @palette_elevated;
+  border-radius: 12px;
+  box-shadow: inset 0 0 0 1px @palette_border;
+}
+
+.omn-step {
+  padding: 12px 14px;
+}
+
+.omn-step + .omn-step {
+  border-top: 1px solid @palette_separator;
 }
 
 .omn-disclosure {
@@ -539,6 +551,15 @@ preferencesgroup > box > .header .title {
 
 /* Rows */
 
+/* The arrow points down, and up once the row is open. */
+row.expander image.expander-row-arrow {
+  -gtk-icon-transform: none;
+}
+
+row.expander:checked image.expander-row-arrow {
+  -gtk-icon-transform: rotate(0.5turn);
+}
+
 /* A text row holds a second line below its own, so the rules for its direct child are repeated. */
 row.omn-text-row > box > box.header {
   border-spacing: 6px;
@@ -557,6 +578,15 @@ row.omn-text-row > box > box.header > .suffixes {
   border-spacing: 6px;
 }
 
+/* What is wrong is the text, not the button beside it. */
+row.omn-text-row.error .suffixes button {
+  color: @palette_ink;
+}
+
+.omn-field-example {
+  color: @palette_tertiary;
+}
+
 .omn-field-note {
   padding: 0 12px 10px;
 }
@@ -566,7 +596,11 @@ row.omn-text-row > box > box.header > .suffixes {
 }
 
 /* The row around it already keeps the distance to the edge. */
-.omn-paragraph-row .omn-field-note {
+.omn-paragraph-row .omn-field-example {
+  color: @palette_tertiary;
+}
+
+.omn-field-note {
   padding: 0;
 }
 
@@ -575,8 +609,12 @@ label {
   caret-color: transparent;
 }
 
+/* The card around a field is its surface. */
 textview.omn-paragraph,
-textview.omn-paragraph > text,
+textview.omn-paragraph > text {
+  background: none;
+}
+
 button.omn-composer-button {
   border-radius: 8px;
   min-height: 32px;
@@ -751,7 +789,9 @@ textview.omn-composer-text > text {
 
 .omn-rich-table {
   background: @palette_border;
+  border: 1px solid @palette_border;
   border-radius: 9px;
+  border-spacing: 1px;
 }
 
 .omn-table-head {
@@ -839,7 +879,7 @@ textview.omn-composer-text > text {
 }
 
 .omn-bar-removed {
-  background: @palette_decorative;
+  background: @palette_danger;
   border-radius: 3px 3px 0 0;
 }
 
