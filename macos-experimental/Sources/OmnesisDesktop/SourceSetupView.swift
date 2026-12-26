@@ -458,7 +458,7 @@ struct SourceSignInStep: View {
                 .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             Button("Sign in another way") { Task { await flow.signInAnotherWay() } }.buttonStyle(.link).disabled(flow.busy)
-                .accessibilityIdentifier("source-auth-another-way")
+                .accessibilityIdentifier("source-auth-other-way")
         }
     }
 

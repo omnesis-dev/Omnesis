@@ -620,7 +620,7 @@ final class DesktopSourcesPageTests: XCTestCase {
                 size: CGSize(width: 700, height: 600)
             ) { hosting in
                 let shown = try DesktopAccessibilityDriver.elements(in: hosting).compactMap { $0.accessibilityIdentifier() }
-                XCTAssertEqual(shown.contains("source-auth-another-way"), offered, name)
+                XCTAssertEqual(shown.contains("source-auth-other-way"), offered, name)
                 XCTAssertEqual(shown.contains("source-auth-answer"), offered, name)
             }
         }

@@ -760,11 +760,11 @@ describe("a source with accounts", () => {
     signIn(redirect());
     await open("mail");
     await ui.act("source-setup-continue");
-    expect(ui.get("source-credentials-domain").props.value).toBe("omnesis.example.com");
-    await ui.act("source-credentials-domain", "change", "signin.example.com");
+    expect(ui.get("source-credentials-choice").props.value).toBe("omnesis.example.com");
+    await ui.act("source-credentials-choice", "change", "signin.example.com");
     expect(ui.text()).toContain('{"code":true,"text":"signin.example.com"}');
     await ui.act("source-credentials-next");
-    expect(ui.find("source-credentials-domain")).toBeUndefined();
+    expect(ui.find("source-credentials-choice")).toBeUndefined();
     await ui.act("source-credentials-id", "change", "id-1");
     await ui.act("source-credentials-connect");
     expect(library.to("POST", "/admin/credentials/example")[0]!.body).toEqual({

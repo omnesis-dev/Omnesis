@@ -153,7 +153,7 @@ export class CredentialsStep extends Model {
     if (!field) return undefined;
     return ui.group({}, [
       ui.selectRow({
-        name: `source-credentials-${field.name}`,
+        name: "source-credentials-choice",
         title: field.label,
         value: this.#values.get(field.name) ?? "",
         options: field.options.map(({ value, label }) => ({ value, title: label })),
