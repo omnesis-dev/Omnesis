@@ -154,8 +154,8 @@ private struct ShareAttachmentCard: View {
     private var metadata: String {
         if let host = item.target?.host { return host }
         if item.kind == "text" { return String(localized: "Quotation") }
-        var fields = [FileTypeIcons.label(mimeType: item.mimeType, filename: item.name)]
-        if item.displayTitle != item.name { fields.insert(item.name, at: 0) }
+        let format = FileTypeIcons.label(mimeType: item.mimeType, filename: item.name)
+        var fields = [item.displayTitle == item.name ? format : item.name]
         if let size = item.size { fields.append(ByteCountFormatter.string(fromByteCount: Int64(size), countStyle: .file)) }
         return fields.joined(separator: " · ")
     }
@@ -202,7 +202,7 @@ private struct ShareAttachmentCard: View {
             if working || failed || item.stateLabel != nil || item.hasOriginal == true || primaryAction != nil {
                 Divider()
                 ViewThatFits(in: .horizontal) {
-                    HStack(spacing: Theme.Spacing.sm) { controls }
+                    HStack(spacing: Theme.Spacing.lg) { controls }
                     VStack(alignment: .leading, spacing: 0) { controls }
                 }
                 .frame(minHeight: Theme.tapTarget)
@@ -227,10 +227,11 @@ private struct ShareAttachmentCard: View {
     @ViewBuilder
     private var controls: some View {
         if working || item.status == "pending" {
-            ProgressView().controlSize(.small)
-            let activity = item.target != nil ? String(localized: "Refreshing…") : String(localized: "Opening…")
-            Text(working ? activity : (item.stateLabel ?? ""))
-                .foregroundStyle(Theme.textSecondary)
+            HStack(spacing: Theme.Spacing.sm) {
+                ProgressView().controlSize(.small)
+                let activity = item.target != nil ? String(localized: "Refreshing…") : String(localized: "Opening…")
+                Text(working ? activity : (item.stateLabel ?? "")).foregroundStyle(Theme.textSecondary)
+            }
         } else {
             if failed {
                 Text(String(localized: "Failed")).foregroundStyle(Theme.warning)
@@ -261,8 +262,7 @@ private struct ShareAttachmentCard: View {
                 Text(verbatim: metadata)
                     .font(.subheadline)
                     .foregroundStyle(Theme.textSecondary)
-                    .lineLimit(2)
-                    .truncationMode(.middle)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }

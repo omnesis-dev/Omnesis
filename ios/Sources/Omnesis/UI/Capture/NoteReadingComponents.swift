@@ -62,8 +62,10 @@ struct NoteHistoryRow: View {
                 .font(.caption)
             }
             if receipt?.status == "pending" {
-                ProgressView("Processing shared items…")
-                    .controlSize(.small).font(.caption).foregroundStyle(Theme.textSecondary)
+                HStack(spacing: Theme.Spacing.sm) {
+                    ProgressView().controlSize(.small)
+                    Text(String(localized: "Processing shared items…")).font(.caption).foregroundStyle(Theme.textSecondary)
+                }
             } else if receipt?.status == "partial" {
                 Label("Some items need attention", systemImage: "exclamationmark.circle")
                     .font(.caption).foregroundStyle(Theme.warning)
