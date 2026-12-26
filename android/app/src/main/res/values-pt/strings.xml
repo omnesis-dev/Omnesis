@@ -1967,6 +1967,10 @@
         <item quantity="one">%1$s imagem descrita</item>
         <item quantity="other">%1$s imagens descritas</item>
     </plurals>
+    <plurals name="image_captions_nothing">
+        <item quantity="one">O modelo não teve nada a dizer sobre %1$s imagem.</item>
+        <item quantity="other">O modelo não teve nada a dizer sobre %1$s imagens.</item>
+    </plurals>
     <plurals name="image_captions_failed">
         <item quantity="one">O modelo não conseguiu descrever %1$s imagem.</item>
         <item quantity="other">O modelo não conseguiu descrever %1$s imagens.</item>

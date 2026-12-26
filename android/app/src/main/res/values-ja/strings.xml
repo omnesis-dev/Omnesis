@@ -1947,6 +1947,9 @@
     <plurals name="image_captions_ready">
         <item quantity="other">%1$s枚の画像の説明を作成済み</item>
     </plurals>
+    <plurals name="image_captions_nothing">
+        <item quantity="other">%1$s枚の画像については、モデルから説明することがありませんでした。</item>
+    </plurals>
     <plurals name="image_captions_failed">
         <item quantity="other">モデルは%1$s枚の画像の説明を書けませんでした。</item>
     </plurals>

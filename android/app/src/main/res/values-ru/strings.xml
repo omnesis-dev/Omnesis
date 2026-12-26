@@ -2007,6 +2007,12 @@
         <item quantity="many">Описано: %1$s изображений</item>
         <item quantity="other">Описано: %1$s изображения</item>
     </plurals>
+    <plurals name="image_captions_nothing">
+        <item quantity="one">Модели нечего было сказать о %1$s изображении.</item>
+        <item quantity="few">Модели нечего было сказать о %1$s изображениях.</item>
+        <item quantity="many">Модели нечего было сказать о %1$s изображениях.</item>
+        <item quantity="other">Модели нечего было сказать о %1$s изображения.</item>
+    </plurals>
     <plurals name="image_captions_failed">
         <item quantity="one">Модель не смогла описать %1$s изображение.</item>
         <item quantity="few">Модель не смогла описать %1$s изображения.</item>

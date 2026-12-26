@@ -18,10 +18,14 @@ import dev.omnesis.android.designsystem.theme.OmnesisTheme
 import dev.omnesis.android.transport.client.IMAGE_CAPTIONER_ROLE
 import dev.omnesis.android.transport.dto.BackendStatus
 import dev.omnesis.android.transport.dto.CapabilityMeta
+import dev.omnesis.android.transport.dto.CatalogEntry
 import dev.omnesis.android.transport.dto.ImageCaptionsStatus
 import dev.omnesis.android.transport.dto.InferenceOverview
+import dev.omnesis.android.transport.dto.ManifestEntry
 import dev.omnesis.android.transport.dto.ModelsOverview
 import dev.omnesis.android.transport.dto.OlderPictures
+import dev.omnesis.android.transport.dto.RecentModelApply
+import dev.omnesis.android.transport.dto.RecentModelEntry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -53,10 +57,12 @@ class PictureModelsUiTest {
 
     private val done = mutableListOf<String>()
 
-    private fun show(backend: String?, ui: PictureModelsUi, configured: Boolean = false) = compose.setContent {
+    private fun show(backend: String?, ui: PictureModelsUi, configured: Boolean = false,
+        models: ModelsOverview = overview, recent: List<RecentModelEntry> = emptyList(),
+    ) = compose.setContent {
         OmnesisTheme(darkTheme = false) {
             ModelPickerContent(
-                cap = capability, overview = overview, currentlyConfigured = configured, previewSelectedBackend = backend,
+                cap = capability, overview = models, recent = recent, currentlyConfigured = configured, previewSelectedBackend = backend,
                 pictures = ui,
                 pictureActions = PictureModelActions(
                     describeWith = { option, existing -> done += "describe ${option.id} existing=$existing" },
@@ -105,10 +111,50 @@ class PictureModelsUiTest {
         assertTrue(done.isEmpty())
     }
 
+    private val claude = CatalogEntry("anthropic-api", "anthropic/claude-example", "Claude Example", listOf("agent"))
+    private val withClaude = overview.copy(
+        catalog = listOf(claude, CatalogEntry("gguf", "northstar-1b", "Northstar 1B", listOf("agent"))),
+        installed = listOf(ManifestEntry(id = "northstar-1b")),
+    )
+
+    private fun claudeAsksFirst() {
+        compose.onNodeWithText("Send small copies of your pictures to Anthropic?").assertIsDisplayed()
+        assertTrue(done.isEmpty())
+        compose.onNodeWithTag("models.imageCaptions.existing").performClick()
+        compose.onNodeWithText("Send copies and use").performClick()
+        compose.waitForIdle()
+    }
+
+    @Test fun a_claude_model_names_anthropic_and_no_local_chat_model_is_offered() {
+        assertTrue(ModelManagement.pickerBackends(IMAGE_CAPTIONER_ROLE, withClaude).none { it.providerId == "local" })
+        show("anthropic", PictureModelsUi(ImageCaptionsStatus("off", images = 8)), models = withClaude)
+        choose("anthropic/anthropic/claude-example")
+        claudeAsksFirst()
+        assertEquals(listOf("describe anthropic/anthropic/claude-example existing=false"), done)
+    }
+
+    @Test fun a_claude_model_used_before_asks_the_same() {
+        val recent = RecentModelEntry(
+            assignment = "anthropic/claude-example", providerId = "anthropic", providerLabel = "Anthropic", modelName = "Claude Example",
+            apply = RecentModelApply(type = "assign", value = "anthropic/claude-example"),
+        )
+        show(null, PictureModelsUi(ImageCaptionsStatus("off", images = 8)), models = withClaude, recent = listOf(recent))
+        compose.onNodeWithTag("model-recent-anthropic/claude-example").performScrollTo().performClick()
+        compose.waitForIdle()
+        claudeAsksFirst()
+        assertEquals(listOf("describe anthropic/claude-example existing=false"), done)
+    }
+
     @Test fun a_finished_run_says_what_it_described_and_shows_nothing_left_to_do() {
         show(null, PictureModelsUi(ImageCaptionsStatus("ready", described = 40, images = 52, nothing = 12)), configured = true)
         compose.onNodeWithText("40 images described").assertExists()
+        compose.onNodeWithText("The model had nothing to say about 12 images.").assertExists()
         compose.onNodeWithText("of 52", substring = true).assertDoesNotExist()
+    }
+
+    @Test fun a_run_over_new_pictures_counts_only_those() {
+        show(null, PictureModelsUi(ImageCaptionsStatus("describing", described = 2, images = 1_204, describeExisting = false, waiting = 2)), configured = true)
+        compose.onNodeWithText("2 of 4 images described").assertExists()
     }
 
     @Test fun pictures_left_out_can_be_described_after_all() {

@@ -55,8 +55,14 @@ data class ImageCaptionsStatus(
     val waiting: Int = 0,
     val failed: Int = 0,
 ) {
-    /** How much of the pictures the model has read, from 0 to 1. */
-    val share: Float get() = if (images == 0) 0f else ((described + nothing).toFloat() / images).coerceIn(0f, 1f)
+    /** Pictures the model answered or failed on, so it reaches [total] also when some got no description. */
+    private val done: Int get() = described + nothing + failed
+
+    /** The pictures the model is asked to describe: while only new ones are described, the others are left out. */
+    val total: Int get() = if (waiting > 0) done + waiting else images
+
+    /** How far through [total] the model is, from 0 to 1. */
+    val share: Float get() = if (total == 0) 0f else (done.toFloat() / total).coerceIn(0f, 1f)
 
     enum class Phase { OFF, DESCRIBING, READY, UNAVAILABLE, UNKNOWN }
 
@@ -81,13 +87,14 @@ object ImageCaptionsStatusSerializer : KSerializer<ImageCaptionsStatus?> {
     override fun serialize(encoder: Encoder, value: ImageCaptionsStatus?) = delegate.serialize(encoder, value)
 }
 
-/** `PATCH /admin/config` body for `inference.imageCaptions.describeExisting`. */
+/** `PATCH /admin/config` body for `inference.imageCaptions.describeExisting`, with an assignment when a model is chosen. */
 @Serializable
 data class ImageCaptionsConfigBody(val inference: Inference) {
-    constructor(describeExisting: Boolean) : this(Inference(ImageCaptions(describeExisting)))
+    constructor(describeExisting: Boolean, assignments: Map<String, String>? = null) :
+        this(Inference(assignments, ImageCaptions(describeExisting)))
 
     @Serializable
-    data class Inference(val imageCaptions: ImageCaptions)
+    data class Inference(val assignments: Map<String, String>? = null, val imageCaptions: ImageCaptions)
 
     @Serializable
     data class ImageCaptions(val describeExisting: Boolean)

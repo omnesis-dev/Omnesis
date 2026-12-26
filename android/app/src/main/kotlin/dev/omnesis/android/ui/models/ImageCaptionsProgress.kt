@@ -62,7 +62,7 @@ internal fun ImageCaptionsProgress(
         phase == ImageCaptionsStatus.Phase.OFF ->
             pluralStringResource(R.plurals.image_captions_kept, status.images, number.format(status.images))
         phase == ImageCaptionsStatus.Phase.DESCRIBING ->
-            pluralStringResource(R.plurals.image_captions_describing, status.images, number.format(status.described), number.format(status.images))
+            pluralStringResource(R.plurals.image_captions_describing, status.total, number.format(status.described), number.format(status.total))
         else -> pluralStringResource(R.plurals.image_captions_ready, status.described, number.format(status.described))
     }
     val newOnly = phase != ImageCaptionsStatus.Phase.OFF && !status.describeExisting
@@ -76,6 +76,7 @@ internal fun ImageCaptionsProgress(
             )
             if (phase == ImageCaptionsStatus.Phase.DESCRIBING && status.images > 0) ShareBar(status.share)
             if (newOnly) Detail(stringResource(R.string.image_captions_new_only))
+            if (status.nothing > 0) Detail(pluralStringResource(R.plurals.image_captions_nothing, status.nothing, number.format(status.nothing)))
             if (status.failed > 0) Detail(pluralStringResource(R.plurals.image_captions_failed, status.failed, number.format(status.failed)))
             status.recipient?.takeIf { it.isNotBlank() && phase != ImageCaptionsStatus.Phase.OFF }?.let {
                 Detail(stringResource(R.string.image_captions_recipient, it))

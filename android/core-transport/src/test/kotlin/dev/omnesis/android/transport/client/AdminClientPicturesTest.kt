@@ -56,6 +56,26 @@ class AdminClientPicturesTest {
         assertEquals("""{"inference":{"imageCaptions":{"describeExisting":false}}}""", request.body.readUtf8())
     }
 
+    @Test fun a_model_and_the_choice_about_existing_pictures_are_saved_together() = runTest {
+        answer("""{"ok":true}""")
+        gateway.client.describeImagesWith("anthropic/claude-example", describeExisting = false)
+        val request = gateway.server.takeRequest()
+        assertEquals("PATCH /admin/config", "${request.method} ${request.path}")
+        assertEquals(
+            """{"inference":{"assignments":{"image-captioner":"anthropic/claude-example"},"imageCaptions":{"describeExisting":false}}}""",
+            request.body.readUtf8(),
+        )
+    }
+
+    @Test fun progress_counts_every_answer_and_only_the_pictures_asked_for() {
+        val all = ImageCaptionsStatus("describing", described = 5, images = 10, nothing = 3, failed = 1, waiting = 1)
+        assertEquals(10, all.total)
+        assertEquals(0.9f, all.share)
+        val newOnly = ImageCaptionsStatus("describing", described = 2, images = 1_204, describeExisting = false, waiting = 2)
+        assertEquals(4, newOnly.total)
+        assertEquals(0.5f, newOnly.share)
+    }
+
     @Test fun older_pictures_come_from_image_search_and_are_empty_on_an_older_gateway() = runTest {
         answer("""{"state":"ready","sources":[],"olderPictures":[{"sourceId":"mail:a","state":"offered"},{"state":"offered"}]}""")
         answer("""{"state":"ready","sources":[]}""")

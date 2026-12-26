@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -115,6 +117,8 @@ private fun OlderPicturesRow(
                                 else -> R.string.older_pictures_stop
                             },
                         ),
+                        // As wide as the button gets at least, so a short word starts where the lines above do.
+                        modifier = Modifier.widthIn(min = ButtonDefaults.MinWidth),
                         color = if (enabled) c.accent else c.textMuted,
                     )
                 }

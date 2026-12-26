@@ -8,7 +8,7 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dev.omnesis.android.session.SessionManager
 import dev.omnesis.android.transport.GatewayException
-import dev.omnesis.android.transport.client.setDescribeExisting
+import dev.omnesis.android.transport.client.describeImagesWith
 import dev.omnesis.android.transport.dto.BackendConfig
 import dev.omnesis.android.transport.dto.ModelsOverview
 import dev.omnesis.android.transport.dto.ModelBehaviorValues
@@ -390,7 +390,7 @@ class ModelsViewModel @Inject constructor(
 
     /**
      * Assign a model to a capability, then reload so the new state shows. [describeExisting] is
-     * saved first, so the image descriptions model never starts on pictures it was to leave alone.
+     * saved with the image descriptions model, so it never starts on pictures it was to leave alone.
      */
     fun assign(role: String, option: ModelManagement.PickerOption, describeExisting: Boolean? = null) {
         _busy.update { true }
@@ -398,14 +398,14 @@ class ModelsViewModel @Inject constructor(
         viewModelScope.launch {
             runCatching {
                 val admin = session.requireSession().admin
-                describeExisting?.let { admin.setDescribeExisting(it) }
                 when (val apply = option.apply) {
                     is ModelManagement.Apply.Activate -> admin.activateModel(
                         apply.catalogId,
                         apply.catalogRole,
                         apply.capabilityRole,
                     )
-                    is ModelManagement.Apply.Assign -> admin.assignCapability(role, apply.value)
+                    is ModelManagement.Apply.Assign ->
+                        if (describeExisting == null) admin.assignCapability(role, apply.value) else admin.describeImagesWith(apply.value, describeExisting)
                 }
             }.fold(
                 onSuccess = {

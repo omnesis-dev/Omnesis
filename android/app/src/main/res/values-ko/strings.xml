@@ -1947,6 +1947,9 @@
     <plurals name="image_captions_ready">
         <item quantity="other">이미지 %1$s개 설명됨</item>
     </plurals>
+    <plurals name="image_captions_nothing">
+        <item quantity="other">이미지 %1$s개에 대해서는 모델이 설명할 내용이 없었습니다.</item>
+    </plurals>
     <plurals name="image_captions_failed">
         <item quantity="other">모델이 이미지 %1$s개를 설명하지 못했습니다.</item>
     </plurals>

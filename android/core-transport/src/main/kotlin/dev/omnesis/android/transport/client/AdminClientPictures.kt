@@ -38,6 +38,17 @@ suspend fun AdminClient.setDescribeExisting(describeExisting: Boolean) {
     http.patchJson<ImageCaptionsConfigBody, OkResponse>("admin/config", ImageCaptionsConfigBody(describeExisting))
 }
 
+/**
+ * `PATCH /admin/config` — choose the model that describes pictures, together with whether it also
+ * describes those from before. `POST /admin/models/activate` refuses this role, catalog models included.
+ */
+suspend fun AdminClient.describeImagesWith(assignment: String, describeExisting: Boolean) {
+    http.patchJson<ImageCaptionsConfigBody, OkResponse>(
+        "admin/config",
+        ImageCaptionsConfigBody(describeExisting, mapOf(IMAGE_CAPTIONER_ROLE to assignment)),
+    )
+}
+
 /** The sources whose older pictures can be fetched, from `GET /admin/image-search`. */
 suspend fun AdminClient.olderPictures(): List<OlderPictures> =
     http.getPrivateJson<ImageSearchAdmin>(listOf("admin", "image-search")).olderPictures.filter { it.sourceId.isNotBlank() }
