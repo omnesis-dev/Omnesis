@@ -146,6 +146,7 @@ export type GraphAttachment = GraphFileAttachment | GraphReferenceAttachment;
 
 export interface GraphAttachmentListResponse {
   value: GraphAttachment[];
+  "@odata.nextLink"?: string;
 }
 
 export interface OutlookEmailCursor extends SyncCursor {

@@ -6,6 +6,7 @@ import { fakePictures } from "@omnesis/source-sdk/testing";
 import { deriveAttachmentStableId } from "@omnesis/core";
 import { SourceId, ProviderId, SyncError } from "@omnesis/types";
 import { OutlookEmailSource } from "./outlook-email.js";
+import { MAX_ATTACHMENT_PAGES } from "./outlook-normalizer.js";
 import {
   createMockGraph,
   createOutlookEmailSource,
@@ -2021,6 +2022,45 @@ describe("OutlookEmailSource", () => {
       expect(page.documents.map((d) => [d.title, d.content])).toEqual([
         ["lease.pdf", "Invented lease"],
       ]);
+    });
+
+    test("reads every page of a message's attachment list, in a pass and in an ordinary sync", async () => {
+      const get = vi.mocked(graph.get).getMockImplementation()!;
+      vi.mocked(graph.get).mockImplementation(async (url: string) => {
+        if (/\/attachments(\?[^#]*)?$/u.test(url)) {
+          const { value } = (await get(url)) as { value: unknown[] };
+          return { value: value.slice(0, 1), "@odata.nextLink": `${url}#rest` };
+        }
+        if (!url.endsWith("#rest")) return get(url);
+        const { value } = (await get(url.slice(0, -"#rest".length))) as { value: unknown[] };
+        return { value: value.slice(1) };
+      });
+      const page = await passSource(fakePictures()).syncContent(null, {
+        content: "pictures",
+        signal,
+      });
+      expect(page.documents.map((d) => d.title)).toEqual(["garden.png"]);
+      const extract = async () => ({ text: "Invented text", truncated: false });
+      const ordinary = await passSource(fakePictures(), extract).sync(null);
+      expect(ordinary.documents.map((d) => d.title)).toEqual(
+        expect.arrayContaining(["lease.pdf", "garden.png"]),
+      );
+    });
+
+    test("stops reading an attachment list that never ends", async () => {
+      const get = vi.mocked(graph.get).getMockImplementation()!;
+      let lists = 0;
+      vi.mocked(graph.get).mockImplementation(async (url: string) => {
+        if (!/\/attachments\?/u.test(url)) return get(url);
+        lists++;
+        return { value: [], "@odata.nextLink": url };
+      });
+      const page = await passSource(fakePictures()).syncContent(null, {
+        content: "pictures",
+        signal,
+      });
+      expect(lists).toBe(MAX_ATTACHMENT_PAGES);
+      expect(page).toMatchObject({ hasMore: false, seen: 0 });
     });
 
     test("a message, a file or a folder gone from Outlook brings nothing back", async () => {
