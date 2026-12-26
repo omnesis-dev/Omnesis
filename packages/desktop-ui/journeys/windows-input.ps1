@@ -165,6 +165,18 @@ public static class Desk
 
     public static bool EntryIsEnabled(IntPtr menu, int item) { return (GetMenuState(menu, (uint)item, 0x400) & 3) == 0; }
 
+    // Whether the menu is still there and has the pointer on this entry.
+    public static bool EntryIsUnderPointer(IntPtr menu, int item)
+    {
+        for (int turn = 0; turn < 20; turn++)
+        {
+            Thread.Sleep(50);
+            uint state = GetMenuState(menu, (uint)item, 0x400);
+            if (state != 0xFFFFFFFF && (state & 0x80) != 0) return true;
+        }
+        return false;
+    }
+
     public static int[] EntryPlace(IntPtr menu, int item)
     {
         Area area;
@@ -217,12 +229,28 @@ function Get-Entries([IntPtr]$menu) {
   }
 }
 
-function Send-Click([double]$x, [double]$y) {
-  [Desk]::Move($x, $y)
-  Start-Sleep -Milliseconds 50
-  [Desk]::Button('left', $true)
-  Start-Sleep -Milliseconds 40
-  [Desk]::Button('left', $false)
+# Clicks an entry of the icon's menu. A menu that closed before the click is opened again.
+function Select-Entry([string]$title) {
+  for ($turn = 0; $turn -lt 5; $turn++) {
+    $menu = [Desk]::OpenTrayMenu()
+    $entry = Get-Entries $menu | Where-Object { $_.title -ceq $title -and $_.enabled } | Select-Object -First 1
+    if ($entry) {
+      $place = [Desk]::EntryPlace($menu, $entry.at)
+      # A menu that opens under a resting pointer waits for it to move.
+      [Desk]::Move($place[0] - 8, $place[1])
+      Start-Sleep -Milliseconds 30
+      [Desk]::Move($place[0], $place[1])
+      if ([Desk]::EntryIsUnderPointer($menu, $entry.at)) {
+        [Desk]::Button('left', $true)
+        Start-Sleep -Milliseconds 40
+        [Desk]::Button('left', $false)
+        return
+      }
+    }
+    Send-Combination @(0x1B)
+    Start-Sleep -Milliseconds 200
+  }
+  throw "The menu offers no '$title'."
 }
 
 while ($null -ne ($line = [Console]::In.ReadLine())) {
@@ -303,14 +331,7 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
         $answer = "ok $json"
       }
       'tray-choose' {
-        $menu = [Desk]::OpenTrayMenu()
-        $entry = Get-Entries $menu | Where-Object { $_.title -ceq $action.title -and $_.enabled } | Select-Object -First 1
-        if (-not $entry) {
-          Send-Combination @(0x1B)
-          throw "The menu offers no '$($action.title)'."
-        }
-        $place = [Desk]::EntryPlace($menu, $entry.at)
-        Send-Click $place[0] $place[1]
+        Select-Entry $action.title
       }
       default { throw "Unknown action '$($action.do)'." }
     }

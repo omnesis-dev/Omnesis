@@ -121,8 +121,11 @@ export const desktopJourneys: readonly Journey[] = [
 
       const running = (await sources()).filter(({ enabled }) => enabled).length;
       const collecting = (count: number): Promise<true> =>
-        stage.until(`The library does not collect from ${count} sources.`, async () =>
-          (await sources()).filter(({ enabled }) => enabled).length === count ? true : undefined,
+        stage.until(
+          `The library does not collect from ${count} sources.`,
+          async () =>
+            (await sources()).filter(({ enabled }) => enabled).length === count ? true : undefined,
+          HEALTH_MS,
         );
       const pause = /^Pause Collecting on This (?:Computer|PC)$/u;
       await stage.desk.choose(await offered(stage, pause));

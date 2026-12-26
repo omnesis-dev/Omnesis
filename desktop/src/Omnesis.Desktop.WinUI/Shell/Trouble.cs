@@ -1,22 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-#if AUTOMATION
-using System.Runtime.InteropServices;
-#endif
-
 namespace Omnesis.Desktop.WinUI.Shell;
 
 /// <summary>Everything that went wrong without ending the application, for its error stream and the journey suite.</summary>
 internal static class Trouble
 {
     private static readonly List<string> Found = [];
-
-#if AUTOMATION
-    /// <summary>The last exception of this thread. XAML hands one on as a bare number, without the place it came from.</summary>
-    [ThreadStatic]
-    private static string? origin;
-#endif
 
     public static IReadOnlyList<string> Problems
     {
@@ -38,16 +28,11 @@ internal static class Trouble
             failure.Handled = true;
             string problem = failure.Exception?.ToString() ?? failure.Message;
 #if AUTOMATION
-            if (failure.Exception is COMException) problem = $"{problem}\nAfter {origin ?? "no other exception"}";
+            // XAML hands an error of its own on as a bare number, without the call it came from.
+            if (failure.Exception?.StackTrace is null) problem = $"{problem}\n{DateTime.UtcNow:HH:mm:ss.fff}\n{Environment.StackTrace}";
 #endif
             Report(problem);
         };
-#if AUTOMATION
-        AppDomain.CurrentDomain.FirstChanceException += (_, thrown) =>
-        {
-            if (thrown.Exception is not COMException) origin = $"{thrown.Exception.GetType()}: {thrown.Exception.Message}\n{Environment.StackTrace}";
-        };
-#endif
         AppDomain.CurrentDomain.UnhandledException += (_, failure) => Report($"{failure.ExceptionObject}");
         TaskScheduler.UnobservedTaskException += (_, failure) => Report($"{failure.Exception}");
     }
