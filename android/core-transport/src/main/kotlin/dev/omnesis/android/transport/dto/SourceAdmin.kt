@@ -42,6 +42,10 @@ data class SourceResyncOutcome(
     val restarting: List<String> = emptyList(),
     val skipped: List<String> = emptyList(),
     val disabled: List<String> = emptyList(),
+    /** The [ResyncContent.wire] kind of content it was limited to. */
+    val content: String? = null,
+    /** False when the source has to be read whole to find [content]. */
+    val narrow: Boolean? = null,
 )
 
 /** What a source's sync or resync answered, for the line that says where it went. */

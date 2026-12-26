@@ -1,0 +1,98 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+package dev.omnesis.android.transport.client
+
+import dev.omnesis.android.transport.ResyncNotOffered
+import dev.omnesis.android.transport.dto.ImageCaptionsStatus
+import dev.omnesis.android.transport.dto.ResyncContent
+import kotlinx.coroutines.test.runTest
+import okhttp3.mockwebserver.MockResponse
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+
+/** Describing pictures, and reading a source again for its pictures alone. */
+class AdminClientPicturesTest {
+    @get:Rule val gateway = AdminGatewayRule()
+
+    private fun answer(body: String, code: Int = 200) = gateway.server.enqueue(MockResponse().setResponseCode(code).setBody(body))
+
+    private fun listing(extra: String) = answer("""{"items":[{"id":"mail:a","type":"mail","deviceId":"one"$extra}]}""")
+
+    @Test fun the_description_status_carries_who_receives_the_pictures() = runTest {
+        answer("""{"state":"describing","described":4,"images":9,"model":"studio/vision","recipient":"api.northstar.example","describeExisting":false,"waiting":5,"failed":1}""")
+        val status = gateway.client.imageCaptions()
+        assertEquals("/admin/image-captions", gateway.server.takeRequest().path)
+        assertEquals(ImageCaptionsStatus.Phase.DESCRIBING, status.phase)
+        assertEquals("api.northstar.example", status.recipient)
+        assertFalse(status.describeExisting)
+    }
+
+    @Test fun describing_all_again_is_a_post() = runTest {
+        answer("""{"state":"describing","described":0,"images":9}""", code = 202)
+        assertEquals(0, gateway.client.redescribeImages().described)
+        val request = gateway.server.takeRequest()
+        assertEquals("POST /admin/image-captions/redescribe", "${request.method} ${request.path}")
+    }
+
+    @Test fun the_choice_about_existing_pictures_changes_only_that_setting() = runTest {
+        answer("""{"ok":true}""")
+        gateway.client.setDescribeExisting(false)
+        val request = gateway.server.takeRequest()
+        assertEquals("PATCH /admin/config", "${request.method} ${request.path}")
+        assertEquals("""{"inference":{"imageCaptions":{"describeExisting":false}}}""", request.body.readUtf8())
+    }
+
+    @Test fun older_pictures_come_from_image_search_and_are_empty_on_an_older_gateway() = runTest {
+        answer("""{"state":"ready","sources":[],"olderPictures":[{"sourceId":"mail:a","state":"offered"},{"state":"offered"}]}""")
+        answer("""{"state":"ready","sources":[]}""")
+        assertEquals(listOf("mail:a"), gateway.client.olderPictures().map { it.sourceId })
+        assertTrue(gateway.client.olderPictures().isEmpty())
+        assertEquals("/admin/image-search", gateway.server.takeRequest().path)
+    }
+
+    @Test fun content_the_gateway_does_not_name_is_never_asked_for() = runTest {
+        // An older gateway drops the content and reads the missing mode as a wipe.
+        listing("")
+        listing(""","resyncModes":["in-place","from-scratch"]""")
+        listing(""","resyncModes":["in-place"],"resyncContents":[{"content":"pdfs"}]""")
+        repeat(3) {
+            val refused = runCatching { gateway.client.resyncSourceContent("mail:a", ResyncContent.PICTURES) }
+            assertTrue(refused.exceptionOrNull() is ResyncNotOffered)
+        }
+        assertEquals(3, gateway.server.requestCount)
+    }
+
+    @Test fun content_is_always_read_again_in_place() = runTest {
+        listing(""","resyncModes":["in-place","from-scratch"],"resyncContents":[{"content":"pictures","narrow":true}]""")
+        answer("""{"mode":"in-place","content":"pictures","narrow":false,"deviceIds":["one"]}""")
+        val outcome = gateway.client.resyncSourceContent("mail:a", ResyncContent.PICTURES)
+        assertEquals(false, outcome.narrow)
+        gateway.server.takeRequest()
+        val request = gateway.server.takeRequest()
+        assertEquals("/admin/sources/mail:a/resync", request.path)
+        assertEquals("""{"mode":"in-place","content":"pictures"}""", request.body.readUtf8())
+    }
+
+    @Test fun one_device_of_a_shared_source_can_be_asked_and_another_source_s_device_cannot() = runTest {
+        val shared = ""","members":["one","two"],"multiDeviceMode":"replicated","resyncModes":["in-place","from-scratch"],"resyncContents":[{"content":"pictures"}]"""
+        listing(shared)
+        answer("""{"mode":"in-place","content":"pictures"}""")
+        listing(shared)
+        gateway.client.resyncSourceContent("mail:a", ResyncContent.PICTURES, deviceId = "two")
+        gateway.server.takeRequest()
+        assertEquals("""{"mode":"in-place","deviceId":"two","content":"pictures"}""", gateway.server.takeRequest().body.readUtf8())
+        val refused = runCatching { gateway.client.resyncSourceContent("mail:a", ResyncContent.PICTURES, deviceId = "three") }
+        assertTrue(refused.exceptionOrNull() is ResyncNotOffered)
+    }
+
+    @Test fun stopping_names_the_content() = runTest {
+        answer("{}")
+        gateway.client.cancelContentPass("mail:a", ResyncContent.PICTURES)
+        val request = gateway.server.takeRequest()
+        assertEquals("POST /admin/sources/mail:a/content-passes/pictures/cancel", "${request.method} ${request.path}")
+    }
+}

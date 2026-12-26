@@ -13,8 +13,8 @@ import dev.omnesis.android.transport.dto.HistoryImportBody
 import dev.omnesis.android.transport.dto.HistoryImportStarted
 import dev.omnesis.android.transport.dto.Page
 import dev.omnesis.android.transport.dto.ResyncMode
-import dev.omnesis.android.transport.dto.SourceMemberResyncBody
 import dev.omnesis.android.transport.dto.SourceRecord
+import dev.omnesis.android.transport.dto.SourceResyncBody
 import dev.omnesis.android.transport.dto.SourceResyncOutcome
 import dev.omnesis.android.transport.dto.SourceWatermark
 import dev.omnesis.android.transport.dto.WebCapturePolicy
@@ -46,7 +46,7 @@ suspend fun AdminClient.resyncSourceMember(sourceId: String, deviceId: String, m
     ).items.singleOrNull { it.id == sourceId }
     if (source == null || !source.hosts(deviceId) || mode !in memberResyncModes(source)) throw ResyncNotOffered()
     return accepted(SourceResyncOutcome(mode = mode.wire)) {
-        http.postJsonSegments(listOf("admin", "sources", sourceId, "resync"), SourceMemberResyncBody(mode.wire, deviceId))
+        http.postJsonSegments(listOf("admin", "sources", sourceId, "resync"), SourceResyncBody(mode.wire, deviceId))
     }
 }
 
