@@ -173,6 +173,14 @@ class SourceAdminTest {
     }
 
     @Test
+    fun a_resync_of_one_kind_of_content_says_when_the_whole_source_is_read() {
+        fun outcome(narrow: Boolean) =
+            SourceActionAnswer.Resync(SourceResyncOutcome("in-place", deviceIds = listOf("studio"), content = "pictures", narrow = narrow))
+        assertEquals("Resync sent to studio-mac; nothing was deleted; the whole source is read again", said(outcome(narrow = false)))
+        assertEquals("Resync sent to studio-mac; nothing was deleted", said(outcome(narrow = true)))
+    }
+
+    @Test
     fun a_move_names_the_device_that_took_over() {
         assertEquals(
             "travel-laptop reads Notes from now on.",

@@ -21,6 +21,7 @@
     <string name="photos_copies_delete_now">Elimina piccole copie</string>
     <string name="photos_copies_delete_now_title">Eliminare le piccole copie?</string>
     <string name="photos_copies_delete_now_body">Le foto si potranno ancora trovare tramite il loro testo, ma non in base a ciò che mostrano.</string>
+    <string name="photos_copies_descriptions_stay">Le descrizioni già scritte di queste foto restano.</string>
     <string name="photos_copies_deletion_pending">Le piccole copie verranno eliminate non appena il tuo gateway sarà raggiungibile.</string>
     <string name="photos_copies_stop_note">Questo include le piccole copie. Per eliminarle, disattiva prima “Trova le foto in base a ciò che mostrano”.</string>
     <string name="photos_copies_stop_note_off">Questo include le piccole copie. Per eliminarle, usa prima “Elimina piccole copie”.</string>

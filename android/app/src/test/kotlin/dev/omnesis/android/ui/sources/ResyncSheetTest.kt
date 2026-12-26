@@ -18,6 +18,7 @@ import dev.omnesis.android.designsystem.components.SourceIconModel
 import dev.omnesis.android.designsystem.theme.OmnesisTheme
 import dev.omnesis.android.transport.ResyncOffer
 import dev.omnesis.android.transport.dto.LabFlags
+import dev.omnesis.android.transport.dto.ResyncContent
 import dev.omnesis.android.transport.dto.ResyncMode
 import dev.omnesis.android.ui.common.Loadable
 import org.junit.Assert.assertEquals
@@ -104,7 +105,7 @@ class ResyncSheetUiTest {
             OmnesisTheme(darkTheme = false) {
                 SourceDetailContent(
                     Loadable.Content(detail(offer, brainNote)),
-                    onBack = {}, onRetry = {}, onOpenRecent = {}, onResync = { mode, _ -> onResync(mode) },
+                    onBack = {}, onRetry = {}, onOpenRecent = {}, onResync = { onResync(it.mode) },
                 )
             }
         }
@@ -112,7 +113,7 @@ class ResyncSheetUiTest {
     private fun showSheet(brainNote: Boolean = false, onConfirm: (ResyncMode) -> Unit = {}, onCancel: () -> Unit = {}) =
         compose.setContent {
             OmnesisTheme(darkTheme = false) {
-                ResyncSheetBody("Gmail", ResyncOffer.Choice(ResyncMode.entries), brainNote, { mode, _ -> onConfirm(mode) }, onCancel)
+                ResyncSheetBody("Gmail", ResyncOffer.Choice(ResyncMode.entries), brainNote, { onConfirm(it.mode) }, onCancel)
             }
         }
 
@@ -201,10 +202,48 @@ class ResyncSheetUiTest {
         compose.onNodeWithText("Resync").assertDoesNotExist()
     }
 
-    private fun showMembers(modes: List<ResyncMode>, onConfirm: (ResyncMode, String?) -> Unit) = compose.setContent {
+    private fun showContents(onConfirm: (ResyncRequest) -> Unit = {}) = compose.setContent {
         OmnesisTheme(darkTheme = false) {
             ResyncSheetBody(
                 "Gmail", ResyncOffer.Choice(ResyncMode.entries), brainNote = false, onConfirm = onConfirm, onCancel = {},
+                contents = mapOf(ResyncContent.PICTURES to false, ResyncContent.PDFS to true),
+            )
+        }
+    }
+
+    @Test
+    fun only_one_kind_of_content_is_read_again_in_place_whatever_was_chosen_before() {
+        val confirmed = mutableListOf<ResyncRequest>()
+        showContents { confirmed += it }
+        compose.onNode(hasText("Everything")).assertIsSelected()
+        compose.onNode(hasText("From scratch")).performScrollTo().performClick()
+        compose.onNodeWithText("Only pictures").performScrollTo().performClick()
+        compose.onNodeWithText("From scratch").assertDoesNotExist()
+        compose.onNodeWithText("Delete and resync").assertDoesNotExist()
+        compose.onNodeWithText("whole source is read again", substring = true).assertExists()
+        compose.onNodeWithText("Nothing is deleted.", substring = true).assertExists()
+        compose.onNodeWithText("Resync").performClick()
+        assertEquals(listOf(ResyncRequest(ResyncMode.IN_PLACE, content = ResyncContent.PICTURES)), confirmed)
+    }
+
+    @Test
+    fun a_source_that_can_narrow_warns_of_nothing() {
+        showContents()
+        compose.onNodeWithText("Only PDFs").performScrollTo().performClick()
+        compose.onNodeWithText("whole source is read again", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun without_contents_the_sheet_does_not_ask_what_to_read() {
+        showSheet()
+        compose.onNodeWithText("Only pictures").assertDoesNotExist()
+        compose.onNodeWithText("Everything").assertDoesNotExist()
+    }
+
+    private fun showMembers(modes: List<ResyncMode>, onConfirm: (ResyncMode, String?) -> Unit) = compose.setContent {
+        OmnesisTheme(darkTheme = false) {
+            ResyncSheetBody(
+                "Gmail", ResyncOffer.Choice(ResyncMode.entries), brainNote = false, onConfirm = { onConfirm(it.mode, it.deviceId) }, onCancel = {},
                 members = ResyncMembers(listOf(DeviceChoice("studio", "studio-mac"), DeviceChoice("travel", "travel-laptop")), modes),
             )
         }

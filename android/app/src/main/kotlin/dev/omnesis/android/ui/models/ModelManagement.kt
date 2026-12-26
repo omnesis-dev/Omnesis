@@ -3,6 +3,7 @@
 
 package dev.omnesis.android.ui.models
 
+import dev.omnesis.android.transport.client.IMAGE_CAPTIONER_ROLE
 import dev.omnesis.android.transport.dto.BackendConfig
 import dev.omnesis.android.transport.dto.BackendStatus
 import dev.omnesis.android.transport.dto.CatalogEntry
@@ -169,6 +170,13 @@ object ModelManagement {
                         ),
                     )
                 }
+        }
+
+        // Describing pictures has no catalog role of its own, but every Claude agent model sees pictures.
+        if (capabilityRole == IMAGE_CAPTIONER_ROLE) {
+            overview.catalog.filter { it.kind == "anthropic-api" && "agent" in it.roles }.forEach {
+                out += PickerOption("anthropic/${it.id}", "anthropic", it.name, "Cloud", Apply.Assign(it.id))
+            }
         }
 
         val codex = overview.inference.codex
@@ -559,6 +567,7 @@ object ModelManagement {
         "transcriber" -> "Transcriber"
         "ocr" -> "OCR"
         "image-embedder" -> "Image search"
+        IMAGE_CAPTIONER_ROLE -> "Image descriptions"
         else -> role
     }
 

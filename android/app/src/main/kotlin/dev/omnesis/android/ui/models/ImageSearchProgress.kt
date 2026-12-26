@@ -75,16 +75,22 @@ internal fun ImageSearchProgress(status: ImageSearchStatus, modifier: Modifier =
 }
 
 @Composable
-private fun Detail(text: String) {
+internal fun Detail(text: String) {
     Text(text, style = MaterialTheme.typography.bodySmall, color = OmTheme.colors.textSecondary)
 }
 
 /**
- * The host that would receive the small copies if [option] served image search,
- * or null when it runs on the gateway's own machine.
+ * Who would receive the small copies if [option] were given them, by host or, for a
+ * provider the gateway reaches without an address of its own, by name. Null when the
+ * model runs on the gateway's own machine.
  */
 internal fun imageCopiesRecipient(option: ModelManagement.PickerOption, overview: ModelsOverview): String? {
-    if (option.providerId == "local") return null
+    when (option.providerId) {
+        "local" -> return null
+        "codex" -> return "Codex"
+        "claude-code" -> return "Claude Code"
+        "anthropic" -> return "Anthropic"
+    }
     val assigned = (option.apply as? ModelManagement.Apply.Assign)?.value ?: return null
     val backend = assigned.substringBefore('/')
     val url = overview.inference.backends[backend]?.url ?: return backend

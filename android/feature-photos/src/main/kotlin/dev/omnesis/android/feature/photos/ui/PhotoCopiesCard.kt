@@ -3,6 +3,7 @@
 
 package dev.omnesis.android.feature.photos.ui
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -81,11 +82,13 @@ internal fun PhotoCopiesCard(state: PhotosViewModel.UiState, actions: PhotoCopie
     }
     when (asking) {
         CopiesQuestion.TURN_OFF -> TurnOffCopiesDialog(
+            keepsDescriptions = state.describesImages,
             onDelete = { asking = null; actions.turnOff(true) },
             onKeep = { asking = null; actions.turnOff(false) },
             onCancel = { asking = null },
         )
         CopiesQuestion.DELETE -> DeleteCopiesDialog(
+            keepsDescriptions = state.describesImages,
             onDelete = { asking = null; actions.turnOff(true) },
             onCancel = { asking = null },
         )
@@ -233,10 +236,10 @@ private fun LinkLine(text: String, color: Color, onClick: () -> Unit) {
 
 /** Asked when the setting goes off: the copies already on the gateway are the user's to keep or delete. */
 @Composable
-internal fun TurnOffCopiesDialog(onDelete: () -> Unit, onKeep: () -> Unit, onCancel: () -> Unit) {
+internal fun TurnOffCopiesDialog(keepsDescriptions: Boolean, onDelete: () -> Unit, onKeep: () -> Unit, onCancel: () -> Unit) {
     CopiesDialog(
         title = stringResource(R.string.photos_copies_delete_title),
-        body = stringResource(R.string.photos_copies_delete_body),
+        body = copiesDialogBody(R.string.photos_copies_delete_body, keepsDescriptions),
         onDelete = onDelete,
         onCancel = onCancel,
         onKeep = onKeep,
@@ -245,14 +248,18 @@ internal fun TurnOffCopiesDialog(onDelete: () -> Unit, onKeep: () -> Unit, onCan
 
 /** Asked before copies kept from earlier are deleted, once the setting is off. */
 @Composable
-internal fun DeleteCopiesDialog(onDelete: () -> Unit, onCancel: () -> Unit) {
+internal fun DeleteCopiesDialog(keepsDescriptions: Boolean, onDelete: () -> Unit, onCancel: () -> Unit) {
     CopiesDialog(
         title = stringResource(R.string.photos_copies_delete_now_title),
-        body = stringResource(R.string.photos_copies_delete_now_body),
+        body = copiesDialogBody(R.string.photos_copies_delete_now_body, keepsDescriptions),
         onDelete = onDelete,
         onCancel = onCancel,
     )
 }
+
+@Composable
+private fun copiesDialogBody(@StringRes body: Int, keepsDescriptions: Boolean): String =
+    stringResource(body) + if (keepsDescriptions) " " + stringResource(R.string.photos_copies_descriptions_stay) else ""
 
 @Composable
 private fun CopiesDialog(title: String, body: String, onDelete: () -> Unit, onCancel: () -> Unit, onKeep: (() -> Unit)? = null) {

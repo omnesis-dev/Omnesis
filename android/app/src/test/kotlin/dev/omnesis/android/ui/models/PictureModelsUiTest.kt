@@ -1,0 +1,138 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+package dev.omnesis.android.ui.models
+
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import dev.omnesis.android.designsystem.theme.OmnesisTheme
+import dev.omnesis.android.transport.client.IMAGE_CAPTIONER_ROLE
+import dev.omnesis.android.transport.dto.BackendStatus
+import dev.omnesis.android.transport.dto.CapabilityMeta
+import dev.omnesis.android.transport.dto.ImageCaptionsStatus
+import dev.omnesis.android.transport.dto.InferenceOverview
+import dev.omnesis.android.transport.dto.ModelsOverview
+import dev.omnesis.android.transport.dto.OlderPictures
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/** What is asked before a model describes pictures, and the sources whose older pictures can be fetched. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], qualifiers = "w411dp-h1600dp")
+class PictureModelsUiTest {
+    @get:Rule val compose = createComposeRule()
+
+    private val capability = CapabilityMeta(
+        role = IMAGE_CAPTIONER_ROLE, title = "Image descriptions", description = "Describes pictures in words.", icon = "image", section = "core",
+    )
+
+    private fun backend(url: String) = BackendStatus(
+        type = "http", status = "ok", url = url, models = listOf("vision"), modelRoles = mapOf("vision" to listOf(IMAGE_CAPTIONER_ROLE)),
+    )
+
+    private val overview = ModelsOverview(
+        capabilities = listOf(capability),
+        inference = InferenceOverview(
+            backends = mapOf("northstar" to backend("https://api.northstar.example/v1"), "here" to backend("http://127.0.0.1:9000/v1")),
+        ),
+    )
+
+    private val done = mutableListOf<String>()
+
+    private fun show(backend: String?, ui: PictureModelsUi, configured: Boolean = false) = compose.setContent {
+        OmnesisTheme(darkTheme = false) {
+            ModelPickerContent(
+                cap = capability, overview = overview, currentlyConfigured = configured, previewSelectedBackend = backend,
+                onPick = { done += "pick ${it.id}" },
+                pictures = ui,
+                pictureActions = PictureModelActions(
+                    describeWith = { option, existing -> done += "describe ${option.id} existing=$existing" },
+                    redescribe = { done += "again" },
+                    includeOlder = { done += "include $it" },
+                    stopOlder = { done += "stop $it" },
+                ),
+            )
+        }
+    }
+
+    private fun choose(option: String) {
+        compose.onNodeWithTag("model-option-$option").performScrollTo().performClick()
+        compose.waitForIdle()
+    }
+
+    @Test fun a_model_elsewhere_names_who_receives_the_pictures_and_counts_those_already_there() {
+        show("northstar", PictureModelsUi(ImageCaptionsStatus("off", images = 1_204)))
+        choose("northstar/vision")
+        compose.onNodeWithText("api.northstar.example will receive", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("You already have 1,204 pictures.").assertIsDisplayed()
+        assertTrue(done.isEmpty())
+        compose.onNodeWithTag("models.imageCaptions.existing").performClick()
+        compose.onNodeWithText("Send copies and use").performClick()
+        compose.waitForIdle()
+        assertEquals(listOf("describe northstar/vision existing=false"), done)
+    }
+
+    @Test fun a_model_on_the_gateways_machine_asks_only_about_the_existing_pictures() {
+        show("here", PictureModelsUi(ImageCaptionsStatus("off", images = 3)))
+        choose("here/vision")
+        compose.onNodeWithText("will receive", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Use this model").performClick()
+        compose.waitForIdle()
+        assertEquals(listOf("describe here/vision existing=true"), done)
+    }
+
+    @Test fun with_no_pictures_and_no_one_else_involved_nothing_is_asked() {
+        show("here", PictureModelsUi(ImageCaptionsStatus("off")))
+        choose("here/vision")
+        assertEquals(listOf("pick here/vision"), done)
+    }
+
+    @Test fun describing_all_again_waits_for_a_yes() {
+        show(null, PictureModelsUi(ImageCaptionsStatus("ready", described = 9, images = 9)), configured = true)
+        compose.onNodeWithText("Describe all again").performScrollTo().performClick()
+        compose.onNodeWithText("Cancel").performClick()
+        compose.waitForIdle()
+        assertTrue(done.isEmpty())
+        compose.onNodeWithText("Describe all again").performScrollTo().performClick()
+        compose.onAllNodesWithText("Describe all again")[1].performClick()
+        compose.waitForIdle()
+        assertEquals(listOf("again"), done)
+    }
+
+    private val sources = listOf(
+        OlderPictures("gmail:maya.reeves@example.org", narrow = true, state = "offered"),
+        OlderPictures("notes:local", narrow = false, state = "offered", note = OlderPictures.NOTE_WHOLE_SOURCE),
+        OlderPictures("chat:local", narrow = true, state = "running", seen = 40, added = 12),
+    )
+
+    @Test fun each_source_is_started_on_its_own_and_says_when_it_is_read_whole() {
+        show(null, PictureModelsUi(older = sources), configured = true)
+        compose.onAllNodesWithText("whole source is read again", substring = true).fetchSemanticsNodes().let { assertEquals(1, it.size) }
+        compose.onAllNodesWithText("Include older pictures")[1].performScrollTo().performClick()
+        compose.onNodeWithText("Checked: 40. Added: 12.").assertExists()
+        compose.onNodeWithText("Stop").performScrollTo().performClick()
+        assertEquals(listOf("include notes:local", "stop chat:local"), done)
+    }
+
+    @Test fun one_answer_is_awaited_at_a_time() {
+        show(null, PictureModelsUi(older = sources, asking = "notes:local"), configured = true)
+        compose.onAllNodesWithText("Include older pictures")[0].assertIsNotEnabled()
+        compose.onNodeWithText("Stop").assertIsNotEnabled()
+    }
+
+    @Test fun older_pictures_wait_for_a_model() {
+        show(null, PictureModelsUi(older = sources), configured = false)
+        compose.onNodeWithTag("models.olderPictures").assertDoesNotExist()
+    }
+}
