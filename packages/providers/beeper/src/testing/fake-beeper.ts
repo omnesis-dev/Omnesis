@@ -157,6 +157,8 @@ export class FakeBeeper {
    * timestamp"; a real Beeper Desktop was seen to send newest first.
    */
   messageOrder: "ascending" | "descending" = "descending";
+  /** Where this Beeper answers; a request to any other origin finds nothing. */
+  origin = BASE_URL;
   /** When set, every request fails the way a closed Beeper does. */
   down = false;
   /** Statuses to answer the next API requests with, in order, before answering normally. */
@@ -187,7 +189,8 @@ export class FakeBeeper {
         cause: Object.assign(new Error("connect ECONNREFUSED"), { code: "ECONNREFUSED" }),
       });
     }
-    if (url.origin !== BASE_URL) return json(404, { code: "not_found", message: "no such host" });
+    if (url.origin !== this.origin)
+      return json(404, { code: "not_found", message: "no such host" });
     return this.route(request, url, query);
   };
 

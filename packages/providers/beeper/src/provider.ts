@@ -2,10 +2,13 @@
 // Copyright (c) 2026 John Randall
 
 /**
- * Connecting a Beeper account.
+ * Connecting a Beeper account, from Beeper Desktop or Beeper Server. Both serve
+ * one API, so only the sign-in differs: Desktop approves Omnesis in the app,
+ * Server is given its token (`server-sign-in.ts`). What follows is shared, and
+ * an account can move between the two by signing in again.
  *
- * Sign-in is OAuth with PKCE against the authorization server Beeper serves
- * beside its API, through a client registered dynamically for exactly the
+ * Desktop's sign-in is OAuth with PKCE against the authorization server it
+ * serves beside its API, through a client registered dynamically for exactly the
  * redirect this attempt uses: a listener on an ephemeral loopback port of the
  * collector. Beeper registers only loopback redirects, so the gateway's public
  * callback is never used, even when the host has one; the approval happens on
@@ -28,10 +31,16 @@ import {
   listProviderAccountIds,
   oauthCallbackHost,
 } from "@omnesis/core";
-import { AuthFailure } from "@omnesis/source-sdk";
+import { AuthFailure, config } from "@omnesis/source-sdk";
 import { SyncError } from "@omnesis/types";
 import { BeeperClient } from "./client.js";
-import { BEEPER_FILE_KEY, grantFromTokens, MemoryTokens, writeGrant } from "./credentials.js";
+import {
+  BEEPER_FILE_KEY,
+  grantFromTokens,
+  MemoryTokens,
+  readGrant,
+  writeGrant,
+} from "./credentials.js";
 import {
   BEEPER_SCOPE,
   buildAuthorizeUrl,
@@ -41,8 +50,10 @@ import {
   registerClient,
   resolveEndpoints,
 } from "./oauth.js";
-import type { AuthResult, AuthSession } from "@omnesis/source-sdk";
+import { SERVER_TOKEN_NOTICE, signInToServer } from "./server-sign-in.js";
+import type { AuthNotice, AuthResult, AuthSession, FieldsChallenge } from "@omnesis/source-sdk";
 import type { BeeperClientOptions } from "./client.js";
+import type { BeeperKind, StoredGrant } from "./credentials.js";
 import type { OAuthEndpoints, TokenSet } from "./oauth.js";
 import type { BeeperAccount } from "./types.js";
 
@@ -65,6 +76,15 @@ const INSTRUCTIONS =
   "its option to allow sensitive actions off: Omnesis asks to read chats and messages only, and never to send. " +
   "If Beeper asks how long the approval lasts, choose one that does not expire, or you will be asked again when it lapses.";
 
+/** A sign-in that read the account list, whichever Beeper it was. */
+interface SignedIn {
+  kind: BeeperKind;
+  tokens: TokenSet;
+  baseUrl: string;
+  clientId?: string;
+  accounts: BeeperAccount[];
+}
+
 export function authenticate(session: AuthSession): Promise<AuthResult> {
   return authenticateWith(session, {});
 }
@@ -73,6 +93,55 @@ export async function authenticateWith(
   session: AuthSession,
   deps: AuthenticateDeps,
 ): Promise<AuthResult> {
+  const stored = session.accountId
+    ? await readGrant(session.accountId, session.host.configDir).catch(() => null)
+    : null;
+  const kind = await chooseBeeper(session, stored);
+  const signedIn: SignedIn =
+    kind === "server"
+      ? {
+          kind,
+          ...(await signInToServer(
+            session,
+            stored?.beeper_kind === "server" ? stored.base_url : undefined,
+            { ...deps.client, fetchImpl: deps.fetchImpl },
+          )),
+        }
+      : await approveInDesktop(session, deps);
+  return connectAccounts(session, signedIn);
+}
+
+/**
+ * Which Beeper to sign in to. The answer starts at the one used last, or
+ * Desktop, so a client that cannot ask goes to Desktop's approval as if there
+ * were no question.
+ */
+async function chooseBeeper(session: AuthSession, stored: StoredGrant | null): Promise<BeeperKind> {
+  if (!session.canShow("fields")) return "desktop";
+  const challenge: FieldsChallenge = {
+    kind: "fields",
+    title: "Choose the Beeper to read",
+    instructions:
+      "Beeper Desktop asks you to approve Omnesis in the app. Beeper Server has no window to " +
+      "approve in, so you paste its token.",
+    schema: config.object({
+      beeper: config.select({
+        label: "Beeper",
+        required: true,
+        options: [
+          { value: "desktop", label: "Beeper Desktop" },
+          { value: "server", label: "Beeper Server" },
+        ],
+      }),
+    }),
+    prefill: { beeper: stored?.beeper_kind === "server" ? "server" : "desktop" },
+  };
+  const answer = await session.ask(challenge);
+  return answer.beeper === "server" ? "server" : "desktop";
+}
+
+/** OAuth, approved in Beeper Desktop. */
+async function approveInDesktop(session: AuthSession, deps: AuthenticateDeps): Promise<SignedIn> {
   const oauthDeps = { fetchImpl: deps.fetchImpl };
   const anonymous = new BeeperClient(undefined, { ...deps.client, fetchImpl: deps.fetchImpl });
   const info = await withAuthFailure(() => anonymous.readInfo());
@@ -125,10 +194,16 @@ export async function authenticateWith(
     fetchImpl: deps.fetchImpl,
   });
   const { accounts } = await withAuthFailure(() => client.listAccounts());
+  return { kind: "desktop", tokens, baseUrl: client.baseUrl, clientId, accounts };
+}
+
+/** Store the sign-in for the accounts it covers, and say what the operator should know. */
+async function connectAccounts(session: AuthSession, signedIn: SignedIn): Promise<AuthResult> {
+  const { kind, tokens, baseUrl, clientId, accounts } = signedIn;
   const sources = sourcesFor(accounts);
   if (sources.length === 0) {
     throw new AuthFailure("unknown", "Beeper lists no connected account to read.", {
-      remedy: "Connect a chat network in Beeper Desktop, then add the source again.",
+      remedy: "Connect a chat network in Beeper, then add the source again.",
     });
   }
   if (session.accountId && !sources.some((source) => source.accountId === session.accountId)) {
@@ -137,13 +212,13 @@ export async function authenticateWith(
       `This Beeper does not list the account ${session.accountId}.`,
       {
         remedy:
-          "Sign in to Beeper Desktop as the Beeper user that has this network connected, or connect the network in Beeper again.",
+          "Use the Beeper that is signed in as the user with this network connected, or connect the network in Beeper again.",
       },
     );
   }
 
-  // One approval covers every network. Adding Beeper adds a source for each;
-  // re-approving for one source renews the token of every source of this
+  // One sign-in covers every network. Adding Beeper adds a source for each;
+  // signing in again for one source renews the token of every source of this
   // Beeper already added, and adds none the owner did not.
   const stored = new Set(discoverAccounts(session.host.configDir));
   const renewed = session.accountId
@@ -156,8 +231,9 @@ export async function authenticateWith(
       await writeGrant(
         source.accountId,
         grantFromTokens(tokens, {
-          base_url: client.baseUrl,
-          client_id: clientId,
+          base_url: baseUrl,
+          beeper_kind: kind,
+          ...(clientId ? { client_id: clientId } : {}),
           label: source.label,
           beeper_account: source.beeperAccount,
           ...(source.network ? { network: source.network } : {}),
@@ -170,29 +246,27 @@ export async function authenticateWith(
     }
   }
   log.info(`Connected Beeper: ${renewed.map((source) => source.label).join(", ")}`);
-  const granted = (tokens.scope ?? "").split(/\s+/).filter(Boolean);
-  const beyondRead = granted.filter((scope) => scope !== BEEPER_SCOPE);
-  if (beyondRead.length > 0) {
-    log.warn(`Beeper granted more than was asked for (${granted.join(" ")}); Omnesis only reads`);
-  }
+  const notice = kind === "server" ? SERVER_TOKEN_NOTICE : widerApprovalNotice(tokens);
   return {
     accounts: renewed.map((source) => ({
       accountId: source.accountId,
       state: { status: "connected" as const },
     })),
-    ...(beyondRead.length > 0
-      ? {
-          notices: [
-            {
-              title: "Beeper granted Omnesis more than read access.",
-              detail:
-                `Omnesis asked to read only, and Beeper's approval covers "${granted.join(" ")}". ` +
-                "Omnesis never sends or changes anything in Beeper: its client can only issue read requests. " +
-                "To narrow it, remove Omnesis from Beeper's approved connections and connect again, leaving the approval page's option to allow sensitive actions off.",
-            },
-          ],
-        }
-      : {}),
+    ...(notice ? { notices: [notice] } : {}),
+  };
+}
+
+/** What to say when Desktop's approval covers more than the read access asked for. */
+function widerApprovalNotice(tokens: TokenSet): AuthNotice | undefined {
+  const granted = (tokens.scope ?? "").split(/\s+/).filter(Boolean);
+  if (granted.every((scope) => scope === BEEPER_SCOPE)) return undefined;
+  log.warn(`Beeper granted more than was asked for (${granted.join(" ")}); Omnesis only reads`);
+  return {
+    title: "Beeper granted Omnesis more than read access.",
+    detail:
+      `Omnesis asked to read only, and Beeper's approval covers "${granted.join(" ")}". ` +
+      "Omnesis never sends or changes anything in Beeper: its client can only issue read requests. " +
+      "To narrow it, remove Omnesis from Beeper's approved connections and connect again, leaving the approval page's option to allow sensitive actions off.",
   };
 }
 

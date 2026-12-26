@@ -534,7 +534,7 @@ export class BeeperSource {
         remediation: {
           summary: `Reconnect ${network} in Beeper`,
           steps: [
-            `Open Beeper Desktop, go to Settings, Accounts, and reconnect ${network}.`,
+            `In Beeper Desktop, go to Settings, Accounts, and reconnect ${network}. With Beeper Server, run \`beeper accounts add\`.`,
             "Omnesis needs no new sign-in: the next sync reads the chats Beeper catches up on.",
           ],
           restartRequired: false,
@@ -577,7 +577,7 @@ function accountGoneError(account: string): SyncError {
       remediation: {
         summary: "Connect the network in Beeper again",
         steps: [
-          "Open Beeper Desktop, go to Settings, Accounts, and connect the network this source reads.",
+          "In Beeper Desktop, go to Settings, Accounts, and connect the network this source reads. With Beeper Server, run `beeper accounts add`.",
           "If you removed it on purpose, remove this source in Omnesis; what it indexed stays until you do.",
         ],
         restartRequired: false,

@@ -6,9 +6,10 @@ import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
-import { AuthFailure } from "@omnesis/source-sdk";
+import { AuthFailure, parseFieldsAnswer } from "@omnesis/source-sdk";
 import { fakeProviderHost } from "@omnesis/source-sdk/testing";
-import { grantState, readGrant } from "./credentials.js";
+import { BeeperClient } from "./client.js";
+import { grantState, readGrant, StoredTokens, writeGrant } from "./credentials.js";
 import {
   authenticateWith,
   cleanupCredentials,
@@ -17,8 +18,14 @@ import {
   sourcesFor,
 } from "./provider.js";
 import { resolveEndpoints } from "./oauth.js";
+import { parseServerAddress } from "./server-sign-in.js";
 import { BASE_URL, FakeBeeper, LINKEDIN_ACCOUNT, MATRIX_ACCOUNT } from "./testing/fake-beeper.js";
-import type { AskableChallenge, AuthChallenge, AuthSession } from "@omnesis/source-sdk";
+import type {
+  AskableChallenge,
+  AuthChallenge,
+  AuthSession,
+  FieldsChallenge,
+} from "@omnesis/source-sdk";
 
 const dirs: string[] = [];
 afterEach(async () => {
@@ -54,9 +61,15 @@ function scriptedSession(options: {
   answer: (challenge: AskableChallenge) => Promise<{ code: string; state?: string }>;
   accountId?: string;
   publicBaseUrl?: string;
+  /** Answers to the form questions, by field; a field left out keeps its prefilled value. */
+  form?: Record<string, string>;
+  /** A client that can draw no form. */
+  noForms?: boolean;
 }) {
   const shown: AuthChallenge[] = [];
+  /** Every question but the forms, which are in `forms`. */
   const asked: AskableChallenge[] = [];
+  const forms: FieldsChallenge[] = [];
   const session: AuthSession = {
     reason: options.accountId ? "reauthenticate" : "connect",
     flowId: "flow-1",
@@ -64,14 +77,24 @@ function scriptedSession(options: {
     publicBaseUrl: options.publicBaseUrl,
     supplied: {},
     host: { ...fakeProviderHost(), configDir: options.configDir },
-    canShow: () => true,
+    canShow: (kind) => !(options.noForms && kind === "fields"),
     show: (challenge) => void shown.push(challenge),
     ask: (challenge) => {
+      if (challenge.kind === "fields") {
+        forms.push(challenge);
+        // As the host does: the answer is parsed by the question's own schema.
+        const parsed = parseFieldsAnswer(challenge, { ...challenge.prefill, ...options.form });
+        return (
+          parsed.ok
+            ? Promise.resolve(parsed.value)
+            : Promise.reject(new Error(parsed.issues.join()))
+        ) as never;
+      }
       asked.push(challenge);
       return options.answer(challenge) as never;
     },
   };
-  return { session, shown, asked };
+  return { session, shown, asked, forms };
 }
 
 const never = () => new Promise<never>(() => {});
@@ -312,6 +335,205 @@ describe("Beeper sign-in", () => {
     const err = await failureFrom(authenticateWith(session, { fetchImpl: fake.fetch }));
     expect(err.message).toMatch(/no connected account/);
     expect(discoverAccounts(dir)).toEqual([]);
+  });
+});
+
+describe("signing in to a headless server", () => {
+  const SERVER = "http://127.0.0.1:23374";
+  const refuseRedirect = () => Promise.reject(new Error("no approval page expected"));
+
+  function server(): { fake: FakeBeeper; token: string } {
+    const fake = new FakeBeeper();
+    fake.origin = SERVER;
+    return { fake, token: fake.issueToken() };
+  }
+
+  test("a pasted token connects every network, with no OAuth and nothing but reads", async () => {
+    const dir = await configDir();
+    const { fake, token } = server();
+    const { session, asked, forms } = scriptedSession({
+      configDir: dir,
+      answer: refuseRedirect,
+      form: { beeper: "server", address: `${SERVER}/`, token: `  ${token}\n` },
+    });
+    const result = await authenticateWith(session, { fetchImpl: fake.fetch });
+
+    expect(result.accounts).toEqual(connected(ACCOUNTS));
+    expect(asked).toEqual([]);
+    expect(forms.map((form) => Object.keys(form.schema.fields))).toEqual([
+      ["beeper"],
+      ["address", "token"],
+    ]);
+    expect(forms[1].schema.fields.token.kind).toBe("secret");
+    expect(fake.requests.map((r) => `${r.method} ${r.path}`)).toEqual(["GET /v1/accounts"]);
+    expect(await readGrant(ACCOUNT, dir)).toEqual({
+      base_url: SERVER,
+      access_token: token,
+      beeper_kind: "server",
+      scope: "read write",
+      label: "LinkedIn via Beeper",
+      beeper_account: "linkedin",
+      network: "LinkedIn",
+      bridge_type: "linkedin",
+    });
+    expect(await grantState(ACCOUNT, dir)).toEqual({ status: "connected" });
+  });
+
+  test("the operator is told the token can write, before and after", async () => {
+    const { fake, token } = server();
+    const { session, forms } = scriptedSession({
+      configDir: await configDir(),
+      answer: refuseRedirect,
+      form: { beeper: "server", address: SERVER, token },
+    });
+    const result = await authenticateWith(session, { fetchImpl: fake.fetch });
+    expect(forms[1].instructions).toMatch(/can also send messages/);
+    expect(result.notices).toHaveLength(1);
+    expect(result.notices![0].title).toMatch(/more than read/);
+    expect(JSON.stringify(result)).not.toContain(token);
+  });
+
+  test("Desktop is the answer already filled in, and the one used when no form can be shown", async () => {
+    const fake = new FakeBeeper();
+    const asking = scriptedSession({ configDir: await configDir(), answer: viaHost(fake) });
+    await authenticateWith(asking.session, { fetchImpl: fake.fetch });
+    expect(asking.forms[0].prefill).toEqual({ beeper: "desktop" });
+    expect(asking.asked.map((c) => c.kind)).toEqual(["redirect"]);
+
+    const formless = scriptedSession({
+      configDir: await configDir(),
+      answer: viaHost(fake),
+      noForms: true,
+    });
+    await authenticateWith(formless.session, { fetchImpl: fake.fetch });
+    expect(formless.forms).toEqual([]);
+    expect(formless.asked.map((c) => c.kind)).toEqual(["redirect"]);
+  });
+
+  test("a refused token stores nothing, is not repeated, and says where to find the right one", async () => {
+    const dir = await configDir();
+    const { fake } = server();
+    const { session } = scriptedSession({
+      configDir: dir,
+      answer: refuseRedirect,
+      form: { beeper: "server", address: SERVER, token: "made-up" },
+    });
+    const err = await failureFrom(authenticateWith(session, { fetchImpl: fake.fetch }));
+    expect(err.code).toBe("credential-rejected");
+    expect(err.message).not.toContain("made-up");
+    expect(err.remedy).toMatch(/accessToken and baseURL/);
+    expect(discoverAccounts(dir)).toEqual([]);
+  });
+
+  test("a Server that is not running is unavailable, naming the address tried", async () => {
+    const dir = await configDir();
+    const { fake, token } = server();
+    fake.down = true;
+    const { session } = scriptedSession({
+      configDir: dir,
+      answer: refuseRedirect,
+      form: { beeper: "server", address: SERVER, token },
+    });
+    const err = await failureFrom(authenticateWith(session, { fetchImpl: fake.fetch }));
+    expect(err.code).toBe("unavailable");
+    expect(err.message).toContain(SERVER);
+    expect(err.remedy).toMatch(/is running and that the address/);
+    expect(discoverAccounts(dir)).toEqual([]);
+  });
+
+  test("signing in again starts from the Server and address used last", async () => {
+    const dir = await configDir();
+    const { fake, token } = server();
+    const form = { beeper: "server", address: SERVER, token };
+    const first = scriptedSession({ configDir: dir, answer: refuseRedirect, form });
+    await authenticateWith(first.session, { fetchImpl: fake.fetch });
+
+    fake.revokeAll();
+    const again = scriptedSession({
+      configDir: dir,
+      answer: refuseRedirect,
+      accountId: ACCOUNT,
+      form: { token: fake.issueToken() },
+    });
+    await authenticateWith(again.session, { fetchImpl: fake.fetch });
+    expect(again.forms.map((f) => f.prefill)).toEqual([{ beeper: "server" }, { address: SERVER }]);
+  });
+
+  test("an account moves from Desktop to Server and back, and running sources follow", async () => {
+    const dir = await configDir();
+    const desktop = new FakeBeeper();
+    const { fake: headless, token } = server();
+    const add = scriptedSession({ configDir: dir, answer: viaHost(desktop) });
+    await authenticateWith(add.session, { fetchImpl: desktop.fetch });
+
+    const route: typeof fetch = (input, init) =>
+      (new URL(String(input)).origin === SERVER ? headless : desktop).fetch(input, init);
+    // Another network's source, already running while LinkedIn signs in again.
+    const running = new BeeperClient(new StoredTokens("instagramgo", dir), { fetchImpl: route });
+    await running.listAccounts();
+    expect(headless.requests).toEqual([]);
+
+    const toServer = scriptedSession({
+      configDir: dir,
+      answer: refuseRedirect,
+      accountId: ACCOUNT,
+      form: { beeper: "server", address: SERVER, token },
+    });
+    await authenticateWith(toServer.session, { fetchImpl: route });
+    const before = desktop.requests.length;
+    await running.listAccounts();
+    // The Server's token went to the Server, never to Desktop.
+    expect(desktop.requests.length).toBe(before);
+    expect(discoverAccounts(dir).sort()).toEqual([...ACCOUNTS].sort());
+
+    const back = scriptedSession({
+      configDir: dir,
+      answer: viaHost(desktop),
+      accountId: ACCOUNT,
+      form: { beeper: "desktop" },
+    });
+    await authenticateWith(back.session, { fetchImpl: route });
+    expect(await readGrant(ACCOUNT, dir)).toMatchObject({
+      base_url: BASE_URL,
+      beeper_kind: "desktop",
+      scope: "read",
+    });
+  });
+
+  test("a grant stored without a kind signs in again through Desktop", async () => {
+    const dir = await configDir();
+    const fake = new FakeBeeper();
+    await writeGrant(ACCOUNT, { base_url: BASE_URL, access_token: fake.issueToken() }, dir);
+    const again = scriptedSession({
+      configDir: dir,
+      answer: viaHost(fake),
+      accountId: ACCOUNT,
+    });
+    await authenticateWith(again.session, { fetchImpl: fake.fetch });
+    expect(again.forms.map((f) => f.prefill)).toEqual([{ beeper: "desktop" }]);
+  });
+});
+
+describe("parseServerAddress", () => {
+  test.each([
+    ["http://127.0.0.1:23373", "http://127.0.0.1:23373"],
+    [" http://localhost:23374/ ", "http://localhost:23374"],
+    ["http://[::1]:23373", "http://[::1]:23373"],
+    ["https://beeper.example.com", "https://beeper.example.com"],
+  ])("accepts %s", (value, origin) => {
+    expect(parseServerAddress(value)).toBe(origin);
+  });
+
+  test.each([
+    "127.0.0.1:23373",
+    "ftp://127.0.0.1",
+    "https://beeper.example.com/api",
+    "https://user:secret@beeper.example.com",
+    // The token can send messages, so it never crosses a network in the clear.
+    "http://beeper.example.com:23373",
+    "http://127.0.0.1.example.com:23373",
+  ])("refuses %s", (value) => {
+    expect(() => parseServerAddress(value)).toThrow(AuthFailure);
   });
 });
 
