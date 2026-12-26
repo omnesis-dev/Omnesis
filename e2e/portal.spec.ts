@@ -192,17 +192,27 @@ test.describe("Portal", () => {
       await loginToPortal(page);
       await page.goto("/portal/capture");
       const row = page.locator(".note-row").filter({ hasText: text });
-      await row.locator(".shared-items > button").click();
       const items = row.locator(".shared-item");
       await expect(items).toHaveCount(2);
-      await expect(items.first()).toContainText(agenda.toString(), { timeout: 20000 });
-      await expect(items.last()).toContainText("Meet at sunrise", { timeout: 20000 });
+      const links = items.locator("a.shared-item-main");
+      await expect(links).toHaveCount(2, { timeout: 20000 });
+      await expect(links.first()).toContainText(files[0]);
+      await expect(links.last()).toContainText(files[1]);
+      const paths = await links.evaluateAll((nodes) =>
+        nodes.map((node) => node.getAttribute("href")),
+      );
+      expect(new Set(paths).size).toBe(2);
       await expect(items.last().locator("a[download]")).toHaveCount(0);
       const download = page.waitForEvent("download");
       await items.first().locator("a[download]").click();
       const original = await download;
       expect(original.suggestedFilename()).toBe(files[0]);
       expect(readFileSync(await original.path())).toEqual(agenda);
+      await links.first().click();
+      await expect(page.locator("body")).toContainText(agenda.toString());
+      await page.goto("/portal/capture");
+      await links.last().click();
+      await expect(page.locator("body")).toContainText("Meet at sunrise");
     } finally {
       await request.delete(`/notes/${id}`, { headers });
     }
