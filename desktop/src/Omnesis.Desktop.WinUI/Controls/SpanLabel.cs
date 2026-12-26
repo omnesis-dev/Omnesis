@@ -59,6 +59,8 @@ internal sealed class SpanLabel
 
         while (pieces.Count > same)
         {
+            // A tooltip that is open or about to open would look for the place of a link that is gone.
+            if (pieces[^1].Inline is Docs.Hyperlink link) ToolTipService.SetToolTip(link, null);
             paragraph.Inlines.Remove(pieces[^1].Inline);
             pieces.RemoveAt(pieces.Count - 1);
         }
