@@ -1,8 +1,0 @@
-{
-  "journeys": ["settings"],
-  "notNeeded": {
-    "portal": "These settings concern erasing a desktop installation, Mac sleep settings and duplicate navigation in the Mac privacy tab. The portal and phone settings do not control a local desktop installation.",
-    "phones": "These settings concern erasing a desktop installation, Mac sleep settings and duplicate navigation in the Mac privacy tab. The portal and phone settings do not control a local desktop installation.",
-    "linux-windows": "The shared settings pages already have a role-specific reset and a Privacy page with installation reports and an external service summary."
-  }
-}
