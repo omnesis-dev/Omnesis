@@ -24,7 +24,7 @@ struct WatchSamplesSection: View {
                                 .scaledFont(size: 14)
                                 .foregroundStyle(Theme.textPrimary)
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                            TrailingDocumentPicture(documentId: sample.docId, side: 18)
+                            TrailingDocumentPicture(documentId: sample.docId, side: 16)
                         }
                     }
                 }

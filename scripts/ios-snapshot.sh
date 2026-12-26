@@ -24,6 +24,7 @@
 #   scripts/ios-snapshot.sh                                  # the default snapshot suite
 #   scripts/ios-snapshot.sh OmnesisTests/PreviewSnapshotTests/testPersonDetail   # one case
 #   scripts/ios-snapshot.sh --only OmnesisTests/PreviewSnapshotTests             # a filter
+#   scripts/ios-snapshot.sh --language de --only OmnesisTests/PreviewSnapshotTests/testPictureScreens
 #   scripts/ios-snapshot.sh --coverage --logic --only OmnesisTests/GatewayErrorViewTests
 #
 # Configuration (all optional except the host; generic defaults — nothing
@@ -56,6 +57,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # opt-in and use the same reserved host, scratch and Xcode build lane.
 COVERAGE=0
 LOGIC_ONLY=0
+TEST_LANGUAGE=""
 FILTERS=()
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -66,6 +68,10 @@ while [[ $# -gt 0 ]]; do
       [[ -n "${1:-}" ]] || { echo "ios-snapshot: --only needs a test identifier" >&2; exit 64; }
       FILTERS+=("$1"); shift ;;
     --watch) FILTERS+=("--watch"); shift ;;
+    --language)
+      shift
+      [[ "${1:-}" =~ ^[a-z]{2}(-[A-Za-z]{2,4})?$ ]] || { echo "ios-snapshot: --language needs a language code, such as de" >&2; exit 64; }
+      TEST_LANGUAGE="$1"; shift ;;
     --*) echo "ios-snapshot: unsupported option $1" >&2; exit 64 ;;
     *) FILTERS+=("$1"); shift ;;
   esac
@@ -83,6 +89,7 @@ for identifier in "${FILTERS[@]}"; do
   fi
   ONLY_TESTING_ARGS+=" -only-testing:$identifier"
 done
+[[ -z "$TEST_LANGUAGE" ]] || ONLY_TESTING_ARGS+=" -testLanguage $TEST_LANGUAGE"
 
 # --- Configuration (generic env, fail-loud on the host). -----------------------
 HOST="${OMNESIS_EPIC_MACOS_HOST:-}"

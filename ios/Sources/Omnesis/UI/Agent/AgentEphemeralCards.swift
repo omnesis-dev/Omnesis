@@ -364,7 +364,7 @@ struct AgentEphemeralSearchCard: View {
 
     private func resultRow(_ ref: AgentDocRef) -> some View {
         HStack(spacing: 6) {
-            DocumentIcon(documentId: ref.documentId, sourceId: ref.sourceId, store: store, size: 11, pictureSize: 17)
+            DocumentIcon(documentId: ref.documentId, sourceId: ref.sourceId, store: store, size: 11, pictureSize: 15)
             Text(ref.title ?? "Untitled")
                 .scaledFont(size: 11)
                 .foregroundStyle(Theme.textSecondary)
@@ -527,7 +527,7 @@ struct AgentEphemeralTrailCard: View {
 
     private func docRow(_ doc: AgentTrailEventDoc) -> some View {
         HStack(spacing: 6) {
-            DocumentIcon(documentId: doc.documentId, sourceId: doc.sourceId, store: store, size: 11, pictureSize: 17)
+            DocumentIcon(documentId: doc.documentId, sourceId: doc.sourceId, store: store, size: 11, pictureSize: 15)
             Text(doc.title.isEmpty ? "Untitled" : doc.title)
                 .scaledFont(size: 11)
                 .foregroundStyle(Theme.textSecondary)
@@ -1360,7 +1360,7 @@ struct AgentEphemeralUrlLookupCard: View {
         switch item {
         case .ref(let r):
             HStack(spacing: 6) {
-                DocumentIcon(documentId: r.documentId, sourceId: r.sourceId, store: store, size: 11, pictureSize: 17)
+                DocumentIcon(documentId: r.documentId, sourceId: r.sourceId, store: store, size: 11, pictureSize: 15)
                 Text(r.title ?? "Untitled")
                     .scaledFont(size: 11)
                     .foregroundStyle(Theme.textSecondary)

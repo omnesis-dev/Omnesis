@@ -368,7 +368,7 @@ private struct WatchFiringDocumentName: View {
     var body: some View {
         HStack(spacing: Theme.Spacing.sm) {
             if let store {
-                DocumentIcon(documentId: document.id, sourceId: document.sourceId, store: store, size: 18, pictureSize: 30)
+                DocumentIcon(documentId: document.id, sourceId: document.sourceId, store: store, size: 18, pictureSize: 24)
             }
             Text(document.title.isEmpty ? String(localized: "Untitled") : document.title)
                 .foregroundStyle(Theme.textPrimary)

@@ -32,11 +32,11 @@ extension PreviewSnapshotTests {
 
     func testDocumentIconStates() {
         snapshot(withPictures(DocumentIconGallery(), for: []), name: "picture-icons", size: CGSize(width: 393, height: 480))
+        checkThatAPictureNeverChangesTheHeightOfItsRow()
     }
 
     /// A picture that arrives replaces the icon without moving the rows.
-    func testAPictureNeverChangesTheHeightOfItsRow() {
-        PreviewMocks.primeDocumentPreviewImages()
+    private func checkThatAPictureNeverChangesTheHeightOfItsRow() {
         let store = AppStore.preview()
         func height(_ view: some View, _ previews: [String: DocumentPreview]) -> CGFloat {
             let shown = view.environment(store)
@@ -196,7 +196,7 @@ extension PreviewSnapshotTests {
         CGSize(width: 393, height: 1300)
     }
 
-    private func pictureScreens(suffix: String) throws {
+    func testPictureScreens() throws {
         let overview = ModelsPreviewData.overview()
         let store = AppStore.preview(sourceLabelByType: ["gmail": "Gmail"])
         let describer = try XCTUnwrap(overview.capabilities.first { $0.role == PictureModelSections.describerRole })
@@ -210,7 +210,7 @@ extension PreviewSnapshotTests {
                 .groupedRows()
             }
             .groupedPage(),
-            name: "picture-description-states\(suffix)",
+            name: "picture-description-states",
             size: CGSize(width: 393, height: 760)
         )
         snapshot(
@@ -221,14 +221,14 @@ extension PreviewSnapshotTests {
                 currentlyConfigured: true
             )
             .environment(store),
-            name: "picture-describer-page\(suffix)",
+            name: "picture-describer-page",
             size: CGSize(width: 393, height: 1900)
         )
         snapshot(
             Form { OlderPicturesSection(older: PictureWorkPreview.older, work: PictureWorkPreview.work()) }
                 .groupedPage()
                 .environment(store),
-            name: "picture-older\(suffix)",
+            name: "picture-older",
             size: stateSize
         )
         for recipient in ["api.northstar.example", nil] {
@@ -245,8 +245,8 @@ extension PreviewSnapshotTests {
                     existing: 3410,
                     onConfirm: { _ in }
                 ),
-                name: "picture-before-describing-\(recipient == nil ? "local" : "remote")\(suffix)",
-                size: CGSize(width: 393, height: 520)
+                name: "picture-before-describing-\(recipient == nil ? "local" : "remote")",
+                size: CGSize(width: 393, height: 660)
             )
         }
         let contents = [ResyncContentOffer(content: .pictures, narrow: true), ResyncContentOffer(content: .pdfs, narrow: false)]
@@ -260,14 +260,13 @@ extension PreviewSnapshotTests {
                     initialContent: picked,
                     onConfirm: { _ in }
                 ),
-                name: "picture-resync-\(picked?.rawValue ?? "everything")\(suffix)",
+                name: "picture-resync-\(picked?.rawValue ?? "everything")",
                 size: CGSize(width: 393, height: 720)
             )
         }
     }
 
-    func testPictureScreens() throws {
-        try pictureScreens(suffix: "")
+    func testPictureModelPages() throws {
         let overview = ModelsPreviewData.overview()
         snapshot(
             NavigationStack {
@@ -298,30 +297,5 @@ extension PreviewSnapshotTests {
                 size: CGSize(width: 393, height: older?.isEmpty == false ? 1900 : 1000)
             )
         }
-    }
-
-    /// German runs a third longer than English and shows what wraps or clips.
-    func testPictureScreensInGerman() throws {
-        try GermanBundle.use {
-            XCTAssertEqual(PictureCopy.olderTitle, "Ältere Bilder")
-            try pictureScreens(suffix: "-de")
-        }
-    }
-}
-
-/// The app's bundle, answering in German whatever the simulator speaks.
-private final class GermanBundle: Bundle, @unchecked Sendable {
-    private static let german = Bundle.main.path(forResource: "de", ofType: "lproj").flatMap(Bundle.init(path:))
-
-    override func localizedString(forKey key: String, value: String?, table: String?) -> String {
-        Self.german?.localizedString(forKey: key, value: value, table: table) ?? value ?? key
-    }
-
-    static func use(_ body: () throws -> Void) throws {
-        let original: AnyClass = try XCTUnwrap(object_getClass(Bundle.main))
-        _ = try XCTUnwrap(german, "the app carries no German")
-        object_setClass(Bundle.main, GermanBundle.self)
-        defer { object_setClass(Bundle.main, original) }
-        try body()
     }
 }

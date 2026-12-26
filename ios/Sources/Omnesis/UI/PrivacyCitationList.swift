@@ -110,7 +110,7 @@ private struct PrivacyCitationRowView: View {
     @ViewBuilder
     private var icon: some View {
         if let store {
-            DocumentIcon(documentId: row.pictureDocumentId, sourceId: row.sourceType, store: store, size: 16, pictureSize: 30)
+            DocumentIcon(documentId: row.pictureDocumentId, sourceId: row.sourceType, store: store, size: 16, pictureSize: 24)
         } else {
             Image(systemName: "doc.text")
                 .font(.system(size: 11))

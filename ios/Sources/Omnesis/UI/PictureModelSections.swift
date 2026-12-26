@@ -218,7 +218,9 @@ struct DescribePicturesSheet: View {
             ) {
                 onConfirm(describesExisting)
                 dismiss()
-            }
+            },
+            // At half height the button would cover the switch below the longer text.
+            detents: recipient == nil ? [.medium, .large] : [.large]
         ) {
             Section {
                 VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
