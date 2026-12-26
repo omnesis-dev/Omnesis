@@ -55,6 +55,7 @@ import {
 import { permittedSourceIds } from "../access/permitted-sources.js";
 import { documentAccessGrant } from "../access/document-inclusion.js";
 import { decideDocumentAccess } from "../access/filter-decision.js";
+import { withCaptions } from "../data/caption-view.js";
 import { matchDocumentIdPrefix } from "../data/like-prefix-seek.js";
 import {
   reconstructBoundDocumentRef,
@@ -299,9 +300,9 @@ export function createGatewaySearchPort(
 const IMAGE_MATCH_NOTE =
   "An image model judged the pictures of hits with imageMatch similar to the query; it can be " +
   "wrong, and you cannot see them. Say that they may show it, and do not describe what is in " +
-  "them. The user sees a picture only when you cite its document: where you have annotate_many, " +
-  "cite each picture you mention with a short note and no quote, also when its document has " +
-  "little or no text.";
+  "them beyond what an image description of the document says. The user sees a picture only when " +
+  "you cite its document: where you have annotate_many, cite each picture you mention with a " +
+  "short note and no quote, also when its document has little or no text.";
 
 const NO_AUTHORIZED_SOURCE_ID = "\u0000omnesis:no-authorized-source";
 
@@ -588,6 +589,7 @@ export function createGatewayDocumentPort(
               );
         const row = rows[0] ?? freshProjection?.row;
         if (!row) return null;
+        const { content, caption } = withCaptions(db, [row])[0]!;
         const sourceType = row.sourceId.split(":", 1)[0] ?? row.sourceId;
         let metadata: Record<string, unknown> | undefined;
         try {
@@ -606,7 +608,7 @@ export function createGatewayDocumentPort(
           sourceId: row.sourceId,
           documentType,
           title: row.title,
-          snippet: snippetOf(row.content),
+          snippet: snippetOf(content),
           ts: parseEpochMillis(row.sourceCreatedAt),
           ...eventMoment(metadata),
           url,
@@ -672,6 +674,9 @@ export function createGatewayDocumentPort(
             .update(JSON.stringify([readKnowledgeSourceRevision(db, row.id), result.document]))
             .digest("hex"),
         };
+        // Added after the version is taken: a description comes and goes
+        // without the document having changed.
+        if (caption) result.document = { ...(result.document as object), content, caption };
         // Honor includeNeighbors: a bounded 1-hop expansion via the one
         // shared walker — compact DocRefs, bodies dropped, ordered
         // most-structural-first (newest within a type). `neighborsTruncated`

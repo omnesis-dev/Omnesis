@@ -703,3 +703,29 @@ export interface DocumentInput {
   /** Set when this document is one part of something split across several. */
   continuation?: DocumentContinuation;
 }
+
+/**
+ * A description of the picture a document is, written by an AI model on the
+ * gateway. Kept beside the document and never part of its `content`.
+ */
+export interface DocumentCaption {
+  text: string;
+  model: string;
+  /** ISO time it was written. */
+  createdAt: string;
+}
+
+/**
+ * How a source marks a picture description its own device wrote into
+ * `content`: a line of its own that begins with `linePrefix`. While the
+ * gateway has a description of the same picture, readers and the index are
+ * given the document without that line; the stored content keeps it.
+ */
+export interface DeviceCaptionMark {
+  linePrefix: string;
+}
+
+/** Whether `value` can mark a line: up to 80 characters on one line, starting with a visible one. */
+export function isDeviceCaptionPrefix(value: string): boolean {
+  return value.length <= 80 && /^\S[^\r\n]*$/.test(value);
+}

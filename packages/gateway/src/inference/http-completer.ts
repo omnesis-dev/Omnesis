@@ -8,6 +8,8 @@ import {
   retryRateLimitedRequest,
   stripThinkTags,
   type CompleteCapability,
+  type CompletionImage,
+  type CompletionOptions,
   type ConfidentialInferenceConfig,
 } from "@omnesis/core";
 import {
@@ -63,6 +65,45 @@ export interface HttpCompletion {
   usage: HttpCompletionUsage | null;
 }
 
+/** The server answered a completion request with an error status. */
+export class HttpCompletionError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+    this.name = "HttpCompletionError";
+  }
+}
+
+/** A picture as the data URL both OpenAI-compatible request shapes take. */
+export function imageDataUrl(image: CompletionImage): string {
+  return `data:${image.mimeType};base64,${Buffer.from(image.bytes).toString("base64")}`;
+}
+
+/** The user turn of a chat completion: plain text, or pictures followed by the text about them. */
+function chatContent(prompt: string, images: readonly CompletionImage[]): unknown {
+  if (images.length === 0) return prompt;
+  return [
+    ...images.map((image) => ({ type: "image_url", image_url: { url: imageDataUrl(image) } })),
+    { type: "text", text: prompt },
+  ];
+}
+
+/** The same turn as the Responses API's `input`. */
+function responsesInput(prompt: string, images: readonly CompletionImage[]): unknown {
+  if (images.length === 0) return prompt;
+  return [
+    {
+      role: "user",
+      content: [
+        ...images.map((image) => ({ type: "input_image", image_url: imageDataUrl(image) })),
+        { type: "input_text", text: prompt },
+      ],
+    },
+  ];
+}
+
 /**
  * CompleteCapability backed by an OpenAI-compatible `/v1/chat/completions`
  * endpoint. Used for HTTP-backed single-shot completions (vLLM, Ollama,
@@ -109,15 +150,7 @@ export class HttpCompleter implements CompleteCapability {
       "chat-completions";
   }
 
-  async complete(
-    prompt: string,
-    opts?: {
-      maxTokens?: number;
-      temperature?: number;
-      stop?: readonly string[];
-      signal?: AbortSignal;
-    },
-  ): Promise<string> {
+  async complete(prompt: string, opts?: CompletionOptions): Promise<string> {
     return (await this.completeWithUsage(prompt, opts)).text;
   }
 
@@ -128,24 +161,17 @@ export class HttpCompleter implements CompleteCapability {
    * reports none. Cost-accounted consumers (the entailment verifier) use
    * this; plain-text consumers keep calling `complete`.
    */
-  async completeWithUsage(
-    prompt: string,
-    opts?: {
-      maxTokens?: number;
-      temperature?: number;
-      stop?: readonly string[];
-      signal?: AbortSignal;
-    },
-  ): Promise<HttpCompletion> {
+  async completeWithUsage(prompt: string, opts?: CompletionOptions): Promise<HttpCompletion> {
     opts?.signal?.throwIfAborted();
-    const messages = [{ role: "user", content: prompt }];
+    const images = opts?.images ?? [];
+    const messages = [{ role: "user", content: chatContent(prompt, images) }];
     const maxTokens = outputBudgetForSelectedReasoning(
       opts?.maxTokens ?? 150,
       undefined,
       this.modelBehavior?.reasoningBudgetTokens,
     );
     if (this.protocol === "responses") {
-      return this.completeViaResponses(prompt, maxTokens, opts?.signal);
+      return this.completeViaResponses(responsesInput(prompt, images), maxTokens, opts?.signal);
     }
     const reasoningFields = modelReasoningRequestFields(
       this.modelControls,
@@ -246,7 +272,7 @@ export class HttpCompleter implements CompleteCapability {
   }
 
   private async completeViaResponses(
-    prompt: string,
+    input: unknown,
     maxTokens: number,
     signal?: AbortSignal,
   ): Promise<HttpCompletion> {
@@ -259,7 +285,7 @@ export class HttpCompleter implements CompleteCapability {
       "responses",
       {
         model: this.modelId,
-        input: prompt,
+        input,
         max_output_tokens:
           Object.keys(reasoningFields).length > 0
             ? Math.max(maxTokens, REASONING_RETRY_TOKENS)
@@ -330,7 +356,8 @@ export class HttpCompleter implements CompleteCapability {
   private async throwHttpError(res: Response): Promise<never> {
     const text = await res.text().catch(() => "");
     const contentType = res.headers.get("content-type") ?? "?";
-    throw new Error(
+    throw new HttpCompletionError(
+      res.status,
       `HTTP completer ${res.status} (model=${this.modelId}, ${text.length} bytes, ${contentType})`,
     );
   }

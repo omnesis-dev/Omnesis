@@ -46,7 +46,8 @@ import {
   type AgentTerminalFailure,
   type AgentUsage,
 } from "@omnesis/core";
-import { UnknownSpecialistError, verifyQuotes } from "@omnesis/agent";
+import { UnknownSpecialistError, captionText, verifyQuotes } from "@omnesis/agent";
+import { CAPTION_LABEL } from "../data/caption-view.js";
 import { deepResearchSpendMechanism } from "./spend-recorder.js";
 import type { SubagentPort, SubagentPortResult, DocumentPort } from "@omnesis/agent";
 
@@ -694,12 +695,14 @@ export function extractQuotes(text: string): string[] {
   return quotes;
 }
 
-/** Best-effort plain text from an opaque fetched document. */
+/** Best-effort plain text from an opaque fetched document, with its picture's description. */
 function documentText(doc: unknown): string {
   if (!doc || typeof doc !== "object") return typeof doc === "string" ? doc : "";
   const d = doc as Record<string, unknown>;
   const candidate = d.content ?? d.body ?? d.text;
-  return typeof candidate === "string" ? candidate : "";
+  const text = typeof candidate === "string" ? candidate : "";
+  const caption = captionText(doc);
+  return caption === undefined ? text : `${text}\n\n${CAPTION_LABEL} ${caption}`;
 }
 
 /**

@@ -46,6 +46,8 @@ export type {
   SelfAuthoredTextSegment,
   NoteCaptureContext,
   DocumentInput,
+  DocumentCaption,
+  DeviceCaptionMark,
   ExtractedDate,
 } from "./document.js";
 
@@ -57,6 +59,7 @@ export {
   PERSON_IDENTIFIER_KINDS,
   personIdentifiers,
   personIdentifierIsReadable,
+  isDeviceCaptionPrefix,
 } from "./document.js";
 export * from "./document-items.js";
 export * from "./sync-error.js";

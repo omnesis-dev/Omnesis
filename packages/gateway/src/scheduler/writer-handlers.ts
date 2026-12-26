@@ -143,6 +143,11 @@ import {
   skipNewNotes,
 } from "../brain/note-agent/storage.js";
 import { advanceOccWatermark } from "../data/occ-materialized.js";
+import {
+  hideReplacedCaptions,
+  setDocumentCaption,
+  type DocumentCaptionWrite,
+} from "../data/document-captions.js";
 import { deleteSourceItemsStep } from "../data/document-items.js";
 import {
   preparePendingSourcePage,
@@ -1811,6 +1816,10 @@ export const writerHandlers = {
     usage: CognitionRunUsage,
     opts?: { countRun?: boolean },
   ): void => recordCognitionSpend(db, day, mechanism, modelId, usage, opts),
+  "captions.set": (db: Db, caption: DocumentCaptionWrite): boolean =>
+    setDocumentCaption(db, caption),
+  "captions.hideReplaced": (db: Db, pictures: Array<{ documentId: string; etag: string }>): void =>
+    hideReplacedCaptions(db, pictures),
   // Open-loop / brief / notes mutations (the Brain's tool layer).
   "cognition.openLoopCreate": (
     db: Db,

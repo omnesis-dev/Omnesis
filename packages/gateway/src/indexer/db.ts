@@ -23,6 +23,7 @@ import {
   deleteFilterCopySource,
 } from "./filter-copy.js";
 import { withScanPageCache } from "./scan-page-cache.js";
+import type { IndexableDocument } from "./types.js";
 
 const log = createLogger("indexer:db");
 
@@ -356,8 +357,8 @@ export function createIndexDatabase(path: string, opts: OpenIndexDbOptions = {})
     "event_indexed_at",
     "event_indexed_at TEXT NOT NULL DEFAULT ''",
   );
-  // The item cuts a document was chunked at (see `itemCutsKey`), '' for a
-  // document chunked by its type's ordinary rules.
+  // What besides its body a document was chunked from (see `chunkingKey`), ''
+  // for a document chunked by its type's ordinary rules alone.
   ensureColumn(db, "indexed_documents", "item_cuts", "item_cuts TEXT NOT NULL DEFAULT ''");
   db.exec("UPDATE indexed_documents SET event_indexed_at = indexed_at WHERE event_indexed_at = ''");
   db.exec(
@@ -1458,18 +1459,23 @@ export interface IndexedDocumentState {
    * callers must conservatively re-embed.
    */
   embeddingPreamble: string | null;
-  /** The item cuts the stored chunks were made at; see {@link itemCutsKey}. */
+  /** What besides the body the stored chunks were made from; see {@link chunkingKey}. */
   itemCuts: string;
 }
 
 /**
- * A short, stable key for where a document's items start, '' for none. The
- * index records it beside each document, so a layout that moves the cuts of
- * an unchanged body is recognisable without comparing the offsets themselves.
+ * A short, stable key for what besides its stored body a document's chunks are
+ * made from: where its items start and the description of its picture. '' when
+ * it has neither. The index records it beside each document, so chunks that no
+ * longer match an unchanged body are recognisable without reading them.
  */
-export function itemCutsKey(itemStarts: readonly number[] | undefined): string {
-  if (!itemStarts || itemStarts.length === 0) return "";
-  return createHash("sha256").update(itemStarts.join(",")).digest("hex").slice(0, 32);
+export function chunkingKey(doc: Pick<IndexableDocument, "itemStarts" | "caption">): string {
+  const { itemStarts, caption } = doc;
+  const cuts = itemStarts?.join(",") ?? "";
+  if (cuts === "" && !caption) return "";
+  const hash = createHash("sha256").update(cuts);
+  if (caption) hash.update(`\n${caption.text}`);
+  return hash.digest("hex").slice(0, 32);
 }
 
 export function getIndexedDocumentStates(

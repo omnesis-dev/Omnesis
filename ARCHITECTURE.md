@@ -117,7 +117,11 @@ hop from an email to its attached PDF to the notes that cite it — a chronologi
 
 Every AI capability is a **role** you assign a model to. The roles are
 `embedder`, `agent`, `transcriber` (speech-to-text), `ocr`, and
-`background-agent` (defined in `packages/core/src/models/capabilities.ts`).
+`background-agent` (defined in `packages/core/src/models/capabilities.ts`),
+with two for pictures: `image-embedder`, which makes them searchable by what
+they show, and `image-captioner`, which writes a description of each one. A
+description is kept beside the document in `document_captions`, never in its
+content, and indexed as a chunk of its own that is labelled as written by AI.
 For each role the operator chooses where inference runs:
 
 - **Local, in-process** — GGUF models under `~/.config/omnesis/models/`,

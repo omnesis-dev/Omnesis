@@ -25,6 +25,7 @@ import {
 } from "@omnesis/core";
 import { GATEWAY_VERSION } from "../../version.js";
 import { createFreshTestDatabase } from "../../testing/fresh-database.js";
+import { setDocumentCaption } from "../../data/document-captions.js";
 import { AnalyticsDb } from "../../analytics-db.js";
 import { ConflictError, ServiceUnavailableError } from "../errors.js";
 import { DocumentPreviewStore } from "../../previews/store.js";
@@ -140,6 +141,28 @@ function singleExportDir(): string {
 }
 
 describe("ExportService", () => {
+  test("a JSON export carries a picture's description beside its document", async () => {
+    const { id } = db
+      .prepare<[], { id: string }>("SELECT id FROM documents WHERE external_id = 'msg-1'")
+      .get()!;
+    const caption = {
+      text: "A red kite over a harbour.",
+      model: "vision-1",
+      createdAt: "2026-03-05T10:00:00.000Z",
+    };
+    setDocumentCaption(db, { documentId: id, ...caption, pictureEtag: '"a"', promptVersion: 1 });
+    const service = makeService();
+    service.start();
+    await service.whenIdle();
+    const lines = readFileSync(join(singleExportDir(), "documents.jsonl"), "utf8")
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line) as Record<string, unknown>);
+    expect(lines.filter((line) => "caption" in line)).toEqual([
+      expect.objectContaining({ id, caption, content: "Numbers looked solid this quarter." }),
+    ]);
+  });
+
   test("JSON export writes one JSONL line per document plus a correct manifest", async () => {
     const service = makeService();
     const { exportId } = service.start();

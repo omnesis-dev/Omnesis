@@ -9,7 +9,11 @@ import { createAnnotateManyTool } from "./annotate-many.js";
 import type { DocumentPort } from "./types.js";
 
 const ctx = { sessionId: "session", messageId: "turn" };
-function fixture(limit = 512, content = "Prism assembly is complete. Calibration is planned.") {
+function fixture(
+  limit = 512,
+  content = "Prism assembly is complete. Calibration is planned.",
+  caption?: { text: string; model: string; createdAt: string },
+) {
   let version = "one";
   let visible = true;
   const port: DocumentPort = {
@@ -22,6 +26,7 @@ function fixture(limit = 512, content = "Prism assembly is complete. Calibration
         document: {
           id: documentId,
           content,
+          ...(caption ? { caption } : {}),
           references: ["original"],
         },
         readSnapshot: { documentId, version },
@@ -70,6 +75,21 @@ it("requires an actual explicit read, not annotate's hidden fetch or a wiki's re
     kind: "error",
     code: "citation_read_required",
   });
+});
+it("accepts a quote from the description of a picture, once its document was read", async () => {
+  const f = fixture(512, "harbour.png", {
+    text: "A red kite over a harbour.",
+    model: "vision-1",
+    createdAt: "2026-03-05T10:00:00.000Z",
+  });
+  expect(await cite(f, "original", "A red kite over a harbour.")).toMatchObject({
+    code: "citation_read_required",
+  });
+  await f.fetch.invoke({ documents: [{ documentId: "original" }] }, ctx);
+  expect(await cite(f, "original", "red kite  over a harbour")).toMatchObject({
+    kind: "annotate.recorded",
+  });
+  expect(await cite(f, "original", "A blue kite")).toMatchObject({ kind: "error" });
 });
 it("rechecks revision, privacy and turn isolation before recording", async () => {
   const f = fixture();

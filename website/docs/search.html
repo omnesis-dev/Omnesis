@@ -418,11 +418,18 @@
         </p>
         <h3 id="image-descriptions">Image descriptions</h3>
         <p>
-          With an <a href="operating#image-descriptions">image description model</a> assigned, the
-          gateway writes a short description of each photo and picture attachment. Keyword and
-          semantic search then find the picture by those words, and agents can use what it shows.
-          The document page and the source of an answer show the text as <em>Image description</em>,
-          marked as written by AI and naming the model. It can be wrong.
+          With an <a href="operating#image-descriptions">image description model</a> assigned, each
+          picture also gets a short written description, which is searched like any other text of
+          its document: by keyword and by meaning. The agent and connected agents that may read the
+          document receive the description with it and can cite the picture for what it says. A
+          result found this way shows the matching passage of the description, labelled
+          <em>Image description (written by AI)</em>.
+        </p>
+        <p>
+          A description can be wrong, so it is kept apart from the document's own text and labelled
+          as written by AI wherever it is read; the document page and the source of an answer also
+          name the model. Document exports in JSONL carry it as a separate
+          <code>caption</code> field.
         </p>
         <h3 id="reading-a-document">Reading a document</h3>
         <p>

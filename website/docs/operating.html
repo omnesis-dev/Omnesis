@@ -1074,29 +1074,48 @@ omnesis storage cancel JOB_ID --yes</pre>
           2 by default, as much as keyword and semantic matches together, 0 to leave them out of
           results.
         </p>
-        <h3 id="image-descriptions">Image description model</h3>
+        <h3 id="image-descriptions">Image descriptions</h3>
         <p>
-          The <code>image-captioner</code> role, shown as <strong>Image descriptions</strong> in
-          <strong>Settings → Models</strong>, writes a short description of each photo and picture
-          attachment, so <a href="search#image-descriptions">searching by words</a> and the
-          assistant can use what it shows. It is off until you assign a model and works with or
-          without an image search model. Web page screenshots and thumbnails of videos and PDFs are
-          not described.
+          The <code>image-captioner</code> role writes a short description of each picture: one to
+          four sentences saying what it shows, with any clearly legible text that matters. The
+          description becomes part of what
+          <a href="search#image-descriptions">search and the agent</a> read, so a photo with no text
+          of its own can be found, quoted and reasoned about. It works with or without an image
+          search model. The role is off until you assign a chat model that reads pictures, from an
+          HTTP backend, Anthropic, Codex or Claude Code:
+        </p>
+        <div class="term">
+          <div class="term-body">
+            <p>
+              <span class="t-prompt">$</span>
+              <span class="t-cmd">omnesis model assign image-captioner vision/qwen3-vl-8b</span>
+            </p>
+          </div>
+        </div>
+        <p>
+          Omnesis shows the model test pictures before relying on it, and refuses or stops using one
+          that cannot say what they show. Descriptions cover documents that are pictures: phone
+          photos, picture attachments and image files. Web page screenshots and the thumbnails of
+          videos and PDFs are not described. The gateway reads the small copies it keeps, never the
+          originals, newest first and two at a time, in the background.
         </p>
         <p>
-          It needs a chat model that can read pictures. The gateway checks this with a test picture
-          when you assign the model, and refuses one that cannot. The model reads the small copy the
-          gateway keeps of each picture; originals stay where they are. A model on another machine
-          receives those copies, including phone photos and pictures from messages, email and files,
-          and the portal names the recipient before you confirm.
+          Pictures already kept are described too, which can be thousands of requests to the model.
+          Before you assign a model, <strong>Settings → Models</strong> says how many are kept and
+          lets you choose whether they are described too or only the ones that arrive from now on
+          (<code>inference.imageCaptions.describeExisting</code>, on by default);
+          <code>omnesis model assign</code> says how many pictures are waiting.
         </p>
         <p>
-          Before you assign a model, the page says how many pictures are already kept and lets you
-          choose whether they are described too
-          (<code>inference.imageCaptions.describeExisting</code>, on by default) or only new ones.
-          Newest pictures are described first, in the background. Changing the model keeps the
-          descriptions already written; <strong>Describe all again</strong> replaces them. Clearing
-          the assignment, or deleting a source's small copies, keeps them as well.
+          A backend on another machine or a hosted service receives the small copy of every picture
+          described. It needs the same consent as any other remote model, and the portal names the
+          recipient before you confirm.
+        </p>
+        <p>
+          A description is kept when you change the model, clear the assignment or delete the small
+          copies. Only new pictures go to the new model, unless you choose
+          <strong>Describe all again</strong>. When a picture itself is replaced, its description is
+          hidden until the new picture has been described.
         </p>
         <h3 id="decision-model">Decision model</h3>
         <p>
@@ -1339,8 +1358,9 @@ omnesis storage cancel JOB_ID --yes</pre>
             <code>omnesis codex login</code> or the portal's Codex backend settings, where you can
             copy the one-time login code with the copy button beside it.
             <code>omnesis codex status</code> shows the runtime and sign-in state. Codex serves the
-            <code>agent</code>, <code>privacy-reviewer</code> and image-capable
-            <code>ocr</code> roles from one login; it has no embedding or transcription models.
+            <code>agent</code>, <code>privacy-reviewer</code> and image-capable <code>ocr</code> and
+            <code>image-captioner</code> roles from one login; it has no embedding or transcription
+            models.
           </li>
           <li>
             <strong>Claude Code</strong>, assigned as <code>claude-code/&lt;model&gt;</code>, which
@@ -1353,8 +1373,9 @@ omnesis storage cancel JOB_ID --yes</pre>
             before it is listed), or with <code>omnesis claude-code refresh</code>.
             <code>omnesis claude-code status</code> shows the installation, sign-in state and the
             models the CLI offers. Claude Code serves the <code>agent</code>,
-            <code>privacy-reviewer</code> and image-capable <code>ocr</code> roles from one login;
-            it has no embedding or transcription models. Sign-in and isolation are covered in
+            <code>privacy-reviewer</code> and image-capable <code>ocr</code> and
+            <code>image-captioner</code> roles from one login; it has no embedding or transcription
+            models. Sign-in and isolation are covered in
             <a href="agent#claude-code">The agent → Claude Code</a>.
           </li>
         </ul>
@@ -1630,7 +1651,8 @@ omnesis storage cancel JOB_ID --yes</pre>
           <code>omnesis model assign</code> covers every role, so the terminal and the portal's
           <strong>Settings → Models</strong> tab configure the same set. Assigning
           <code>ocr</code> to a Codex or Claude Code model sends images and rasterised PDF pages to
-          it, which needs remote inference enabled.
+          it, and assigning <code>image-captioner</code> to any remote model sends it the small
+          copies of your pictures. Both need remote inference enabled.
         </p>
         <p>
           Changing the <code>embedder</code> re-embeds the corpus in the background while search

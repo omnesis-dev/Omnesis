@@ -19,6 +19,8 @@ import {
   FILTER_CAPABILITIES,
   FILTER_IDENTIFIER_TYPES,
   PERSON_ROLES,
+  isDeviceCaptionPrefix,
+  type DeviceCaptionMark,
   type DocumentFieldFilterSpec,
   type DocumentInput,
   type DocumentItemFlag,
@@ -544,6 +546,12 @@ export interface DocumentEventProfile {
    * reply to the owner) rather than of the whole document.
    */
   items?: DocumentItemProfile;
+  /**
+   * How this source marks a picture description its device wrote into the
+   * document's text. The gateway leaves that line out of what it indexes and
+   * serves while it has a description of its own for the same picture.
+   */
+  deviceCaption?: DeviceCaptionMark;
 }
 
 /** See {@link DocumentEventProfile.items}. */
@@ -1503,6 +1511,14 @@ export function validateDocumentEventProfile(
       /[\r\n]/.test(profile.rereadLimit))
   )
     throw new Error(`${where} rereadLimit must be a nonempty sentence of at most 1000 characters.`);
+  const prefix = profile.deviceCaption?.linePrefix;
+  if (
+    profile.deviceCaption !== undefined &&
+    (typeof prefix !== "string" || !isDeviceCaptionPrefix(prefix))
+  )
+    throw new Error(
+      `${where} deviceCaption.linePrefix must be at most 80 characters on one line, starting with a visible one.`,
+    );
   const types = profile.documentTypes ?? [];
   if (types.length > DOCUMENT_PROFILE_MAX_TYPES) {
     throw new Error(`${where} declares more than ${DOCUMENT_PROFILE_MAX_TYPES} document types.`);

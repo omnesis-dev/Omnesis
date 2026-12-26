@@ -39,6 +39,7 @@ import {
 } from "../schemas/index.js";
 import { toRecentDocumentDto, toListedDocumentDto } from "../dto/document-dto.js";
 import { assertExternalDocumentWrite, isGatewayInternalSource } from "../../internal-sources.js";
+import { withCaptionsOnRows } from "../../data/caption-view.js";
 import { documentsMetadataCodec, syncStateCursorCodec } from "../../data/json-columns.js";
 import { documentIdPrefixFilter, likePrefixSeek } from "../../data/like-prefix-seek.js";
 import { getExtractedDatesForDocument } from "../../enrichment/dates/storage.js";
@@ -868,7 +869,7 @@ export function mountDocumentCoreRoutes(app: RouteApp, deps: DocumentRoutesDeps)
       )
       .all(...unique) as Array<Record<string, unknown>>;
     const docs: Record<string, Record<string, unknown>> = {};
-    for (const row of rows) {
+    for (const row of summary ? rows : withCaptionsOnRows(db, rows)) {
       if (isKnowledgeDocumentReadable(db, row.id as string, row.source_id as string))
         docs[row.id as string] = row;
     }
@@ -1223,7 +1224,7 @@ export function mountDocumentByIdRoute(
         ? getSourceDocumentProfile(db, sourceTypeOf(row.source_id as string))?.items?.noun
         : undefined;
       return {
-        ...row,
+        ...withCaptionsOnRows(db, [row], () => items !== undefined)[0]!,
         internal: isGatewayInternalSource(typeof row.source_id === "string" ? row.source_id : ""),
         ...(preview ? { preview } : {}),
         ...(items ? { items } : {}),

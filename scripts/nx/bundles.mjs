@@ -55,6 +55,7 @@ export const bundles = {
     kind: "e2e",
     tests: [
       "*search*.e2e.test.ts",
+      "image-captions.e2e.test.ts",
       "golden-corpus.e2e.test.ts",
       "adjacency-retrieval.e2e.test.ts",
       "*graph*.e2e.test.ts",
