@@ -23,18 +23,26 @@ final class DesktopPictureTests: XCTestCase {
             state: .describing, described: 412, images: 3410, model: "vision-chat", recipient: "ai.example.com",
             describeExisting: false, failed: 2
         )
-        XCTAssertEqual(DesktopImageDescriptions.progress(remote), "412 of \(3410.formatted()) images described")
+        XCTAssertEqual(DesktopImageDescriptions.progress(remote), "412 of \(3410.formatted()) pictures described")
         XCTAssertEqual(
-            DesktopImageDescriptions.notes(remote),
-            "The model could not describe 2 images. Only pictures that arrived after you chose a model are described. "
-                + "Your library sends the small copies to ai.example.com, which runs vision-chat. " + PictureCopy.writtenByAI
+            DesktopImageDescriptions.footnote(remote),
+            "Your library sends the small copies to ai.example.com, which runs vision-chat. " + PictureCopy.writtenByAI
         )
-        XCTAssertEqual(DesktopImageDescriptions.notes(ImageCaptionsStatus(state: .ready, described: 3, images: 3)), PictureCopy.writtenByAI)
+        XCTAssertNil(DesktopImageDescriptions.notes(remote))
+        let ready = ImageCaptionsStatus(state: .ready, described: 3, images: 5, nothing: 2)
+        XCTAssertEqual(DesktopImageDescriptions.notes(ready), "The model had nothing to say about 2 pictures.")
+        XCTAssertEqual(DesktopImageDescriptions.footnote(ready), PictureCopy.writtenByAI)
         let again = ImageCaptionsStatus(state: .describing, images: 10, waiting: 10, again: 10)
         XCTAssertEqual(DesktopImageDescriptions.progress(again), "Describing again: 0 of 10 done")
         XCTAssertEqual(
             DesktopImageDescriptions.notes(again),
-            "Each picture keeps its earlier description until the new one is written. " + PictureCopy.writtenByAI
+            "Each picture keeps its earlier description until the new one is written."
+        )
+        XCTAssertEqual(
+            DesktopImageDescriptions.unavailable(ImageCaptionsStatus(
+                state: .unavailable, described: 412, images: 3410, reason: "The model server is not answering."
+            )),
+            "Your library will try again by itself.\n412 pictures described.\nThe model server is not answering."
         )
         XCTAssertNil(DesktopImageDescriptions.progress(ImageCaptionsStatus(state: .off, images: 3)))
         XCTAssertNil(DesktopImageDescriptions.progress(nil))
@@ -42,10 +50,10 @@ final class DesktopPictureTests: XCTestCase {
 
     func testThePageOfImageDescriptionsInEveryState() async throws {
         let expected = [
-            "off": "Older pictures",
-            "describing": "412 of \(3410.formatted()) images described",
+            "off": "Image descriptions",
+            "describing": "412 of \(3410.formatted()) pictures described",
             "again": "Describing again: 0 of 10 done",
-            "ready": "\(3391.formatted()) images described",
+            "ready": "\(3391.formatted()) pictures described",
             "unavailable": "The model server at 127.0.0.1:9001 is not answering.",
         ]
         for (name, captions) in Self.states {
@@ -53,11 +61,46 @@ final class DesktopPictureTests: XCTestCase {
             let model = try await loaded(library, assigned: name != "off")
             let page = DesktopModelCapabilityPage(role: Self.role, model: model)
             try await DrawnPage.draw(page, library.store, "picture-descriptions-" + name, height: 1000) { view in
-                try DesktopAccessibilityDriver.contains(XCTUnwrap(expected[name]), in: view)
-                    && DesktopAccessibilityDriver.contains("40 pictures checked, 7 added", in: view)
-                    && ((try? DesktopAccessibilityDriver.element("image-descriptions-again", in: view)) != nil) ==
-                    !["off", "unavailable"].contains(name)
+                @MainActor func shows(_ id: String) -> Bool {
+                    (try? DesktopAccessibilityDriver.element(id, in: view)) != nil
+                }
+                return try DesktopAccessibilityDriver.contains(XCTUnwrap(expected[name]), in: view)
+                    && DesktopAccessibilityDriver.contains("40 pictures checked, 7 added", in: view) == (name != "off")
+                    && shows("image-descriptions-again") == (name == "ready")
+                    && shows("image-descriptions-retry-failed") == (name == "ready")
             }
+        }
+    }
+
+    func testOlderPicturesWaitForAModelOnlyOnThePageOfDescriptions() {
+        let off = ImageCaptionsStatus(state: .off, images: 3410)
+        XCTAssertFalse(DesktopImageDescriptions.offersOlderPictures(Self.role, descriptions: off))
+        XCTAssertTrue(DesktopImageDescriptions.offersOlderPictures(Self.role, descriptions: ImageCaptionsStatus(state: .ready)))
+        XCTAssertTrue(DesktopImageDescriptions.offersOlderPictures(DesktopImageSearch.role, descriptions: off))
+        XCTAssertFalse(DesktopImageDescriptions.offersOlderPictures("agent", descriptions: nil))
+    }
+
+    func testOnlyTheFailedPicturesAreTriedAgain() async throws {
+        let library = try library(captions: Self.ready, older: "[]")
+        let model = try await loaded(library, assigned: true)
+        XCTAssertEqual(model.imageDescriptions?.canRetryFailed, true)
+        try await model.retryFailedDescriptions()
+        let sent = try XCTUnwrap(library.fixture.requests.last { $0.url?.path == "/admin/image-captions/redescribe" })
+        XCTAssertEqual(sent.httpMethod, "POST")
+        XCTAssertEqual(sent.url?.query, "only=failed")
+        XCTAssertNil(sent.httpBody)
+    }
+
+    func testAFailedPressIsExplainedInItsOwnRow() async throws {
+        let library = try library(captions: Self.describing, older: Self.older, refusesResync: true)
+        let model = try await loaded(library, assigned: true)
+        let page = DesktopModelCapabilityPage(role: Self.role, model: model)
+        var pressed: ObjectIdentifier?
+        try await DrawnPage.draw(page, library.store, "picture-older-problem", height: 1000) { view in
+            if pressed != ObjectIdentifier(view), (try? DesktopAccessibilityDriver.press("older-pictures-action-" + Self.drive, in: view)) != nil {
+                pressed = ObjectIdentifier(view)
+            }
+            return try DesktopAccessibilityDriver.contains("couldn’t do this for Example Drive", in: view)
         }
     }
 
@@ -104,8 +147,12 @@ final class DesktopPictureTests: XCTestCase {
         for (name, recipient) in [("remote", "ai.example.com"), ("local", nil)] as [(String, String?)] {
             let sheet = DesktopDescribePicturesSheet(model: "vision-chat", recipient: recipient, existing: 3410, describeExisting: true) { _ in }
             try await DrawnPage.draw(sheet, library.store, "picture-describe-question-" + name, width: 460, height: 420) { view in
-                try DesktopAccessibilityDriver.contains("Your library already keeps \(3410.formatted()) pictures.", in: view)
+                try DesktopAccessibilityDriver.contains(
+                    recipient == nil ? "Use vision-chat for image descriptions?" : "Send small copies of your pictures to ai.example.com?", in: view
+                )
+                    && DesktopAccessibilityDriver.contains("Describe the \(3410.formatted()) existing pictures too", in: view)
                     && DesktopAccessibilityDriver.contains("ai.example.com will receive the small copies", in: view) == (recipient != nil)
+                    && DesktopAccessibilityDriver.contains(PictureCopy.paidPerPicture, in: view) == (recipient != nil)
             }
         }
     }
@@ -145,6 +192,16 @@ final class DesktopPictureTests: XCTestCase {
         XCTAssertEqual(try Self.body(sent.first), ["mode": "in-place", "content": "pictures"] as NSDictionary)
     }
 
+    func testReadingAWholeSourceAsksFirst() async throws {
+        let library = try library(captions: Self.describing, older: Self.older)
+        let model = try await loaded(library, assigned: true)
+        try await DrawnPage.confirm(
+            DesktopModelCapabilityPage(role: Self.role, model: model), library.store, "picture-older-whole-confirm",
+            press: "older-pictures-action-example-photos:phone", says: PictureCopy.readAllMessage
+        )
+        XCTAssertFalse(library.fixture.requests.contains { $0.url?.path.hasSuffix("/resync") == true }, "Nothing starts before the person agrees")
+    }
+
     func testResyncOffersOnlyWhatTheSourceCanReadOnItsOwn() throws {
         let sources = try JSONDecoder().decode([DesktopSource].self, from: Data(Self.sources.utf8))
         let drive = try XCTUnwrap(sources.first { $0.id == Self.drive })
@@ -154,7 +211,7 @@ final class DesktopPictureTests: XCTestCase {
             "Only pictures: Reads pictures in Example Drive again and adds the ones that are missing. " + PictureCopy.nothingDeleted
         ))
         XCTAssertTrue(message.contains(PictureCopy.mayMissInline))
-        XCTAssertTrue(message.contains(PictureCopy.wholeSource), "Reading its PDFs means reading everything")
+        XCTAssertTrue(message.contains(PictureCopy.readAllMessage), "Reading its PDFs means reading everything")
         let notes = try XCTUnwrap(sources.first { $0.id == "example-notes:maya" })
         XCTAssertEqual(DesktopSourceResyncButtons.contents(notes), [], "A library that lists none offers none")
     }
@@ -204,12 +261,15 @@ final class DesktopPictureTests: XCTestCase {
     private static let describing = """
     {"state":"describing","model":"home/vision-chat","described":412,"images":3410,"describeExisting":false,"waiting":2996,"failed":2}
     """
+    private static let ready = """
+    {"state":"ready","model":"home/vision-chat","described":3391,"nothing":17,"images":3410,"describeExisting":true,"failed":2,"retriesFailed":true}
+    """
     private static let states = [
         ("off", #"{"state":"off","images":3410}"#),
         ("describing", describing),
         ("again", #"{"state":"describing","model":"home/vision-chat","described":0,"images":10,"describeExisting":true,"waiting":10,"again":10}"#),
-        ("ready", #"{"state":"ready","model":"home/vision-chat","described":3391,"nothing":17,"images":3410,"describeExisting":true,"failed":2}"#),
-        ("unavailable", #"{"state":"unavailable","images":3410,"reason":"The model server at 127.0.0.1:9001 is not answering."}"#),
+        ("ready", ready),
+        ("unavailable", #"{"state":"unavailable","described":412,"images":3410,"reason":"The model server at 127.0.0.1:9001 is not answering."}"#),
     ]
     private static let older = """
     [{"sourceId":"\(drive)","narrow":true,"state":"offered","note":"may-miss-expired"},
@@ -247,7 +307,7 @@ final class DesktopPictureTests: XCTestCase {
     }
 
     /// Its session is never invalidated: a page may still be asking when its test ends.
-    private func library(captions: String?, older: String?) throws -> Library {
+    private func library(captions: String?, older: String?, refusesResync: Bool = false) throws -> Library {
         let pictures = ["harbour": DrawnPicture.harbour.png, "lake": DrawnPicture.lake.png]
         let models = Self.overview(assigned: captions != nil && captions != Self.states[0].1, describes: captions != nil)
         let previews = "{\"docs\":{\"harbour\":{\"preview\":\(Self.preview("harbour"))},\"lake\":{\"preview\":\(Self.preview("lake"))},\"list\":{}}}"
@@ -263,6 +323,7 @@ final class DesktopPictureTests: XCTestCase {
             case "/admin/config": return .json("{}")
             case "/admin/sources": return .json(#"{"items":\#(Self.sources),"pageInfo":{"hasMore":false,"limit":50}}"#)
             case "/documents/bulk": return .json(previews)
+            case _ where refusesResync && path.hasSuffix("/resync"): return .status(500)
             default: return path.hasSuffix("/resync") || path.hasSuffix("/cancel") ? .json("{}") : .status(404)
             }
         }

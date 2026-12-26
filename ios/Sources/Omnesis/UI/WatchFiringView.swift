@@ -161,7 +161,7 @@ struct WatchFiringContent: View {
                         onOpenDocument(DocumentRoute(documentId: document.id, title: document.title))
                     } label: {
                         HStack(spacing: Theme.Spacing.md) {
-                            WatchFiringDocumentName(document: document)
+                            WatchFiringDocumentName(document: document) { EmptyView() }
                             Spacer(minLength: 0)
                             GroupedChevron()
                         }
@@ -339,16 +339,21 @@ private struct WatchFiringItemRow: View {
 
     var body: some View {
         HStack(spacing: Theme.Spacing.md) {
-            VStack(alignment: .leading, spacing: 3) {
+            Group {
                 if showsExcerpt, let excerpt = item.excerpt, !excerpt.isEmpty {
-                    Text(verbatim: excerpt).foregroundStyle(Theme.textPrimary).lineLimit(3)
-                    if let document { WatchFiringDocumentRow(document: document) }
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(verbatim: excerpt).foregroundStyle(Theme.textPrimary).lineLimit(3)
+                        if let document { WatchFiringDocumentRow(document: document) }
+                        originLine
+                    }
                 } else if let document {
-                    WatchFiringDocumentName(document: document)
+                    WatchFiringDocumentName(document: document) { originLine }
                 } else {
-                    Text(item.title ?? String(localized: "Matched item")).foregroundStyle(Theme.textPrimary)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(item.title ?? String(localized: "Matched item")).foregroundStyle(Theme.textPrimary)
+                        originLine
+                    }
                 }
-                if let origin { Text(origin).font(.footnote).foregroundStyle(Theme.textSecondary) }
             }
             .multilineTextAlignment(.leading)
             Spacer(minLength: 0)
@@ -357,12 +362,18 @@ private struct WatchFiringItemRow: View {
         .padding(.vertical, 2)
         .contentShape(Rectangle())
     }
+
+    @ViewBuilder
+    private var originLine: some View {
+        if let origin { Text(origin).font(.footnote).foregroundStyle(Theme.textSecondary) }
+    }
 }
 
-/// A document as the subject of its own row.
+/// A document as the subject of its own row, with `detail` under its title.
 @available(iOS 17.0, *)
-private struct WatchFiringDocumentName: View {
+private struct WatchFiringDocumentName<Detail: View>: View {
     let document: WatchFiringDocument
+    @ViewBuilder let detail: Detail
     @Environment(AppStore.self) private var store: AppStore?
 
     var body: some View {
@@ -370,9 +381,12 @@ private struct WatchFiringDocumentName: View {
             if let store {
                 DocumentIcon(documentId: document.id, sourceId: document.sourceId, store: store, size: 18, pictureSize: 24)
             }
-            Text(document.title.isEmpty ? String(localized: "Untitled") : document.title)
-                .foregroundStyle(Theme.textPrimary)
-                .lineLimit(2)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(document.title.isEmpty ? String(localized: "Untitled") : document.title)
+                    .foregroundStyle(Theme.textPrimary)
+                    .lineLimit(2)
+                detail
+            }
         }
     }
 }

@@ -131,16 +131,17 @@ struct ModelPickerSheet: View {
     var body: some View {
         NavigationStack(path: $path) {
             Form {
-                Section { Text(cap.description).font(.subheadline).foregroundStyle(Theme.textSecondary).pageHeaderRow() }
+                Section { Text(cap.localizedDescription).font(.subheadline).foregroundStyle(Theme.textSecondary).pageHeaderRow() }
                 if let shown = addFailure ?? outcome { Section { GroupedOutcome(shown) }.groupedRows() }
                 inUse
                 PictureModelSections(role: cap.role, imageSearch: imageSearch, descriptions: imageDescriptions, work: pictureWork)
                 recentlyUsed
                 providers
                 clear
+                olderPictures
             }
             .groupedPage()
-            .navigationTitle(cap.title)
+            .navigationTitle(cap.localizedTitle)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { done }
             .navigationDestination(for: String.self) { id in
@@ -346,8 +347,20 @@ struct ModelPickerSheet: View {
                     action: onClear
                 )
                 .disabled(busy)
+            } footer: {
+                if cap.role == PictureModelSections.describerRole {
+                    Text(PictureCopy.clearingKeeps).foregroundStyle(Theme.textSecondary)
+                }
             }
             .groupedRows()
+        }
+    }
+
+    @ViewBuilder
+    private var olderPictures: some View {
+        if let work = pictureWork, let older = work.older,
+           PictureModelSections.offersOlderPictures(role: cap.role, descriptions: work.descriptions ?? imageDescriptions) {
+            OlderPicturesSection(older: older, work: work)
         }
     }
 }

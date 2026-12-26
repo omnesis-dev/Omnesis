@@ -1,5 +1,5 @@
 {
-  "total": 289,
+  "total": 282,
   "files": {
     "ios/Sources/Omnesis/ActivitySegments/MovementSetupVisuals.swift": 3,
     "ios/Sources/Omnesis/DevAnnotations/DevAnnotationCapture.swift": 1,
@@ -38,7 +38,7 @@
     "ios/Sources/Omnesis/UI/DirectAuditView.swift": 6,
     "ios/Sources/Omnesis/UI/DirectToolCards.swift": 2,
     "ios/Sources/Omnesis/UI/DocumentDetailView.swift": 1,
-    "ios/Sources/Omnesis/UI/DocumentInspectorSheet.swift": 12,
+    "ios/Sources/Omnesis/UI/DocumentInspectorSheet.swift": 11,
     "ios/Sources/Omnesis/UI/DocumentPreviewViews.swift": 2,
     "ios/Sources/Omnesis/UI/ForgetDeviceConfirmation.swift": 5,
     "ios/Sources/Omnesis/UI/LabView.swift": 3,
@@ -77,7 +77,7 @@
     "ios/Sources/Omnesis/UI/SourceNoticesView.swift": 2,
     "ios/Sources/Omnesis/UI/SourcePermissionHealthView.swift": 3,
     "ios/Sources/Omnesis/UI/SourceRecentDocumentsView.swift": 7,
-    "ios/Sources/Omnesis/UI/SourcesView.swift": 6,
+    "ios/Sources/Omnesis/UI/SourcesView.swift": 1,
     "ios/Sources/Omnesis/UI/Tasks/TaskEditorSheet.swift": 5,
     "ios/Sources/Omnesis/UI/Tasks/TaskHistoryView.swift": 1,
     "ios/Sources/Omnesis/UI/Tasks/TaskJournalBanners.swift": 1,
@@ -86,7 +86,6 @@
     "ios/Sources/Omnesis/UI/Theme.swift": 1,
     "ios/Sources/Omnesis/UI/VoiceSettingsSection.swift": 5,
     "ios/Sources/Omnesis/UI/WatchCaptureSettingsSection.swift": 3,
-    "ios/Sources/Omnesis/UI/WatchDetailView.swift": 1,
     "ios/Sources/OmnesisWatch/OmnesisWatchApp.swift": 1,
     "ios/Sources/OmnesisWatch/WatchComplicationCapture.swift": 3,
     "ios/Sources/OmnesisWatch/WatchNoteFlow.swift": 2,

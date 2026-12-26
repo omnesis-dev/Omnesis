@@ -27,6 +27,18 @@ public enum PictureCopy {
         String(localized: "Describe existing pictures too")
     }
 
+    /// The switch that says how many pictures the model would start with.
+    public static func describeExisting(_ count: Int) -> String {
+        count == 1
+            ? String(localized: "Describe the 1 existing picture too")
+            : String(localized: "Describe the \(count.formatted()) existing pictures too")
+    }
+
+    /// Said beside that switch when a service outside the gateway gets them.
+    public static var paidPerPicture: String {
+        String(localized: "A paid service charges for every picture.")
+    }
+
     public static var describeExistingHint: String {
         String(localized: "Without this, only new pictures are described.")
     }
@@ -37,6 +49,15 @@ public enum PictureCopy {
 
     public static var againKeeps: String {
         String(localized: "Each picture keeps its earlier description until the new one is written.")
+    }
+
+    public static func sendCopiesQuestion(_ recipient: String) -> String {
+        String(localized: "Send small copies of your pictures to \(recipient)?")
+    }
+
+    /// Asked instead when the model runs on the gateway's own machine.
+    public static func useDescriberQuestion(_ model: String) -> String {
+        String(localized: "Use \(model) for image descriptions?")
     }
 
     /// Said before a model outside the gateway's machine is given the pictures.
@@ -86,14 +107,30 @@ public enum PictureCopy {
 
     public static func nothingToSay(_ count: Int) -> String {
         count == 1
-            ? String(localized: "The model had nothing to say about 1 image.")
-            : String(localized: "The model had nothing to say about \(count.formatted()) images.")
+            ? String(localized: "The model had nothing to say about 1 picture.")
+            : String(localized: "The model had nothing to say about \(count.formatted()) pictures.")
     }
 
     public static func couldNotDescribe(_ count: Int) -> String {
         count == 1
-            ? String(localized: "The model could not describe 1 image.")
-            : String(localized: "The model could not describe \(count.formatted()) images.")
+            ? String(localized: "The model could not describe 1 picture.")
+            : String(localized: "The model could not describe \(count.formatted()) pictures.")
+    }
+
+    /// What has a second try of its own when the model failed on some.
+    public static var tryTheseAgain: String {
+        String(localized: "Try these again")
+    }
+
+    public static func described(_ count: Int) -> String {
+        count == 1
+            ? String(localized: "1 picture described")
+            : String(localized: "\(count.formatted()) pictures described")
+    }
+
+    /// Said beside the control that takes the model away.
+    public static var clearingKeeps: String {
+        String(localized: "If you turn this off, new pictures get no description. Descriptions already written stay.")
     }
 
     /// Said where the small copies are deleted.
@@ -108,7 +145,9 @@ public enum PictureCopy {
     }
 
     public static var olderIntroduction: String {
-        String(localized: "New pictures are covered. Pictures from before need to be fetched again from each source.")
+        String(localized: """
+        New pictures are covered. Pictures from before need to be fetched again from each source. Nothing is deleted.
+        """)
     }
 
     public static var includeOlder: String {
@@ -117,6 +156,23 @@ public enum PictureCopy {
 
     public static var wholeSource: String {
         String(localized: "The whole source is read again. This can take long.")
+    }
+
+    /// Asked before a source is read as a whole, which nothing can stop.
+    public static func readAllQuestion(_ source: String) -> String {
+        String(localized: "Read all of \(source) again?")
+    }
+
+    public static var readAllMessage: String {
+        String(localized: "This can take long and cannot be stopped, only paused in Sources. Nothing is deleted.")
+    }
+
+    public static var readAllConfirm: String {
+        String(localized: "Read again")
+    }
+
+    public static var wholeSourceUnderWay: String {
+        String(localized: "This source is read in one go and can't be stopped.")
     }
 
     public static var mayMissExpired: String {
@@ -174,8 +230,8 @@ public enum PictureCopy {
         case .pictures: String(localized: "Reads pictures in \(source) again and adds the ones that are missing.")
         case .pdfs: String(localized: "Reads PDFs in \(source) again and adds the text that is missing.")
         }
+        if !offer.narrow { return reads + " " + readAllMessage }
         let caution: String? = switch offer.note {
-        case _ where !offer.narrow: wholeSource
         case .wholeSource: wholeSource
         case .mayMissExpired: String(localized: "Files the service no longer keeps cannot be fetched.")
         case .mayMissInline: mayMissInline
@@ -186,12 +242,22 @@ public enum PictureCopy {
 }
 
 extension OlderPictures {
-    /// What to know beside the progress, in the order to say it. That the whole
-    /// source is read is also said while it is, since it cannot be stopped.
+    /// Whether pictures are arriving right now, which an activity indicator shows.
+    public var isFetching: Bool {
+        state == .running && !paused
+    }
+
+    /// Whether starting it is worth a question first.
+    public var asksBeforeStarting: Bool {
+        !narrow
+    }
+
+    /// What to know beside the progress, in the order to say it.
     public var cautions: [String] {
-        if state.underway { return narrow ? [] : [PictureCopy.wholeSource] }
+        if state.underway { return narrow ? [] : [PictureCopy.wholeSourceUnderWay] }
         guard startTitle != nil else { return [] }
         return [
+            state == .failed && reason != nil ? String(localized: "The pictures already fetched are kept.") : nil,
             failed > 0 ? PictureCopy.couldNotFetch(failed) : nil,
             readsWholeSource ? PictureCopy.wholeSource : nil,
             note == .mayMissExpired ? PictureCopy.mayMissExpired : nil,
@@ -214,6 +280,7 @@ extension OlderPictures {
             guard added != 1 else { return String(localized: "Done. 1 picture added.") }
             return String(localized: "Done. \(added.formatted()) pictures added.")
         case .failed:
+            if let reason { return String(localized: "It stopped before the end: \(reason)") }
             return String(localized: "It stopped before the end. What it brought stays.")
         }
     }

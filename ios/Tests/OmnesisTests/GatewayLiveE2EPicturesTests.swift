@@ -43,6 +43,10 @@ final class GatewayLiveE2EPicturesTests: GatewayLiveE2ECase {
         XCTAssertNotNil(pictures.previews[id])
         XCTAssertEqual(pictures.captions[id]?.text, Self.description)
 
+        XCTAssertTrue(described.retriesFailed)
+        let retried = try await admin.retryFailedImages()
+        XCTAssertEqual(retried.again, 0, "no picture failed, so none is described again")
+
         _ = try await admin.describeImagesAgain()
         _ = try await eventually("every picture to be described again") {
             try await admin.imageCaptions()
@@ -128,7 +132,7 @@ final class GatewayLiveE2EPicturesTests: GatewayLiveE2ECase {
         let waiting = try await required(olderPictures(of: folder))
         XCTAssertTrue(waiting.state.underway)
         XCTAssertFalse(waiting.canStop)
-        XCTAssertEqual(waiting.cautions, [PictureCopy.wholeSource])
+        XCTAssertEqual(waiting.cautions, [PictureCopy.wholeSourceUnderWay])
         let refused = try await refusal { try await admin.stopContentPass(sourceId: folder, content: .pictures) }
         XCTAssertEqual(refused.status, 409)
         XCTAssertEqual(refused.code, "CONTENT_PASS_NOT_STOPPABLE")

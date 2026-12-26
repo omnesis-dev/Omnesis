@@ -88,7 +88,7 @@ struct DesktopModelCapabilityPage: View {
             if !(role == DesktopImageSearch.role && model.imageSearch?.status.state == .off) { current }
             if role == DesktopImageSearch.role { DesktopImageSearchSection(model: model) }
             if role == DesktopImageDescriptions.role { DesktopImageDescriptionsSection(model: model) }
-            if DesktopImageDescriptions.readsPictures(role) { DesktopOlderPicturesSection(model: model) }
+            if DesktopImageDescriptions.offersOlderPictures(role, descriptions: model.imageDescriptions) { DesktopOlderPicturesSection(model: model) }
             if let notice { DesktopInlineNotice(tone: .success, text: notice) }
             if let problem { DesktopInlineNotice(tone: .error, text: problem) }
             if !shortcuts.isEmpty {
@@ -155,7 +155,7 @@ struct DesktopModelCapabilityPage: View {
             titleVisibility: .visible,
             presenting: pending
         ) { choice in
-            Button("Use \(choice.model.isEmpty ? choice.title : choice.model)") {
+            Button(role == DesktopImageSearch.role ? "Send copies and use" : "Use \(choice.model.isEmpty ? choice.title : choice.model)") {
                 pending = nil
                 model.context?.run { _ in await apply(choice) }
             }
@@ -167,7 +167,7 @@ struct DesktopModelCapabilityPage: View {
 
     private var pendingTitle: String {
         let provider = pending.map(recipient) ?? "this service"
-        return role == DesktopImageSearch.role ? "Send small copies of your pictures to \(provider)?" : "Send information to \(provider)?"
+        return role == DesktopImageSearch.role ? PictureCopy.sendCopiesQuestion(provider) : "Send information to \(provider)?"
     }
 
     /// Who receives it: for the copies of pictures, the computer they go to.
@@ -192,8 +192,8 @@ struct DesktopModelCapabilityPage: View {
         switch role {
         case "embedder": "receives your documents as Omnesis indexes them."
         case DesktopImageSearch.role:
-            "will receive the small copy of every image Omnesis keeps, including phone photos, pictures from messages, email and files, "
-                + "and web page screenshots, and the words you search for. Originals are not sent."
+            "will receive the small copy of every picture Omnesis keeps, including phone photos, pictures from messages, email and files, "
+                + "and web page screenshots, and the words you search for. Originals are not sent. " + PictureCopy.paidPerPicture
         default: "receives what Omnesis needs for this work."
         }
     }

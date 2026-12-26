@@ -226,6 +226,9 @@ struct DesktopSearchView: View {
                             )))
                         }
                     }
+                    .environment(\.documentPictures, DocumentPictures(previews: Dictionary(
+                        results.compactMap { result in result.preview.map { (result.documentId, $0) } }, uniquingKeysWith: { first, _ in first }
+                    )))
                 }
                 .frame(maxWidth: DesktopDesignTokens.Layout.generalWidth, alignment: .leading)
                 .padding(.horizontal, DesktopDesignTokens.Layout.wideMargin)
@@ -286,7 +289,7 @@ struct DesktopSearchView: View {
         if let ms = response.timing?.totalMs { lines.append("\(ms.formatted(.number.precision(.fractionLength(0...1)))) ms") }
         if let count = response.timing?.bm25Candidates { lines.append("\(count.formatted()) keyword matches") }
         if let count = response.timing?.vectorCandidates { lines.append("\(count.formatted()) semantic matches") }
-        if let count = response.stages?.image?.candidates { lines.append("\(count.formatted()) image matches") }
+        if let count = response.stages?.image?.candidates { lines.append("\(count.formatted()) picture matches") }
         if let model = response.models?.embedding ?? response.model { lines.append(model) }
         return lines.isEmpty ? "No diagnostics were returned." : lines.joined(separator: " · ")
     }
@@ -365,7 +368,9 @@ struct DesktopSearchResultRow: View {
         let snippet = Self.repeatsTitle(result) ? "" : DesktopHighlight.snippet(result.chunkText, terms: terms)
         Button(action: open) {
             HStack(alignment: .top, spacing: DesktopDesignTokens.Space.medium) {
-                DesktopIdentityIcon(art: source.art, size: 28).padding(.top, 2)
+                DesktopDocumentIcon(documentId: result.documentId, context: context, size: 40, pictureSize: 40) {
+                    DesktopIdentityIcon(art: source.art, size: 28)
+                }.padding(.top, 2)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(result.title.isEmpty ? "Untitled" : result.title)
                         .font(DesktopDesignTokens.Typography.body.weight(.semibold)).foregroundStyle(DesktopTheme.ink)
@@ -381,10 +386,6 @@ struct DesktopSearchResultRow: View {
                     }
                 }
                 Spacer(minLength: DesktopDesignTokens.Space.small)
-                DesktopPreviewThumbnail(
-                    preview: result.preview, context: context,
-                    width: result.imageMatch ? 112 : 76, height: result.imageMatch ? 84 : 48
-                ) { EmptyView() }
                 Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold)).foregroundStyle(DesktopTheme.decorative)
                     .padding(.top, 6).accessibilityHidden(true)
             }
@@ -403,7 +404,7 @@ struct DesktopSearchResultRow: View {
 
 /// Says a result was found by what its picture shows, not by its words.
 struct DesktopImageMatchBadge: View {
-    static let label = "Matched by image"
+    static let label = "Matched by picture"
 
     var body: some View {
         Label(Self.label, systemImage: "photo")

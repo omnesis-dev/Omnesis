@@ -92,7 +92,7 @@ final class PictureWireTests: XCTestCase {
             waiting: 2996,
             failed: 2
         ))
-        XCTAssertEqual(status.summary, "412 of \(3410.formatted()) images described")
+        XCTAssertEqual(status.summary, "412 of \(3410.formatted()) pictures described")
         XCTAssertEqual(
             status.recipientLine,
             "Your gateway sends the small copies to api.northstar.example, which runs northstar/vision-chat-2."
@@ -100,22 +100,22 @@ final class PictureWireTests: XCTestCase {
         let unknown = try decode(ImageCaptionsStatus.self, #"{"state":"napping"}"#)
         XCTAssertEqual(unknown.state, .unavailable)
         XCTAssertNil(unknown.recipientLine)
-        XCTAssertEqual(
-            try decode(ImageCaptionsStatus.self, #"{"state":"unavailable","reason":"Studio could not be reached."}"#).summary,
-            "Studio could not be reached."
-        )
+        XCTAssertEqual(unknown.summary, "Pictures can't be described right now. Your gateway will try again by itself.")
+        let unavailable = try decode(ImageCaptionsStatus.self, #"{"state":"unavailable","reason":"Studio could not be reached."}"#)
+        XCTAssertEqual(unavailable.summary, unknown.summary)
+        XCTAssertEqual(unavailable.reason, "Studio could not be reached.")
     }
 
     func testAFinishedLibraryDoesNotLookUnfinished() throws {
         let ready = try decode(ImageCaptionsStatus.self, """
         {"state":"ready","described":7,"images":9,"nothing":2,"model":null,"describeExisting":true,"waiting":0,"failed":0}
         """)
-        XCTAssertEqual(ready.summary, "7 images described")
+        XCTAssertEqual(ready.summary, "7 pictures described")
         XCTAssertNil(ready.model)
         XCTAssertEqual(ready.fraction, 1)
         XCTAssertEqual(ImageCaptionsStatus(state: .describing, described: 3, images: 10, nothing: 2).fraction, 0.5)
-        XCTAssertEqual(PictureCopy.nothingToSay(1), "The model had nothing to say about 1 image.")
-        XCTAssertEqual(PictureCopy.nothingToSay(3410), "The model had nothing to say about \(3410.formatted()) images.")
+        XCTAssertEqual(PictureCopy.nothingToSay(1), "The model had nothing to say about 1 picture.")
+        XCTAssertEqual(PictureCopy.nothingToSay(3410), "The model had nothing to say about \(3410.formatted()) pictures.")
         XCTAssertEqual(ImageCaptionsStatus(state: .ready).summary, "No small copies yet. New pictures get one as they sync.")
         XCTAssertEqual(ImageCaptionsStatus(state: .ready).fraction, 0)
     }
@@ -124,7 +124,7 @@ final class PictureWireTests: XCTestCase {
         let newOnly = ImageCaptionsStatus(
             state: .describing, described: 2, images: 1240, nothing: 1, describeExisting: false, waiting: 4, failed: 1
         )
-        XCTAssertEqual(newOnly.summary, "2 of 8 images described")
+        XCTAssertEqual(newOnly.summary, "2 of 8 pictures described")
         XCTAssertEqual(newOnly.fraction, 0.5)
     }
 
@@ -154,6 +154,41 @@ final class PictureWireTests: XCTestCase {
         ]] as NSDictionary)
     }
 
+    func testDescribingAgainWaitsUntilTheModelAnsweredForEveryPicture() {
+        XCTAssertTrue(ImageCaptionsStatus(state: .ready, described: 7, images: 9).canDescribeAgain)
+        XCTAssertFalse(ImageCaptionsStatus(state: .ready).canDescribeAgain)
+        for state in [ImageCaptionsStatus.State.off, .describing, .unavailable] {
+            XCTAssertFalse(ImageCaptionsStatus(state: state, described: 7, images: 9).canDescribeAgain)
+        }
+    }
+
+    /// An older gateway would describe every picture again instead.
+    func testOnlyTheFailedPicturesAreTriedAgain() async throws {
+        let ready = #"{"state":"ready","described":7,"images":9,"failed":2"#
+        XCTAssertTrue(try decode(ImageCaptionsStatus.self, ready + #","retriesFailed":true}"#).canRetryFailed)
+        XCTAssertFalse(try decode(ImageCaptionsStatus.self, ready + "}").canRetryFailed)
+        XCTAssertFalse(ImageCaptionsStatus(state: .ready, images: 9, retriesFailed: true).canRetryFailed)
+        XCTAssertFalse(ImageCaptionsStatus(state: .describing, images: 9, failed: 2, retriesFailed: true).canRetryFailed)
+
+        let session = Session(["/admin/image-captions/redescribe": #"{"state":"describing","images":9,"waiting":2}"#])
+        let status = try await admin(session).retryFailedImages()
+        XCTAssertEqual(status.waiting, 2)
+        let sent = try XCTUnwrap(session.requests.first)
+        XCTAssertEqual(sent.httpMethod, "POST")
+        XCTAssertEqual(sent.url?.path, "/admin/image-captions/redescribe")
+        XCTAssertEqual(sent.url?.query, "only=failed")
+        XCTAssertNil(sent.httpBody)
+    }
+
+    func testTheQuestionBeforeAModelGetsThePictures() {
+        XCTAssertEqual(PictureCopy.describeExisting(1), "Describe the 1 existing picture too")
+        XCTAssertEqual(PictureCopy.describeExisting(3410), "Describe the \(3410.formatted()) existing pictures too")
+        XCTAssertEqual(
+            PictureCopy.sendCopiesQuestion("api.northstar.example"), "Send small copies of your pictures to api.northstar.example?"
+        )
+        XCTAssertEqual(PictureCopy.useDescriberQuestion("vision-chat-2"), "Use vision-chat-2 for image descriptions?")
+    }
+
     func testDescribingAgainAndTheExistingPicturesChoice() async throws {
         let session = Session(["/admin/image-captions/redescribe": #"{"state":"describing","described":0,"images":9}"#])
         let admin = try admin(session)
@@ -177,6 +212,7 @@ final class PictureWireTests: XCTestCase {
         {"sourceId":"imessage:local","narrow":false,"state":"offered","seen":0,"added":0,"note":"whole-source"},
         {"sourceId":"whatsapp:b","narrow":true,"state":"offered","note":"may-miss-expired"},
         {"sourceId":"imap:c","narrow":true,"state":"waiting","seen":0,"added":0,"failed":3,"paused":true,"note":"may-miss-inline"},
+        {"sourceId":"imap:e","narrow":true,"state":"failed","reason":"The server closed the connection."},
         {"sourceId":"imap:d","narrow":true,"state":"offered","note":"may-miss-tuesdays"},
         {"sourceId":"odd","state":"levitating"},{"narrow":true}]}
         """])
@@ -186,6 +222,7 @@ final class PictureWireTests: XCTestCase {
             OlderPictures(sourceId: "imessage:local", narrow: false, state: .offered, note: .wholeSource),
             OlderPictures(sourceId: "whatsapp:b", narrow: true, state: .offered, note: .mayMissExpired),
             OlderPictures(sourceId: "imap:c", narrow: true, state: .waiting, failed: 3, paused: true, note: .mayMissInline),
+            OlderPictures(sourceId: "imap:e", narrow: true, state: .failed, reason: "The server closed the connection."),
             OlderPictures(sourceId: "imap:d", narrow: true, state: .offered),
         ])
         let older = try await admin(Session(["/admin/image-search": #"{"state":"ready"}"#])).olderPictures()
@@ -194,77 +231,18 @@ final class PictureWireTests: XCTestCase {
         XCTAssertEqual(nothingToFetch, [])
     }
 
-    func testWhatEachRowSays() {
-        func row(_ state: ContentPassState, narrow: Bool = true, note: ResyncContentNote? = nil) -> OlderPictures {
-            OlderPictures(sourceId: "gmail:a", narrow: narrow, state: state, seen: 40, added: 7, note: note)
-        }
-        XCTAssertEqual(row(.offered).cautions, [])
-        XCTAssertNil(row(.offered).progress)
-        XCTAssertEqual(row(.offered).startTitle, "Include older pictures")
-        XCTAssertEqual(row(.offered, narrow: false).cautions, ["The whole source is read again. This can take long."])
-        XCTAssertEqual(row(.offered, note: .wholeSource).cautions, row(.offered, narrow: false, note: .wholeSource).cautions)
-        XCTAssertEqual(
-            row(.offered, note: .mayMissExpired).cautions,
-            ["Pictures the service no longer keeps cannot be fetched."]
-        )
-        XCTAssertEqual(row(.running).progress, "40 pictures checked, 7 added")
-        XCTAssertEqual(row(.done).progress, "Done. 7 pictures added.")
-        XCTAssertEqual(row(.failed).progress, "It stopped before the end. What it brought stays.")
-        XCTAssertNil(row(.running).startTitle)
-        XCTAssertNil(row(.done).startTitle)
-        XCTAssertEqual(row(.failed).startTitle, "Try again")
-        XCTAssertEqual([ContentPassState.offered, .waiting, .running, .done, .failed].map(\.underway), [false, true, true, false, false])
-    }
-
-    func testOnlyAPassReadOnItsOwnCanBeStopped() {
-        func row(_ state: ContentPassState, narrow: Bool) -> OlderPictures {
-            OlderPictures(sourceId: "gmail:a", narrow: narrow, state: state)
-        }
-        for state in [ContentPassState.waiting, .running] {
-            XCTAssertTrue(row(state, narrow: true).canStop)
-            XCTAssertEqual(row(state, narrow: true).cautions, [])
-            XCTAssertFalse(row(state, narrow: false).canStop)
-            XCTAssertEqual(row(state, narrow: false).cautions, ["The whole source is read again. This can take long."])
-        }
-        for state in [ContentPassState.offered, .done, .failed] {
-            XCTAssertFalse(row(state, narrow: true).canStop)
-        }
-    }
-
-    func testAPausedSourceSaysSoAndMissedPicturesCanBeTriedAgain() {
-        func row(_ state: ContentPassState, failed: Int = 0, note: ResyncContentNote? = nil) -> OlderPictures {
-            OlderPictures(sourceId: "gmail:a", narrow: true, state: state, seen: 40, added: 7, failed: failed, paused: true, note: note)
-        }
-        XCTAssertEqual(row(.waiting).progress, "The source is paused. This continues when you resume it.")
-        XCTAssertEqual(row(.running).progress, row(.waiting).progress)
-        XCTAssertEqual(row(.done).progress, "Done. 7 pictures added.")
-        XCTAssertEqual(row(.done, note: .mayMissInline).cautions, [])
-        XCTAssertEqual(row(.done, failed: 1).startTitle, "Try again")
-        XCTAssertEqual(row(.done, failed: 1).cautions, ["1 picture could not be fetched."])
-        XCTAssertEqual(row(.failed, failed: 6, note: .mayMissInline).cautions, [
-            "6 pictures could not be fetched.",
-            "Pictures placed inside the text of a message can be missed.",
-        ])
-        XCTAssertEqual(row(.running, failed: 6).cautions, [])
-    }
-
-    func testReadingOneKindAgainSaysWhatItDoes() {
-        XCTAssertTrue(
-            PictureCopy.onlyDetail(ResyncContentOffer(content: .pictures, narrow: true, note: .mayMissInline), source: "Gmail")
-                .hasSuffix(" Pictures placed inside the text of a message can be missed.")
-        )
-        XCTAssertTrue(
-            PictureCopy.onlyDetail(ResyncContentOffer(content: .pdfs, narrow: true, note: .mayMissExpired), source: "WhatsApp")
-                .hasSuffix(" Files the service no longer keeps cannot be fetched.")
-        )
-        XCTAssertEqual(
-            PictureCopy.onlyDetail(ResyncContentOffer(content: .pictures, narrow: true), source: "Gmail"),
-            "Reads pictures in Gmail again and adds the ones that are missing. \(PictureCopy.nothingDeleted)"
-        )
-        XCTAssertEqual(
-            PictureCopy.onlyDetail(ResyncContentOffer(content: .pdfs, narrow: false), source: "Gmail"),
-            "Reads PDFs in Gmail again and adds the text that is missing. \(PictureCopy.nothingDeleted) \(PictureCopy.wholeSource)"
-        )
+    @MainActor
+    func testAFailedPressIsExplainedForItsOwnSourceUntilTheNextOne() async throws {
+        let offered = listing(#","resyncModes":["in-place"],"resyncContents":[{"content":"pictures","narrow":true}]"#)
+        var client: AdminClient? = try admin(Session(listing("")))
+        let work = PictureWork { client }
+        await work.includeOlder(sourceId)
+        XCTAssertEqual(work.olderFailures, [sourceId: "This could not be started. Try again."])
+        XCTAssertNil(work.failure)
+        XCTAssertTrue(work.asking.isEmpty)
+        client = try admin(Session(offered))
+        await work.includeOlder(sourceId)
+        XCTAssertEqual(work.olderFailures, [:])
     }
 
     // MARK: - Reading one kind of content again

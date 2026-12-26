@@ -69,6 +69,9 @@ struct DesktopPersonDocumentsSection: View {
                             }
                         }
                     }
+                    .environment(\.documentPictures, DocumentPictures(previews: Dictionary(
+                        shown.compactMap { document in document.preview.map { (document.id, $0) } }, uniquingKeysWith: { first, _ in first }
+                    )))
                 }
                 if hasMore {
                     Group {
@@ -148,12 +151,9 @@ struct DesktopPersonDocumentsSection: View {
         let source = document.sourceId.map { store.sourceIdentity($0) }
         return DesktopListRow(
             title: document.title, detail: Self.detail(document, sourceName: source?.name),
-            art: source?.art ?? DesktopIdentityArt(symbol: "doc.text"), action: { open(document) }
+            art: source?.art ?? DesktopIdentityArt(symbol: "doc.text"), documentId: document.id, action: { open(document) }
         ) {
-            HStack(spacing: DesktopDesignTokens.Space.small) {
-                DesktopPersonBubbles(people: document.others, total: document.peopleTotal, open: openPerson)
-                DesktopPreviewThumbnail(preview: document.preview, context: store.apiContext) { EmptyView() }
-            }
+            DesktopPersonBubbles(people: document.others, total: document.peopleTotal, open: openPerson)
         }
         .accessibilityIdentifier("person-document-" + document.id)
     }

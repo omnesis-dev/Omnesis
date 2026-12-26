@@ -21,6 +21,15 @@ extension AdminClient {
         return try decodeOrThrow(ImageCaptionsStatus.self, from: data)
     }
 
+    /// POST `/admin/image-captions/redescribe?only=failed` — retry the pictures
+    /// the model failed on. Only for a gateway that reports `retriesFailed`:
+    /// another ignores the query and describes every picture again.
+    @discardableResult
+    public func retryFailedImages() async throws -> ImageCaptionsStatus {
+        let (data, _) = try await dispatch(method: "POST", path: "/admin/image-captions/redescribe?only=failed", body: nil)
+        return try decodeOrThrow(ImageCaptionsStatus.self, from: data)
+    }
+
     /// Whether the model in use also describes the pictures kept before it.
     public func setDescribeExistingImages(_ describe: Bool) async throws {
         let body = ["inference": ["imageCaptions": ["describeExisting": describe]]]

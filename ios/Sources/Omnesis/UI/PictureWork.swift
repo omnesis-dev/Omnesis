@@ -19,8 +19,10 @@ final class PictureWork {
     /// The sources whose button was just pressed.
     private(set) var asking: Set<String> = []
     private(set) var startingDescriptions = false
-    /// Why the last thing asked for did not happen.
+    /// Why the last thing asked of the descriptions did not happen.
     private(set) var failure: String?
+    /// The same for older pictures, by source.
+    private(set) var olderFailures: [String: String] = [:]
 
     @ObservationIgnored private let client: @MainActor () -> AdminClient?
 
@@ -30,11 +32,17 @@ final class PictureWork {
 
     #if DEBUG
     /// Preview/snapshot seam: the gateway's answers, already read.
-    init(descriptions: ImageCaptionsStatus? = nil, older: [OlderPictures]? = nil, failure: String? = nil) {
+    init(
+        descriptions: ImageCaptionsStatus? = nil,
+        older: [OlderPictures]? = nil,
+        failure: String? = nil,
+        olderFailures: [String: String] = [:]
+    ) {
         client = { nil }
         self.descriptions = descriptions
         self.older = older
         self.failure = failure
+        self.olderFailures = olderFailures
     }
     #endif
 
@@ -60,16 +68,16 @@ final class PictureWork {
 
     /// Describe the pictures kept before the model was chosen as well.
     func includeExisting() async {
-        startingDescriptions = true
-        defer { startingDescriptions = false }
-        await attempt { try await $0.setDescribeExistingImages(true) }
+        await startDescribing { try await $0.setDescribeExistingImages(true) }
         await refresh()
     }
 
     func describeAgain() async {
-        startingDescriptions = true
-        defer { startingDescriptions = false }
-        await attempt { descriptions = try await $0.describeImagesAgain() }
+        await startDescribing { descriptions = try await $0.describeImagesAgain() }
+    }
+
+    func retryFailed() async {
+        await startDescribing { descriptions = try await $0.retryFailedImages() }
     }
 
     func includeOlder(_ sourceId: String) async {
@@ -83,19 +91,28 @@ final class PictureWork {
     private func ask(_ sourceId: String, _ request: (AdminClient) async throws -> Void) async {
         guard asking.insert(sourceId).inserted else { return }
         defer { asking.remove(sourceId) }
-        await attempt(request)
+        olderFailures[sourceId] = nil
+        olderFailures[sourceId] = await problem(with: request)
         await refresh()
     }
 
-    private func attempt(_ request: (AdminClient) async throws -> Void) async {
+    private func startDescribing(_ request: (AdminClient) async throws -> Void) async {
+        startingDescriptions = true
+        defer { startingDescriptions = false }
         failure = nil
+        failure = await problem(with: request)
+    }
+
+    /// Why `request` did not happen; nil when it did.
+    private func problem(with request: (AdminClient) async throws -> Void) async -> String? {
         do {
             guard let client = client() else { throw URLError(.cannotConnectToHost) }
             try await request(client)
+            return nil
         } catch SourceResyncError.notOffered {
-            failure = String(localized: "This could not be started. Try again.")
+            return String(localized: "This could not be started. Try again.")
         } catch {
-            failure = deviceGatewayMessage(error)
+            return deviceGatewayMessage(error)
         }
     }
 }

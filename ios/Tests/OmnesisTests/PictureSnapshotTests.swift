@@ -188,6 +188,21 @@ extension PreviewSnapshotTests {
             name: "picture-description-note",
             size: CGSize(width: 393, height: 620)
         )
+        // Whether a compact note is cut is known once it is on screen.
+        for (scheme, suffix) in [(ColorScheme.dark, ""), (.light, "-light")] {
+            renderInWindow(
+                VStack(alignment: .leading, spacing: 28) {
+                    ImageDescriptionNote(caption: long, compact: true)
+                    ImageDescriptionNote(caption: PreviewMocks.bicycleCaption, compact: true)
+                }
+                .padding()
+                .frame(maxHeight: .infinity, alignment: .top)
+                .background(Theme.bgPrimary),
+                name: "picture-description-compact" + suffix,
+                scheme: scheme,
+                size: CGSize(width: 393, height: 360)
+            )
+        }
     }
 
     // MARK: - Models
@@ -200,14 +215,14 @@ extension PreviewSnapshotTests {
             Form {
                 Section {
                     ForEach(Array(PictureWorkPreview.descriptionStates.enumerated()), id: \.offset) { _, status in
-                        ImageDescriptionProgressRows(status: status)
+                        ImageDescriptionProgressRows(status: status) {}
                     }
                 }
                 .groupedRows()
             }
             .groupedPage(),
             name: "picture-description-states",
-            size: CGSize(width: 393, height: 760)
+            size: CGSize(width: 393, height: 1000)
         )
         snapshot(
             ModelPickerSheet(
@@ -218,15 +233,36 @@ extension PreviewSnapshotTests {
             )
             .environment(store),
             name: "picture-describer-page",
-            size: CGSize(width: 393, height: 2350)
+            size: CGSize(width: 393, height: 2500),
+            ignoresSafeArea: true
         )
+        for (status, name) in [
+            (PictureWorkPreview.ready, "ready"),
+            (ImageCaptionsStatus(state: .off, images: 3410), "off"),
+        ] {
+            snapshot(
+                ModelPickerSheet(
+                    cap: describer,
+                    overview: overview,
+                    pictureWork: PictureWorkPreview.work(status),
+                    currentlyConfigured: status.state != .off
+                )
+                .environment(store),
+                name: "picture-describer-page-\(name)",
+                size: CGSize(width: 393, height: 1000),
+                ignoresSafeArea: true
+            )
+        }
         snapshot(
             Form { OlderPicturesSection(older: PictureWorkPreview.older, work: PictureWorkPreview.work()) }
                 .groupedPage()
                 .environment(store),
             name: "picture-older",
-            size: CGSize(width: 393, height: 1750)
+            size: CGSize(width: 393, height: 1850)
         )
+    }
+
+    func testPictureQuestions() {
         for recipient in ["api.northstar.example", nil] {
             snapshot(
                 DescribePicturesSheet(
@@ -242,7 +278,8 @@ extension PreviewSnapshotTests {
                     onConfirm: { _ in }
                 ),
                 name: "picture-before-describing-\(recipient == nil ? "local" : "remote")",
-                size: CGSize(width: 393, height: 660)
+                size: CGSize(width: 375, height: 667),
+                ignoresSafeArea: true
             )
         }
         let contents = [
@@ -260,7 +297,8 @@ extension PreviewSnapshotTests {
                     onConfirm: { _ in }
                 ),
                 name: "picture-resync-\(picked?.rawValue ?? "everything")",
-                size: CGSize(width: 393, height: 720)
+                size: CGSize(width: 393, height: 820),
+                ignoresSafeArea: true
             )
         }
     }
@@ -293,7 +331,8 @@ extension PreviewSnapshotTests {
                 )
                 .environment(AppStore.preview()),
                 name: "picture-search-page-\(name)",
-                size: CGSize(width: 393, height: older?.isEmpty == false ? 2350 : 1000)
+                size: CGSize(width: 393, height: older?.isEmpty == false ? 2500 : 1100),
+                ignoresSafeArea: true
             )
         }
     }

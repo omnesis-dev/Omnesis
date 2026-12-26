@@ -8,7 +8,7 @@ import SwiftUI
 @available(iOS 17.0, *)
 struct ImageMatchBadge: View {
     var body: some View {
-        Label("Matched by image", systemImage: "photo")
+        Label("Matched by picture", systemImage: "photo")
             .scaledFont(size: 11, weight: .medium)
             .foregroundStyle(Theme.accent)
             .padding(.horizontal, 7)

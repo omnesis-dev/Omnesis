@@ -64,7 +64,7 @@ struct DesktopImageSearch: Decodable, Equatable {
     }
 
     static func count(_ images: Int) -> String {
-        images == 1 ? "1 image" : "\(images.formatted()) images"
+        images == 1 ? "1 picture" : "\(images.formatted()) pictures"
     }
 
     static func size(_ bytes: Int64) -> String {
@@ -73,7 +73,7 @@ struct DesktopImageSearch: Decodable, Equatable {
 }
 
 /// The part of the image search page that other kinds of AI work do not have: its state, reading
-/// every image again, and the small copies the library keeps.
+/// every picture again, and the small copies the library keeps.
 struct DesktopImageSearchSection: View {
     let model: DesktopAISettingsModel
     @Environment(DesktopStore.self) private var store
@@ -134,7 +134,7 @@ struct DesktopImageSearchSection: View {
             let indexing = search.status.state == .indexing
             VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.small) {
                 DesktopStatusCard(kind: indexing ? .working : .ready, title: search.progress ?? "", message: search.notes) {
-                    Button("Read All Images Again") { confirmAgain = true }
+                    Button("Read All Pictures Again") { confirmAgain = true }
                         .buttonStyle(DesktopButtonStyle()).disabled(working != nil)
                         .accessibilityIdentifier("image-search-reembed")
                 }
@@ -144,14 +144,14 @@ struct DesktopImageSearchSection: View {
                         .accessibilityLabel(search.progress ?? "")
                 }
             }
-            .confirmationDialog("Read all images again?", isPresented: $confirmAgain, titleVisibility: .visible) {
+            .confirmationDialog("Read all pictures again?", isPresented: $confirmAgain, titleVisibility: .visible) {
                 Button("Read Again") {
                     run(Self.again, failure: "Omnesis couldn’t start this. Try again.") { try await model.readImagesAgain() }
                 }
                 .accessibilityIdentifier("image-search-reembed-confirm")
             } message: {
                 Text("The model reads every small copy from the beginning. Until it finishes, searches may miss pictures by what "
-                    + "they show. Text search is unaffected.")
+                    + "they show. Text search is unaffected." + (search.status.recipient == nil ? "" : " " + PictureCopy.paidPerPicture))
             }
         }
     }
@@ -159,7 +159,7 @@ struct DesktopImageSearchSection: View {
     private func copies(_ search: DesktopImageSearch) -> some View {
         DesktopSection(
             title: "Small copies",
-            footnote: "Omnesis keeps one small copy of each image, \(DesktopImageSearch.size(search.status.bytes)) in all. "
+            footnote: "Omnesis keeps one small copy of each picture, \(DesktopImageSearch.size(search.status.bytes)) in all. "
                 + "Originals stay where they are."
         ) {
             DesktopRowList(items: search.sources) { copies in
@@ -175,7 +175,7 @@ struct DesktopImageSearchSection: View {
         }
         .accessibilityIdentifier("image-search-copies")
         .confirmationDialog(
-            "Delete the small copies of \(deleting.map { store.sourceIdentity($0.sourceId).name } ?? "this source")?",
+            "Delete the small copies of \(deleting.map { store.sourceFullName($0.sourceId) } ?? "this source")?",
             isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
             titleVisibility: .visible,
             presenting: deleting

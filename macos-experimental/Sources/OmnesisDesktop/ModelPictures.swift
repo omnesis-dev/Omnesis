@@ -25,16 +25,35 @@ enum DesktopImageDescriptions {
         let notes = [
             status.again > 0 ? PictureCopy.againKeeps : nil,
             status.nothing > 0 ? PictureCopy.nothingToSay(status.nothing) : nil,
-            status.failed > 0 ? PictureCopy.couldNotDescribe(status.failed) : nil,
-            status.describeExisting == false ? PictureCopy.newPicturesOnly : nil,
-            status.recipient.map { "Your library sends the small copies to \($0), which runs \(status.model ?? "the model")." },
-            PictureCopy.writtenByAI,
         ].compactMap(\.self)
         return notes.isEmpty ? nil : notes.joined(separator: " ")
     }
+
+    /// How many were described before the model stopped answering, then why it did.
+    static func unavailable(_ status: ImageCaptionsStatus) -> String {
+        [
+            "Your library will try again by itself.",
+            status.images > 0 ? PictureCopy.described(status.described) + "." : nil,
+            status.reason,
+        ].compactMap(\.self).joined(separator: "\n")
+    }
+
+    /// Who else receives the pictures, and how far to trust what is written of them.
+    static func footnote(_ status: ImageCaptionsStatus) -> String {
+        [
+            status.recipient.map { "Your library sends the small copies to \($0), which runs \(status.model ?? "the model")." },
+            PictureCopy.writtenByAI,
+        ].compactMap(\.self).joined(separator: " ")
+    }
+
+    /// Whether the page of `role` offers the pictures from before copies were kept. Nothing would describe them
+    /// while no model does.
+    static func offersOlderPictures(_ role: String, descriptions: ImageCaptionsStatus?) -> Bool {
+        readsPictures(role) && (role != Self.role || descriptions?.state != .off)
+    }
 }
 
-/// How far describing the pictures has got, and describing them all again.
+/// How far describing the pictures has got, what it leaves out, and describing them all again.
 struct DesktopImageDescriptionsSection: View {
     let model: DesktopAISettingsModel
     @State private var confirmAgain = false
@@ -50,6 +69,10 @@ struct DesktopImageDescriptionsSection: View {
                     ProgressView(value: status.fraction)
                         .accessibilityLabel(status.summary)
                 }
+                if status.state != .unavailable { leftOut(status) }
+                Text(DesktopImageDescriptions.footnote(status))
+                    .font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             .confirmationDialog(PictureCopy.describeAgainTitle, isPresented: $confirmAgain, titleVisibility: .visible) {
                 Button(PictureCopy.describeAgainConfirm) { start { try await model.describeImagesAgain() } }.accessibilityIdentifier("image-descriptions-again-confirm")
@@ -63,8 +86,7 @@ struct DesktopImageDescriptionsSection: View {
     private func state(_ status: ImageCaptionsStatus) -> some View {
         if status.state == .unavailable {
             DesktopStatusCard(
-                kind: .attention, title: "Pictures can’t be described right now",
-                message: status.reason ?? "The chosen model isn’t responding."
+                kind: .attention, title: "Pictures can’t be described right now", message: DesktopImageDescriptions.unavailable(status)
             )
             .accessibilityIdentifier("image-descriptions-state")
         } else {
@@ -72,12 +94,7 @@ struct DesktopImageDescriptionsSection: View {
                 kind: status.state == .describing ? .working : .ready, title: status.summary,
                 message: DesktopImageDescriptions.notes(status)
             ) {
-                if status.images > 0 {
-                    if status.describeExisting == false {
-                        Button(PictureCopy.describeExisting) { start { try await model.describeExistingImages() } }
-                            .buttonStyle(DesktopButtonStyle()).disabled(working)
-                            .accessibilityIdentifier("image-descriptions-include-existing")
-                    }
+                if status.canDescribeAgain {
                     Button(PictureCopy.describeAgain) { confirmAgain = true }
                         .buttonStyle(DesktopButtonStyle()).disabled(working)
                         .accessibilityIdentifier("image-descriptions-again")
@@ -85,6 +102,49 @@ struct DesktopImageDescriptionsSection: View {
             }
             .accessibilityIdentifier("image-descriptions-state")
         }
+    }
+
+    /// The pictures without a description, each kind with what can be done about it beside it.
+    @ViewBuilder
+    private func leftOut(_ status: ImageCaptionsStatus) -> some View {
+        let newOnly = status.describeExisting == false && status.images > 0
+        if status.failed > 0 || newOnly {
+            DesktopRowGroup {
+                if status.failed > 0 {
+                    leftOutRow(PictureCopy.couldNotDescribe(status.failed)) {
+                        if status.canRetryFailed {
+                            Button(PictureCopy.tryTheseAgain) { start { try await model.retryFailedDescriptions() } }
+                                .buttonStyle(DesktopButtonStyle()).disabled(working)
+                                .accessibilityIdentifier("image-descriptions-retry-failed")
+                        }
+                    }
+                }
+                if status.failed > 0, newOnly { DesktopRowSeparator() }
+                if newOnly {
+                    leftOutRow("Older pictures are not described", detail: PictureCopy.newPicturesOnly) {
+                        Button(PictureCopy.describeExisting) { start { try await model.describeExistingImages() } }
+                            .buttonStyle(DesktopButtonStyle()).disabled(working)
+                            .accessibilityIdentifier("image-descriptions-include-existing")
+                    }
+                }
+            }
+        }
+    }
+
+    private func leftOutRow(_ title: String, detail: String? = nil, @ViewBuilder action: () -> some View) -> some View {
+        HStack(spacing: DesktopDesignTokens.Space.medium) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(DesktopDesignTokens.Typography.body.weight(.medium))
+                if let detail {
+                    Text(detail).font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary)
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: DesktopDesignTokens.Space.medium)
+            action()
+        }
+        .padding(.horizontal, DesktopDesignTokens.Space.medium).padding(.vertical, 10)
+        .accessibilityElement(children: .contain)
     }
 
     private func start(_ request: @escaping @MainActor () async throws -> Void) {
@@ -107,15 +167,14 @@ struct DesktopOlderPicturesSection: View {
     let model: DesktopAISettingsModel
     @Environment(DesktopStore.self) private var store
     @State private var working: Set<String> = []
-    @State private var problem: String?
+    /// Why the last press in a row did nothing, by source.
+    @State private var problems: [String: String] = [:]
+    /// The source whose question is open: reading it means reading all of it.
+    @State private var askedAbout: OlderPictures?
 
     var body: some View {
         if let older = model.olderPictures {
-            DesktopSection(
-                title: PictureCopy.olderTitle,
-                footnote: older.isEmpty ? PictureCopy.phonesCatchUp : PictureCopy.nothingDeleted + "\n" + PictureCopy.phonesCatchUp
-            ) {
-                if let problem { DesktopInlineNotice(tone: .error, text: problem).accessibilityIdentifier("older-pictures-problem") }
+            DesktopSection(title: PictureCopy.olderTitle, footnote: PictureCopy.phonesCatchUp) {
                 if !older.isEmpty {
                     Text(PictureCopy.olderIntroduction)
                         .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
@@ -124,32 +183,45 @@ struct DesktopOlderPicturesSection: View {
                 }
             }
             .accessibilityIdentifier("older-pictures")
+            .confirmationDialog(
+                PictureCopy.readAllQuestion(askedAbout.map { store.sourceFullName($0.sourceId) } ?? "this source"),
+                isPresented: Binding(get: { askedAbout != nil }, set: { if !$0 { askedAbout = nil } }),
+                titleVisibility: .visible,
+                presenting: askedAbout
+            ) { source in
+                Button(PictureCopy.readAllConfirm) { include(source) }
+            } message: { _ in
+                Text(PictureCopy.readAllMessage)
+            }
         }
     }
 
     private func row(_ source: OlderPictures) -> some View {
-        let identity = store.sourceIdentity(source.sourceId)
-        let account = store.sources.first { $0.id == source.sourceId }.flatMap { store.sourceAccount($0) }
-        return HStack(alignment: .top, spacing: DesktopDesignTokens.Space.medium) {
-            DesktopIdentityIcon(art: identity.art, size: 24)
+        HStack(spacing: DesktopDesignTokens.Space.medium) {
+            DesktopIdentityIcon(art: store.sourceIdentity(source.sourceId).art, size: 24)
             VStack(alignment: .leading, spacing: 2) {
-                Text([identity.name, account].compactMap(\.self).joined(separator: " · "))
+                Text(name(source))
                     .font(DesktopDesignTokens.Typography.body.weight(.medium))
                 VStack(alignment: .leading, spacing: 2) {
                     if let progress = source.progress {
                         Text(progress).foregroundStyle(source.state == .failed ? DesktopTheme.warning : DesktopTheme.secondary)
                     }
                     ForEach(source.cautions, id: \.self) { Text($0) }
+                    if let problem = problems[source.id] {
+                        Text(problem).foregroundStyle(DesktopTheme.danger)
+                    }
                 }
                 .font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary)
             }
             .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: DesktopDesignTokens.Space.medium)
-            if working.contains(source.id) || (source.state == .running && !source.paused) { DesktopActivityIndicator().controlSize(.small) }
+            if working.contains(source.id) || source.isFetching { DesktopActivityIndicator().controlSize(.small) }
             if let title = source.startTitle {
-                button(title, source, named: identity.name) { try await model.includeOlderPictures(sourceId: source.sourceId) }
+                button(title, source) {
+                    if source.asksBeforeStarting { askedAbout = source } else { include(source) }
+                }
             } else if source.canStop {
-                button(PictureCopy.stop, source, named: identity.name) { try await model.stopOlderPictures(sourceId: source.sourceId) }
+                button(PictureCopy.stop, source) { perform(source) { try await model.stopOlderPictures(sourceId: source.sourceId) } }
             }
         }
         .padding(.horizontal, DesktopDesignTokens.Space.medium).padding(.vertical, 10)
@@ -157,24 +229,35 @@ struct DesktopOlderPicturesSection: View {
         .accessibilityIdentifier("older-pictures-row-" + source.sourceId)
     }
 
-    private func button(
-        _ title: String, _ source: OlderPictures, named name: String, action: @escaping @MainActor () async throws -> Void
-    ) -> some View {
-        Button(title) {
-            model.context?.run { _ in
-                working.insert(source.id)
-                problem = nil
-                defer { working.remove(source.id) }
-                do {
-                    try await action()
-                } catch is CancellationError {} catch {
-                    problem = DesktopSettingsError.sentence(error, "Omnesis couldn’t do this for \(name). Try again.")
-                }
+    private func button(_ title: String, _ source: OlderPictures, press: @escaping () -> Void) -> some View {
+        Button(title, action: press)
+            .buttonStyle(DesktopButtonStyle()).disabled(working.contains(source.id))
+            .accessibilityLabel("\(title), \(name(source))")
+            .accessibilityIdentifier("older-pictures-action-" + source.sourceId)
+    }
+
+    /// The source, and whose it is: two of one kind can be listed.
+    private func name(_ source: OlderPictures) -> String {
+        let account = store.sources.first { $0.id == source.sourceId }.flatMap { store.sourceAccount($0) }
+        return [store.sourceIdentity(source.sourceId).name, account].compactMap(\.self).joined(separator: " · ")
+    }
+
+    private func include(_ source: OlderPictures) {
+        perform(source) { try await model.includeOlderPictures(sourceId: source.sourceId) }
+    }
+
+    private func perform(_ source: OlderPictures, _ action: @escaping @MainActor () async throws -> Void) {
+        model.context?.run { _ in
+            working.insert(source.id)
+            problems[source.id] = nil
+            defer { working.remove(source.id) }
+            do {
+                try await action()
+            } catch is CancellationError {} catch {
+                let name = store.sourceIdentity(source.sourceId).name
+                problems[source.id] = DesktopSettingsError.sentence(error, "Omnesis couldn’t do this for \(name). Try again.")
             }
         }
-        .buttonStyle(DesktopButtonStyle()).disabled(working.contains(source.id))
-        .accessibilityLabel("\(title), \(name)")
-        .accessibilityIdentifier("older-pictures-action-" + source.sourceId)
     }
 }
 
@@ -199,7 +282,7 @@ struct DesktopDescribePicturesSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.medium) {
-            Text(recipient.map { "Send small copies of your pictures to \($0)?" } ?? "Use \(model) for image descriptions?").font(DesktopDesignTokens.Typography.section)
+            Text(recipient.map(PictureCopy.sendCopiesQuestion) ?? PictureCopy.useDescriberQuestion(model)).font(DesktopDesignTokens.Typography.section)
                 .fixedSize(horizontal: false, vertical: true)
             if let recipient {
                 Text(PictureCopy.remoteDescriber(recipient))
@@ -210,17 +293,15 @@ struct DesktopDescribePicturesSheet: View {
                 .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             if existing > 0 {
-                Text("Your library already keeps \(existing == 1 ? "1 picture" : "\(existing.formatted()) pictures").")
-                    .font(DesktopDesignTokens.Typography.body)
-                Toggle(PictureCopy.describeExisting, isOn: $describeExisting)
+                Toggle(PictureCopy.describeExisting(existing), isOn: $describeExisting)
                     .accessibilityIdentifier("image-descriptions-existing")
-                Text(PictureCopy.describeExistingHint)
+                Text(recipient == nil ? PictureCopy.describeExistingHint : PictureCopy.describeExistingHint + "\n" + PictureCopy.paidPerPicture)
                     .font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary)
             }
             HStack {
                 Spacer()
                 Button("Cancel", role: .cancel) { dismiss() }.buttonStyle(DesktopButtonStyle())
-                Button("Use \(model)") {
+                Button(recipient == nil ? "Use this model" : "Send copies and use") {
                     dismiss()
                     use(describeExisting)
                 }

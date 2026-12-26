@@ -34,6 +34,7 @@
       "Omnesis/UI/Document*.swift",
       "Omnesis/UI/FileTypeIcon.swift",
       "Omnesis/UI/ImageDescriptionNote.swift",
+      "Omnesis/UI/LinkedDocumentRow.swift",
       "Omnesis/UI/ImageMatch*.swift",
       "Omnesis/UI/Search/",
       "Omnesis/UI/SearchView.swift",

@@ -48,7 +48,7 @@ struct PhotoCopiesStatusLines: Equatable {
         waiting = Self.waiting(tally: tally, hold: hold, network: network)
         guard let imageSearch else {
             gateway = gatewayWasReached
-                ? String(localized: "This gateway cannot search images. Update it to use the small copies.")
+                ? String(localized: "This gateway cannot search pictures. Update it to use the small copies.")
                 : String(localized: "Your gateway cannot be reached.")
             return
         }

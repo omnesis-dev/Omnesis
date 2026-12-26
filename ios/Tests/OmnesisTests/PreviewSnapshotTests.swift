@@ -1899,7 +1899,7 @@ final class PreviewSnapshotTests: XCTestCase {
     /// to a window sized for another display. `ignoresHostSafeArea` lays the
     /// view out across the whole window instead, so a render sized for a
     /// display other than the one the simulator is showing keeps its width.
-    private func renderInWindow(
+    func renderInWindow(
         _ view: some View,
         name: String,
         scheme: ColorScheme = .dark,
