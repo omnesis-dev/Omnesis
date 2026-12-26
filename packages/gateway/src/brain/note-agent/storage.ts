@@ -162,6 +162,15 @@ export function enqueueNewNotes(db: Db, now: number): number {
   return scanNewNotes(db, now, "pending");
 }
 
+/** Schedule a read-only receipt in the capture transaction. The placeholder
+ * remains non-owner text so the mutation and handoff gates also reject it. */
+export function queueShareSummary(db: Db, entryId: string, now: number): void {
+  db.prepare<[number, number, number, string]>(
+    `INSERT INTO note_agent_runs (entry_id, input_text, state, run_after, created_at, updated_at)
+     SELECT id,text,'pending',?,?,? FROM note_entries WHERE id=? AND from_owner=0`,
+  ).run(now, now, now, entryId);
+}
+
 /**
  * Settle a note as skipped as it is captured, in the capture's transaction:
  * the owner has the note agent switched off, so it is never read, however
@@ -243,7 +252,7 @@ export function claimDueNote(db: Db, now: number): NoteAgentRow | null {
     const settledBefore = new Date(now - NOTE_SETTLE_MS).toISOString();
     const transcriptGiveUp = now - NOTE_TRANSCRIPT_WAIT_MS;
     const row = db
-      .prepare<[number, string, string, number, number], DbRow>(
+      .prepare<[number, string, string, number, number, number], DbRow>(
         `SELECT r.* FROM note_agent_runs r
            JOIN note_entries n ON n.id = r.entry_id
           WHERE r.state = 'pending' AND r.run_after <= ?
@@ -253,9 +262,18 @@ export function claimDueNote(db: Db, now: number): NoteAgentRow | null {
             AND (n.updated_at<=? OR (n.updated_at>? AND r.created_at<=?))
             AND (r.created_at <= ? OR NOT EXISTS
                  (SELECT 1 FROM voice_note_transcriptions v WHERE v.note_id = n.id))
+            AND (r.created_at <= ? OR NOT EXISTS
+                 (SELECT 1 FROM note_share_items s WHERE s.note_id = n.id AND (s.pending=1 OR s.dirty=1)))
           ORDER BY r.run_after ASC LIMIT 1`,
       )
-      .get(now, settledBefore, new Date(now).toISOString(), now - NOTE_SETTLE_MS, transcriptGiveUp);
+      .get(
+        now,
+        settledBefore,
+        new Date(now).toISOString(),
+        now - NOTE_SETTLE_MS,
+        transcriptGiveUp,
+        transcriptGiveUp,
+      );
     if (!row) return null;
     const previous = db
       .prepare<[string, number], { input_text: string; receipt_json: string | null }>(

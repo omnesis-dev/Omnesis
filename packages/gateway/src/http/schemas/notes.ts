@@ -206,6 +206,7 @@ const shareItem = z.discriminatedUnion("kind", [
       .max(128)
       .toLowerCase()
       .regex(/^[\w.+-]+\/[\w.+-]+$/),
+    qrText: z.array(z.string().trim().min(1).max(2048)).max(8).optional(),
     keepOriginal: z.boolean().optional(),
     transcribe: z.boolean().optional(),
   }),

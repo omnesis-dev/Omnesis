@@ -86,6 +86,17 @@ test(
       },
       { timeout: 30000, interval: 300 },
     );
+    const summary = await harness.gatewayJson<{ items: { documentId: string }[] }>(
+      "/notes/share/" + id + "?summary=1",
+    );
+    expect(new Set(summary.items.map((item) => item.documentId)).size).toBe(4);
+    for (const item of summary.items) {
+      expect(item.documentId).toBeTruthy();
+      expect(item).not.toHaveProperty("text");
+      expect(
+        (await harness.gatewayFetch("/documents/" + encodeURIComponent(item.documentId))).status,
+      ).toBe(200);
+    }
     expect((await send(id, "Check the supply list")).status).toBe(202);
     expect((await send(id, "Another version")).status).toBe(409);
     const entries = (

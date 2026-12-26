@@ -67,7 +67,7 @@ final class ShareJourneyTests: XCTestCase {
         sender.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         sender.launch()
         let first = openComposer(in: sender, sample: "text")
-        XCTAssertTrue(sender.switches["Enrich this link"].firstMatch.exists, sender.debugDescription)
+        XCTAssertTrue(sender.descendants(matching: .any)["share.enrichment"].firstMatch.exists, sender.debugDescription)
         first.tap()
         first.typeText("Discarded sketch")
         sender.buttons["Cancel"].firstMatch.tap()
@@ -76,12 +76,13 @@ final class ShareJourneyTests: XCTestCase {
 
         let annotation = "Sketchbook exercise"
         let field = openComposer(in: sender)
+        sender.descendants(matching: .any)["share.enrichment"].firstMatch.tap()
+        let linkOnly = sender.buttons["Link only"].firstMatch
+        XCTAssertTrue(linkOnly.waitForExistence(timeout: 5), sender.debugDescription)
+        linkOnly.tap()
         field.tap()
         field.typeText(annotation)
         sender.buttons["Save"].firstMatch.tap()
-        let decline = sender.buttons["Save without enrichment"]
-        XCTAssertTrue(decline.waitForExistence(timeout: 10), sender.debugDescription)
-        decline.tap()
         XCTAssertTrue(field.waitForNonExistence(timeout: 20), sender.debugDescription)
         let link = try await receipt(for: annotation)
         XCTAssertEqual(link["url"] as? String, "https://example.invalid/simulator-share")
@@ -99,7 +100,8 @@ final class ShareJourneyTests: XCTestCase {
         XCTAssertEqual(pdf["hasOriginal"] as? Bool, false)
 
         let photo = openComposer(in: sender, sample: "image")
-        XCTAssertTrue(sender.buttons["Rotate or redact"].exists)
+        XCTAssertFalse(sender.buttons["Rotate or redact"].exists)
+        XCTAssertFalse(sender.buttons["Read QR code as text"].exists)
         XCTAssertFalse(sender.switches["Keep original on gateway"].exists)
         photo.tap()
         photo.typeText("Paint sample")

@@ -44,10 +44,6 @@ final class ShareViewController: UIViewController {
         do {
             let selected = try await ShareProviderLoader(folder: folder).read(inputs)
             try Task.checkCancellation()
-            if let owner, let records = try? ShareAccess.outbox().list(for: owner) {
-                let recent = ShareOutbox.recentTargets(records, adding: selected.parts.count)
-                draft.recent = Array(recent.prefix(5))
-            }
             draft.install(selected, preferences: preferences)
         } catch {
             draft.phase = .unavailable
@@ -67,26 +63,25 @@ final class ShareViewController: UIViewController {
         draft.phase = .saving
         let items = draft.parts
         let annotation = draft.annotation
-        let appendTo = draft.appendTo
+        let choices = draft.rememberedChoices
         operation = Task {
             do {
                 let (outbox, entry) = try await Task.detached(priority: .userInitiated) {
                     let outbox = try ShareAccess.outbox()
                     let sanitized = try items.map { part in
                         try autoreleasepool {
-                            try part.isImage ? ShareImageEditor.cleaned(part) : part
+                            try part.isImage ? ShareImage.cleaned(part) : part
                         }
                     }
-                    let capture = try ShareCapture(appendTo: appendTo, annotation: annotation, items: sanitized)
+                    let capture = try ShareCapture(annotation: annotation, items: sanitized)
                     guard try access.read().shareOwner == owner else { throw ShareError.ownerChanged }
-                    return try (outbox, outbox.enqueue(capture, owner: owner))
+                    let entry = try outbox.enqueue(capture, owner: owner)
+                    if !choices.isEmpty, var settings = try? access.preferences() {
+                        settings.remember(choices)
+                        try? access.save(settings)
+                    }
+                    return (outbox, entry)
                 }.value
-                if var settings = try? access.preferences(),
-                   !draft.remember.isEmpty || (draft.acknowledged && !settings.acknowledged) {
-                    settings.acknowledged = settings.acknowledged || draft.acknowledged
-                    settings.rules.merge(draft.remember) { _, latest in latest }
-                    try? access.save(settings)
-                }
                 try? FileManager.default.removeItem(at: folder)
                 do {
                     try await ShareTransport(access: access).deliver(entry, in: outbox, timeout: 6)

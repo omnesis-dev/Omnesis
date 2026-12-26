@@ -422,7 +422,7 @@ export const getNotesHistory = ({ limit = NOTES_HISTORY_PAGE_SIZE, cursor, day }
   request("GET", "/notes/history", { query: { limit, cursor, day } });
 
 export const getSharedItems = (id) =>
-  request("GET", `/notes/share/${encodeURIComponent(id)}`, { cache: "no-store" });
+  request("GET", `/notes/share/${encodeURIComponent(id)}?summary=1`, { cache: "no-store" });
 export const enrichSharedItem = (id, index) =>
   request("POST", `/notes/share/${encodeURIComponent(id)}/enrich`, { body: { index, enrich: "full" } });
 

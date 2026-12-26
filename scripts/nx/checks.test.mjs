@@ -195,7 +195,7 @@ describe("Nx change selection", () => {
       const suite = `packages/collector/src/e2e/${file}.e2e.test.ts`;
       expect(bundleTestArgs("ingestion-providers", [suite])).toEqual([suite]);
     }
-    expect(behavioralBundles(["ios/Sources/Omnesis/Share/ShareImageEditor.swift"])).toEqual(
+    expect(behavioralBundles(["ios/Sources/Omnesis/Share/ShareImage.swift"])).toEqual(
       expect.arrayContaining(["ios-snapshot", "ios-e2e"]),
     );
     expect(

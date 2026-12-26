@@ -62,7 +62,6 @@ enum PreviewMocks {
     static var shareRecording: ShareDraft {
         let draft = shareDraft()
         draft.annotation = "Keep the closing comments from the workshop."
-        draft.recent = [shares[1]]
         draft.parts = [
             SharePart(
                 kind: .file,
@@ -96,25 +95,56 @@ enum PreviewMocks {
             created: Date(timeIntervalSince1970: queued ? 1_755_518_000 : 1_755_500_000),
             boundary: UUID().uuidString,
             count: 2,
-            appendTo: queued ? UUID().uuidString : nil,
-            status: queued ? nil : "ready",
-            refusal: queued ? 409 : nil
+            status: queued ? nil : "ready"
         )
     }
 
+    static let sharedNote = NoteEntry(
+        id: shares[1].id,
+        day: "2026-01-12",
+        capturedAt: "2026-01-12T14:05:00Z",
+        updatedAt: "2026-01-12T14:05:00Z",
+        text: "Compare the shelf widths before ordering.",
+        surface: "ios-share",
+        deviceId: "demo"
+    )
+
     static let shareReceipt = ShareReceipt(
         id: shares[1].id,
-        status: "partial",
+        status: "ready",
         items: [
             .init(
-                kind: "file",
-                name: "Studio measurements.pdf",
-                status: "ready",
-                text: "Wall width 180 cm. Shelf width 85 cm.",
-                hasOriginal: true
+                kind: "file", name: "Studio measurements.pdf", status: "ready", hasOriginal: true,
+                mimeType: "application/pdf", documentId: "demo-plan", title: "Studio measurements", size: 614_400
             ),
-            .init(kind: "file", name: "Shelf dimensions.jpg", status: "no-text"),
-            .init(kind: "url", name: "Assembly instructions", status: "ready", url: "https://example.org/instructions"),
+            .init(
+                kind: "file", name: "Shelf dimensions.jpg", status: "ready",
+                mimeType: "image/jpeg", documentId: "demo-shelf", title: "Wall A · Shelf dimensions", size: 85616
+            ),
+            .init(
+                kind: "url", name: "Assembly instructions", status: "ready", url: "https://example.org/instructions",
+                documentId: "demo-assembly", title: "Fitting the wall brackets", enrich: "full", refreshState: "unchanged"
+            ),
+        ]
+    )
+
+    static let shareProgress = ShareReceipt(
+        id: shares[1].id,
+        status: "pending",
+        items: [
+            .init(kind: "file", name: "Studio measurements.pdf", status: "pending", mimeType: "application/pdf", size: 614_400),
+            .init(
+                kind: "url", name: "Lighting guide", status: "ready", url: "https://example.org/light",
+                documentId: "demo-light", enrich: "off"
+            ),
+            .init(
+                kind: "url", name: "Assembly instructions", status: "ready", url: "https://example.org/instructions",
+                documentId: "demo-assembly", enrich: "metadata"
+            ),
+            .init(
+                kind: "url", name: "Workshop manual", status: "failed", url: "https://example.org/workshop",
+                documentId: "demo-workshop", enrich: "full", refreshState: "failed"
+            ),
         ]
     )
 

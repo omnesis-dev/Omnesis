@@ -27,6 +27,55 @@ final class ShareCaptureTests: XCTestCase {
         try FileManager.default.removeItem(at: root)
     }
 
+    func testQRTextOnlyOnImagesAndBoundedByUTF16() throws {
+        var item = SharePart(kind: .file, value: "sample.png", source: root, mimeType: "image/png")
+        item.qrText = Array(repeating: "example", count: 9)
+        XCTAssertThrowsError(try JSONEncoder().encode(item))
+        item.qrText = [String(repeating: "🟢", count: 1025)]
+        XCTAssertThrowsError(try JSONEncoder().encode(item))
+        item.qrText = [" "]
+        XCTAssertThrowsError(try JSONEncoder().encode(item))
+        item.mimeType = "application/pdf"
+        item.value = "sample.pdf"
+        let wire = try XCTUnwrap(String(data: JSONEncoder().encode(item), encoding: .utf8))
+        XCTAssertFalse(wire.contains("qrText"))
+    }
+
+    func testSharedDocumentTitleAndLinkActions() {
+        var link = ShareReceipt.Item(kind: "url", name: "example.org", status: "ready", url: "https://example.org/watch", enrich: "off")
+        XCTAssertEqual(link.action, .enrich)
+        link.enrich = "metadata"
+        XCTAssertEqual(link.action, .expand)
+        XCTAssertEqual(link.actionDepth, .full)
+        link.refreshState = "failed"
+        XCTAssertEqual(link.action, .retry)
+        XCTAssertEqual(link.actionDepth, .metadata)
+        link.enrich = "full"
+        link.refreshState = "unchanged"
+        XCTAssertEqual(link.action, .refresh)
+        XCTAssertEqual(link.stateLabel, "Up to date")
+        link.refreshState = "updated"
+        XCTAssertEqual(link.stateLabel, "Content updated")
+        link.url = "https://example.org/?token=private"
+        XCTAssertNil(link.action)
+        let file = ShareReceipt.Item(kind: "file", name: "receipt.jpg", status: "ready", documentId: "child", title: "Studio sizes")
+        let note = NoteEntry(
+            id: "parent",
+            day: "2026-01-01",
+            capturedAt: "",
+            updatedAt: "",
+            text: "Shared item",
+            surface: "android-share",
+            deviceId: nil
+        )
+        let receipt = ShareReceipt(id: note.id, status: "ready", items: [file])
+        XCTAssertEqual(file.displayTitle, "Studio sizes")
+        XCTAssertNil(note.annotation(for: receipt))
+        XCTAssertEqual(note.annotation(for: nil), "Shared item")
+        XCTAssertNotEqual(file.documentId, note.id)
+        XCTAssertNil(file.action)
+    }
+
     func testMultipleRepresentationsKeepProvenanceAndIndependentSelection() throws {
         let text = "See https://example.org/book?t=83 or https://example.org/art and https://example.org/art"
         var parts = try SharePart.fromText(text)
@@ -256,6 +305,11 @@ extension ShareCaptureTests {
         try await delivery.deliver(entry, in: outbox)
         let receipt = try await delivery.receipt(entry)
         XCTAssertEqual(receipt.id, parent)
+        let preview = ShareTransport(access: access) { request, _ in
+            XCTAssertEqual(request.url?.query, "summary=1")
+            return try Self.response(request, id: parent)
+        }
+        _ = try await preview.receipt(entry, summary: true)
         try await delivery.enrich(entry, index: 0, depth: .full)
         XCTAssertEqual(try outbox.list(for: owner).first?.pending, false)
     }
@@ -294,22 +348,6 @@ extension ShareCaptureTests {
         }
         try await delivery.deliver(next, in: outbox)
         XCTAssertFalse(FileManager.default.fileExists(atPath: outbox.body(for: next).path))
-    }
-
-    func testRecentTargetsCountSuccessfulAppendsAndExcludeFullNotes() throws {
-        let owner = try XCTUnwrap(credential().shareOwner)
-        let outbox = try ShareOutbox(root: root)
-        let parts = try SharePart.fromText("Text")
-        let parent = try outbox.enqueue(ShareCapture(annotation: "", items: parts), owner: owner)
-        let capture = try ShareCapture(appendTo: parent.id, annotation: "", items: parts)
-        let child = try outbox.enqueue(capture, owner: owner)
-        let receipt = ShareReceipt(id: parent.id, status: "ready")
-        try outbox.update(parent, receipt: receipt)
-        XCTAssertEqual(try ShareOutbox.recentTargets(outbox.list(for: owner), adding: 15).first?.count, 1)
-        try outbox.update(child, receipt: receipt)
-        let records = try outbox.list(for: owner)
-        XCTAssertEqual(ShareOutbox.recentTargets(records, adding: 14).map(\.count), [2])
-        XCTAssertTrue(ShareOutbox.recentTargets(records, adding: 15).isEmpty)
     }
 
     func testFilesAreCopiedBeforeTemporaryProviderDisappears() throws {

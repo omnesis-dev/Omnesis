@@ -135,6 +135,12 @@ test("manual enrichment refuses private targets, keeps URL and never grants impo
     from_owner: 0,
   });
   expect(
+    db.prepare("SELECT input_text,state FROM note_agent_runs WHERE entry_id=?").get(id),
+  ).toEqual({
+    input_text: "Shared item",
+    state: "pending",
+  });
+  expect(
     (await request("/" + id + "/enrich", "POST", JSON.stringify({ index: 0, enrich: "metadata" })))
       .status,
   ).toBe(202);

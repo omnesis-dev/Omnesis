@@ -56,7 +56,9 @@ export function mountShareRoutes(app: RouteApp, service: ShareService, canGrow?:
       return c.json(await service.accept(parsed.data, files, c.get("auth").deviceId), 202);
     },
   );
-  app.get("/notes/share/:id", scope.admin(), (c) => c.json(service.receipt(c.req.param("id"))));
+  app.get("/notes/share/:id", scope.admin(), (c) =>
+    c.json(service.receipt(c.req.param("id"), c.req.query("summary") === "1")),
+  );
   app.post("/notes/share/:id/enrich", scope.admin(), bodyLimit({ maxSize: 1024 }), async (c) => {
     if (!isLoopbackRequest(c) && limiter.consume(credentialRateLimitKey(c)))
       throw new HttpError(429, "RATE_LIMITED", "Too many captures");

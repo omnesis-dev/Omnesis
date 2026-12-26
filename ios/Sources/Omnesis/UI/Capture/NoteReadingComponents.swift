@@ -8,16 +8,33 @@ import SwiftUI
 @available(iOS 17.0, *)
 struct NoteHistoryRow: View {
     let note: NoteEntry
+    @State var receipt: ShareReceipt?
+    @State private var loaded = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-            Text(note.text)
-                .font(.body.weight(.medium))
-                .lineSpacing(3)
-                .foregroundStyle(Theme.textPrimary)
-                .lineLimit(3)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            if let annotation = note.annotation(for: receipt) {
+                Text(verbatim: annotation)
+                    .font(.body.weight(.medium))
+                    .lineSpacing(3)
+                    .foregroundStyle(Theme.textPrimary)
+                    .lineLimit(3)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if let first = receipt?.items?.first {
+                HStack(spacing: Theme.Spacing.sm) {
+                    ShareItemIcon(item: first)
+                    Text(verbatim: first.displayTitle)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Theme.textPrimary)
+                        .lineLimit(2)
+                        .truncationMode(.middle)
+                    if let count = receipt?.items?.count, count > 1 {
+                        Text(verbatim: "+\(count - 1)").font(.subheadline).foregroundStyle(Theme.textSecondary)
+                    }
+                }
+            }
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text([note.capturedLabel, note.surfaceLabel].compactMap { $0 }.joined(separator: " · "))
                     .font(.caption).foregroundStyle(Theme.textSecondary)
@@ -43,7 +60,14 @@ struct NoteHistoryRow: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .font(.caption)
-            } else if note.transcription != "pending" {
+            }
+            if receipt?.status == "pending" {
+                ProgressView("Processing shared items…")
+                    .controlSize(.small).font(.caption).foregroundStyle(Theme.textSecondary)
+            } else if receipt?.status == "partial" {
+                Label("Some items need attention", systemImage: "exclamationmark.circle")
+                    .font(.caption).foregroundStyle(Theme.warning)
+            } else if note.transcription != "pending", note.agent?.receipt == nil, receipt == nil {
                 Label(note.statusLabel, systemImage: "checkmark.circle")
                     .font(.caption).foregroundStyle(Theme.textSecondary)
             }
@@ -63,6 +87,30 @@ struct NoteHistoryRow: View {
         }
         .contentShape(RoundedRectangle(cornerRadius: Theme.Radius.large))
         .fixedSize(horizontal: false, vertical: true)
+        .task(id: note.id) {
+            if receipt != nil, !loaded { return }
+            loaded = true
+            guard note.hasSharedItems, let entry = ShareOutbox.Entry.history(id: note.id),
+                  let access = ShareAccess.current else { return }
+            let client = ShareTransport(access: access)
+            do {
+                repeat {
+                    var result = try await client.receipt(entry, summary: true)
+                    // Retain only the row preview while scrolling, never whole transcripts.
+                    result.items = result.items?.map { item in
+                        var summary = item
+                        summary.title = item.displayTitle
+                        summary.text = nil
+                        return summary
+                    }
+                    receipt = result
+                    if result.status != "pending" { return }
+                    try await Task.sleep(for: .seconds(5))
+                } while !Task.isCancelled
+            } catch {
+                if !Task.isCancelled { receipt = nil }
+            }
+        }
     }
 }
 
@@ -158,6 +206,10 @@ struct NoteResponseCard: View {
 }
 
 #if DEBUG
+#Preview("Shared note row") {
+    NoteHistoryRow(note: PreviewMocks.sharedNote, receipt: PreviewMocks.shareReceipt).padding()
+}
+
 #Preview("Note reading surfaces") {
     ScrollView {
         VStack(spacing: Theme.Spacing.md) {

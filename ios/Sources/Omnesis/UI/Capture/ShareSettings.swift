@@ -2,7 +2,6 @@
 // Copyright (c) 2026 Adrien Conrath
 
 #if os(iOS)
-import QuickLook
 import SwiftUI
 
 extension SettingsView {
@@ -42,24 +41,33 @@ struct ShareSettings: View {
                 }
                 Picker("Include", selection: $settings.depth) {
                     Text(String(localized: "Metadata")).tag(SharePreferences.Depth.metadata)
-                    Text(String(localized: "Full text")).tag(SharePreferences.Depth.full)
+                    Text(String(localized: "Full content")).tag(SharePreferences.Depth.full)
                 }
             } header: { Text(String(localized: "Default for this iPhone")) } footer: {
-                Text(String(localized: """
-                You can change each link before saving. Enrichment reveals the link and your gateway’s IP address to the site. \
-                Full text can include articles and captions.
-                """))
+                Text(String(localized: "When you change what to include, Omnesis remembers your choice for that site."))
             }
             .groupedRows()
 
             if !settings.rules.isEmpty {
                 Section("Site preferences") {
                     ForEach(settings.rules.keys.sorted(), id: \.self) { host in
-                        Picker(host, selection: $settings.rules[host]) {
-                            Text(String(localized: "Use default")).tag(SharePreferences.Policy?.none)
-                            Text(String(localized: "Always enrich")).tag(Optional(SharePreferences.Policy.always))
-                            Text(String(localized: "Ask each time")).tag(Optional(SharePreferences.Policy.ask))
-                            Text(String(localized: "Never enrich")).tag(Optional(SharePreferences.Policy.never))
+                        LabeledContent(host) {
+                            Menu {
+                                Button("Use default") {
+                                    settings.rules[host] = nil
+                                    settings.depths?[host] = nil
+                                }
+                                ForEach(ShareLinkChoice.allCases, id: \.self) { option in
+                                    Button(option.label) {
+                                        settings.rules[host] = option == .off ? .never : .always
+                                        if settings.depths == nil { settings.depths = [:] }
+                                        settings.depths?[host] = option == .off ? nil : option == .full ? .full : .metadata
+                                    }
+                                }
+                            } label: {
+                                Text(siteLabel(host))
+                                    .frame(minHeight: Theme.tapTarget)
+                            }
                         }
                     }
                 }
@@ -117,6 +125,14 @@ struct ShareSettings: View {
             }
         } message: { _ in
             Text(String(localized: "An upload already in progress can still reach the gateway. Check Notes to delete any saved copy."))
+        }
+    }
+
+    private func siteLabel(_ host: String) -> String {
+        switch settings.rules[host] {
+        case .never: ShareLinkChoice.off.label
+        case .ask: String(localized: "Ask each time")
+        default: (settings.depths?[host] ?? settings.depth) == .full ? ShareLinkChoice.full.label : ShareLinkChoice.metadata.label
         }
     }
 
@@ -182,126 +198,6 @@ struct ShareSettings: View {
             entries = []
             unavailable = true
         }
-    }
-}
-
-struct ShareDetails: View {
-    let entry: ShareOutbox.Entry
-    @State var receipt: ShareReceipt?
-    @State private var error: Error?
-    @State private var original: URL?
-    @State private var progress = false
-    @State private var confirm: Int?
-    @State private var revision = 0
-
-    var body: some View {
-        List {
-            if let error {
-                GatewayErrorView(context: "load shared items", error: error) {
-                    revision += 1
-                }.frame(minHeight: GatewayErrorView.minScrollHeight)
-            } else if let receipt {
-                ForEach(Array((receipt.items ?? []).enumerated()), id: \.offset) { index, item in
-                    Section {
-                        Label(item.name, systemImage: item.kind == "url" ? "link" : "doc.text").font(.headline)
-                        if let words = item.text, !words.isEmpty {
-                            Text(verbatim: words).textSelection(.enabled)
-                        }
-                        if let target = item.url.flatMap(SharePart.webLink) {
-                            if let time = item.offsetSeconds {
-                                Label(SharePreviewDetails.marker(time), systemImage: "timer")
-                            }
-                            Link("Open link", destination: target)
-                            Button("Enrich this link") { confirm = index }.disabled(progress || item.status == "pending")
-                        }
-                        if item.hasOriginal == true {
-                            Button("View original") { Task { await show(item, at: index) } }.disabled(progress)
-                        }
-                    } header: {
-                        Text(Self.label(item.status))
-                    }
-                    .groupedRows()
-                }
-            } else {
-                ProgressView("Loading shared items…")
-            }
-        }
-        .groupedPage(startsWithHeading: true)
-        .navigationTitle("Shared items")
-        .navigationBarTitleDisplayMode(.inline)
-        .quickLookPreview($original)
-        .onChange(of: original) { old, _ in
-            if let old { try? FileManager.default.removeItem(at: old) }
-        }
-        .onDisappear {
-            if let original { try? FileManager.default.removeItem(at: original) }
-        }
-        .confirmationDialog(
-            "Visit this website?",
-            isPresented: Binding(
-                get: { confirm != nil },
-                set: { if !$0 { confirm = nil } }
-            ),
-            presenting: confirm
-        ) { index in
-            Button("Metadata only") { Task { await enrich(index, depth: .metadata) } }
-            Button("Full text") { Task { await enrich(index, depth: .full) } }
-        } message: { _ in
-            Text(String(localized: "The website will see the link and your gateway’s IP address."))
-        }
-        .task(id: revision) {
-            if receipt != nil, revision == 0 { return }
-            error = nil
-            do {
-                repeat {
-                    let result = try await client().receipt(entry)
-                    self.receipt = result
-                    if result.status != "pending" { break }
-                    try await Task.sleep(for: .seconds(5))
-                } while !Task.isCancelled
-            } catch {
-                if !Task.isCancelled { self.error = error }
-            }
-        }
-    }
-
-    private static func label(_ status: String) -> String {
-        switch status {
-        case "pending": "Processing"
-        case "ready": "Saved"
-        case "partial": "Some text was unavailable"
-        case "no-text": "No text found"
-        case "unavailable": "Extraction unavailable"
-        case "blocked": "Lookup blocked"
-        default: "Extraction failed"
-        }
-    }
-
-    private func client() throws -> ShareTransport {
-        guard let access = ShareAccess.current else { throw ShareError.unavailable }
-        return ShareTransport(access: access)
-    }
-
-    private func enrich(_ index: Int, depth: SharePreferences.Depth) async {
-        progress = true
-        defer { progress = false }
-        do {
-            try await client().enrich(entry, index: index, depth: depth)
-            revision += 1
-        } catch { self.error = error }
-    }
-
-    private func show(_ item: ShareReceipt.Item, at index: Int) async {
-        progress = true
-        defer { progress = false }
-        do {
-            let bytes = try await client().original(entry, index: index)
-            let suffix = (item.name as NSString).pathExtension
-            let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-                .appendingPathExtension(suffix.allSatisfy(\.isLetter) && suffix.count <= 10 ? suffix : "bin")
-            try bytes.write(to: file, options: .completeFileProtection)
-            original = file
-        } catch { self.error = error }
     }
 }
 

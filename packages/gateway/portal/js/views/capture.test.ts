@@ -339,22 +339,30 @@ describe("day headings", () => {
 });
 
 describe("note history", () => {
-  test("loads shared evidence on demand and renders untrusted text literally", async () => {
-    getNotesHistory.mockResolvedValue({ entries: [noteEntry({ id: "n1", surface: "ios-share" })], pageInfo: { hasMore: false } });
-    getSharedItems.mockResolvedValue({ items: [{ name: "Reference", kind: "url", status: "ready", text: "<script>test</script>" }] });
+  test("opens individual shared documents and refreshes safely from the attachment menu", async () => {
+    getNotesHistory.mockResolvedValue({ entries: [noteEntry({ id: "n1", surface: "ios-share", text: "Shared item" })], pageInfo: { hasMore: false } });
+    const item = { name: "example.org", title: "<script>test</script>", kind: "url", status: "ready", documentId: "doc/1", enrich: "full" };
+    getSharedItems.mockResolvedValueOnce({ items: [item] }).mockResolvedValue({ items: [{ ...item, refreshState: "unchanged" }] });
     await act(async () => {
       render(null, host);
       render(h(CaptureView, {}), host);
     });
     await act(async () => {});
-    expect(getSharedItems).not.toHaveBeenCalled();
-    await click("Shared items ▾");
+    await act(async () => { await Promise.resolve(); });
     expect(getSharedItems).toHaveBeenCalledWith("n1");
-    expect(host.querySelector(".shared-item-body")?.textContent).toBe("<script>test</script>");
-    expect(host.querySelector(".shared-item-body script")).toBeNull();
-    await click("Visit site and enrich link");
+    const tile = host.querySelector(".shared-item") as HTMLElement;
+    expect(tile.querySelector("a")?.getAttribute("href")).toBe("/portal/doc/doc%2F1");
+    expect(tile.querySelector("strong")?.textContent).toBe("<script>test</script>");
+    expect(tile.querySelector("script")).toBeNull();
+    expect(host.querySelector(".note-item-text")).toBeNull();
+    await withRowMenu(tile, async () => {
+      const button = tile.querySelector('[role="menuitem"]') as HTMLElement;
+      expect(button.textContent).toContain("Refresh content");
+      await act(async () => { button.dispatchEvent(new parsed.window.Event("click", { bubbles: true })); });
+    });
     expect(enrichSharedItem).toHaveBeenCalledWith("n1", 0);
     expect(getSharedItems).toHaveBeenCalledTimes(2);
+    expect(tile.textContent).toContain("No changes");
   });
   test("lists newest first under day headers and loads more without duplicates", async () => {
     getNotesHistory.mockImplementation(async ({ cursor }: { cursor?: string }) => {

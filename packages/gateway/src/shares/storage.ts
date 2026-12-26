@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { assertNever } from "@omnesis/core";
+import { assertNever, attachmentDocumentIds } from "@omnesis/core";
+import { queueShareSummary } from "../brain/note-agent/storage.js";
 import {
   getNoteEntry,
   updateNoteEntryText,
@@ -20,6 +21,7 @@ export interface Result {
   pages?: number;
   extra?: Record<string, unknown>;
   fetchedAt?: string;
+  refreshState?: "updated" | "unchanged" | "failed";
 }
 export interface NewItem {
   item: ShareItem;
@@ -44,6 +46,7 @@ export interface StoredItem {
   hasOriginal: boolean;
   result: Result | null;
   pending: boolean;
+  dirty: number;
   revision: number;
 }
 export type ShareWrite =
@@ -111,8 +114,7 @@ export function writeShare(db: Db, change: ShareWrite): boolean {
             // Only replace the untouched, server-generated placeholder. Later
             // edits may have revoked provenance and must never be promoted.
             const placeholder =
-              target.updatedAt === target.capturedAt &&
-              db.prepare("SELECT 1 FROM note_entries WHERE id=? AND from_owner=0").get(id);
+              target.updatedAt === target.capturedAt && isSharePlaceholder(target.text);
             if (placeholder) db.prepare("UPDATE note_entries SET from_owner=1 WHERE id=?").run(id);
             const next = !placeholder ? target.text + "\n\n" + entry.text : entry.text;
             if (next.length > 8192) return false;
@@ -121,7 +123,12 @@ export function writeShare(db: Db, change: ShareWrite): boolean {
               enabled: !entry.noteAgentOff,
             });
           }
-        } else if (!insertNoteEntry(db, entry)) return false;
+        } else {
+          if (!insertNoteEntry(db, entry)) return false;
+          if (!entry.fromOwner && !entry.noteAgentOff) {
+            queueShareSummary(db, id, Date.parse(entry.receivedAt ?? entry.capturedAt));
+          }
+        }
         db.prepare("INSERT INTO note_shares(operation_id,note_id,digest) VALUES(?,?,?)").run(
           entry.id,
           id,
@@ -179,7 +186,7 @@ export function writeShare(db: Db, change: ShareWrite): boolean {
 }
 
 const select = `SELECT item_key AS key,note_id AS noteId,position,day,captured_at AS capturedAt,
- name,mime_type AS mimeType,size,item,secret,original IS NOT NULL AS hasOriginal,result,pending,revision FROM note_share_items`;
+ name,mime_type AS mimeType,size,item,secret,original IS NOT NULL AS hasOriginal,result,pending,dirty,revision FROM note_share_items`;
 type Row = Omit<StoredItem, "item" | "result" | "hasOriginal" | "pending"> & {
   item: string;
   result: string | null;
@@ -233,7 +240,7 @@ export function shareDigest(db: Db, id: string) {
 }
 
 // Small marker rows only. Never pull the original or transcript into a
-// day projection or through the owner's note-agent input.
+// day projection.
 export function dayAttachments(db: Db, day: string) {
   return db
     .prepare<
@@ -253,4 +260,20 @@ export function dayAttachments(db: Db, day: string) {
     )
     .all(day)
     .map(({ extracted, ...item }) => ({ ...item, extracted: !!extracted }));
+}
+
+export function shareExternalId(row: { day: string; key: string }) {
+  return attachmentDocumentIds(row.day, row.key)[0]!;
+}
+
+export function shareDocumentId(db: Db, row: StoredItem) {
+  return db
+    .prepare<[string], { id: string }>(
+      "SELECT id FROM documents WHERE provider_id='system' AND source_id='omnesis-notes' AND external_id=?",
+    )
+    .get(shareExternalId(row))?.id;
+}
+
+export function isSharePlaceholder(text: string) {
+  return /^Shared (?:item|\d+ items)$/.test(text);
 }

@@ -3,12 +3,7 @@
 
 import { createHash, randomUUID } from "node:crypto";
 import { join } from "node:path";
-import {
-  ATTACHMENT_PART_CHARS,
-  attachmentDocumentIds,
-  buildAttachmentDocuments,
-  createLogger,
-} from "@omnesis/core";
+import { ATTACHMENT_PART_CHARS, buildAttachmentDocuments, createLogger } from "@omnesis/core";
 import { redactSecrets } from "@omnesis/provider-web/redact-secrets";
 import { ProviderId, SourceId, type DocumentInput } from "@omnesis/types";
 import { BadRequestError, HttpError } from "../http/errors.js";
@@ -23,6 +18,8 @@ import { extractItem, type ExtractionDeps } from "./extract.js";
 import { classifyUpload } from "./file-policy.js";
 import { ShareStaging } from "./staging.js";
 import {
+  shareExternalId,
+  shareDocumentId,
   nextItem,
   nextRemoval,
   readItems,
@@ -49,9 +46,6 @@ export interface ShareDeps extends ExtractionDeps {
 }
 function missing(): never {
   throw new HttpError(404, "SHARE_NOT_FOUND", "Share not found");
-}
-function documentId(day: string, key: string) {
-  return attachmentDocumentIds(day, key)[0]!;
 }
 function documentFor(row: StoredItem): DocumentInput {
   const result = row.result!;
@@ -89,7 +83,7 @@ function documentFor(row: StoredItem): DocumentInput {
     },
   )[0]!;
   // A daily document can contain several deliberate shares of the same file.
-  const externalId = documentId(row.day, row.key);
+  const externalId = shareExternalId(row);
   return {
     ...doc,
     externalId,
@@ -135,7 +129,14 @@ export class ShareService {
           const retain = !!item.keepOriginal && !mimeType.startsWith("image/");
           const row: NewItem = {
             key,
-            item: { ...item, mimeType, keepOriginal: retain },
+            item: {
+              ...item,
+              mimeType,
+              keepOriginal: retain,
+              qrText: mimeType.startsWith("image/")
+                ? item.qrText?.map((value) => redactSecrets(value))
+                : undefined,
+            },
             name: item.name,
             mimeType,
             size: file.size,
@@ -172,7 +173,7 @@ export class ShareService {
         deviceId,
         text: annotation || (items.length === 1 ? "Shared item" : `Shared ${items.length} items`),
         fromOwner: !!annotation,
-        noteAgentOff: !!annotation && this.deps.noteAgentEnabled?.() === false,
+        noteAgentOff: this.deps.noteAgentEnabled?.() === false,
       };
       const hash = digest.digest("hex");
       committed = await this.deps.writer.writeShare({
@@ -196,14 +197,25 @@ export class ShareService {
       if (!committed) await Promise.all(items.map((row) => this.staging.discard(row.key)));
     }
   }
-  receipt(id: string) {
+  receipt(id: string, summary = false) {
     const rows = readItems(this.deps.db, id);
     if (!rows.length) missing();
     const items = rows.map((r) => ({
       kind: r.item.kind,
       name: r.name,
-      status: r.pending ? "pending" : r.result?.status,
-      text: r.result?.text,
+      size: r.size,
+      title:
+        r.result?.title ||
+        (r.item.kind === "url"
+          ? r.item.title
+          : r.item.kind === "text"
+            ? r.item.text.trim().slice(0, 120).split(/\r?\n/, 1)[0]?.toWellFormed()
+            : undefined),
+      enrich: r.item.kind === "url" ? r.item.enrich : undefined,
+      documentId: shareDocumentId(this.deps.db, r),
+      refreshState: r.pending ? undefined : r.result?.refreshState,
+      status: r.pending || r.dirty ? "pending" : r.result?.status,
+      text: summary ? undefined : r.result?.text,
       hasOriginal: r.hasOriginal,
       mimeType: r.mimeType,
       url: r.item.kind === "url" ? r.item.url : undefined,
@@ -255,7 +267,7 @@ export class ShareService {
       if (removal) {
         try {
           await this.staging.discard(removal.key);
-          await this.deps.remove([documentId(removal.day, removal.key)]);
+          await this.deps.remove([shareExternalId(removal)]);
           await writer.writeShare({ op: "removed", key: removal.key });
         } catch {
           deferred.push(removal.key);
@@ -301,8 +313,39 @@ export class ShareService {
         this.active = undefined;
       }
       if (this.stopped) return;
-      if (row.result?.fetchedAt && result.status !== "ready" && row.result.text)
-        result = { ...row.result, status: "partial" };
+      if (row.item.kind === "file" && row.item.qrText?.length) {
+        // QR data is inert attachment text, never another link to fetch.
+        const qr = [...new Set(row.item.qrText)].map((value) => "QR: " + value).join("\n");
+        result = {
+          ...result,
+          text: [qr, result.text]
+            .filter(Boolean)
+            .join("\n")
+            .slice(0, ATTACHMENT_PART_CHARS)
+            .toWellFormed(),
+          status:
+            result.status === "no-text"
+              ? "ready"
+              : result.status === "ready" && qr.length + result.text.length < ATTACHMENT_PART_CHARS
+                ? "ready"
+                : "partial",
+        };
+      }
+      if (revision > 0 && row.result) {
+        if (
+          result.status !== "ready" &&
+          !(result.status === "partial" && !row.result.fetchedAt && result.fetchedAt)
+        ) {
+          if (row.result.fetchedAt && row.result.text)
+            result = { ...row.result, status: "partial" };
+          result.refreshState = "failed";
+        } else {
+          result.refreshState =
+            row.result.text === result.text && row.result.title === result.title
+              ? "unchanged"
+              : "updated";
+        }
+      }
       await writer.writeShare({ op: "finish", key, revision, result });
       if (row.secret) await this.staging.discard(key);
       this.deps.project(row.day);

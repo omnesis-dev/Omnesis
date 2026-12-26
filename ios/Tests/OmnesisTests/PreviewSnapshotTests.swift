@@ -4168,12 +4168,11 @@ final class PreviewSnapshotTests: XCTestCase {
         snapshot(ShareComposer(draft: PreviewMocks.shareDraft(phase: .saving)), name: "share-saving")
         let photo = PreviewMocks.sharePhoto
         defer { if let file = photo.source { try? FileManager.default.removeItem(at: file) } }
-        let editor = ShareImageEditor(part: photo) { _ in }
-        renderInWindow(editor, name: "share-edit")
-        renderInWindow(editor, name: "share-edit-light", scheme: .light)
-        let redaction = ShareImageEditor(part: photo, redact: true) { _ in }
-        renderInWindow(redaction, name: "share-redaction")
-        renderInWindow(redaction, name: "share-redaction-light", scheme: .light)
+        let metadata = PreviewMocks.shareDraft()
+        metadata.parts[0].depth = .metadata
+        snapshot(ShareComposer(draft: metadata), name: "share-metadata")
+        metadata.parts[0].enrich = false
+        snapshot(ShareComposer(draft: metadata), name: "share-off")
         snapshot(ShareComposer(draft: PreviewMocks.shareDraft(files: true)), name: "share-files")
         snapshot(ShareComposer(draft: PreviewMocks.shareDraft(ask: true)), name: "share-ask")
         snapshot(ShareComposer(draft: PreviewMocks.shareDraft(phase: .unavailable)), name: "share-unavailable")
@@ -4190,6 +4189,27 @@ final class PreviewSnapshotTests: XCTestCase {
         snapshot(
             NavigationStack { ShareDetails(entry: PreviewMocks.shares[1], receipt: PreviewMocks.shareReceipt) },
             name: "share-receipt"
+        )
+    }
+
+    func testShareDocuments() {
+        let note = PreviewMocks.sharedNote
+        let detail = NavigationStack {
+            NoteHistoryDetail(note: note, receipt: PreviewMocks.shareReceipt, model: NotesHistoryModel(client: nil))
+        }
+        snapshot(detail, name: "share-note")
+        snapshot(detail, name: "share-note-ipad", size: CGSize(width: 820, height: 1180))
+        snapshot(detail.dynamicTypeSize(.accessibility1), name: "share-note-large", size: CGSize(width: 375, height: 812))
+        snapshot(
+            NavigationStack { ShareDetails(entry: PreviewMocks.shares[1], receipt: PreviewMocks.shareProgress) },
+            name: "share-progress"
+        )
+        snapshot(
+            VStack {
+                NoteHistoryRow(note: note, receipt: PreviewMocks.shareReceipt)
+                NoteHistoryRow(note: note, receipt: PreviewMocks.shareProgress)
+            }.padding(),
+            name: "share-rows"
         )
     }
 

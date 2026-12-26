@@ -153,8 +153,9 @@ struct ShareTransport: Sendable {
         }
     }
 
-    func receipt(_ entry: ShareOutbox.Entry) async throws -> ShareReceipt {
-        let data = try await perform(entry, suffix: "/\(entry.noteId)")
+    func receipt(_ entry: ShareOutbox.Entry, summary: Bool = false) async throws -> ShareReceipt {
+        let query = summary ? "?summary=1" : ""
+        let data = try await perform(entry, suffix: "/\(entry.noteId)" + query)
         return try ShareReceipt.verified(data, id: entry.noteId)
     }
 

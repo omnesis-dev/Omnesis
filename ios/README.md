@@ -81,16 +81,18 @@ then choose Omnesis in another app’s system Share sheet. If the action is
 hidden, use More → Edit. Only the content supplied by the sending app is
 available. Review items, add a reason and choose link enrichment and file
 retention before saving. Screenshots and standard images are normalized on
-the phone and discarded by the gateway after OCR. Camera RAW files, movie
+the phone and discarded by the gateway after OCR. Readable QR codes are
+saved automatically as text and never opened. Camera RAW files, movie
 files and arbitrary archives are unsupported. A shared web link can still
 point to a recording. Add a photo, source link or quotation with the plus
 button. Audio transcription requires the gateway’s dictation model.
 
 In Settings → Share sheet, check delivery, retry
-queued items or change the default link behavior. If a note was deleted or
-filled up before your share arrived, choose Save as new note to recover
-the queued share. Notes → View shared items
-shows the results, retained originals and manual enrichment.
+queued items or change the default link behavior. Links default to Full
+content. Choose Metadata or Link only to limit what the gateway fetches.
+Saving a changed choice remembers it for the site. In Notes, tap each
+attachment to open its document, or use View original for retained files.
+Open a link’s menu to refresh saved content.
 
 The extension and app share a protected App Group for queued multipart files,
 excluded from backups. The gateway credential is device-only, in a dedicated
@@ -102,7 +104,9 @@ transfers retry at app launch, on foreground and opportunistically during
 background refresh. An acknowledged upload loses its local body. Receipts
 and unacknowledged captures expire after seven days and are removed the next
 time the queue is reconciled. A lost reply triggers a retry with the same ID.
-The demo app has no Share extension or access to the production spool.
+The Demo app appears as **Omnesis Demo** in the share sheet and uses its own
+pairing, preferences and queue. It can pair with an ordinary HTTPS gateway
+with admin access. The two apps cannot read each other’s staged shares.
 
 ## Safari capture
 
@@ -120,7 +124,7 @@ paired gateway, with the pairing's own trust rule. The app mints a `write:web`
 token for its device (`SafariCaptureCredentialProvisioner`) and publishes it in a
 dedicated `.safari` Keychain access group, which both bundles must have in their
 provisioning profiles; the extension cannot read the app's primary pairing. The
-demo app carries no extension and publishes nothing.
+demo app carries no Safari extension and publishes no web-capture credential.
 
 Safari runs the extension only after the person allows it in Safari's settings
 and on the websites it may read, so capture can only be checked end to end in
@@ -147,7 +151,7 @@ cd ios && xcodegen generate && open Omnesis.xcodeproj
 
 Cloning the source does not grant signing rights to the official `dev.omnesis.ios` App ID. If your Apple team is not authorized for it, register your own base identifier under your team and use the ignored local override. An authorized official-team developer can keep the default identity and set only their team. A simulator build does not need your Apple team or a provisioning profile; a physical phone build does.
 
-1. Join the Apple Developer Program for physical-device capabilities. In Certificates, Identifiers & Profiles, create an explicit App ID for your base identifier (for example, `com.example.myomnesis`). Prepare matching identifiers for the app's embedded notification service (`.notification-service`), widgets (`.widgets`), Safari extension (`.safari-extension`), Share extension (`.share-extension`), Watch app (`.watchkitapp`) and Watch complications (`.watchkitapp.widgets`). The optional demo app uses `.demo` and needs its own App ID if you build it. Enable the capabilities each target requests in Xcode: the phone app needs HealthKit, Push Notifications, Time Sensitive Notifications and Associated Domains; the demo needs HealthKit, Push Notifications and Associated Domains. The notification service must share the app's Keychain access group. The task widget extension shares a dedicated device-only Keychain group (`.task-widgets`) with the phone app for its gateway credential and task snapshots; enable that group on both identifiers. The Safari extension likewise shares a dedicated device-only Keychain group (`.safari`) with the phone app for its web-capture credential. The Share extension and app need the dedicated Keychain group `<base>.share` and the App Group `group.<base>.share`. The Watch and Watch complications targets do not hold pairing credentials. Apple may require capability or provisioning changes in the Developer portal before Xcode can sign these targets.
+1. Join the Apple Developer Program for physical-device capabilities. In Certificates, Identifiers & Profiles, create an explicit App ID for your base identifier (for example, `com.example.myomnesis`). Prepare matching identifiers for the app's embedded notification service (`.notification-service`), widgets (`.widgets`), Safari extension (`.safari-extension`), Share extension (`.share-extension`), Watch app (`.watchkitapp`) and Watch complications (`.watchkitapp.widgets`). The optional demo app and Share extension need separate App IDs (`.demo` and `.demo.share-extension`), Keychain sharing for `<base>.demo.share` and the App Group `group.<base>.demo.share`. Enable the capabilities each target requests in Xcode: the phone app needs HealthKit, Push Notifications, Time Sensitive Notifications and Associated Domains; the demo needs HealthKit, Push Notifications and Associated Domains. The notification service must share the app's Keychain access group. The task widget extension shares a dedicated device-only Keychain group (`.task-widgets`) with the phone app for its gateway credential and task snapshots; enable that group on both identifiers. The Safari extension likewise shares a dedicated device-only Keychain group (`.safari`) with the phone app for its web-capture credential. The Share extension and app need the dedicated Keychain group `<base>.share` and the App Group `group.<base>.share`. The Watch and Watch complications targets do not hold pairing credentials. Apple may require capability or provisioning changes in the Developer portal before Xcode can sign these targets.
 2. Copy `Local.xcconfig.example` to `Local.xcconfig` and set `OMNESIS_BUNDLE_ID` to the base identifier and `DEVELOPMENT_TEAM` to your 10-character Team ID (shown in Apple Developer account membership details). `Local.xcconfig` is ignored by Git. The tracked `Config.xcconfig` supplies the official default, then includes your local file so your override wins. The generated app, demo, embedded extensions, Watch companion reference and Keychain groups derive from the same base. Do not edit tracked identifiers to personalize a build.
 3. Run `xcodegen generate` from `ios/` and open `Omnesis.xcodeproj`. Select the `Omnesis` scheme and your connected iPhone. In Signing & Capabilities, confirm every target uses your team and the expected identifier. For a local Debug build, use automatic signing and let Xcode create development provisioning profiles; sign in to your Apple account in Xcode if prompted. If you just enabled a capability, refresh or regenerate the affected profile and build again. Run with ⌘R to install. The Release configuration carries official distribution profile names, so an independent distribution archive requires your own profiles and export configuration.
 4. Pair the installed app with your gateway using `omnesis devices pair --kind ios`. Grant notification permission when prompted. The app obtains and registers its APNs device token automatically; do not copy a carrier token by hand.

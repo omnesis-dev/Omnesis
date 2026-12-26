@@ -334,12 +334,12 @@ function NoteRow({ entry, onChanged, onRemoved }) {
       </tr>
     `;
   }
+  const shared = entry.surface === "ios-share" || entry.surface === "android-share";
   return html`
     <tr class="note-row" key=${entry.id}>
       <td>
-        <p class="note-item-text">${entry.text}</p>
-        ${(entry.surface === "ios-share" || entry.surface === "android-share") &&
-          html`<${SharedItems} id=${entry.id} />`}
+        ${(!shared || !/^Shared (?:item|\d+ items)$/.test(entry.text)) && html`<p class="note-item-text">${entry.text}</p>`}
+        ${shared && html`<${SharedItems} key=${entry.id} id=${entry.id} />`}
         ${entry.transcription === "pending" &&
           // A voice note whose gateway transcript is still to come: the text
           // is the device's own (or a placeholder) and is due to be replaced.

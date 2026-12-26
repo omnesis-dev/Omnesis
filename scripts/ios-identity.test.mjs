@@ -76,6 +76,7 @@ describe("iOS build identities", () => {
       "OmnesisNotificationService",
       "OmnesisWidgets",
       "OmnesisShareExtension",
+      "OmnesisDemoShareExtension",
       "OmnesisSafariExtension",
       "OmnesisWatch",
       "OmnesisWatchWidgets",
@@ -91,6 +92,7 @@ describe("iOS build identities", () => {
       OmnesisNotificationService: `${base}.notification-service`,
       OmnesisWidgets: `${base}.widgets`,
       OmnesisShareExtension: `${base}.share-extension`,
+      OmnesisDemoShareExtension: `${base}.demo.share-extension`,
       OmnesisSafariExtension: `${base}.safari-extension`,
       OmnesisWatch: `${base}.watchkitapp`,
       OmnesisWatchWidgets: `${base}.watchkitapp.widgets`,
@@ -119,7 +121,7 @@ describe("iOS build identities", () => {
   });
 
   it.each(["dev.omnesis.ios", "com.example.myomnesis"])(
-    "isolates notification, task-widget and web-capture Keychain groups for %s",
+    "isolates app and extension Keychain groups and share containers for %s",
     (base) => {
       const shared = `${base}.notifications`;
       const widgetShared = `${base}.task-widgets`;
@@ -141,21 +143,53 @@ describe("iOS build identities", () => {
         safariShared,
         `${base}.share`,
       ]);
-      expect(group(share)).toEqual([`${base}.share`]);
-      for (const entitlements of [share, production]) {
-        expect(expanded(entitlements, base)).toContain(`<string>group.${base}.share</string>`);
-      }
-      expect(demo).not.toContain("com.apple.security.application-groups");
-      for (const path of ["ios/Info.plist", "ios/Sources/OmnesisShareExtension/Info.plist"]) {
-        expect(expanded(plistValue(path, "OmnesisShareAccessGroup"), base)).toBe(
-          `$(AppIdentifierPrefix)${base}.share`,
+      expect(group(demo)).toEqual([`${base}.demo`, `${base}.demo.share`]);
+      for (const [phone, phoneInfo, entitlements, display] of [
+        ["Omnesis", "ios/Info.plist", production, "Omnesis"],
+        ["OmnesisDemo", "ios/Info-Demo.plist", demo, "Omnesis Demo"],
+      ]) {
+        const target = `${phone}ShareExtension`;
+        const extension = spec.targets[target];
+        const host = targetIdentity(phone, base);
+        const resolve = (value) =>
+          expanded(
+            value.replaceAll(
+              "$(OMNESIS_SHARE_APP_ID)",
+              targetSetting(target, "OMNESIS_SHARE_APP_ID"),
+            ),
+            base,
+          );
+        const embedded = spec.targets[phone].dependencies.filter((dep) =>
+          dep.target?.endsWith("ShareExtension"),
         );
-        expect(expanded(plistValue(path, "OmnesisShareContainer"), base)).toBe(
-          `group.${base}.share`,
+        expect(embedded).toEqual([{ target, embed: true }]);
+        expect(extension.templates).toEqual(["ShareExtension"]);
+        expect(
+          spec.targetTemplates.ShareExtension.settings.configs.Release
+            .PROVISIONING_PROFILE_SPECIFIER,
+        ).toBe("${profile}");
+        expect(extension.templateAttributes.profile).toBe(`${display} Share Extension App Store`);
+        expect(targetSetting(target, "PRODUCT_NAME")).toBe(target);
+        expect(targetSetting(target, "CODE_SIGN_ENTITLEMENTS")).toBe(
+          "OmnesisShareExtension.entitlements",
         );
+        const info = `ios/${targetSetting(target, "INFOPLIST_FILE")}`;
+        expect(plistValue(info, "CFBundleDisplayName")).toBe("$(OMNESIS_SHARE_DISPLAY_NAME)");
+        expect(targetSetting(target, "OMNESIS_SHARE_DISPLAY_NAME")).toBe(display);
+        expect(group(resolve(share))).toEqual([`${host}.share`]);
+        for (const xml of [share, entitlements]) {
+          expect(resolve(xml)).toContain("<key>com.apple.security.application-groups</key>");
+          expect(resolve(xml).match(/<string>group\.[^<]+<\/string>/g)).toEqual([
+            `<string>group.${host}.share</string>`,
+          ]);
+        }
+        for (const path of [phoneInfo, info]) {
+          expect(resolve(plistValue(path, "OmnesisShareAccessGroup"))).toBe(
+            `$(AppIdentifierPrefix)${host}.share`,
+          );
+          expect(resolve(plistValue(path, "OmnesisShareContainer"))).toBe(`group.${host}.share`);
+        }
       }
-      expect(read("ios/Info-Demo.plist")).not.toContain("OmnesisShareAccessGroup");
-      expect(group(demo)).toEqual([`${base}.demo`]);
       expect(group(service)).toEqual([shared]);
       expect(group(widgets)).toEqual([widgetShared]);
       expect(group(safari)).toEqual([safariShared]);

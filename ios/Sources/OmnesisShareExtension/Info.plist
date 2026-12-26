@@ -5,7 +5,7 @@
     <key>CFBundleDevelopmentRegion</key>
     <string>en</string>
     <key>CFBundleDisplayName</key>
-    <string>Omnesis</string>
+    <string>$(OMNESIS_SHARE_DISPLAY_NAME)</string>
     <key>CFBundleExecutable</key>
     <string>$(EXECUTABLE_NAME)</string>
     <key>CFBundleIdentifier</key>
@@ -21,9 +21,9 @@
     <key>NSLocalNetworkUsageDescription</key>
     <string>Omnesis connects directly to your paired gateway on your local network when available.</string>
     <key>OmnesisShareAccessGroup</key>
-    <string>$(AppIdentifierPrefix)$(OMNESIS_BUNDLE_ID).share</string>
+    <string>$(AppIdentifierPrefix)$(OMNESIS_SHARE_APP_ID).share</string>
     <key>OmnesisShareContainer</key>
-    <string>group.$(OMNESIS_BUNDLE_ID).share</string>
+    <string>group.$(OMNESIS_SHARE_APP_ID).share</string>
     <key>NSExtension</key>
     <dict>
         <key>NSExtensionPointIdentifier</key>

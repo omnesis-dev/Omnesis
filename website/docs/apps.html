@@ -893,9 +893,9 @@ Expires in 599s. Scopes: admin, read, push:claim, write:apple-health, write:acti
         <p>
           Pair your phone with administrator access. In another app choose <strong>Share</strong>,
           then <strong>Omnesis</strong>. Review what the app sent, add an optional note and save.
-          One share creates one note. You can also add items to a recent share. The phone queues the
-          upload for its paired gateway when offline. Open Omnesis to resume pending deliveries. A
-          share accepts up to 16 items and 32 MiB of files in total.
+          Each share adds an entry to the day’s note. The phone queues the upload for its paired
+          gateway when offline. Open Omnesis to resume pending deliveries. A share accepts up to 16
+          items and 32 MiB of files in total.
         </p>
         <p>
           A post or story may provide only a link. To preserve the visible words, share selected
@@ -904,11 +904,12 @@ Expires in 599s. Scopes: admin, read, push:claim, write:apple-health, write:acti
           details before saving.
         </p>
         <p>
-          Search finds the shared items as attachments to the day's notes. Open the note in
-          <strong>Notes</strong> or expand <strong>Shared items</strong> on the portal's
-          <strong>Tell Omnesis</strong> page to inspect the results. Only your annotation goes to
-          the note agent. Editing the annotation leaves the attachments intact. Deleting the note
-          removes its items and any retained originals.
+          Each attachment is a searchable document. In <strong>Tell Omnesis</strong>, follow its
+          progress and open it to read the extracted text. When enabled, the note agent waits up to
+          30 minutes for processing and receives your annotation and excerpts from the attachments.
+          Without an annotation it can summarize the share but cannot use tools. Editing your
+          annotation leaves the attachments intact. Deleting the note removes its items and any
+          retained originals.
         </p>
         <h3>Files and images</h3>
         <p>
@@ -921,8 +922,9 @@ Expires in 599s. Scopes: admin, read, push:claim, write:apple-health, write:acti
         <p>
           With OCR configured, the gateway reads screenshots, supported images and scanned PDF
           pages. It discards standalone images after processing, even if OCR fails or finds no
-          words. Keep a copy elsewhere if you need the picture. A retained document such as a PDF
-          still contains its embedded images.
+          words. The phone includes detected QR codes as text without opening their links. Keep a
+          copy elsewhere if you need the picture. A retained document such as a PDF still contains
+          its embedded images.
         </p>
         <p>
           You can choose to keep an original document or audio file. Otherwise the gateway discards
@@ -932,14 +934,14 @@ Expires in 599s. Scopes: admin, read, push:claim, write:apple-health, write:acti
         </p>
         <h3 id="link-enrichment">Link enrichment</h3>
         <p>
-          Review <strong>Enrich this link</strong> for each URL. The app initially selects
-          enrichment for eligible links and asks before the first lookup. Choose automatic
-          enrichment, ask each time or leave it off by default in the app settings. With enrichment
-          off the gateway saves the link without visiting it. You can request enrichment later. A
-          lookup discloses the request and your gateway's network address to the sites it contacts.
-          Public previews can include a title, author and description. Full text can add article
-          content, structured details such as recipe ingredients, or available video captions.
-          Public PDFs and images up to 20 MiB can also be read in full mode.
+          Eligible links start with full content selected. Your phone remembers the last choice for
+          each domain. Turn enrichment off to save a link without visiting it. You can fetch content
+          later or refresh a saved link from the attachment menu. A lookup discloses the request and
+          your gateway's network address to the sites it contacts. Public previews can include a
+          title, author and description. Full text can add article content, structured details such
+          as recipe ingredients, or available video captions. Public PDFs and images up to 20 MiB
+          can also be read in full mode. The gateway can use its configured OCR service to read
+          public still images attached to supported posts.
         </p>
         <p>
           The gateway accepts public HTTPS destinations for enrichment. It refuses private addresses

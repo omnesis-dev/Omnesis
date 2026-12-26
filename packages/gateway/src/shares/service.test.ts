@@ -402,3 +402,55 @@ test("a failed deletion and more than 32 rejected documents do not strand tempor
   expect(docs.size).toBe(37);
   expect(db.prepare("SELECT count(*) FROM note_share_removed").pluck().get()).toBe(0);
 });
+
+test("QR values join the OCR text without being fetched, duplicated or retaining pixels", async () => {
+  const enrich = vi.fn();
+  start({ enrich, ocr: async () => ({ text: "Windmill" }) });
+  const url = "https://example.org/inert";
+  await service.accept(note([{ ...photo, qrText: [url, url] }]), data(), null);
+  await service.idle();
+  expect(service.receipt(id).items[0]).toMatchObject({
+    status: "ready",
+    hasOriginal: false,
+    text: "QR: " + url + "\nWindmill",
+  });
+  expect(enrich).not.toHaveBeenCalled();
+  expect(() => note([{ ...photo, qrText: ["x".repeat(2049)] }])).toThrow();
+});
+
+test("manual enrichment reports changes, unchanged results and preserves evidence on failure", async () => {
+  let title = "Windmill";
+  start({
+    enrich: async () =>
+      title ? { status: "ok", title, text: title } : { status: "unavailable", text: "" },
+  });
+  await service.accept(note([link]), new Map(), null);
+  await service.idle();
+  for (const [next, refreshState] of [
+    ["Windmill", "unchanged"],
+    ["Glider", "updated"],
+    ["", "failed"],
+  ] as const) {
+    title = next;
+    await service.refresh(id, 0, "full");
+    await service.idle();
+    expect(service.receipt(id).items[0]).toMatchObject({
+      enrich: "full",
+      refreshState,
+      title: next || "Glider",
+    });
+  }
+});
+
+test("an unannotated share captured with the note agent off stays skipped", async () => {
+  start({ noteAgentEnabled: () => false });
+  await service.accept(note([text]), new Map(), null);
+  await service.idle();
+  expect(
+    db.prepare("SELECT input_text,state FROM note_agent_runs WHERE entry_id=?").get(id),
+  ).toEqual({
+    input_text: "Shared item",
+    state: "skipped",
+  });
+  expect(service.receipt(id, true).items[0]).toMatchObject({ title: text.text, text: undefined });
+});

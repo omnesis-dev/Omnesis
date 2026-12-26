@@ -19,6 +19,10 @@ details.
   distribution. Register the extension App ID, map its profile at export,
   and refresh the main app profile. Both identifiers must have the App Group
   `group.<base>.share` and Keychain sharing for `<base>.share`.
+- For Demo, map `<base>.demo` to `Omnesis Cloud Demo App Store` and
+  `<base>.demo.share-extension` to `Omnesis Demo Share Extension App Store`.
+  Both profiles need the separate App Group `group.<base>.demo.share` and
+  Keychain sharing for `<base>.demo.share`. Refresh both before archiving.
 - The Safari extension (`OmnesisSafariExtension`, bundle id
   `<base>.safari-extension`) signs a Release archive with the profile
   `Omnesis Safari Extension App Store`. Its App ID, that profile and the export

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import CoreImage
 import ImageIO
 @testable import Omnesis
 import UIKit
@@ -33,41 +34,50 @@ extension ShareCaptureTests {
     }
 
     @MainActor
-    func testPhotoRedactionPreservesFrameAndPermanentlyMasksSelectedPixels() throws {
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 1
-        let image = UIGraphicsImageRenderer(size: CGSize(width: 200, height: 100), format: format).image { context in
-            UIColor.white.setFill()
-            context.fill(CGRect(x: 0, y: 0, width: 200, height: 100))
-        }
-        let source = root.appendingPathComponent("photo.png")
-        try XCTUnwrap(image.pngData()).write(to: source)
-        let part = SharePart(kind: .file, value: "photo.png", source: source, mimeType: "image/png")
-        let original = try XCTUnwrap(ShareImageEditor.thumbnail(source, maxSize: 200))
-        let rotated = try XCTUnwrap(ShareImageEditor.thumbnail(source, maxSize: 200, turns: 1))
-        XCTAssertEqual(rotated.size.width, original.size.height)
-        XCTAssertEqual(rotated.size.height, original.size.width)
-        let mask = CGRect(x: 0, y: 0, width: 1, height: 0.5)
-        let changed = try ShareImageEditor.cleaned(part, mask: mask, turns: 1)
-        let file = try XCTUnwrap(changed.source)
-        XCTAssertNotEqual(file, source)
-        XCTAssertEqual(changed.mimeType, "image/jpeg")
-        let pixels = try XCTUnwrap(UIImage(contentsOfFile: file.path))
-        XCTAssertEqual(pixels.size, rotated.size)
-        var bytes = [UInt8](repeating: 0, count: 200 * 100)
-        let context = try XCTUnwrap(CGContext(
-            data: &bytes,
-            width: 100,
-            height: 200,
-            bitsPerComponent: 8,
-            bytesPerRow: 100,
-            space: CGColorSpaceCreateDeviceGray(),
-            bitmapInfo: CGImageAlphaInfo.none.rawValue
-        ))
-        try context.draw(XCTUnwrap(pixels.cgImage), in: CGRect(origin: .zero, size: rotated.size))
-        // The top half of the rotated frame is black and the bottom half stays white.
-        XCTAssertLessThan(bytes[25 * 100 + 50], 5)
-        XCTAssertGreaterThan(bytes[175 * 100 + 50], 250)
+    func testDomainChoicesPersistOnlyForKeptLinksAndRespectSensitiveURLs() {
+        let draft = ShareDraft()
+        let first = SharePart(kind: .url, value: "https://example.org/one")
+        let second = SharePart(kind: .url, value: "https://example.org/two")
+        let secret = SharePart(kind: .url, value: "https://example.org/?token=private")
+        draft.install(.init(parts: [first, second, secret]), preferences: .init())
+        XCTAssertEqual(draft.parts[0].depth, .full)
+        XCTAssertTrue(draft.parts[0].enrich)
+        XCTAssertTrue(draft.rememberedChoices.isEmpty)
+        draft.choose(.off, id: second.id)
+        draft.choose(.metadata, id: first.id)
+        draft.choose(.full, id: secret.id)
+        XCTAssertFalse(draft.parts[2].enrich)
+        var preferences = SharePreferences()
+        preferences.remember(draft.rememberedChoices)
+        XCTAssertEqual(preferences.depths?["example.org"], .metadata)
+        draft.parts.removeFirst()
+        preferences.remember(draft.rememberedChoices)
+        draft.install(.init(parts: [first]), preferences: preferences)
+        XCTAssertFalse(draft.parts[0].enrich)
+        draft.choose(.full, id: first.id)
+        preferences.remember(draft.rememberedChoices)
+        draft.install(.init(parts: [second]), preferences: preferences)
+        XCTAssertTrue(draft.parts[0].enrich)
+        XCTAssertEqual(draft.parts[0].depth, .full)
+    }
+
+    @MainActor
+    func testQRIsCapturedAutomaticallyAsInertText() throws {
+        let link = "https://example.org/qr"
+        let filter = try XCTUnwrap(CIFilter(name: "CIQRCodeGenerator"))
+        filter.setValue(Data(link.utf8), forKey: "inputMessage")
+        let code = try XCTUnwrap(filter.outputImage).transformed(by: CGAffineTransform(scaleX: 12, y: 12))
+        let output = code.composited(over: CIImage(color: .white).cropped(to: code.extent.insetBy(dx: -60, dy: -60)))
+        let bitmap = try XCTUnwrap(CIContext().createCGImage(output, from: output.extent))
+        let source = root.appendingPathComponent("sample.png")
+        try XCTUnwrap(UIImage(cgImage: bitmap).pngData()).write(to: source)
+        let image = try ShareImage.cleaned(SharePart(kind: .file, value: "sample.png", source: source, mimeType: "image/png"))
+        XCTAssertEqual(image.qrText, [link])
+        let wire = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(image)) as? [String: Any])
+        XCTAssertEqual(wire["qrText"] as? [String], [link])
+        XCTAssertNil(wire["url"])
+        XCTAssertNil(wire["enrich"])
+        XCTAssertEqual(wire["keepOriginal"] as? Bool, false)
     }
 
     @MainActor
@@ -81,7 +91,7 @@ extension ShareCaptureTests {
         XCTAssertTrue(CGImageDestinationFinalize(destination))
         XCTAssertNotNil(try Data(contentsOf: source).range(of: Data(marker.utf8)))
         let part = SharePart(kind: .file, value: "photo.jpg", source: source, mimeType: "image/jpeg")
-        let sanitized = try XCTUnwrap(ShareImageEditor.cleaned(part).source)
+        let sanitized = try XCTUnwrap(ShareImage.cleaned(part).source)
         XCTAssertNil(try Data(contentsOf: sanitized).range(of: Data(marker.utf8)))
     }
 }

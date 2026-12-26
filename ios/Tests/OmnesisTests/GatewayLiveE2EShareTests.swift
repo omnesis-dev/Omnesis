@@ -60,7 +60,7 @@ final class GatewayLiveE2EShareTests: GatewayLiveE2ECase {
         draft.parts[0].enrich = false
         draft.annotation = "Choose colours for the atlas"
         XCTAssertTrue(draft.canSave)
-        let photoPart = try ShareImageEditor.cleaned(draft.parts[2])
+        let photoPart = try ShareImage.cleaned(draft.parts[2])
         draft.parts[2] = photoPart
         let capture = try ShareCapture(annotation: draft.annotation, items: draft.parts)
         let entry = try outbox.enqueue(capture, owner: owner)

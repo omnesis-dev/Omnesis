@@ -14,7 +14,17 @@ struct SharePreferences: Codable, Sendable, Equatable {
     var policy: Policy = .always
     var depth: Depth = .full
     var rules: [String: Policy] = [:]
-    var acknowledged = false
+    /// Optional for preferences saved before per-site depths were recorded.
+    var depths: [String: Depth]?
+
+    mutating func remember(_ parts: [SharePart]) {
+        for part in parts where part.kind == .url && !part.sensitive {
+            guard let host = part.host else { continue }
+            rules[host] = part.enrich ? .always : .never
+            if depths == nil { depths = [:] }
+            depths?[host] = part.enrich ? part.depth : nil
+        }
+    }
 
     func policy(for part: SharePart) -> Policy {
         guard part.kind == .url, let host = part.host else { return .never }
@@ -37,6 +47,7 @@ struct SharePart: Identifiable, Sendable, Equatable, Encodable {
     var offsetSeconds: Int?
     var fields: [ShareContactField] = []
     var details = SharePreviewDetails()
+    var qrText: [String] = []
     var selectedText: String {
         fields.isEmpty ? value : fields.filter(\.selected).map(\.value).joined(separator: "\n")
     }
@@ -79,7 +90,7 @@ struct SharePart: Identifiable, Sendable, Equatable, Encodable {
     }
 
     private enum CodingKeys: CodingKey {
-        case kind, name, text, url, title, mimeType, enrich, keepOriginal, transcribe, offsetSeconds
+        case kind, name, text, url, title, mimeType, enrich, keepOriginal, transcribe, offsetSeconds, qrText
     }
 
     func encode(to encoder: Encoder) throws {
@@ -106,6 +117,12 @@ struct SharePart: Identifiable, Sendable, Equatable, Encodable {
             try output.encode(mimeType, forKey: .mimeType)
             try output.encode(keepOriginal && !isImage, forKey: .keepOriginal)
             if isAudio { try output.encode(transcribe, forKey: .transcribe) }
+            if isImage, !qrText.isEmpty {
+                guard qrText.count <= 8, qrText.allSatisfy({
+                    !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && $0.utf16.count <= 2048
+                }) else { throw ShareError.tooLarge }
+                try output.encode(qrText, forKey: .qrText)
+            }
         }
     }
 
@@ -237,6 +254,11 @@ struct ShareReceipt: Decodable, Equatable, Sendable {
         var hasOriginal: Bool?
         var mimeType: String?
         var offsetSeconds: Int?
+        var documentId: String?
+        var title: String?
+        var enrich: String?
+        var size: Int?
+        var refreshState: String?
     }
 
     let id: String

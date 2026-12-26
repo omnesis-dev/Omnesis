@@ -114,20 +114,6 @@ struct ShareOutbox: Sendable {
         directory(entry.id).appendingPathComponent(entry.recovered == true ? "new-note" : "upload")
     }
 
-    static func recentTargets(_ records: [Entry], adding count: Int) -> [Entry] {
-        let delivered = records.filter { !$0.pending }
-        var totals: [String: Int] = [:]
-        for record in delivered {
-            totals[record.noteId, default: 0] += record.count
-        }
-        return delivered.compactMap { record -> Entry? in
-            guard record.appendTo == nil, let total = totals[record.id], total + count <= ShareCapture.maxItems else { return nil }
-            var target = record
-            target.count = total
-            return target
-        }
-    }
-
     func enqueue(_ capture: ShareCapture, owner: NotePairingOwner, now: Date = Date()) throws -> Entry {
         let entry = Entry(
             id: capture.id,
