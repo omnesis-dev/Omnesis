@@ -2951,7 +2951,7 @@ describe("full-validation workflow topology", () => {
       (step) => step.name === "lane [ios-live-e2e]",
     );
     expect(unit.run).toContain("-skip-testing:OmnesisTests/GatewayLiveE2ETests");
-    expect(live.run).toContain("scripts/run-ios-e2e.sh");
+    expect(live.run).toBe("scripts/ci/macos-interactive-job.sh scripts/run-ios-e2e.sh");
   });
 
   it("retains iOS preview artifacts only for failed runs", () => {

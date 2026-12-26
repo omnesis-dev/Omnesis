@@ -188,6 +188,7 @@ final class SignInOnThisPhoneUITests: XCTestCase {
     /// Menu → Sources → Add a source → Example Files on the study computer.
     private func openExampleFiles() {
         app.launch()
+        putOffDecisions()
         let sources = app.buttons["menu.sources"]
         retap(until: sources, has: "exists == true AND enabled == true", or: "the menu did not open") {
             tap(app.buttons["menu.toggle"], "the menu button")
@@ -205,6 +206,17 @@ final class SignInOnThisPhoneUITests: XCTestCase {
         search.typeText("Example Files\n")
         tap(app.buttons.matching(NSPredicate(format: "label CONTAINS 'Example Files'")).firstMatch, "Example Files")
         chooseComputer()
+    }
+
+    /// Closes the decisions that wait for the owner. The app opens them by
+    /// itself once it is in front, over whatever is being tapped by then.
+    private func putOffDecisions() {
+        let waiting = try? gateway.request("GET", "/admin/watch/pending-decisions", body: nil)["total"] as? Int
+        let close = app.buttons["Close"]
+        for index in 0 ..< (waiting ?? 0) {
+            guard close.waitForExistence(timeout: index == 0 ? Self.patience : 10) else { return }
+            retap(until: close, has: "exists == false", or: "the waiting decision stayed open") { close.tap() }
+        }
     }
 
     private func chooseComputer() {

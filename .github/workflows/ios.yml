@@ -230,7 +230,10 @@ jobs:
           key: ios-packages-${{ runner.os }}-${{ hashFiles('ios/project.yml') }}
 
       - name: lane [ios-live-e2e]
-        run: exec scripts/run-ios-e2e.sh
+        # A step's processes run beneath the simulator's, and the gateway then
+        # freezes for up to half a minute while the app waits for it. As an
+        # Interactive launchd job, the lane runs at the simulator's priority.
+        run: scripts/ci/macos-interactive-job.sh scripts/run-ios-e2e.sh
 
       - name: Upload live gateway failure logs
         if: failure()
