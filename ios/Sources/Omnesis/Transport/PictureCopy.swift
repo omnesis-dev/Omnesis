@@ -119,6 +119,20 @@ public enum PictureCopy {
         String(localized: "Pictures the service no longer keeps cannot be fetched.")
     }
 
+    public static var mayMissInline: String {
+        String(localized: "Pictures placed inside the text of a message can be missed.")
+    }
+
+    public static func couldNotFetch(_ count: Int) -> String {
+        count == 1
+            ? String(localized: "1 picture could not be fetched.")
+            : String(localized: "\(count.formatted()) pictures could not be fetched.")
+    }
+
+    public static var sourcePaused: String {
+        String(localized: "The source is paused. This continues when you resume it.")
+    }
+
     public static var nothingDeleted: String {
         String(localized: "Nothing is deleted. What can no longer be fetched keeps what Omnesis already read from it.")
     }
@@ -156,22 +170,36 @@ public enum PictureCopy {
         case .pictures: String(localized: "Reads pictures in \(source) again and adds the ones that are missing.")
         case .pdfs: String(localized: "Reads PDFs in \(source) again and adds the text that is missing.")
         }
-        return [reads, nothingDeleted, offer.narrow ? nil : wholeSource].compactMap(\.self).joined(separator: " ")
+        let caution: String? = switch offer.note {
+        case _ where !offer.narrow: wholeSource
+        case .wholeSource: wholeSource
+        case .mayMissExpired: String(localized: "Files the service no longer keeps cannot be fetched.")
+        case .mayMissInline: mayMissInline
+        case nil: nil
+        }
+        return [reads, nothingDeleted, caution].compactMap(\.self).joined(separator: " ")
     }
 }
 
 extension OlderPictures {
-    /// What to know before starting, in the order to say it.
+    /// What to know beside the progress, in the order to say it. That the whole
+    /// source is read is also said while it is, since it cannot be stopped.
     public var cautions: [String] {
-        [
+        if state.underway { return narrow ? [] : [PictureCopy.wholeSource] }
+        guard startTitle != nil else { return [] }
+        return [
+            failed > 0 ? PictureCopy.couldNotFetch(failed) : nil,
             readsWholeSource ? PictureCopy.wholeSource : nil,
             note == .mayMissExpired ? PictureCopy.mayMissExpired : nil,
+            note == .mayMissInline ? PictureCopy.mayMissInline : nil,
         ].compactMap(\.self)
     }
 
     /// How far it has got; nil before it is asked for.
     public var progress: String? {
         switch state {
+        case .waiting where paused, .running where paused:
+            return PictureCopy.sourcePaused
         case .offered:
             return nil
         case .waiting:
@@ -187,11 +215,11 @@ extension OlderPictures {
     }
 
     /// What its button asks for: fetching, or a second try. Nil while it runs
-    /// and once it is done.
+    /// and once every picture was fetched.
     public var startTitle: String? {
         switch state {
         case .offered: PictureCopy.includeOlder
-        case .failed: String(localized: "Try again")
+        case .done where failed > 0, .failed: String(localized: "Try again")
         case .waiting, .running, .done: nil
         }
     }

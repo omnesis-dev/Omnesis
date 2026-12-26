@@ -5163,6 +5163,64 @@
         }
       }
     },
+    "%@ pictures could not be fetched.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ Bilder konnten nicht abgerufen werden."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudieron obtener %@ imágenes."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ images n’ont pas pu être récupérées."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Non è stato possibile recuperare %@ immagini."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@枚の画像を取得できませんでした。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이미지 %@개를 가져오지 못했습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível buscar %@ imagens."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось получить изображений: %@."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有 %@ 张图片无法获取。"
+          }
+        }
+      }
+    },
     "%@ pictures match": {
       "localizations": {
         "de": {
@@ -9741,6 +9799,64 @@
           "stringUnit": {
             "state": "translated",
             "value": "已有 1 人合并到此人"
+          }
+        }
+      }
+    },
+    "1 picture could not be fetched.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 Bild konnte nicht abgerufen werden."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo obtener 1 imagen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 image n’a pas pu être récupérée."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Non è stato possibile recuperare 1 immagine."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1枚の画像を取得できませんでした。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이미지 1개를 가져오지 못했습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível buscar 1 imagem."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось получить изображений: 1."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有 1 张图片无法获取。"
           }
         }
       }
@@ -45411,6 +45527,64 @@
           "stringUnit": {
             "state": "translated",
             "value": "要允许的文件"
+          }
+        }
+      }
+    },
+    "Files the service no longer keeps cannot be fetched.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dateien, die der Dienst nicht mehr aufbewahrt, können nicht abgerufen werden."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Los archivos que el servicio ya no guarda no se pueden obtener."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les fichiers que le service ne conserve plus ne peuvent pas être récupérés."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "I file che il servizio non conserva più non si possono recuperare."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "サービス側にもう残っていないファイルは取得できません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "서비스에 더 이상 보관되지 않는 파일은 가져올 수 없습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Os arquivos que o serviço não guarda mais não podem ser buscados."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Файлы, которые сервис больше не хранит, получить нельзя."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "服务不再保留的文件无法获取。"
           }
         }
       }
@@ -83695,6 +83869,64 @@
         }
       }
     },
+    "Pictures placed inside the text of a message can be missed.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bilder, die im Text einer Nachricht stehen, können fehlen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Las imágenes colocadas dentro del texto de un mensaje pueden faltar."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les images placées dans le texte d’un message peuvent être manquées."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le immagini inserite nel testo di un messaggio possono mancare."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "メッセージの本文中に配置された画像は、取得できないことがあります。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "메시지 본문 안에 넣은 이미지는 누락될 수 있습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "As imagens colocadas dentro do texto de uma mensagem podem ficar de fora."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Изображения, вставленные в текст сообщения, могут быть пропущены."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "放在邮件正文中的图片可能会被遗漏。"
+          }
+        }
+      }
+    },
     "Pictures the service no longer keeps cannot be fetched.": {
       "localizations": {
         "de": {
@@ -116581,6 +116813,64 @@
         }
       }
     },
+    "The source is paused. This continues when you resume it.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Quelle ist pausiert. Es geht weiter, sobald du sie fortsetzt."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La fuente está en pausa. Esto continúa cuando la reanudes."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La source est en pause. Cela continuera à la reprise."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La sorgente è in pausa. Riprende quando la riattivi."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ソースは一時停止中です。再開すると続きます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "소스가 일시중지되었습니다. 재개하면 계속됩니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A fonte está pausada. Isso continua quando você retomar."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Источник приостановлен. Продолжится после возобновления."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "数据源已暂停。恢复后会继续。"
+          }
+        }
+      }
+    },
     "The source read everything it is set to cover.": {
       "localizations": {
         "de": {
@@ -144655,6 +144945,64 @@
           "stringUnit": {
             "state": "translated",
             "value": "无法访问它"
+          }
+        }
+      }
+    },
+    "it starts on %@ once the sync in progress ends": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "sie startet auf %@, sobald die laufende Synchronisierung endet"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "empieza en %@ cuando termine la sincronización en curso"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "elle démarre sur %@ dès la fin de la synchronisation en cours"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "parte su %@ al termine della sincronizzazione in corso"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "進行中の同期が終わると%@で始まります"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "진행 중인 동기화가 끝나면 %@에서 시작됩니다"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "começa em %@ quando a sincronização em andamento terminar"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "начнётся (%@), когда завершится текущая синхронизация"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前同步结束后将在 %@ 上开始"
           }
         }
       }

@@ -11,9 +11,11 @@
  *    sign-in has lapsed on the study computer. The mail sign-in opens a page
  *    that comes back to the computer itself; the calendar asks for a code. The
  *    calendar was added before its type could be shared by several devices.
+ *    The mail can read its pictures again on their own.
  *  - `example-ledger` signs in with a hosted widget and needs credentials.
  *  - `example-folder` needs no sign-in, takes a folder of its own on each
- *    device, can be shared by both computers, and imports history.
+ *    device, can be shared by both computers, and imports history. Only
+ *    reading it all again reaches its older pictures.
  */
 
 import { hostname } from "node:os";
@@ -28,6 +30,10 @@ const CAPABILITIES = {
   hostableSourceTypes: HOSTABLE,
   multiDeviceModes: { "example-calendar": "replicated", "example-folder": "replicated" },
   memberScopedParams: { "example-calendar": [], "example-folder": ["folder"] },
+  resyncContents: {
+    "example-mail": [{ content: "pictures", narrow: true, note: "may-miss-inline" }],
+    "example-folder": [{ content: "pictures", narrow: false }],
+  },
   syncLease: true,
   deviceDoctor: true,
 } as unknown as DeviceCapability;

@@ -192,6 +192,10 @@ enum SourceAdminCopy {
         String(localized: "\(names) were already syncing")
     }
 
+    static func resyncAfterSync(_ names: String) -> String {
+        String(localized: "it starts on \(names) once the sync in progress ends")
+    }
+
     static func resyncPaused(_ names: String) -> String {
         String(localized: "the source is paused on \(names); it re-syncs when resumed")
     }

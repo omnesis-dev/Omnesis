@@ -138,18 +138,16 @@ struct DesktopOlderPicturesSection: View {
                     if let progress = source.progress {
                         Text(progress).foregroundStyle(source.state == .failed ? DesktopTheme.warning : DesktopTheme.secondary)
                     }
-                    if source.startTitle != nil {
-                        ForEach(source.cautions, id: \.self) { Text($0) }
-                    }
+                    ForEach(source.cautions, id: \.self) { Text($0) }
                 }
                 .font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary)
             }
             .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: DesktopDesignTokens.Space.medium)
-            if working.contains(source.id) || source.state == .running { DesktopActivityIndicator().controlSize(.small) }
+            if working.contains(source.id) || (source.state == .running && !source.paused) { DesktopActivityIndicator().controlSize(.small) }
             if let title = source.startTitle {
                 button(title, source, named: identity.name) { try await model.includeOlderPictures(sourceId: source.sourceId) }
-            } else if source.state.underway {
+            } else if source.canStop {
                 button(PictureCopy.stop, source, named: identity.name) { try await model.stopOlderPictures(sourceId: source.sourceId) }
             }
         }

@@ -144,9 +144,7 @@ private struct OlderPicturesRow: View {
                     if let progress = source.progress {
                         Text(progress).foregroundStyle(source.state == .failed ? Theme.warning : Theme.textSecondary)
                     }
-                    if source.startTitle != nil {
-                        ForEach(source.cautions, id: \.self) { Text($0) }
-                    }
+                    ForEach(source.cautions, id: \.self) { Text($0) }
                 }
                 .font(.footnote)
                 .foregroundStyle(Theme.textSecondary)
@@ -166,15 +164,15 @@ private struct OlderPicturesRow: View {
 
     @ViewBuilder
     private var button: some View {
-        if let title = source.startTitle ?? (source.state.underway ? PictureCopy.stop : nil) {
+        if let title = source.startTitle ?? (source.canStop ? PictureCopy.stop : nil) {
             HStack(spacing: Theme.Spacing.sm) {
-                Button(title, action: source.state.underway ? onStop : onStart)
+                Button(title, action: source.canStop ? onStop : onStart)
                     .buttonStyle(.borderless)
                     .font(.body.weight(.medium))
                     .foregroundStyle(Theme.accent)
                     .disabled(asking)
                     .accessibilityLabel("\(title), \(name)")
-                if asking || source.state == .running { ProgressView().controlSize(.small) }
+                if asking || (source.state == .running && !source.paused) { ProgressView().controlSize(.small) }
             }
             .frame(minHeight: 32)
         }
@@ -266,12 +264,15 @@ enum PictureWorkPreview {
 
     /// One source in every state a row can be in.
     static let older = [
-        OlderPictures(sourceId: PreviewMocks.sourceGmail.id, narrow: true, state: .offered),
+        OlderPictures(sourceId: PreviewMocks.sourceGmail.id, narrow: true, state: .offered, note: .mayMissInline),
         OlderPictures(sourceId: "imessage:local", narrow: false, state: .offered, note: .wholeSource),
         OlderPictures(sourceId: "whatsapp:example", narrow: true, state: .offered, note: .mayMissExpired),
         OlderPictures(sourceId: "telegram:example", narrow: true, state: .waiting),
         OlderPictures(sourceId: "outlook:example", narrow: true, state: .running, seen: 1840, added: 212),
         OlderPictures(sourceId: "onedrive:example", narrow: true, state: .done, seen: 960, added: 75),
+        OlderPictures(sourceId: "imap:example", narrow: true, state: .done, seen: 412, added: 38, failed: 6),
+        OlderPictures(sourceId: "gdrive:example", narrow: true, state: .waiting, paused: true),
+        OlderPictures(sourceId: "apple-notes:local", narrow: false, state: .running, seen: 220, added: 9),
         OlderPictures(sourceId: "maildir:example", narrow: true, state: .failed, seen: 31, added: 4),
     ]
 

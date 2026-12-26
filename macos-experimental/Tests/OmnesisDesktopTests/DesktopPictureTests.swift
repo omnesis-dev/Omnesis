@@ -146,6 +146,7 @@ final class DesktopPictureTests: XCTestCase {
         XCTAssertTrue(message.contains(
             "Only pictures: Reads pictures in Example Drive again and adds the ones that are missing. " + PictureCopy.nothingDeleted
         ))
+        XCTAssertTrue(message.contains(PictureCopy.mayMissInline))
         XCTAssertTrue(message.contains(PictureCopy.wholeSource), "Reading its PDFs means reading everything")
         let notes = try XCTUnwrap(sources.first { $0.id == "example-notes:maya" })
         XCTAssertEqual(DesktopSourceResyncButtons.contents(notes), [], "A library that lists none offers none")
@@ -206,11 +207,13 @@ final class DesktopPictureTests: XCTestCase {
     [{"sourceId":"\(drive)","narrow":true,"state":"offered","note":"may-miss-expired"},
      {"sourceId":"example-photos:phone","narrow":false,"state":"offered","note":"whole-source"},
      {"sourceId":"\(chat)","narrow":true,"state":"running","seen":40,"added":7},
-     {"sourceId":"example-notes:maya","narrow":true,"state":"done","seen":90,"added":12}]
+     {"sourceId":"example-notes:maya","narrow":true,"state":"done","seen":90,"added":12,"failed":6},
+     {"sourceId":"example-mail:maya","narrow":true,"state":"waiting","seen":0,"added":0,"paused":true},
+     {"sourceId":"example-files:maya","narrow":false,"state":"running","seen":220,"added":9}]
     """
     private static let sources = """
     [{"id":"\(drive)","type":"example-drive","accountId":"maya@example.com","enabled":true,"deviceId":"d1","config":{},"createdAt":1,"updatedAt":1,
-      "resyncModes":["in-place","from-scratch"],"resyncContents":[{"content":"pictures","narrow":true},{"content":"pdfs","narrow":false}]},
+      "resyncModes":["in-place","from-scratch"],"resyncContents":[{"content":"pictures","narrow":true,"note":"may-miss-inline"},{"content":"pdfs","narrow":false}]},
      {"id":"\(chat)","type":"example-chat","accountId":"maya","enabled":true,"deviceId":"d1","config":{},"createdAt":1,"updatedAt":1},
      {"id":"example-photos:phone","type":"example-photos","accountId":"local","enabled":true,"deviceId":"d2","config":{},"createdAt":1,"updatedAt":1,"pushBased":true},
      {"id":"example-notes:maya","type":"example-notes","accountId":"maya","enabled":true,"deviceId":"d1","config":{},"createdAt":1,"updatedAt":1,"resyncModes":["in-place"]}]

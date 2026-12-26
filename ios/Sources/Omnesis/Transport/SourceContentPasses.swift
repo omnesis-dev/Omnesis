@@ -9,25 +9,35 @@ public enum ResyncContent: String, CaseIterable, Hashable, Sendable {
     case pdfs
 }
 
+/// What the source declares that fetching a content again costs or can miss.
+public enum ResyncContentNote: String, Sendable {
+    case wholeSource = "whole-source"
+    case mayMissExpired = "may-miss-expired"
+    case mayMissInline = "may-miss-inline"
+}
+
 /// A kind of content the source's listing offers to fetch again.
 public struct ResyncContentOffer: Decodable, Hashable, Sendable {
     public let content: ResyncContent
     /// Whether the source can fetch this content alone. When it cannot, the
     /// whole source is read again to find it.
     public let narrow: Bool
+    public let note: ResyncContentNote?
 
-    public init(content: ResyncContent, narrow: Bool) {
+    public init(content: ResyncContent, narrow: Bool, note: ResyncContentNote? = nil) {
         self.content = content
         self.narrow = narrow
+        self.note = note
     }
 
-    private enum CodingKeys: String, CodingKey { case content, narrow }
+    private enum CodingKeys: String, CodingKey { case content, narrow, note }
 
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         content = try values.decodeKnown(ResyncContent.self, forKey: .content)
         // Unsaid, the slow reading is the one to warn about.
         narrow = values.lenient(Bool.self, forKey: .narrow) ?? false
+        note = values.lenient(String.self, forKey: .note).flatMap(ResyncContentNote.init)
     }
 }
 
@@ -41,7 +51,7 @@ public enum ContentPassState: String, Hashable, Sendable {
     case done
     case failed
 
-    /// Still to finish, so its numbers keep moving and it can be stopped.
+    /// Still to finish, so its numbers keep moving.
     public var underway: Bool {
         self == .waiting || self == .running
     }
@@ -49,18 +59,16 @@ public enum ContentPassState: String, Hashable, Sendable {
 
 /// One source on the "Older pictures" list of `GET /admin/image-search`.
 public struct OlderPictures: Decodable, Hashable, Sendable, Identifiable {
-    /// A caution the source declares about its own older pictures.
-    public enum Note: String, Sendable {
-        case wholeSource = "whole-source"
-        case mayMissExpired = "may-miss-expired"
-    }
-
     public let sourceId: String
     public let narrow: Bool
     public let state: ContentPassState
     public let seen: Int
     public let added: Int
-    public let note: Note?
+    /// The pictures that could not be fetched.
+    public let failed: Int
+    /// The source is paused, so a pass that is underway waits for it.
+    public let paused: Bool
+    public let note: ResyncContentNote?
 
     public var id: String {
         sourceId
@@ -71,16 +79,33 @@ public struct OlderPictures: Decodable, Hashable, Sendable, Identifiable {
         !narrow || note == .wholeSource
     }
 
-    public init(sourceId: String, narrow: Bool, state: ContentPassState, seen: Int = 0, added: Int = 0, note: Note? = nil) {
+    /// Whether the gateway takes a stop: a source read again as a whole goes
+    /// on to the end.
+    public var canStop: Bool {
+        state.underway && narrow
+    }
+
+    public init(
+        sourceId: String,
+        narrow: Bool,
+        state: ContentPassState,
+        seen: Int = 0,
+        added: Int = 0,
+        failed: Int = 0,
+        paused: Bool = false,
+        note: ResyncContentNote? = nil
+    ) {
         self.sourceId = sourceId
         self.narrow = narrow
         self.state = state
         self.seen = seen
         self.added = added
+        self.failed = failed
+        self.paused = paused
         self.note = note
     }
 
-    private enum CodingKeys: String, CodingKey { case sourceId, narrow, state, seen, added, note }
+    private enum CodingKeys: String, CodingKey { case sourceId, narrow, state, seen, added, failed, paused, note }
 
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -89,7 +114,9 @@ public struct OlderPictures: Decodable, Hashable, Sendable, Identifiable {
         state = try values.decodeKnown(ContentPassState.self, forKey: .state)
         seen = values.lenient(Int.self, forKey: .seen) ?? 0
         added = values.lenient(Int.self, forKey: .added) ?? 0
-        note = values.lenient(String.self, forKey: .note).flatMap(Note.init)
+        failed = values.lenient(Int.self, forKey: .failed) ?? 0
+        paused = values.lenient(Bool.self, forKey: .paused) ?? false
+        note = values.lenient(String.self, forKey: .note).flatMap(ResyncContentNote.init)
     }
 }
 

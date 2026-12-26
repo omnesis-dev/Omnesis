@@ -249,7 +249,10 @@ extension PreviewSnapshotTests {
                 size: CGSize(width: 393, height: 660)
             )
         }
-        let contents = [ResyncContentOffer(content: .pictures, narrow: true), ResyncContentOffer(content: .pdfs, narrow: false)]
+        let contents = [
+            ResyncContentOffer(content: .pictures, narrow: true, note: .mayMissInline),
+            ResyncContentOffer(content: .pdfs, narrow: false),
+        ]
         for picked in [nil, ResyncContent.pictures, .pdfs] {
             snapshot(
                 SourceResyncSheet(

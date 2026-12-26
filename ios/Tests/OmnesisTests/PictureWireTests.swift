@@ -160,6 +160,8 @@ final class PictureWireTests: XCTestCase {
         {"sourceId":"gmail:a","narrow":true,"state":"running","seen":40,"added":7},
         {"sourceId":"imessage:local","narrow":false,"state":"offered","seen":0,"added":0,"note":"whole-source"},
         {"sourceId":"whatsapp:b","narrow":true,"state":"offered","note":"may-miss-expired"},
+        {"sourceId":"imap:c","narrow":true,"state":"waiting","seen":0,"added":0,"failed":3,"paused":true,"note":"may-miss-inline"},
+        {"sourceId":"imap:d","narrow":true,"state":"offered","note":"may-miss-tuesdays"},
         {"sourceId":"odd","state":"levitating"},{"narrow":true}]}
         """])
         let listed = try await admin(session).olderPictures()
@@ -167,6 +169,8 @@ final class PictureWireTests: XCTestCase {
             OlderPictures(sourceId: "gmail:a", narrow: true, state: .running, seen: 40, added: 7),
             OlderPictures(sourceId: "imessage:local", narrow: false, state: .offered, note: .wholeSource),
             OlderPictures(sourceId: "whatsapp:b", narrow: true, state: .offered, note: .mayMissExpired),
+            OlderPictures(sourceId: "imap:c", narrow: true, state: .waiting, failed: 3, paused: true, note: .mayMissInline),
+            OlderPictures(sourceId: "imap:d", narrow: true, state: .offered),
         ])
         let older = try await admin(Session(["/admin/image-search": #"{"state":"ready"}"#])).olderPictures()
         XCTAssertNil(older)
@@ -175,7 +179,7 @@ final class PictureWireTests: XCTestCase {
     }
 
     func testWhatEachRowSays() {
-        func row(_ state: ContentPassState, narrow: Bool = true, note: OlderPictures.Note? = nil) -> OlderPictures {
+        func row(_ state: ContentPassState, narrow: Bool = true, note: ResyncContentNote? = nil) -> OlderPictures {
             OlderPictures(sourceId: "gmail:a", narrow: narrow, state: state, seen: 40, added: 7, note: note)
         }
         XCTAssertEqual(row(.offered).cautions, [])
@@ -196,7 +200,47 @@ final class PictureWireTests: XCTestCase {
         XCTAssertEqual([ContentPassState.offered, .waiting, .running, .done, .failed].map(\.underway), [false, true, true, false, false])
     }
 
+    func testOnlyAPassReadOnItsOwnCanBeStopped() {
+        func row(_ state: ContentPassState, narrow: Bool) -> OlderPictures {
+            OlderPictures(sourceId: "gmail:a", narrow: narrow, state: state)
+        }
+        for state in [ContentPassState.waiting, .running] {
+            XCTAssertTrue(row(state, narrow: true).canStop)
+            XCTAssertEqual(row(state, narrow: true).cautions, [])
+            XCTAssertFalse(row(state, narrow: false).canStop)
+            XCTAssertEqual(row(state, narrow: false).cautions, ["The whole source is read again. This can take long."])
+        }
+        for state in [ContentPassState.offered, .done, .failed] {
+            XCTAssertFalse(row(state, narrow: true).canStop)
+        }
+    }
+
+    func testAPausedSourceSaysSoAndMissedPicturesCanBeTriedAgain() {
+        func row(_ state: ContentPassState, failed: Int = 0, note: ResyncContentNote? = nil) -> OlderPictures {
+            OlderPictures(sourceId: "gmail:a", narrow: true, state: state, seen: 40, added: 7, failed: failed, paused: true, note: note)
+        }
+        XCTAssertEqual(row(.waiting).progress, "The source is paused. This continues when you resume it.")
+        XCTAssertEqual(row(.running).progress, row(.waiting).progress)
+        XCTAssertEqual(row(.done).progress, "Done. 7 pictures added.")
+        XCTAssertEqual(row(.done, note: .mayMissInline).cautions, [])
+        XCTAssertEqual(row(.done, failed: 1).startTitle, "Try again")
+        XCTAssertEqual(row(.done, failed: 1).cautions, ["1 picture could not be fetched."])
+        XCTAssertEqual(row(.failed, failed: 6, note: .mayMissInline).cautions, [
+            "6 pictures could not be fetched.",
+            "Pictures placed inside the text of a message can be missed.",
+        ])
+        XCTAssertEqual(row(.running, failed: 6).cautions, [])
+    }
+
     func testReadingOneKindAgainSaysWhatItDoes() {
+        XCTAssertTrue(
+            PictureCopy.onlyDetail(ResyncContentOffer(content: .pictures, narrow: true, note: .mayMissInline), source: "Gmail")
+                .hasSuffix(" Pictures placed inside the text of a message can be missed.")
+        )
+        XCTAssertTrue(
+            PictureCopy.onlyDetail(ResyncContentOffer(content: .pdfs, narrow: true, note: .mayMissExpired), source: "WhatsApp")
+                .hasSuffix(" Files the service no longer keeps cannot be fetched.")
+        )
         XCTAssertEqual(
             PictureCopy.onlyDetail(ResyncContentOffer(content: .pictures, narrow: true), source: "Gmail"),
             "Reads pictures in Gmail again and adds the ones that are missing. \(PictureCopy.nothingDeleted)"
@@ -242,9 +286,9 @@ final class PictureWireTests: XCTestCase {
     }
 
     func testAListingKeepsTheContentsThisBuildKnows() async throws {
-        let session = Session(listing(#","resyncContents":[{"content":"pdfs"},{"content":"videos","narrow":true}]"#))
+        let session = Session(listing(#","resyncContents":[{"content":"pdfs","note":"whole-source"},{"content":"videos","narrow":true}]"#))
         let source = try await admin(session).listSources().first
-        XCTAssertEqual(source?.resyncContents, [ResyncContentOffer(content: .pdfs, narrow: false)])
+        XCTAssertEqual(source?.resyncContents, [ResyncContentOffer(content: .pdfs, narrow: false, note: .wholeSource)])
         let older = try await admin(Session(listing(""))).listSources().first
         XCTAssertEqual(older?.resyncContents, [])
     }
