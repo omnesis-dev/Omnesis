@@ -479,7 +479,8 @@ final class AdminCoordinator {
             syncStatusesBySource = byId
             sourcesError = nil
         } catch {
-            guard revision == sourceRegistryRevision else { return }
+            // A read its screen gave up on says nothing about the gateway.
+            guard revision == sourceRegistryRevision, !Task.isCancelled else { return }
             sourcesError = error
         }
     }
