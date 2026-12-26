@@ -113,16 +113,18 @@ final class DesktopAISettingsModel: Identifiable {
     func apply(_ choice: DesktopModelChoice?, for role: String, describeExisting: Bool? = nil) async throws {
         guard let context else { throw CancellationError() }
         if let choice {
-            // Said first, so the model starts on the pictures the person chose.
-            if let describeExisting {
-                try await context.perform { try await $0.admin.setDescribeExistingImages(describeExisting) }
-            }
             if !choice.onHost, overview?.inference.allowRemoteInference != true {
                 try await context.mutate("PATCH", "admin/config", body: ["inference": ["allowRemoteInference": true]])
             }
             switch choice.apply {
             case .assign(let value):
-                try await context.perform { try await $0.admin.assignCapability(role: role, assignment: value) }
+                try await context.perform { api in
+                    if let describeExisting {
+                        try await api.admin.assignDescriber(value, describeExisting: describeExisting)
+                    } else {
+                        try await api.admin.assignCapability(role: role, assignment: value)
+                    }
+                }
             case .activate(let id, let catalogRole):
                 try await context.perform { try await $0.admin.activateModel(catalogId: id, role: catalogRole, capability: role) }
             }

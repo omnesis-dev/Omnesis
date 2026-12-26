@@ -173,7 +173,7 @@ struct DesktopModelCapabilityPage: View {
     /// Who receives it: for the copies of pictures, the computer they go to.
     private func recipient(_ choice: DesktopModelChoice) -> String {
         guard DesktopImageDescriptions.readsPictures(role) else { return choice.provider }
-        return host(choice.backend) ?? choice.provider
+        return PictureCopy.company(running: choice.backend) ?? host(choice.backend) ?? choice.provider
     }
 
     private func host(_ backend: String?) -> String? {
@@ -345,14 +345,18 @@ struct DesktopModelCapabilityPage: View {
         switch choice.apply {
         case .assign(let value):
             let assigned = model.overview?.inference.assignments[role]
+            if assigned?.kind == "anthropic" { return choice.backend == "anthropic" && usesModel(named: choice.model, display) }
             if let runtime = assigned?.nativeRuntime { return value == runtime }
             if let key = assigned?.backendKey, let used = assigned?.model { return value == key + "/" + used }
             if let assigned, assigned.kind == "codex" { return value == "codex/" + (assigned.model ?? display.modelName) }
             return value == display.providerId + "/" + display.modelName
         case .activate(let id, _):
-            return model.overview?.inference.assignments[role]?.model == id || choice.model == display.modelName
-                || display.modelName.hasPrefix(choice.model)
+            return model.overview?.inference.assignments[role]?.model == id || usesModel(named: choice.model, display)
         }
+    }
+
+    private func usesModel(named name: String, _ display: ModelDisplay) -> Bool {
+        name == display.modelName || display.modelName.hasPrefix(name)
     }
 
     private func row(_ choice: DesktopModelChoice, shortcut: Bool = false) -> some View {

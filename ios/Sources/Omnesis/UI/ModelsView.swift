@@ -103,7 +103,7 @@ struct ModelsView: View {
                 imageSearch: store.statusSnapshot?.imageSearch,
                 imageDescriptions: store.statusSnapshot?.imageCaptions,
                 pictureWork: pictureWork,
-                onAssign: { role, option in try await assign(role: role, option: option) },
+                onAssign: { try await assign(role: $0, option: $1, describesExisting: $2) },
                 onClear: { role in try await clear(role: role) },
                 onSaveBehavior: { role, assignment, values, expectedValues in
                     try await saveBehavior(
@@ -128,7 +128,7 @@ struct ModelsView: View {
 
     /// Assign one capability, then reload the overview so the new state shows.
     /// Returns the banner text or throws.
-    private func assign(role: String, option: ModelManagement.PickerOption) async throws -> String {
+    private func assign(role: String, option: ModelManagement.PickerOption, describesExisting: Bool?) async throws -> String {
         guard let client = store.admin else { throw URLError(.cannotConnectToHost) }
         switch option.apply {
         case .activate(let catalogId, let catalogRole, let capabilityRole):
@@ -138,7 +138,11 @@ struct ModelsView: View {
                 capability: capabilityRole
             )
         case .assign(let value):
-            try await client.assignCapability(role: role, assignment: value)
+            if let describesExisting {
+                try await client.assignDescriber(value, describeExisting: describesExisting)
+            } else {
+                try await client.assignCapability(role: role, assignment: value)
+            }
         }
         await load()
         await store.refreshGatewayStats()

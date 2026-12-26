@@ -38,7 +38,7 @@ final class DesktopPictureTests: XCTestCase {
         let expected = [
             "off": "Older pictures",
             "describing": "412 of \(3410.formatted()) images described",
-            "ready": "\(3408.formatted()) images described",
+            "ready": "\(3391.formatted()) images described",
             "unavailable": "The model server at 127.0.0.1:9001 is not answering.",
         ]
         for (name, captions) in Self.states {
@@ -63,6 +63,33 @@ final class DesktopPictureTests: XCTestCase {
         let sent = library.fixture.requests.filter { $0.httpMethod != "GET" && $0.url?.path != "/documents/bulk" }
         XCTAssertEqual(sent.map { $0.url?.path }, ["/admin/config", "/admin/image-captions/redescribe"])
         XCTAssertEqual(try Self.body(sent.first), ["inference": ["imageCaptions": ["describeExisting": true]]] as NSDictionary)
+    }
+
+    func testClaudeIsOfferedAndAssignedWithTheChoiceInOneChange() async throws {
+        let library = try library(captions: Self.describing, older: nil)
+        let model = try await loaded(library, assigned: true)
+        let overview = try JSONDecoder().decode(ModelsOverview.self, from: Data("""
+        {"assignmentDisplays":{},"capabilities":[],
+         "inference":{"backends":{"anthropic":{"type":"anthropic","status":"ok","hasApiKey":true}},"assignments":{}},
+         "catalog":[{"kind":"gguf","id":"northstar-1b","name":"Northstar 1B","roles":["agent"]},
+           {"kind":"anthropic-api","id":"anthropic/claude-example","name":"Claude Example","roles":["agent"]}],
+         "installed":[{"id":"northstar-1b"}]}
+        """.utf8))
+        XCTAssertEqual(DesktopModelSelection.choices(for: "agent", overview: overview).map(\.id), ["local/northstar-1b", "anthropic/claude-example"])
+        let choices = DesktopModelSelection.allChoices(for: Self.role, overview: overview)
+        XCTAssertEqual(choices.map(\.apply), [.assign("anthropic/claude-example")])
+        let recent = try JSONDecoder().decode([RecentModelEntry].self, from: Data("""
+        [{"assignment":"anthropic/claude-example","providerId":"anthropic","providerLabel":"Claude API","modelName":"Claude Example",
+          "apply":{"type":"assign","value":"anthropic/claude-example"}}]
+        """.utf8))
+        XCTAssertEqual(DesktopModelSelection.recent(recent, groups: DesktopModelSelection.groups(choices)), choices)
+
+        try await model.apply(XCTUnwrap(choices.first), for: Self.role, describeExisting: false)
+        let sent = library.fixture.requests.filter { $0.httpMethod == "PATCH" }
+        XCTAssertEqual(try Self.body(sent.last), ["inference": [
+            "assignments": ["image-captioner": "anthropic/claude-example"], "imageCaptions": ["describeExisting": false],
+        ]] as NSDictionary)
+        XCTAssertFalse(sent.contains { $0.url?.path.hasSuffix("activate") == true })
     }
 
     func testTheQuestionBeforeAModelIsGivenThePictures() async throws {
@@ -172,7 +199,7 @@ final class DesktopPictureTests: XCTestCase {
     private static let states = [
         ("off", #"{"state":"off","images":3410}"#),
         ("describing", describing),
-        ("ready", #"{"state":"ready","model":"home/vision-chat","described":3408,"images":3410,"describeExisting":true,"failed":2}"#),
+        ("ready", #"{"state":"ready","model":"home/vision-chat","described":3391,"nothing":17,"images":3410,"describeExisting":true,"failed":2}"#),
         ("unavailable", #"{"state":"unavailable","images":3410,"reason":"The model server at 127.0.0.1:9001 is not answering."}"#),
     ]
     private static let older = """

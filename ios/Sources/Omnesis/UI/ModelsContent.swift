@@ -17,8 +17,10 @@ struct ModelsContent: View {
     /// How far describing pictures has got (nil from a gateway without it).
     var imageDescriptions: ImageCaptionsStatus?
     var pictureWork: PictureWork?
-    /// Assign a model to a role; returns the banner text or throws.
-    var onAssign: (String, ModelManagement.PickerOption) async throws -> String = { _, _ in "" }
+    /// Assign a model to a role, and for one that describes pictures say
+    /// whether it also describes those already kept; returns the banner text
+    /// or throws.
+    var onAssign: (String, ModelManagement.PickerOption, Bool?) async throws -> String = { _, _, _ in "" }
     /// Clear a role; returns the banner text or throws.
     var onClear: (String) async throws -> String = { _ in "" }
     var onSaveBehavior: (String, String, ModelBehaviorValues, ModelBehaviorValues) async throws -> String = { _, _, _, _ in "" }
@@ -191,9 +193,7 @@ struct ModelsContent: View {
         Task {
             defer { busy = false }
             do {
-                // Said first, so the model starts on the pictures the owner chose.
-                if let describesExisting { try await pictureWork?.setDescribeExisting(describesExisting) }
-                outcome = try await ActionOutcome(text: onAssign(role, option))
+                outcome = try await ActionOutcome(text: onAssign(role, option, describesExisting))
                 if PictureModelSections.serves(role) { await pictureWork?.refresh() }
             } catch {
                 outcome = ActionOutcome(text: "Assign failed: \(deviceGatewayMessage(error))", failed: true)

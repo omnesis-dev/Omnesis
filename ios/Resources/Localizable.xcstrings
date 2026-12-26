@@ -114725,6 +114725,122 @@
         }
       }
     },
+    "The model had nothing to say about %@ images.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zu %@ Bildern hatte das Modell nichts zu sagen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El modelo no tuvo nada que decir sobre %@ imágenes."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le modèle n’avait rien à dire sur %@ images."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il modello non aveva nulla da dire su %@ immagini."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@枚の画像については、モデルから説明することがありませんでした。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이미지 %@개에 대해서는 모델이 설명할 내용이 없었습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O modelo não teve nada a dizer sobre %@ imagens."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Модели нечего было сказать о %@ изображениях."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "模型对 %@ 张图片没有可描述的内容。"
+          }
+        }
+      }
+    },
+    "The model had nothing to say about 1 image.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zu 1 Bild hatte das Modell nichts zu sagen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El modelo no tuvo nada que decir sobre 1 imagen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le modèle n’avait rien à dire sur 1 image."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il modello non aveva nulla da dire su 1 immagine."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1枚の画像については、モデルから説明することがありませんでした。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이미지 1개에 대해서는 모델이 설명할 내용이 없었습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O modelo não teve nada a dizer sobre 1 imagem."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Модели нечего было сказать о 1 изображении."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "模型对 1 张图片没有可描述的内容。"
+          }
+        }
+      }
+    },
     "The model reads every kept picture and writes a new description of each. This can take a while, and a paid service charges for every picture.": {
       "localizations": {
         "de": {

@@ -123,10 +123,20 @@ public struct ImageCaptionsStatus: Decodable, Equatable, Sendable {
         return String(localized: "Your gateway sends the small copies to \(recipient), which runs \(model).")
     }
 
-    /// How much of the work is done, from 0 to 1: a picture without a
-    /// description counts once the model has read it.
+    /// The pictures the model answered or failed on.
+    private var done: Int {
+        described + nothing + failed
+    }
+
+    /// The pictures the model is asked about. While only new pictures are
+    /// described, the others are left out.
+    private var total: Int {
+        waiting > 0 ? done + waiting : images
+    }
+
+    /// How much of the work is done, from 0 to 1.
     public var fraction: Double {
-        images > 0 ? min(1, Double(described + nothing) / Double(images)) : 0
+        total > 0 ? min(1, Double(done) / Double(total)) : 0
     }
 
     /// The one line that says how far the descriptions have got.
@@ -137,7 +147,7 @@ public struct ImageCaptionsStatus: Decodable, Equatable, Sendable {
             return PictureCopy.existingPictures(images) + " "
                 + String(localized: "You choose whether they are described too when you choose a model.")
         case .describing:
-            return String(localized: "\(described.formatted()) of \(images.formatted()) images described")
+            return String(localized: "\(described.formatted()) of \(total.formatted()) images described")
         case .ready:
             guard images > 0 else { return String(localized: "No small copies yet. New pictures get one as they sync.") }
             return String(localized: "\(described.formatted()) images described")

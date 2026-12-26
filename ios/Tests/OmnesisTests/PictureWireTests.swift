@@ -114,8 +114,28 @@ final class PictureWireTests: XCTestCase {
         XCTAssertNil(ready.model)
         XCTAssertEqual(ready.fraction, 1)
         XCTAssertEqual(ImageCaptionsStatus(state: .describing, described: 3, images: 10, nothing: 2).fraction, 0.5)
+        XCTAssertEqual(PictureCopy.nothingToSay(1), "The model had nothing to say about 1 image.")
+        XCTAssertEqual(PictureCopy.nothingToSay(3410), "The model had nothing to say about \(3410.formatted()) images.")
         XCTAssertEqual(ImageCaptionsStatus(state: .ready).summary, "No small copies yet. New pictures get one as they sync.")
         XCTAssertEqual(ImageCaptionsStatus(state: .ready).fraction, 0)
+    }
+
+    func testOnlyThePicturesTheModelIsAskedAboutCount() {
+        let newOnly = ImageCaptionsStatus(
+            state: .describing, described: 2, images: 1240, nothing: 1, describeExisting: false, waiting: 4, failed: 1
+        )
+        XCTAssertEqual(newOnly.summary, "2 of 8 images described")
+        XCTAssertEqual(newOnly.fraction, 0.5)
+    }
+
+    func testAModelAndTheExistingPicturesAreChosenInOneChange() async throws {
+        let session = Session(["/admin/config": "{}"])
+        try await admin(session).assignDescriber("anthropic/claude-example", describeExisting: false)
+        XCTAssertEqual(session.requests.map(\.httpMethod), ["PATCH"])
+        XCTAssertEqual(try body(session.requests.last), ["inference": [
+            "assignments": ["image-captioner": "anthropic/claude-example"],
+            "imageCaptions": ["describeExisting": false],
+        ]] as NSDictionary)
     }
 
     func testDescribingAgainAndTheExistingPicturesChoice() async throws {

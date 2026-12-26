@@ -71,6 +71,21 @@ public enum PictureCopy {
         String(localized: "Describe again")
     }
 
+    /// Who receives the pictures from a service that is named after a product.
+    public static func company(running backend: String) -> String? {
+        switch backend {
+        case "anthropic", "claude-code": "Anthropic"
+        case "codex": "OpenAI"
+        default: nil
+        }
+    }
+
+    public static func nothingToSay(_ count: Int) -> String {
+        count == 1
+            ? String(localized: "The model had nothing to say about 1 image.")
+            : String(localized: "The model had nothing to say about \(count.formatted()) images.")
+    }
+
     public static func couldNotDescribe(_ count: Int) -> String {
         count == 1
             ? String(localized: "The model could not describe 1 image.")

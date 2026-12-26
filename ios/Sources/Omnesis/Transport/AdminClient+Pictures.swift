@@ -21,9 +21,19 @@ extension AdminClient {
         return try decodeOrThrow(ImageCaptionsStatus.self, from: data)
     }
 
-    /// Whether a model chosen next also describes the pictures kept before it.
+    /// Whether the model in use also describes the pictures kept before it.
     public func setDescribeExistingImages(_ describe: Bool) async throws {
         let body = ["inference": ["imageCaptions": ["describeExisting": describe]]]
+        _ = try await dispatch(method: "PATCH", path: "/admin/config", body: encoder.encode(body))
+    }
+
+    /// Have `model` describe the pictures, with or without the ones already
+    /// kept. One change, so a model the gateway refuses changes neither.
+    public func assignDescriber(_ model: String, describeExisting: Bool) async throws {
+        let body = ["inference": DescriberChoice(
+            assignments: [CapabilityMeta.imageDescriptionsRole: model],
+            imageCaptions: ["describeExisting": describeExisting]
+        )]
         _ = try await dispatch(method: "PATCH", path: "/admin/config", body: encoder.encode(body))
     }
 
@@ -73,6 +83,11 @@ extension AdminClient {
             body: Data("{}".utf8)
         )
     }
+}
+
+private struct DescriberChoice: Encodable {
+    let assignments: [String: String]
+    let imageCaptions: [String: Bool]
 }
 
 private struct OlderPicturesReply: Decodable {

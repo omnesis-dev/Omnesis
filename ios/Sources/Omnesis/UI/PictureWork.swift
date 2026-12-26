@@ -58,12 +58,6 @@ final class PictureWork {
         }
     }
 
-    /// Whether the model chosen next also describes the pictures kept before it.
-    func setDescribeExisting(_ describe: Bool) async throws {
-        guard let client = client() else { throw URLError(.cannotConnectToHost) }
-        try await client.setDescribeExistingImages(describe)
-    }
-
     /// Describe the pictures kept before the model was chosen as well.
     func includeExisting() async {
         startingDescriptions = true

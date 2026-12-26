@@ -9,7 +9,7 @@ import SwiftUI
 /// pictures can be fetched, which stays in view right after a model is chosen.
 @available(iOS 17.0, *)
 struct PictureModelSections: View {
-    static let describerRole = "image-captioner"
+    static let describerRole = CapabilityMeta.imageDescriptionsRole
 
     let role: String
     var imageSearch: ImageSearchStatus?
@@ -81,6 +81,7 @@ struct ImageDescriptionProgressRows: View {
                     .accessibilityHidden(true)
             }
             VStack(alignment: .leading, spacing: 4) {
+                if status.nothing > 0 { Text(PictureCopy.nothingToSay(status.nothing)) }
                 if status.failed > 0 { Text(PictureCopy.couldNotDescribe(status.failed)) }
                 if status.describeExisting == false, status.state == .describing || status.state == .ready {
                     Text(PictureCopy.newPicturesOnly)
@@ -257,7 +258,7 @@ enum PictureWorkPreview {
         ImageCaptionsStatus(state: .off, images: 0),
         ImageCaptionsStatus(state: .off, images: 3410),
         describing,
-        ImageCaptionsStatus(state: .ready, described: 3408, images: 3410, model: "studio/vision-chat-2", failed: 2),
+        ImageCaptionsStatus(state: .ready, described: 3391, images: 3410, nothing: 17, model: "studio/vision-chat-2", failed: 2),
         ImageCaptionsStatus(state: .unavailable, described: 412, images: 3410, reason: "Studio could not be reached."),
     ]
 

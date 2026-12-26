@@ -177,7 +177,7 @@ enum DesktopModelSelection {
         if let catalogRole = CapabilityMeta.catalogRole(for: role) {
             let installed = Set(overview.installed.map(\.id))
             for entry in overview.catalog where entry.roles.contains(catalogRole) {
-                if entry.kind == "gguf", installed.contains(entry.id) {
+                if entry.kind == "gguf", installed.contains(entry.id), CapabilityMeta.offersLocalModels(for: role) {
                     choices.append(.init(
                         id: "local/" + entry.id,
                         title: "\(entry.name) · On your library server",
@@ -191,10 +191,11 @@ enum DesktopModelSelection {
                 } else if entry.kind == "anthropic-api", overview.inference.backends["anthropic"]?.hasApiKey == true,
                           overview.inference.backends["anthropic"]?.status == "ok" {
                     choices.append(.init(
-                        id: "anthropic/" + entry.id,
+                        id: entry.id.hasPrefix("anthropic/") ? entry.id : "anthropic/" + entry.id,
                         title: "\(entry.name) · Anthropic API",
                         onHost: false,
-                        apply: .activate(entry.id, catalogRole),
+                        // Written with its settings in one change, so the library checks the model before any applies.
+                        apply: role == DesktopImageDescriptions.role ? .assign(entry.id) : .activate(entry.id, catalogRole),
                         provider: "Claude",
                         model: DesktopAIProviderCatalog.plainModelName(entry.name),
                         brandId: "anthropic",

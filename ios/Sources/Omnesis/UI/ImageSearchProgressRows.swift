@@ -111,6 +111,7 @@ extension ModelManagement {
     static func imageCopiesRecipient(_ option: PickerOption, overview: ModelsOverview) -> String? {
         guard case .assign(let value) = option.apply,
               let key = value.split(separator: "/", maxSplits: 1).first.map(String.init) else { return nil }
+        if let company = PictureCopy.company(running: key) { return company }
         guard let url = overview.inference.backends[key]?.url, let host = URL(string: url)?.host else {
             return option.detail.isEmpty ? key : option.detail
         }

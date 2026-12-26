@@ -23,6 +23,7 @@ enum DesktopImageDescriptions {
     /// What the progress alone does not say.
     static func notes(_ status: ImageCaptionsStatus) -> String? {
         let notes = [
+            status.nothing > 0 ? PictureCopy.nothingToSay(status.nothing) : nil,
             status.failed > 0 ? PictureCopy.couldNotDescribe(status.failed) : nil,
             status.describeExisting == false ? PictureCopy.newPicturesOnly : nil,
             status.recipient.map { "Your library sends the small copies to \($0), which runs \(status.model ?? "the model")." },
@@ -199,7 +200,7 @@ struct DesktopDescribePicturesSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.medium) {
-            Text("Describe your images with \(recipient ?? model)?").font(DesktopDesignTokens.Typography.section)
+            Text(recipient.map { "Send small copies of your pictures to \($0)?" } ?? "Use \(model) for image descriptions?").font(DesktopDesignTokens.Typography.section)
                 .fixedSize(horizontal: false, vertical: true)
             if let recipient {
                 Text(PictureCopy.remoteDescriber(recipient))
