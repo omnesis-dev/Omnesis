@@ -262,6 +262,14 @@ describe("AnthropicCompleter", () => {
     });
   });
 
+  test("completeWithUsage() says when the output budget ran out", async () => {
+    mockCreate.mockImplementationOnce(() =>
+      Promise.resolve({ content: [], stop_reason: "max_tokens" } as never),
+    );
+    const provider = new AnthropicCompleter("claude-sonnet-5-5", "test-key");
+    await expect(provider.completeWithUsage("prompt")).resolves.toMatchObject({ truncated: true });
+  });
+
   test("completeWithUsage() reports no usage when the reply carries none", async () => {
     mockCreate.mockImplementationOnce(() =>
       Promise.resolve({ content: [{ type: "text" as const, text: "ok" }] } as never),

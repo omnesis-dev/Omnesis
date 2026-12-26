@@ -11,7 +11,8 @@
  * request to describe them again replaces what is there, one at a time.
  *
  * A picture that is replaced has its description hidden at once, whether or
- * not a model is assigned to write the next one.
+ * not a model is assigned to write the next one, and also while the model is
+ * busy with other pictures.
  *
  * A description is written before its picture is marked as done, and a picture
  * that already has one is only marked. A crash in between repeats the mark and
@@ -27,6 +28,7 @@ import {
   createLogger,
   isLoopbackInferenceUrl,
   type CompleteCapability,
+  type CompletionOptions,
   type ResolvedAssignment,
 } from "@omnesis/core";
 import { readStoredCaptions } from "../data/document-captions.js";
@@ -52,6 +54,8 @@ const BATCH = 8;
 const PAGE = 200;
 const RETRY_MIN_MS = 5_000;
 const RETRY_MAX_MS = 5 * 60_000;
+/** When a model that does not see is asked again: a server can refuse pictures only while it starts. */
+const ASK_AGAIN_MS = 60 * 60_000;
 /** Failures in a row before the status says so; one lost request is not an outage. */
 const REPORTED_FAILURES = 2;
 
@@ -99,6 +103,8 @@ interface Model {
   retired: AbortController;
   /** Whether it was seen to read pictures; a string says why it does not. */
   sees?: true | string;
+  /** When {@link sees} was found out. */
+  askedAt: number;
 }
 
 type Usable = { model: Model } | { reason: string } | null;
@@ -111,6 +117,7 @@ export class ImageCaptionService {
   private failures = 0;
   private lastFailure: string | null = null;
   private running: Promise<void> | null = null;
+  private sorting: Promise<void> | null = null;
   private wakeRequested = false;
   private retryTimer: NodeJS.Timeout | undefined;
   private reconciled = false;
@@ -128,7 +135,15 @@ export class ImageCaptionService {
       this.counts = null;
       this.wake();
     };
-    this.unsubscribe = this.deps.store.subscribe({ stored: changed, deleted: changed });
+    this.unsubscribe = this.deps.store.subscribe({
+      stored: () => {
+        // The loop may be minutes into a picture; a replaced one is hidden without it.
+        // What goes wrong here goes wrong again in the loop, which reports it.
+        if (this.running) void this.sortNewPictures().catch(() => undefined);
+        changed();
+      },
+      deleted: changed,
+    });
     this.wake();
   }
 
@@ -190,7 +205,7 @@ export class ImageCaptionService {
     this.closing.abort();
     this.retire();
     clearTimeout(this.retryTimer);
-    await this.running;
+    await Promise.allSettled([this.running, this.sorting]);
   }
 
   private arrivedSince(): string | null {
@@ -244,6 +259,7 @@ export class ImageCaptionService {
       value: this.deps.assignmentValue() ?? completer.modelId,
       completer,
       retired: new AbortController(),
+      askedAt: 0,
     };
     this.model = { signature, model };
     return { model };
@@ -310,7 +326,10 @@ export class ImageCaptionService {
     if ("reason" in assigned) return true;
     const { model } = assigned;
     used.model = model;
-    if (typeof model.sees === "string") return false;
+    if (typeof model.sees === "string") {
+      if (Date.now() - model.askedAt < ASK_AGAIN_MS) return true;
+      model.sees = undefined;
+    }
     for (;;) {
       this.closing.signal.throwIfAborted();
       if (this.assignedModel() !== model) {
@@ -321,13 +340,14 @@ export class ImageCaptionService {
         if (until <= Date.now()) this.setAside.delete(documentId);
       }
       const batch = this.state
-        .next(BATCH, this.arrivedSince())
-        .filter(({ documentId }) => !this.setAside.has(documentId));
+        .next(BATCH + this.setAside.size, this.arrivedSince())
+        .filter(({ documentId }) => !this.setAside.has(documentId))
+        .slice(0, BATCH);
       if (batch.length === 0) return this.setAside.size > 0;
       this.deps.assertDiskSpace?.();
-      if (model.sees === undefined && !(await this.checkSight(model))) return false;
+      if (model.sees === undefined && !(await this.checkSight(model))) return true;
       await this.describeBatch(model, batch);
-      if (model.sees !== true) return false;
+      if (model.sees !== true) return true;
       this.failures = 0;
       this.lastFailure = null;
       // Pictures that arrived meanwhile are sorted in before older ones are described.
@@ -338,6 +358,7 @@ export class ImageCaptionService {
   /** Whether the model reads pictures. Rejects when the backend is the one failing. */
   private async checkSight(model: Model): Promise<boolean> {
     const verdict = await probeVision(model.completer, model.retired.signal);
+    model.askedAt = Date.now();
     model.sees = verdict.sees || `This model cannot describe pictures: ${verdict.detail}`;
     if (!verdict.sees)
       log.warn(`${model.value} was not used to describe pictures: ${verdict.detail}`);
@@ -345,7 +366,11 @@ export class ImageCaptionService {
   }
 
   /** Find out which new pictures are documents of their own, and hide what described the picture before. */
-  private async sortNewPictures(): Promise<void> {
+  private sortNewPictures(): Promise<void> {
+    return (this.sorting ??= this.sortPages().finally(() => (this.sorting = null)));
+  }
+
+  private async sortPages(): Promise<void> {
     for (;;) {
       const page = this.state.unsorted(PAGE);
       if (page.length === 0) return;
@@ -379,13 +404,14 @@ export class ImageCaptionService {
    */
   private async reconcile(): Promise<void> {
     for (let after = ""; ;) {
-      const page = this.state.describedAfter(after, PAGE);
+      const page = this.state.pictures(after, PAGE);
       if (page.length === 0) break;
+      const described = page.filter(({ state }) => state === "described");
       const stored = readStoredCaptions(
         this.deps.db,
-        page.map(({ documentId }) => documentId),
+        described.map(({ documentId }) => documentId),
       );
-      const missing = page.filter(({ documentId, etag }) => {
+      const missing = described.filter(({ documentId, etag }) => {
         const caption = stored.get(documentId);
         return !caption || caption.text === "" || caption.pictureEtag !== etag;
       });
@@ -416,18 +442,25 @@ export class ImageCaptionService {
         if (this.assignedModel() !== model) return;
         signal.throwIfAborted();
         if (this.alreadyDone(picture)) continue;
+        // A deleted document's copy goes after it, and is nobody's to see meanwhile.
+        if (!pictureDocuments(this.deps.db, [picture.documentId]).has(picture.documentId)) {
+          this.mark(picture, "other");
+          continue;
+        }
         const kept = this.deps.store.read(picture.documentId);
         if (!kept || kept.meta.etag !== picture.etag) continue;
         let text: string;
         try {
-          text = readCaption(
-            await model.completer.complete(CAPTION_PROMPT, {
-              images: [{ bytes: kept.bytes, mimeType: kept.meta.contentType }],
-              maxTokens: CAPTION_MAX_TOKENS,
-              temperature: 0,
-              signal,
-            }),
-          );
+          const reply = await ask(model.completer, {
+            images: [{ bytes: kept.bytes, mimeType: kept.meta.contentType }],
+            maxTokens: CAPTION_MAX_TOKENS,
+            temperature: 0,
+            signal,
+          });
+          text = readCaption(reply.text);
+          if (text === "" && reply.truncated) {
+            throw new Error("The model used all the room for its answer before it gave one");
+          }
         } catch (error) {
           signal.throwIfAborted();
           const status = httpStatus(error);
@@ -453,6 +486,13 @@ export class ImageCaptionService {
           promptVersion: CAPTION_PROMPT_VERSION,
           createdAt: new Date().toISOString(),
         });
+        // Replaced while the writer was busy: what was just written is of the old picture.
+        const now = this.deps.store.describe(picture.documentId);
+        if (now && now.etag !== picture.etag) {
+          await this.deps.writeGate.hideReplacedCaptions([
+            { documentId: picture.documentId, etag: now.etag },
+          ]);
+        }
         this.mark(picture, written ? "described" : "other");
         described += 1;
       }
@@ -502,6 +542,16 @@ export class ImageCaptionService {
     this.state.mark(documentId, etag, state);
     this.counts = null;
   }
+}
+
+/** The model's reply, and whether it ran out of room, where its client can tell. */
+async function ask(
+  completer: CompleteCapability,
+  options: CompletionOptions,
+): Promise<{ text: string; truncated?: boolean }> {
+  return completer.completeWithUsage
+    ? completer.completeWithUsage(CAPTION_PROMPT, options)
+    : { text: await completer.complete(CAPTION_PROMPT, options) };
 }
 
 const REMOTE_NOT_ALLOWED =

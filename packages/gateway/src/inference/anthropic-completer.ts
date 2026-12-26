@@ -60,7 +60,11 @@ export class AnthropicCompleter implements CompleteCapability {
   async completeWithUsage(
     prompt: string,
     opts?: CompletionOptions,
-  ): Promise<{ text: string; usage: { promptTokens: number; completionTokens: number } | null }> {
+  ): Promise<{
+    text: string;
+    usage: { promptTokens: number; completionTokens: number } | null;
+    truncated?: boolean;
+  }> {
     opts?.signal?.throwIfAborted();
     const request = {
       model: this.modelId,
@@ -88,7 +92,11 @@ export class AnthropicCompleter implements CompleteCapability {
           completionTokens: response.usage.output_tokens,
         }
       : null;
-    return { text: responseText(response), usage };
+    return {
+      text: responseText(response),
+      usage,
+      ...(response.stop_reason === "max_tokens" ? { truncated: true } : {}),
+    };
   }
 
   async dispose(): Promise<void> {

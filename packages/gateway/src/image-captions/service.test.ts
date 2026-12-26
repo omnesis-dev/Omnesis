@@ -94,6 +94,7 @@ let assigned: ResolvedAssignment;
 let describeExisting: boolean;
 let service: ImageCaptionService;
 let gate: WriteGate;
+let diskFull: boolean;
 
 beforeEach(() => {
   dir = join(process.env.OMNESIS_TEST_TMP ?? tmpdir(), `omnesis-captions-${randomUUID()}`);
@@ -103,6 +104,7 @@ beforeEach(() => {
   model = new FakeModel();
   assigned = LOCAL;
   describeExisting = true;
+  diskFull = false;
 });
 
 afterEach(async () => {
@@ -124,6 +126,9 @@ function begin(): void {
     assignmentValue: () => (assigned.kind === "disabled" ? null : "local/vision-1"),
     load: () => model,
     describeExisting: () => describeExisting,
+    assertDiskSpace: () => {
+      if (diskFull) throw new Error("The disk is almost full");
+    },
   });
   service.start();
 }
@@ -176,6 +181,17 @@ const settled = () =>
     timeout: 5_000,
     interval: 5,
   });
+/** The model's `complete`, giving up on a picture when it is told to, as a real client does. */
+const abortable = (one: FakeModel): FakeModel["complete"] => {
+  const complete = one.complete.bind(one);
+  return (prompt, options) =>
+    Promise.race([
+      complete(prompt, options),
+      new Promise<never>((_, reject) =>
+        options?.signal?.addEventListener("abort", () => reject(new Error("aborted"))),
+      ),
+    ]);
+};
 const quiet = () => new Promise((resolve) => setTimeout(resolve, 60));
 
 describe("describing", () => {
@@ -289,16 +305,55 @@ describe("a picture that is replaced", () => {
     await vi.waitFor(() => expect(textOf(id)).toBeUndefined());
   });
 
+  test("loses it at once even while the model is busy with another picture", async () => {
+    const id = picture("one", 1);
+    begin();
+    await settled();
+    model.gate = new Promise(() => {});
+    model.complete = abortable(model);
+    picture("two", 2);
+    await vi.waitFor(() => expect(model.active).toBe(1));
+    keep(id, 3);
+    await vi.waitFor(() => expect(textOf(id)).toBeUndefined());
+    expect(model.shown).toEqual([1]);
+  });
+
+  test("while its description is being written does not keep that one", async () => {
+    const real = gate;
+    let id = "";
+    gate = {
+      ...real,
+      setDocumentCaption: async (caption) => {
+        // The writer is behind: the picture is replaced before its turn comes.
+        if (id !== "") {
+          model.replies.set(2, "");
+          model.replies.set(3, "");
+          keep(id, 2);
+          await quiet();
+        }
+        return real.setDocumentCaption(caption);
+      },
+    } as WriteGate;
+    id = picture("one", 1);
+    begin();
+    await vi.waitFor(() => expect(model.shown).toEqual([1, 2]));
+    await settled();
+    expect(textOf(id)).toBeUndefined();
+    expect(service.status()).toMatchObject({ described: 0, nothing: 1 });
+  });
+
   test("while it is being described does not get the description of the old one", async () => {
     let open!: () => void;
     model.gate = new Promise((resolve) => (open = resolve));
     const id = picture("one", 1);
+    const write = vi.spyOn(gate, "setDocumentCaption");
     begin();
     await vi.waitFor(() => expect(model.active).toBe(1));
     keep(id, 2);
     open();
     await vi.waitFor(() => expect(textOf(id)).toBe("Scene 2 by vision-1."));
     await settled();
+    expect(write.mock.calls.map(([caption]) => caption.text)).toEqual(["Scene 2 by vision-1."]);
   });
 });
 
@@ -396,6 +451,30 @@ describe("a backend that fails", () => {
     expect([textOf(id), textOf(later)]).toEqual(["Scene 1 by vision-1.", "Scene 2 by vision-1."]);
   });
 
+  test("and is over its limit is not sent the rest of the pictures meanwhile", async () => {
+    for (let n = 1; n <= 6; n++) {
+      model.replies.set(n, new ApiError(429));
+      picture(`p${n}`, n);
+    }
+    begin();
+    await vi.waitFor(() => expect(model.shown.length).toBeGreaterThan(0));
+    await quiet();
+    expect(model.shown.length).toBeLessThanOrEqual(2);
+    expect(service.details()).toMatchObject({ waiting: 6, failed: 0 });
+  });
+
+  test("waits while the disk is almost full", async () => {
+    diskFull = true;
+    picture("one", 1);
+    begin();
+    await quiet();
+    expect(model.calls).toHaveLength(0);
+    diskFull = false;
+    service.configChanged();
+    await settled();
+    expect(model.shown).toEqual([1]);
+  });
+
   test("a model that answers every picture with nothing is checked with a known one", async () => {
     model.replies.set(1, "");
     picture("one", 1);
@@ -430,6 +509,37 @@ describe("a backend that fails", () => {
     expect(model.shown.filter((n) => n === 2)).toHaveLength(3);
   });
 
+  test("pictures set aside do not hold back those asked for again", async () => {
+    for (let n = 1; n <= 2; n++) picture(`done${n}`, n);
+    begin();
+    await settled();
+    for (let n = 11; n <= 19; n++) {
+      model.replies.set(n, new ApiError(400));
+      picture(`bad${n}`, n, 9);
+    }
+    await vi.waitFor(() => expect(model.shown.filter((n) => n > 10)).toHaveLength(9));
+    await quiet();
+    model.shown.length = 0;
+    (service as unknown as { state: { askAgain(): void } }).state.askAgain();
+    (service as unknown as { wake(): void }).wake();
+    await vi.waitFor(() => expect([...model.shown].sort()).toEqual([1, 2]));
+  });
+
+  test("an answer that ran out of room is a failure, not nothing to say", async () => {
+    const id = picture("one", 1);
+    Object.assign(model, {
+      completeWithUsage: async (prompt: string, options: CompletionOptions) => {
+        const text = await model.complete(prompt, options);
+        return { text: text.startsWith("Scene") ? "" : text, usage: null, truncated: true };
+      },
+    });
+    begin();
+    await vi.waitFor(() => expect(model.shown).toEqual([1]));
+    await quiet();
+    expect(textOf(id)).toBeUndefined();
+    expect(service.details()).toMatchObject({ nothing: 0, waiting: 1 });
+  });
+
   test("a model that does not see is not shown the pictures", async () => {
     model.blind = true;
     picture("one", 1);
@@ -437,6 +547,26 @@ describe("a backend that fails", () => {
     await reaches("unavailable");
     expect(service.status().reason).toMatch(/cannot describe pictures/);
     expect(model.calls).toHaveLength(0);
+  });
+
+  test("a model found not to see is asked again later, and used once it does", async () => {
+    model.blind = true;
+    const id = picture("one", 1);
+    begin();
+    await reaches("unavailable");
+    model.blind = false;
+    const wake = () => (service as unknown as { wake(): void }).wake();
+    wake();
+    await quiet();
+    expect(service.status().state).toBe("unavailable");
+    const now = Date.now();
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => now + 61 * 60_000);
+    try {
+      wake();
+      await vi.waitFor(() => expect(textOf(id)).toBe("Scene 1 by vision-1."));
+    } finally {
+      clock.mockRestore();
+    }
   });
 });
 
@@ -461,6 +591,22 @@ describe("the owner's choices", () => {
     describeExisting = true;
     service.configChanged();
     await vi.waitFor(() => expect(textOf(old)).toBe("Scene 1 by vision-1."));
+  });
+
+  test("a picture that arrives while no model is chosen is an existing one for the next", async () => {
+    describeExisting = false;
+    begin();
+    await settled();
+    assigned = OFF;
+    service.configChanged();
+    await quiet();
+    picture("between", 1);
+    await quiet();
+    assigned = LOCAL;
+    service.configChanged();
+    await settled();
+    await quiet();
+    expect(model.shown).toEqual([]);
   });
 
   test("another model keeps the descriptions until they are asked for again", async () => {
@@ -514,6 +660,38 @@ describe("the owner's choices", () => {
     expect(model.calls).toHaveLength(1);
   });
 
+  test("consent is asked before each picture, not once for a batch", async () => {
+    assigned = remote(true);
+    let open!: () => void;
+    model.gate = new Promise((resolve) => (open = resolve));
+    for (let n = 1; n <= 4; n++) picture(`p${n}`, n);
+    begin();
+    await vi.waitFor(() => expect(model.active).toBe(2));
+    assigned = remote(false);
+    open();
+    await reaches("unavailable");
+    await quiet();
+    expect(model.calls).toHaveLength(2);
+  });
+
+  test("the copy of a document that has been deleted is not shown to the model", async () => {
+    const kept = picture("kept", 1, 1);
+    const gone = picture("gone", 2, 2);
+    const last = picture("last", 3, 3);
+    let open!: () => void;
+    model.gate = new Promise((resolve) => (open = resolve));
+    [4, 5].forEach((day) => picture(`p${day}`, day, day));
+    begin();
+    await vi.waitFor(() => expect(model.active).toBe(2));
+    // Copies are removed after their documents, a few at a time.
+    db.prepare("DELETE FROM documents WHERE id IN (?, ?)").run(gone, last);
+    open();
+    await settled();
+    expect(textOf(kept)).toBe("Scene 1 by vision-1.");
+    expect([...model.shown].sort()).toEqual([1, 4, 5]);
+    expect(service.status()).toMatchObject({ images: 3, described: 3 });
+  });
+
   test("taking consent back ends the request under way and keeps nothing of it", async () => {
     assigned = remote(true);
     model.gate = new Promise(() => {});
@@ -556,4 +734,16 @@ test("a store kept by an earlier build has its pictures sorted once, as existing
   await vi.waitFor(() => expect(service.status().images).toBe(1));
   await settled();
   expect(model.shown).toEqual([]);
+});
+
+test("looking for described pictures reads one page at a time, whatever state they are in", () => {
+  begin();
+  const ids = [1, 2, 3, 4, 5].map((n) => picture(`p${n}`, n)).sort();
+  const state = store.captionState();
+  state.sort([{ documentId: ids[4]!, etag: store.describe(ids[4]!)!.etag, state: "described" }]);
+  const first = state.pictures("", 2);
+  expect(first.map(({ documentId }) => documentId)).toEqual(ids.slice(0, 2));
+  expect(state.pictures(ids[3]!, 2)).toEqual([
+    { documentId: ids[4], etag: store.describe(ids[4]!)!.etag, state: "described" },
+  ]);
 });

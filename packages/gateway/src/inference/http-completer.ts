@@ -48,6 +48,8 @@ interface ResponsesCompletionResponse {
   output_text?: string;
   output?: Array<{ content?: Array<{ type?: string; text?: string }> }>;
   usage?: { input_tokens?: number; output_tokens?: number };
+  /** `incomplete` when the output budget ran out. */
+  status?: string;
 }
 
 /** Decoded token usage of one (possibly retried) completion call. */
@@ -63,6 +65,8 @@ interface HttpCompletionUsage {
 export interface HttpCompletion {
   text: string;
   usage: HttpCompletionUsage | null;
+  /** The output budget ran out before the model was done. */
+  truncated?: boolean;
 }
 
 /** The server answered a completion request with an error status. */
@@ -264,11 +268,12 @@ export class HttpCompleter implements CompleteCapability {
       }
     }
 
+    const truncated = json.choices?.[0]?.finish_reason === "length";
     // Strip inline <think>…</think> reasoning so it never reaches the expansion
     // parser (it has no labels and would just be discarded as noise anyway).
     content = stripThinkTags(content);
     log.debug(`HTTP completion: model=${this.modelId} tokens=${content.length}`);
-    return { text: content, usage };
+    return { text: content, usage, ...(truncated ? { truncated } : {}) };
   }
 
   private async completeViaResponses(
@@ -313,7 +318,7 @@ export class HttpCompleter implements CompleteCapability {
       : null;
     const content = stripThinkTags(text);
     log.debug(`HTTP completion: model=${this.modelId} tokens=${content.length}`);
-    return { text: content, usage };
+    return { text: content, usage, ...(json.status === "incomplete" ? { truncated: true } : {}) };
   }
 
   private async post(body: Record<string, unknown>, signal?: AbortSignal): Promise<Response> {
