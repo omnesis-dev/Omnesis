@@ -164,7 +164,9 @@ export class ImageSearchService {
       images += source.images;
       bytes += source.bytes;
     }
-    const known = this.counts.model !== null && this.counts.model === this.assignedLabel();
+    // Vectors about to be forgotten no longer count as read.
+    const known =
+      !this.reembedding && this.counts.model !== null && this.counts.model === this.assignedLabel();
     const { embedded, failed } = known ? this.counts : { embedded: 0, failed: 0 };
     const base = { embedded, failed, images, bytes, remote: false, model: null };
     if (!assigned) return { ...base, state: "off", embedded: 0, failed: 0 };
@@ -419,6 +421,7 @@ export class ImageSearchService {
     }
     if (this.reembedding) {
       while (await index.forget(model.value)) this.closing.signal.throwIfAborted();
+      this.counts = { ...this.counts, embedded: 0, failed: 0 };
       this.reembedding = false;
       log.info(`Embedding every kept picture again with ${model.value}`);
     }

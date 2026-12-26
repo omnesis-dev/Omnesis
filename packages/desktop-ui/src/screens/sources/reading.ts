@@ -15,7 +15,8 @@ const words = {
 /** How reading only the pictures or the PDFs of a source stands, while it runs and once it failed. */
 export function contentReadings(app: App, actions: SourceActions, source: SourceRow): Children {
   const busy = actions.progress(source.id)?.busy === true;
-  return source.contentPasses?.map(({ content, state, seen, added, whole, reason }) => {
+  const n = (count: number) => app.formats.number(count);
+  return source.contentPasses?.map(({ content, state, seen, added, failed, whole, reason }) => {
     if (!Object.hasOwn(words, content)) return null;
     const { title, one, many } = words[content as Content];
     const name = `source-settings-reading-${content}`;
@@ -23,10 +24,15 @@ export function contentReadings(app: App, actions: SourceActions, source: Source
       return ui.statusCard({
         name,
         kind: "failed",
-        title: `Not all ${title} were read again`,
-        message: reason
-          ? `It stopped before the end: ${reason}\nThe ${title} already fetched are kept.`
-          : "It stopped before the end. What it brought stays.",
+        title: `Only ${title}`,
+        message: [
+          reason
+            ? `It stopped before the end: ${reason}\nThe ${title} already fetched are kept.`
+            : "It stopped before the end. What it brought stays.",
+          failed > 0 && `${n(failed)} ${failed === 1 ? one : many} could not be fetched.`,
+        ]
+          .filter(Boolean)
+          .join("\n"),
         actions: ui.button({
           name: `${name}-retry`,
           title: "Try again",
@@ -36,19 +42,18 @@ export function contentReadings(app: App, actions: SourceActions, source: Source
       });
     }
     if (state !== "waiting" && state !== "running") return null;
-    // A whole source being read is counted by its own progress, not by its pictures or PDFs.
-    const checked = `${app.formats.number(seen)} ${seen === 1 ? one : many} checked, ${app.formats.number(added)} added`;
+    const progress = !source.enabled
+      ? "The source is paused. This continues when you resume it."
+      : state === "waiting"
+        ? "Waiting to start"
+        : `${n(seen)} checked, ${n(added)} added`;
     return ui.statusCard({
       name,
       kind: source.enabled ? "working" : "paused",
-      title: whole ? `Reading everything again for ${title}` : `Reading only ${title} again`,
-      message: [
-        !source.enabled && "The source is paused. This continues when you resume it.",
-        source.enabled && !whole && (state === "waiting" ? "Waiting to start" : checked),
-        whole && "This source is read in one go and can’t be stopped.",
-      ]
-        .filter(Boolean)
-        .join(" "),
+      title: whole ? `Reading everything again for ${title}` : `Only ${title}`,
+      message: whole
+        ? `${progress}\nThis source is read in one go and can’t be stopped.`
+        : progress,
       actions:
         !whole &&
         ui.button({

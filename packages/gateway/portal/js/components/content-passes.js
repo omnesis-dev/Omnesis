@@ -54,7 +54,7 @@ export function ContentPasses({ source, label, busy, onStop, onRetry }) {
     const name = t(COPY[pass.content].title);
     // A source read as a whole cannot be stopped halfway.
     const narrow = source.resyncContents?.find(({ content }) => content === pass.content)?.narrow;
-    const whole = narrow === false;
+    const whole = pass.whole === true || narrow === false;
     const title = whole && !failed ? t(COPY[pass.content].whole) : name;
     const [first, ...rest] = linesOf(pass, { paused: source.enabled === false, whole });
     const button = (onClick, text, aria) => html`<button

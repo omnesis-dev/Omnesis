@@ -49,8 +49,8 @@ export class AiSettings extends Model {
   constructor(app: App) {
     super();
     this.#app = app;
-    this.images = this.adopt(new ImageSearch(app));
     this.descriptions = this.adopt(new ImageDescriptions(app));
+    this.images = this.adopt(new ImageSearch(app, () => void this.descriptions.load()));
     this.every(
       1000,
       paced(

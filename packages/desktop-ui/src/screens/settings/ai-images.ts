@@ -66,14 +66,17 @@ export class ImageSearch extends Model {
   readonly #app: App;
   readonly #work = this.adopt(new Work());
   readonly #older: OlderPictures;
+  readonly #arrived: () => void;
   #state: ImageSearchState | undefined;
   /** The library is of a version without image search. */
   #missing = false;
   #reads = 0;
 
-  constructor(app: App) {
+  /** `arrived`: pictures were added or taken away since the last read. */
+  constructor(app: App, arrived: () => void) {
     super();
     this.#app = app;
+    this.#arrived = arrived;
     this.#older = this.adopt(new OlderPictures(app, () => this.load()));
     this.every(
       1000,
@@ -97,8 +100,10 @@ export class ImageSearch extends Model {
     try {
       const state = await this.#app.library.api.json("GET", "/admin/image-search", imageSearch);
       if (this.disposed || read !== this.#reads) return;
+      const arrived = this.#state !== undefined && this.#state.images !== state.images;
       this.#state = state;
       this.changed();
+      if (arrived) this.#arrived();
     } catch (error) {
       if (isAbort(error)) return;
       // What was read before stays, and the next read follows on its own.

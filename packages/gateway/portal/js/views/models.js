@@ -138,6 +138,15 @@ export function localSetupText(setup, activeDownloads = []) {
   });
 }
 
+/**
+ * Which model does `role`, and where. The same model on another machine is
+ * another recipient, so the status of the pictures is read again for it.
+ */
+function assignmentKey(overview, role) {
+  const assignment = overview?.inference?.assignments?.[role];
+  return assignment ? `${assignment.backendKey}/${assignment.model}` : null;
+}
+
 // Older gateways only support Agent inheritance for the Watch compiler.
 function defaultsToAgent(cap) {
   return cap?.fallbackRole === "agent" || cap?.role === "watch-compiler";
@@ -980,11 +989,12 @@ export function ModelsView({ section, onModelsRefresh }) {
   const titleOf = (targetRole) => capabilityFor(overview, targetRole)?.title ?? targetRole;
   const imageSearch = useImageSearch(
     validRoles.includes(IMAGE_ROLE) && (view === "grid" || role === IMAGE_ROLE || role === CAPTION_ROLE),
-    overview?.inference?.assignments?.[IMAGE_ROLE]?.model,
+    assignmentKey(overview, IMAGE_ROLE),
   );
   const imageCaptions = useImageCaptions(
     validRoles.includes(CAPTION_ROLE) && (view === "grid" || role === CAPTION_ROLE),
-    overview?.inference?.assignments?.[CAPTION_ROLE]?.model,
+    // A picture that arrives gets a description next.
+    `${assignmentKey(overview, CAPTION_ROLE)} ${imageSearch.status?.images}`,
   );
   const visibleCodexRuntimeUpdate =
     codexRuntimeUpdate?.operation?.id === dismissedCodexOperation

@@ -93,8 +93,8 @@ describe("the page of a source", () => {
     await open();
     expect(ui.get("source-settings-reading-pdfs").props).toMatchObject({
       kind: "working",
-      title: "Reading only PDFs again",
-      message: "12 PDFs checked, 1 added",
+      title: "Only PDFs",
+      message: "12 checked, 1 added",
     });
     expect(ui.find("source-settings-reading-pictures")).toBeUndefined();
     await ui.act("source-settings-reading-pdfs-stop");
@@ -106,18 +106,18 @@ describe("the page of a source", () => {
     Object.assign(library.sources[0]!, {
       contentPasses: [
         { content: "pictures", state: "running", whole: true },
-        { content: "pdfs", state: "failed", reason: "The folder is locked." },
+        { content: "pdfs", state: "failed", failed: 2, reason: "The folder is locked." },
       ],
     });
     library.on("POST", `${PATH}/resync`, {});
     await open();
     expect(ui.get("source-settings-reading-pictures").props).toMatchObject({
       title: "Reading everything again for pictures",
-      message: "This source is read in one go and can’t be stopped.",
+      message: "0 checked, 0 added\nThis source is read in one go and can’t be stopped.",
     });
     expect(ui.find("source-settings-reading-pictures-stop")).toBeUndefined();
     expect(ui.get("source-settings-reading-pdfs").props.message).toBe(
-      "It stopped before the end: The folder is locked.\nThe PDFs already fetched are kept.",
+      "It stopped before the end: The folder is locked.\nThe PDFs already fetched are kept.\n2 PDFs could not be fetched.",
     );
     await ui.act("source-settings-reading-pdfs-retry");
     expect(library.to("POST", `${PATH}/resync`)[0]!.body).toEqual({

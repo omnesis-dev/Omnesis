@@ -10,13 +10,14 @@
  */
 
 import { createHash } from "node:crypto";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { MultiCollectorHarness } from "./multi-collector-harness.js";
 import { gatewayBootBudgetMs } from "./gateway-env.js";
 import { runAgentTurn } from "./agent-turn-helpers.js";
+import { writePictureCassette } from "./picture-stage.js";
 import {
   pictureOf,
   startImageEmbedServer,
@@ -149,49 +150,11 @@ const finds = (text: string, titles: string[]) =>
 
 const PICTURE_NOTE = "May show the bicycle you asked about";
 
-/**
- * A scripted turn that searches for a picture and cites it. Neither call
- * carries a recorded result, so the gateway runs both tools for real.
- */
-function writePictureCassette(dir: string): void {
-  const entries = [
-    ["agent.message.start", { role: "assistant" }],
-    [
-      "agent.tool.start",
-      { toolCallId: "find", tool: "search_many", args: { queries: [{ query: "bicycle" }] } },
-    ],
-    [
-      "agent.tool.start",
-      {
-        toolCallId: "cite",
-        tool: "annotate_many",
-        args: { annotations: [{ documentId: "$DOC_1002", note: PICTURE_NOTE }] },
-      },
-    ],
-    ["agent.text.delta", { delta: "This photo may show it." }],
-    ["agent.message.end", { stopReason: "end_turn" }],
-  ] as const;
-  const lines = entries.map(([type, payload]) =>
-    JSON.stringify({
-      afterMs: 0,
-      event: { type, payload: { sessionId: "$SESSION", messageId: "$MSG", ...payload } },
-    }),
-  );
-  writeFileSync(join(dir, "picture.jsonl"), `${lines.join("\n")}\n`);
-  writeFileSync(
-    join(dir, "picture.meta.json"),
-    JSON.stringify({
-      triggers: ["photo of a bicycle"],
-      placeholders: { docExternalIds: ["1002"] },
-    }),
-  );
-}
-
 describe("image search", () => {
   beforeAll(async () => {
     server = await startImageEmbedServer(["pictures-one", "pictures-two"]);
     cassettes = mkdtempSync(join(tmpdir(), "omnesis-picture-cassettes-"));
-    writePictureCassette(cassettes);
+    writePictureCassette(cassettes, "1002", PICTURE_NOTE);
     harness = new MultiCollectorHarness({
       extraGatewayEnv: { OMNESIS_AGENT_FIXTURE: cassettes },
       gatewayConfig: { inference: { assignments: { agent: "replay" } } },
