@@ -118,6 +118,7 @@ export class AssistantsScreen extends Screen {
       {
         name: "assistants",
         title: "Assistants",
+        width: "wide",
         actions: [
           ui.button({
             name: "assistant-policies",

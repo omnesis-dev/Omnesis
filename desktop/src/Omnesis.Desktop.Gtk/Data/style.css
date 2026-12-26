@@ -66,8 +66,40 @@ modelbutton.omn-destructive-item {
 
 /* Sidebar */
 
+.omn-brand-bar {
+  min-height: 48px;
+  padding: 10px 10px 8px;
+}
+
+.omn-brand {
+  padding-left: 6px;
+}
+
+.omn-brand-title {
+  font-weight: 600;
+  letter-spacing: 1.2px;
+}
+
+.omn-brand-subtitle {
+  color: @palette_tertiary;
+  font-size: 0.72em;
+  font-weight: 500;
+  letter-spacing: 0.8px;
+}
+
 .omn-sidebar-row {
-  min-height: 22px;
+  color: @palette_secondary;
+  font-weight: 500;
+  min-height: 24px;
+}
+
+row:selected > .omn-sidebar-row {
+  color: @palette_ink;
+  font-weight: 600;
+}
+
+row:selected > .omn-sidebar-row > image {
+  color: @palette_accent;
 }
 
 .omn-count {
@@ -99,12 +131,18 @@ modelbutton.omn-destructive-item {
   min-width: 8px;
 }
 
-.omn-section-header {
-  padding: 6px 12px 0 14px;
+.omn-section-edge {
+  background: @palette_border;
+  margin: 0 14px;
 }
 
 .omn-section-search {
-  margin: 6px 12px;
+  margin: 14px 12px 6px;
+}
+
+.omn-section-search entry {
+  border-radius: 8px;
+  min-height: 30px;
 }
 
 .omn-small-button {
@@ -152,18 +190,30 @@ row:focus-within .omn-on-hover,
 }
 
 .omn-sidebar-status {
-  font-weight: normal;
-  padding: 6px 12px;
+  font-weight: 500;
+  padding: 6px 10px;
+}
+
+.omn-state-dot {
+  background: currentColor;
+  border-radius: 99px;
+  min-height: 8px;
+  min-width: 8px;
 }
 
 /* Pages and dialogs */
 
 .omn-page {
-  padding: 24px 18px 36px;
+  padding: 10px 28px 36px;
+}
+
+.omn-page-title {
+  font-size: 1.65em;
+  font-weight: 700;
 }
 
 .omn-page-footer {
-  padding: 12px 18px 18px;
+  padding: 12px 28px 18px;
 }
 
 .omn-side-pane {
@@ -298,6 +348,21 @@ row.omn-destructive .omn-icon-badge {
   color: @palette_danger;
 }
 
+.omn-avatar {
+  background-image: linear-gradient(to bottom, alpha(white, 0.14), alpha(white, 0));
+  border-radius: 99px;
+}
+
+.omn-monogram {
+  color: white;
+  font-size: 0.72em;
+  font-weight: 600;
+}
+
+.omn-monogram-large {
+  font-size: 1em;
+}
+
 .omn-icon-badge-large {
   border-radius: 14px;
 }
@@ -354,32 +419,39 @@ row.omn-destructive .omn-icon-badge {
   margin: 18px;
 }
 
-.omn-strip {
-  background: @palette_surface;
-  box-shadow: inset 0 -1px @palette_border;
-  padding: 6px 12px;
+.omn-status-tile {
+  background: alpha(currentColor, 0.12);
+  border-radius: 8px;
+  min-height: 34px;
+  min-width: 34px;
 }
 
-.omn-status-card.omn-tone-accent,
-.omn-strip.omn-tone-accent {
+.omn-status-card.omn-strip {
+  margin: 4px 28px 10px;
+  padding: 5px 8px 5px 12px;
+}
+
+.omn-strip > .omn-status-tile {
+  background: none;
+  min-width: 18px;
+}
+
+.omn-status-card.omn-tone-accent {
   background: mix(@palette_elevated, @palette_accent, 0.08);
   color: inherit;
 }
 
-.omn-status-card.omn-tone-success,
-.omn-strip.omn-tone-success {
+.omn-status-card.omn-tone-success {
   background: mix(@palette_elevated, @palette_success, 0.06);
   color: inherit;
 }
 
-.omn-status-card.omn-tone-warning,
-.omn-strip.omn-tone-warning {
+.omn-status-card.omn-tone-warning {
   background: @palette_warning_surface;
   color: inherit;
 }
 
-.omn-status-card.omn-tone-danger,
-.omn-strip.omn-tone-danger {
+.omn-status-card.omn-tone-danger {
   background: @palette_danger_surface;
   color: inherit;
 }
@@ -404,6 +476,46 @@ row.omn-destructive .omn-icon-badge {
 
 .omn-empty {
   padding: 24px 12px;
+}
+
+.omn-empty-symbol {
+  background: @palette_accent_tint;
+  border-radius: 99px;
+  color: @palette_accent;
+  min-height: 64px;
+  min-width: 64px;
+}
+
+.omn-empty-title {
+  font-size: 1.2em;
+  font-weight: 700;
+}
+
+.omn-tint-accent {
+  color: @palette_accent;
+}
+
+.omn-tint-violet {
+  color: @palette_violet;
+}
+
+.omn-tint-mint {
+  color: @palette_mint;
+}
+
+.omn-tint-rose {
+  color: @palette_rose;
+}
+
+/* A card to choose, beside cards that only tell something. */
+.card.omn-choice {
+  background: @palette_surface;
+}
+
+preferencesgroup > box > box.header .heading,
+preferencesgroup > box > .header .title {
+  font-size: 1.15em;
+  font-weight: 600;
 }
 
 /* Rows */
@@ -446,6 +558,13 @@ label {
 
 textview.omn-paragraph,
 textview.omn-paragraph > text,
+button.omn-composer-button {
+  border-radius: 8px;
+  min-height: 32px;
+  min-width: 32px;
+  padding: 0;
+}
+
 textview.omn-composer-text,
 textview.omn-composer-text > text {
   background: none;
@@ -883,9 +1002,11 @@ textview.omn-composer-text > text {
 
 .omn-composer {
   background: @palette_elevated;
-  border-radius: 18px;
-  box-shadow: 0 0 0 1px @palette_border;
-  padding: 6px;
+  border-radius: 14px;
+  box-shadow:
+    0 0 0 1px @palette_border,
+    0 4px 14px alpha(black, 0.05);
+  padding: 8px;
 }
 
 .omn-composer:focus-within {
@@ -925,4 +1046,10 @@ textview.omn-composer-text > text {
 
 .omn-drop:drop(active) {
   box-shadow: 0 0 0 2px @palette_accent;
+}
+
+/* The first line of a row names it. */
+
+list.boxed-list > row > box.header > box.title > .title {
+  font-weight: 600;
 }

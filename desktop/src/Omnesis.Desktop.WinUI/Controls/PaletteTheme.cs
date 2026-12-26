@@ -19,8 +19,8 @@ internal static class PaletteTheme
     /// <summary>Paints the controls of WinUI and fills the light and dark themes of Omnesis's own resources.</summary>
     public static void Paint(ResourceDictionary controls, ResourceDictionary own)
     {
-        PaintTheme((ResourceDictionary)controls.ThemeDictionaries["Light"], Fill(own, "Light"), color => color.Light);
-        PaintTheme((ResourceDictionary)controls.ThemeDictionaries["Default"], Fill(own, "Default"), color => color.Dark);
+        PaintTheme((ResourceDictionary)controls.ThemeDictionaries["Light"], Fill(own, "Light"), color => color.Light, edgeOpacity: 0.2);
+        PaintTheme((ResourceDictionary)controls.ThemeDictionaries["Default"], Fill(own, "Default"), color => color.Dark, edgeOpacity: 0.55);
     }
 
     public static Color ColorOf(uint rgb, double opacity = 1) =>
@@ -33,7 +33,8 @@ internal static class PaletteTheme
         return filled;
     }
 
-    private static void PaintTheme(ResourceDictionary controls, ResourceDictionary own, Func<PaletteColor, uint> pick)
+    /// <param name="edgeOpacity">How dark a start page gets at its edges. On a light page more would read as grey.</param>
+    private static void PaintTheme(ResourceDictionary controls, ResourceDictionary own, Func<PaletteColor, uint> pick, double edgeOpacity)
     {
         foreach ((string name, PaletteColor color) in Shared())
         {
@@ -93,7 +94,7 @@ internal static class PaletteTheme
         {
             RadialGradientBrush brush = new() { Center = new Point(0.5, 0.5), GradientOrigin = new Point(0.5, 0.5), RadiusX = 0.78, RadiusY = 0.78 };
             brush.GradientStops.Add(Stop(0.48, Palette.LandingEdge, 0));
-            brush.GradientStops.Add(Stop(1, Palette.LandingEdge, 0.55));
+            brush.GradientStops.Add(Stop(1, Palette.LandingEdge, edgeOpacity));
             return brush;
         }
 
@@ -255,6 +256,11 @@ internal static class PaletteTheme
         ("OmnesisSelectedBrush", Palette.Selected, 1),
         ("OmnesisHighlightBrush", Palette.Accent, 0.16),
         ("OmnesisTileBrush", Palette.Accent, 0.1),
+        ("OmnesisVioletTileBrush", Palette.Violet, 0.12),
+        ("OmnesisMintTileBrush", Palette.Mint, 0.12),
+        ("OmnesisRoseTileBrush", Palette.Rose, 0.12),
+        ("OmnesisWarningTileBrush", Palette.Warning, 0.14),
+        ("OmnesisDangerTileBrush", Palette.Danger, 0.12),
         ("OmnesisOwnWordsBrush", Palette.Accent, 0.18),
         ("OmnesisComposerBorderBrush", Palette.Border, 1),
         ("OmnesisComposerFocusBrush", Palette.Accent, 1),

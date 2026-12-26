@@ -4,6 +4,7 @@
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Omnesis.Desktop.Shared.Client;
+using Omnesis.Desktop.WinUI.Shell;
 using Windows.ApplicationModel.DataTransfer;
 
 namespace Omnesis.Desktop.WinUI.Views;
@@ -73,6 +74,15 @@ internal sealed class Kit
             goBack = value;
             Bar.IsBackButtonVisible = value is not null;
         }
+    }
+
+    /// <summary>Puts the mark and the name in the title bar, or leaves them to the navigation pane.</summary>
+    public void ShowName(bool shown)
+    {
+        Bar.Title = shown ? "Omnesis" : "";
+        Bar.IconSource = shown
+            ? new ImageIconSource { ImageSource = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(new Uri(Path.Combine(Folders.Assets, "Omnesis.png"))) }
+            : null;
     }
 
     /// <summary>What the numbers on the keyboard open, in the order of the navigation pane.</summary>

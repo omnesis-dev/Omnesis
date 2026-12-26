@@ -191,6 +191,8 @@ public enum SymbolName
     Puzzle,
     [JsonStringEnumMemberName("qr")]
     Qr,
+    [JsonStringEnumMemberName("quote")]
+    Quote,
     [JsonStringEnumMemberName("refresh")]
     Refresh,
     [JsonStringEnumMemberName("reset")]
@@ -304,6 +306,23 @@ public sealed record Icon
     public bool? Template { get; init; }
     /// <summary>Place the icon on a rounded square.</summary>
     public bool? Badge { get; init; }
+    /// <summary>Draw the symbol alone in this colour of the palette.</summary>
+    public IconTint? Tint { get; init; }
+    /// <summary>Initials of a person, in white on a disc of the background colour.</summary>
+    public string? Monogram { get; init; }
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter<IconTint>))]
+public enum IconTint
+{
+    [JsonStringEnumMemberName("accent")]
+    Accent,
+    [JsonStringEnumMemberName("violet")]
+    Violet,
+    [JsonStringEnumMemberName("mint")]
+    Mint,
+    [JsonStringEnumMemberName("rose")]
+    Rose,
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter<PageWidth>))]

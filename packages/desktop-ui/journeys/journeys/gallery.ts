@@ -62,10 +62,12 @@ export const galleryJourneys: readonly Journey[] = [
       const { nodes: opened } = await stage.look();
       if (!opened.some((node) => node.name === "gallery-status" && node.visible))
         await stage.back();
-      await stage.click(conversations, { part: "search" });
+      // A desktop may give the first field the keyboard by itself, and then a click changes nothing.
+      const searched = (await stage.look()).nodes.find((node) => node.name === conversations);
+      if (!searched?.parts.some((part) => part.id === "search" && part.selected))
+        await stage.click(conversations, { part: "search" });
       await stage.type("race");
       await waitFor(stage, "navSection.search");
-      await stage.click(conversations, { part: "search" });
       await chooseFrom(stage, "gallery-conversation-1", "pin");
       await stage.click("gallery-status");
 

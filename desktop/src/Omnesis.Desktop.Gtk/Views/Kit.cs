@@ -54,6 +54,9 @@ internal sealed class Kit
     /// <summary>Shows the page in front of the sidebar in a narrow window.</summary>
     public Action ShowPage { get; set; } = () => { };
 
+    /// <summary>Goes back from the page to the sidebar in a narrow window.</summary>
+    public Action ShowSidebar { get; set; } = () => { };
+
     /// <summary>The destinations of the sidebar in order, for the Alt+number shortcuts.</summary>
     public List<Action> Destinations { get; } = [];
 

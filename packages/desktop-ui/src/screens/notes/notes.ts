@@ -127,6 +127,7 @@ export class NotesScreen extends Screen {
     return ui.page(
       {
         title: "Tell Omnesis",
+        width: "wide",
         subtitle:
           "Write down anything you want Omnesis to remember. It becomes part of your library.",
         onReachEnd: () => void model.loadMore(),
@@ -182,7 +183,7 @@ export class NotesScreen extends Screen {
           }),
           previous && this.#previous(previous),
           ui.stack(
-            { direction: "horizontal", gap: "normal", align: "center" },
+            { direction: "horizontal", gap: "normal", align: "center", justify: "fill" },
             ui.button({
               name: "notes-dictate",
               title: "Speak",

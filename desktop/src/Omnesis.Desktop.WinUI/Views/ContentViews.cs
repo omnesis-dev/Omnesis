@@ -503,18 +503,21 @@ internal sealed class ChipsView : WinView<ChipsProps>
 internal sealed class EmptyView : WinView<EmptyProps>
 {
     private readonly StackPanel panel = new() { Spacing = 8, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, MaxWidth = 420, Padding = new Thickness(0, 32, 0, 32) };
-    private readonly FontIcon symbol = Symbols.NewIcon("", 48);
+    private readonly FontIcon symbol = Symbols.NewIcon("", 28);
+    private readonly Border disc = new() { Width = 64, Height = 64, CornerRadius = new CornerRadius(32), HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 0, 0, 8) };
     private readonly TextBlock title = Look.NewText("SubtitleTextBlockStyle");
     private readonly TextBlock message = Look.NewText("BodyTextBlockStyle", TextTone.Secondary);
     private readonly PanelSlot children = new(new StackingPanel { Gap = 8, Margin = new Thickness(0, 12, 0, 0) }) { Placing = child => child.Element.HorizontalAlignment = HorizontalAlignment.Center };
 
     public EmptyView()
     {
-        symbol.Margin = new Thickness(0, 0, 0, 8);
-        symbol.Wear(null, ("Foreground", "TextFillColorTertiaryBrush"));
+        disc.Child = symbol;
+        disc.Wear(null, ("Background", "OmnesisTileBrush"));
+        symbol.Wear(null, ("Foreground", "AccentTextFillColorPrimaryBrush"));
+        title.FontSize = 17;
         AutomationProperties.SetAccessibilityView(symbol, AccessibilityView.Raw);
         title.TextAlignment = message.TextAlignment = TextAlignment.Center;
-        panel.Children.Add(symbol);
+        panel.Children.Add(disc);
         panel.Children.Add(title);
         panel.Children.Add(message);
         panel.Children.Add(children.Panel);
@@ -526,7 +529,7 @@ internal sealed class EmptyView : WinView<EmptyProps>
 
     public override void Update(EmptyProps props, PropertyChanges changes)
     {
-        symbol.Show(props.Symbol is not null);
+        disc.Show(props.Symbol is not null);
         if (props.Symbol is { } name) symbol.Glyph = Symbols.GlyphOf(name);
         title.Text = props.Title;
         message.Show(props.Message);

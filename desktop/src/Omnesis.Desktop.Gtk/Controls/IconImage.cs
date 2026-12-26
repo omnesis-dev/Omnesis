@@ -12,6 +12,7 @@ internal sealed class IconImage : IDisposable
     private readonly AssetStore assets;
     private readonly Appearance appearance;
     private readonly Gtk.Image image = Gtk.Image.New();
+    private readonly Gtk.Label monogram = Gtk.Label.New(null);
     private readonly Gtk.Box frame = Gtk.Box.New(Gtk.Orientation.Horizontal, 0);
     private readonly List<string> colorClasses = [];
     private Icon? icon;
@@ -34,6 +35,10 @@ internal sealed class IconImage : IDisposable
         this.alwaysBadge = alwaysBadge;
         this.badgesSymbols = badgesSymbols;
         frame.Append(image);
+        frame.Append(monogram);
+        monogram.AddCssClass("omn-monogram");
+        monogram.SetHexpand(true);
+        monogram.SetAccessibleHidden();
         frame.SetHalign(Gtk.Align.Center);
         frame.SetValign(Gtk.Align.Center);
         frame.SetVisible(false);
@@ -83,16 +88,27 @@ internal sealed class IconImage : IDisposable
 
         colorClasses.Clear();
         frame.SetVisible(icon is not null);
+        frame.SetClass("omn-avatar", icon?.Monogram is not null);
+        monogram.SetVisible(icon?.Monogram is not null);
+        image.SetVisible(icon?.Monogram is null);
         LeaveNoGap();
         if (icon is null) return;
 
-        bool badge = alwaysBadge || icon.Badge == true || icon.Background is not null || (badgesSymbols && icon.Asset is null);
+        image.SetTint(icon.Tint);
+        bool badge = icon.Tint is null && (alwaysBadge || icon.Badge == true || icon.Background is not null || (badgesSymbols && icon.Asset is null));
         frame.SetClass("omn-icon-badge", badge);
         frame.SetClass("omn-icon-badge-large", badge && imageSize >= 40);
         // A logo without a square takes the same room as one with, so the titles beside them line up.
         int side = badge || icon.Asset is not null ? imageSize : -1;
         frame.SetSizeRequest(side, side);
         if ((appearance.Dark ? icon.DarkBackground ?? icon.Background : icon.Background) is { } background) Paint(frame, "background-color", background);
+
+        if (icon.Monogram is { } letters)
+        {
+            monogram.SetText(letters);
+            monogram.SetClass("omn-monogram-large", imageSize >= 40);
+            return;
+        }
 
         int drawn = badge ? imageSize * 5 / 8 : imageSize;
         if ((appearance.Dark ? icon.DarkAsset ?? icon.Asset : icon.Asset) is { } id && assets.Find(id) is { } asset

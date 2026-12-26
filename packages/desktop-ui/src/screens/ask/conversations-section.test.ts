@@ -12,7 +12,7 @@ import type { App } from "../../app/app.js";
 
 let library: AgentLibrary;
 let app: App;
-/** The section alone in a window, whatever the sidebar of the application draws. */
+/** The section alone in the sidebar, whatever else the application draws there. */
 let list: TestApplication;
 
 const rows = [
@@ -34,7 +34,11 @@ const open = async (): Promise<void> => {
   ({ app } = await openTestApp(readyState));
   list = new TestApplication(() =>
     nodes.window(
-      { title: "", layout: "library", sidebar: conversationsSection(app) },
+      {
+        title: "",
+        layout: "library",
+        sidebar: nodes.sidebar({ title: "Omnesis" }, conversationsSection(app)),
+      },
       nodes.pageStack({}, app.nav.pages()),
     ),
   );

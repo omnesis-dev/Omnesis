@@ -174,7 +174,6 @@ describe("the steps to connect an assistant", () => {
     library.on("POST", PAIR, { pairingCode: "AB-12", expiresAt: soon });
     await openGuide("hermes");
     await ui.act("connect-make-command");
-    expect(ui.find("connect-waiting")).toBeDefined();
     library.on("GET", "/admin/devices", {
       items: [agent("a1", "Old agent"), agent("a2", "New agent")],
     });

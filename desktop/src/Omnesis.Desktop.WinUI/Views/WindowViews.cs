@@ -42,6 +42,8 @@ internal sealed class WindowView : WinView<WindowProps>
                 overlay.Close();
             },
             (_, _, _) => { });
+        kit.ShapeChanged += Arrange;
+        AtEnd(() => kit.ShapeChanged -= Arrange);
     }
 
     public override FrameworkElement Element => content;
@@ -92,7 +94,8 @@ internal sealed class WindowView : WinView<WindowProps>
         kit.Bar.Wear(null, ("Background", library ? "OmnesisSidebarBrush" : "SubtleFillColorTransparentBrush"));
         content.Wear(null, ("Background", library ? "OmnesisSidebarBrush" : "SubtleFillColorTransparentBrush"));
         kit.Bar.IsPaneToggleButtonVisible = library;
-        if (!library) kit.Bar.Subtitle = "";
+        // In a library the name stands above the places. The title bar has it while the pane is out of view.
+        kit.ShowName(!library || kit.Narrow);
     }
 
     /// <summary>Takes the pages out of where they are, because an element has one parent at a time.</summary>
@@ -120,12 +123,16 @@ internal sealed class SidebarView : WinView<SidebarProps>
     private readonly Kit kit;
     private readonly ListSlot children;
     private readonly PanelSlot footer = PanelSlot.Column(4);
+    private readonly TextBlock title = Look.NewText("BodyStrongTextBlockStyle", wrap: false);
+    private readonly TextBlock subtitle = Look.NewText("CaptionTextBlockStyle", TextTone.Secondary, wrap: false);
+    private readonly StackPanel names = new() { VerticalAlignment = VerticalAlignment.Center };
 
     public SidebarView(Kit kit)
     {
         this.kit = kit;
         children = new ListSlot(Changed);
         footer.Panel.Margin = new Thickness(4, 4, 4, 4);
+        Navigation.PaneHeader = Brand();
         Navigation.PaneFooter = footer.Panel;
         Navigation.ItemInvoked += (_, invoked) => (invoked.InvokedItemContainer?.Tag as IDestination)?.Activate();
         // Left to find its first shape by itself, the pane starts folded and then unfolds, and until that
@@ -165,8 +172,8 @@ internal sealed class SidebarView : WinView<SidebarProps>
 
     public override void Update(SidebarProps props, PropertyChanges changes)
     {
-        kit.Bar.Title = props.Title;
-        kit.Bar.Subtitle = props.Subtitle ?? "";
+        title.Text = props.Title.ToUpper(CultureInfo.InvariantCulture);
+        subtitle.Show(props.Subtitle);
     }
 
     /// <summary>Puts the entries in order when the patch is complete.</summary>
@@ -206,6 +213,22 @@ internal sealed class SidebarView : WinView<SidebarProps>
         for (int index = 0; index < VisualTreeHelper.GetChildrenCount(root); index++) FillPane(VisualTreeHelper.GetChild(root, index));
     }
 
+    /// <summary>The mark and the name of Omnesis, above the places.</summary>
+    private StackPanel Brand()
+    {
+        Viewbox mark = Look.NewMark(32);
+        AutomationProperties.SetAccessibilityView(mark, Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
+        title.CharacterSpacing = 60;
+        subtitle.FontSize = 11;
+        subtitle.CharacterSpacing = 60;
+        names.Children.Add(title);
+        names.Children.Add(subtitle);
+        StackPanel brand = new() { Orientation = Orientation.Horizontal, Spacing = 10, Margin = new Thickness(8, 4, 8, 12) };
+        brand.Children.Add(mark);
+        brand.Children.Add(names);
+        return brand;
+    }
+
     private void Toggle(TitleBar bar, object arguments) => Navigation.IsPaneOpen = !Navigation.IsPaneOpen;
 
     private void Fold(bool folded)
@@ -213,6 +236,7 @@ internal sealed class SidebarView : WinView<SidebarProps>
         folded &= Navigation.DisplayMode != NavigationViewDisplayMode.Minimal;
         if (IsFolded == folded) return;
         IsFolded = folded;
+        names.Show(!folded);
         Folding?.Invoke();
         Arrange();
     }
@@ -220,14 +244,13 @@ internal sealed class SidebarView : WinView<SidebarProps>
     private void Arrange()
     {
         List<object> main = [];
-        List<object> last = [];
         List<Action> destinations = [];
         foreach (WinView child in children.Children)
         {
             switch (child)
             {
                 case NavItemView place:
-                    (place.IsSettings ? last : main).Add(place.Element);
+                    main.Add(place.Element);
                     destinations.Add(place.Activate);
                     place.Number(destinations.Count);
                     break;
@@ -243,7 +266,6 @@ internal sealed class SidebarView : WinView<SidebarProps>
         }
 
         Sync(Navigation.MenuItems, main);
-        Sync(Navigation.FooterMenuItems, last);
         kit.Destinations = destinations;
         Select();
     }
@@ -315,9 +337,6 @@ internal sealed class NavItemView : WinView<NavItemProps>, IDestination
 
     public bool IsSelected { get; private set; }
 
-    /// <summary>Windows keeps settings at the bottom of the pane.</summary>
-    public bool IsSettings { get; private set; }
-
     public void Activate() => events.Activate();
 
     /// <summary>The number that opens the place together with Alt.</summary>
@@ -326,7 +345,10 @@ internal sealed class NavItemView : WinView<NavItemProps>, IDestination
     public override void Update(NavItemProps props, PropertyChanges changes)
     {
         Item.Content = props.Title;
-        if (changes.Has(nameof(NavItemProps.Symbol))) Item.Icon = Symbols.NewIcon(props.Symbol);
+        IsSelected = props.Selected == true;
+        if (changes.Has(nameof(NavItemProps.Symbol))) Item.Icon = Symbols.NewIcon(Symbols.PlaceGlyphOf(props.Symbol));
+        Item.Icon.Wear(null, ("Foreground", IsSelected ? "AccentTextFillColorPrimaryBrush" : "TextFillColorSecondaryBrush"));
+        Item.FontWeight = IsSelected ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal;
         if (changes.HasAny(nameof(NavItemProps.Count), nameof(NavItemProps.Attention)))
         {
             bool attention = props.Attention == true;
@@ -337,8 +359,6 @@ internal sealed class NavItemView : WinView<NavItemProps>, IDestination
             Item.InfoBadge = badge;
         }
 
-        IsSettings = props.Symbol == SymbolName.Settings;
-        IsSelected = props.Selected == true;
         // On creation the parent arranges everything anyway.
         Ancestor<SidebarView>()?.SelectionChanged();
     }
@@ -352,10 +372,9 @@ internal sealed class NavSectionView : WinView<NavSectionProps>
 {
     private readonly NavSectionEvents events;
     private readonly NavigationViewItemHeader header;
-    private readonly TextBlock title = Look.NewText("BodyStrongTextBlockStyle", TextTone.Secondary, wrap: false);
     private readonly BusyMark busy = new(14);
-    private readonly Button searchButton = new() { Content = Symbols.NewIcon(SymbolName.Search, 14), Width = 32, Height = 32, Padding = new Thickness(0) };
-    private readonly TextBox search = new() { Margin = new Thickness(0, 4, 0, 4), Visibility = Visibility.Collapsed };
+    private readonly Grid line = new() { Margin = new Thickness(0, 14, 0, 6) };
+    private readonly TextBox search = new() { Padding = new Thickness(34, 6, 8, 6) };
     private readonly ListSlot children;
     private bool updating;
 
@@ -363,30 +382,29 @@ internal sealed class NavSectionView : WinView<NavSectionProps>
     {
         this.events = events;
         children = new ListSlot(() => Ancestor<SidebarView>()?.Changed());
-        title.VerticalAlignment = VerticalAlignment.Center;
-        AutomationProperties.SetHeadingLevel(title, Microsoft.UI.Xaml.Automation.Peers.AutomationHeadingLevel.Level2);
-        searchButton.Wear("SubtleButtonStyle");
-        Grid line = new() { ColumnSpacing = 8, MinHeight = 40 };
-        line.ColumnDefinitions.Add(new ColumnDefinition());
-        line.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        line.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        Grid.SetColumn(busy.Element, 1);
-        Grid.SetColumn(searchButton, 2);
-        line.Children.Add(title);
+        FontIcon glass = Symbols.NewIcon(SymbolName.Search, 14);
+        glass.HorizontalAlignment = HorizontalAlignment.Left;
+        glass.Margin = new Thickness(11, 0, 0, 0);
+        glass.IsHitTestVisible = false;
+        glass.Wear(null, ("Foreground", "TextFillColorSecondaryBrush"));
+        AutomationProperties.SetAccessibilityView(glass, Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
+        busy.Element.HorizontalAlignment = HorizontalAlignment.Right;
+        busy.Element.Margin = new Thickness(0, 0, 10, 0);
+        line.Children.Add(search);
+        line.Children.Add(glass);
         line.Children.Add(busy.Element);
-        line.Children.Add(searchButton);
+        Border edge = new() { Height = 1 };
+        edge.Wear(null, ("Background", "DividerStrokeColorDefaultBrush"));
         StackPanel box = new();
+        box.Children.Add(edge);
         box.Children.Add(line);
-        box.Children.Add(search);
-        header = SidebarView.NewPaneContent(box, new Thickness(16, 12, 4, 0));
+        header = SidebarView.NewPaneContent(box, new Thickness(12, 10, 12, 0));
 
-        searchButton.Click += (_, _) => Open(search.Visibility == Visibility.Collapsed);
         search.KeyDown += (_, key) =>
         {
-            if (key.Key != Windows.System.VirtualKey.Escape) return;
+            if (key.Key != Windows.System.VirtualKey.Escape || search.Text.Length == 0) return;
             key.Handled = true;
-            Open(false);
-            searchButton.Focus(FocusState.Keyboard);
+            search.Text = "";
         };
         search.TextChanged += (_, _) =>
         {
@@ -397,7 +415,7 @@ internal sealed class NavSectionView : WinView<NavSectionProps>
 
     public override FrameworkElement Element => header;
 
-    /// <summary>The heading and everything under it.</summary>
+    /// <summary>The search field and everything it searches.</summary>
     public IEnumerable<object> Entries =>
         [header, .. children.Children.Select(child => child is ConversationItemView ? child.Element : (object)SidebarView.Wrapped(child))];
 
@@ -405,43 +423,26 @@ internal sealed class NavSectionView : WinView<NavSectionProps>
 
     public override void Update(NavSectionProps props, PropertyChanges changes)
     {
-        title.Text = props.Title;
         busy.Show(props.Busy == true);
-        searchButton.Show(props.SearchLabel is not null);
+        line.Show(props.SearchLabel is not null);
+        AutomationProperties.SetName(header, props.Title);
         if (props.SearchLabel is { } label)
         {
             search.PlaceholderText = label;
             AutomationProperties.SetName(search, label);
-            AutomationProperties.SetName(searchButton, label);
-            ToolTipService.SetToolTip(searchButton, label);
         }
 
         string query = props.Query ?? "";
         updating = true;
         if (search.Text != query) search.Text = query;
         updating = false;
-        if (query.Length > 0) search.Show(true);
     }
 
     protected override ISlot Slot(string name) => name == Slots.Children ? children : base.Slot(name);
 
 #if AUTOMATION
-    protected override IEnumerable<AutomationPart> Parts() => Stage.Part(searchButton, "search", null, search.Visibility == Visibility.Visible);
+    protected override IEnumerable<AutomationPart> Parts() => Stage.Part(search, "search", null, search.FocusState != FocusState.Unfocused);
 #endif
-
-    private void Open(bool open)
-    {
-        search.Show(open);
-        if (open)
-        {
-            search.UpdateLayout();
-            search.Focus(FocusState.Programmatic);
-        }
-        else if (search.Text.Length > 0)
-        {
-            search.Text = "";
-        }
-    }
 }
 
 internal sealed class ConversationItemView : WinView<ConversationItemProps>, IDestination
@@ -532,26 +533,31 @@ internal sealed class ConversationItemView : WinView<ConversationItemProps>, IDe
     }
 }
 
+/// <summary>One quiet line at the bottom of the pane: a dot in the colour of the state, and its name.</summary>
 internal sealed class SidebarStatusView : WinView<SidebarStatusProps>
 {
     private readonly SidebarStatusEvents events;
-    private readonly Button button = new() { HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left, Padding = new Thickness(12, 8, 12, 8) };
-    private readonly StatusMark mark = new(showsLabel: false);
-    private readonly TextBlock title = Look.NewText("BodyStrongTextBlockStyle", wrap: false);
-    private readonly TextBlock detail = Look.NewText("CaptionTextBlockStyle", TextTone.Secondary);
-    private readonly StackPanel words = new();
+    private readonly Button button = new() { HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(12, 8, 12, 8) };
+    private readonly Border dot = new() { Width = 8, Height = 8, CornerRadius = new CornerRadius(4), VerticalAlignment = VerticalAlignment.Center };
+    private readonly TextBlock title = Look.NewText("BodyTextBlockStyle", TextTone.Secondary, wrap: false);
+    private readonly FontIcon arrow = Symbols.NewIcon(SymbolName.ChevronRight, 10);
+    private SidebarView? sidebar;
+    private string? detail;
 
     public SidebarStatusView(SidebarStatusEvents events)
     {
         this.events = events;
-        words.Children.Add(title);
-        words.Children.Add(detail);
-        Grid content = new() { ColumnSpacing = 12 };
+        title.VerticalAlignment = VerticalAlignment.Center;
+        arrow.Wear(null, ("Foreground", "TextFillColorTertiaryBrush"));
+        Grid content = new() { ColumnSpacing = 10 };
         content.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         content.ColumnDefinitions.Add(new ColumnDefinition());
-        Grid.SetColumn(words, 1);
-        content.Children.Add(mark.Element);
-        content.Children.Add(words);
+        content.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        Grid.SetColumn(title, 1);
+        Grid.SetColumn(arrow, 2);
+        content.Children.Add(dot);
+        content.Children.Add(title);
+        content.Children.Add(arrow);
         button.Content = content;
         button.Wear("SubtleButtonStyle");
         button.Click += (_, _) => events.Activate();
@@ -559,29 +565,37 @@ internal sealed class SidebarStatusView : WinView<SidebarStatusProps>
 
     public override FrameworkElement Element => button;
 
-    public override void EventsChanged() => button.IsHitTestVisible = button.IsTabStop = events.HasActivate;
+    public override void EventsChanged()
+    {
+        button.IsHitTestVisible = button.IsTabStop = events.HasActivate;
+        Fold();
+    }
 
     public override void Update(SidebarStatusProps props, PropertyChanges changes)
     {
-        mark.Show(props.Status);
+        dot.Wear(null, ("Background", Look.ColorOf(Symbols.ToneOf(props.Status.Kind))!));
         title.Text = props.Title;
-        detail.Show(props.Detail);
-        AutomationProperties.SetName(button, props.Detail is null ? props.Title : $"{props.Title}. {props.Detail}");
+        detail = props.Detail;
+        AutomationProperties.SetName(button, detail is null ? props.Title : $"{props.Title}. {detail}");
+        Fold();
     }
 
     protected override void Placed()
     {
         EventsChanged();
-        if (Ancestor<SidebarView>() is not { } sidebar) return;
-        sidebar.Folding += Fold;
-        AtEnd(() => sidebar.Folding -= Fold);
+        if (Ancestor<SidebarView>() is not { } found) return;
+        sidebar = found;
+        found.Folding += Fold;
+        AtEnd(() => found.Folding -= Fold);
         Fold();
+    }
 
-        void Fold()
-        {
-            words.Show(!sidebar.IsFolded);
-            ToolTipService.SetToolTip(button, sidebar.IsFolded ? title.Text : null);
-        }
+    private void Fold()
+    {
+        bool folded = sidebar?.IsFolded == true;
+        title.Show(!folded);
+        arrow.Show(!folded && events.HasActivate);
+        ToolTipService.SetToolTip(button, folded && detail is null ? title.Text : detail);
     }
 }
 

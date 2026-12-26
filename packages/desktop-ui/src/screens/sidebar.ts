@@ -23,7 +23,7 @@ export function sidebar(app: App): UiNode {
           ? state.homeName
             ? `Remote library · ${state.homeName}`
             : "Library on another computer"
-          : undefined,
+          : "PERSONAL INDEX",
       footer:
         status.kind !== "ready" &&
         ui.sidebarStatus({

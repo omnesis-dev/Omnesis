@@ -92,6 +92,7 @@ export const symbolName = oneOf(
   "privacy",
   "puzzle",
   "qr",
+  "quote",
   "refresh",
   "reset",
   "restore",
@@ -135,6 +136,9 @@ export const statusKind = oneOf(
 );
 export type StatusKind = ValueOf<typeof statusKind>;
 
+export const iconTint = oneOf("IconTint", "accent", "violet", "mint", "rose");
+export type IconTint = ValueOf<typeof iconTint>;
+
 export const icon = shape("Icon", {
   symbol: optional(symbolName, "Drawn from the system icon set, and the fallback for an image."),
   asset: optional(string, "Identifier of an image sent as an asset."),
@@ -144,6 +148,8 @@ export const icon = shape("Icon", {
   darkBackground: optional(string, "Replaces background on a dark surface."),
   template: optional(boolean, "Draw the image in the surrounding text colour."),
   badge: optional(boolean, "Place the icon on a rounded square."),
+  tint: optional(iconTint, "Draw the symbol alone in this colour of the palette."),
+  monogram: optional(string, "Initials of a person, in white on a disc of the background colour."),
 });
 export type Icon = ShapeOf<(typeof icon)["fields"]>;
 
