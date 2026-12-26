@@ -28,6 +28,8 @@ export interface Elsewhere {
   approve(code: string): Promise<void>;
   /** Whether the library on the other computer has a document with this word. */
   holds(word: string): Promise<boolean>;
+  /** The version of the privacy policy with this name that the library on the other computer uses. */
+  policyVersion(name: string): Promise<number | undefined>;
   /** Turns the library on the other computer off while this runs, and on again after it. */
   interrupt(meanwhile: () => Promise<void>): Promise<void>;
   /** The owner makes their passkey the key to changes of the library on the other computer. */

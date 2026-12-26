@@ -307,6 +307,12 @@ export async function openElsewhere(directory: string): Promise<Elsewhere> {
         );
         return results.length > 0;
       },
+      async policyVersion(name) {
+        const { policies } = await kept().json<{
+          policies: { name: string; currentVersion: number }[];
+        }>("/admin/privacy/policies");
+        return policies.find((policy) => policy.name === name)?.currentVersion;
+      },
       async interrupt(meanwhile) {
         await kept().harness.restartGateway(meanwhile);
         await waitFor(

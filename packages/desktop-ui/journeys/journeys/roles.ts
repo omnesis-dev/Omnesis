@@ -100,6 +100,36 @@ async function openCollecting(stage: Stage): Promise<void> {
   await stage.see("collecting");
 }
 
+/** The library takes a new privacy policy from this computer, and the change of one of its rules. */
+async function writePolicy(stage: Stage, elsewhere: Elsewhere): Promise<void> {
+  const name = "Boat club";
+  const openPolicies = async (): Promise<void> => {
+    await stage.click("sidebar-place-assistants");
+    await stage.click("assistant-policies");
+  };
+  await openPolicies();
+  await stage.click("policies-new");
+  await stage.fill("policy-create-name", name);
+  await stage.click("policy-template-balanced");
+  await stage.click("policy-create");
+  await stage.gone("policy-create");
+  await stage.click("policy-rule-0");
+  await stage.click("policy-rule-existence", { part: "deny" });
+  await stage.back();
+  await stage.click("policy-review");
+  await stage.see("policy-diff");
+  await stage.picture("policy-changes");
+  await stage.click("policy-save");
+  await stage.gone("policy-save");
+  await openPolicies();
+  await stage.titled("policy-row-", name);
+  await stage.read(/(?:^| · )version 2(?: · |$)/u);
+  await stage.picture("policies");
+  const version = await elsewhere.policyVersion(name);
+  if (version !== 2)
+    throw new Error(`The library on the other computer has "${name}" at version ${version}.`);
+}
+
 export const rolesJourneys: readonly AccountJourney[] = [
   {
     id: "role-alone",
@@ -150,7 +180,7 @@ export const rolesJourneys: readonly AccountJourney[] = [
   {
     id: "role-collect",
     title: "Join the library of another computer, collect a folder for it, then stop collecting",
-    areas: ["setup", "sources/add", "library", "devices"],
+    areas: ["setup", "sources/add", "library", "devices", "assistants/policies"],
     starts: "account",
     async run(stage, elsewhere) {
       await join(stage, elsewhere, "collect");
@@ -162,6 +192,7 @@ export const rolesJourneys: readonly AccountJourney[] = [
       await stage.picture("found");
       // What other computers collected is there too.
       await find(stage, record);
+      await writePolicy(stage, elsewhere);
       await openCollecting(stage);
       await stage.see("collecting-on");
       await stage.click("collecting-stop");
@@ -178,7 +209,7 @@ export const rolesJourneys: readonly AccountJourney[] = [
   {
     id: "role-use",
     title: "Join the library of another computer only to search and ask, then collect after all",
-    areas: ["setup", "library", "ask", "settings", "devices"],
+    areas: ["setup", "library", "ask", "settings", "devices", "assistants/policies"],
     starts: "account",
     async run(stage, elsewhere) {
       await join(stage, elsewhere, "use");
@@ -190,6 +221,7 @@ export const rolesJourneys: readonly AccountJourney[] = [
       await stage.press("Return");
       await stage.read(new RegExp(answer, "u"), 60_000);
       await stage.picture("answer");
+      await writePolicy(stage, elsewhere);
 
       await stage.click("sidebar-place-sources");
       await stage.see("sources-uses-library-only");
