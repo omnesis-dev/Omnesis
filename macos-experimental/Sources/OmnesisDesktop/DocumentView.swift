@@ -207,6 +207,7 @@ struct DesktopDocumentView: View {
             if let preview = content.document.preview {
                 DesktopDocumentPreviewImage(preview: preview, title: content.document.title, context: context)
             }
+            if let caption = content.document.caption { DesktopImageDescription(caption: caption) }
             let files = DesktopDocumentFacts.orderedAttachments(content.attachments, infos: content.facts.attachmentInfos)
             if !files.isEmpty {
                 DesktopAttachmentStrip(attachments: files, context: context) { attachment in

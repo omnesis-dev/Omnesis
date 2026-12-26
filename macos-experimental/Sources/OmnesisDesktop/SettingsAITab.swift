@@ -195,12 +195,28 @@ struct DesktopModelsView: View {
             DesktopRowList(items: DesktopAIRolePresentation.visible(overview)) { capability in
                 DesktopAICapabilityRow(
                     capability: capability, overview: overview, setup: model.setupLine(for: capability.role),
-                    progress: capability.role == DesktopImageSearch.role ? model.imageSearch?.progress : nil,
-                    failing: capability.role == DesktopImageSearch.role && model.imageSearch?.status.state == .unavailable
+                    progress: progress(capability.role), failing: failing(capability.role)
                 ) {
                     route = .capability(capability.role)
                 }
             }
+        }
+    }
+
+    /// How far a model that works through the kept pictures has got.
+    private func progress(_ role: String) -> String? {
+        switch role {
+        case DesktopImageSearch.role: model.imageSearch?.progress
+        case DesktopImageDescriptions.role: DesktopImageDescriptions.progress(model.imageDescriptions)
+        default: nil
+        }
+    }
+
+    private func failing(_ role: String) -> Bool {
+        switch role {
+        case DesktopImageSearch.role: model.imageSearch?.status.state == .unavailable
+        case DesktopImageDescriptions.role: model.imageDescriptions?.state == .unavailable
+        default: false
         }
     }
 

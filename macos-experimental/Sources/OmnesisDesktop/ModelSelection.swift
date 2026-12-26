@@ -314,6 +314,11 @@ enum DesktopAIRolePresentation {
                 detail: "Finds photos and picture attachments by what they show.",
                 symbol: "photo.on.rectangle.angled"
             )
+        case DesktopImageDescriptions.role: .init(
+                title: PictureCopy.descriptionsTitle,
+                detail: "Writes what each picture shows, so search and answers can use it.",
+                symbol: "captions.bubble"
+            )
         case "ocr": .init(title: "Reads images", detail: "Reads the text in photos and scanned documents.", symbol: "doc.text.viewfinder")
         case "transcriber": .init(title: "Transcribes voice", detail: "Turns voice notes and recordings into text.", symbol: "waveform")
         case "privacy-reviewer": .init(

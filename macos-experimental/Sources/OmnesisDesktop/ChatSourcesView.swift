@@ -18,9 +18,6 @@ struct DesktopChatSourcesView: View {
     @Environment(AskNavigation.self) private var navigation
     /// Closes sources the person opened; docked sources have none, as on the portal.
     let close: (() -> Void)?
-    /// The small pictures of the cited documents that have one, and the documents already looked up.
-    @State private var pictures: [String: DocumentPreview] = [:]
-    @State private var asked: Set<String> = []
 
     var body: some View {
         let events = AgentTimelineBuilder.buildUnifiedTimeline(
@@ -48,7 +45,7 @@ struct DesktopChatSourcesView: View {
                     AskTimeline(
                         events: events, annotations: engine.trailAnnotations, accent: accent, open: open,
                         openSource: { store.openURL($0) },
-                        pictures: pictures, context: store.apiContext
+                        context: store.apiContext
                     )
                         .padding(.top, close == nil ? DesktopDesignTokens.Space.regular : 0)
                         .padding(.leading, DesktopDesignTokens.Space.small)
@@ -58,27 +55,7 @@ struct DesktopChatSourcesView: View {
             }
         }
         .background(DesktopTheme.canvas)
-        // Not tied to the view's task: a citation that arrives while a lookup runs must not cancel it.
-        .onChange(of: Set(events.compactMap(\.doc?.documentId)), initial: true) { _, documentIds in
-            store.apiContext?.run { context in await lookUp(documentIds, in: context) }
-        }
-    }
-
-    /// Asks once for the pictures of the documents not seen before. The sources read well without them,
-    /// so a lookup that failed is only repeated when the citations next change.
-    private func lookUp(_ documentIds: Set<String>, in context: DesktopAPIContext) async {
-        let missing = documentIds.subtracting(asked)
-        guard !missing.isEmpty else { return }
-        asked.formUnion(missing)
-        do {
-            let found = try await context.perform { api in
-                try await SearchClient(baseURL: api.connection.url, token: api.connection.token, session: api.session)
-                    .documentPreviews(ids: missing.sorted())
-            }
-            pictures.merge(found) { _, new in new }
-        } catch {
-            asked.subtract(missing)
-        }
+        .documentPictures(for: events.compactMap(\.openedDocumentId))
     }
 
     private func accent(_ sourceId: String?) -> Color {
@@ -98,6 +75,13 @@ struct DesktopChatSourcesView: View {
     }
 }
 
+extension AgentTrailEvent {
+    /// The document the event opens: its own, or the one its record belongs to.
+    var openedDocumentId: String? {
+        doc?.documentId ?? record?.boundDocumentId
+    }
+}
+
 /// The rows of the citation timeline: a day heading wherever the day changes, then one card per cited
 /// document or record.
 struct AskTimeline: View {
@@ -107,8 +91,7 @@ struct AskTimeline: View {
     let open: (AgentTrailEvent) -> Void
     /// Opens a cited document in the app it came from.
     var openSource: (URL) -> Void = { NSWorkspace.shared.open($0) }
-    /// The small pictures of the listed documents that have one.
-    var pictures: [String: DocumentPreview] = [:]
+    @Environment(\.documentPictures) private var pictures
     var context: DesktopAPIContext?
 
     private enum Row: Identifiable {
@@ -166,7 +149,8 @@ struct AskTimeline: View {
                         AskTimelineCard(
                             event: event,
                             annotations: event.doc.flatMap { annotations.byDoc[$0.documentId] },
-                            picture: event.doc.flatMap { pictures[$0.documentId] },
+                            picture: event.openedDocumentId.flatMap { pictures.previews[$0] },
+                            caption: event.openedDocumentId.flatMap { pictures.captions[$0] },
                             context: context,
                             authorColors: authors,
                             open: { open(event) },
@@ -233,17 +217,18 @@ private struct AskTimelineCard: View {
     let event: AgentTrailEvent
     let annotations: AgentDocAnnotations?
     let picture: DocumentPreview?
+    let caption: DocumentCaption?
     let context: DesktopAPIContext?
     let authorColors: [String: Color]
     let open: () -> Void
     let openSource: (URL) -> Void
 
     private var opens: Bool {
-        event.doc != nil || event.record?.boundDocumentId != nil
+        event.openedDocumentId != nil
     }
 
     private var identifier: String {
-        "chat-document-" + (event.doc?.documentId ?? event.record?.boundDocumentId ?? event.eventId)
+        "chat-document-" + (event.openedDocumentId ?? event.eventId)
     }
 
     var body: some View {
@@ -279,6 +264,7 @@ private struct AskTimelineCard: View {
                     .accessibilityLabel("Preview of \(titleText)")
                     .padding(.top, 2)
             }
+            if let caption { DesktopImageDescription(caption: caption, compact: true).padding(.top, 2) }
             if let fields = event.record?.keyFields, !fields.isEmpty {
                 VStack(alignment: .leading, spacing: 2) {
                     ForEach(Array(fields.enumerated()), id: \.offset) { _, field in

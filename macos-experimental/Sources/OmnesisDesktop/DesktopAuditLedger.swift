@@ -91,7 +91,9 @@ struct DesktopAuditCitations: View {
             ForEach(Array(list.rows.enumerated()), id: \.offset) { _, row in
                 let source = store.sourceIdentity(type: row.sourceType)
                 HStack(alignment: .top) {
-                    DesktopIdentityIcon(art: source.art, size: 18)
+                    DesktopDocumentIcon(documentId: row.pictureDocumentId, size: 18, pictureSize: 30) {
+                        DesktopIdentityIcon(art: source.art, size: 18)
+                    }
                     VStack(alignment: .leading, spacing: 3) {
                         field(row.title ?? "Untitled", withheld: row.titleWithheld || row.removed)
                         HStack {
@@ -108,6 +110,7 @@ struct DesktopAuditCitations: View {
             if let note = list.withheldNote { Text(note) }
         }
         .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+        .documentPictures(for: list.rows.compactMap(\.pictureDocumentId))
     }
 
     private func field(_ value: String, withheld: Bool) -> some View {

@@ -21,12 +21,16 @@ struct DesktopImageSearch: Decodable, Equatable {
 
     let status: ImageSearchStatus
     let sources: [Copies]
+    /// Sources whose pictures from before copies were kept can be fetched; nil from a library that doesn't list them.
+    let olderPictures: [OlderPictures]?
 
-    private enum CodingKeys: String, CodingKey { case sources }
+    private enum CodingKeys: String, CodingKey { case sources, olderPictures }
 
     init(from decoder: Decoder) throws {
         status = try ImageSearchStatus(from: decoder)
-        sources = try decoder.container(keyedBy: CodingKeys.self).decodeIfPresent([Copies].self, forKey: .sources) ?? []
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        sources = try values.decodeIfPresent([Copies].self, forKey: .sources) ?? []
+        olderPictures = try values.decodeIfPresent(ReadableList<OlderPictures>.self, forKey: .olderPictures)?.items
     }
 
     /// How many pictures can be found by what they show, in one line.
@@ -94,10 +98,13 @@ struct DesktopImageSearchSection: View {
             }
             state(search)
             if !search.sources.isEmpty { copies(search) }
-            Text("Phone photos are included only after you turn on “Find photos by what they show” in the Photos source on your phone.")
-                .font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityIdentifier("image-search-phones")
+            // The older pictures below say when phone photos arrive.
+            if model.olderPictures == nil {
+                Text("Phone photos are included only after you turn on “Find photos by what they show” in the Photos source on your phone.")
+                    .font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("image-search-phones")
+            }
         }
     }
 
@@ -181,7 +188,7 @@ struct DesktopImageSearchSection: View {
             .accessibilityIdentifier("image-copies-delete-confirm")
         } message: { copies in
             Text("These pictures will no longer show in results or be found by what they show. Their text stays searchable. " +
-                newCopies(copies))
+                (model.imageDescriptions == nil ? "" : PictureCopy.descriptionsStay + " ") + newCopies(copies))
         }
     }
 
