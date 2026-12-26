@@ -85,16 +85,14 @@ export class Stage {
     await this.#bringForward();
   }
 
-  /** A desktop can keep a program it did not expect behind. Its owner then clicks the title bar. */
+  /**
+   * Keys go to the window in front. A desktop can keep a program it did not expect behind, and Windows
+   * leaves no window in front once the icon's menu is gone. The owner then clicks the title bar.
+   */
   async #bringForward(): Promise<void> {
     const { window } = await this.#automation.snapshot();
     if (!window.active)
       await this.#input.click((window.screenWidth / 2) * window.scale, TITLE_BAR * window.scale);
-    await this.#inFront();
-  }
-
-  /** Keys go to the window in front, which must be the application's. */
-  async #inFront(): Promise<void> {
     await this.#until("The window is not in front.", ({ window }) =>
       window.active ? true : undefined,
     );
@@ -117,7 +115,7 @@ export class Stage {
 
   /** Closes the window as its owner does, which leaves the application running. */
   async close(): Promise<void> {
-    await this.#inFront();
+    await this.#bringForward();
     await this.#input.press("alt+F4");
     await this.#until("The window stayed.", ({ window }) =>
       window.state === "hidden" ? true : undefined,
@@ -183,8 +181,17 @@ export class Stage {
     await this.see(name);
     for (let stop = 0; stop < STOPS; stop++) {
       const { nodes } = await this.look();
-      if (named(name, nodes)?.focused) return;
-      await this.#input.press("Tab");
+      const wanted = named(name, nodes);
+      if (wanted?.focused) return;
+      // The places of the sidebar can be one stop together, with the arrows going from one to the next.
+      const place = nodes.find(({ kind, focused }) => kind === "navItem" && focused);
+      const arrow =
+        place?.bounds && wanted?.kind === "navItem" && wanted.bounds
+          ? wanted.bounds.y > place.bounds.y
+            ? "Down"
+            : "Up"
+          : undefined;
+      await this.#input.press(arrow ?? "Tab");
       await delay(LOOK_MS);
     }
     throw new Error(`The Tab key never reached "${name}".`);

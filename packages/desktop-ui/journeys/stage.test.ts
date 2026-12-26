@@ -118,11 +118,15 @@ class FakeApplication implements Input {
     if (keys === "ctrl+a") this.#all = true;
     if (keys === "Delete") this.#typing!.props!["value"] = "";
     if (keys === "alt+F4") this.state = "hidden";
-    if (keys === "Tab") {
-      const at = this.nodes.findIndex((node) => node.focused);
-      if (at >= 0) this.nodes[at]!.focused = false;
-      this.nodes[(at + 1) % this.nodes.length]!.focused = true;
-    }
+    const at = this.nodes.findIndex((node) => node.focused);
+    // The places are one stop, as in the Windows application.
+    const next = this.nodes.findIndex(
+      ({ kind }, to) => to > at && (kind !== "navItem" || this.nodes[at]?.kind !== kind),
+    );
+    const to = { Tab: Math.max(next, 0), Down: at + 1, Up: at - 1 }[keys];
+    if (to === undefined) return;
+    if (at >= 0) this.nodes[at]!.focused = false;
+    this.nodes[to]!.focused = true;
   }
 
   brightness = (): Promise<number> => Promise.resolve(1);
@@ -317,6 +321,15 @@ describe("the journey stage", () => {
     application.add("two", 200);
     await stage.tabTo("two");
     await stage.focused("two");
+  });
+
+  it("goes from place to place with the arrows", async () => {
+    for (const [at, name] of ["ask", "search", "notes"].entries())
+      application.add(name, 100 * (at + 1), { kind: "navItem" });
+    await stage.tabTo("notes");
+    await stage.focused("notes");
+    await stage.tabTo("search");
+    await stage.focused("search");
   });
 
   it("brings a window forward that the desktop kept behind", async () => {
