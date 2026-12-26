@@ -201,7 +201,7 @@ class Phone(private val gateway: JourneyGateway) {
             }
             if (device.hasObject(By.pkg(CHROME).text(PAGE_TITLE)) && !device.hasObject(approve)) {
                 Log.i("SignInReturnTest", "Chrome shows the page's title alone; opening it again")
-                device.pressBack()
+                leavePage()
                 tap(OPEN)
             }
         }
@@ -211,6 +211,18 @@ class Phone(private val gateway: JourneyGateway) {
     fun tapOnPage(text: String) {
         seeConsent()
         tap(By.pkg(CHROME).text(text))
+    }
+
+    /**
+     * Goes back from the browser's page to the app. What stands over the page for a moment, such as
+     * a menu or Android's note of what was copied, takes the first Back for itself.
+     */
+    fun leavePage() {
+        repeat(4) {
+            device.pressBack()
+            if (look(By.pkg(APP), 5_000) != null) return
+        }
+        error("the browser's page never closed; on screen: ${texts()}")
     }
 
     /** Copies where a link of the page in front leads, from what Chrome offers when it is held. */

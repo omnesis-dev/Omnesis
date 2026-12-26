@@ -133,7 +133,7 @@ class SignInReturnTest {
     fun closingTheBrowserKeepsTheSignInOpen() {
         phone.tap(OPEN)
         phone.seeConsent()
-        phone.device.pressBack()
+        phone.leavePage()
         phone.see(OPEN)
         phone.shot("back-without-signing-in")
         phone.tap(OPEN)
@@ -145,7 +145,7 @@ class SignInReturnTest {
     fun aCancelledSignInFreesTheAddressForTheNext() {
         phone.tap(OPEN)
         phone.seeConsent()
-        phone.device.pressBack()
+        phone.leavePage()
         phone.see(OPEN)
         assertTrue(ask("/").contains("404"))
         phone.isInSetup = false
@@ -172,7 +172,7 @@ class SignInReturnTest {
     fun theAddressCanStillBePasted() {
         phone.tap(OPEN)
         phone.copyAddressOf("Approve")
-        phone.device.pressBack()
+        phone.leavePage()
         phone.tap("Didn’t come back by itself?")
         phone.paste()
         phone.see(By.pkg(APP).textStartsWith("http://localhost:$PORT/"))
