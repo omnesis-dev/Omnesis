@@ -123,6 +123,8 @@ export async function startGateway() {
       );
       documents.set(name, picture.id);
     },
+    indexedChunks: async () =>
+      (await json<{ totalChunks?: number }>("/index/stats")).totalChunks ?? 0,
     captions: () => json<CaptionDetails>("/admin/image-captions"),
     status: () =>
       json<{ imageSearch?: { state: string; images: number; embedded: number } }>("/status"),

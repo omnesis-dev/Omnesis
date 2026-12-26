@@ -60,6 +60,8 @@ export async function startRecorder(
   opts: {
     blind?: boolean;
     answers?: ReadonlyMap<string, string>;
+    /** With `answers`: what to say of a picture that is not among them, as in the model check. */
+    otherwise?: (picture: Uint8Array) => string;
     onCall?: (call: RecordedCall) => void;
   } = {},
 ): Promise<Recorder> {
@@ -92,13 +94,17 @@ export async function startRecorder(
       }
       const request = JSON.parse(body.toString()) as ChatRequest;
       let picture = "";
+      let bytes: Uint8Array = new Uint8Array();
       for (const message of request.messages) {
         if (typeof message.content === "string") continue;
         const image = message.content.find((part) => part.image_url)?.image_url?.url;
-        if (image) picture = digest(Buffer.from(image.split(",")[1]!, "base64"));
+        if (image) {
+          bytes = Buffer.from(image.split(",")[1]!, "base64");
+          picture = digest(bytes);
+        }
         if (opts.blind) message.content = message.content.filter((part) => !part.image_url);
       }
-      const kept = opts.answers?.get(picture);
+      const kept = opts.answers?.get(picture) ?? opts.otherwise?.(bytes);
       if (kept !== undefined) {
         send(
           200,
