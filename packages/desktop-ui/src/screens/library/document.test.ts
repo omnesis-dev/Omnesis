@@ -347,7 +347,7 @@ describe("a document", () => {
       })),
     });
     const { ui } = await open();
-    expect(ui.get("picture-caption").props.title).toBe("Image description");
+    expect(ui.get("document-image-description").props.title).toBe("Image description");
     expect(ui.text()).toContain("Written by AI (example-1). It can be wrong.");
     const rows = ui.all().filter(({ name }) => name?.startsWith("document-connection-"));
     const pictured = rows.flatMap(({ props }) => (props.icon as { asset?: string }).asset ?? []);

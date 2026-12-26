@@ -559,7 +559,7 @@ describe("the sources of an answer", () => {
     expect(kinds("image").map((node) => node.props)).toMatchObject([
       { asset: expect.stringContaining("/documents/late/preview"), aspectRatio: 1.5 },
     ]);
-    expect(ui.get("picture-caption").props.title).toBe("Image description");
+    expect(ui.get("document-image-description").props.title).toBe("Image description");
     expect(ui.text()).toContain("A stage at dusk.");
     expect(ui.text()).toContain("Written by AI (example-1). It can be wrong.");
     const asked = library.to("POST", "/documents/bulk").map(({ body }) => body);

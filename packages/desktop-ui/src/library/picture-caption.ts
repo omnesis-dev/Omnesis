@@ -12,7 +12,7 @@ export type PictureCaption = z.infer<typeof pictureCaption>;
 export const captionNote = (caption: PictureCaption | null | undefined): Children =>
   caption?.text.trim()
     ? ui.group(
-        { key: "caption", name: "picture-caption", title: "Image description" },
+        { key: "caption", name: "document-image-description", title: "Image description" },
         ui.text({ key: "text", text: caption.text, selectable: true }),
         ui.text({
           key: "author",

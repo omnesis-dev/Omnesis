@@ -237,7 +237,7 @@ describe("image search", () => {
     const { ui, page } = await open();
     await page();
     expect(ui.get("older-pictures").props.description).toContain("Nothing is deleted.");
-    expect(ui.get(`older-pictures-${MAIL}`).props.subtitle).toBe(
+    expect(ui.get(`older-pictures-row-${MAIL}`).props.subtitle).toBe(
       "Pictures the service no longer keeps cannot be fetched.",
     );
     expect(ui.find("image-search-phones")).toBeUndefined();
@@ -249,7 +249,7 @@ describe("image search", () => {
     expect(tests.library.to("POST", resync).map(({ body }) => body)).toEqual([
       { mode: "in-place", content: "pictures" },
     ]);
-    expect(ui.get(`older-pictures-${PHOTOS}`).props.subtitle).toBe(
+    expect(ui.get(`older-pictures-row-${PHOTOS}`).props.subtitle).toBe(
       "1,200 pictures checked, 1 added",
     );
     await ui.act(`older-pictures-stop-${PHOTOS}`);
@@ -273,7 +273,7 @@ describe("image search", () => {
     const { ui, page } = await open();
     await page();
     const row = (id: string) => `mail:${id}@example.com`;
-    const subtitle = (id: string) => ui.get(`older-pictures-${row(id)}`).props.subtitle;
+    const subtitle = (id: string) => ui.get(`older-pictures-row-${row(id)}`).props.subtitle;
     expect(subtitle("whole")).toBe("The whole source is read again. This can take long.");
     expect(ui.find(`older-pictures-stop-${row("reading")}`)).toBeUndefined();
     expect(subtitle("paused")).toBe("The source is paused. This continues when you resume it.");
@@ -295,10 +295,10 @@ describe("image search", () => {
     const { ui, page } = await open();
     await page();
     expect(ui.find(`older-pictures-stop-${PHOTOS}`)).toBeUndefined();
-    expect(ui.get(`older-pictures-${PHOTOS}`).props.subtitle).toContain(
+    expect(ui.get(`older-pictures-row-${PHOTOS}`).props.subtitle).toContain(
       "The whole source is read again.",
     );
-    expect(ui.get(`older-pictures-${MAIL}`).props.subtitle).toBe(
+    expect(ui.get(`older-pictures-row-${MAIL}`).props.subtitle).toBe(
       "Pictures placed inside the text of a message can be missed.",
     );
   });

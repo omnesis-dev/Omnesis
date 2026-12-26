@@ -224,7 +224,7 @@ describe("image descriptions", () => {
   it("can include the pictures left out at first", async () => {
     const { ui, page } = await open(state({ describeExisting: false }));
     await page();
-    await ui.act("image-descriptions-existing-too");
+    await ui.act("image-descriptions-include-existing");
     expect(saved()).toEqual([{ inference: { imageCaptions: { describeExisting: true } } }]);
   });
 

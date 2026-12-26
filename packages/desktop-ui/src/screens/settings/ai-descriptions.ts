@@ -169,7 +169,7 @@ export class ImageDescriptions extends Model {
         actions: [
           newOnly &&
             ui.button({
-              name: "image-descriptions-existing-too",
+              name: "image-descriptions-include-existing",
               title: "Describe Existing Pictures Too",
               busy: this.#work.is("existing"),
               disabled: this.#work.busy && !this.#work.is("existing"),

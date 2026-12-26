@@ -103,7 +103,7 @@ export class OlderPictures extends Model {
     ].filter(Boolean);
     const busy = this.#work.is(sourceId);
     return ui.row({
-      name: `older-pictures-${sourceId}`,
+      name: `older-pictures-row-${sourceId}`,
       title: name,
       ...(lines.length > 0 ? { subtitle: lines.join("\n") } : {}),
       icon,
