@@ -145,8 +145,9 @@ final class DesktopPictureTests: XCTestCase {
             AnswerCitation(documentId: "list", sourceType: "example-notes", title: "Coast trip packing list"),
             AnswerCitation(documentId: "lake", sourceType: "example-drive"),
         ]
-        let page = try VStack(alignment: .leading, spacing: 24) {
-            DesktopDocumentConnections(content: connected(), attachmentInfos: [], context: library.context) { _ in }
+        let content = try connected()
+        let page = VStack(alignment: .leading, spacing: 24) {
+            DesktopDocumentConnections(content: content, attachmentInfos: [], context: library.context) { _ in }
             DesktopHeldAnswerSources(citations: held)
         }.padding(24)
         try await DrawnPage.draw(page, library.store, "picture-rows", width: 560, height: 640) { view in

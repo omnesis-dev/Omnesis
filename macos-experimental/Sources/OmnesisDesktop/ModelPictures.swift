@@ -45,7 +45,7 @@ struct DesktopImageDescriptionsSection: View {
                 if let problem { DesktopInlineNotice(tone: .error, text: problem) }
                 state(status)
                 if status.state == .describing, status.images > 0 {
-                    ProgressView(value: Double(min(status.described, status.images)), total: Double(status.images))
+                    ProgressView(value: status.fraction)
                         .accessibilityLabel(status.summary)
                 }
             }

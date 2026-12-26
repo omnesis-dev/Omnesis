@@ -43,7 +43,21 @@ final class CaptionAnalyzerTests: XCTestCase {
         let model = MockCaptionModel(.caption("A dog runs along a sandy beach."))
         let fragment = await CaptionAnalyzer.captionFragment(labels: ["dog", "beach"], model: model)
         XCTAssertEqual(fragment?.textLines, ["LLM caption: A dog runs along a sandy beach."])
-        XCTAssertEqual(fragment?.extra["deviceCaption"], .string("A dog runs along a sandy beach."))
+    }
+
+    /// The gateway recognizes the line by what the app announces.
+    func testTheAnnouncedPrefixStartsTheLineItWrites() async throws {
+        let announced = try XCTUnwrap(PairingCapabilities.ios().deviceCaptions)
+        XCTAssertEqual(Set(announced.keys), ["photos"])
+        let prefix = try XCTUnwrap(announced["photos"]?.linePrefix)
+        let model = MockCaptionModel(.caption("A dog runs along a sandy beach."))
+        let fragment = await CaptionAnalyzer.captionFragment(labels: ["dog"], model: model)
+        XCTAssertEqual(fragment?.textLines, [prefix + "A dog runs along a sandy beach."])
+
+        let hello = PairingCapabilities.ios().jsonObject
+        XCTAssertEqual(hello["deviceCaptions"], .object(["photos": .object(["linePrefix": .string("LLM caption: ")])]))
+        let exchanged = try JSONDecoder().decode([String: JSONValue].self, from: JSONEncoder().encode(PairingCapabilities.ios()))
+        XCTAssertEqual(exchanged["deviceCaptions"], hello["deviceCaptions"])
     }
 
     func testEachPhotoPromptsWithOnlyItsOwnLabels() async {

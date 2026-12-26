@@ -61,6 +61,8 @@ public struct ImageCaptionsStatus: Decodable, Equatable, Sendable {
     public let described: Int
     /// The pictures that can be described.
     public let images: Int
+    /// The pictures the model had nothing to say about: read, and not waiting.
+    public let nothing: Int
     public let reason: String?
     /// The fields below come from `GET /admin/image-captions` alone.
     public let model: String?
@@ -74,6 +76,7 @@ public struct ImageCaptionsStatus: Decodable, Equatable, Sendable {
         state: State,
         described: Int = 0,
         images: Int = 0,
+        nothing: Int = 0,
         reason: String? = nil,
         model: String? = nil,
         recipient: String? = nil,
@@ -84,6 +87,7 @@ public struct ImageCaptionsStatus: Decodable, Equatable, Sendable {
         self.state = state
         self.described = described
         self.images = images
+        self.nothing = nothing
         self.reason = reason
         self.model = model
         self.recipient = recipient
@@ -93,7 +97,7 @@ public struct ImageCaptionsStatus: Decodable, Equatable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case state, described, images, reason, model, recipient, describeExisting, waiting, failed
+        case state, described, images, nothing, reason, model, recipient, describeExisting, waiting, failed
     }
 
     /// A state this build does not know reads as `unavailable`: the feature is
@@ -103,6 +107,7 @@ public struct ImageCaptionsStatus: Decodable, Equatable, Sendable {
         state = try State(rawValue: values.decode(String.self, forKey: .state)) ?? .unavailable
         described = values.lenient(Int.self, forKey: .described) ?? 0
         images = values.lenient(Int.self, forKey: .images) ?? 0
+        nothing = values.lenient(Int.self, forKey: .nothing) ?? 0
         reason = values.lenient(String.self, forKey: .reason)
         model = values.lenient(String.self, forKey: .model)
         recipient = values.lenient(String.self, forKey: .recipient)
@@ -118,6 +123,12 @@ public struct ImageCaptionsStatus: Decodable, Equatable, Sendable {
         return String(localized: "Your gateway sends the small copies to \(recipient), which runs \(model).")
     }
 
+    /// How much of the work is done, from 0 to 1: a picture without a
+    /// description counts once the model has read it.
+    public var fraction: Double {
+        images > 0 ? min(1, Double(described + nothing) / Double(images)) : 0
+    }
+
     /// The one line that says how far the descriptions have got.
     public var summary: String {
         switch state {
@@ -128,6 +139,7 @@ public struct ImageCaptionsStatus: Decodable, Equatable, Sendable {
         case .describing:
             return String(localized: "\(described.formatted()) of \(images.formatted()) images described")
         case .ready:
+            guard images > 0 else { return String(localized: "No small copies yet. New pictures get one as they sync.") }
             return String(localized: "\(described.formatted()) images described")
         case .unavailable:
             return reason ?? String(localized: "Image descriptions are not working right now.")

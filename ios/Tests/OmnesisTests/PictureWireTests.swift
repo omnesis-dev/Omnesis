@@ -106,6 +106,18 @@ final class PictureWireTests: XCTestCase {
         )
     }
 
+    func testAFinishedLibraryDoesNotLookUnfinished() throws {
+        let ready = try decode(ImageCaptionsStatus.self, """
+        {"state":"ready","described":7,"images":9,"nothing":2,"model":null,"describeExisting":true,"waiting":0,"failed":0}
+        """)
+        XCTAssertEqual(ready.summary, "7 images described")
+        XCTAssertNil(ready.model)
+        XCTAssertEqual(ready.fraction, 1)
+        XCTAssertEqual(ImageCaptionsStatus(state: .describing, described: 3, images: 10, nothing: 2).fraction, 0.5)
+        XCTAssertEqual(ImageCaptionsStatus(state: .ready).summary, "No small copies yet. New pictures get one as they sync.")
+        XCTAssertEqual(ImageCaptionsStatus(state: .ready).fraction, 0)
+    }
+
     func testDescribingAgainAndTheExistingPicturesChoice() async throws {
         let session = Session(["/admin/image-captions/redescribe": #"{"state":"describing","described":0,"images":9}"#])
         let admin = try admin(session)

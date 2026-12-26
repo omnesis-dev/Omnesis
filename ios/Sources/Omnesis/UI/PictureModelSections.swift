@@ -76,7 +76,7 @@ struct ImageDescriptionProgressRows: View {
                 .font(.body)
                 .foregroundStyle(status.state == .unavailable ? Theme.warning : Theme.textPrimary)
             if status.state == .describing {
-                ProgressView(value: Double(min(status.described, status.images)), total: Double(max(status.images, 1)))
+                ProgressView(value: status.fraction)
                     .tint(Theme.accent)
                     .accessibilityHidden(true)
             }

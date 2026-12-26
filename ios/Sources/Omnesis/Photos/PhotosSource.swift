@@ -6,7 +6,11 @@ import Foundation
 /// Every phone owns its library's stream. iCloud copies can appear in multiple
 /// streams; one phone's permissions, snapshots, or removal never erase another
 /// phone's library. PhotoKit identifiers are local, not replica identities.
-public let photosHostedSourceContract = HostedSourceContract(sourceType: "photos", multiDeviceMode: .partitioned)
+public let photosHostedSourceContract = HostedSourceContract(
+    sourceType: "photos",
+    multiDeviceMode: .partitioned,
+    deviceCaptionLinePrefix: CaptionAnalyzer.linePrefix
+)
 
 /// `OmnesisSource` implementation for the on-device Photos & Screenshots
 /// source. Push-only, documents-only (`tableName: nil` on every
