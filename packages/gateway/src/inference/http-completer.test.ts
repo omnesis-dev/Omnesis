@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { HttpCompleter } from "./http-completer.js";
+import { HttpCompleter, UnreadableReplyError } from "./http-completer.js";
 
 // The inference URL policy resolves every hostname before a request. Answer
 // from a fixed table so the remote-endpoint cases never wait on real DNS.
@@ -637,4 +637,51 @@ it("cancels a rate-limit backoff without issuing the next request", async () => 
   await checking;
   await vi.advanceTimersByTimeAsync(5_000);
   expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+});
+
+describe("a successful reply that is not a completion", () => {
+  const reply = (body: string, headers: Record<string, string> = {}) => {
+    mockFetch(() => new Response(body, { status: 200, headers }));
+    return new HttpCompleter({ baseUrl: FAKE_URL, model: FAKE_MODEL }).complete("invented");
+  };
+
+  it.each([
+    ["not JSON", "<html>busy</html>"],
+    ["nothing at all", ""],
+    ["null", "null"],
+    ["a list", "[]"],
+    ["an object without choices", "{}"],
+    [
+      "text that is not text",
+      JSON.stringify({ choices: [{ message: { content: { text: "hello" } } }] }),
+    ],
+  ])("is an error, not an empty answer: %s", async (_name, body) => {
+    await expect(reply(body)).rejects.toBeInstanceOf(UnreadableReplyError);
+  });
+
+  it("is not read to its end when it is huge", async () => {
+    let sent = 0;
+    mockFetch(
+      () =>
+        new Response(
+          new ReadableStream({
+            pull(controller) {
+              sent += 1;
+              controller.enqueue(new Uint8Array(1024 * 1024));
+            },
+          }),
+        ),
+    );
+    const completer = new HttpCompleter({ baseUrl: FAKE_URL, model: FAKE_MODEL });
+    await expect(completer.complete("invented")).rejects.toBeInstanceOf(UnreadableReplyError);
+    expect(sent).toBeLessThan(10);
+  });
+
+  it("is the error it carries, with how long the server asked to wait", async () => {
+    const body = JSON.stringify({ error: { code: 429, message: "invented limit" } });
+    await expect(reply(body, { "Retry-After": "90" })).rejects.toMatchObject({
+      status: 429,
+      retryAfterMs: 90_000,
+    });
+  });
 });

@@ -33,6 +33,8 @@ export interface PictureToDescribe {
   etag: string;
   /** Asked for again although it had been done. */
   again: boolean;
+  /** Calls made for it that did not end in an answer. */
+  attempts: number;
 }
 
 export interface CaptionCounts {
@@ -55,9 +57,13 @@ const AGAIN_SINCE = "captions_again_since";
 const AGAIN_MARKING = "captions_again_marking";
 /** The value of {@link AGAIN_MARKING} while only the failed ones are marked. */
 const FAILED_ONLY = "failed";
+/** The model the last request to describe every picture again was made to. */
+const AGAIN_BY = "captions_again_by";
+/** The model last seen to read pictures, and when. */
+const SEES = "captions_model_sees";
 
-/** Calls that ended in an error before a picture is left alone. */
-const MAX_ATTEMPTS = 3;
+/** Calls that ended without an answer before a picture is left alone. */
+export const MAX_ATTEMPTS = 3;
 
 const NOW = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')";
 
@@ -147,8 +153,8 @@ export class CaptionState {
 
   private queued(state: "waiting" | "again", limit: number): PictureToDescribe[] {
     return this.db
-      .prepare<[string, number], { documentId: string; etag: string }>(
-        `SELECT d.document_id AS documentId, p.etag
+      .prepare<[string, number], Omit<PictureToDescribe, "again">>(
+        `SELECT d.document_id AS documentId, p.etag, d.attempts
            FROM image_descriptions d JOIN document_previews p USING (document_id)
           WHERE d.state = ? ORDER BY d.attempts, d.captured_at DESC LIMIT ?`,
       )
@@ -158,8 +164,8 @@ export class CaptionState {
 
   private arrived(limit: number, since: string): PictureToDescribe[] {
     return this.db
-      .prepare<[string, number], { documentId: string; etag: string }>(
-        `SELECT d.document_id AS documentId, p.etag
+      .prepare<[string, number], Omit<PictureToDescribe, "again">>(
+        `SELECT d.document_id AS documentId, p.etag, d.attempts
            FROM (SELECT document_id, attempts, captured_at
                    FROM image_descriptions INDEXED BY image_descriptions_arrival
                   WHERE state = 'waiting' AND arrived_at >= ?
@@ -175,7 +181,7 @@ export class CaptionState {
   mark(documentId: string, etag: string, state: CaptionStateName): void {
     this.db
       .prepare(
-        `UPDATE image_descriptions SET state = ?, marked_at = ?
+        `UPDATE image_descriptions SET state = ?, marked_at = ?, attempts = 0
           WHERE document_id = ?
             AND ? = (SELECT etag FROM document_previews WHERE document_id = ?)`,
       )
@@ -183,23 +189,40 @@ export class CaptionState {
   }
 
   /**
-   * Count a call that failed on this picture while the model described others.
-   * After the last attempt the picture is left alone: `described` when it
-   * still has an earlier description, otherwise `failed`.
+   * Count a call for this picture before it is made. A gateway that goes down
+   * during it finds the call counted, so one that keeps going down does not
+   * pay for the same picture without end; the picture waits behind the others.
    */
-  recordFailure(documentId: string, etag: string, hasDescription: boolean): void {
+  beginAttempt(documentId: string): void {
+    this.db
+      .prepare("UPDATE image_descriptions SET attempts = attempts + 1 WHERE document_id = ?")
+      .run(documentId);
+  }
+
+  /** Take back a counted call whose failure says nothing about the picture. */
+  withdrawAttempt(documentId: string): void {
     this.db
       .prepare(
-        `UPDATE image_descriptions
-            SET attempts = attempts + 1,
-                marked_at = ?,
-                state = CASE WHEN attempts + 1 < ${MAX_ATTEMPTS} THEN state ELSE ? END
-          WHERE document_id = ?
+        "UPDATE image_descriptions SET attempts = attempts - 1 WHERE document_id = ? AND attempts > 0",
+      )
+      .run(documentId);
+  }
+
+  /**
+   * After the last attempt the picture is left alone: `described` when it
+   * still has an earlier description, otherwise `failed`. Before that it stays
+   * where it is.
+   */
+  settleFailure(documentId: string, etag: string, hasDescription: boolean): void {
+    this.db
+      .prepare(
+        `UPDATE image_descriptions SET state = ?, marked_at = ?
+          WHERE document_id = ? AND attempts >= ${MAX_ATTEMPTS}
             AND ? = (SELECT etag FROM document_previews WHERE document_id = ?)`,
       )
       .run(
-        new Date().toISOString(),
         hasDescription ? "described" : "failed",
+        new Date().toISOString(),
         documentId,
         etag,
         documentId,
@@ -265,9 +288,19 @@ export class CaptionState {
     this.write(ASSIGNED_SINCE, null);
   }
 
-  /** Ask for every picture done so far again. {@link markAgain} then marks them. */
-  askAgain(): void {
+  /**
+   * Ask `model` for every picture done so far again. {@link markAgain} then
+   * marks them. While the same model still has some of them to do from an
+   * earlier request, that request goes on and nothing it did is done twice.
+   */
+  askAgain(model: string): void {
     this.db.transaction(() => {
+      const underWay =
+        this.read(AGAIN_MARKING) === "1" ||
+        this.db.prepare("SELECT 1 FROM image_descriptions WHERE state = 'again' LIMIT 1").get() !==
+          undefined;
+      if (underWay && this.read(AGAIN_BY) === model) return;
+      this.write(AGAIN_BY, model);
       this.write(AGAIN_SINCE, new Date().toISOString());
       this.write(AGAIN_MARKING, "1");
     })();
@@ -277,6 +310,17 @@ export class CaptionState {
   askFailedAgain(): void {
     // Every picture is being asked for already, those among them.
     if (this.read(AGAIN_MARKING) === null) this.write(AGAIN_MARKING, FAILED_ONLY);
+  }
+
+  /** Note that `model` was seen to read pictures now, or with null that it was not. */
+  noteModelSees(model: string | null): void {
+    this.write(SEES, model === null ? null : JSON.stringify([model, Date.now()]));
+  }
+
+  /** When `model` was last seen to read pictures, as epoch milliseconds, if it was the last one checked. */
+  modelSeenAt(model: string): number | null {
+    const [known, at] = JSON.parse(this.read(SEES) ?? "[]") as [string?, number?];
+    return known === model && at !== undefined ? at : null;
   }
 
   /** From when on a description answers the last request to describe them again; '' when there was none. */

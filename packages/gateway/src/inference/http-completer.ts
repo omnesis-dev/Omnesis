@@ -5,6 +5,7 @@ import {
   createLogger,
   fetchWithInferenceUrlPolicy,
   normalizeApiPathPrefix,
+  rateLimitRetryDelayMs,
   retryRateLimitedRequest,
   stripThinkTags,
   type CompleteCapability,
@@ -18,6 +19,7 @@ import {
   preferredReasoningWireProtocol,
   type ReasoningWireProtocol,
 } from "@omnesis/agent";
+import { readBoundedResponseBytes } from "@omnesis/source-sdk";
 import type { ModelBehaviorValues, ModelControls } from "@omnesis/core/models";
 
 const log = createLogger("inference:http-completer");
@@ -69,14 +71,27 @@ export interface HttpCompletion {
   truncated?: boolean;
 }
 
+/** The most of one reply that is read; the longest completion asked for here is a small part of it. */
+const MAX_REPLY_BYTES = 4 * 1024 * 1024;
+
 /** The server answered a completion request with an error status. */
 export class HttpCompletionError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    /** How long the server asked to be left alone, when it said. */
+    readonly retryAfterMs?: number,
   ) {
     super(message);
     this.name = "HttpCompletionError";
+  }
+}
+
+/** The server answered with success and something other than a completion. */
+export class UnreadableReplyError extends Error {
+  constructor(what: string) {
+    super(`HTTP completer: ${what}`);
+    this.name = "UnreadableReplyError";
   }
 }
 
@@ -238,9 +253,9 @@ export class HttpCompleter implements CompleteCapability {
       };
     };
 
-    let json = (await res.json()) as ChatCompletionResponse;
+    let json = await this.readReply<ChatCompletionResponse>(res);
+    let content = chatText(json);
     addUsage(json);
-    let content = json.choices?.[0]?.message?.content ?? "";
 
     // Some reasoning models accept the request (HTTP 200) but spend the whole
     // budget on hidden chain-of-thought (or an inline <think> block), returning
@@ -262,9 +277,9 @@ export class HttpCompleter implements CompleteCapability {
         opts?.signal,
       );
       if (retry.ok) {
-        json = (await retry.json()) as ChatCompletionResponse;
+        json = await this.readReply<ChatCompletionResponse>(retry);
+        content = chatText(json);
         addUsage(json);
-        content = json.choices?.[0]?.message?.content ?? "";
       }
     }
 
@@ -301,7 +316,10 @@ export class HttpCompleter implements CompleteCapability {
     );
     if (!res.ok) await this.throwHttpError(res);
 
-    const json = (await res.json()) as ResponsesCompletionResponse;
+    const json = await this.readReply<ResponsesCompletionResponse>(res);
+    if (typeof json.output_text !== "string" && !Array.isArray(json.output)) {
+      throw new UnreadableReplyError("the reply holds no completion");
+    }
     const text =
       json.output_text ??
       json.output
@@ -358,14 +376,52 @@ export class HttpCompleter implements CompleteCapability {
     );
   }
 
+  /**
+   * The object a successful reply holds. An error some gateways send with a
+   * success status is thrown as the error it is.
+   */
+  private async readReply<T>(res: Response): Promise<T> {
+    const bytes = await readBoundedResponseBytes(res, MAX_REPLY_BYTES);
+    if (!bytes) throw new UnreadableReplyError(`the reply is over ${MAX_REPLY_BYTES} bytes`);
+    let json: unknown;
+    try {
+      json = JSON.parse(Buffer.from(bytes).toString("utf8"));
+    } catch {
+      throw new UnreadableReplyError("the reply is not JSON");
+    }
+    if (typeof json !== "object" || json === null || Array.isArray(json)) {
+      throw new UnreadableReplyError("the reply is not an object");
+    }
+    const code = (json as { error?: { code?: unknown } | null }).error?.code;
+    if (typeof code === "number" && code >= 400 && code < 600) {
+      throw new HttpCompletionError(
+        code,
+        `HTTP completer ${code} in a ${res.status} reply (model=${this.modelId})`,
+        rateLimitRetryDelayMs(res.headers),
+      );
+    }
+    return json as T;
+  }
+
   private async throwHttpError(res: Response): Promise<never> {
-    const text = await res.text().catch(() => "");
+    const bytes = await readBoundedResponseBytes(res, MAX_REPLY_BYTES).catch(() => null);
     const contentType = res.headers.get("content-type") ?? "?";
     throw new HttpCompletionError(
       res.status,
-      `HTTP completer ${res.status} (model=${this.modelId}, ${text.length} bytes, ${contentType})`,
+      `HTTP completer ${res.status} (model=${this.modelId}, ${bytes?.length ?? "unread"} bytes, ${contentType})`,
+      rateLimitRetryDelayMs(res.headers),
     );
   }
 
   async dispose(): Promise<void> {}
+}
+
+/** The text of a chat completion, '' when the model gave none. */
+function chatText(json: ChatCompletionResponse): string {
+  if (!Array.isArray(json.choices)) {
+    throw new UnreadableReplyError("the reply holds no completion");
+  }
+  const content: unknown = json.choices[0]?.message?.content ?? "";
+  if (typeof content !== "string") throw new UnreadableReplyError("the reply's text is not text");
+  return content;
 }

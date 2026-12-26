@@ -11,8 +11,8 @@
  * nothing has no way to name both colours.
  */
 
+import { rateLimitRetryDelayMs, type CompleteCapability } from "@omnesis/core";
 import { isBackendFault, probeImage } from "../image-search/dialects.js";
-import type { CompleteCapability } from "@omnesis/core";
 
 const QUESTION =
   "What colour is this picture? Answer with one English word: red, green, blue or yellow.";
@@ -24,7 +24,9 @@ const SHOWN = [
 /** Room for a model that thinks before its one word. */
 const ANSWER_TOKENS = 1_024;
 
-export type VisionVerdict = { sees: true } | { sees: false; detail: string };
+export type VisionVerdict =
+  | { sees: true }
+  | { sees: false; detail: string; /** The refusal, where it was one. */ error?: unknown };
 
 export const CANNOT_SEE =
   "it did not see the test pictures. Choose a chat model that reads pictures.";
@@ -49,18 +51,26 @@ export async function probeVision(
     } catch (error) {
       const status = httpStatus(error);
       if (status === 401 || status === 403) {
-        return { sees: false, detail: `HTTP ${status}: the backend refused the key` };
+        return { sees: false, detail: `HTTP ${status}: the backend refused the key`, error };
       }
       if (status === undefined || isBackendFault(status)) throw error;
       return {
         sees: false,
         detail: `it does not accept pictures here (HTTP ${status}). Choose a chat model that reads pictures.`,
+        error,
       };
     }
     const named = COLOURS.filter((colour) => new RegExp(`\\b${colour}\\b`, "i").test(answer));
     if (named.length !== 1 || named[0] !== name) return { sees: false, detail: CANNOT_SEE };
   }
   return { sees: true };
+}
+
+/** How long the service asked to be left alone, when the error says. */
+export function retryAfterMs(error: unknown): number | undefined {
+  const known = error as { retryAfterMs?: unknown; headers?: unknown } | null;
+  if (typeof known?.retryAfterMs === "number") return known.retryAfterMs;
+  return known?.headers instanceof Headers ? rateLimitRetryDelayMs(known.headers) : undefined;
 }
 
 /** The HTTP status an API error carries, whichever client raised it. */

@@ -198,6 +198,12 @@ const abortable = (one: FakeModel): FakeModel["complete"] => {
       ),
     ]);
 };
+/** End the pause a failing backend is given, as if its time had passed. */
+function pauseOver(): void {
+  const inner = service as unknown as { pausedUntil: number; wake(): void };
+  inner.pausedUntil = 0;
+  inner.wake();
+}
 const quiet = () => new Promise((resolve) => setTimeout(resolve, 60));
 
 describe("describing", () => {
@@ -450,7 +456,7 @@ describe("a backend that fails", () => {
     await quiet();
     expect(service.details()).toMatchObject({ images: 2, described: 1, nothing: 0, failed: 0 });
     // Two failures in a row are reported; the first alone is not.
-    (service as unknown as { wake(): void }).wake();
+    pauseOver();
     await reaches("unavailable");
     expect(service.status().reason).toMatch(reason);
     model.down = null;
@@ -469,6 +475,73 @@ describe("a backend that fails", () => {
     await quiet();
     expect(model.shown.length).toBeLessThanOrEqual(2);
     expect(service.details()).toMatchObject({ waiting: 6, failed: 0 });
+  });
+
+  test("is left alone for as long as it asked, also by pictures that arrive meanwhile", async () => {
+    picture("one", 1);
+    begin();
+    await settled();
+    model.down = Object.assign(new ApiError(429), { retryAfterMs: 20 * 60_000 });
+    let calls = 0;
+    const complete = model.complete.bind(model);
+    model.complete = (prompt, options) => {
+      calls += 1;
+      return complete(prompt, options);
+    };
+    picture("two", 2);
+    await vi.waitFor(() => expect(calls).toBeGreaterThan(0));
+    await quiet();
+    const before = calls;
+    for (let n = 3; n <= 6; n++) picture(`p${n}`, n);
+    await vi.waitFor(() => expect(service.details()).toMatchObject({ images: 6, waiting: 5 }));
+    await quiet();
+    expect(calls).toBe(before);
+
+    model.down = null;
+    const now = Date.now();
+    const clock = vi.spyOn(Date, "now");
+    const wakeAt = async (minutes: number) => {
+      clock.mockImplementation(() => now + minutes * 60_000);
+      (service as unknown as { wake(): void }).wake();
+      await quiet();
+    };
+    try {
+      await wakeAt(19);
+      expect(calls).toBe(before);
+      await wakeAt(21);
+      await vi.waitFor(() => expect(service.status().described).toBe(6));
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  test("on one picture alone does not hold back the others", async () => {
+    model.replies.set(9, new ApiError(502));
+    picture("newest", 9, 9);
+    for (let n = 1; n <= 3; n++) picture(`p${n}`, n);
+    begin();
+    await vi.waitFor(() => expect(service.status().described).toBe(3));
+    expect(service.details()).toMatchObject({ waiting: 1, failed: 0, state: "describing" });
+    for (let attempt = 2; attempt <= 3; attempt++) {
+      service.configChanged();
+      await vi.waitFor(() => expect(model.shown.filter((n) => n === 9)).toHaveLength(attempt));
+    }
+    await settled();
+    expect(service.details()).toMatchObject({ described: 3, failed: 1 });
+  });
+
+  test("with an error of its own is not taken for a model that does not see", async () => {
+    picture("one", 1);
+    begin();
+    await settled();
+    model.down = new ApiError(500);
+    picture("two", 2);
+    await reaches("unavailable");
+    expect(service.status().reason).toMatch(/not answering/);
+    model.down = null;
+    pauseOver();
+    await settled();
+    expect(service.status()).toMatchObject({ described: 2 });
   });
 
   test("waits while the disk is almost full", async () => {
@@ -549,7 +622,9 @@ describe("a backend that fails", () => {
     await vi.waitFor(() => expect(model.shown.filter((n) => n > 10)).toHaveLength(9));
     await quiet();
     model.shown.length = 0;
-    (service as unknown as { state: { askAgain(): void } }).state.askAgain();
+    (service as unknown as { state: { askAgain(model: string): void } }).state.askAgain(
+      "local/vision-1",
+    );
     (service as unknown as { wake(): void }).wake();
     await vi.waitFor(() => expect([...model.shown].sort()).toEqual([1, 2]));
   });
