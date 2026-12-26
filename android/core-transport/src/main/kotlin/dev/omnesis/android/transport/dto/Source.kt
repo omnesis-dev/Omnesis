@@ -52,10 +52,10 @@ data class SourceRecord(
     /** Whether [deviceId] contributes to this source, on gateways with and without membership. */
     fun hosts(deviceId: String): Boolean = !archived && (deviceId == this.deviceId || deviceId in members)
 
-    /** The kinds of content that can be read again on their own, in the order shown, each with whether the source can narrow to it. */
-    fun contentsToResync(): Map<ResyncContent, Boolean> {
+    /** The kinds of content that can be read again on their own, in the order shown. */
+    fun contentsToResync(): Map<ResyncContent, ResyncContentOffer> {
         if (ResyncMode.IN_PLACE.wire !in resyncModes.orEmpty()) return emptyMap()
-        val offers = resyncContents.associate { it.content to it.narrow }
+        val offers = resyncContents.associateBy { it.content }
         return ResyncContent.entries.filter { it.wire in offers }.associateWith { offers.getValue(it.wire) }
     }
 

@@ -1615,6 +1615,7 @@
     <string name="source_admin_resync_already_many">%1$s já estavam sincronizando</string>
     <string name="source_admin_resync_paused">a fonte está pausada em %1$s; ela ressincroniza quando for retomada</string>
     <string name="source_admin_resync_started">Ressincronização %1$s</string>
+    <string name="source_admin_resync_after_sync">começa em %1$s quando a sincronização em andamento terminar</string>
     <string name="source_admin_resync_skipped">Ressincronização ignorada; %1$s</string>
     <string name="source_admin_resync_queued">Ressincronização na fila; %1$s</string>
     <string name="source_admin_resync_nothing_deleted">%1$s; nada foi excluído</string>
@@ -1946,6 +1947,9 @@
     <string name="older_pictures_include">Incluir imagens mais antigas</string>
     <string name="older_pictures_whole_source">A fonte inteira é lida de novo. Isso pode demorar bastante.</string>
     <string name="older_pictures_may_miss">As imagens que o serviço não guarda mais não podem ser buscadas.</string>
+    <string name="older_pictures_may_miss_inline">As imagens colocadas dentro do texto de uma mensagem podem ficar de fora.</string>
+    <string name="older_pictures_paused">A fonte está pausada. Isso continua quando você retomar.</string>
+    <string name="resync_content_may_miss">Os arquivos que o serviço não guarda mais não podem ser buscados.</string>
     <string name="older_pictures_nothing_deleted">Nada é excluído. O que não puder mais ser buscado mantém o que o Omnesis já leu.</string>
     <string name="older_pictures_phones">As fotos do celular são incluídas sozinhas quando “Encontrar fotos pelo que elas mostram” está ativado naquele celular.</string>
     <string name="older_pictures_waiting">Aguardando para começar</string>
@@ -1959,6 +1963,8 @@
         <item quantity="one">Seu gateway já guarda %1$s imagem.</item>
         <item quantity="other">Seu gateway já guarda %1$s imagens.</item>
     </plurals>
+    <string name="image_captions_again_progress">Descrevendo de novo: %1$s de %2$s</string>
+    <string name="image_captions_again_keeps">Cada imagem mantém a descrição anterior até a nova ser escrita.</string>
     <plurals name="image_captions_describing">
         <item quantity="one">%1$s de %2$s imagem descrita</item>
         <item quantity="other">%1$s de %2$s imagens descritas</item>
@@ -1978,6 +1984,10 @@
     <plurals name="older_pictures_running">
         <item quantity="one">%1$s imagem verificada, %2$s adicionadas</item>
         <item quantity="other">%1$s imagens verificadas, %2$s adicionadas</item>
+    </plurals>
+    <plurals name="older_pictures_unreadable">
+        <item quantity="one">Não foi possível buscar %1$s imagem.</item>
+        <item quantity="other">Não foi possível buscar %1$s imagens.</item>
     </plurals>
     <plurals name="older_pictures_done">
         <item quantity="one">Concluído. %1$s imagem adicionada.</item>

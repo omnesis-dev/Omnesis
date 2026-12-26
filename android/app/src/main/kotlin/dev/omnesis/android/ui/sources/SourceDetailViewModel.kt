@@ -21,6 +21,7 @@ import dev.omnesis.android.transport.dto.DeviceRecord
 import dev.omnesis.android.transport.dto.IndexStats
 import dev.omnesis.android.transport.dto.InternalSource
 import dev.omnesis.android.transport.dto.ResyncContent
+import dev.omnesis.android.transport.dto.ResyncContentOffer
 import dev.omnesis.android.transport.dto.ResyncMode
 import dev.omnesis.android.transport.dto.SourceActionAnswer
 import dev.omnesis.android.transport.dto.SourceRecord
@@ -91,8 +92,8 @@ data class SourceDetailUi(
     val notices: List<NoticeUi> = emptyList(),
     /** What Resync can do for this source on the paired gateway. */
     val resync: ResyncOffer = ResyncOffer.Choice(ResyncMode.entries),
-    /** The kinds of content that can be read again alone, each with whether the source can narrow to it. */
-    val resyncContents: Map<ResyncContent, Boolean> = emptyMap(),
+    /** The kinds of content that can be read again alone. */
+    val resyncContents: Map<ResyncContent, ResyncContentOffer> = emptyMap(),
     /** Whether a resync from scratch says what it does to what the Brain built. */
     val resyncBrainNote: Boolean = false,
     /** The gateway serves this source's settings, so the Settings action is offered. */

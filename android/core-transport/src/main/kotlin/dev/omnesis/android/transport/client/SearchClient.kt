@@ -121,13 +121,14 @@ class SearchClient(private val http: GatewayHttp) {
         }
 
     /**
-     * The small picture, and what a model wrote about it, of each document in [ids],
-     * by document id (`POST /documents/bulk`, which takes [BULK_LIMIT] ids a call). A
-     * document without either, or that this device may not read, is left out.
+     * The small picture of each document in [ids], by document id (`POST /documents/bulk`,
+     * which takes [BULK_LIMIT] ids a call). A document without one, or that this device may
+     * not read, is left out. [withDescriptions] adds what a model wrote about it, which the
+     * gateway sends only along with the documents' text.
      */
-    suspend fun documentPictures(ids: Collection<String>): Map<String, DocumentSummary> =
+    suspend fun documentPictures(ids: Collection<String>, withDescriptions: Boolean = false): Map<String, DocumentSummary> =
         ids.distinct().chunked(BULK_LIMIT).flatMap { batch ->
-            http.postJson<DocumentSummariesBody, DocumentSummariesResponse>("documents/bulk", DocumentSummariesBody(batch))
+            http.postJson<DocumentSummariesBody, DocumentSummariesResponse>("documents/bulk", DocumentSummariesBody(batch, summary = !withDescriptions))
                 .docs.filterValues { it.preview != null || it.caption != null }.toList()
         }.toMap()
 

@@ -19,6 +19,8 @@ import dev.omnesis.android.designsystem.theme.OmnesisTheme
 import dev.omnesis.android.transport.ResyncOffer
 import dev.omnesis.android.transport.dto.LabFlags
 import dev.omnesis.android.transport.dto.ResyncContent
+import dev.omnesis.android.transport.dto.ResyncContentNote
+import dev.omnesis.android.transport.dto.ResyncContentOffer
 import dev.omnesis.android.transport.dto.ResyncMode
 import dev.omnesis.android.ui.common.Loadable
 import org.junit.Assert.assertEquals
@@ -202,13 +204,31 @@ class ResyncSheetUiTest {
         compose.onNodeWithText("Resync").assertDoesNotExist()
     }
 
-    private fun showContents(onConfirm: (ResyncRequest) -> Unit = {}) = compose.setContent {
+    private val pdfsAlone = ResyncContentOffer("pdfs", narrow = true)
+
+    private fun showContents(
+        contents: Map<ResyncContent, ResyncContentOffer> = mapOf(ResyncContent.PICTURES to ResyncContentOffer("pictures"), ResyncContent.PDFS to pdfsAlone),
+        onConfirm: (ResyncRequest) -> Unit = {},
+    ) = compose.setContent {
         OmnesisTheme(darkTheme = false) {
             ResyncSheetBody(
                 "Gmail", ResyncOffer.Choice(ResyncMode.entries), brainNote = false, onConfirm = onConfirm, onCancel = {},
-                contents = mapOf(ResyncContent.PICTURES to false, ResyncContent.PDFS to true),
+                contents = contents,
             )
         }
+    }
+
+    @Test
+    fun what_can_be_missed_stands_under_the_content_it_is_about() {
+        showContents(
+            mapOf(
+                ResyncContent.PICTURES to ResyncContentOffer("pictures", narrow = true, note = ResyncContentNote.MAY_MISS_INLINE),
+                ResyncContent.PDFS to pdfsAlone.copy(note = ResyncContentNote.MAY_MISS_EXPIRED),
+            ),
+        )
+        compose.onNode(hasText("Only pictures") and hasText("Pictures placed inside the text of a message can be missed.")).assertExists()
+        compose.onNode(hasText("Only PDFs") and hasText("Files the service no longer keeps cannot be fetched.")).assertExists()
+        compose.onNodeWithText("whole source is read again", substring = true).assertDoesNotExist()
     }
 
     @Test

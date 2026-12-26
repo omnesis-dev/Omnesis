@@ -61,6 +61,9 @@ internal fun ImageCaptionsProgress(
         status.images == 0 -> stringResource(R.string.image_captions_none)
         phase == ImageCaptionsStatus.Phase.OFF ->
             pluralStringResource(R.plurals.image_captions_kept, status.images, number.format(status.images))
+        // The earlier descriptions still serve, so counting the new ones as "described" would be untrue.
+        phase == ImageCaptionsStatus.Phase.DESCRIBING && status.again > 0 ->
+            stringResource(R.string.image_captions_again_progress, number.format(status.done), number.format(status.total))
         phase == ImageCaptionsStatus.Phase.DESCRIBING ->
             pluralStringResource(R.plurals.image_captions_describing, status.total, number.format(status.described), number.format(status.total))
         else -> pluralStringResource(R.plurals.image_captions_ready, status.described, number.format(status.described))
@@ -75,6 +78,7 @@ internal fun ImageCaptionsProgress(
                 color = if (phase == ImageCaptionsStatus.Phase.UNAVAILABLE) c.warning else c.textPrimary,
             )
             if (phase == ImageCaptionsStatus.Phase.DESCRIBING && status.images > 0) ShareBar(status.share)
+            if (status.again > 0) Detail(stringResource(R.string.image_captions_again_keeps))
             if (newOnly) Detail(stringResource(R.string.image_captions_new_only))
             if (status.nothing > 0) Detail(pluralStringResource(R.plurals.image_captions_nothing, status.nothing, number.format(status.nothing)))
             if (status.failed > 0) Detail(pluralStringResource(R.plurals.image_captions_failed, status.failed, number.format(status.failed)))

@@ -53,10 +53,12 @@ data class ImageCaptionsStatus(
     /** Whether pictures from before the model was assigned are described too. */
     val describeExisting: Boolean = true,
     val waiting: Int = 0,
+    /** Of [waiting], the ones being described again. Each keeps its earlier description until the new one is written. */
+    val again: Int = 0,
     val failed: Int = 0,
 ) {
     /** Pictures the model answered or failed on, so it reaches [total] also when some got no description. */
-    private val done: Int get() = described + nothing + failed
+    val done: Int get() = described + nothing + failed
 
     /** The pictures the model is asked to describe: while only new ones are described, the others are left out. */
     val total: Int get() = if (waiting > 0) done + waiting else images

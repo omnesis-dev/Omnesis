@@ -46,6 +46,8 @@ class ImageCaptionsDecodeTest {
         val status = decode<StatusSnapshot>("""{"imageCaptions":{"state":"describing","described":40,"images":120}}""").imageCaptions!!
         assertEquals(ImageCaptionsStatus.Phase.DESCRIBING, status.phase)
         assertEquals(40 to 120, status.described to status.images)
+        assertEquals("a gateway that does not say describes nothing again", 0, status.again)
+        assertEquals(7, decode<StatusSnapshot>("""{"imageCaptions":{"state":"describing","waiting":9,"again":7}}""").imageCaptions?.again)
         val phases = mapOf(
             "off" to ImageCaptionsStatus.Phase.OFF,
             "ready" to ImageCaptionsStatus.Phase.READY,
@@ -63,9 +65,11 @@ class ImageCaptionsDecodeTest {
     private fun source(extra: String) = decode<SourceRecord>("""{"id":"mail:a","type":"mail"$extra}""")
 
     @Test fun `only content the listing names can be read again on its own`() {
-        val contents = """"resyncContents":[{"content":"pdfs","narrow":true},{"content":"hologram"},{"content":"pictures","narrow":false}]"""
+        val contents = """"resyncContents":[{"content":"pdfs","narrow":true,"note":"may-miss-expired"},{"content":"hologram"},{"content":"pictures","narrow":false}]"""
         val offered = source(""","resyncModes":["in-place","from-scratch"],$contents""")
-        assertEquals(listOf(ResyncContent.PICTURES to false, ResyncContent.PDFS to true), offered.contentsToResync().toList())
+        val contentsRead = offered.contentsToResync()
+        assertEquals(listOf(ResyncContent.PICTURES to false, ResyncContent.PDFS to true), contentsRead.map { (kind, offer) -> kind to offer.narrow })
+        assertEquals(ResyncContentNote.MAY_MISS_EXPIRED, contentsRead[ResyncContent.PDFS]?.note)
         assertTrue(source(""","resyncModes":["in-place"]""").contentsToResync().isEmpty())
         assertTrue("never without in place", source(""","resyncModes":["from-scratch"],$contents""").contentsToResync().isEmpty())
         assertTrue(source("").contentsToResync().isEmpty())
@@ -78,7 +82,21 @@ class ImageCaptionsDecodeTest {
         assertEquals(listOf(ContentPassState.OFFERED, ContentPassState.RUNNING, null), rows.map { it.passState })
         assertTrue(rows[1].passState!!.underWay)
         assertFalse(rows[0].passState!!.underWay)
-        assertEquals(OlderPictures.NOTE_WHOLE_SOURCE, rows[1].note)
+        assertEquals(ResyncContentNote.WHOLE_SOURCE, rows[1].note)
         assertTrue(decode<ImageSearchAdmin>("""{"state":"off"}""").olderPictures.isEmpty())
+    }
+
+    @Test fun `what can be done about older pictures follows how they are read and how it ended`() {
+        fun row(json: String) = decode<OlderPictures>("""{"sourceId":"a",$json}""")
+        assertTrue(row(""""state":"running","narrow":true""").stoppable)
+        assertFalse("a source read whole goes on", row(""""state":"waiting","narrow":false""").stoppable)
+        assertFalse(row(""""state":"offered","narrow":true""").stoppable)
+        for (state in listOf("offered", "failed")) assertTrue(state, row(""""state":"$state"""").startable)
+        assertFalse(row(""""state":"done","added":4""").startable)
+        val missed = row(""""state":"done","failed":2,"paused":true""")
+        assertTrue("what could not be fetched can be tried again", missed.startable)
+        assertEquals(2, missed.failed)
+        assertTrue(missed.paused)
+        assertFalse(row(""""state":"resting","failed":2""").startable)
     }
 }

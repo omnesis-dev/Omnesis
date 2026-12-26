@@ -58,7 +58,7 @@ class DocumentPicturesTest {
             return DrawnPicture.entries.firstOrNull { it.url == preview.url }?.png() ?: throw IOException("gone")
         }
 
-        override suspend fun forDocuments(ids: Collection<String>): Map<String, DocumentSummary> {
+        override suspend fun forDocuments(ids: Collection<String>, withDescriptions: Boolean): Map<String, DocumentSummary> {
             asked += ids.toSet()
             if (failing) throw IOException("offline")
             return ids.filter { it.startsWith("p") }.associateWith { DocumentSummary(it, DrawnPicture.HARBOUR.preview) }

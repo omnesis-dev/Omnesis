@@ -26,6 +26,7 @@ import dev.omnesis.android.transport.dto.ModelsOverview
 import dev.omnesis.android.transport.dto.OlderPictures
 import dev.omnesis.android.transport.dto.RecentModelApply
 import dev.omnesis.android.transport.dto.RecentModelEntry
+import dev.omnesis.android.transport.dto.ResyncContentNote
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -155,6 +156,14 @@ class PictureModelsUiTest {
     @Test fun a_run_over_new_pictures_counts_only_those() {
         show(null, PictureModelsUi(ImageCaptionsStatus("describing", described = 2, images = 1_204, describeExisting = false, waiting = 2)), configured = true)
         compose.onNodeWithText("2 of 4 images described").assertExists()
+        compose.onNodeWithText("keeps its earlier description", substring = true).assertDoesNotExist()
+    }
+
+    @Test fun describing_again_says_the_earlier_descriptions_stay() {
+        show(null, PictureModelsUi(ImageCaptionsStatus("describing", images = 52, nothing = 2, waiting = 50, again = 50)), configured = true)
+        compose.onNodeWithText("Describing again: 2 of 52 done").assertExists()
+        compose.onNodeWithText("Each picture keeps its earlier description until the new one is written.").assertExists()
+        compose.onNodeWithText("0 of 52", substring = true).assertDoesNotExist()
     }
 
     @Test fun pictures_left_out_can_be_described_after_all() {
@@ -177,7 +186,7 @@ class PictureModelsUiTest {
 
     private val sources = listOf(
         OlderPictures("gmail:maya.reeves@example.org", narrow = true, state = "offered"),
-        OlderPictures("notes:local", narrow = false, state = "offered", note = OlderPictures.NOTE_WHOLE_SOURCE),
+        OlderPictures("notes:local", narrow = false, state = "offered", note = ResyncContentNote.WHOLE_SOURCE),
         OlderPictures("chat:local", narrow = true, state = "running", seen = 40, added = 12),
     )
 
@@ -188,6 +197,40 @@ class PictureModelsUiTest {
         compose.onNodeWithText("40 pictures checked, 12 added").assertExists()
         compose.onNodeWithText("Stop").performScrollTo().performClick()
         assertEquals(listOf("include notes:local", "stop chat:local"), done)
+    }
+
+    @Test fun a_source_read_whole_says_so_and_cannot_be_stopped() {
+        show(null, PictureModelsUi(older = listOf(OlderPictures("notes:local", narrow = false, state = "running", seen = 40))), configured = true)
+        compose.onNodeWithText("40 pictures checked, 0 added").assertExists()
+        compose.onNodeWithText("The whole source is read again. This can take long.").assertExists()
+        compose.onNodeWithText("Stop").assertDoesNotExist()
+        compose.onNodeWithText("Include older pictures").assertDoesNotExist()
+    }
+
+    @Test fun pictures_that_could_not_be_fetched_can_be_tried_again() {
+        val done = OlderPictures("chat:local", narrow = true, state = "done", seen = 40, added = 38, failed = 2)
+        show(null, PictureModelsUi(older = listOf(done, OlderPictures("gmail:a", narrow = true, state = "done", added = 5))), configured = true)
+        compose.onNodeWithText("Done. 38 pictures added.").assertExists()
+        compose.onNodeWithText("2 pictures could not be fetched.").assertExists()
+        compose.onNodeWithText("Done. 5 pictures added.").assertExists()
+        // The one that missed nothing has no button.
+        compose.onNodeWithText("Try again").performScrollTo().performClick()
+        assertEquals(listOf("include chat:local"), this.done)
+    }
+
+    @Test fun a_paused_source_says_why_nothing_moves_and_can_still_be_stopped() {
+        show(null, PictureModelsUi(older = listOf(OlderPictures("chat:local", narrow = true, state = "waiting", paused = true))), configured = true)
+        compose.onNodeWithText("The source is paused. This continues when you resume it.").assertExists()
+        compose.onNodeWithText("Waiting to start").assertDoesNotExist()
+        compose.onNodeWithText("Stop").assertExists()
+    }
+
+    @Test fun what_can_be_missed_is_said_before_starting() {
+        val notes = listOf(ResyncContentNote.MAY_MISS_INLINE, ResyncContentNote.MAY_MISS_EXPIRED, "from-a-newer-gateway")
+        show(null, PictureModelsUi(older = notes.map { OlderPictures("mail:$it", narrow = true, state = "offered", note = it) }), configured = true)
+        compose.onNodeWithText("Pictures placed inside the text of a message can be missed.").assertExists()
+        compose.onNodeWithText("Pictures the service no longer keeps cannot be fetched.").assertExists()
+        assertEquals(3, compose.onAllNodesWithText("Include older pictures").fetchSemanticsNodes().size)
     }
 
     @Test fun one_answer_is_awaited_at_a_time() {

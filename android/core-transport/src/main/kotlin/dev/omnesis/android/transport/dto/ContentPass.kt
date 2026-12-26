@@ -20,7 +20,21 @@ data class ResyncContentOffer(
     val content: String = "",
     /** The source can look for that content alone; otherwise all of it is read again. */
     val narrow: Boolean = false,
+    /** What the source says to expect; see [ResyncContentNote]. */
+    val note: String? = null,
 )
+
+/** What a source says to expect of reading one kind of content again. A note this build does not know says nothing. */
+object ResyncContentNote {
+    /** All of the source is read again. */
+    const val WHOLE_SOURCE = "whole-source"
+
+    /** The service stops serving old files. */
+    const val MAY_MISS_EXPIRED = "may-miss-expired"
+
+    /** Pictures inside the text of a message can be left out. */
+    const val MAY_MISS_INLINE = "may-miss-inline"
+}
 
 /** How far reading one kind of content again has come. */
 enum class ContentPassState {
@@ -34,7 +48,7 @@ enum class ContentPassState {
     FAILED,
     ;
 
-    /** Whether it can be stopped, and will move on without being asked. */
+    /** Whether it will move on without being asked. */
     val underWay: Boolean get() = this == WAITING || this == RUNNING
 
     companion object {
@@ -52,15 +66,25 @@ data class OlderPictures(
     val state: String = "",
     val seen: Int = 0,
     val added: Int = 0,
-    /** What the source says to expect: [NOTE_WHOLE_SOURCE] or [NOTE_MAY_MISS_EXPIRED]. */
+    /** Pictures that could not be fetched. */
+    val failed: Int = 0,
+    /** The source is paused, so what is under way goes on only once it is resumed. */
+    val paused: Boolean = false,
+    /** What the source says to expect; see [ResyncContentNote]. */
     val note: String? = null,
 ) {
     val passState: ContentPassState? get() = ContentPassState.of(state)
 
-    companion object {
-        const val NOTE_WHOLE_SOURCE = "whole-source"
-        const val NOTE_MAY_MISS_EXPIRED = "may-miss-expired"
-    }
+    /** Whether the owner can stop it now. A source read as a whole goes on to its end. */
+    val stoppable: Boolean get() = narrow && passState?.underWay == true
+
+    /** Whether the owner can start it now, for the first time or again. */
+    val startable: Boolean
+        get() = when (passState) {
+            ContentPassState.OFFERED, ContentPassState.FAILED -> true
+            ContentPassState.DONE -> failed > 0
+            else -> false
+        }
 }
 
 /** `GET /admin/image-search`, of which the app reads the sources whose older pictures can be fetched. */

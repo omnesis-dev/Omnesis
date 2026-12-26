@@ -101,8 +101,11 @@ interface DocumentPictures {
     /** The encoded picture [preview] names. Throws when it cannot be had. */
     suspend fun imageData(preview: DocumentPreview): ByteArray
 
-    /** The picture and its description of each document in [ids], for a view that knows its documents only by id. */
-    suspend fun forDocuments(ids: Collection<String>): Map<String, DocumentSummary>
+    /**
+     * The picture of each document in [ids], for a view that knows its documents only by id, and
+     * what a model wrote about it when [withDescriptions].
+     */
+    suspend fun forDocuments(ids: Collection<String>, withDescriptions: Boolean): Map<String, DocumentSummary>
 }
 
 /** Null outside a paired app, where no document shows a picture. */
@@ -161,16 +164,16 @@ private fun decode(bytes: ByteArray, maxPixels: Int): ImageBitmap? {
  * for the whole of it again. A document without a picture is simply absent.
  */
 @Composable
-fun rememberDocumentPictures(ids: Set<String>): Map<String, DocumentSummary> {
+fun rememberDocumentPictures(ids: Set<String>, withDescriptions: Boolean = false): Map<String, DocumentSummary> {
     val pictures = LocalDocumentPictures.current ?: return emptyMap()
-    if (LocalInspectionMode.current) return remember(pictures, ids) { runBlocking { pictures.forDocuments(ids) } }
+    if (LocalInspectionMode.current) return remember(pictures, ids) { runBlocking { pictures.forDocuments(ids, withDescriptions) } }
     val found = remember(pictures) { mutableStateMapOf<String, DocumentSummary>() }
     val asked = remember(pictures) { mutableSetOf<String>() }
     LaunchedEffect(pictures, ids) {
         val missing = ids - asked
         if (missing.isEmpty()) return@LaunchedEffect
         try {
-            found.putAll(pictures.forDocuments(missing))
+            found.putAll(pictures.forDocuments(missing, withDescriptions))
             asked += missing
         } catch (e: CancellationException) {
             throw e

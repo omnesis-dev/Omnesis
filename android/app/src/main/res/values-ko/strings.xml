@@ -1601,6 +1601,7 @@
     <string name="source_admin_resync_already_many">%1$s은(는) 이미 동기화 중</string>
     <string name="source_admin_resync_paused">%1$s에서 소스가 일시중지됨. 재개하면 다시 동기화됩니다</string>
     <string name="source_admin_resync_started">다시 동기화: %1$s</string>
+    <string name="source_admin_resync_after_sync">진행 중인 동기화가 끝나면 %1$s에서 시작됩니다</string>
     <string name="source_admin_resync_skipped">다시 동기화 건너뜀: %1$s</string>
     <string name="source_admin_resync_queued">다시 동기화 대기 중: %1$s</string>
     <string name="source_admin_resync_nothing_deleted">%1$s. 삭제된 항목 없음</string>
@@ -1929,6 +1930,9 @@
     <string name="older_pictures_include">이전 이미지 포함</string>
     <string name="older_pictures_whole_source">소스 전체를 다시 읽습니다. 오래 걸릴 수 있습니다.</string>
     <string name="older_pictures_may_miss">서비스에 더 이상 보관되지 않는 이미지는 가져올 수 없습니다.</string>
+    <string name="older_pictures_may_miss_inline">메시지 본문 안에 넣은 이미지는 누락될 수 있습니다.</string>
+    <string name="older_pictures_paused">소스가 일시중지되었습니다. 재개하면 계속됩니다.</string>
+    <string name="resync_content_may_miss">서비스에 더 이상 보관되지 않는 파일은 가져올 수 없습니다.</string>
     <string name="older_pictures_nothing_deleted">아무것도 삭제되지 않습니다. 더 이상 가져올 수 없는 항목은 Omnesis가 이미 읽은 내용을 유지합니다.</string>
     <string name="older_pictures_phones">휴대전화 사진은 해당 휴대전화에서 ‘사진에 보이는 내용으로 찾기’를 켜면 저절로 채워집니다.</string>
     <string name="older_pictures_waiting">시작 대기 중</string>
@@ -1941,6 +1945,8 @@
     <plurals name="image_captions_existing">
         <item quantity="other">gateway에 이미 이미지 %1$s개가 보관되어 있습니다.</item>
     </plurals>
+    <string name="image_captions_again_progress">다시 설명하는 중: %2$s개 중 %1$s개 완료</string>
+    <string name="image_captions_again_keeps">새 설명이 작성될 때까지 각 이미지의 이전 설명이 그대로 유지됩니다.</string>
     <plurals name="image_captions_describing">
         <item quantity="other">이미지 %2$s개 중 %1$s개 설명됨</item>
     </plurals>
@@ -1955,6 +1961,9 @@
     </plurals>
     <plurals name="older_pictures_running">
         <item quantity="other">이미지 %1$s개 확인, %2$s개 추가</item>
+    </plurals>
+    <plurals name="older_pictures_unreadable">
+        <item quantity="other">이미지 %1$s개를 가져오지 못했습니다.</item>
     </plurals>
     <plurals name="older_pictures_done">
         <item quantity="other">완료했습니다. 이미지 %1$s개를 추가했습니다.</item>

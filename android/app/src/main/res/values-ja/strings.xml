@@ -1601,6 +1601,7 @@
     <string name="source_admin_resync_already_many">%1$sはすでに同期中</string>
     <string name="source_admin_resync_paused">%1$sでソースが一時停止中。再開時に再同期します</string>
     <string name="source_admin_resync_started">再同期: %1$s</string>
+    <string name="source_admin_resync_after_sync">進行中の同期が終わると%1$sで始まります</string>
     <string name="source_admin_resync_skipped">再同期をスキップ: %1$s</string>
     <string name="source_admin_resync_queued">再同期を予約: %1$s</string>
     <string name="source_admin_resync_nothing_deleted">%1$s。何も削除されていません</string>
@@ -1929,6 +1930,9 @@
     <string name="older_pictures_include">以前の画像を含める</string>
     <string name="older_pictures_whole_source">ソース全体を読み直します。時間がかかることがあります。</string>
     <string name="older_pictures_may_miss">サービス側にもう残っていない画像は取得できません。</string>
+    <string name="older_pictures_may_miss_inline">メッセージの本文中に配置された画像は、取得できないことがあります。</string>
+    <string name="older_pictures_paused">ソースは一時停止中です。再開すると続きます。</string>
+    <string name="resync_content_may_miss">サービス側にもう残っていないファイルは取得できません。</string>
     <string name="older_pictures_nothing_deleted">何も削除されません。取得できなくなったものについては、Omnesisがすでに読み取った内容が残ります。</string>
     <string name="older_pictures_phones">スマートフォンの写真は、そのスマートフォンで「写っているもので写真を探す」をオンにすると、自動的に追加されます。</string>
     <string name="older_pictures_waiting">開始を待っています</string>
@@ -1941,6 +1945,8 @@
     <plurals name="image_captions_existing">
         <item quantity="other">gatewayにはすでに%1$s枚の画像が保存されています。</item>
     </plurals>
+    <string name="image_captions_again_progress">説明を書き直しています：%2$s枚中%1$s枚完了</string>
+    <string name="image_captions_again_keeps">新しい説明ができるまで、各画像の以前の説明がそのまま使われます。</string>
     <plurals name="image_captions_describing">
         <item quantity="other">%2$s枚中%1$s枚の説明を作成済み</item>
     </plurals>
@@ -1955,6 +1961,9 @@
     </plurals>
     <plurals name="older_pictures_running">
         <item quantity="other">%1$s枚を確認、%2$s枚を追加</item>
+    </plurals>
+    <plurals name="older_pictures_unreadable">
+        <item quantity="other">%1$s枚の画像を取得できませんでした。</item>
     </plurals>
     <plurals name="older_pictures_done">
         <item quantity="other">完了しました。%1$s枚の画像を追加しました。</item>

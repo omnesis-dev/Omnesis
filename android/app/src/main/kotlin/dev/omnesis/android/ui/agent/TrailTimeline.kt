@@ -439,7 +439,7 @@ fun TrailTimeline(
     val visibleDocIds = inTimelineDocIds(events)
     val rows = rowsForRender(events, catalog, fallback)
     val pictureDocIds = visibleDocIds + events.mapNotNull { it.record?.boundDocumentId }
-    val pictures = rememberDocumentPictures(if (showPictures) pictureDocIds else emptySet())
+    val pictures = rememberDocumentPictures(if (showPictures) pictureDocIds else emptySet(), withDescriptions = showDescriptions)
 
     Column(modifier.padding(horizontal = 4.dp, vertical = 4.dp)) {
         rows.forEachIndexed { idx, row ->
