@@ -28,7 +28,7 @@ import {
 } from "./ai-choices.js";
 import { AiServicesScreen, openService, ServerScreen } from "./ai-services.js";
 import { askToDescribe, CAPTION_ROLE } from "./ai-descriptions.js";
-import { IMAGE_ROLE } from "./ai-images.js";
+import { CHARGES, IMAGE_ROLE } from "./ai-images.js";
 import { privateMark, serviceIcon } from "./ai-marks.js";
 import { BUILT_IN, nativeNotes, nativeRuntimes, usesBuiltIn } from "./ai-native.js";
 import { unavailable, Work } from "./shared.js";
@@ -93,13 +93,21 @@ export class CapabilityScreen extends Screen {
     const follows = followsAgent(capability, overview);
     const chosen = follows ? undefined : current;
     const selected = selectService(services, this.#service, this.#role, overview);
+    const describes = (this.#ai.descriptions.state?.state ?? "off") !== "off";
     return ui.page(
       { title: words.title, subtitle: words.detail, icon: { symbol: words.symbol } },
       this.#work.card(),
       this.#current(capability, overview, current),
       this.#role === IMAGE_ROLE &&
-        this.#ai.images.render(overview.capabilities.some(({ role }) => role === CAPTION_ROLE)),
-      this.#role === CAPTION_ROLE && [this.#ai.descriptions.render(), this.#ai.images.older()],
+        this.#ai.images.render(
+          overview.capabilities.some(({ role }) => role === CAPTION_ROLE),
+          describes,
+        ),
+      this.#role === CAPTION_ROLE && [
+        this.#ai.descriptions.render(),
+        // Until a model describes pictures, fetching older ones is offered with image search.
+        describes && this.#ai.images.older(true),
+      ],
       this.#recent(overview, services, current),
       services.length > 0 && this.#picker(services, selected, chosen),
       nativeNotes(this.#app, nativeRuntimes(this.#role, overview), selected?.key),
@@ -140,7 +148,7 @@ export class CapabilityScreen extends Screen {
                 : this.#role === IMAGE_ROLE
                   ? "Pictures are found by their text only. The small copies stay until you delete them."
                   : this.#role === CAPTION_ROLE
-                    ? "New pictures are no longer described. Descriptions already written stay."
+                    ? "New pictures get no description. Descriptions already written stay."
                     : "This work is skipped.",
             icon: { symbol: "off" },
             selected: false,
@@ -700,8 +708,8 @@ export class CapabilityScreen extends Screen {
       return nav.confirm({
         name: `model-role-confirm-${this.#role}`,
         title: `Send small copies of your pictures to ${recipient}?`,
-        message: `${recipient} will receive the small copy of every image Omnesis keeps, including phone photos, pictures from messages, email and files, and web page screenshots, and the words you search for. Originals are not sent. Other models you chose outside your library’s computer may also receive information.`,
-        action: `Use ${choice.name}`,
+        message: `${recipient} will receive the small copy of every picture Omnesis keeps, including phone photos, pictures from messages, email and files, and web page screenshots, and the words you search for. Originals are not sent. ${CHARGES} Other models you chose outside your library’s computer may also receive information.`,
+        action: "Send Copies and Use",
       });
     }
     if (!choice.onHost) {

@@ -202,6 +202,10 @@
     {
       "reason": "A login item that has to be repaired before Omnesis can start is a macOS rule.",
       "controls": ["startup-repair-explanation"]
+    },
+    {
+      "reason": "The row of the source says that its older pictures could not be started or stopped, so the shared page needs no message of its own.",
+      "controls": ["older-pictures-problem"]
     }
   ]
 }

@@ -105,7 +105,7 @@ export const useImageCaptions = (enabled, revision) => useImageStatus(getImageCa
 /**
  * One of the two statuses, kept current: often while the gateway works on it,
  * rarely otherwise, and at once when `revision` changes. A failed read keeps
- * the last status and sets `failed`.
+ * the last status and sets `failed`. `refresh` answers with the status it read.
  */
 function useImageStatus(getStatus, enabled, revision) {
   const [status, setStatus] = useState(null);
@@ -119,6 +119,7 @@ function useImageStatus(getStatus, enabled, revision) {
       if (current !== sequence.current) return;
       setStatus(next);
       setFailed(false);
+      return next;
     } catch {
       if (current === sequence.current) setFailed(true);
     }

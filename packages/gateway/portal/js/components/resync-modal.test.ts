@@ -215,7 +215,7 @@ test("a source that can read only some files again offers that, always in place"
   expect(modeButton("pictures")!.textContent).not.toContain("whole source");
   expect(modeButton("pictures")!.textContent).toContain("Files the service no longer keeps cannot be fetched.");
   expect(modeButton("pdfs")!.textContent).not.toContain("no longer keeps");
-  expect(modeButton("pdfs")!.textContent).toContain("The whole source is read again. This can take long.");
+  expect(modeButton("pdfs")!.textContent).toContain("The whole source is read again. This can take long and cannot be stopped, only paused in Sources.");
   await click(modeButton("pictures"));
   expect(confirmButton().className).not.toContain("danger");
   await click(confirmButton());

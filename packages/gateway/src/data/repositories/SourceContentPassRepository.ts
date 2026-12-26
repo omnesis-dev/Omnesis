@@ -38,6 +38,7 @@ interface PassRow {
   seen: number;
   added: number;
   failed: number;
+  reason: string | null;
 }
 
 export interface StoredContentPass extends Omit<ContentPassStatus, "whole"> {
@@ -58,6 +59,7 @@ function toPass(row: PassRow): StoredContentPass | null {
     seen: row.seen,
     added: row.added,
     failed: row.failed,
+    ...(row.reason === null ? {} : { reason: row.reason }),
   };
 }
 
@@ -148,7 +150,7 @@ export function requestContentPass(
      ON CONFLICT(source_id, device_id, content) DO UPDATE SET
        state = 'waiting', cursor = NULL, cursor_device_id = NULL, whole = 0,
        requested_at = excluded.requested_at, updated_at = excluded.updated_at,
-       seen = 0, added = 0, failed = 0
+       seen = 0, added = 0, failed = 0, reason = NULL
      WHERE source_content_passes.state NOT IN ('waiting', 'running')
         OR source_content_passes.whole = 1`,
   );
@@ -159,12 +161,16 @@ export function requestContentPass(
 
 /**
  * Offer a pass on sources that hold documents, one stream each time. A pass
- * that is waiting or running already does what the offer would.
+ * that is waiting or running already does what the offer would, unless it
+ * passed over files that lost their copies since: with `underWay: "withdraw"`
+ * it is offered from the start instead. One carried by a re-read of the whole
+ * source goes on either way, since that read cannot be stopped.
  */
 export function offerContentPass(
   db: Db,
   streams: readonly { sourceId: string; streamId: string }[],
   content: ResyncContent,
+  underWay: "keep" | "withdraw" = "keep",
 ): void {
   const now = new Date().toISOString();
   const offer = db.prepare(
@@ -174,12 +180,19 @@ export function offerContentPass(
      ON CONFLICT(source_id, device_id, content) DO UPDATE SET
        state = 'offered', cursor = NULL, cursor_device_id = NULL, whole = 0,
        requested_at = NULL, updated_at = excluded.updated_at,
-       seen = 0, added = 0, failed = 0
-     WHERE source_content_passes.state NOT IN ('waiting', 'running')`,
+       seen = 0, added = 0, failed = 0, reason = NULL
+     WHERE source_content_passes.state NOT IN ('waiting', 'running')
+        OR ($withdraw = 1 AND source_content_passes.whole = 0)`,
   );
   db.transaction(() => {
     for (const { sourceId, streamId } of streams)
-      offer.run({ source: sourceId, stream: streamId, content, now });
+      offer.run({
+        source: sourceId,
+        stream: streamId,
+        content,
+        now,
+        withdraw: underWay === "withdraw" ? 1 : 0,
+      });
   })();
 }
 
@@ -207,7 +220,8 @@ export function carryContentPassesByWholeRead(
   db.prepare(
     `UPDATE source_content_passes SET
        state = 'waiting', whole = 1, cursor = NULL, cursor_device_id = NULL,
-       requested_at = $now, updated_at = $now, seen = 0, added = 0, failed = 0
+       requested_at = $now, updated_at = $now, seen = 0, added = 0, failed = 0,
+       reason = NULL
      WHERE source_id = $source AND ($stream IS NULL OR device_id = $stream)
        AND (state != 'done' OR content = $content)`,
   ).run({
@@ -250,6 +264,8 @@ export interface ContentPassCommit {
   seen: number;
   added: number;
   failed: number;
+  /** Why the pass has failed, as the owner is told it. */
+  reason?: string;
 }
 
 /**
@@ -291,7 +307,8 @@ export function commitContentPass(db: Db, commit: ContentPassCommit): boolean {
            state = $state,
            cursor = CASE WHEN $keep THEN cursor ELSE $cursor END,
            cursor_device_id = CASE WHEN $keep THEN cursor_device_id ELSE $device END,
-           updated_at = $now, seen = seen + $seen, added = added + $added, failed = failed + $failed
+           updated_at = $now, seen = seen + $seen, added = added + $added, failed = failed + $failed,
+           reason = $reason
          WHERE source_id = $source AND device_id = $stream AND content = $content
            AND requested_at = $requested AND whole = 0 AND state IN ('waiting', 'running')`,
       )
@@ -304,6 +321,7 @@ export function commitContentPass(db: Db, commit: ContentPassCommit): boolean {
         seen: counted ? 0 : commit.seen,
         added: counted ? 0 : commit.added,
         failed: counted ? 0 : commit.failed,
+        reason: commit.outcome === "failed" ? (commit.reason ?? null) : null,
         source: commit.sourceId,
         stream: commit.streamId,
         content: commit.content,

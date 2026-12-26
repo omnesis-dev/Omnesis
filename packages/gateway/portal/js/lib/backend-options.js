@@ -17,7 +17,8 @@
 import { filterBackendModels } from "./backend-model-filter.js";
 import { isLoopbackInferenceUrl } from "./cloud-inference.js";
 import { t } from "./i18n.js";
-import { addablePresets, backendServes } from "./backend-setup.js";
+import { addablePresets, backendServes, presetServes } from "./backend-setup.js";
+import { formatNumber } from "./locale-format.js";
 
 /**
  * Capability role → bundled-catalog role. A capability with no bundled catalog
@@ -82,15 +83,27 @@ function httpFitCount(backend, role) {
   return filterBackendModels(backend?.modelRoles ?? {}, role).suggestedCount;
 }
 
+/** Every model a configured HTTP backend lists, whatever it is for. */
+const listedCount = (backend) => Object.keys(backend?.modelRoles ?? {}).length;
+
+/** "3 models", in the portal's language. */
+export function modelCount(count) {
+  return t("settings.modelCfg.grid.models", { count, n: formatNumber(count) });
+}
+
 /**
  * Card summary for a configured HTTP backend: how many models it serves for
- * the role, or that it doesn't list them. A server that answers but has no
+ * the role, that it has models but none known to serve it, or that it doesn't
+ * list them. A server that answers but has no
  * model list (whisper.cpp's server, for one) would otherwise read as serving
  * none, though it serves the model id typed into its picker.
  */
 export function httpBackendModelSummary(opt) {
-  if (opt.status === "reachable") return "Doesn't list its models";
-  return `${opt.fitCount} model${opt.fitCount !== 1 ? "s" : ""}`;
+  if (opt.status === "reachable") return t("settings.modelCfg.grid.unlisted");
+  if (opt.fitCount === 0 && opt.listedCount > 0) {
+    return t("settings.modelCfg.grid.noneRecognized", { count: opt.listedCount, n: formatNumber(opt.listedCount) });
+  }
+  return modelCount(opt.fitCount);
 }
 
 /** Models a built-in CLI backend (Codex, Claude Code) advertises for a role. */
@@ -163,6 +176,7 @@ function roleProviderOptions(overview, role, providers) {
       logoProviderId: catalogProviderForBackend(overview, key),
       configured: true,
       fitCount,
+      listedCount: listedCount(backend),
       status: backend.status,
     })),
     ...providers
@@ -234,6 +248,7 @@ export function buildModelPickerOptions(overview, role) {
   // serves only decision models has no card here.
   for (const preset of presets) {
     const backend = backends[preset.id];
+    if (role !== "transcriber" && presetServes(preset) === "transcription") continue;
     if (needsChatCompletions && backend?.protocol === "responses") continue;
     const configured = backend?.type === "http" && backendServes(backend) !== "decision";
     options.push({
@@ -242,12 +257,14 @@ export function buildModelPickerOptions(overview, role) {
       preset,
       configured,
       fitCount: configured ? httpFitCount(backend, role) : 0,
+      listedCount: listedCount(backend),
       status: backend?.status,
     });
   }
 
   for (const [key, backend] of Object.entries(backends)) {
     if (backend.type !== "http" || backendServes(backend) === "decision" || presetIds.has(key)) continue;
+    if (role !== "transcriber" && backendServes(backend) === "transcription") continue;
     if (needsChatCompletions && backend.protocol === "responses") continue;
     options.push({
       kind: "custom",
@@ -255,6 +272,7 @@ export function buildModelPickerOptions(overview, role) {
       logoProviderId: catalogProviderForBackend(overview, key),
       configured: true,
       fitCount: httpFitCount(backend, role),
+      listedCount: listedCount(backend),
       status: backend.status,
     });
   }
@@ -291,8 +309,13 @@ export function buildModelPickerOptions(overview, role) {
     });
   }
 
-  options.push({ kind: "add-custom" });
-  return options;
+  // What can be used now comes before what still needs a key or an address.
+  const needsSetup = (option) => option.configured === false;
+  return [
+    ...options.filter((option) => !needsSetup(option)),
+    ...options.filter(needsSetup),
+    { kind: "add-custom" },
+  ];
 }
 
 /**

@@ -77,6 +77,55 @@ describe("the page of a source", () => {
     ]);
   });
 
+  it("shows a reading of only its PDFs, and stops it", async () => {
+    const cancel = `${PATH}/content-passes/pdfs/cancel`;
+    const reading = (more: object) =>
+      Object.assign(library.sources[0]!, {
+        contentPasses: [
+          { content: "pictures", state: "offered" },
+          { content: "pdfs", state: "running", seen: 12, added: 1, ...more },
+        ],
+      });
+    reading({});
+    library.on("POST", cancel, () => {
+      reading({ state: "done" });
+    });
+    await open();
+    expect(ui.get("source-settings-reading-pdfs").props).toMatchObject({
+      kind: "working",
+      title: "Reading only PDFs again",
+      message: "12 PDFs checked, 1 added",
+    });
+    expect(ui.find("source-settings-reading-pictures")).toBeUndefined();
+    await ui.act("source-settings-reading-pdfs-stop");
+    expect(library.to("POST", cancel)).toHaveLength(1);
+    expect(ui.find("source-settings-reading-pdfs")).toBeUndefined();
+  });
+
+  it("offers no Stop for a whole reading, and tries one that stopped early again", async () => {
+    Object.assign(library.sources[0]!, {
+      contentPasses: [
+        { content: "pictures", state: "running", whole: true },
+        { content: "pdfs", state: "failed", reason: "The folder is locked." },
+      ],
+    });
+    library.on("POST", `${PATH}/resync`, {});
+    await open();
+    expect(ui.get("source-settings-reading-pictures").props).toMatchObject({
+      title: "Reading everything again for pictures",
+      message: "This source is read in one go and can’t be stopped.",
+    });
+    expect(ui.find("source-settings-reading-pictures-stop")).toBeUndefined();
+    expect(ui.get("source-settings-reading-pdfs").props.message).toBe(
+      "It stopped before the end: The folder is locked.\nThe PDFs already fetched are kept.",
+    );
+    await ui.act("source-settings-reading-pdfs-retry");
+    expect(library.to("POST", `${PATH}/resync`)[0]!.body).toEqual({
+      mode: "in-place",
+      content: "pdfs",
+    });
+  });
+
   it("leads with Resume while it is paused", async () => {
     library.sources[0]!.enabled = false;
     library.on("PATCH", PATH, ({ body }: { body: unknown }) => {

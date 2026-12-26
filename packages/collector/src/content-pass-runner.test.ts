@@ -257,7 +257,13 @@ describe("ContentPassRunner", () => {
     expect(f.commits).toEqual([]);
     await f.run();
     expect(f.commits).toEqual([
-      expect.objectContaining({ outcome: "failed", seen: 0, added: 0, failed: 0 }),
+      expect.objectContaining({
+        outcome: "failed",
+        seen: 0,
+        added: 0,
+        failed: 0,
+        reason: "the folder listing is garbled",
+      }),
     ]);
     expect(f.commits[0]!.cursor).toBeUndefined();
   });

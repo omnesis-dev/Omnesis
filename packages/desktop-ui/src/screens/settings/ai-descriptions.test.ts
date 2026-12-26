@@ -91,7 +91,11 @@ describe("image descriptions", () => {
     expect(ui.get("image-descriptions-confirm").props.title).toBe(
       "Use see for image descriptions?",
     );
-    expect(ui.get("image-descriptions-describe-existing").props.value).toBe(true);
+    expect(ui.get("image-descriptions-describe-existing").props).toMatchObject({
+      title: "Describe the 1,240 existing pictures too",
+      value: true,
+    });
+    expect(ui.text()).not.toContain("A paid service charges");
     await ui.act("image-descriptions-cancel");
     expect(saved()).toEqual([]);
 
@@ -117,6 +121,7 @@ describe("image descriptions", () => {
       "Send small copies of your pictures to ai.example.com?",
     );
     expect(ui.text()).toContain("Originals are not sent.");
+    expect(ui.text()).toContain("A paid service charges for every picture.");
     expect(ui.text()).toContain("A description of each picture is written");
     expect(ui.find("image-descriptions-describe-existing")).toBeUndefined();
     await ui.act("image-descriptions-use");
@@ -143,12 +148,12 @@ describe("image descriptions", () => {
     const { ui, page } = await open(
       state({ state: "describing", described: 310, nothing: 308, failed: 2 }),
     );
-    const progress = "310 of 1,240 images described";
+    const progress = "310 of 1,240 pictures described";
     expect(ui.get(`model-capability-${ROLE}`).props.subtitle).toBe(progress);
     await page();
     const { props } = ui.get("image-descriptions-state");
     expect(props).toMatchObject({ kind: "working", title: progress });
-    expect(props.message).toContain("The model could not describe 2 images.");
+    expect(props.message).toContain("The model could not describe 2 pictures.");
     expect(ui.all().find(({ kind }) => kind === "progress")?.props.value).toBe(0.5);
   });
 
@@ -158,8 +163,8 @@ describe("image descriptions", () => {
     );
     await page();
     const { props } = ui.get("image-descriptions-state");
-    expect(props.title).toBe("5 of 10 images described");
-    expect(props.message).toContain("The model had nothing to say about 3 images.");
+    expect(props.title).toBe("5 of 10 pictures described");
+    expect(props.message).toContain("The model had nothing to say about 3 pictures.");
     expect(ui.all().find(({ kind }) => kind === "progress")?.props.value).toBe(0.9);
   });
 
@@ -178,7 +183,7 @@ describe("image descriptions", () => {
       state({ state: "describing", described: 2, waiting: 2, describeExisting: false }),
     );
     await page();
-    expect(ui.get("image-descriptions-state").props.title).toBe("2 of 4 images described");
+    expect(ui.get("image-descriptions-state").props.title).toBe("2 of 4 pictures described");
   });
 
   it("can be written by Claude, never by a private model, once the owner agrees", async () => {
@@ -229,12 +234,41 @@ describe("image descriptions", () => {
   });
 
   it("give the reason they can’t be written", async () => {
-    const { ui, page } = await open(state({ state: "unavailable", reason: "No answer." }));
+    const { ui, page } = await open(
+      state({ state: "unavailable", described: 12, again: 3, reason: "No answer." }),
+    );
     await page();
     expect(ui.get("image-descriptions-state").props).toMatchObject({
       kind: "attention",
-      message: "No answer.",
+      title: "Pictures can’t be described right now",
+      message:
+        "Your library will try again by itself. 12 pictures described. Each picture keeps its earlier description until the new one is written.",
     });
+    expect(ui.get("image-descriptions-reason").props.text).toBe("No answer.");
+    expect(ui.find("image-descriptions-again")).toBeUndefined();
+  });
+
+  it("try the failed pictures again without a question, where the library can", async () => {
+    const path = `${STATUS}/redescribe`;
+    const failed = state({ described: 1238, failed: 2, retriesFailed: true });
+    tests.library.on("POST", path, {});
+    const { ui, page } = await open(failed);
+    await page();
+    await ui.act("image-descriptions-retry-failed");
+    const [request, ...more] = tests.library.to("POST", path);
+    expect(request!.query.get("only")).toBe("failed");
+    expect(more).toEqual([]);
+  });
+
+  it.each([
+    ["the library cannot do it alone", { failed: 2 }],
+    ["nothing failed", { retriesFailed: true }],
+    ["it still describes", { state: "describing", failed: 2, retriesFailed: true }],
+  ])("offer no retry of failed pictures when %s", async (_when, more) => {
+    const { ui, page } = await open(state(more));
+    await page();
+    expect(ui.find("image-descriptions-retry-failed")).toBeUndefined();
+    expect(ui.find("image-descriptions-again") !== undefined).toBe(!("state" in more));
   });
 
   it("offer older pictures here too, and outlive the copies they came from", async () => {
@@ -249,6 +283,9 @@ describe("image descriptions", () => {
     const { app, ui, page } = await open(state());
     await page();
     expect(ui.find(`older-pictures-start-${PHOTOS}`)).toBeDefined();
+    expect(ui.get("model-choice-image-captioner-none").props.subtitle).toBe(
+      "New pictures get no description. Descriptions already written stay.",
+    );
     app.nav.back();
     await ui.settle();
     await ui.act("model-capability-image-embedder");
@@ -256,5 +293,15 @@ describe("image descriptions", () => {
     expect(ui.get("image-copies-delete-confirm").props.message).toContain(
       "Image descriptions already written stay.",
     );
+  });
+
+  it("leave older pictures out until a model describes them", async () => {
+    tests.library.on("GET", "/admin/image-search", {
+      state: "ready",
+      olderPictures: [{ sourceId: "photos:maya@example.com", state: "offered" }],
+    });
+    const { ui, page } = await open(off, false);
+    await page();
+    expect(ui.find("older-pictures")).toBeUndefined();
   });
 });

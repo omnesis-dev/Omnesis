@@ -2,11 +2,11 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { z } from "zod";
-import { pathPart } from "../../library/api.js";
+import { isAbort, pathPart } from "../../library/api.js";
 import { sourceIdentity } from "../../library/catalog.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import { Model } from "../../runtime/model.js";
-import { KEEPS_EVERYTHING, WHOLE_SOURCE } from "../older-content.js";
+import { KEEPS_EVERYTHING, LONG_READ, WHOLE_SOURCE } from "../older-content.js";
 import { Work } from "./shared.js";
 import type { App } from "../../app/app.js";
 
@@ -21,6 +21,8 @@ export const olderPictures = z.looseObject({
   added: z.number().default(0),
   /** How many could not be read. */
   failed: z.number().default(0),
+  /** Why it stopped before the end, from a library that says so. */
+  reason: z.string().nullish(),
   /** The source is paused, so nothing goes on until it is resumed. */
   paused: z.boolean().nullish(),
   note: z.string().nullish(),
@@ -38,6 +40,13 @@ export function accountOf(app: App, sourceId: string): string | undefined {
   return source.account?.label?.trim() || source.accountId;
 }
 
+/** A source named on its own, where two accounts of one type could be meant. */
+export function fullName(app: App, sourceId: string): string {
+  const { name } = sourceIdentity(app, sourceId);
+  const account = accountOf(app, sourceId);
+  return account ? `${name} (${account})` : name;
+}
+
 /**
  * Fetching the pictures that were there before a model read pictures, one source at a time. Nothing
  * starts by itself, and nothing here deletes.
@@ -46,6 +55,8 @@ export class OlderPictures extends Model {
   readonly #app: App;
   readonly #work = this.adopt(new Work());
   readonly #reload: () => Promise<void>;
+  /** What could not be started or stopped, said in the row of the source. */
+  readonly #failed = new Map<string, string>();
 
   constructor(app: App, reload: () => Promise<void>) {
     super();
@@ -53,8 +64,11 @@ export class OlderPictures extends Model {
     this.#reload = reload;
   }
 
-  /** Nothing for a library that cannot read pictures again on their own. */
-  render(passes: readonly Pass[] | null | undefined): Children {
+  /**
+   * Nothing for a library that cannot read pictures again on their own. `read`: a model reads
+   * pictures, so what arrives is dealt with by itself.
+   */
+  render(passes: readonly Pass[] | null | undefined, read: boolean): Children {
     if (!passes) return undefined;
     return ui.group(
       {
@@ -63,11 +77,14 @@ export class OlderPictures extends Model {
         title: "Older pictures",
         ...(passes.length > 0
           ? {
-              description: `New pictures are covered. Pictures from before need to be fetched again from each source. ${KEEPS_EVERYTHING}`,
+              description: `${
+                read
+                  ? "New pictures are included automatically. Pictures from before need to be fetched again from each source."
+                  : "Fetching older pictures gives them a small copy. They become searchable or described once you choose a model."
+              } ${KEEPS_EVERYTHING}`,
             }
           : {}),
       },
-      this.#work.card("older-pictures-problem"),
       passes.map((pass) => this.#row(pass)),
       ui.text({
         name: "older-pictures-phones",
@@ -91,15 +108,16 @@ export class OlderPictures extends Model {
       accountOf(this.#app, sourceId),
       this.#progress(pass),
       unread > 0 && `${this.#pictures(unread)} could not be fetched.`,
-      // What to know before starting, said again when it can be started again. That the whole
-      // source is read is said while it is, since it cannot be stopped.
-      !finished && wholeSource && WHOLE_SOURCE,
+      active && wholeSource && "This source is read in one go and can’t be stopped.",
+      // What to know before starting, said again when it can be started again.
+      startable && wholeSource && WHOLE_SOURCE,
       startable &&
         pass.note === "may-miss-expired" &&
         "Pictures the service no longer keeps cannot be fetched.",
       startable &&
         pass.note === "may-miss-inline" &&
         "Pictures placed inside the text of a message can be missed.",
+      this.#failed.get(sourceId),
     ].filter(Boolean);
     const busy = this.#work.is(sourceId);
     return ui.row({
@@ -107,6 +125,7 @@ export class OlderPictures extends Model {
       title: name,
       ...(lines.length > 0 ? { subtitle: lines.join("\n") } : {}),
       icon,
+      ...(active && !pass.paused ? { status: { kind: "working" as const } } : {}),
       trailing: active
         ? !wholeSource &&
           ui.button({
@@ -122,7 +141,7 @@ export class OlderPictures extends Model {
             title: state === "offered" ? "Include Older Pictures" : "Try Again",
             tooltip: `Include older pictures from ${name}`,
             busy,
-            onActivate: () => void this.#start(sourceId),
+            onActivate: () => void this.#start(pass),
           }),
     });
   }
@@ -131,7 +150,7 @@ export class OlderPictures extends Model {
     return `${this.#app.formats.number(count)} ${count === 1 ? "picture" : "pictures"}`;
   }
 
-  #progress({ state, seen, added, paused }: Pass): string | undefined {
+  #progress({ state, seen, added, paused, reason }: Pass): string | undefined {
     if (paused && ACTIVE.has(state)) {
       return "The source is paused. This continues when you resume it.";
     }
@@ -143,26 +162,50 @@ export class OlderPictures extends Model {
       case "done":
         return `Done. ${this.#pictures(added)} added.`;
       case "failed":
-        return "It stopped before the end. What it brought stays.";
+        return reason
+          ? `It stopped before the end: ${reason}\nThe pictures already fetched are kept.`
+          : "It stopped before the end. What it brought stays.";
       default:
         return undefined;
     }
   }
 
-  #start(sourceId: string): Promise<boolean> {
-    return this.#work.run(sourceId, "This could not be started. Try again.", async () => {
-      await this.#app.library.api.send("POST", `/admin/sources/${pathPart(sourceId)}/resync`, {
-        body: { mode: "in-place", content: "pictures" },
+  async #start({ sourceId, narrow, note }: Pass): Promise<void> {
+    if (narrow === false || note === "whole-source") {
+      const agreed = await this.#app.nav.confirm({
+        name: "older-pictures-whole-confirm",
+        title: `Read all of ${fullName(this.#app, sourceId)} again?`,
+        message: `${LONG_READ} Nothing is deleted.`,
+        action: "Read Again",
       });
-      await this.#reload();
-    });
+      if (!agreed) return;
+    }
+    await this.#run(sourceId, "This could not be started. Try again.", () =>
+      this.#app.library.api.send("POST", `/admin/sources/${pathPart(sourceId)}/resync`, {
+        body: { mode: "in-place", content: "pictures" },
+      }),
+    );
   }
 
-  #stop(sourceId: string): Promise<boolean> {
-    return this.#work.run(sourceId, "This could not be stopped. Try again.", async () => {
-      const path = `/admin/sources/${pathPart(sourceId)}/content-passes/pictures/cancel`;
-      await this.#app.library.api.send("POST", path);
-      await this.#reload();
+  #stop(sourceId: string): Promise<void> {
+    const path = `/admin/sources/${pathPart(sourceId)}/content-passes/pictures/cancel`;
+    return this.#run(sourceId, "This could not be stopped. Try again.", () =>
+      this.#app.library.api.send("POST", path),
+    );
+  }
+
+  async #run(sourceId: string, failure: string, change: () => Promise<unknown>): Promise<void> {
+    this.#failed.delete(sourceId);
+    let changed = false;
+    await this.#work.run(sourceId, failure, async () => {
+      try {
+        await change();
+        changed = true;
+      } catch (error) {
+        if (isAbort(error)) throw error;
+        this.#failed.set(sourceId, failure);
+      }
+      if (changed) await this.#reload();
     });
   }
 }

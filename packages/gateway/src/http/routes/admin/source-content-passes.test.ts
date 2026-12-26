@@ -40,6 +40,7 @@ import {
 } from "../../../data/repositories/SourceContentPassRepository.js";
 import { createToken } from "../../../data/repositories/TokenRepository.js";
 import { createFreshTestDatabase } from "../../../testing/fresh-database.js";
+import { DocumentPreviewStore } from "../../../previews/store.js";
 import type { ImageSearchService } from "../../../image-search/service.js";
 import type { DeviceWsServer } from "../../../ws.js";
 import type { StatusCache } from "../../services/StatusCache.js";
@@ -59,15 +60,19 @@ const PICTURES = { content: "pictures", narrow: true, note: "may-miss-expired" }
 
 let db: ReturnType<typeof createFreshTestDatabase>;
 let dbPath: string;
+let previews: DocumentPreviewStore;
 
 beforeEach(() => {
   dbPath = join(tmpdir(), `omnesis-test-${randomUUID()}.db`);
   db = createFreshTestDatabase(dbPath);
+  previews = DocumentPreviewStore.open(`${dbPath}-previews`, null);
 });
 
 afterEach(() => {
+  previews.close();
   db.close();
-  for (const suffix of ["", "-wal", "-shm"]) rmSync(dbPath + suffix, { force: true });
+  for (const path of [dbPath, `${dbPath}-previews`])
+    for (const suffix of ["", "-wal", "-shm"]) rmSync(path + suffix, { force: true });
 });
 
 type Json = Record<string, unknown>;
@@ -108,6 +113,7 @@ function fixture(options: { alpha?: boolean; beta?: boolean; configStore?: Confi
   let statusCache: StatusCache | undefined;
   const server = createServer(db, undefined, {
     configStore: options.configStore,
+    previewStore: previews,
     onStatusCache: (cache) => (statusCache = cache),
     wsServer: {
       isConnected: (id: string) => online.has(id),
@@ -218,6 +224,24 @@ function fixture(options: { alpha?: boolean; beta?: boolean; configStore?: Confi
         ...page,
       })
     ).body.live;
+  /** A small copy of every document of the source, and the owner deleting them. */
+  const keepCopies = (id: string) => {
+    for (const documentId of db
+      .prepare<[string], string>("SELECT id FROM documents WHERE source_id = ?")
+      .pluck()
+      .all(id))
+      previews.put({
+        documentId,
+        sourceId: id,
+        contentType: "image/jpeg",
+        width: 8,
+        height: 8,
+        capturedAt: "2026-03-02T08:00:00.000Z",
+        bytes: Buffer.from("copy"),
+      });
+  };
+  const deleteCopies = async (id: string) =>
+    (await remove(`/documents/previews?sourceId=${encodeURIComponent(id)}`)).json();
   const resync = (id: string, body: Json) =>
     admin(`/admin/sources/${encodeURIComponent(id)}/resync`, body);
   const listed = async (id: string) =>
@@ -244,6 +268,8 @@ function fixture(options: { alpha?: boolean; beta?: boolean; configStore?: Confi
     picture,
     passPage,
     commit,
+    keepCopies,
+    deleteCopies,
     passesOf,
     state,
     resync,
@@ -485,6 +511,88 @@ describe("a source its host reads by content", () => {
     expect((await f.admin(cancel, {})).body).toMatchObject({ cancelled: false });
   });
 
+  test("a pass that stopped early says why until it is asked for again", async () => {
+    const f = fixture();
+    const id = f.seed(MAIL);
+    const epoch = await f.sync(f.asAlpha, id);
+    const ask = () => f.resync(id, { mode: "in-place", content: "pictures" });
+    const older = async () => (await f.admin("/admin/image-search")).body.olderPictures as Json[];
+    await ask();
+    const [pass] = await f.passesOf(f.asAlpha, id);
+    await f.commit(f.asAlpha, id, pass!, { cursor: { at: 7 }, wipeEpoch: epoch });
+    expect((await older())[0]).not.toHaveProperty("reason");
+    await f.commit(f.asAlpha, id, pass!, {
+      wipeEpoch: epoch,
+      outcome: "failed",
+      seen: 0,
+      added: 0,
+      reason: ` The mail folder cannot be read. ${"x".repeat(400)}`,
+    });
+    const reason = (await older())[0]!.reason as string;
+    expect(reason).toMatch(/^The mail folder cannot be read\./);
+    expect(reason).toHaveLength(300);
+    expect((await f.listed(id)).contentPasses).toEqual([
+      expect.objectContaining({ state: "failed", seen: 1, added: 1, reason }),
+    ]);
+    await laterMillisecond();
+    await ask();
+    expect((await older())[0]).toMatchObject({ state: "waiting", seen: 0 });
+    expect((await older())[0]).not.toHaveProperty("reason");
+    // An older collector ends the pass without a word.
+    const [again] = await f.passesOf(f.asAlpha, id);
+    await f.commit(f.asAlpha, id, again!, { wipeEpoch: epoch, outcome: "failed" });
+    expect((await older())[0]).toMatchObject({ state: "failed" });
+    expect((await older())[0]).not.toHaveProperty("reason");
+  });
+
+  test("deleting the small copies offers the pictures again, and changes nothing else", async () => {
+    const f = fixture();
+    const id = f.seed(MAIL);
+    const epoch = await f.sync(f.asAlpha, id);
+    await f.resync(id, { mode: "in-place", content: "pictures" });
+    const [pass] = await f.passesOf(f.asAlpha, id);
+    await f.passPage(f.asAlpha, id, pass!, [f.picture(id)], epoch);
+    await f.commit(f.asAlpha, id, pass!, { wipeEpoch: epoch, outcome: "done", cursor: { at: 9 } });
+    expect((await f.listed(id)).contentPasses).toMatchObject([{ state: "done" }]);
+    f.keepCopies(id);
+    f.sendCommand.mockClear();
+    const documents = db.prepare("SELECT * FROM documents ORDER BY id").all();
+    const syncState = (await f.asAlpha(f.state(id))).body;
+
+    expect(await f.deleteCopies(id)).toEqual({ deleted: 2 });
+    expect((await f.listed(id)).contentPasses).toEqual([
+      { content: "pictures", state: "offered", seen: 0, added: 0, failed: 0 },
+    ]);
+    // It waits for the owner: no collector hears of it, and none finds a pass to run.
+    expect(f.sendCommand).not.toHaveBeenCalled();
+    expect(await f.passesOf(f.asAlpha, id)).toEqual([]);
+    expect(db.prepare("SELECT * FROM documents ORDER BY id").all()).toEqual(documents);
+    expect((await f.asAlpha(f.state(id))).body).toEqual(syncState);
+  });
+
+  test("copies deleted while a pass runs end it as an offer, since it passed over some of them", async () => {
+    const f = fixture();
+    const id = f.seed(MAIL);
+    const epoch = await f.sync(f.asAlpha, id);
+    await f.resync(id, { mode: "in-place", content: "pictures" });
+    const [pass] = await f.passesOf(f.asAlpha, id);
+    await f.commit(f.asAlpha, id, pass!, { cursor: { at: 7 }, wipeEpoch: epoch });
+    // Nothing kept yet, nothing deleted: the pass goes on.
+    expect(await f.deleteCopies(id)).toEqual({ deleted: 0 });
+    expect((await f.listed(id)).contentPasses).toMatchObject([{ state: "running" }]);
+    f.keepCopies(id);
+    await f.deleteCopies(id);
+    expect((await f.listed(id)).contentPasses).toMatchObject([{ state: "offered", seen: 0 }]);
+    expect(await f.commit(f.asAlpha, id, pass!, { cursor: { at: 8 }, wipeEpoch: epoch })).toBe(
+      false,
+    );
+    // A re-read of the whole source cannot be stopped, so it goes on.
+    await f.resync(id, { mode: "in-place" });
+    f.keepCopies(id);
+    await f.deleteCopies(id);
+    expect((await f.listed(id)).contentPasses).toMatchObject([{ state: "waiting", whole: true }]);
+  });
+
   test("a run that a newer sync replaced cannot move the pass", async () => {
     const f = fixture();
     const id = f.seed(MAIL);
@@ -591,6 +699,18 @@ describe("sources with several hosts", () => {
     expect(await f.passesOf(f.asBeta, id)).toHaveLength(1);
     await f.resync(id, { mode: "in-place", content: "pictures" });
     expect(await f.passesOf(f.asAlpha, id)).toHaveLength(1);
+  });
+
+  test("partitioned: deleting every member's copies offers each member's pictures", async () => {
+    const f = fixture();
+    const id = f.seed(VISITS);
+    await f.sync(f.asAlpha, id);
+    await f.sync(f.asBeta, id);
+    f.keepCopies(id);
+    expect(await f.deleteCopies(id)).toEqual({ deleted: 2 });
+    expect(listContentPasses(db, id).map(({ streamId, state }) => [streamId, state])).toEqual(
+      [f.alpha.id, f.beta.id].sort().map((member) => [member, "offered"]),
+    );
   });
 
   test("one host that cannot read it alone makes the whole request a whole read", async () => {

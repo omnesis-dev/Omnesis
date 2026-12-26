@@ -92,6 +92,7 @@ export function ResultCard({ result, verbose, onClick, peopleSummary }) {
       </div>
       ${hasThumb && html`<${PreviewThumbnail}
         preview=${result.preview}
+        documentType=${docType}
         className=${result.imageMatch === true ? "result-thumb result-thumb-match" : "result-thumb"}
         onError=${() => setFailedThumbSrc(thumbSrc)}
       />`}

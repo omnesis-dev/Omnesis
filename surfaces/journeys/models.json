@@ -15,6 +15,7 @@
       "views/decision-models.js",
       "lib/backend-*.js",
       "lib/capability-state.js",
+      "lib/capability-text.js",
       "lib/cloud-inference.js",
       "lib/decision-models.js",
       "lib/image-search.js",

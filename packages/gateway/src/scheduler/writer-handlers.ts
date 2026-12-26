@@ -1076,7 +1076,8 @@ export const writerHandlers = {
     db: Db,
     streams: readonly { sourceId: string; streamId: string }[],
     content: ResyncContent,
-  ): void => offerContentPass(db, streams, content),
+    underWay?: "keep" | "withdraw",
+  ): void => offerContentPass(db, streams, content, underWay),
   "db.commitContentPass": (db: Db, commit: ContentPassCommit): boolean =>
     commitContentPass(db, commit),
   "db.cancelContentPass": (db: Db, sourceId: string, content: ResyncContent): ContentPassCancel =>
