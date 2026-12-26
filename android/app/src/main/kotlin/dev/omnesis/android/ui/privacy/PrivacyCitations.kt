@@ -267,7 +267,7 @@ private fun PrivacyCitationRowView(
         ) {
             val source = catalog.familyLabel(row.citation.sourceType).takeIf { it.isNotBlank() }
             val day = privacyCitationDay(value(PrivacyCitationField.DATE))
-            DocumentRowPicture(rowPicture(row.picturedDocument), iconSize = 14.dp, width = 26.dp, height = 18.dp) {
+            DocumentRowPicture(rowPicture(row.picturedDocument), iconSize = 14.dp, width = 22.dp, height = 15.dp) {
                 SourceIcon(catalog.iconModel(row.citation.sourceType), size = 14.dp)
             }
             if (source != null) {

@@ -31,6 +31,16 @@ class AdminClientPicturesTest {
         assertFalse(status.describeExisting)
     }
 
+    @Test fun pictures_with_nothing_to_say_about_count_as_read() = runTest {
+        answer("""{"state":"ready","described":40,"images":52,"nothing":12,"model":null,"describeExisting":true,"waiting":0,"failed":0}""")
+        val status = gateway.client.imageCaptions()
+        assertEquals(ImageCaptionsStatus.Phase.READY, status.phase)
+        assertEquals(12, status.nothing)
+        assertEquals(1f, status.share)
+        assertEquals(null, status.model)
+        assertEquals(null, status.recipient)
+    }
+
     @Test fun describing_all_again_is_a_post() = runTest {
         answer("""{"state":"describing","described":0,"images":9}""", code = 202)
         assertEquals(0, gateway.client.redescribeImages().described)

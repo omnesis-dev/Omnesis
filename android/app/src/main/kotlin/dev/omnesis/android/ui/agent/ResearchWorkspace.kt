@@ -47,9 +47,6 @@ import dev.omnesis.android.designsystem.theme.OmFonts
 import dev.omnesis.android.designsystem.theme.OmRadius
 import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.sources.SourceCatalog
-import dev.omnesis.android.ui.document.DocumentRowPicture
-import dev.omnesis.android.ui.document.PicturesFor
-import dev.omnesis.android.ui.document.rowPicture
 
 // ─── Research working-set surface ─────────────────────────────────
 //
@@ -102,7 +99,7 @@ fun ResearchWorkspace(
         // Top hairline.
         Box(Modifier.fillMaxWidth().size(1.dp).background(OmTheme.colors.accent.copy(alpha = 0.35f)))
         Header(panels.size, complete)
-        PicturesFor(panels.flatMapTo(mutableSetOf()) { panel -> panel.docs.map { it.documentId } }) { Rail(panels) }
+        Rail(panels)
     }
 }
 
@@ -302,9 +299,7 @@ private fun ResearchDocChip(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        DocumentRowPicture(rowPicture(doc.documentId), iconSize = 13.dp, width = 30.dp, height = 22.dp) {
-            SourceIcon(model = catalog.iconModel(doc.sourceId), size = 13.dp)
-        }
+        SourceIcon(model = catalog.iconModel(doc.sourceId), size = 13.dp)
         Text(
             doc.title?.takeIf { it.isNotBlank() } ?: "Untitled",
             style = MaterialTheme.typography.bodySmall.copy(fontFamily = OmFonts.inter),

@@ -745,7 +745,7 @@ private fun SourceChip(source: DailyBriefSourceDto, catalog: SourceCatalog, onOp
         onClick = { onOpen(source.id) },
     ) {
         // The chip's icon slot keeps its size, so chips never flow anew when a picture arrives.
-        DocumentRowPicture(rowPicture(source.id), iconSize = 13.dp, width = 22.dp, height = 22.dp) {
+        DocumentRowPicture(rowPicture(source.id), iconSize = 13.dp, width = 16.dp, height = 20.dp) {
             SourceIcon(catalog.iconModel(source.sourceType.orEmpty()), size = 13.dp)
         }
     }

@@ -43,6 +43,8 @@ data class ImageCaptionsStatus(
     val described: Int = 0,
     /** Pictures that can have a description. */
     val images: Int = 0,
+    /** Pictures the model read and had nothing to say about. They get no description and are not waited for. */
+    val nothing: Int = 0,
     /** Why it cannot run, as a sentence, when [phase] is [Phase.UNAVAILABLE]. */
     val reason: String? = null,
     val model: String? = null,
@@ -53,6 +55,9 @@ data class ImageCaptionsStatus(
     val waiting: Int = 0,
     val failed: Int = 0,
 ) {
+    /** How much of the pictures the model has read, from 0 to 1. */
+    val share: Float get() = if (images == 0) 0f else ((described + nothing).toFloat() / images).coerceIn(0f, 1f)
+
     enum class Phase { OFF, DESCRIBING, READY, UNAVAILABLE, UNKNOWN }
 
     val phase: Phase

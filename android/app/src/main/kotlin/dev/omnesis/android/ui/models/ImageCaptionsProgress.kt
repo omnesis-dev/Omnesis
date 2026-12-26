@@ -74,7 +74,7 @@ internal fun ImageCaptionsProgress(
                 style = MaterialTheme.typography.bodyLarge,
                 color = if (phase == ImageCaptionsStatus.Phase.UNAVAILABLE) c.warning else c.textPrimary,
             )
-            if (phase == ImageCaptionsStatus.Phase.DESCRIBING && status.images > 0) ShareBar(status.described.toFloat() / status.images)
+            if (phase == ImageCaptionsStatus.Phase.DESCRIBING && status.images > 0) ShareBar(status.share)
             if (newOnly) Detail(stringResource(R.string.image_captions_new_only))
             if (status.failed > 0) Detail(pluralStringResource(R.plurals.image_captions_failed, status.failed, number.format(status.failed)))
             status.recipient?.takeIf { it.isNotBlank() && phase != ImageCaptionsStatus.Phase.OFF }?.let {

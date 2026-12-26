@@ -105,6 +105,12 @@ class PictureModelsUiTest {
         assertTrue(done.isEmpty())
     }
 
+    @Test fun a_finished_run_says_what_it_described_and_shows_nothing_left_to_do() {
+        show(null, PictureModelsUi(ImageCaptionsStatus("ready", described = 40, images = 52, nothing = 12)), configured = true)
+        compose.onNodeWithText("40 images described").assertExists()
+        compose.onNodeWithText("of 52", substring = true).assertDoesNotExist()
+    }
+
     @Test fun pictures_left_out_can_be_described_after_all() {
         show(null, PictureModelsUi(ImageCaptionsStatus("ready", described = 1, images = 9, describeExisting = false)), configured = true)
         compose.onNodeWithTag("models.imageCaptions.describeExisting").performScrollTo().performClick()

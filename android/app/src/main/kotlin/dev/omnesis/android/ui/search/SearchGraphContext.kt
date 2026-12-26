@@ -50,7 +50,7 @@ internal fun SearchGraphContext(
                         val key = "doc-$index"
                         icons[key] = InlineTextContent(Placeholder(14.sp, 14.sp, PlaceholderVerticalAlign.TextCenter)) {
                             // The placeholder keeps its size, so the words never wrap anew when a picture arrives.
-                            DocumentRowPicture(rowPicture(document.documentId), iconSize = 14.dp, width = 18.dp, height = 18.dp) {
+                            DocumentRowPicture(rowPicture(document.documentId), iconSize = 14.dp, width = 14.dp, height = 18.dp) {
                                 SourceIcon(model = catalog.iconModel(document.sourceId), size = 14.dp)
                             }
                         }
