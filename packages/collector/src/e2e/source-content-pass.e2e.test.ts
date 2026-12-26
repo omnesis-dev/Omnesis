@@ -39,7 +39,8 @@ import type { CollectorInternalConfig } from "../internal-config.js";
 import type { AttachmentExtractFn } from "@omnesis/core";
 
 const SOURCE_TYPE = "maildir";
-const MIGRATION = "2026-12-26-source-content-passes";
+/** What makes the table of passes, in order. */
+const MIGRATIONS = ["2026-12-26-source-content-passes", "2026-12-26-source-content-pass-reason"];
 
 const descriptors = extractDescriptors(maildirDefinition);
 /** What a collector announced before it could read a content alone. */
@@ -370,9 +371,10 @@ describe("a resync limited to pictures", () => {
         const db = new Database(harness.getDbPath());
         try {
           db.exec("DROP TABLE source_content_passes");
-          expect(
-            db.prepare("DELETE FROM applied_migrations WHERE key = ?").run(MIGRATION).changes,
-          ).toBe(1);
+          for (const key of MIGRATIONS)
+            expect(
+              db.prepare("DELETE FROM applied_migrations WHERE key = ?").run(key).changes,
+            ).toBe(1);
         } finally {
           db.close();
         }
