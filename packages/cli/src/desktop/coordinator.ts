@@ -973,6 +973,7 @@ export class DesktopCoordinator {
       return {
         phase: "waiting",
         mode: "joined",
+        collecting,
         ...(nearby ? { nearby } : {}),
         ...(pairing.homeName ? { homeName: pairing.homeName } : {}),
         message:
