@@ -166,6 +166,10 @@ describe("closing the window", () => {
     await ui.settle();
     expect(ui.calls.at(-1)?.method).toBe("presentWindow");
     await shown(true);
+    expect(ui.calls.at(-1)).toMatchObject({
+      method: "withdrawNotification",
+      params: { id: "omnesis.closed" },
+    });
     await shown(false);
     expect(told()).toHaveLength(1);
   });
