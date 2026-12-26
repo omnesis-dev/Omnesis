@@ -1921,6 +1921,57 @@
     <string name="image_search_confirm_title">¿Enviar copias pequeñas de tus imágenes a %1$s?</string>
     <string name="image_search_confirm_body">%1$s recibirá la copia pequeña de cada imagen que Omnesis guarda, incluidas las fotos del teléfono, las imágenes de mensajes, correos y archivos, y las capturas de páginas web, además de las palabras que buscas. Los originales no se envían.</string>
     <string name="image_search_confirm_action">Enviar copias y usar</string>
+    <string name="image_description_title">Descripción de la imagen</string>
+    <string name="image_description_byline">Escrita por IA (%1$s). Puede ser incorrecta.</string>
+    <string name="image_description_byline_unnamed">Escrita por IA. Puede ser incorrecta.</string>
+    <string name="image_captions_none">Aún no hay imágenes que describir.</string>
+    <string name="image_captions_unavailable">Las descripciones de imágenes no funcionan en este momento.</string>
+    <string name="image_captions_recipient">Tu gateway envía las copias pequeñas a %1$s, donde se escribe una descripción de cada imagen.</string>
+    <string name="image_captions_new_only">Solo se describen las imágenes que llegaron después de elegir el modelo.</string>
+    <string name="image_captions_again">Describir todas de nuevo</string>
+    <string name="image_captions_again_title">¿Describir todas las imágenes de nuevo?</string>
+    <string name="image_captions_again_body">El modelo vuelve a leer cada imagen y escribe una descripción nueva. Con muchas imágenes puede tardar mucho, y un modelo de pago vuelve a costar.</string>
+    <string name="image_captions_confirm_title">¿Describir tus imágenes con %1$s?</string>
+    <string name="image_captions_confirm_body">%1$s recibirá la copia pequeña de cada imagen que describa, incluidas las fotos del teléfono y las imágenes de mensajes, correos y archivos, y se escribirá una descripción de cada una. Los originales no se envían.</string>
+    <string name="image_captions_existing_toggle">Describir también las imágenes existentes</string>
+    <string name="image_captions_use">Usar este modelo</string>
+    <string name="older_pictures_title">Imágenes anteriores</string>
+    <string name="older_pictures_intro">Las imágenes nuevas ya están incluidas. Las anteriores hay que volver a obtenerlas de cada fuente.</string>
+    <string name="older_pictures_include">Incluir imágenes anteriores</string>
+    <string name="older_pictures_whole_source">Se vuelve a leer toda la fuente, lo que puede tardar mucho.</string>
+    <string name="older_pictures_may_miss">Las imágenes que han caducado en la fuente ya no se pueden obtener.</string>
+    <string name="older_pictures_nothing_deleted">No se borra nada. Lo que ya no se pueda obtener conserva lo que Omnesis ya leyó de ello.</string>
+    <string name="older_pictures_phones">Las fotos del teléfono se ponen al día solas cuando «Encontrar fotos por lo que muestran» está activado en ese teléfono.</string>
+    <string name="older_pictures_waiting">Esperando a que empiece la fuente</string>
+    <string name="older_pictures_running">Revisadas: %1$s. Añadidas: %2$s.</string>
+    <string name="older_pictures_done">Listo. Revisadas: %1$s. Añadidas: %2$s.</string>
+    <string name="older_pictures_failed">No se completó. Revisadas: %1$s. Añadidas: %2$s.</string>
+    <string name="older_pictures_stop">Detener</string>
+    <string name="resync_content_header">Qué volver a leer</string>
+    <string name="resync_content_all">Todo</string>
+    <string name="resync_content_pictures">Solo imágenes</string>
+    <string name="resync_content_pdfs">Solo PDF</string>
+    <string name="resync_content_whole_source_note">%1$s; se vuelve a leer toda la fuente</string>
+    <plurals name="image_captions_kept">
+        <item quantity="one">%1$s imagen guardada. Elige un modelo para describirla.</item>
+        <item quantity="other">%1$s imágenes guardadas. Elige un modelo para describirlas.</item>
+    </plurals>
+    <plurals name="image_captions_describing">
+        <item quantity="one">%1$s de %2$s imagen descrita</item>
+        <item quantity="other">%1$s de %2$s imágenes descritas</item>
+    </plurals>
+    <plurals name="image_captions_ready">
+        <item quantity="one">%1$s imagen descrita</item>
+        <item quantity="other">%1$s imágenes descritas</item>
+    </plurals>
+    <plurals name="image_captions_failed">
+        <item quantity="one">El modelo no pudo describir %1$s imagen.</item>
+        <item quantity="other">El modelo no pudo describir %1$s imágenes.</item>
+    </plurals>
+    <plurals name="image_captions_existing">
+        <item quantity="one">Ya tienes %1$s imagen.</item>
+        <item quantity="other">Ya tienes %1$s imágenes.</item>
+    </plurals>
     <plurals name="image_search_indexing">
         <item quantity="one">%1$s de %2$s imagen de todas las fuentes se puede buscar en tu gateway</item>
         <item quantity="other">%1$s de %2$s imágenes de todas las fuentes se pueden buscar en tu gateway</item>

@@ -290,6 +290,7 @@ fun CitationsDrawer(
                                     catalog = catalog,
                                     onOpenDocument = onOpenDocument,
                                     showPictures = seen,
+                                    showDescriptions = true,
                                     modifier = Modifier.padding(
                                         start = OmTheme.spacing.sm,
                                         end = OmTheme.spacing.sm,

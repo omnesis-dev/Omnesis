@@ -1904,6 +1904,52 @@
     <string name="image_search_confirm_title">要将图片的小尺寸副本发送给 %1$s 吗？</string>
     <string name="image_search_confirm_body">%1$s 将收到 Omnesis 保留的每张图片的小尺寸副本，包括手机照片，消息、邮件和文件里的图片，以及网页截图；还会收到你搜索的词语。原图不会发送。</string>
     <string name="image_search_confirm_action">发送副本并使用</string>
+    <string name="image_description_title">图片描述</string>
+    <string name="image_description_byline">由 AI 撰写（%1$s），可能有误。</string>
+    <string name="image_description_byline_unnamed">由 AI 撰写，可能有误。</string>
+    <string name="image_captions_none">还没有可描述的图片。</string>
+    <string name="image_captions_unavailable">图片描述目前无法使用。</string>
+    <string name="image_captions_recipient">你的 gateway 会将小尺寸副本发送给 %1$s，由其为每张图片撰写描述。</string>
+    <string name="image_captions_new_only">只描述选择模型之后收到的图片。</string>
+    <string name="image_captions_again">全部重新描述</string>
+    <string name="image_captions_again_title">要重新描述所有图片吗？</string>
+    <string name="image_captions_again_body">模型会重新读取每张图片并撰写新的描述。图片较多时可能需要很长时间，付费模型会再次产生费用。</string>
+    <string name="image_captions_confirm_title">要用 %1$s 描述你的图片吗？</string>
+    <string name="image_captions_confirm_body">%1$s 将收到所描述的每张图片的小尺寸副本，包括手机照片以及消息、邮件和文件里的图片，并为每张图片撰写描述。原图不会发送。</string>
+    <string name="image_captions_existing_toggle">同时描述已有图片</string>
+    <string name="image_captions_use">使用此模型</string>
+    <string name="older_pictures_title">较早的图片</string>
+    <string name="older_pictures_intro">新图片已涵盖。较早的图片需要从每个数据源重新获取。</string>
+    <string name="older_pictures_include">包含较早的图片</string>
+    <string name="older_pictures_whole_source">将重新读取整个数据源，可能需要很长时间。</string>
+    <string name="older_pictures_may_miss">在数据源中已过期的图片无法再获取。</string>
+    <string name="older_pictures_nothing_deleted">不会删除任何内容。无法再获取的内容会保留 Omnesis 已读取的部分。</string>
+    <string name="older_pictures_phones">在手机上开启“按画面内容查找照片”后，该手机的照片会自动补齐。</string>
+    <string name="older_pictures_waiting">正在等待数据源开始</string>
+    <string name="older_pictures_running">已检查：%1$s，已添加：%2$s</string>
+    <string name="older_pictures_done">已完成。已检查：%1$s，已添加：%2$s</string>
+    <string name="older_pictures_failed">未完成。已检查：%1$s，已添加：%2$s</string>
+    <string name="older_pictures_stop">停止</string>
+    <string name="resync_content_header">重新读取的内容</string>
+    <string name="resync_content_all">全部</string>
+    <string name="resync_content_pictures">仅图片</string>
+    <string name="resync_content_pdfs">仅 PDF</string>
+    <string name="resync_content_whole_source_note">%1$s；将重新读取整个数据源</string>
+    <plurals name="image_captions_kept">
+        <item quantity="other">已保留 %1$s 张图片。选择一个模型来描述它们。</item>
+    </plurals>
+    <plurals name="image_captions_describing">
+        <item quantity="other">已描述 %1$s 张图片，共 %2$s 张</item>
+    </plurals>
+    <plurals name="image_captions_ready">
+        <item quantity="other">已描述 %1$s 张图片</item>
+    </plurals>
+    <plurals name="image_captions_failed">
+        <item quantity="other">模型无法描述 %1$s 张图片。</item>
+    </plurals>
+    <plurals name="image_captions_existing">
+        <item quantity="other">你已有 %1$s 张图片。</item>
+    </plurals>
     <plurals name="image_search_indexing">
         <item quantity="other">你的 gateway 上来自所有数据源的 %1$s/%2$s 张图片可搜索</item>
     </plurals>

@@ -1904,6 +1904,52 @@
     <string name="image_search_confirm_title">画像の小さなコピーを%1$sに送信しますか？</string>
     <string name="image_search_confirm_body">%1$sは、Omnesisが保存しているすべての画像の小さなコピー（スマートフォンの写真、メッセージ・メール・ファイルの画像、Webページのスクリーンショットを含む）と、検索語句を受け取ります。元の画像は送信されません。</string>
     <string name="image_search_confirm_action">コピーを送信して使用</string>
+    <string name="image_description_title">画像の説明</string>
+    <string name="image_description_byline">AIが作成しました（%1$s）。誤りがある場合があります。</string>
+    <string name="image_description_byline_unnamed">AIが作成しました。誤りがある場合があります。</string>
+    <string name="image_captions_none">説明する画像はまだありません。</string>
+    <string name="image_captions_unavailable">現在、画像の説明は動作していません。</string>
+    <string name="image_captions_recipient">gatewayは小さなコピーを%1$sに送信し、そこで各画像の説明が作成されます。</string>
+    <string name="image_captions_new_only">モデルの選択後に届いた画像だけが説明されます。</string>
+    <string name="image_captions_again">すべてもう一度説明</string>
+    <string name="image_captions_again_title">すべての画像をもう一度説明しますか？</string>
+    <string name="image_captions_again_body">モデルがすべての画像をもう一度読み取り、新しい説明を作成します。画像が多いと時間がかかることがあり、有料モデルでは再び費用がかかります。</string>
+    <string name="image_captions_confirm_title">%1$sで画像を説明しますか？</string>
+    <string name="image_captions_confirm_body">%1$sは、説明する各画像の小さなコピー（スマートフォンの写真、メッセージ・メール・ファイルの画像を含む）を受け取り、画像ごとに説明が作成されます。元の画像は送信されません。</string>
+    <string name="image_captions_existing_toggle">既存の画像も説明する</string>
+    <string name="image_captions_use">このモデルを使用</string>
+    <string name="older_pictures_title">以前の画像</string>
+    <string name="older_pictures_intro">新しい画像は対象になっています。以前の画像は、各ソースからもう一度取得する必要があります。</string>
+    <string name="older_pictures_include">以前の画像を含める</string>
+    <string name="older_pictures_whole_source">ソース全体をもう一度読み取るため、時間がかかることがあります。</string>
+    <string name="older_pictures_may_miss">ソース側で期限切れになった画像は、もう取得できません。</string>
+    <string name="older_pictures_nothing_deleted">何も削除されません。もう取得できないものは、Omnesisがすでに読み取った内容がそのまま残ります。</string>
+    <string name="older_pictures_phones">スマートフォンの写真は、そのスマートフォンで「写っているもので写真を探す」をオンにすると自動的に追加されます。</string>
+    <string name="older_pictures_waiting">ソースの開始を待っています</string>
+    <string name="older_pictures_running">確認済み：%1$s、追加：%2$s</string>
+    <string name="older_pictures_done">完了しました。確認済み：%1$s、追加：%2$s</string>
+    <string name="older_pictures_failed">完了しませんでした。確認済み：%1$s、追加：%2$s</string>
+    <string name="older_pictures_stop">停止</string>
+    <string name="resync_content_header">もう一度読み取るもの</string>
+    <string name="resync_content_all">すべて</string>
+    <string name="resync_content_pictures">画像のみ</string>
+    <string name="resync_content_pdfs">PDFのみ</string>
+    <string name="resync_content_whole_source_note">%1$s。ソース全体をもう一度読み取ります</string>
+    <plurals name="image_captions_kept">
+        <item quantity="other">%1$s枚の画像を保存しています。説明を作成するモデルを選択してください。</item>
+    </plurals>
+    <plurals name="image_captions_describing">
+        <item quantity="other">%2$s枚中%1$s枚の画像を説明済み</item>
+    </plurals>
+    <plurals name="image_captions_ready">
+        <item quantity="other">%1$s枚の画像を説明済み</item>
+    </plurals>
+    <plurals name="image_captions_failed">
+        <item quantity="other">モデルは%1$s枚の画像を説明できませんでした。</item>
+    </plurals>
+    <plurals name="image_captions_existing">
+        <item quantity="other">すでに%1$s枚の画像があります。</item>
+    </plurals>
     <plurals name="image_search_indexing">
         <item quantity="other">gateway上で、すべてのソースの画像%2$s枚中%1$s枚を検索できます</item>
     </plurals>

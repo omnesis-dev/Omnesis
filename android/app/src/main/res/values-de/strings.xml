@@ -1921,6 +1921,57 @@
     <string name="image_search_confirm_title">Kleine Kopien Ihrer Bilder an %1$s senden?</string>
     <string name="image_search_confirm_body">%1$s erhält die kleine Kopie jedes Bildes, das Omnesis aufbewahrt, einschließlich Fotos vom Telefon, Bildern aus Nachrichten, E-Mails und Dateien sowie Screenshots von Webseiten, und die Wörter, nach denen Sie suchen. Originale werden nicht gesendet.</string>
     <string name="image_search_confirm_action">Kopien senden und verwenden</string>
+    <string name="image_description_title">Bildbeschreibung</string>
+    <string name="image_description_byline">Von KI geschrieben (%1$s). Sie kann falsch sein.</string>
+    <string name="image_description_byline_unnamed">Von KI geschrieben. Sie kann falsch sein.</string>
+    <string name="image_captions_none">Noch keine Bilder zum Beschreiben.</string>
+    <string name="image_captions_unavailable">Bildbeschreibungen funktionieren gerade nicht.</string>
+    <string name="image_captions_recipient">Ihr Gateway sendet die kleinen Kopien an %1$s, wo eine Beschreibung jedes Bildes geschrieben wird.</string>
+    <string name="image_captions_new_only">Nur Bilder, die nach der Auswahl des Modells eingegangen sind, werden beschrieben.</string>
+    <string name="image_captions_again">Alle neu beschreiben</string>
+    <string name="image_captions_again_title">Alle Bilder neu beschreiben?</string>
+    <string name="image_captions_again_body">Das Modell liest jedes Bild erneut und schreibt eine neue Beschreibung. Bei vielen Bildern kann das lange dauern, und ein kostenpflichtiges Modell kostet erneut.</string>
+    <string name="image_captions_confirm_title">Ihre Bilder mit %1$s beschreiben?</string>
+    <string name="image_captions_confirm_body">%1$s erhält die kleine Kopie jedes beschriebenen Bildes, einschließlich Fotos vom Telefon und Bildern aus Nachrichten, E-Mails und Dateien, und zu jedem Bild wird eine Beschreibung geschrieben. Originale werden nicht gesendet.</string>
+    <string name="image_captions_existing_toggle">Auch vorhandene Bilder beschreiben</string>
+    <string name="image_captions_use">Dieses Modell verwenden</string>
+    <string name="older_pictures_title">Ältere Bilder</string>
+    <string name="older_pictures_intro">Neue Bilder sind abgedeckt. Bilder von früher müssen aus jeder Quelle erneut abgerufen werden.</string>
+    <string name="older_pictures_include">Ältere Bilder einbeziehen</string>
+    <string name="older_pictures_whole_source">Die gesamte Quelle wird erneut gelesen, was lange dauern kann.</string>
+    <string name="older_pictures_may_miss">Bilder, die in der Quelle abgelaufen sind, können nicht mehr abgerufen werden.</string>
+    <string name="older_pictures_nothing_deleted">Nichts wird gelöscht. Was nicht mehr abgerufen werden kann, behält, was Omnesis bereits daraus gelesen hat.</string>
+    <string name="older_pictures_phones">Fotos vom Telefon werden von selbst nachgeholt, sobald „Fotos nach ihrem Inhalt finden“ auf diesem Telefon eingeschaltet ist.</string>
+    <string name="older_pictures_waiting">Wartet auf den Start der Quelle</string>
+    <string name="older_pictures_running">Geprüft: %1$s. Hinzugefügt: %2$s.</string>
+    <string name="older_pictures_done">Fertig. Geprüft: %1$s. Hinzugefügt: %2$s.</string>
+    <string name="older_pictures_failed">Nicht abgeschlossen. Geprüft: %1$s. Hinzugefügt: %2$s.</string>
+    <string name="older_pictures_stop">Stoppen</string>
+    <string name="resync_content_header">Was erneut gelesen wird</string>
+    <string name="resync_content_all">Alles</string>
+    <string name="resync_content_pictures">Nur Bilder</string>
+    <string name="resync_content_pdfs">Nur PDFs</string>
+    <string name="resync_content_whole_source_note">%1$s; die gesamte Quelle wird erneut gelesen</string>
+    <plurals name="image_captions_kept">
+        <item quantity="one">%1$s Bild aufbewahrt. Wählen Sie ein Modell, um es zu beschreiben.</item>
+        <item quantity="other">%1$s Bilder aufbewahrt. Wählen Sie ein Modell, um sie zu beschreiben.</item>
+    </plurals>
+    <plurals name="image_captions_describing">
+        <item quantity="one">%1$s von %2$s Bild beschrieben</item>
+        <item quantity="other">%1$s von %2$s Bildern beschrieben</item>
+    </plurals>
+    <plurals name="image_captions_ready">
+        <item quantity="one">%1$s Bild beschrieben</item>
+        <item quantity="other">%1$s Bilder beschrieben</item>
+    </plurals>
+    <plurals name="image_captions_failed">
+        <item quantity="one">Das Modell konnte %1$s Bild nicht beschreiben.</item>
+        <item quantity="other">Das Modell konnte %1$s Bilder nicht beschreiben.</item>
+    </plurals>
+    <plurals name="image_captions_existing">
+        <item quantity="one">Sie haben bereits %1$s Bild.</item>
+        <item quantity="other">Sie haben bereits %1$s Bilder.</item>
+    </plurals>
     <plurals name="image_search_indexing">
         <item quantity="one">%1$s von %2$s Bild aus allen Quellen auf Ihrem Gateway durchsuchbar</item>
         <item quantity="other">%1$s von %2$s Bildern aus allen Quellen auf Ihrem Gateway durchsuchbar</item>

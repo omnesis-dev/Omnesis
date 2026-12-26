@@ -78,6 +78,9 @@ import dev.omnesis.android.transport.dto.AgentLoopLedgerEntry
 import dev.omnesis.android.transport.dto.AgentLoopSummary
 import dev.omnesis.android.transport.dto.AgentToolResult
 import dev.omnesis.android.transport.dto.AgentTrailEventDoc
+import dev.omnesis.android.ui.document.DocumentRowPicture
+import dev.omnesis.android.ui.document.PicturesFor
+import dev.omnesis.android.ui.document.rowPicture
 import kotlinx.coroutines.delay
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -475,6 +478,7 @@ fun AgentEphemeralSearchCard(
         initialIndex = initialIndex,
         freeze = freeze,
         followingAnswerText = followingAnswerText,
+        pictureIds = results.mapTo(mutableSetOf()) { it.documentId },
     ) { currentIndex ->
         AgentInlineHeader(
             glyph = Icons.Outlined.Search,
@@ -517,6 +521,7 @@ fun AgentEphemeralTrailCard(
         onFlushEphemeral = onFlushEphemeral,
         initialIndex = initialIndex,
         freeze = freeze,
+        pictureIds = docs.mapTo(mutableSetOf()) { it.documentId },
     ) { currentIndex ->
         AgentInlineHeader(
             glyph = Icons.Outlined.Hub,
@@ -588,6 +593,7 @@ fun AgentEphemeralDocumentCard(
         initialIndex = initialIndex,
         freeze = freeze,
         followingAnswerText = followingAnswerText,
+        pictureIds = setOfNotNull(ref?.documentId),
     ) { currentIndex ->
         AgentInlineHeader(
             glyph = AgentToolCards.icon(call.tool),
@@ -609,7 +615,7 @@ fun AgentEphemeralDocumentCard(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.weight(1f, fill = false),
                 ) {
-                    SourceIcon(catalog.iconModel(ref.sourceId), size = 11.dp)
+                    SlotPicture(ref.documentId) { SourceIcon(catalog.iconModel(ref.sourceId), size = 11.dp) }
                     Text(
                         middleTruncate(ref.title?.takeIf { it.isNotBlank() } ?: "Untitled", 36),
                         style = MaterialTheme.typography.labelSmall,
@@ -724,6 +730,7 @@ fun AgentEphemeralUrlLookupCard(
         onFlushEphemeral = onFlushEphemeral,
         initialIndex = initialIndex,
         freeze = freeze,
+        pictureIds = setOfNotNull(ref?.documentId),
     ) { currentIndex ->
         AgentInlineHeader(
             glyph = Icons.Outlined.Link,
@@ -1332,6 +1339,8 @@ private fun EphemeralCardFrame(
     initialIndex: Int? = null,
     freeze: Boolean = false,
     followingAnswerText: Boolean = false,
+    /** Every document the card names, looked up once for all its rows. */
+    pictureIds: Set<String> = emptySet(),
     content: @Composable ColumnScope.(currentIndex: Int?) -> Unit,
 ) {
     // Frozen (after-the-fact) cards start showing their first result immediately
@@ -1357,7 +1366,7 @@ private fun EphemeralCardFrame(
         visible = alpha > 0f,
         fadeMs = if (followingAnswerText || hasPendingAnswerText(call.pendingTail)) PostTextFadeMs else FadeMs,
     ) {
-        AgentInlineActivity { content(currentIndex) }
+        PicturesFor(pictureIds) { AgentInlineActivity { content(currentIndex) } }
     }
 }
 
@@ -1396,7 +1405,7 @@ private fun SlotDocRow(ref: AgentDocRef, catalog: SourceCatalog) {
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        SourceIcon(catalog.iconModel(ref.sourceId), size = 11.dp)
+        SlotPicture(ref.documentId) { SourceIcon(catalog.iconModel(ref.sourceId), size = 11.dp) }
         Text(
             ref.title?.takeIf { it.isNotBlank() } ?: "Untitled",
             style = MaterialTheme.typography.labelSmall,
@@ -1436,6 +1445,11 @@ private fun LoopCountChip(count: Int) {
     }
 }
 
+/** The document's picture in place of its row's 11-dp [icon], as tall as the slot it rolls through. */
+@Composable
+private fun SlotPicture(documentId: String, icon: @Composable () -> Unit) =
+    DocumentRowPicture(rowPicture(documentId), iconSize = 11.dp, width = 24.dp, height = 17.dp, icon = icon)
+
 /** A trail-doc row — same shape as [SlotDocRow] but reading the trail doc fields. */
 @Composable
 private fun SlotTrailDocRow(doc: AgentTrailEventDoc, catalog: SourceCatalog) {
@@ -1443,7 +1457,7 @@ private fun SlotTrailDocRow(doc: AgentTrailEventDoc, catalog: SourceCatalog) {
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        SourceIcon(catalog.iconModel(doc.sourceId), size = 11.dp)
+        SlotPicture(doc.documentId) { SourceIcon(catalog.iconModel(doc.sourceId), size = 11.dp) }
         Text(
             doc.title.ifBlank { "Untitled" },
             style = MaterialTheme.typography.labelSmall,

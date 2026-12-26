@@ -3,12 +3,19 @@
 
 package dev.omnesis.android.ui.document
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -16,12 +23,15 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.dp
 import dev.omnesis.android.designsystem.theme.OmnesisTheme
 import dev.omnesis.android.screenshots.DrawnPicture
 import dev.omnesis.android.transport.dto.DocumentAttachment
 import dev.omnesis.android.transport.dto.DocumentPreview
+import dev.omnesis.android.transport.dto.DocumentSummary
 import java.io.IOException
 import java.util.concurrent.CopyOnWriteArrayList
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -39,17 +49,19 @@ class DocumentPicturesTest {
 
     private val gone = DocumentPreview("/documents/gone/preview")
 
-    private class Pictures : DocumentPictures {
+    private class Pictures(private val gate: CompletableDeferred<Unit> = CompletableDeferred(Unit)) : DocumentPictures {
         val asked = CopyOnWriteArrayList<Set<String>>()
         @Volatile var failing = false
 
-        override suspend fun imageData(preview: DocumentPreview): ByteArray =
-            DrawnPicture.entries.firstOrNull { it.url == preview.url }?.png() ?: throw IOException("gone")
+        override suspend fun imageData(preview: DocumentPreview): ByteArray {
+            gate.await()
+            return DrawnPicture.entries.firstOrNull { it.url == preview.url }?.png() ?: throw IOException("gone")
+        }
 
-        override suspend fun forDocuments(ids: Collection<String>): Map<String, DocumentPreview> {
+        override suspend fun forDocuments(ids: Collection<String>): Map<String, DocumentSummary> {
             asked += ids.toSet()
             if (failing) throw IOException("offline")
-            return ids.filter { it.startsWith("p") }.associateWith { DrawnPicture.HARBOUR.preview }
+            return ids.filter { it.startsWith("p") }.associateWith { DocumentSummary(it, DrawnPicture.HARBOUR.preview) }
         }
     }
 
@@ -101,6 +113,55 @@ class DocumentPicturesTest {
         compose.waitUntil(10_000) { pictures.asked.size == 3 }
         compose.onNodeWithText("found [p1, p2, p3]").assertIsDisplayed()
         assertEquals(listOf(setOf("p1", "x"), setOf("p2"), setOf("p2", "p3")), pictures.asked)
+    }
+
+    @Test
+    fun a_row_keeps_its_icon_until_the_picture_is_there_and_its_height_after() {
+        val gate = CompletableDeferred<Unit>()
+        compose.setContent {
+            CompositionLocalProvider(LocalDocumentPictures provides Pictures(gate)) {
+                OmnesisTheme(darkTheme = false) {
+                    Column {
+                        for ((id, picture) in listOf("with" to DrawnPicture.HARBOUR.preview, "gone" to gone, "without" to null)) {
+                            Row(Modifier.testTag("row.$id").padding(8.dp)) {
+                                DocumentRowPicture(picture, iconSize = 20.dp) { Box(Modifier.size(20.dp).testTag("icon.$id")) }
+                                Text(id, Modifier.height(18.dp))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        fun height(id: String) = compose.onNodeWithTag("row.$id").fetchSemanticsNode().size.height
+        listOf("with", "gone", "without").forEach { assertEquals(it, 1, shown("icon.$it")) }
+        val before = height("with")
+        assertEquals(height("without"), before)
+        gate.complete(Unit)
+        compose.waitUntil(10_000) { shown("document.rowPicture") == 1 }
+        compose.waitForIdle()
+        assertEquals(0, shown("icon.with"))
+        assertEquals(1, shown("icon.gone"))
+        assertEquals(before, height("with"))
+    }
+
+    @Test
+    fun a_list_asks_once_for_all_its_rows() {
+        val pictures = Pictures()
+        compose.setContent {
+            CompositionLocalProvider(LocalDocumentPictures provides pictures) {
+                OmnesisTheme(darkTheme = false) {
+                    PicturesFor(setOf("p1", "p2", "x")) {
+                        Column {
+                            listOf("p1", "p2", "x", null).forEach { DocumentRowPicture(rowPicture(it), iconSize = 20.dp) { Text("icon $it") } }
+                        }
+                    }
+                }
+            }
+        }
+        compose.waitUntil(10_000) { shown("document.rowPicture") == 2 }
+        compose.onNodeWithText("icon x").assertIsDisplayed()
+        compose.onNodeWithText("icon null").assertIsDisplayed()
+        assertEquals(listOf(setOf("p1", "p2", "x")), pictures.asked)
     }
 
     @Test

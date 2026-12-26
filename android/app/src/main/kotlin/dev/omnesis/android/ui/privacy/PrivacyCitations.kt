@@ -31,9 +31,12 @@ import dev.omnesis.android.sources.SourceCatalog
 import dev.omnesis.android.transport.dto.AnswerCitation
 import dev.omnesis.android.transport.dto.PrivacyExchangePresentation
 import dev.omnesis.android.ui.common.TimeFormat
+import dev.omnesis.android.ui.document.DocumentRowPicture
+import dev.omnesis.android.ui.document.PicturesFor
 import dev.omnesis.android.ui.document.canOpenLink
 import dev.omnesis.android.ui.document.openFirstLink
 import dev.omnesis.android.ui.document.openableDocUrls
+import dev.omnesis.android.ui.document.rowPicture
 import java.time.Instant
 import java.time.OffsetDateTime
 
@@ -65,6 +68,10 @@ internal sealed interface PrivacyCitationRow {
     /** A citation the draft had and the answer does not; [citation] is the draft's copy. */
     data class Withheld(override val citation: AnswerCitation) : PrivacyCitationRow
 }
+
+/** The document whose picture the row may show the owner: none once the check withheld it or its title. */
+internal val PrivacyCitationRow.picturedDocument: String?
+    get() = (this as? PrivacyCitationRow.Shared)?.takeIf { PrivacyCitationField.TITLE !in it.withheldFields }?.citation?.documentId
 
 private fun AnswerCitation.get(field: PrivacyCitationField): String? = when (field) {
     PrivacyCitationField.TITLE -> title
@@ -205,13 +212,15 @@ internal fun PrivacyCitationList(
                 Text(PRIVACY_CITATIONS_WITHHELD_NOTE, style = MaterialTheme.typography.labelSmall, color = c.textSecondary)
             }
         }
-        rows.forEach { row ->
-            PrivacyCitationRowView(
-                row = row,
-                catalog = catalog,
-                canOpen = context::canOpenLink,
-                onOpenUrl = open,
-            )
+        PicturesFor(rows.mapNotNullTo(mutableSetOf()) { it.picturedDocument }) {
+            rows.forEach { row ->
+                PrivacyCitationRowView(
+                    row = row,
+                    catalog = catalog,
+                    canOpen = context::canOpenLink,
+                    onOpenUrl = open,
+                )
+            }
         }
     }
 }
@@ -258,7 +267,9 @@ private fun PrivacyCitationRowView(
         ) {
             val source = catalog.familyLabel(row.citation.sourceType).takeIf { it.isNotBlank() }
             val day = privacyCitationDay(value(PrivacyCitationField.DATE))
-            SourceIcon(catalog.iconModel(row.citation.sourceType), size = 14.dp)
+            DocumentRowPicture(rowPicture(row.picturedDocument), iconSize = 14.dp, width = 26.dp, height = 18.dp) {
+                SourceIcon(catalog.iconModel(row.citation.sourceType), size = 14.dp)
+            }
             if (source != null) {
                 Text(source, style = MaterialTheme.typography.labelSmall, color = c.textSecondary)
             }

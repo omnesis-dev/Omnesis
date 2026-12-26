@@ -1921,6 +1921,57 @@
     <string name="image_search_confirm_title">Send small copies of your images to %1$s?</string>
     <string name="image_search_confirm_body">%1$s will receive the small copy of every image Omnesis keeps, including phone photos, pictures from messages, email and files, and web page screenshots, and the words you search for. Originals are not sent.</string>
     <string name="image_search_confirm_action">Send copies and use</string>
+    <string name="image_description_title">Image description</string>
+    <string name="image_description_byline">Written by AI (%1$s). It can be wrong.</string>
+    <string name="image_description_byline_unnamed">Written by AI. It can be wrong.</string>
+    <string name="image_captions_none">No pictures to describe yet.</string>
+    <string name="image_captions_unavailable">Image descriptions are not working right now.</string>
+    <string name="image_captions_recipient">Your gateway sends the small copies to %1$s, which writes a description of each picture.</string>
+    <string name="image_captions_new_only">Only pictures that arrived after you chose the model are described.</string>
+    <string name="image_captions_again">Describe all again</string>
+    <string name="image_captions_again_title">Describe all pictures again?</string>
+    <string name="image_captions_again_body">The model reads every picture again and writes a new description. With many pictures this can take long, and a paid model costs again.</string>
+    <string name="image_captions_confirm_title">Describe your images with %1$s?</string>
+    <string name="image_captions_confirm_body">%1$s will receive the small copy of each picture it describes, including phone photos and pictures from messages, email and files, and a description of each picture is written. Originals are not sent.</string>
+    <string name="image_captions_existing_toggle">Describe existing pictures too</string>
+    <string name="image_captions_use">Use this model</string>
+    <string name="older_pictures_title">Older pictures</string>
+    <string name="older_pictures_intro">New pictures are covered. Pictures from before need to be fetched again from each source.</string>
+    <string name="older_pictures_include">Include older pictures</string>
+    <string name="older_pictures_whole_source">The whole source is read again, which can take long.</string>
+    <string name="older_pictures_may_miss">Pictures that have expired at the source can no longer be fetched.</string>
+    <string name="older_pictures_nothing_deleted">Nothing is deleted. What can no longer be fetched keeps what Omnesis already read from it.</string>
+    <string name="older_pictures_phones">Phone photos catch up by themselves once “Find photos by what they show” is on, on that phone.</string>
+    <string name="older_pictures_waiting">Waiting for the source to start</string>
+    <string name="older_pictures_running">Checked: %1$s. Added: %2$s.</string>
+    <string name="older_pictures_done">Done. Checked: %1$s. Added: %2$s.</string>
+    <string name="older_pictures_failed">This did not finish. Checked: %1$s. Added: %2$s.</string>
+    <string name="older_pictures_stop">Stop</string>
+    <string name="resync_content_header">What to read again</string>
+    <string name="resync_content_all">Everything</string>
+    <string name="resync_content_pictures">Only pictures</string>
+    <string name="resync_content_pdfs">Only PDFs</string>
+    <string name="resync_content_whole_source_note">%1$s; the whole source is read again</string>
+    <plurals name="image_captions_kept">
+        <item quantity="one">%1$s picture kept. Choose a model to describe it.</item>
+        <item quantity="other">%1$s pictures kept. Choose a model to describe them.</item>
+    </plurals>
+    <plurals name="image_captions_describing">
+        <item quantity="one">%1$s of %2$s picture described</item>
+        <item quantity="other">%1$s of %2$s pictures described</item>
+    </plurals>
+    <plurals name="image_captions_ready">
+        <item quantity="one">%1$s picture described</item>
+        <item quantity="other">%1$s pictures described</item>
+    </plurals>
+    <plurals name="image_captions_failed">
+        <item quantity="one">The model could not describe %1$s picture.</item>
+        <item quantity="other">The model could not describe %1$s pictures.</item>
+    </plurals>
+    <plurals name="image_captions_existing">
+        <item quantity="one">You already have %1$s picture.</item>
+        <item quantity="other">You already have %1$s pictures.</item>
+    </plurals>
     <plurals name="image_search_indexing">
         <item quantity="one">%1$s of %2$s image searchable on your gateway, from all sources</item>
         <item quantity="other">%1$s of %2$s images searchable on your gateway, from all sources</item>

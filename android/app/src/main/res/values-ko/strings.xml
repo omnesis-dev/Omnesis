@@ -1904,6 +1904,52 @@
     <string name="image_search_confirm_title">이미지의 작은 사본을 %1$s(으)로 보내시겠습니까?</string>
     <string name="image_search_confirm_body">%1$s은(는) Omnesis가 보관하는 모든 이미지의 작은 사본(휴대전화 사진, 메시지·이메일·파일의 이미지, 웹페이지 스크린샷 포함)과 검색어를 받습니다. 원본은 전송되지 않습니다.</string>
     <string name="image_search_confirm_action">사본을 보내고 사용</string>
+    <string name="image_description_title">이미지 설명</string>
+    <string name="image_description_byline">AI가 작성했습니다(%1$s). 틀릴 수 있습니다.</string>
+    <string name="image_description_byline_unnamed">AI가 작성했습니다. 틀릴 수 있습니다.</string>
+    <string name="image_captions_none">아직 설명할 이미지가 없습니다.</string>
+    <string name="image_captions_unavailable">지금은 이미지 설명이 작동하지 않습니다.</string>
+    <string name="image_captions_recipient">gateway가 작은 사본을 %1$s(으)로 보내며, 그곳에서 각 이미지의 설명을 작성합니다.</string>
+    <string name="image_captions_new_only">모델을 선택한 뒤에 들어온 이미지만 설명합니다.</string>
+    <string name="image_captions_again">모두 다시 설명</string>
+    <string name="image_captions_again_title">모든 이미지를 다시 설명하시겠습니까?</string>
+    <string name="image_captions_again_body">모델이 모든 이미지를 다시 읽고 새 설명을 작성합니다. 이미지가 많으면 오래 걸릴 수 있고, 유료 모델은 비용이 다시 발생합니다.</string>
+    <string name="image_captions_confirm_title">%1$s 모델로 이미지를 설명하시겠습니까?</string>
+    <string name="image_captions_confirm_body">%1$s은(는) 설명할 각 이미지의 작은 사본(휴대전화 사진, 메시지·이메일·파일의 이미지 포함)을 받으며, 이미지마다 설명이 작성됩니다. 원본은 전송되지 않습니다.</string>
+    <string name="image_captions_existing_toggle">기존 이미지도 설명</string>
+    <string name="image_captions_use">이 모델 사용</string>
+    <string name="older_pictures_title">이전 이미지</string>
+    <string name="older_pictures_intro">새 이미지는 이미 포함됩니다. 이전 이미지는 각 소스에서 다시 가져와야 합니다.</string>
+    <string name="older_pictures_include">이전 이미지 포함</string>
+    <string name="older_pictures_whole_source">소스 전체를 다시 읽으므로 오래 걸릴 수 있습니다.</string>
+    <string name="older_pictures_may_miss">소스에서 만료된 이미지는 더 이상 가져올 수 없습니다.</string>
+    <string name="older_pictures_nothing_deleted">아무것도 삭제되지 않습니다. 더 이상 가져올 수 없는 항목은 Omnesis가 이미 읽은 내용을 그대로 유지합니다.</string>
+    <string name="older_pictures_phones">휴대전화 사진은 해당 휴대전화에서 ‘사진에 보이는 내용으로 찾기’를 켜면 자동으로 추가됩니다.</string>
+    <string name="older_pictures_waiting">소스가 시작되기를 기다리는 중</string>
+    <string name="older_pictures_running">확인: %1$s, 추가: %2$s</string>
+    <string name="older_pictures_done">완료. 확인: %1$s, 추가: %2$s</string>
+    <string name="older_pictures_failed">완료하지 못했습니다. 확인: %1$s, 추가: %2$s</string>
+    <string name="older_pictures_stop">중지</string>
+    <string name="resync_content_header">다시 읽을 내용</string>
+    <string name="resync_content_all">전체</string>
+    <string name="resync_content_pictures">이미지만</string>
+    <string name="resync_content_pdfs">PDF만</string>
+    <string name="resync_content_whole_source_note">%1$s. 소스 전체를 다시 읽습니다</string>
+    <plurals name="image_captions_kept">
+        <item quantity="other">이미지 %1$s개를 보관 중입니다. 설명할 모델을 선택하세요.</item>
+    </plurals>
+    <plurals name="image_captions_describing">
+        <item quantity="other">이미지 %2$s개 중 %1$s개 설명됨</item>
+    </plurals>
+    <plurals name="image_captions_ready">
+        <item quantity="other">이미지 %1$s개 설명됨</item>
+    </plurals>
+    <plurals name="image_captions_failed">
+        <item quantity="other">모델이 이미지 %1$s개를 설명하지 못했습니다.</item>
+    </plurals>
+    <plurals name="image_captions_existing">
+        <item quantity="other">이미 이미지 %1$s개가 있습니다.</item>
+    </plurals>
     <plurals name="image_search_indexing">
         <item quantity="other">gateway에서 모든 소스의 이미지 %1$s/%2$s개 검색 가능</item>
     </plurals>

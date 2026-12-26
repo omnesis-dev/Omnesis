@@ -12,7 +12,9 @@ import android.graphics.Path
 import android.graphics.RadialGradient
 import android.graphics.Shader
 import android.graphics.Typeface
+import dev.omnesis.android.transport.dto.DocumentCaption
 import dev.omnesis.android.transport.dto.DocumentPreview
+import dev.omnesis.android.transport.dto.DocumentSummary
 import dev.omnesis.android.ui.document.DocumentPictures
 import java.io.ByteArrayOutputStream
 import java.util.Random
@@ -37,12 +39,15 @@ enum class DrawnPicture(val width: Int, val height: Int, private val draw: (Canv
     }
 }
 
-/** Serves the drawn pictures, and those of [cited] documents by id. Any other url fails, as a deleted picture does. */
-class DrawnPictures(private val cited: Map<String, DrawnPicture> = emptyMap()) : DocumentPictures {
+/** Serves the drawn pictures, and those of [cited] documents by id with any [captions]. Any other url fails, as a deleted picture does. */
+class DrawnPictures(
+    private val cited: Map<String, DrawnPicture> = emptyMap(),
+    private val captions: Map<String, DocumentCaption> = emptyMap(),
+) : DocumentPictures {
     override suspend fun imageData(preview: DocumentPreview): ByteArray = DrawnPicture.entries.first { it.url == preview.url }.png()
 
-    override suspend fun forDocuments(ids: Collection<String>): Map<String, DocumentPreview> =
-        cited.filterKeys(ids::contains).mapValues { it.value.preview }
+    override suspend fun forDocuments(ids: Collection<String>): Map<String, DocumentSummary> =
+        cited.filterKeys(ids::contains).mapValues { (id, picture) -> DocumentSummary(id, picture.preview, captions[id]) }
 }
 
 private fun paint(color: Int, width: Float = 0f) = Paint(Paint.ANTI_ALIAS_FLAG).apply {

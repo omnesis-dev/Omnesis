@@ -19,10 +19,10 @@ import dev.omnesis.android.transport.dto.DocumentNearDupes
 import dev.omnesis.android.transport.dto.DocumentPeople
 import dev.omnesis.android.transport.dto.DocumentPeopleBody
 import dev.omnesis.android.transport.dto.DocumentPeopleResponse
-import dev.omnesis.android.transport.dto.DocumentPreview
 import dev.omnesis.android.transport.dto.DocumentRefs
 import dev.omnesis.android.transport.dto.DocumentSummariesBody
 import dev.omnesis.android.transport.dto.DocumentSummariesResponse
+import dev.omnesis.android.transport.dto.DocumentSummary
 import dev.omnesis.android.transport.dto.MergeCandidate
 import dev.omnesis.android.transport.dto.MergeCandidatesResponse
 import dev.omnesis.android.transport.dto.MergeClusterBody
@@ -121,14 +121,14 @@ class SearchClient(private val http: GatewayHttp) {
         }
 
     /**
-     * The small pictures kept for the documents in [ids], by document id
-     * (`POST /documents/bulk`, which takes [BULK_LIMIT] ids a call). A document
-     * without one, or that this device may not read, is left out.
+     * The small picture, and what a model wrote about it, of each document in [ids],
+     * by document id (`POST /documents/bulk`, which takes [BULK_LIMIT] ids a call). A
+     * document without either, or that this device may not read, is left out.
      */
-    suspend fun documentPreviews(ids: Collection<String>): Map<String, DocumentPreview> =
+    suspend fun documentPictures(ids: Collection<String>): Map<String, DocumentSummary> =
         ids.distinct().chunked(BULK_LIMIT).flatMap { batch ->
             http.postJson<DocumentSummariesBody, DocumentSummariesResponse>("documents/bulk", DocumentSummariesBody(batch))
-                .docs.mapNotNull { (id, doc) -> doc.preview?.let { id to it } }
+                .docs.filterValues { it.preview != null || it.caption != null }.toList()
         }.toMap()
 
     suspend fun refs(id: String, limit: Int = 25): DocumentRefs = try {

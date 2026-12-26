@@ -62,6 +62,15 @@ class PrivacyCitationsUiTest {
     }
 
     @Test
+    fun aCitationShowsItsPictureOnlyWhenNeitherItNorItsTitleWasWithheld() {
+        val untitled = PrivacyCitationRow.Shared(budget, draft = budget, withheldFields = listOf(PrivacyCitationField.TITLE))
+
+        assertEquals("doc-budget", PrivacyCitationRow.Shared(budget).picturedDocument)
+        assertEquals(null, untitled.picturedDocument)
+        assertEquals(null, PrivacyCitationRow.Withheld(budget).picturedDocument)
+    }
+
+    @Test
     fun withoutADraftEveryReleasedCitationIsStatedAsItIs() {
         val rows = privacyCitationRows(released = listOf(budget.copy(appUrl = null)))
 

@@ -77,12 +77,13 @@ class DocumentPreviewClientTest {
     fun pictures_are_looked_up_a_hundred_ids_at_a_time() = runTest {
         server.enqueue(
             MockResponse().setBody(
-                """{"docs":{"d0":{"id":"d0","title":"Harbour","preview":{"url":"/documents/d0/preview"}},"d1":{"id":"d1"},"d2":{"id":"d2","preview":5}}}""",
+                """{"docs":{"d0":{"id":"d0","title":"Harbour","preview":{"url":"/documents/d0/preview"}},"d1":{"id":"d1"},"d2":{"id":"d2","preview":5},"d3":{"id":"d3","caption":{"text":"A boat at dusk.","model":"local/vision"}}}}""",
             ),
         )
         server.enqueue(MockResponse().setBody("""{"docs":{"d100":{"id":"d100","preview":{"url":"/documents/d100/preview"}}}}"""))
-        val found = SearchClient(http()).documentPreviews((0..100).map { "d$it" } + "d0")
-        assertEquals(setOf("d0", "d100"), found.keys)
+        val found = SearchClient(http()).documentPictures((0..100).map { "d$it" } + "d0")
+        assertEquals(setOf("d0", "d3", "d100"), found.keys)
+        assertEquals("A boat at dusk.", found["d3"]!!.caption!!.text)
         val first = server.takeRequest()
         assertEquals("/documents/bulk", first.path)
         val body = OmnesisJson.parseToJsonElement(first.body.readUtf8()).jsonObject
@@ -93,7 +94,7 @@ class DocumentPreviewClientTest {
 
     @Test
     fun no_ids_ask_nothing() = runTest {
-        assertTrue(SearchClient(http()).documentPreviews(emptySet()).isEmpty())
+        assertTrue(SearchClient(http()).documentPictures(emptySet()).isEmpty())
         assertEquals(0, server.requestCount)
     }
 }

@@ -81,6 +81,9 @@ import dev.omnesis.android.transport.dto.DailyBriefTaskDto
 import dev.omnesis.android.ui.capture.TaskCompletionCapture
 import dev.omnesis.android.ui.capture.TaskNoteKind
 import dev.omnesis.android.ui.common.classifyGatewayError
+import dev.omnesis.android.ui.document.DocumentRowPicture
+import dev.omnesis.android.ui.document.PicturesFor
+import dev.omnesis.android.ui.document.rowPicture
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -456,28 +459,31 @@ private fun LoadedFooter(
             )
         }
         if (open) {
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(shape)
-                    .background(c.bgSecondary)
-                    .border(1.dp, c.borderLight, shape)
-                    .padding(OmSpacing.md)
-                    .testTag("dailyBrief.items.$day"),
-                verticalArrangement = Arrangement.spacedBy(OmSpacing.md),
-            ) {
-                items.forEach { item ->
-                    ItemRow(
-                        item = item,
-                        catalog = catalog,
-                        onOpenDocument = onOpenDocument,
-                        onOpenTask = onOpenTask,
-                        onThumbsUp = { send(item, if (item.reaction?.kindOrNull == DailyBriefReactionKind.UP) null else DailyBriefReactionKind.UP) },
-                        onThumbsDown = { choosing = item },
-                    )
-                }
-                references.forEach { source ->
-                    SourceChip(source = source, catalog = catalog, onOpen = onOpenDocument)
+            val cited = items.flatMap { it.sources } + references
+            PicturesFor(cited.mapTo(mutableSetOf()) { it.id }) {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(shape)
+                        .background(c.bgSecondary)
+                        .border(1.dp, c.borderLight, shape)
+                        .padding(OmSpacing.md)
+                        .testTag("dailyBrief.items.$day"),
+                    verticalArrangement = Arrangement.spacedBy(OmSpacing.md),
+                ) {
+                    items.forEach { item ->
+                        ItemRow(
+                            item = item,
+                            catalog = catalog,
+                            onOpenDocument = onOpenDocument,
+                            onOpenTask = onOpenTask,
+                            onThumbsUp = { send(item, if (item.reaction?.kindOrNull == DailyBriefReactionKind.UP) null else DailyBriefReactionKind.UP) },
+                            onThumbsDown = { choosing = item },
+                        )
+                    }
+                    references.forEach { source ->
+                        SourceChip(source = source, catalog = catalog, onOpen = onOpenDocument)
+                    }
                 }
             }
         }
@@ -738,7 +744,10 @@ private fun SourceChip(source: DailyBriefSourceDto, catalog: SourceCatalog, onOp
         tag = "dailyBrief.source.${source.id}",
         onClick = { onOpen(source.id) },
     ) {
-        SourceIcon(catalog.iconModel(source.sourceType.orEmpty()), size = 13.dp)
+        // The chip's icon slot keeps its size, so chips never flow anew when a picture arrives.
+        DocumentRowPicture(rowPicture(source.id), iconSize = 13.dp, width = 22.dp, height = 22.dp) {
+            SourceIcon(catalog.iconModel(source.sourceType.orEmpty()), size = 13.dp)
+        }
     }
 }
 
