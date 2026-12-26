@@ -33,6 +33,7 @@ final class DesktopUpdateStepTests: XCTestCase {
                     XCTAssertNil(try? DesktopAccessibilityDriver.element("update-primary", in: view))
                 }
                 try fixture.reply(to: apply, error: "Couldn’t verify this app.")
+                try fixture.reply(to: await fixture.request("updateStatus", index: 1), result: replacement)
                 XCTAssertFalse(fixture.store.busy)
                 try fixture.publish(["event": "state", "state": fixture.heldState])
                 XCTAssertTrue(fixture.store.commandAutomatically("status"))
@@ -44,6 +45,26 @@ final class DesktopUpdateStepTests: XCTestCase {
                     XCTAssertEqual(try self.buttons(in: view), ["Try Again"])
                 }
             }
+        }
+    }
+
+    func testFailedManualSwitchReadsTheRecoveryActionAndKeepsTheFailure() async throws {
+        try await withRuntime { fixture in
+            XCTAssertTrue(fixture.store.commandAutomatically("status"))
+            try fixture.reply(to: await fixture.request("status"), result: fixture.heldState)
+            try fixture.reply(to: await fixture.request("updateStatus"), result: [
+                "kind": "desktopUpdate", "phase": "verified", "currentVersion": "1.2.2",
+                "targetVersion": "1.2.3", "message": "Verified.", "confirmationId": self.token,
+            ])
+            fixture.store.command("updateApply", params: ["confirmationId": .string(self.token)])
+            try fixture.reply(to: await fixture.request("updateApply"), error: "Switch failed.")
+            try fixture.reply(to: await fixture.request("updateStatus", index: 1), result: [
+                "kind": "desktopUpdate", "phase": "recovery-required", "currentVersion": "1.2.2",
+                "targetVersion": "1.2.3", "message": "Recovery required.", "confirmationId": self.token,
+            ])
+            XCTAssertEqual(fixture.store.update?.phase, .recoveryRequired)
+            XCTAssertEqual(fixture.store.failure, "Switch failed.")
+            XCTAssertFalse(fixture.store.busy)
         }
     }
 
