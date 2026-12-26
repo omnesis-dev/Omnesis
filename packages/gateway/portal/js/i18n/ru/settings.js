@@ -835,6 +835,8 @@ export const settings = {
   "settings.models.older.running": { one: "Проверено изображений: {seen}, добавлено: {added}", few: "Проверено изображений: {seen}, добавлено: {added}", many: "Проверено изображений: {seen}, добавлено: {added}", other: "Проверено изображений: {seen}, добавлено: {added}" },
   "settings.models.older.done": { one: "Готово. Добавлено изображений: {added}.", few: "Готово. Добавлено изображений: {added}.", many: "Готово. Добавлено изображений: {added}.", other: "Готово. Добавлено изображений: {added}." },
   "settings.models.older.failed": "Остановлено до завершения. Полученное сохранено.",
+  "settings.models.older.unreadable": { one: "Не удалось получить изображений: {failed}.", few: "Не удалось получить изображений: {failed}.", many: "Не удалось получить изображений: {failed}.", other: "Не удалось получить изображений: {failed}." },
+  "settings.models.older.paused": "Источник приостановлен. Продолжится после возобновления.",
   "settings.models.older.again": "Повторить",
   "settings.models.older.stop": "Остановить",
   "settings.models.older.stopAria": "Остановить добавление прежних изображений из источника «{source}»",

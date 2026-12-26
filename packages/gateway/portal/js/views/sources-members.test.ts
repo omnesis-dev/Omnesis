@@ -480,6 +480,16 @@ describe("resyncNote", () => {
     ).toBe("Resync sent to Studio-Mini");
   });
 
+  test("a pass over some content alone follows the sync under way", () => {
+    const answer = { ok: true, mode: "in-place", scope: "source", skipped: [mini.id] };
+    expect(resyncNote({ ...answer, narrow: true }, deviceById)).toBe(
+      "Resync queued; it starts on Studio-Mini once the sync in progress ends; nothing was deleted",
+    );
+    expect(resyncNote(answer, deviceById)).toBe(
+      "Resync skipped; Studio-Mini was already syncing; nothing was deleted",
+    );
+  });
+
   test("a resync nobody was online to take is queued, not sent", () => {
     expect(resyncNote({ ok: true, scope: "source", deviceIds: [] }, deviceById)).toBe(
       "Resync queued; no member is online",

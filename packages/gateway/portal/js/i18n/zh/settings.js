@@ -811,6 +811,8 @@ export const settings = {
   "settings.models.older.running": { other: "已检查 {seen} 张图片，已添加 {added} 张" },
   "settings.models.older.done": { other: "已完成。已添加 {added} 张图片。" },
   "settings.models.older.failed": "在完成前停止了。已获取的内容会保留。",
+  "settings.models.older.unreadable": { other: "有 {failed} 张图片无法获取。" },
+  "settings.models.older.paused": "数据源已暂停。恢复后会继续。",
   "settings.models.older.again": "重试",
   "settings.models.older.stop": "停止",
   "settings.models.older.stopAria": "停止包含 {source} 中较早的图片",

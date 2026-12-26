@@ -16,6 +16,9 @@ export const sources = {
   "sources.resync.picturesBody": "Lê de novo as imagens de {label} e adiciona as que faltam.",
   "sources.resync.pdfsTitle": "Somente PDFs",
   "sources.resync.pdfsBody": "Lê de novo os PDFs de {label} e adiciona o texto que falta.",
+  "sources.resync.mayMiss": "Os arquivos que o serviço não guarda mais não podem ser buscados.",
+  "sources.pass.running": "{seen} verificados, {added} adicionados",
+  "sources.pass.stopAria": "Parar “{content}” em {source}",
   "sources.notices.problem": {
     "one": "{count} problema",
     "other": "{count} problemas"
@@ -187,6 +190,7 @@ export const sources = {
     "one": "{names} já estava sincronizando",
     "other": "{names} já estavam sincronizando"
   },
+  "sources.resyncNote.afterSync": "começa em {names} quando a sincronização em andamento terminar",
   "sources.resyncNote.paused": "a fonte está pausada em {names}; ela ressincroniza quando for retomada",
   "sources.resyncNote.headStarted": "Ressincronização {verdicts}",
   "sources.resyncNote.headSkipped": "Ressincronização ignorada; {verdicts}",

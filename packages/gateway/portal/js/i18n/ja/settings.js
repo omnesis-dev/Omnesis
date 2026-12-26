@@ -811,6 +811,8 @@ export const settings = {
   "settings.models.older.running": { other: "{seen}枚を確認、{added}枚を追加" },
   "settings.models.older.done": { other: "完了しました。{added}枚の画像を追加しました。" },
   "settings.models.older.failed": "途中で停止しました。取得済みのものは残ります。",
+  "settings.models.older.unreadable": { other: "{failed}枚の画像を取得できませんでした。" },
+  "settings.models.older.paused": "ソースは一時停止中です。再開すると続きます。",
   "settings.models.older.again": "再試行",
   "settings.models.older.stop": "停止",
   "settings.models.older.stopAria": "{source}の以前の画像を含める処理を停止",

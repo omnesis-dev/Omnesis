@@ -16,9 +16,11 @@ import { RESYNC_IN_PLACE } from "../lib/resync-options.js";
 import { sourceAccountOf } from "../lib/source-id.js";
 
 const PICTURES = "pictures";
+const ACTIVE = new Set(["waiting", "running"]);
 
 /** Where a started pass stands, or null before it starts. */
-function passText({ state, seen = 0, added = 0 }) {
+function passText({ state, paused, seen = 0, added = 0 }) {
+  if (paused && ACTIVE.has(state)) return t("settings.models.older.paused");
   if (state === "waiting") return t("settings.models.older.waiting");
   if (state === "running") {
     return t("settings.models.older.running", { count: seen, seen: formatNumber(seen), added: formatNumber(added) });
@@ -32,10 +34,18 @@ function OlderPicturesRow({ pass, busy, onStart, onStop }) {
   const { sourceId, state } = pass;
   const name = sourceLabel(sourceId);
   const account = sourceAccountOf(sourceId);
-  const active = state === "waiting" || state === "running";
+  const active = ACTIVE.has(state);
+  // Some could not be read: they can be asked for again.
+  const unread = active ? 0 : (pass.failed ?? 0);
+  const finished = state === "done" && unread === 0;
+  // A source read as a whole cannot be stopped halfway.
+  const stops = pass.narrow !== false;
+  const again = state === "failed" || state === "done";
+  const include = t("settings.models.older.includeAria", { source: name });
   const progress = passText(pass);
   // What to know before starting; said again only when it can be started again.
-  const notes = active || state === "done" ? [] : [
+  const notes = active || finished ? [] : [
+    unread > 0 ? t("settings.models.older.unreadable", { count: unread, failed: formatNumber(unread) }) : null,
     pass.narrow === false || pass.note === "whole-source" ? t("settings.models.older.wholeSource") : null,
     pass.note === "may-miss-expired" ? t("settings.models.older.mayMiss") : null,
   ].filter(Boolean);
@@ -48,11 +58,11 @@ function OlderPicturesRow({ pass, busy, onStart, onStop }) {
       ${notes.map((note) => html`<small key=${note}>${note}</small>`)}
     </span>
     ${active
-      ? html`<button type="button" class="btn-tiny" disabled=${busy} aria-label=${t("settings.models.older.stopAria", { source: name })} onClick=${onStop}>${t("settings.models.older.stop")}</button>`
-      : state === "done"
+      ? stops && html`<button type="button" class="btn-tiny" disabled=${busy} aria-label=${t("settings.models.older.stopAria", { source: name })} onClick=${onStop}>${t("settings.models.older.stop")}</button>`
+      : finished
         ? null
-        : html`<button type="button" class="btn-tiny" disabled=${busy} aria-label=${t("settings.models.older.includeAria", { source: name })} onClick=${onStart}>
-            ${t(state === "failed" ? "settings.models.older.again" : "settings.models.older.include")}
+        : html`<button type="button" class="btn-tiny" disabled=${busy} aria-label=${again ? `${t("settings.models.older.again")}: ${include}` : include} onClick=${onStart}>
+            ${t(again ? "settings.models.older.again" : "settings.models.older.include")}
           </button>`}
   </li>`;
 }

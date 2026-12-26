@@ -16,6 +16,9 @@ export const sources = {
   "sources.resync.picturesBody": "Relit les images de {label} et ajoute celles qui manquent.",
   "sources.resync.pdfsTitle": "Uniquement les PDF",
   "sources.resync.pdfsBody": "Relit les PDF de {label} et ajoute le texte qui manque.",
+  "sources.resync.mayMiss": "Les fichiers que le service ne conserve plus ne peuvent pas être récupérés.",
+  "sources.pass.running": "{seen} vérifiés, {added} ajoutés",
+  "sources.pass.stopAria": "Arrêter « {content} » pour {source}",
   "sources.notices.problem": {
     "one": "{count} problème",
     "other": "{count} problèmes"
@@ -187,6 +190,7 @@ export const sources = {
     "one": "{names} synchronisait déjà",
     "other": "{names} synchronisaient déjà"
   },
+  "sources.resyncNote.afterSync": "elle démarre sur {names} dès la fin de la synchronisation en cours",
   "sources.resyncNote.paused": "la source est en pause sur {names} ; elle se resynchronisera à la reprise",
   "sources.resyncNote.headStarted": "Resynchronisation {verdicts}",
   "sources.resyncNote.headSkipped": "Resynchronisation ignorée ; {verdicts}",

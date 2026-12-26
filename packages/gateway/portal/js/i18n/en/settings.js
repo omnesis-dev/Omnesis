@@ -828,6 +828,8 @@ export const settings = {
   "settings.models.older.running": { one: "{seen} picture checked, {added} added", other: "{seen} pictures checked, {added} added" },
   "settings.models.older.done": { one: "Done. {added} picture added.", other: "Done. {added} pictures added." },
   "settings.models.older.failed": "It stopped before the end. What it brought stays.",
+  "settings.models.older.unreadable": { one: "{failed} picture could not be fetched.", other: "{failed} pictures could not be fetched." },
+  "settings.models.older.paused": "The source is paused. This continues when you resume it.",
   "settings.models.older.again": "Try again",
   "settings.models.older.stop": "Stop",
   "settings.models.older.stopAria": "Stop including older pictures from {source}",

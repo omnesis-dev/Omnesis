@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { Screen } from "../../app/navigator.js";
-import { KEEPS_EVERYTHING, WHOLE_SOURCE } from "../older-content.js";
+import { KEEPS_EVERYTHING, MAY_MISS, WHOLE_SOURCE } from "../older-content.js";
 import { ui, type UiNode } from "../../runtime/element.js";
 import type { App } from "../../app/app.js";
 import type { SourceRow } from "../../library/library.js";
@@ -27,14 +27,20 @@ interface Offer {
   readonly content: Content;
   /** Only this content is read; otherwise the whole source is. */
   readonly narrow: boolean;
+  /** The service drops files after a while, so some may be gone. */
+  readonly mayMiss: boolean;
 }
 
 /** What a source can read again on its own, as far as this version knows the words for it. */
 export const contentsOf = (source: SourceRow): Offer[] =>
   source.resyncModes?.includes("in-place")
-    ? (source.resyncContents ?? []).flatMap(({ content, narrow }) =>
+    ? (source.resyncContents ?? []).flatMap(({ content, narrow, note }) =>
         Object.hasOwn(contentWords, content)
-          ? { content: content as Content, narrow: narrow !== false }
+          ? {
+              content: content as Content,
+              narrow: narrow !== false,
+              mayMiss: note === "may-miss-expired",
+            }
           : [],
       )
     : [];
@@ -106,13 +112,14 @@ class ReadAgainDialog extends Screen {
             title: "Update what’s here",
             detail: `Reads ${name} again and updates what Omnesis already has. Nothing is deleted, and search keeps working.`,
           },
-          ...contents.map(({ content, narrow }) => ({
+          ...contents.map(({ content, narrow, mayMiss }) => ({
             value: content,
             title: contentWords[content].title,
             detail: [
               contentWords[content].detail(name),
               KEEPS_EVERYTHING,
               ...(narrow ? [] : [WHOLE_SOURCE]),
+              ...(narrow && mayMiss ? [MAY_MISS] : []),
             ].join(" "),
           })),
           ...(startsOver

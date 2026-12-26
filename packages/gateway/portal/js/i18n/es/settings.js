@@ -819,6 +819,8 @@ export const settings = {
   "settings.models.older.running": { one: "{seen} imagen revisada, {added} añadidas", other: "{seen} imágenes revisadas, {added} añadidas" },
   "settings.models.older.done": { one: "Listo. {added} imagen añadida.", other: "Listo. {added} imágenes añadidas." },
   "settings.models.older.failed": "Se detuvo antes de terminar. Lo que trajo se conserva.",
+  "settings.models.older.unreadable": { one: "No se pudo obtener {failed} imagen.", other: "No se pudieron obtener {failed} imágenes." },
+  "settings.models.older.paused": "La fuente está en pausa. Esto continúa cuando la reanudes.",
   "settings.models.older.again": "Reintentar",
   "settings.models.older.stop": "Detener",
   "settings.models.older.stopAria": "Dejar de incluir imágenes anteriores de {source}",

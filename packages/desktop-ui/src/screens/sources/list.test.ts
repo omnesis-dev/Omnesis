@@ -509,7 +509,7 @@ describe("the commands of a source", () => {
     library.sources = [
       source("notes", {
         resyncContents: [
-          { content: "pictures", narrow: true },
+          { content: "pictures", narrow: true, note: "may-miss-expired" },
           { content: "pdfs", narrow: false },
           { content: "songs", narrow: true },
         ],
@@ -529,7 +529,7 @@ describe("the commands of a source", () => {
       "from-scratch",
     ]);
     expect(options[1]!.detail).toBe(
-      "Reads pictures in Notes again and adds the ones that are missing. Nothing is deleted. What can no longer be fetched keeps what Omnesis already read from it.",
+      "Reads pictures in Notes again and adds the ones that are missing. Nothing is deleted. What can no longer be fetched keeps what Omnesis already read from it. Files the service no longer keeps cannot be fetched.",
     );
     expect(options[2]!.detail).toContain("The whole source is read again. This can take long.");
     await ui.act("source-read-again-cancel");
