@@ -107,6 +107,12 @@ export default tseslint.config(
   importX.flatConfigs.recommended,
   importX.flatConfigs.typescript,
 
+  // The sign-in page's scripts run in a browser.
+  {
+    files: ["signin-page/public/**/*.js"],
+    languageOptions: { globals: { ...globals.browser } },
+  },
+
   // ----------------------------------------------------------------------
   // Project-wide TypeScript rules.
   // ----------------------------------------------------------------------
