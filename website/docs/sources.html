@@ -3194,6 +3194,36 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
           <a href="search#beyond-search">delete the document for good</a>.
         </p>
 
+        <h3 id="resync-one-kind">Reading only the pictures or PDFs again</h3>
+        <p>
+          A resync in place can be limited to one kind of file:
+          <code>omnesis sources resync &lt;id&gt; --only pictures</code> or
+          <code>--only pdfs</code>. Pictures gain the <a href="search#image-search">small copy</a>
+          they lack, and PDFs the text they lack. Everything already stored keeps its place: text
+          read before is never replaced by less, items you deleted stay deleted, and a file the
+          service no longer has changes nothing. The source goes on syncing from where it was. It
+          runs after the next ordinary sync, a few files at a time, and picks up where it stopped if
+          the device goes offline.
+        </p>
+        <p>
+          iMessage, Gmail, Google Drive, IMAP, Outlook mail, OneDrive, Maildir, Telegram and
+          WhatsApp read either kind alone; Local files reads PDFs alone. Any other source that comes
+          across such files, or a device running an older version, reads everything again in place,
+          and the command says so. Some old files cannot be reached:
+        </p>
+        <ul>
+          <li>
+            Telegram and WhatsApp may no longer serve an old attachment, and a WhatsApp file is
+            asked for only once in a pass.
+          </li>
+          <li>
+            Gmail finds pictures by their file name, so one without a usual picture extension is
+            missed. Google Drive finds files by the type it recorded for them.
+          </li>
+          <li>iMessage attachments must be on the Mac, not only in iCloud.</li>
+          <li>Outlook leaves out pictures shown only inside the text of a message.</li>
+        </ul>
+
         <h2 id="what-a-source-contributes">What a source contributes</h2>
         <p>
           <strong>Searchable documents.</strong> Most sources emit documents — emails, notes,
