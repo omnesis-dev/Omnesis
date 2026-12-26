@@ -115,7 +115,11 @@ beforeAll(async () => {
   const pki = await createTestPki(scratch, "provider");
   const { cert, keyFile } = await pki.leaf("page", [lanAddress()]);
   authority = pki.caCert;
-  harness = new SyntheticE2EHarness({ gatewayMode: "stable", universe: "e2e-minimal" });
+  harness = new SyntheticE2EHarness({
+    gatewayMode: "experimental",
+    universe: "e2e-minimal",
+    labFeatures: { signInAnywhere: true },
+  });
   await harness.start();
   computers = await startFixtureCollectors(harness.gatewayUrl, harness.apiKey, {
     cert,

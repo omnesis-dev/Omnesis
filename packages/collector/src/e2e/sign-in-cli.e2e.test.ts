@@ -25,8 +25,9 @@ describe("a sign-in started with the omnesis command", () => {
   let running: ChildProcess[] = [];
 
   beforeAll(async () => {
-    harness = new MultiCollectorHarness();
+    harness = new MultiCollectorHarness({ extraGatewayEnv: { OMNESIS_EXPERIMENTAL: "1" } });
     await harness.start();
+    await signInAnywhere(true);
     collectors = await startFixtureCollectors(harness.gatewayUrl, harness.bootstrapToken);
   }, 120_000);
 
@@ -43,6 +44,11 @@ describe("a sign-in started with the omnesis command", () => {
     await harness?.destroy();
   }, 30_000);
 
+  const signInAnywhere = (enabled: boolean) =>
+    harness.json("/admin/lab/signInAnywhere", {
+      method: "PUT",
+      body: JSON.stringify({ enabled }),
+    });
   const sourceIds = async () =>
     (await harness.json<{ items: Array<{ id: string }> }>("/admin/sources")).items.map(
       ({ id }) => id,
@@ -94,7 +100,7 @@ describe("a sign-in started with the omnesis command", () => {
   }
 
   /** The same at a terminal, where the command also asks for a pasted address. */
-  async function startAtTerminal() {
+  async function startAtTerminal(question = 'type "other"') {
     const omnesis = e2eTsxCommand("packages/cli/src/index.ts");
     const quoted = [omnesis.command, ...omnesis.args, ...ADD]
       .map((word) => `'${word.replaceAll("'", "'\\''")}'`)
@@ -102,7 +108,7 @@ describe("a sign-in started with the omnesis command", () => {
     const { child, output, exit } = run("script", ["-qec", quoted, "/dev/null"], "pipe");
     const signIn = await printed(output, exit);
     await waitForCondition(
-      () => Promise.resolve(output().includes('type "other"')),
+      () => Promise.resolve(output().includes(question)),
       10_000,
       "the question for a pasted address",
     );
@@ -166,6 +172,22 @@ describe("a sign-in started with the omnesis command", () => {
       expect(await sourceIds()).toContain(ADDED);
     } finally {
       await new Promise((done) => holder.close(done));
+    }
+  });
+
+  test("while the feature is off, the command listens on nothing and takes a pasted address", async () => {
+    await signInAnywhere(false);
+    try {
+      const { signIn, type, output, exit } = await startAtTerminal("Paste the full redirect URL");
+      const back = await choose(signIn, "approve");
+      expect(back).toMatch(/^http:\/\/localhost:3103\/oauth2callback\?/);
+      await expect(fetch(back)).rejects.toThrow();
+      expect(output()).not.toContain('type "other"');
+      type(`${back}\n`);
+      expect(await exit, output()).toBe(0);
+      expect(await sourceIds()).toContain(ADDED);
+    } finally {
+      await signInAnywhere(true);
     }
   });
 

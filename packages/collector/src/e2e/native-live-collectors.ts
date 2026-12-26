@@ -82,7 +82,12 @@ const FILES_CREDENTIALS = serializeCredentialsSpec({
     why: "Files only answers registered applications.",
     estMinutes: 5,
     steps: [
-      { kind: "instruction", title: "Allow the return addresses", body: "{returnAddresses}" },
+      {
+        kind: "instruction",
+        title: "Allow the return addresses",
+        body: `Add ${FILES_REDIRECT} as a return address.`,
+        template: "{returnAddresses}",
+      },
     ],
   },
 });

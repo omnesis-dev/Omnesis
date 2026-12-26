@@ -216,6 +216,8 @@ describe.skipIf(!browserAvailable)("a sign-in brought back to the portal", () =>
     if (!res.ok) throw new Error(`${path}: ${res.status} ${await res.text()}`);
     return (await res.json()) as T;
   };
+  const signInAnywhere = (enabled: boolean) =>
+    call("/admin/lab/signInAnywhere", { method: "PUT", body: JSON.stringify({ enabled }) });
   const configDir = () => join(scratch, "collector-config");
   /** Saves what the guide would, or only the keys as an older collector did. */
   const saveCredentials = async (
@@ -341,8 +343,9 @@ describe.skipIf(!browserAvailable)("a sign-in brought back to the portal", () =>
     const preload = new URL("./fake-provider-network.mjs", import.meta.url);
     preload.searchParams.set("to", `http://127.0.0.1:${(api.address() as AddressInfo).port}`);
 
-    harness = new MultiCollectorHarness();
+    harness = new MultiCollectorHarness({ extraGatewayEnv: { OMNESIS_EXPERIMENTAL: "1" } });
     await harness.start();
+    await signInAnywhere(true);
     const paired = await call<{ token: string }>("/admin/devices", {
       method: "POST",
       body: JSON.stringify({
@@ -574,6 +577,38 @@ describe.skipIf(!browserAvailable)("a sign-in brought back to the portal", () =>
     expect(await pasteFromHere(portal)).toContain("http://localhost:3002/oauth2callback?");
     await expectAdded(`notion-databases:${NOTION_WORKSPACE}`);
     expect(await readProviderCredentials("notion", configDir())).toEqual(CREDENTIALS.notion);
+  });
+
+  test("switched off after a list was saved, the sign-in ends on localhost and asks for nothing new", async () => {
+    await saveCredentials("google");
+    const saved = await readProviderCredentials("google", configDir());
+    expect(saved).toHaveProperty(RETURN_ADDRESSES_FIELD);
+    await signInAnywhere(false);
+    try {
+      const { items } = await call<{ items: Array<{ spec: unknown }> }>("/admin/credentials");
+      const specs = JSON.stringify(items);
+      expect(specs).toContain("http://localhost:3000/oauth2callback");
+      expect(specs).not.toContain(RETURN_ADDRESSES_FIELD);
+      expect(specs).not.toContain("{returnAddresses}");
+      expect(specs).not.toContain(DEFAULT_SIGN_IN_PAGE);
+
+      const { exchanges } = providers["accounts.google.com"];
+      const before = exchanges.length;
+      const portal = await openPortal(await profile(away));
+      await startAdding(portal, "google-contacts");
+      expect(await portal.getByText("It did not come back?").count()).toBe(0);
+      expect(await portal.getByRole("button", { name: "Sign in another way" }).count()).toBe(0);
+      expect(await pasteFromHere(portal)).toContain("http://localhost:3000/oauth2callback?");
+      await waitForCondition(
+        () => Promise.resolve(exchanges.length > before),
+        20_000,
+        "the pasted code was exchanged",
+      );
+      expect(exchanges.at(-1)).toMatchObject({ status: 200 });
+      expect(await readProviderCredentials("google", configDir())).toEqual(saved);
+    } finally {
+      await signInAnywhere(true);
+    }
   });
 
   test.each([
