@@ -59,6 +59,7 @@
  *    contact does, and a contact nobody has talked to is not a conversation.
  */
 
+import { setTimeout as pause } from "node:timers/promises";
 import { createLogger } from "@omnesis/core";
 import { applyDataCutoff, syncPage } from "@omnesis/source-sdk";
 import { SyncError, continuationExternalIds } from "@omnesis/types";
@@ -443,6 +444,11 @@ export class BeeperSource {
   /**
    * Every message of a chat from the start of `fromDay` on, read newest page
    * first. Stops one page past that day's start, so the day is whole.
+   *
+   * Beeper holds only part of a chat until its older messages are asked for,
+   * most of all just after it is set up. Asked past that part, it answers with
+   * an empty page that still says there is more and loads the rest in the
+   * background, so such a page is asked for again rather than taken as the end.
    */
   private async readMessages(
     chatId: string,
@@ -452,6 +458,8 @@ export class BeeperSource {
     const dayStart = utcDayStart(fromDay);
     const messages: BeeperMessage[] = [];
     let skipped = 0;
+    let truncated = false;
+    let waits = 0;
     let cursor: string | undefined;
     for (let pages = 0; ; pages++) {
       if (pages >= this.tuning.maxMessagePagesPerChat) {
@@ -469,17 +477,26 @@ export class BeeperSource {
       const page = await this.opts.client.listMessages(chatId, { cursor }, signal);
       skipped += page.skipped;
       messages.push(...page.items);
+      const empty = page.items.length + page.skipped === 0;
+      if (empty && page.hasMore) {
+        if (waits < this.tuning.maxHistoryWaits) {
+          waits++;
+          await pause(this.tuning.historyWaitMs, undefined, { signal });
+          continue;
+        }
+        log.warn("Beeper did not finish loading a chat's older messages; rendering what it has");
+        truncated = true;
+        break;
+      }
+      waits = 0;
       const oldest = page.items.reduce((min, m) => Math.min(min, m.time), Infinity);
       const exhausted =
-        !page.hasMore ||
-        !page.oldestCursor ||
-        page.oldestCursor === cursor ||
-        page.items.length + page.skipped === 0;
+        !page.hasMore || !page.oldestCursor || page.oldestCursor === cursor || empty;
       if (exhausted || oldest < dayStart) break;
       cursor = page.oldestCursor;
     }
     if (skipped > 0) log.warn(`Skipped ${skipped} unreadable messages in a chat`);
-    return { messages, skipped, truncated: false, fromDay };
+    return { messages, skipped, truncated, fromDay };
   }
 
   /**
@@ -534,7 +551,7 @@ export class BeeperSource {
         remediation: {
           summary: `Reconnect ${network} in Beeper`,
           steps: [
-            `Open Beeper Desktop, go to Settings, Accounts, and reconnect ${network}.`,
+            `In Beeper Desktop, go to Settings, Accounts, and reconnect ${network}. With Beeper Server, run \`beeper accounts add\`.`,
             "Omnesis needs no new sign-in: the next sync reads the chats Beeper catches up on.",
           ],
           restartRequired: false,
@@ -557,7 +574,7 @@ export class BeeperSource {
         kind: "unknown",
         count: pass.truncated,
         severity: "info",
-        message: `${pass.truncated} chats hold more history than one cycle reads; their oldest days were left out.`,
+        message: `${pass.truncated} chats hold older messages this cycle could not read; their oldest days may be missing.`,
       });
     }
     return issues;
@@ -577,7 +594,7 @@ function accountGoneError(account: string): SyncError {
       remediation: {
         summary: "Connect the network in Beeper again",
         steps: [
-          "Open Beeper Desktop, go to Settings, Accounts, and connect the network this source reads.",
+          "In Beeper Desktop, go to Settings, Accounts, and connect the network this source reads. With Beeper Server, run `beeper accounts add`.",
           "If you removed it on purpose, remove this source in Omnesis; what it indexed stays until you do.",
         ],
         restartRequired: false,

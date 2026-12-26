@@ -45,7 +45,7 @@ const fetchImpl: typeof fetch = (input, init) => simulatedBeeper().fetch(input, 
 
 /** The token a completed sign-in would have stored; the simulated server never expires it. */
 const tokens: TokenSource = {
-  accessToken: () => Promise.resolve(simulatedAccessToken()),
+  credential: () => Promise.resolve({ token: simulatedAccessToken() }),
   rejected: () => Promise.resolve(),
 };
 

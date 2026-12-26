@@ -802,15 +802,12 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
         <p>
           <a href="https://www.beeper.com">Beeper</a> is a chat app that connects your accounts on
           many networks (LinkedIn, Instagram, Messenger, WhatsApp, iMessage, Telegram, Signal,
-          Discord, Slack, X and more) into one inbox. Beeper Desktop serves a documented API on the
-          machine it runs on, and Omnesis reads your chats from it, including networks that have no
-          source of their own. It only reads: the source can issue nothing but read requests, so it
-          never sends, edits, reacts, archives or changes a connection. It asks Beeper for the
-          <code>read</code> permission alone. Beeper's approval page has an option to allow
-          sensitive actions; leave it off, and the approval covers reading only. If you turn it on,
-          the approval also covers sending and editing, which Omnesis never uses, and adding the
-          source tells you so. Run the collector on the machine where Beeper Desktop runs; Beeper is
-          a third-party app, and the source works only while it offers this API.
+          Discord, Slack, X and more) into one inbox. Beeper Desktop, and Beeper Server on a machine
+          without a screen, serve the same documented API, and Omnesis reads your chats from it,
+          including networks that have no source of their own. It only reads: the source can issue
+          nothing but read requests, so it never sends, edits, reacts, archives or changes a
+          connection. Run the collector on the machine where Beeper runs; Beeper is a third-party
+          app, and the source works only while it offers this API.
         </p>
         <div class="term">
           <div class="term-bar"><span></span><span></span><span></span></div>
@@ -822,27 +819,54 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
           </div>
         </div>
         <p>
+          Adding the source asks which Beeper you use. You can change the answer later by
+          reconnecting the source: the sources and what they indexed stay as they are.
+        </p>
+        <h4>With Beeper Desktop</h4>
+        <p>
+          Omnesis asks Beeper for the <code>read</code> permission alone. Beeper's approval page has
+          an option to allow sensitive actions; leave it off, and the approval covers reading only.
+          If you turn it on, the approval also covers sending and editing, which Omnesis never uses,
+          and adding the source tells you so.
+        </p>
+        <p>
           Add the source from the machine where Beeper Desktop runs, with the CLI there or the
           portal in a browser there: Beeper serves its approval page to that machine only, so a
           browser on another device cannot open it. Adding the source opens that page; approve the
-          request. The redirect returns to the collector on a loopback port (or to the Gateway when
-          it has a public address). Omnesis keeps the token with the collector's other credentials.
-          Beeper's approval page also asks how long the approval lasts; choose one that does not
-          expire, or the source will ask you to approve it again when it lapses. Beeper issues no
-          renewable grant: if you remove Omnesis from Beeper's approved connections under Settings,
-          Integrations, or sign out of Beeper, each network's source asks you to approve it again as
-          it next syncs; approving from any one of them renews them all.
+          request. The redirect returns to the collector on a loopback port. Omnesis keeps the token
+          with the collector's other credentials. Beeper's approval page also asks how long the
+          approval lasts; choose one that does not expire, or the source will ask you to approve it
+          again when it lapses. Beeper issues no renewable grant: if you remove Omnesis from
+          Beeper's approved connections under Settings, Integrations, or sign out of Beeper, each
+          network's source asks you to approve it again as it next syncs; approving from any one of
+          them renews them all, and the others read as connected again at their next sync.
+        </p>
+        <h4>With Beeper Server</h4>
+        <p>
+          Beeper Server has no window to approve a request in, so you paste the token its setup
+          created. On the machine that runs it, the Beeper CLI keeps both values Omnesis asks for in
+          <code>~/.beeper/targets/server.json</code>: the address is <code>baseURL</code> and the
+          token is <code>accessToken</code>. The source can be added from any terminal or browser.
+        </p>
+        <p>
+          Beeper Server offers no read-only token: the one you paste can also send and change
+          messages. Omnesis only issues read requests, and keeps the token with the collector's
+          other credentials, but treat it as you would a password. Omnesis sends it only to the
+          collector's own machine or over <code>https</code>, so reach a Beeper Server elsewhere
+          through an SSH tunnel or an <code>https</code> proxy. If Beeper Server stops accepting the
+          token, for example after you set it up again, each network's source asks you to reconnect;
+          pasting the new token for any one of them renews them all in the same way.
         </p>
         <ul>
           <li>
             <strong>Keep Beeper running.</strong> The API answers only while Beeper Desktop is open
-            and its API is on (Settings, Integrations). A sync that finds it closed stops with
-            <em>Open Beeper Desktop</em> and continues where it stopped once Beeper is running
-            again. Nothing is lost while it is closed.
+            and its API is on (Settings, Integrations), or while Beeper Server runs. A sync that
+            finds it closed says so and continues where it stopped once Beeper is running again.
+            Nothing is lost while it is closed.
           </li>
           <li>
             <strong>One source per network.</strong> Beeper is the conduit, not the source: one
-            approval adds a source for each network connected in Beeper, named for the network (<em
+            sign-in adds a source for each network connected in Beeper, named for the network (<em
               >LinkedIn via Beeper</em
             >, <em>iMessage via Beeper</em>). Each has its own row, count and schedule, and can be
             paused, resynced or removed without touching the others, and a search can be kept to one
@@ -851,7 +875,7 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
             <code>whatsapp</code>). A network that needs reconnecting inside Beeper is reported on
             its own source with what to reconnect; reconnect it in Beeper, not in Omnesis. A network
             you connect in Beeper later is not added on its own: run
-            <code>omnesis sources add beeper</code> again and approve, which adds the new network
+            <code>omnesis sources add beeper</code> again and sign in, which adds the new network
             and leaves the others as they are.
           </li>
           <li>
