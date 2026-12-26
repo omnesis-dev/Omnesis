@@ -17,6 +17,7 @@ import {
   SCOPE_ADMIN,
   SCOPE_READ,
   SCOPE_WRITE_ALL,
+  SourceId,
   SourceType,
   type DeviceCapability,
   type DeviceId,
@@ -26,8 +27,17 @@ import {
 import { ConfigStore } from "../../../config-store.js";
 import { createServer } from "../../../server.js";
 import { createDevice } from "../../../data/repositories/DeviceRepository.js";
-import { addSourceMember, createSource } from "../../../data/repositories/SourceRepository.js";
-import { offerContentPass } from "../../../data/repositories/SourceContentPassRepository.js";
+import {
+  addSourceMember,
+  createSource,
+  updateSource,
+} from "../../../data/repositories/SourceRepository.js";
+import {
+  cancelContentPass,
+  listContentPasses,
+  offerContentPass,
+  requestContentPass,
+} from "../../../data/repositories/SourceContentPassRepository.js";
 import { createToken } from "../../../data/repositories/TokenRepository.js";
 import { createFreshTestDatabase } from "../../../testing/fresh-database.js";
 import type { ImageSearchService } from "../../../image-search/service.js";
@@ -301,7 +311,15 @@ describe("a source its host reads by content", () => {
     });
     expect(await f.passesOf(f.asAlpha, id)).toEqual([]);
     expect((await f.admin("/admin/image-search")).body.olderPictures).toEqual([
-      { sourceId: id, narrow: true, state: "done", seen: 3, added: 1, note: "may-miss-expired" },
+      {
+        sourceId: id,
+        narrow: true,
+        state: "done",
+        seen: 3,
+        added: 1,
+        failed: 1,
+        note: "may-miss-expired",
+      },
     ]);
   });
 
@@ -357,8 +375,12 @@ describe("a source its host reads by content", () => {
       false,
     );
     expect(f.stored(id)).toEqual(["message-1", "message-1#photo.jpg"]);
-    expect((await f.listed(id)).contentPasses).toBeUndefined();
+    // What it did not reach can be asked for again, also after a second stop.
+    const offered = [{ content: "pictures", state: "offered", seen: 0, added: 0, failed: 0 }];
+    expect((await f.listed(id)).contentPasses).toEqual(offered);
     expect((await f.admin(cancel, {})).body.cancelled).toBe(false);
+    expect((await f.listed(id)).contentPasses).toEqual(offered);
+    expect(await f.passesOf(f.asAlpha, id)).toEqual([]);
     expect((await f.admin(cancel.replace("pictures", "holograms"), {})).status).toBe(404);
   });
 
@@ -413,6 +435,24 @@ describe("a source its host reads by content", () => {
     const late = await f.passPage(f.asAlpha, id, first!, [f.picture(id)], epoch);
     expect(late.body).toMatchObject({ rejected: true, reason: "content-pass" });
     expect((await f.passesOf(f.asAlpha, id))[0]).toEqual(second);
+  });
+
+  test("a stopped PDFs pass is forgotten, since PDFs are never offered", () => {
+    const f = fixture();
+    const id = f.seed(MAIL);
+    requestContentPass(db, id, [f.alpha.id], "pdfs");
+    expect(cancelContentPass(db, id, "pdfs")).toBe(true);
+    expect(listContentPasses(db, id)).toEqual([]);
+  });
+
+  test("a paused source says its pass waits for it", async () => {
+    const f = fixture();
+    const id = f.seed(MAIL);
+    updateSource(db, SourceId(id), { enabled: false });
+    await f.resync(id, { mode: "in-place", content: "pictures" });
+    expect((await f.admin("/admin/image-search")).body.olderPictures).toMatchObject([
+      { state: "waiting", paused: true },
+    ]);
   });
 
   test("a run that a newer sync replaced cannot move the pass", async () => {

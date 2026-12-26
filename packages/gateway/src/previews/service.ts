@@ -163,7 +163,7 @@ export class DocumentPreviewService {
     upload: PreviewUpload,
     auth: PreviewUploadAuth,
     requestHost: string,
-  ): Promise<{ stored: true; preview: DocumentPreviewRef }> {
+  ): Promise<{ stored: true; storedAt: string; preview: DocumentPreviewRef }> {
     enforceWriteScopeForSource(auth.scopes, upload.sourceId);
     assertExternalDocumentWrite(upload.sourceId);
     const caller = { deviceId: auth.deviceId ?? null };
@@ -204,7 +204,7 @@ export class DocumentPreviewService {
       throw new HttpError(404, "PREVIEW_DOCUMENT_NOT_FOUND", "No such document");
     }
     log.debug(`Stored a ${meta.byteLength}-byte preview for ${target.id}`);
-    return { stored: true, preview: previewRef(meta) };
+    return { stored: true, storedAt: meta.storedAt, preview: previewRef(meta) };
   }
 
   /**

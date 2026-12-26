@@ -19,6 +19,10 @@ export const olderPictures = z.looseObject({
   state: z.string(),
   seen: z.number().default(0),
   added: z.number().default(0),
+  /** How many could not be read. */
+  failed: z.number().default(0),
+  /** The source is paused, so nothing goes on until it is resumed. */
+  paused: z.boolean().nullish(),
   note: z.string().nullish(),
 });
 type Pass = z.infer<typeof olderPictures>;
@@ -78,16 +82,16 @@ export class OlderPictures extends Model {
     const { sourceId, state } = pass;
     const { name, icon } = sourceIdentity(this.#app, sourceId);
     const active = ACTIVE.has(state);
+    const unread = active ? 0 : pass.failed;
+    const finished = state === "done" && unread === 0;
+    const startable = !active && !finished;
     const lines = [
       accountOf(this.#app, sourceId),
       this.#progress(pass),
+      unread > 0 && `${this.#pictures(unread)} could not be fetched.`,
       // What to know before starting, said again only when it can be started again.
-      !active &&
-        state !== "done" &&
-        (pass.narrow === false || pass.note === "whole-source") &&
-        WHOLE_SOURCE,
-      !active &&
-        state !== "done" &&
+      startable && (pass.narrow === false || pass.note === "whole-source") && WHOLE_SOURCE,
+      startable &&
         pass.note === "may-miss-expired" &&
         "Pictures the service no longer keeps cannot be fetched.",
     ].filter(Boolean);
@@ -98,17 +102,19 @@ export class OlderPictures extends Model {
       ...(lines.length > 0 ? { subtitle: lines.join("\n") } : {}),
       icon,
       trailing: active
-        ? ui.button({
+        ? // A source read as a whole cannot be stopped halfway.
+          pass.narrow !== false &&
+          ui.button({
             name: `older-pictures-stop-${sourceId}`,
             title: "Stop",
             tooltip: `Stop including older pictures from ${name}`,
             busy,
             onActivate: () => void this.#stop(sourceId),
           })
-        : state !== "done" &&
+        : startable &&
           ui.button({
             name: `older-pictures-start-${sourceId}`,
-            title: state === "failed" ? "Try Again" : "Include Older Pictures",
+            title: state === "offered" ? "Include Older Pictures" : "Try Again",
             tooltip: `Include older pictures from ${name}`,
             busy,
             onActivate: () => void this.#start(sourceId),
@@ -116,17 +122,21 @@ export class OlderPictures extends Model {
     });
   }
 
-  #progress({ state, seen, added }: Pass): string | undefined {
-    const { formats } = this.#app;
-    const pictures = (count: number): string =>
-      `${formats.number(count)} ${count === 1 ? "picture" : "pictures"}`;
+  #pictures(count: number): string {
+    return `${this.#app.formats.number(count)} ${count === 1 ? "picture" : "pictures"}`;
+  }
+
+  #progress({ state, seen, added, paused }: Pass): string | undefined {
+    if (paused && ACTIVE.has(state)) {
+      return "The source is paused. This continues when you resume it.";
+    }
     switch (state) {
       case "waiting":
         return "Waiting to start";
       case "running":
-        return `${pictures(seen)} checked, ${formats.number(added)} added`;
+        return `${this.#pictures(seen)} checked, ${this.#app.formats.number(added)} added`;
       case "done":
-        return `Done. ${pictures(added)} added.`;
+        return `Done. ${this.#pictures(added)} added.`;
       case "failed":
         return "It stopped before the end. What it brought stays.";
       default:

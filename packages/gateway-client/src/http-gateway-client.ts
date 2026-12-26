@@ -809,8 +809,11 @@ export class HttpGatewayClient implements GatewayClient {
       return { outcome: "transient", reason: toErrorMessage(err) };
     }
     if (res.ok) {
-      await res.body?.cancel().catch(() => {});
-      return { outcome: "stored" };
+      const body = (await res.json().catch(() => null)) as { storedAt?: unknown } | null;
+      return {
+        outcome: "stored",
+        ...(typeof body?.storedAt === "string" ? { storedAt: body.storedAt } : {}),
+      };
     }
     const code = await res
       .json()

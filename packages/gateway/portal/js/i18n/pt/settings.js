@@ -819,6 +819,8 @@ export const settings = {
   "settings.models.older.running": { one: "{seen} imagem verificada, {added} adicionadas", other: "{seen} imagens verificadas, {added} adicionadas" },
   "settings.models.older.done": { one: "Concluído. {added} imagem adicionada.", other: "Concluído. {added} imagens adicionadas." },
   "settings.models.older.failed": "Parou antes do fim. O que foi buscado permanece.",
+  "settings.models.older.unreadable": { one: "Não foi possível buscar {failed} imagem.", other: "Não foi possível buscar {failed} imagens." },
+  "settings.models.older.paused": "A fonte está pausada. Isso continua quando você retomar.",
   "settings.models.older.again": "Tentar novamente",
   "settings.models.older.stop": "Parar",
   "settings.models.older.stopAria": "Parar de incluir imagens mais antigas de {source}",

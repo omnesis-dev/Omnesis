@@ -6,3 +6,5 @@ export const KEEPS_EVERYTHING =
   "Nothing is deleted. What can no longer be fetched keeps what Omnesis already read from it.";
 /** For a source that cannot find those without reading everything. */
 export const WHOLE_SOURCE = "The whole source is read again. This can take long.";
+/** For a service that drops files after a while. */
+export const MAY_MISS = "Files the service no longer keeps cannot be fetched.";

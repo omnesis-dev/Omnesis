@@ -1507,7 +1507,10 @@ export class SourceSyncRunner {
             prepare: (documents) => this.documentsWithIngestionContext(documents)!,
           });
           if (stoppedOnLostLease()) return;
-          if (unfinished) this.unfinishedPasses.add(source.id);
+          // One asked for while these ran is read by a sync that follows at once.
+          if (unfinished || this.registry.takeAskedDuringSync(source.id)) {
+            this.unfinishedPasses.add(source.id);
+          }
         }
       }
 

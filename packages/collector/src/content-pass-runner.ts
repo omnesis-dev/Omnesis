@@ -148,7 +148,7 @@ export class ContentPassRunner {
         this.report(source, pass, total, "stopped");
         return "finished";
       }
-      const copies = (await this.previews?.settlePage?.(source.id, signal)) ?? {
+      const copies = (await this.previews?.settlePage?.(source.id, signal, pass.requestedAt)) ?? {
         stored: [],
         deferred: [],
       };

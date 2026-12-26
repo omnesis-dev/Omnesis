@@ -64,6 +64,8 @@ export interface StoredPreviewMeta {
   capturedAt: string;
   byteLength: number;
   etag: string;
+  /** Since when these very bytes are kept: storing them again does not move it. */
+  storedAt: string;
 }
 
 /** The `preview` field documents carry on the wire. */
@@ -101,6 +103,7 @@ interface MetaRow {
   captured_at: string;
   byte_length: number;
   etag: string;
+  stored_at: string;
 }
 
 interface DeletedRow {
@@ -109,7 +112,7 @@ interface DeletedRow {
 }
 
 const META_COLUMNS =
-  "document_id, source_id, content_type, width, height, captured_at, byte_length, etag";
+  "document_id, source_id, content_type, width, height, captured_at, byte_length, etag, stored_at";
 
 /** The wire reference for a stored preview. */
 export function previewRef(meta: StoredPreviewMeta): DocumentPreviewRef {
@@ -175,6 +178,7 @@ export class DocumentPreviewStore {
   put(input: PutPreviewInput): StoredPreviewMeta {
     const etag = `"${createHash("sha256").update(input.bytes).digest("hex").slice(0, 32)}"`;
     const replaced = this.describe(input.documentId);
+    const storedAt = replaced?.etag === etag ? replaced.storedAt : new Date().toISOString();
     this.db
       .prepare(
         `INSERT INTO document_previews
@@ -201,7 +205,7 @@ export class DocumentPreviewStore {
         input.capturedAt,
         input.bytes.byteLength,
         etag,
-        new Date().toISOString(),
+        storedAt,
         Buffer.from(input.bytes.buffer, input.bytes.byteOffset, input.bytes.byteLength),
       );
     const meta: StoredPreviewMeta = {
@@ -213,6 +217,7 @@ export class DocumentPreviewStore {
       capturedAt: input.capturedAt,
       byteLength: input.bytes.byteLength,
       etag,
+      storedAt,
     };
     if (replaced) this.tally(replaced.sourceId, -1, -replaced.byteLength);
     this.tally(meta.sourceId, 1, meta.byteLength);
@@ -386,6 +391,7 @@ function toMeta(row: MetaRow): StoredPreviewMeta {
     capturedAt: row.captured_at,
     byteLength: row.byte_length,
     etag: row.etag,
+    storedAt: row.stored_at,
   };
 }
 

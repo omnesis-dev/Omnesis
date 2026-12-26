@@ -224,7 +224,7 @@ describe("image search", () => {
       ...more,
     });
     const passes = (...olderPictures: object[]) => state({ olderPictures });
-    withImages(passes(older(PHOTOS, { narrow: false }), older(MAIL, { note: "may-miss-expired" })));
+    withImages(passes(older(PHOTOS, {}), older(MAIL, { note: "may-miss-expired" })));
     const resync = `/admin/sources/${PHOTOS}/resync`;
     const cancel = `/admin/sources/${PHOTOS}/content-passes/pictures/cancel`;
     const running = older(PHOTOS, { state: "running", seen: 1200, added: 1 });
@@ -237,9 +237,6 @@ describe("image search", () => {
     const { ui, page } = await open();
     await page();
     expect(ui.get("older-pictures").props.description).toContain("Nothing is deleted.");
-    expect(ui.get(`older-pictures-${PHOTOS}`).props.subtitle).toContain(
-      "The whole source is read again. This can take long.",
-    );
     expect(ui.get(`older-pictures-${MAIL}`).props.subtitle).toBe(
       "Pictures the service no longer keeps cannot be fetched.",
     );
@@ -258,6 +255,31 @@ describe("image search", () => {
     await ui.act(`older-pictures-stop-${PHOTOS}`);
     expect(tests.library.to("POST", cancel)).toHaveLength(1);
     expect(ui.get(`older-pictures-start-${PHOTOS}`).props.title).toMatch(/^Try again$/i);
+  });
+
+  it("says what a source could not read, what waits, and what cannot be stopped", async () => {
+    const at = (id: string, more: object) => ({ sourceId: `mail:${id}@example.com`, ...more });
+    withImages(
+      state({
+        olderPictures: [
+          at("whole", { state: "offered", narrow: false }),
+          at("reading", { state: "running", narrow: false }),
+          at("paused", { state: "waiting", paused: true }),
+          at("unread", { state: "done", added: 33, failed: 17 }),
+          at("finished", { state: "done", added: 1 }),
+        ],
+      }),
+    );
+    const { ui, page } = await open();
+    await page();
+    const row = (id: string) => `mail:${id}@example.com`;
+    const subtitle = (id: string) => ui.get(`older-pictures-${row(id)}`).props.subtitle;
+    expect(subtitle("whole")).toBe("The whole source is read again. This can take long.");
+    expect(ui.find(`older-pictures-stop-${row("reading")}`)).toBeUndefined();
+    expect(subtitle("paused")).toBe("The source is paused. This continues when you resume it.");
+    expect(subtitle("unread")).toBe("Done. 33 pictures added.\n17 pictures could not be fetched.");
+    expect(ui.get(`older-pictures-start-${row("unread")}`).props.title).toMatch(/^Try again$/i);
+    expect(ui.find(`older-pictures-start-${row("finished")}`)).toBeUndefined();
   });
 
   it("says when older pictures could not be started", async () => {

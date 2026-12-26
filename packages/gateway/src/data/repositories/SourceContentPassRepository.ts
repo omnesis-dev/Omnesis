@@ -313,15 +313,23 @@ export function commitContentPass(db: Db, commit: ContentPassCommit): boolean {
 }
 
 /**
- * Stop a source's pass, or set an offer or a finished pass aside. What it
- * already stored stays. Returns whether there was one.
+ * Stop a source's pass that is waiting or running. What it already stored
+ * stays. Pictures go back to being offered, since some still have no copy.
+ * Returns whether there was one to stop.
  */
 export function cancelContentPass(db: Db, sourceId: string, content: ResyncContent): boolean {
-  return (
-    db
-      .prepare("DELETE FROM source_content_passes WHERE source_id = ? AND content = ?")
-      .run(sourceId, content).changes > 0
-  );
+  const live = "source_id = ? AND content = ? AND state IN ('waiting', 'running')";
+  const stop =
+    content === "pictures"
+      ? db.prepare(
+          `UPDATE source_content_passes SET
+             state = 'offered', cursor = NULL, cursor_device_id = NULL, whole = 0,
+             requested_at = NULL, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
+             seen = 0, added = 0, failed = 0
+           WHERE ${live}`,
+        )
+      : db.prepare(`DELETE FROM source_content_passes WHERE ${live}`);
+  return stop.run(sourceId, content).changes > 0;
 }
 
 /** Forget the passes of a wiped source, or of one of its streams. */

@@ -121,6 +121,31 @@ describe("PreviewOutbox", () => {
     expect(outbox.pending).toBe(1);
   });
 
+  test("a copy the gateway had before the moment asked about is not named as stored since", async () => {
+    const since = "2026-01-15T10:00:00.000Z";
+    const storedAt: Record<string, string | undefined> = {
+      before: "2026-01-15T09:59:59.000Z",
+      after: "2026-01-15T10:00:01.000Z",
+      "older-gateway": undefined,
+    };
+    const outbox = new PreviewOutbox({
+      uploader: {
+        putDocumentPreview: async ({ externalId }) => ({
+          outcome: "stored",
+          storedAt: storedAt[externalId],
+        }),
+      },
+    });
+    const offers = Object.keys(storedAt).map((externalId) =>
+      outbox.sinkFor(SOURCE).offer({ externalId, render: async () => image }),
+    );
+    expect(await outbox.settlePage(SOURCE.sourceId, new AbortController().signal, since)).toEqual({
+      stored: ["after", "older-gateway"],
+      deferred: [],
+    });
+    expect(await Promise.all(offers)).toEqual(["stored", "stored", "stored"]);
+  });
+
   test("an aborted wait counts what is still on its way as deferred", async () => {
     const outbox = new PreviewOutbox({
       uploader: { putDocumentPreview: () => new Promise(() => {}) },
@@ -245,7 +270,7 @@ describe("PreviewOutbox", () => {
   test("refused and not-found answers pass through", async () => {
     const { uploader } = scriptedUploader((upload) =>
       upload.externalId === "a"
-        ? { outcome: "refused", status: 409, code: "SOURCE_REJECTED" }
+        ? { outcome: "refused", status: 410, code: "PREVIEW_SUPPRESSED" }
         : { outcome: "not-found" },
     );
     const outbox = new PreviewOutbox({ uploader });
@@ -254,6 +279,20 @@ describe("PreviewOutbox", () => {
     const missing = sink.offer({ externalId: "b", render: async () => image });
     outbox.release(SOURCE.sourceId);
     expect(await Promise.all([refused, missing])).toEqual(["refused", "not-found"]);
+  });
+
+  test("a copy sent while its source is paused is wanted again", async () => {
+    const { uploader } = scriptedUploader(() => ({
+      outcome: "refused",
+      status: 409,
+      code: "SOURCE_REJECTED",
+    }));
+    const outbox = new PreviewOutbox({ uploader });
+    void outbox.sinkFor(SOURCE).offer({ externalId: "a", render: async () => image });
+    expect(await outbox.settlePage(SOURCE.sourceId, new AbortController().signal)).toEqual({
+      stored: [],
+      deferred: ["a"],
+    });
   });
 
   test("a gateway client without uploads defers and pauses the source", async () => {

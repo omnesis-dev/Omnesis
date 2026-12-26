@@ -24,6 +24,10 @@ export interface OlderPictures {
   state: ContentPassState;
   seen: number;
   added: number;
+  /** Pictures the pass could not read. */
+  failed: number;
+  /** The source is paused, so a pass goes on only once it is resumed. */
+  paused?: true;
   note?: ResyncContentNote;
 }
 

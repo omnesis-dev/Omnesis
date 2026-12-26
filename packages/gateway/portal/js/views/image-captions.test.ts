@@ -317,6 +317,27 @@ describe.each([ROLE, "image-embedder"])("Older pictures on the page of %s", (rol
     expect(button("Try again", failed)).toBeTruthy();
   });
 
+  it("says how many could not be read, and lets them be asked for again", async () => {
+    api.getImageSearch.mockResolvedValue(search({ olderPictures: [older({ state: "done", added: 33, failed: 17 })] }));
+    await open(role);
+    expect(section().textContent).toContain("Done. 33 pictures added.");
+    expect(section().textContent).toContain("17 pictures could not be fetched.");
+    await click("Try again");
+    expect(api.resyncSource).toHaveBeenCalledOnce();
+  });
+
+  it("says a paused source goes on later, and offers no stop for a source read as a whole", async () => {
+    api.getImageSearch.mockResolvedValue(search({ olderPictures: [
+      older({ state: "waiting", paused: true }), older({ sourceId: "example-files:maya", state: "running", narrow: false }),
+    ] }));
+    await open(role);
+    const [paused, whole] = section().querySelectorAll("li");
+    expect(paused.textContent).toContain("The source is paused. This continues when you resume it.");
+    expect(paused.textContent).not.toContain("Waiting to start");
+    expect(button("Stop", paused)).toBeTruthy();
+    expect(whole.querySelector("button")).toBeNull();
+  });
+
   it("shows a refusal and keeps the row", async () => {
     api.getImageSearch.mockResolvedValue(search({ olderPictures: [older()] }));
     api.resyncSource.mockRejectedValue(new Error("offline"));

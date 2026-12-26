@@ -753,8 +753,8 @@ export function mountSourceRoutes(app: RouteApp, deps: AdminRoutesDeps): void {
     },
   );
 
-  // Stop a content pass (a resync limited to pictures or PDFs), or set its
-  // offer aside. What it already stored stays.
+  // Stop a content pass (a resync limited to pictures or PDFs). What it
+  // already stored stays, and pictures are offered again.
   app.post("/admin/sources/:id/content-passes/:content/cancel", scope.admin(), async (c) => {
     const id = SourceId(c.req.param("id"));
     assertMutableSource(id);

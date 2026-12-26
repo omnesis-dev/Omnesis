@@ -19,6 +19,9 @@ export const sources = {
   "sources.resync.picturesBody": "Reads pictures in {label} again and adds the ones that are missing.",
   "sources.resync.pdfsTitle": "Only PDFs",
   "sources.resync.pdfsBody": "Reads PDFs in {label} again and adds the text that is missing.",
+  "sources.resync.mayMiss": "Files the service no longer keeps cannot be fetched.",
+  "sources.pass.running": "{seen} checked, {added} added",
+  "sources.pass.stopAria": "Stop “{content}” for {source}",
 
   "sources.notices.problem": { one: "{count} problem", other: "{count} problems" },
   "sources.notices.warning": { one: "{count} warning", other: "{count} warnings" },
@@ -177,6 +180,7 @@ export const sources = {
   "sources.resyncNote.sentTo": "sent to {names}",
   "sources.resyncNote.restarting": "restarting the sync in flight on {names}",
   "sources.resyncNote.alreadySyncing": { one: "{names} was already syncing", other: "{names} were already syncing" },
+  "sources.resyncNote.afterSync": "it starts on {names} once the sync in progress ends",
   "sources.resyncNote.paused": "the source is paused on {names}; it re-syncs when resumed",
   "sources.resyncNote.headStarted": "Resync {verdicts}",
   "sources.resyncNote.headSkipped": "Resync skipped; {verdicts}",

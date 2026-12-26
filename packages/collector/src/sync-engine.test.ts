@@ -2665,7 +2665,11 @@ describe("SyncEngine content passes", () => {
 
   /** A gateway that holds passes beside the sync state, as the real one does. */
   class PassGateway extends MockGateway {
-    passes: Array<{ content: "pictures"; requestedAt: string; cursor: SyncCursor | null }> = [];
+    passes: Array<{
+      content: "pictures" | "pdfs";
+      requestedAt: string;
+      cursor: SyncCursor | null;
+    }> = [];
     passDocuments: string[] = [];
 
     override async getSyncState(sourceId: string): Promise<SyncState | null> {
@@ -2681,12 +2685,12 @@ describe("SyncEngine content passes", () => {
 
     async commitContentPass(
       _sourceId: string,
-      _content: string,
+      content: string,
       page: { outcome: string; cursor?: SyncCursor },
     ) {
-      const [pass] = this.passes;
+      const pass = this.passes.find((held) => held.content === content);
       if (!pass) return false;
-      if (page.outcome === "done") this.passes = [];
+      if (page.outcome === "done") this.passes = this.passes.filter((held) => held !== pass);
       else pass.cursor = page.cursor ?? pass.cursor;
       return true;
     }
@@ -2785,6 +2789,27 @@ describe("SyncEngine content passes", () => {
     granted = true;
     await engine.syncSource(source);
     expect(order).toEqual(["sync-1", "sync-2", "sync-3", "pass"]);
+  });
+
+  test("a pass asked for while another pass runs is read by a sync that follows at once", async () => {
+    const gateway = new PassGateway();
+    gateway.passes = [{ ...PASS }];
+    const engine = new SyncEngine(gateway);
+    const order: string[] = [];
+    const source = passSource(order);
+    source.narrowContents = ["pictures", "pdfs"];
+    const read = source.instance.syncContent!;
+    source.instance.syncContent = async (...args) => {
+      const page = await read(...args);
+      if (order.filter((step) => step === "pass").length === 1) {
+        gateway.passes.push({ ...PASS, content: "pdfs" });
+        expect(engine.triggerSync(source.id).skipped).toEqual([source.id]);
+      }
+      return page;
+    };
+    engine.registerProvider(makeProvider("test", true, [source]));
+    await engine.syncSource(source);
+    await vi.waitFor(() => expect(order.filter((step) => step === "pass")).toHaveLength(2));
   });
 
   test("a failing pass does not fail the sync", async () => {

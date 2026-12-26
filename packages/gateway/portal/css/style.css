@@ -10218,6 +10218,21 @@ div.source-activity-popover-link:hover {
   color: var(--text-secondary);
 }
 
+.source-content-pass {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin-top: 6px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-secondary);
+}
+
+.source-content-pass strong {
+  font-weight: 600;
+}
+
 /* Member picker modal — the device list between title and actions. */
 .member-picker-list {
   display: flex;
