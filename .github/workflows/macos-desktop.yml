@@ -215,7 +215,13 @@ jobs:
           ditto -c -k --keepParent "$RUNNER_TEMP/desktop-development/Omnesis.app" "$RUNNER_TEMP/Omnesis-development-unsigned.zip"
           cp macos-experimental/UNSIGNED-BUILD.md "$RUNNER_TEMP/UNSIGNED-BUILD.md"
           package_phase complete
+      # Hosted runners occasionally lose DNS for a moment (ENOTFOUND creating the
+      # artifact) after hours of passing work. The first attempt may fail; the
+      # retry below runs only then, replaces any partly created artifact, and
+      # fails the job if it fails too.
       - name: Upload unsigned build input (requires local signing)
+        id: unsigned-upload
+        continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: macos-desktop-unsigned-${{ matrix.arch }}
@@ -224,6 +230,20 @@ jobs:
             ${{ runner.temp }}/Omnesis-development-unsigned.zip
             ${{ runner.temp }}/UNSIGNED-BUILD.md
           retention-days: 7
+      - name: Wait before retrying the unsigned build upload
+        if: ${{ steps.unsigned-upload.outcome == 'failure' }}
+        run: sleep 30
+      - name: Retry unsigned build input upload
+        if: ${{ steps.unsigned-upload.outcome == 'failure' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: macos-desktop-unsigned-${{ matrix.arch }}
+          path: |
+            ${{ runner.temp }}/Omnesis-unsigned.zip
+            ${{ runner.temp }}/Omnesis-development-unsigned.zip
+            ${{ runner.temp }}/UNSIGNED-BUILD.md
+          retention-days: 7
+          overwrite: true
       - name: Upload native renders and test results
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
