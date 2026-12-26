@@ -29,6 +29,7 @@ struct ModelsView: View {
     @State private var loading = true
     @State private var loadError: Error?
     @State private var overviewRefreshGate = ModelOverviewRefreshGate()
+    @State private var pictureWork: PictureWork?
 
     /// Preview-only flag: when true, `.task` never reaches the gateway, so a
     /// seeded snapshot renders deterministically. Always false in production.
@@ -72,6 +73,7 @@ struct ModelsView: View {
             .refreshable { await load() }
             .task(id: ModelsPollingLifetime(active: scenePhase == .active, client: store.admin.map(ObjectIdentifier.init))) {
                 guard !isPreview, scenePhase == .active, store.admin != nil else { return }
+                if pictureWork == nil { pictureWork = PictureWork { store.admin } }
                 await overviewRefreshGate.refreshWhileVisible(
                     load: { await load() },
                     interval: { overview?.activeDownloads.isEmpty == false ? .seconds(1) : .seconds(15) },
@@ -99,6 +101,8 @@ struct ModelsView: View {
                 overview: overview,
                 system: system,
                 imageSearch: store.statusSnapshot?.imageSearch,
+                imageDescriptions: store.statusSnapshot?.imageCaptions,
+                pictureWork: pictureWork,
                 onAssign: { role, option in try await assign(role: role, option: option) },
                 onClear: { role in try await clear(role: role) },
                 onSaveBehavior: { role, assignment, values, expectedValues in
@@ -260,7 +264,8 @@ struct ModelsView: View {
         }) else { return }
         guard !Task.isCancelled, store.admin === client else { return }
         overview = fresh
-        if store.statusSnapshot?.imageSearch?.state == .indexing { await store.refreshGatewayStats() }
+        let status = store.statusSnapshot
+        if status?.imageSearch?.state == .indexing || status?.imageCaptions?.state == .describing { await store.refreshGatewayStats() }
     }
 }
 
@@ -276,6 +281,7 @@ enum ModelCapabilityIcon {
         case "bot": "bubble.left.and.text.bubble.right"
         case "shield-check": "checkmark.shield"
         case "image": "photo"
+        case "captions": "captions.bubble"
         case "mic": "mic"
         case "scan-text": "doc.text.viewfinder"
         case "scan-search": "magnifyingglass"

@@ -45,7 +45,7 @@ struct TaskDocumentsList: View {
     private func row(_ document: TaskDocument) -> some View {
         HStack(spacing: 6) {
             if let store {
-                SourceIconView(sourceId: document.sourceId, store: store, size: 14)
+                DocumentIcon(documentId: document.id, sourceId: document.sourceId, store: store, size: 14, pictureSize: 24)
             }
             Text(document.title.isEmpty ? "Untitled document" : document.title)
                 .font(.footnote)

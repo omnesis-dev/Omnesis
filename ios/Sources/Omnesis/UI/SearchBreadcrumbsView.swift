@@ -25,16 +25,54 @@ struct SearchBreadcrumbsView: View {
                         .fixedSize()
                         .frame(width: 12, alignment: .leading)
                         .accessibilityHidden(true)
-                    BreadcrumbRichText(fact: fact, store: store) { selectedDocument = $0 }
+                    BreadcrumbFactText(fact: fact, store: store) { selectedDocument = $0 }
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .padding(.leading, CGFloat(fact.depth) * 16)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .documentPictures(for: facts.flatMap { $0.links.map(\.documentId) })
         .accessibilityIdentifier("search.breadcrumbs")
         .navigationDestination(item: $selectedDocument) { id in
             DocumentDetailView(documentId: id)
+        }
+    }
+}
+
+/// One fact, with the pictures of the documents it names once they are loaded.
+@available(iOS 17.0, *)
+private struct BreadcrumbFactText: View {
+    @Environment(\.documentPictures) private var pictures
+    @Environment(\.documentPreviewSource) private var sourceOverride
+    let fact: SearchBreadcrumbFact
+    let store: AppStore
+    let onOpen: (String) -> Void
+    @State private var images: [String: UIImage] = [:]
+
+    var body: some View {
+        BreadcrumbRichText(fact: fact, store: store, pictures: shown, onOpen: onOpen)
+            .task(id: previews) { await load() }
+    }
+
+    private var previews: [String: DocumentPreview] {
+        let linked = Set(fact.links.map(\.documentId))
+        return pictures.previews.filter { linked.contains($0.key) }
+    }
+
+    /// The loaded pictures, with those another view already decoded.
+    private var shown: [String: UIImage] {
+        let cached = previews.compactMapValues {
+            DocumentPreviewImageCache.shared.image(for: $0, maxPixelSize: DocumentPreviewPixelSize.thumbnail)
+        }
+        return cached.merging(images) { _, loaded in loaded }
+    }
+
+    private func load() async {
+        let gatewaySource: (any DocumentPreviewImageSource)? = store.search?.previews
+        guard let source = sourceOverride ?? gatewaySource else { return }
+        for (id, preview) in previews where images[id] == nil {
+            images[id] = await source.image(for: preview, maxPixelSize: DocumentPreviewPixelSize.thumbnail)
         }
     }
 }
@@ -43,6 +81,8 @@ struct SearchBreadcrumbsView: View {
 private struct BreadcrumbRichText: UIViewRepresentable {
     let fact: SearchBreadcrumbFact
     let store: AppStore
+    /// By document id; a document without one shows its source's icon.
+    let pictures: [String: UIImage]
     let onOpen: (String) -> Void
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.colorScheme) private var colorScheme
@@ -82,9 +122,15 @@ private struct BreadcrumbRichText: UIViewRepresentable {
             case .document(let document):
                 let start = text.length
                 let attachment = NSTextAttachment()
-                attachment.image = icon(document.sourceId)
-                let size = font.capHeight
-                attachment.bounds = CGRect(x: 0, y: (font.capHeight - size) / 2, width: size, height: size)
+                if let picture = pictures[document.documentId] {
+                    // As tall as the line, so a picture never makes the line taller.
+                    attachment.image = Self.squared(picture)
+                    let side = font.ascender - font.descender
+                    attachment.bounds = CGRect(x: 0, y: font.descender, width: side, height: side)
+                } else {
+                    attachment.image = icon(document.sourceId)
+                    attachment.bounds = CGRect(x: 0, y: 0, width: font.capHeight, height: font.capHeight)
+                }
                 text.append(NSAttributedString(attachment: attachment))
                 text.append(NSAttributedString(string: "\u{00A0}\(document.displayTitle)", attributes: attributes))
                 if let url = SearchBreadcrumbNavigation.url(documentId: document.documentId) {
@@ -127,6 +173,17 @@ private struct BreadcrumbRichText: UIViewRepresentable {
         case .accessibility4: .accessibilityExtraExtraLarge
         case .accessibility5: .accessibilityExtraExtraExtraLarge
         @unknown default: .large
+        }
+    }
+
+    /// The middle of the picture, cropped square with rounded corners.
+    private static func squared(_ picture: UIImage) -> UIImage {
+        let side: CGFloat = 60
+        let scale = side / max(min(picture.size.width, picture.size.height), 1)
+        let size = CGSize(width: picture.size.width * scale, height: picture.size.height * scale)
+        return UIGraphicsImageRenderer(size: CGSize(width: side, height: side)).image { _ in
+            UIBezierPath(roundedRect: CGRect(x: 0, y: 0, width: side, height: side), cornerRadius: side / 5).addClip()
+            picture.draw(in: CGRect(origin: CGPoint(x: (side - size.width) / 2, y: (side - size.height) / 2), size: size))
         }
     }
 

@@ -2661,13 +2661,8 @@ public final class AppStore {
     }
 
     @discardableResult
-    public func resync(
-        sourceId: String,
-        mode: SourceResyncMode,
-        deviceId: String? = nil
-    ) async throws
-        -> SourceActionAnswer? {
-        try await adminCoord.resync(sourceId: sourceId, mode: mode, deviceId: deviceId)
+    func resync(sourceId: String, _ request: SourceResyncRequest) async throws -> SourceActionAnswer? {
+        try await adminCoord.resync(sourceId: sourceId, request)
     }
 
     /// Groups the source list by type for display — mirrors how the

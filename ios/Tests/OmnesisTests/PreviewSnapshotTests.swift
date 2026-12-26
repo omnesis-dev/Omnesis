@@ -4150,7 +4150,7 @@ final class PreviewSnapshotTests: XCTestCase {
                 modes: SourceResyncMode.allCases,
                 brainNote: brainNote,
                 initialMode: initial,
-                onConfirm: { _, _ in }
+                onConfirm: { _ in }
             )
         }
         let size = CGSize(width: 393, height: 480)

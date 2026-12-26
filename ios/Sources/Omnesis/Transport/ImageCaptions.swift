@@ -1,0 +1,137 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import Foundation
+
+/// What a model wrote about the picture a document is. It is the model's
+/// reading, never part of the document's own text.
+public struct DocumentCaption: Decodable, Hashable, Sendable {
+    public let text: String
+    public let model: String
+    public let createdAt: String?
+
+    public init(text: String, model: String, createdAt: String? = nil) {
+        self.text = text
+        self.model = model
+        self.createdAt = createdAt
+    }
+
+    private enum CodingKeys: String, CodingKey { case text, model, createdAt }
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        text = try values.decode(String.self, forKey: .text)
+        model = values.lenient(String.self, forKey: .model) ?? ""
+        createdAt = values.lenient(String.self, forKey: .createdAt)
+    }
+
+    /// Who wrote it, and how far to trust it.
+    public var attribution: String {
+        model.isEmpty
+            ? String(localized: "Written by AI. It can be wrong.")
+            : String(localized: "Written by AI (\(model)). It can be wrong.")
+    }
+}
+
+extension KeyedDecodingContainer {
+    /// The optional `caption` block: absent from an older gateway and from a
+    /// document nothing described, and nil rather than a failed document when
+    /// it cannot be read or says nothing.
+    func decodeDocumentCaption(forKey key: Key) -> DocumentCaption? {
+        guard let caption = lenient(DocumentCaption.self, forKey: key) else { return nil }
+        return caption.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : caption
+    }
+}
+
+/// Image descriptions on the gateway, as `GET /status` and
+/// `GET /admin/image-captions` report them. A gateway that cannot write them
+/// reports nothing, so the block's presence says the feature is there.
+public struct ImageCaptionsStatus: Decodable, Equatable, Sendable {
+    public enum State: String, Sendable {
+        /// No model is chosen.
+        case off
+        /// The model still has pictures to describe.
+        case describing
+        case ready
+        /// A model is chosen but cannot be reached, or refused.
+        case unavailable
+    }
+
+    public let state: State
+    public let described: Int
+    /// The pictures that can be described.
+    public let images: Int
+    public let reason: String?
+    /// The fields below come from `GET /admin/image-captions` alone.
+    public let model: String?
+    /// Host name of the service the pictures go to, when they leave the gateway.
+    public let recipient: String?
+    public let describeExisting: Bool?
+    public let waiting: Int
+    public let failed: Int
+
+    public init(
+        state: State,
+        described: Int = 0,
+        images: Int = 0,
+        reason: String? = nil,
+        model: String? = nil,
+        recipient: String? = nil,
+        describeExisting: Bool? = nil,
+        waiting: Int = 0,
+        failed: Int = 0
+    ) {
+        self.state = state
+        self.described = described
+        self.images = images
+        self.reason = reason
+        self.model = model
+        self.recipient = recipient
+        self.describeExisting = describeExisting
+        self.waiting = waiting
+        self.failed = failed
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case state, described, images, reason, model, recipient, describeExisting, waiting, failed
+    }
+
+    /// A state this build does not know reads as `unavailable`: the feature is
+    /// there, and nothing is claimed about its progress.
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        state = try State(rawValue: values.decode(String.self, forKey: .state)) ?? .unavailable
+        described = values.lenient(Int.self, forKey: .described) ?? 0
+        images = values.lenient(Int.self, forKey: .images) ?? 0
+        reason = values.lenient(String.self, forKey: .reason)
+        model = values.lenient(String.self, forKey: .model)
+        recipient = values.lenient(String.self, forKey: .recipient)
+        describeExisting = values.lenient(Bool.self, forKey: .describeExisting)
+        waiting = values.lenient(Int.self, forKey: .waiting) ?? 0
+        failed = values.lenient(Int.self, forKey: .failed) ?? 0
+    }
+
+    /// Who else receives the pictures, or nil when they stay on the gateway's
+    /// machine.
+    public var recipientLine: String? {
+        guard let recipient else { return nil }
+        return String(localized: """
+        Your gateway sends the small copies to \(recipient), which writes a description of each picture.
+        """)
+    }
+
+    /// The one line that says how far the descriptions have got.
+    public var summary: String {
+        switch state {
+        case .off:
+            guard images > 0 else { return String(localized: "No pictures to describe yet.") }
+            return String(localized: "\(images.formatted()) pictures kept. Choose a model to describe them.")
+        case .describing:
+            return String(localized: "\(described.formatted()) of \(images.formatted()) pictures described")
+        case .ready:
+            return String(localized: "\(described.formatted()) pictures described")
+        case .unavailable:
+            return reason ?? String(localized: "Image descriptions are not working right now.")
+        }
+    }
+}

@@ -119,6 +119,7 @@ struct WatchFiringContent: View {
             delivery
             technical
         }
+        .documentPictures(for: documents.map(\.id))
         .groupedPage()
     }
 
@@ -366,7 +367,9 @@ private struct WatchFiringDocumentName: View {
 
     var body: some View {
         HStack(spacing: Theme.Spacing.sm) {
-            if let store { SourceIconView(sourceId: document.sourceId, store: store, size: 18) }
+            if let store {
+                DocumentIcon(documentId: document.id, sourceId: document.sourceId, store: store, size: 18, pictureSize: 30)
+            }
             Text(document.title.isEmpty ? String(localized: "Untitled") : document.title)
                 .foregroundStyle(Theme.textPrimary)
                 .lineLimit(2)

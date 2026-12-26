@@ -152,7 +152,7 @@ struct PhotoCopiesSettingsSection: View {
                 Text(String(localized: """
                 New photos will no longer be copied. If you delete the copies, photos can still be found by their text, \
                 but not by what they show. If you keep them, they stay searchable.
-                """))
+                """) + descriptionsNote)
             }
             .task(id: copies.isOn) { await followIndexing() }
         }
@@ -177,8 +177,13 @@ struct PhotoCopiesSettingsSection: View {
                 Button("Delete copies", role: .destructive) { Task { await copies.turnOff(deleteCopies: true) } }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text(String(localized: "Photos can still be found by their text, but not by what they show."))
+                Text(String(localized: "Photos can still be found by their text, but not by what they show.") + descriptionsNote)
             }
+    }
+
+    /// Descriptions are text and outlive the copies they were written from.
+    private var descriptionsNote: String {
+        store.statusSnapshot?.imageCaptions == nil ? "" : " " + PictureCopy.descriptionsStay
     }
 
     private var explanation: some View {

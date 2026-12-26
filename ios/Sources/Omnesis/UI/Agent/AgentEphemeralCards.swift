@@ -288,6 +288,7 @@ struct AgentEphemeralSearchCard: View {
                     .transition(.opacity)
             }
         }
+        .documentPictures(for: results.map(\.documentId))
         .task(id: lifecycleKey) { await runRotation() }
     }
 
@@ -363,7 +364,7 @@ struct AgentEphemeralSearchCard: View {
 
     private func resultRow(_ ref: AgentDocRef) -> some View {
         HStack(spacing: 6) {
-            SourceIconView(sourceId: ref.sourceId, store: store, size: 11)
+            DocumentIcon(documentId: ref.documentId, sourceId: ref.sourceId, store: store, size: 11, pictureSize: 17)
             Text(ref.title ?? "Untitled")
                 .scaledFont(size: 11)
                 .foregroundStyle(Theme.textSecondary)
@@ -454,6 +455,7 @@ struct AgentEphemeralTrailCard: View {
                     .transition(.opacity)
             }
         }
+        .documentPictures(for: docs.map(\.documentId))
         .task(id: lifecycleKey) { await runRotation() }
     }
 
@@ -525,7 +527,7 @@ struct AgentEphemeralTrailCard: View {
 
     private func docRow(_ doc: AgentTrailEventDoc) -> some View {
         HStack(spacing: 6) {
-            SourceIconView(sourceId: doc.sourceId, store: store, size: 11)
+            DocumentIcon(documentId: doc.documentId, sourceId: doc.sourceId, store: store, size: 11, pictureSize: 17)
             Text(doc.title.isEmpty ? "Untitled" : doc.title)
                 .scaledFont(size: 11)
                 .foregroundStyle(Theme.textSecondary)
@@ -615,6 +617,7 @@ struct AgentEphemeralDocumentCard: View {
                     .transition(.opacity)
             }
         }
+        .documentPictures(for: [docRef?.documentId].compactMap(\.self))
         .task(id: lifecycleKey) { await runRotation() }
     }
 
@@ -674,7 +677,7 @@ struct AgentEphemeralDocumentCard: View {
             ) {
                 if let ref = docRef {
                     HStack(spacing: 4) {
-                        SourceIconView(sourceId: ref.sourceId, store: store, size: 11)
+                        DocumentIcon(documentId: ref.documentId, sourceId: ref.sourceId, store: store, size: 11, pictureSize: 16)
                         Text(ref.title ?? "Untitled")
                             .scaledFont(size: 11)
                             .foregroundStyle(Theme.textMuted)
@@ -1281,6 +1284,7 @@ struct AgentEphemeralUrlLookupCard: View {
                     .transition(.opacity)
             }
         }
+        .documentPictures(for: items.compactMap { if case .ref(let ref) = $0 { ref.documentId } else { nil } })
         .task(id: lifecycleKey) { await runRotation() }
     }
 
@@ -1356,7 +1360,7 @@ struct AgentEphemeralUrlLookupCard: View {
         switch item {
         case .ref(let r):
             HStack(spacing: 6) {
-                SourceIconView(sourceId: r.sourceId, store: store, size: 11)
+                DocumentIcon(documentId: r.documentId, sourceId: r.sourceId, store: store, size: 11, pictureSize: 17)
                 Text(r.title ?? "Untitled")
                     .scaledFont(size: 11)
                     .foregroundStyle(Theme.textSecondary)

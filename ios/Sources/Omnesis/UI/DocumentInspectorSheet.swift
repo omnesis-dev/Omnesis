@@ -159,6 +159,7 @@ private struct TimelinePane: View {
     @State private var trail: DocumentEventTrail?
     @State private var loading = true
     @State private var loadError: Error?
+    @State private var pictures = DocumentPictures()
     /// Document tapped on the Timeline. The inspector hosts its own
     /// `NavigationStack`, so tapped documents push onto it.
     @State private var pushDocId: String?
@@ -202,6 +203,7 @@ private struct TimelinePane: View {
             .padding(.bottom, Theme.Spacing.lg)
         }
         .environment(\.openTrailDocument) { pushDocId = $0 }
+        .environment(\.documentPictures, pictures)
         .navigationDestination(item: $pushDocId) { id in
             DocumentDetailView(documentId: id)
         }
@@ -251,7 +253,11 @@ private struct TimelinePane: View {
         loading = true
         loadError = nil
         do {
-            trail = try await client.documentTrail(documentId)
+            let loaded = try await client.documentTrail(documentId)
+            // Before the rows show, so none of them grows under the reader. The
+            // timeline stands without them.
+            pictures = await (try? client.documentPictures(ids: loaded.events.pictureDocumentIds(related: true).sorted())) ?? pictures
+            trail = loaded
             loadError = nil
         } catch {
             loadError = error
@@ -795,6 +801,7 @@ private struct OutboundDocGraphRow: View {
                         .lineLimit(1)
                         .truncationMode(.middle)
                     Spacer()
+                    TrailingDocumentPicture(preview: ref.preview, side: 34)
                     Image(systemName: "chevron.right")
                         .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(Theme.textMuted)
@@ -844,7 +851,14 @@ private struct InboundDocGraphRow: View {
     var body: some View {
         wrap {
             HStack(spacing: 10) {
-                SourceIconView(sourceId: ref.sourceSourceId, store: store, size: 20)
+                DocumentIcon(
+                    documentId: ref.sourceDocId,
+                    sourceId: ref.sourceSourceId,
+                    store: store,
+                    size: 20,
+                    pictureSize: 34,
+                    preview: ref.preview
+                )
                 VStack(alignment: .leading, spacing: 2) {
                     Text(ref.sourceTitle.isEmpty ? "(untitled)" : ref.sourceTitle)
                         .scaledFont(size: 13, weight: .medium)
@@ -883,7 +897,14 @@ private struct NearDupGraphRow: View {
     var body: some View {
         wrap {
             HStack(spacing: 10) {
-                SourceIconView(sourceId: edge.otherSourceId, store: store, size: 20)
+                DocumentIcon(
+                    documentId: edge.otherDocId,
+                    sourceId: edge.otherSourceId,
+                    store: store,
+                    size: 20,
+                    pictureSize: 34,
+                    preview: edge.preview
+                )
                 VStack(alignment: .leading, spacing: 2) {
                     Text(edge.otherTitle.isEmpty ? "(untitled)" : edge.otherTitle)
                         .scaledFont(size: 13, weight: .medium)

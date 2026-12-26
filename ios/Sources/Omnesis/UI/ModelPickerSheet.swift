@@ -13,11 +13,17 @@ struct ModelPickerSheet: View {
     /// Host capacity, for the cautions beside a local model (nil = none).
     var system: SystemInfo?
     var imageSearch: ImageSearchStatus?
+    var imageDescriptions: ImageCaptionsStatus?
+    /// The gateway's work on the pictures it keeps, for the roles that use them.
+    var pictureWork: PictureWork?
     let currentlyConfigured: Bool
     var busy = false
     /// How the last change asked for on this sheet went.
     var outcome: ActionOutcome?
     var onPick: (ModelManagement.PickerOption) -> Void = { _ in }
+    /// Assign a model that describes pictures, and say whether it also
+    /// describes the ones already kept.
+    var onPickDescriber: (ModelManagement.PickerOption, Bool) -> Void = { _, _ in }
     var onClear: () -> Void = {}
     var onSaveBehavior: (String, ModelBehaviorValues, ModelBehaviorValues) async throws -> String = { _, _, _ in "" }
     var onInstall: (String) -> Void = { _ in }
@@ -39,6 +45,8 @@ struct ModelPickerSheet: View {
     /// A model outside the gateway's machine, waiting for the owner to agree
     /// to send it the small copies.
     @State private var remoteImageOption: ModelManagement.PickerOption?
+    /// A model waiting for the owner to say which pictures it describes.
+    @State private var describerOption: ModelManagement.PickerOption?
     private var initialSearch = ""
 
     init(
@@ -46,10 +54,13 @@ struct ModelPickerSheet: View {
         overview: ModelsOverview,
         system: SystemInfo? = nil,
         imageSearch: ImageSearchStatus? = nil,
+        imageDescriptions: ImageCaptionsStatus? = nil,
+        pictureWork: PictureWork? = nil,
         currentlyConfigured: Bool,
         busy: Bool = false,
         outcome: ActionOutcome? = nil,
         onPick: @escaping (ModelManagement.PickerOption) -> Void = { _ in },
+        onPickDescriber: @escaping (ModelManagement.PickerOption, Bool) -> Void = { _, _ in },
         onClear: @escaping () -> Void = {},
         onSaveBehavior: @escaping (String, ModelBehaviorValues, ModelBehaviorValues) async throws -> String = { _, _, _ in "" },
         onInstall: @escaping (String) -> Void = { _ in },
@@ -62,10 +73,13 @@ struct ModelPickerSheet: View {
         self.overview = overview
         self.system = system
         self.imageSearch = imageSearch
+        self.imageDescriptions = imageDescriptions
+        self.pictureWork = pictureWork
         self.currentlyConfigured = currentlyConfigured
         self.busy = busy
         self.outcome = outcome
         self.onPick = onPick
+        self.onPickDescriber = onPickDescriber
         self.onClear = onClear
         self.onSaveBehavior = onSaveBehavior
         self.onInstall = onInstall
@@ -82,6 +96,8 @@ struct ModelPickerSheet: View {
         overview: ModelsOverview,
         system: SystemInfo? = nil,
         imageSearch: ImageSearchStatus? = nil,
+        imageDescriptions: ImageCaptionsStatus? = nil,
+        pictureWork: PictureWork? = nil,
         currentlyConfigured: Bool,
         outcome: ActionOutcome? = nil,
         previewSelectedBackend: String?,
@@ -93,6 +109,8 @@ struct ModelPickerSheet: View {
             overview: overview,
             system: system,
             imageSearch: imageSearch,
+            imageDescriptions: imageDescriptions,
+            pictureWork: pictureWork,
             currentlyConfigured: currentlyConfigured,
             outcome: outcome
         )
@@ -116,7 +134,7 @@ struct ModelPickerSheet: View {
                 Section { Text(cap.description).font(.subheadline).foregroundStyle(Theme.textSecondary).pageHeaderRow() }
                 if let shown = addFailure ?? outcome { Section { GroupedOutcome(shown) }.groupedRows() }
                 inUse
-                if let imageSearch { Section { ImageSearchProgressRows(status: imageSearch) }.groupedRows() }
+                PictureModelSections(role: cap.role, imageSearch: imageSearch, descriptions: imageDescriptions, work: pictureWork)
                 recentlyUsed
                 providers
                 clear
@@ -136,6 +154,18 @@ struct ModelPickerSheet: View {
                 recipient: { ModelManagement.imageCopiesRecipient($0, overview: overview) ?? $0.detail },
                 onConfirm: { apply($0) }
             ))
+            .sheet(item: $describerOption) { option in
+                DescribePicturesSheet(
+                    option: option,
+                    recipient: ModelManagement.imageCopiesRecipient(option, overview: overview),
+                    existing: picturesToDescribe,
+                    describesExisting: pictureWork?.descriptions?.describeExisting ?? true
+                ) { describesExisting in
+                    path = []
+                    onPickDescriber(option, describesExisting)
+                }
+            }
+            .task { await pictureWork?.follow() }
             .task(id: cap.role) {
                 // Previews/snapshots seed `recent` directly; only fetch when empty.
                 if recent.isEmpty { recent = await onLoadRecent(cap.role) }
@@ -172,7 +202,26 @@ struct ModelPickerSheet: View {
         }
     }
 
+    /// A model on the gateway's own machine with nothing to describe yet needs
+    /// no answer.
+    private func askAboutPictures(_ option: ModelManagement.PickerOption) {
+        if picturesToDescribe > 0 || ModelManagement.imageCopiesRecipient(option, overview: overview) != nil {
+            describerOption = option
+        } else {
+            path = []
+            onPickDescriber(option, true)
+        }
+    }
+
+    private var picturesToDescribe: Int {
+        (pictureWork?.descriptions ?? imageDescriptions)?.images ?? 0
+    }
+
     private func pickAndReturn(_ option: ModelManagement.PickerOption) {
+        if cap.role == PictureModelSections.describerRole {
+            askAboutPictures(option)
+            return
+        }
         if cap.role == ImageSearchProgressRows.role,
            ModelManagement.imageCopiesRecipient(option, overview: overview) != nil {
             remoteImageOption = option

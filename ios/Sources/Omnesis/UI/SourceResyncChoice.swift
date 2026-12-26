@@ -46,6 +46,15 @@ enum SourceResyncOffer: Equatable {
     }
 }
 
+/// What the Resync sheet was confirmed with.
+struct SourceResyncRequest: Equatable {
+    var mode: SourceResyncMode
+    /// The one device resynced, when it is not the whole source.
+    var deviceId: String?
+    /// The one kind of content fetched again, always in place.
+    var content: ResyncContent?
+}
+
 /// One gateway request of a resync.
 enum SourceResyncStep: Equatable {
     /// `POST /admin/sources/:id/resync` with the mode.

@@ -95,6 +95,18 @@ extension EnvironmentValues {
     }
 }
 
+extension DocumentPreviewImageSource {
+    /// The preview decoded for display, kept for the next view that asks; nil
+    /// when it cannot be fetched or read.
+    func image(for preview: DocumentPreview, maxPixelSize: Int) async -> UIImage? {
+        if let cached = DocumentPreviewImageCache.shared.image(for: preview, maxPixelSize: maxPixelSize) { return cached }
+        guard let data = try? await imageData(for: preview),
+              let image = await DocumentPreviewDecoder.decode(data, maxPixelSize: maxPixelSize) else { return nil }
+        DocumentPreviewImageCache.shared.insert(image, for: preview, maxPixelSize: maxPixelSize)
+        return image
+    }
+}
+
 enum DocumentPreviewPhase {
     case loading
     case loaded(UIImage)
@@ -142,16 +154,10 @@ struct DocumentPreviewPicture<Content: View>: View {
             failed = true
             return
         }
-        do {
-            let data = try await source.imageData(for: preview)
-            guard let image = await DocumentPreviewDecoder.decode(data, maxPixelSize: maxPixelSize) else {
-                failed = true
-                return
-            }
-            DocumentPreviewImageCache.shared.insert(image, for: preview, maxPixelSize: maxPixelSize)
+        if let image = await source.image(for: preview, maxPixelSize: maxPixelSize) {
             loaded = (preview, image)
-        } catch {
-            if !Task.isCancelled { failed = true }
+        } else if !Task.isCancelled {
+            failed = true
         }
     }
 }

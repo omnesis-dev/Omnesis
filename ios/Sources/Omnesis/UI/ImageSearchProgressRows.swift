@@ -102,12 +102,14 @@ struct RemoteImageModelConfirmation: ViewModifier {
 #endif
 
 extension ModelManagement {
-    /// The host that would receive the small copies if `option` served image
-    /// search, or nil when it runs on the gateway's own machine.
+    /// Who would receive the small copies if `option` worked on them, or nil
+    /// when it runs on the gateway's own machine.
     static func imageCopiesRecipient(_ option: PickerOption, overview: ModelsOverview) -> String? {
         guard case .assign(let value) = option.apply,
               let key = value.split(separator: "/", maxSplits: 1).first.map(String.init) else { return nil }
-        guard let url = overview.inference.backends[key]?.url, let host = URL(string: url)?.host else { return key }
+        guard let url = overview.inference.backends[key]?.url, let host = URL(string: url)?.host else {
+            return option.detail.isEmpty ? key : option.detail
+        }
         return DecisionModelSetup.isLoopback(url) ? nil : host
     }
 }

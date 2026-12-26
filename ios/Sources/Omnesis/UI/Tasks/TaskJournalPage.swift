@@ -56,6 +56,7 @@ struct TaskJournalPage: View {
             banner
             journal
         }
+        .documentPictures(for: page.tasks.flatMap { $0.documents.map(\.id) })
         .background(Theme.bgPrimary)
         // The pages either side are laid out for the swipe, not shown: only
         // the page on screen is read out by VoiceOver or found by a test.

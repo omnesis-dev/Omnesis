@@ -14,6 +14,9 @@ struct ModelsContent: View {
     var system: SystemInfo?
     /// How far image search has got (nil from a gateway without it).
     var imageSearch: ImageSearchStatus?
+    /// How far describing pictures has got (nil from a gateway without it).
+    var imageDescriptions: ImageCaptionsStatus?
+    var pictureWork: PictureWork?
     /// Assign a model to a role; returns the banner text or throws.
     var onAssign: (String, ModelManagement.PickerOption) async throws -> String = { _, _ in "" }
     /// Clear a role; returns the banner text or throws.
@@ -93,13 +96,18 @@ struct ModelsContent: View {
                 cap: cap,
                 overview: overview,
                 system: system,
-                imageSearch: cap.role == ImageSearchProgressRows.role ? imageSearch : nil,
+                imageSearch: imageSearch,
+                imageDescriptions: imageDescriptions,
+                pictureWork: PictureModelSections.serves(cap.role) ? pictureWork : nil,
                 currentlyConfigured: cap.defaultsToAgent
                     ? !cap.followsAgent(in: overview)
                     : ModelManagement.isConfigured(overview.inference.assignments[cap.role]),
                 busy: busy,
                 outcome: outcome,
                 onPick: { option in runAssign(role: cap.role, option: option) },
+                onPickDescriber: { option, describesExisting in
+                    runAssign(role: cap.role, option: option, describesExisting: describesExisting)
+                },
                 onClear: { runClear(role: cap.role) },
                 onSaveBehavior: { assignment, values, expectedValues in
                     try await onSaveBehavior(cap.role, assignment, values, expectedValues)
@@ -129,13 +137,24 @@ struct ModelsContent: View {
             + overview.capabilities.filter { $0.section == "cognition" }
     }
 
+    /// How far a model that works through the kept pictures has got.
+    private func progress(of cap: CapabilityMeta) -> String? {
+        switch cap.role {
+        case ImageSearchProgressRows.role:
+            imageSearch.flatMap { $0.state == .indexing || $0.state == .ready ? $0.summary : nil }
+        case PictureModelSections.describerRole:
+            imageDescriptions.flatMap { $0.state == .describing || $0.state == .ready ? $0.summary : nil }
+        default: nil
+        }
+    }
+
     @ViewBuilder
     private func capabilityRow(_ cap: CapabilityMeta) -> some View {
         let configurable = DecisionModelSetup.isConfigurable(cap, in: overview)
         let row = ModelCapabilityRow(
             cap: cap,
             overview: overview,
-            imageSearch: cap.role == ImageSearchProgressRows.role ? imageSearch : nil,
+            progress: progress(of: cap),
             configurable: configurable
         )
         if configurable {
@@ -166,13 +185,16 @@ struct ModelsContent: View {
         }
     }
 
-    private func runAssign(role: String, option: ModelManagement.PickerOption) {
+    private func runAssign(role: String, option: ModelManagement.PickerOption, describesExisting: Bool? = nil) {
         busy = true
         outcome = nil
         Task {
             defer { busy = false }
             do {
+                // Said first, so the model starts on the pictures the owner chose.
+                if let describesExisting { try await pictureWork?.setDescribeExisting(describesExisting) }
                 outcome = try await ActionOutcome(text: onAssign(role, option))
+                if PictureModelSections.serves(role) { await pictureWork?.refresh() }
             } catch {
                 outcome = ActionOutcome(text: "Assign failed: \(deviceGatewayMessage(error))", failed: true)
             }
@@ -199,7 +221,8 @@ struct ModelsContent: View {
 private struct ModelCapabilityRow: View {
     let cap: CapabilityMeta
     let overview: ModelsOverview
-    var imageSearch: ImageSearchStatus?
+    /// How far it has got through what it works on, when it says.
+    var progress: String?
     /// False for a role this app cannot configure.
     let configurable: Bool
 
@@ -214,7 +237,7 @@ private struct ModelCapabilityRow: View {
             shield: status.confidential ? .caption : nil,
             detail: lines([
                 status.state == .off ? nil : ModelManagement.capabilitySummary(cap, overview: overview),
-                imageSearch.flatMap { $0.state == .indexing || $0.state == .ready ? $0.summary : nil },
+                progress,
                 configurable ? nil : String(localized: "Configure this model from the portal."),
             ]),
             note: status.reason

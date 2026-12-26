@@ -68,6 +68,7 @@ let package = Package(
                 "AddSourceSnapshotTests.swift",
                 "DocumentItemsSnapshotTests.swift",
                 "ImageSearchSnapshotTests.swift",
+                "PictureSnapshotTests.swift",
                 "SourceFilterCompatibilitySnapshotTests.swift",
                 "PeopleActionsSnapshotTests.swift",
                 "FindingThingsSnapshotTests.swift",

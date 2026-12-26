@@ -393,6 +393,7 @@ enum ModelManagement {
         switch role {
         case "embedder": "Embedder"
         case "image-embedder": "Image search"
+        case "image-captioner": "Image descriptions"
         case "agent": "Agent"
         case "privacy-reviewer": "Privacy reviewer"
         case "background-agent": "Brain agent"

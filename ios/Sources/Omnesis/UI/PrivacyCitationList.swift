@@ -44,6 +44,7 @@ struct PrivacyCitationListView: View {
             }
             .privacyQuoteSurface()
         }
+        .documentPictures(for: list.rows.compactMap(\.pictureDocumentId))
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .contain)
     }
@@ -109,7 +110,7 @@ private struct PrivacyCitationRowView: View {
     @ViewBuilder
     private var icon: some View {
         if let store {
-            SourceIconView(sourceId: row.sourceType, store: store, size: 16)
+            DocumentIcon(documentId: row.pictureDocumentId, sourceId: row.sourceType, store: store, size: 16, pictureSize: 30)
         } else {
             Image(systemName: "doc.text")
                 .font(.system(size: 11))

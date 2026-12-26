@@ -29,32 +29,38 @@ struct SourceResyncSheet: View {
     let sourceName: String
     let modes: [SourceResyncMode]
     let brainNote: Bool
+    let contents: [ResyncContentOffer]
     let members: ResyncMembers
-    let onConfirm: (SourceResyncMode, _ deviceId: String?) -> Void
+    let onConfirm: (SourceResyncRequest) -> Void
 
+    @State private var pickedContent: ResyncContent?
     @State private var picked: SourceResyncMode
     @State private var deviceId: String?
 
-    /// `initialMode` and `initialDeviceId` open the sheet on something other
-    /// than the whole source in its default mode; previews and snapshots use
-    /// them to show each selection.
+    /// `initialMode`, `initialDeviceId` and `initialContent` open the sheet on
+    /// something other than all of the source in its default mode; previews
+    /// and snapshots use them to show each selection.
     init(
         sourceName: String,
         modes: [SourceResyncMode],
         brainNote: Bool,
+        contents: [ResyncContentOffer] = [],
         members: ResyncMembers = ResyncMembers(),
         initialMode: SourceResyncMode? = nil,
         initialDeviceId: String? = nil,
-        onConfirm: @escaping (SourceResyncMode, _ deviceId: String?) -> Void
+        initialContent: ResyncContent? = nil,
+        onConfirm: @escaping (SourceResyncRequest) -> Void
     ) {
         self.sourceName = sourceName
         self.modes = modes
         self.brainNote = brainNote
+        self.contents = contents
         self.members = members
         self.onConfirm = onConfirm
         let opening = initialMode ?? SourceResyncOffer.choice(modes).defaultMode ?? .inPlace
         _picked = State(initialValue: opening)
         _deviceId = State(initialValue: initialDeviceId)
+        _pickedContent = State(initialValue: initialContent)
     }
 
     private var device: DeviceChoice? {
@@ -65,10 +71,20 @@ struct SourceResyncSheet: View {
         device == nil ? modes : members.modes
     }
 
+    /// The kinds of content that can be fetched on their own, which only
+    /// happens in place.
+    private var offeredContents: [ResyncContentOffer] {
+        offeredModes.contains(.inPlace) ? contents : []
+    }
+
+    private var content: ResyncContentOffer? {
+        offeredContents.first { $0.content == pickedContent }
+    }
+
     /// The picked mode, or the first one offered when the picked device does
     /// not have it.
     private var mode: SourceResyncMode {
-        offeredModes.contains(picked) ? picked : offeredModes.first ?? .inPlace
+        content != nil ? .inPlace : offeredModes.contains(picked) ? picked : offeredModes.first ?? .inPlace
     }
 
     var body: some View {
@@ -76,10 +92,10 @@ struct SourceResyncSheet: View {
             title: SourceResyncCopy.title(sourceName: sourceName),
             cancelTitle: SourceAdminCopy.cancel,
             confirm: GroupedQuestionConfirm(title: SourceResyncCopy.confirm(mode), destructive: mode == .fromScratch) {
-                onConfirm(mode, device?.id)
+                onConfirm(SourceResyncRequest(mode: mode, deviceId: device?.id, content: content?.content))
                 dismiss()
             },
-            detents: members.offered ? [.large] : [.medium, .large]
+            detents: members.offered || !offeredContents.isEmpty ? [.large] : [.medium, .large]
         ) {
             if members.offered {
                 Section {
@@ -99,25 +115,47 @@ struct SourceResyncSheet: View {
                 .textCase(nil)
                 .groupedRows()
             }
-            Section {
-                ForEach(offeredModes, id: \.self) { candidate in
-                    let option = option(candidate)
-                    GroupedChoiceRow(title: option.title, caption: candidate.summary, selected: candidate == mode) {
-                        picked = candidate
-                    }
-                }
-            } header: {
-                Text(SourceAdminCopy.resyncHow)
-            } footer: {
-                VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                    Text(option(mode).body)
-                    if let note = option(mode).note { Text(note).foregroundStyle(Theme.warning) }
-                    if mode == .inPlace, let footnote { Text(footnote) }
+            if !offeredContents.isEmpty { contentSection }
+            if content == nil { modeSection }
+        }
+    }
+
+    private var contentSection: some View {
+        Section {
+            GroupedChoiceRow(title: PictureCopy.everything, selected: content == nil) { pickedContent = nil }
+            ForEach(offeredContents, id: \.content) { offer in
+                GroupedChoiceRow(title: PictureCopy.only(offer.content), selected: offer == content) {
+                    pickedContent = offer.content
                 }
             }
-            .textCase(nil)
-            .groupedRows()
+        } header: {
+            Text(PictureCopy.readAgain)
+        } footer: {
+            if let content { Text(PictureCopy.onlyDetail(content)) }
         }
+        .textCase(nil)
+        .groupedRows()
+    }
+
+    private var modeSection: some View {
+        Section {
+            ForEach(offeredModes, id: \.self) { candidate in
+                let option = option(candidate)
+                GroupedChoiceRow(title: option.title, caption: candidate.summary, selected: candidate == mode) {
+                    picked = candidate
+                }
+            }
+        } header: {
+            Text(SourceAdminCopy.resyncHow)
+        } footer: {
+            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                Text(option(mode).body)
+                if let note = option(mode).note { Text(note).foregroundStyle(Theme.warning) }
+                if mode == .inPlace, let footnote { Text(footnote) }
+            }
+        }
+        .textCase(nil)
+        .groupedRows()
     }
 
     private func option(_ mode: SourceResyncMode) -> SourceResyncOption {
@@ -148,7 +186,7 @@ extension View {
     func sourceResyncConfirmation(
         isPresented: Binding<Bool>,
         prompt: SourceResyncPrompt,
-        onConfirm: @escaping (SourceResyncMode, _ deviceId: String?) -> Void
+        onConfirm: @escaping (SourceResyncRequest) -> Void
     )
         -> some View {
         modifier(SourceResyncConfirmation(
@@ -164,6 +202,7 @@ struct SourceResyncPrompt {
     let offer: SourceResyncOffer
     let sourceName: String
     let brainNote: Bool
+    var contents: [ResyncContentOffer] = []
     let members: ResyncMembers
 }
 
@@ -171,7 +210,7 @@ struct SourceResyncPrompt {
 private struct SourceResyncConfirmation: ViewModifier {
     @Binding var isPresented: Bool
     let prompt: SourceResyncPrompt
-    let onConfirm: (SourceResyncMode, _ deviceId: String?) -> Void
+    let onConfirm: (SourceResyncRequest) -> Void
 
     private var modes: [SourceResyncMode]? {
         if case .choice(let modes) = prompt.offer { modes } else { nil }
@@ -184,6 +223,7 @@ private struct SourceResyncConfirmation: ViewModifier {
                     sourceName: prompt.sourceName,
                     modes: modes ?? [],
                     brainNote: prompt.brainNote,
+                    contents: prompt.contents,
                     members: prompt.members,
                     onConfirm: onConfirm
                 )
@@ -192,7 +232,7 @@ private struct SourceResyncConfirmation: ViewModifier {
                 SourceResyncCopy.wipeOnlyTitle,
                 isPresented: Binding(get: { isPresented && prompt.offer == .wipeOnly }, set: { isPresented = $0 })
             ) {
-                Button("Resync", role: .destructive) { onConfirm(.fromScratch, nil) }
+                Button("Resync", role: .destructive) { onConfirm(SourceResyncRequest(mode: .fromScratch)) }
                 Button(SourceAdminCopy.cancel, role: .cancel) {}
             } message: {
                 Text(SourceResyncCopy.wipeOnlyMessage)
@@ -203,7 +243,7 @@ private struct SourceResyncConfirmation: ViewModifier {
 #if DEBUG
 @available(iOS 17.0, *)
 #Preview("Resync — in place selected") {
-    SourceResyncSheet(sourceName: "Gmail", modes: SourceResyncMode.allCases, brainNote: false, onConfirm: { _, _ in })
+    SourceResyncSheet(sourceName: "Gmail", modes: SourceResyncMode.allCases, brainNote: false, onConfirm: { _ in })
 }
 
 @available(iOS 17.0, *)
@@ -213,7 +253,7 @@ private struct SourceResyncConfirmation: ViewModifier {
         modes: SourceResyncMode.allCases,
         brainNote: false,
         initialMode: .fromScratch,
-        onConfirm: { _, _ in }
+        onConfirm: { _ in }
     )
 }
 
@@ -224,7 +264,7 @@ private struct SourceResyncConfirmation: ViewModifier {
         modes: SourceResyncMode.allCases,
         brainNote: true,
         initialMode: .fromScratch,
-        onConfirm: { _, _ in }
+        onConfirm: { _ in }
     )
 }
 
@@ -240,14 +280,26 @@ private struct SourceResyncConfirmation: ViewModifier {
         ),
         initialMode: .fromScratch,
         initialDeviceId: "dev_travel",
-        onConfirm: { _, _ in }
+        onConfirm: { _ in }
+    )
+}
+
+@available(iOS 17.0, *)
+#Preview("Resync — only pictures") {
+    SourceResyncSheet(
+        sourceName: "Gmail",
+        modes: SourceResyncMode.allCases,
+        brainNote: false,
+        contents: [ResyncContentOffer(content: .pictures, narrow: true), ResyncContentOffer(content: .pdfs, narrow: false)],
+        initialContent: .pictures,
+        onConfirm: { _ in }
     )
 }
 
 @available(iOS 17.0, *)
 #Preview("Resync — presented over a source") {
     Color.clear.sheet(isPresented: .constant(true)) {
-        SourceResyncSheet(sourceName: "Gmail", modes: SourceResyncMode.allCases, brainNote: true, onConfirm: { _, _ in })
+        SourceResyncSheet(sourceName: "Gmail", modes: SourceResyncMode.allCases, brainNote: true, onConfirm: { _ in })
     }
 }
 #endif

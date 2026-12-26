@@ -918,6 +918,8 @@ public struct DocumentDetail: Decodable, Identifiable, Sendable {
     /// The document's preview image, when one was captured. Absent on older
     /// gateways and on documents without one.
     public let preview: DocumentPreview?
+    /// What a model wrote about the picture this document is.
+    public let caption: DocumentCaption?
     /// The items the document declares, in body order, with ranges into
     /// `content`. Nil on older gateways and for a document without items.
     public let items: [DocumentItem]?
@@ -943,6 +945,7 @@ public struct DocumentDetail: Decodable, Identifiable, Sendable {
         case streamId = "stream_id"
         case deviceName = "device_name"
         case preview
+        case caption
         case items
         case itemNoun
         case continuation
@@ -984,6 +987,7 @@ public struct DocumentDetail: Decodable, Identifiable, Sendable {
         self.streamId = container.lenient(String.self, forKey: .streamId)
         self.deviceName = container.lenient(String.self, forKey: .deviceName)
         self.preview = container.decodeDocumentPreview(forKey: .preview)
+        self.caption = container.decodeDocumentCaption(forKey: .caption)
         self.items = container.decodeDocumentItems(forKey: .items)
         self.itemNoun = container.lenient(String.self, forKey: .itemNoun).flatMap { $0.isEmpty ? nil : $0 }
         self.continuation = container.lenient(DocumentContinuation.self, forKey: .continuation)
@@ -1207,6 +1211,7 @@ public struct OutboundRef: Decodable, Hashable, Sendable, Identifiable {
     public let targetSourceUrl: String?
     /// Native-app deep link for the target doc, preferred on mobile.
     public let targetAppUrl: String?
+    public var preview: DocumentPreview?
 }
 
 /// Inbound link — some doc → this doc. Always resolved (we know the
@@ -1225,6 +1230,7 @@ public struct InboundRef: Decodable, Hashable, Sendable, Identifiable {
     public let sourceSourceUrl: String?
     /// Native-app deep link for the inbound doc, preferred on mobile.
     public let sourceAppUrl: String?
+    public var preview: DocumentPreview?
 }
 
 /// Near-duplicate graph for one document — the `GET
@@ -1263,6 +1269,7 @@ public struct NearDupEdge: Decodable, Hashable, Sendable, Identifiable {
     public let pairUniqueDf5: Int
     public let containmentMin: Double
     public let gateFamily: String
+    public var preview: DocumentPreview?
 }
 
 /// Graph-walker neighbourhood for one document — the `GET
@@ -1501,6 +1508,8 @@ public struct StatusSnapshot: Decodable, Sendable {
     /// Image search. `nil` from a gateway that cannot keep it, which keeps
     /// every setting for it hidden.
     public var imageSearch: ImageSearchStatus?
+    /// Image descriptions. `nil` from a gateway that cannot write them.
+    public var imageCaptions: ImageCaptionsStatus?
 
     public init(
         documents: Documents,
@@ -1567,6 +1576,7 @@ public struct StatusSnapshot: Decodable, Sendable {
         case capabilities
         case managed
         case imageSearch
+        case imageCaptions
     }
 
     public init(from decoder: Decoder) throws {
@@ -1598,6 +1608,7 @@ public struct StatusSnapshot: Decodable, Sendable {
         transcriptionVocabulary = try c.decodeIfPresent(Bool.self, forKey: .transcriptionVocabulary) ?? false
         managed = try? c.decodeIfPresent(ManagedInstallation.self, forKey: .managed)
         imageSearch = try? c.decodeIfPresent(ImageSearchStatus.self, forKey: .imageSearch)
+        imageCaptions = try? c.decodeIfPresent(ImageCaptionsStatus.self, forKey: .imageCaptions)
         // An unreadable map offers no features rather than failing the snapshot.
         capabilities = (try? c.decodeIfPresent(GatewayCapabilities.self, forKey: .capabilities)) ?? GatewayCapabilities()
     }
