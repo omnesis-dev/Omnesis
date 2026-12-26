@@ -222,11 +222,12 @@ struct AttachmentThumbnail: View {
                 DocumentPreviewPicture(preview: preview, maxPixelSize: DocumentPreviewPixelSize.thumbnail) { phase in
                     switch phase {
                     case .loaded(let image):
-                        Color.clear.overlay(alignment: kind == .image || kind == .video ? .center : .top) {
-                            Image(uiImage: image)
-                                .resizable()
-                                .scaledToFill()
-                        }
+                        Color.clear
+                            .overlay(alignment: (kind == .image || kind == .video ? DocumentPreviewSubject.picture : .page).cropAlignment) {
+                                Image(uiImage: image)
+                                    .resizable()
+                                    .scaledToFill()
+                            }
                     case .loading:
                         Color.clear
                     case .failed:
@@ -278,7 +279,7 @@ extension AttachmentThumbnail {
     init(graphRow attachment: DocumentAttachment) {
         self.init(
             attachment: attachment,
-            size: DocumentPreviewThumbnail.size,
+            size: DocumentPreviewThumbnail.Size.row.base,
             cornerRadius: Theme.Radius.medium
         )
     }

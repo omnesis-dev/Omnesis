@@ -6,6 +6,7 @@ import { isAbort, LibraryRefusal, pathPart } from "../../library/api.js";
 import { OwnerError, plainFailure } from "../../app/plain-failure.js";
 import { Model } from "../../runtime/model.js";
 import { deviceInSentence, deviceName, sourceName } from "./identity.js";
+import { askWhatToRead, contentsOf, type Reading } from "./read-again.js";
 import { sourcePolicy, type SourcePolicy } from "./policy.js";
 import type { App } from "../../app/app.js";
 import type { SourceRow } from "../../library/library.js";
@@ -131,6 +132,12 @@ export class SourceActions extends Model {
     const name = this.#name(source);
     const startsOver = policyOf(app, source).startsOver;
     const where = deviceId === undefined ? "" : ` on ${deviceInSentence(app, deviceId)}`;
+    const contents = contentsOf(source);
+    if (contents.length > 0) {
+      const answer = await askWhatToRead(app, { name, where, startsOver, contents });
+      if (answer) await this.#read(source, name, answer, deviceId);
+      return;
+    }
     const choice = await app.nav.alert(
       `Read ${name} again${where}?`,
       startsOver
@@ -152,14 +159,23 @@ export class SourceActions extends Model {
       "source-read-again",
     );
     if (choice !== "in-place" && choice !== "from-scratch") return;
+    await this.#read(source, name, { mode: choice }, deviceId);
+  }
+
+  async #read(
+    source: SourceRow,
+    name: string,
+    reading: Reading,
+    deviceId: string | undefined,
+  ): Promise<void> {
     await this.#perform({
       source,
-      working: choice === "in-place" ? "Starting…" : "Starting over…",
+      working: reading.mode === "in-place" ? "Starting…" : "Starting over…",
       done: "Reading again",
       failure: `Couldn’t read ${name} again`,
       run: ({ id }) =>
         this.#send("POST", `/admin/sources/${pathPart(id)}/resync`, {
-          mode: choice,
+          ...reading,
           ...(deviceId === undefined ? {} : { deviceId }),
         }),
     });

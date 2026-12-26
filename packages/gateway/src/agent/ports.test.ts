@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { describe, test, expect, beforeEach, afterEach, vi } from "vitest";
 import { UnsupportedSearchFilterError } from "@omnesis/agent";
+import { setDocumentCaption } from "../data/document-captions.js";
 import { setLabFlag } from "../lab/store.js";
 import { LEDGER_PROFILE, publishProfile } from "../access/filter-test-utils.js";
 import { createCorpusAuthorization } from "../access/corpus-authorization.js";
@@ -283,6 +284,36 @@ describe("createGatewayDocumentPort.fetch", () => {
     );
     const fetched = await createGatewayDocumentPort(db).fetch("invented-doc");
     expect(fetched?.ref.eventAt).toBe(eventAt);
+  });
+
+  test("serves a picture's description beside its text, not as a change of the document", async () => {
+    insertDocument({
+      id: "invented-photo",
+      sourceId: "files:test",
+      title: "harbour.png",
+      content: "harbour.png",
+    });
+    const port = createGatewayDocumentPort(db);
+    const before = await port.fetch("invented-photo");
+    expect(before?.document).not.toHaveProperty("caption");
+    setDocumentCaption(db, {
+      documentId: "invented-photo",
+      text: "A red kite over a harbour.",
+      pictureEtag: '"a"',
+      model: "vision-1",
+      promptVersion: 1,
+      createdAt: "2026-03-05T10:00:00.000Z",
+    });
+    const after = await port.fetch("invented-photo");
+    expect(after?.document).toMatchObject({
+      content: "harbour.png",
+      caption: {
+        text: "A red kite over a harbour.",
+        model: "vision-1",
+        createdAt: "2026-03-05T10:00:00.000Z",
+      },
+    });
+    expect(after?.readSnapshot?.version).toBe(before?.readSnapshot?.version);
   });
 
   test.each(["share", "hide"] as const)(
@@ -652,6 +683,17 @@ describe("createGatewaySearchPort.search", () => {
     const out = await port.search({ query: "budget report" });
     expect(out.results[0]?.documentId).toBe("doc-pdf");
     expect(out.results[0]?.mimeType).toBe("application/pdf");
+  });
+
+  test("tells the model how to show a picture match, and says nothing without one", async () => {
+    const match = await createGatewaySearchPort(
+      fakePipelineMulti([{ ...baseItem, imageMatch: true }, baseItem]),
+    ).search({ query: "red bicycle" });
+    expect(match.note).toContain("annotate_many");
+    expect(match.note).toContain("no quote");
+    expect(match.note).toContain("little or no text");
+    const text = await createGatewaySearchPort(fakePipeline(baseItem)).search({ query: "budget" });
+    expect(text.note).toBeUndefined();
   });
 
   test("drops the cut tail of an instant a chunk ends on from its snippet", async () => {

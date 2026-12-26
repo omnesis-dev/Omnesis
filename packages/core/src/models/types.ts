@@ -195,6 +195,15 @@ export interface ProviderPresetView extends Omit<ProviderPreset, "decision"> {
   };
 }
 
+/** A capability as `/admin/models` serves it. */
+export interface CapabilityView extends CapabilityMetadata {
+  /**
+   * The only providers to offer for this role, in place of
+   * `ModelsOverview.presets`. Absent when any general provider may serve it.
+   */
+  providers?: ProviderPresetView[];
+}
+
 /**
  * Snapshot the gateway publishes via `GET /admin/models`. Combines the
  * full catalog, the local manifest, and the inference overview so the
@@ -234,7 +243,7 @@ export interface ModelsOverview {
    * grid renders one card per capability without a hardcoded copy of the
    * descriptions — single source of truth in `CAPABILITY_METADATA`.
    */
-  capabilities: CapabilityMetadata[];
+  capabilities: CapabilityView[];
   /** Provider/model-specific controls for candidate assignments. Unmatched models remain selectable. */
   modelControls?: Record<string, ModelControls>;
   /** Per-capability values saved for the currently assigned model. */

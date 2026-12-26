@@ -23,6 +23,7 @@ import {
 import { getDevice } from "./DeviceRepository.js";
 import { bumpWipeEpoch } from "./SyncStateRepository.js";
 import { clearClaimsForDevice, clearClaimsForSource } from "./ReplicaDeletionClaimRepository.js";
+import { clearContentPasses } from "./SourceContentPassRepository.js";
 import { forgetAbsenceObserver } from "./AbsenceRepository.js";
 import {
   enqueueSourceStreamCleanup,
@@ -777,6 +778,7 @@ export function removeSourceMember(
       deviceId,
     );
     retireMemberCursors(db, sourceId, deviceId);
+    clearContentPasses(db, sourceId, deviceId);
     db.prepare("DELETE FROM source_sync_issues WHERE source_id = ? AND device_id = ?").run(
       sourceId,
       deviceId,

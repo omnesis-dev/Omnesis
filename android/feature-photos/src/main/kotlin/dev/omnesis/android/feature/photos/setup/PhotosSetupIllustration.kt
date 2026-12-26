@@ -46,7 +46,7 @@ fun PhotosSetupIllustration(modifier: Modifier = Modifier) {
     val palette = setupPalette
     val tint = PhotosSetupCopy.tint
     SetupCard(
-        modifier.semantics { contentDescription = "A photo stays on this phone; only the text and details read from it are sent." },
+        modifier.semantics { contentDescription = "The original photo stays on this phone; the text and details read from it are sent." },
         verticalPadding = 12.dp,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {

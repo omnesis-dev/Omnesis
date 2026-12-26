@@ -72,7 +72,12 @@ function applyBoosts(results: SearchResultItem[], settings: ResolvedSearchSettin
     }
 
     // Relevance boost only applies when source provides a score (null = neutral 1.0x).
-    if (relevanceWeight && result.relevanceScore != null) {
+    // A picture is not held to how little its text says once the picture itself matched.
+    if (
+      relevanceWeight &&
+      result.relevanceScore != null &&
+      !(result.imageMatch && result.relevanceScore === 0)
+    ) {
       const rb = 1.0 + relevanceWeight * (result.relevanceScore - 0.5) * 2;
       boost *= rb;
       if (result.scoreBreakdown) result.scoreBreakdown.relevanceBoost = rb;

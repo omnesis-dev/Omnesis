@@ -12,6 +12,13 @@ export const sources = {
   "sources.resync.cancel": "Cancelar",
   "sources.resync.confirmDelete": "Eliminar y resincronizar",
   "sources.resync.confirm": "Resincronizar",
+  "sources.resync.picturesTitle": "Solo imágenes",
+  "sources.resync.picturesBody": "Vuelve a leer las imágenes de {label} y añade las que faltan.",
+  "sources.resync.pdfsTitle": "Solo PDF",
+  "sources.resync.pdfsBody": "Vuelve a leer los PDF de {label} y añade el texto que falta.",
+  "sources.resync.mayMiss": "Los archivos que el servicio ya no guarda no se pueden obtener.",
+  "sources.pass.running": "{seen} revisados, {added} añadidos",
+  "sources.pass.stopAria": "Detener «{content}» para {source}",
   "sources.notices.problem": {
     "one": "{count} problema",
     "other": "{count} problemas"
@@ -183,6 +190,7 @@ export const sources = {
     "one": "{names} ya estaba sincronizando",
     "other": "{names} ya estaban sincronizando"
   },
+  "sources.resyncNote.afterSync": "empieza en {names} cuando termine la sincronización en curso",
   "sources.resyncNote.paused": "la fuente está en pausa en {names}; se resincroniza al reanudarla",
   "sources.resyncNote.headStarted": "Resincronización {verdicts}",
   "sources.resyncNote.headSkipped": "Resincronización omitida; {verdicts}",

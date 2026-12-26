@@ -676,7 +676,8 @@ export function parseRoute() {
   }
 
   if (path === "/portal/search" || path === "/portal/search/") {
-    return { view: "search", query: new URLSearchParams(location.search).get("q") || "" };
+    const params = new URLSearchParams(location.search);
+    return { view: "search", query: params.get("q") || "", imagesOnly: params.get("images") === "1" };
   }
 
   if (path === "/portal/agent" || path === "/portal/agent/") {

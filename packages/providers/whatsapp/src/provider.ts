@@ -833,7 +833,7 @@ export class WhatsAppProvider implements Provider {
     // caller backs off and retries once the connection (and thus the media
     // re-upload path) is available again.
     if (!this.sock || !this.connected) {
-      return { kind: "transient", error: "socket-disconnected" };
+      return { kind: "transient", error: "socket-disconnected", offline: true };
     }
 
     try {

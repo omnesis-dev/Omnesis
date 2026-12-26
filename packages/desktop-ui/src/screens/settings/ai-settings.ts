@@ -17,6 +17,8 @@ import {
   type Preset,
 } from "./ai-schema.js";
 import { backendOf, type ModelChoice } from "./ai-choices.js";
+import { CAPTION_ROLE, ImageDescriptions } from "./ai-descriptions.js";
+import { IMAGE_ROLE, ImageSearch } from "./ai-images.js";
 import { paced } from "./shared.js";
 import type { App } from "../../app/app.js";
 import type { Icon, SymbolName } from "../../protocol/shapes.js";
@@ -24,12 +26,16 @@ import type { Icon, SymbolName } from "../../protocol/shapes.js";
 const IDLE_MS = 30_000;
 /** How long a model just chosen may take to load before it counts as not responding. */
 const START_MS = 60_000;
+/** How long a model may take over the test that decides whether it is used. */
+const CHECKED_MS = 150_000;
 
 export type ConnectOutcome = "connected" | "refused" | "unreachable";
 
 /** The library's AI models and services, and every change to them. */
 export class AiSettings extends Model {
   readonly #app: App;
+  readonly images: ImageSearch;
+  readonly descriptions: ImageDescriptions;
   readonly #logos = new Set<string>();
   #overview: ModelsOverview | undefined;
   #credentials: readonly ModelCredential[] = [];
@@ -43,6 +49,8 @@ export class AiSettings extends Model {
   constructor(app: App) {
     super();
     this.#app = app;
+    this.images = this.adopt(new ImageSearch(app));
+    this.descriptions = this.adopt(new ImageDescriptions(app));
     this.every(
       1000,
       paced(
@@ -134,12 +142,20 @@ export class AiSettings extends Model {
     return !choice.onHost && this.#overview?.inference.allowRemoteInference !== true;
   }
 
-  async use(role: string, choice: ModelChoice): Promise<void> {
-    const allow = this.needsPermission(choice) ? { allowRemoteInference: true } : {};
+  /** `settings` go with the model in one change, so it never works without them. */
+  async use(role: string, choice: ModelChoice, settings: object = {}): Promise<void> {
+    const allow = {
+      ...(this.needsPermission(choice) ? { allowRemoteInference: true } : {}),
+      ...settings,
+    };
     if (choice.apply.type === "assign") {
-      await this.#configure({ ...allow, assignments: { [role]: choice.apply.value } });
+      await this.#configure(
+        { ...allow, assignments: { [role]: choice.apply.value } },
+        // The library shows the model a test picture before it answers.
+        role === CAPTION_ROLE ? CHECKED_MS : undefined,
+      );
     } else {
-      if (this.needsPermission(choice)) await this.#configure(allow);
+      if (Object.keys(allow).length > 0) await this.#configure(allow);
       await this.#api.send("POST", "/admin/models/activate", {
         body: {
           id: choice.apply.catalogId,
@@ -149,12 +165,20 @@ export class AiSettings extends Model {
       });
     }
     this.#chosen.set(role, Date.now());
-    await this.load();
+    await this.#reload(role);
   }
 
   async useNone(role: string): Promise<void> {
     await this.#configure({ assignments: { [role]: null } });
-    await this.load();
+    await this.#reload(role);
+  }
+
+  async #reload(role: string): Promise<void> {
+    await Promise.all([
+      this.load(),
+      role === IMAGE_ROLE && this.images.load(),
+      role === CAPTION_ROLE && this.descriptions.load(),
+    ]);
   }
 
   async allowRemote(allow: boolean): Promise<void> {
@@ -352,7 +376,10 @@ export class AiSettings extends Model {
     await this.load();
   }
 
-  #configure(inference: object): Promise<void> {
-    return this.#api.send("PATCH", "/admin/config", { body: { inference } });
+  #configure(inference: object, timeoutMs?: number): Promise<void> {
+    return this.#api.send("PATCH", "/admin/config", {
+      body: { inference },
+      ...(timeoutMs === undefined ? {} : { timeoutMs }),
+    });
   }
 }

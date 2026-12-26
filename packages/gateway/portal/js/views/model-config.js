@@ -4,7 +4,7 @@
 // The Models configuration flows, shared by the capability page and the
 // Backends page:
 //
-//   • ModelConfigModal   — "Choose a <capability> model": a grid of backend
+//   • ModelConfigModal   — "Choose a model for <capability>": a grid of backend
 //                          options (Local, presets, custom HTTP backends,
 //                          Codex, Claude Code, Anthropic, + Other server;
 //                          for the Decision model, the picker of
@@ -41,13 +41,15 @@ import {
   presetServes,
   SERVES_LABEL,
 } from "../lib/backend-setup.js";
+import { IMAGE_ROLE } from "../lib/image-search.js";
+import { ImageModelSteps } from "./image-search.js";
 import { canProbeDecisionModels, newDecisionPresets } from "../lib/decision-models.js";
 import { filterBackendModels } from "../lib/backend-model-filter.js";
 import { fuzzyMatchFields } from "../lib/fuzzy-match.js";
 import {
   buildModelPickerOptions,
   buildAddBackendOptions,
-  CAPABILITY_TO_CATALOG,
+  catalogEntriesFor,
   isAnthropicConfigured,
   catalogProviderForBackend,
   TYPESAFE_DEFAULT_MODEL,
@@ -242,8 +244,8 @@ function renderOption(opt, mode, onSelect, compact = false) {
         key=${`preset-${opt.id}`}
         compact=${compact}
         providerId=${opt.providerId ?? presetLogoId(opt.preset) ?? opt.id}
-        fallbackGlyph=${compact ? html`<${Monogram} name=${opt.preset.name} />` : null}
-        title=${opt.preset.name}
+        fallbackGlyph=${compact ? html`<${Monogram} name=${opt.preset.name} />` : opt.roleOnly ? (opt.preset.kind === "local" ? LOCAL_GLYPH : html`<${Monogram} name=${opt.preset.name} />`) : null}
+        title=${opt.roleOnly && opt.preset.kind === "local" ? t("settings.modelCfg.grid.ownServer", { name: opt.preset.name }) : opt.preset.name}
         confidential=${!!opt.preset.confidential}
         subtitle=${mode === "decision"
           ? decisionPresetSubtitle(opt.preset)
@@ -253,8 +255,10 @@ function renderOption(opt, mode, onSelect, compact = false) {
             : SERVES_LABEL[presetServes(opt.preset)]
           : opt.configured
           ? httpBackendModelSummary(opt)
+          : opt.roleOnly && opt.preset.kind !== "local"
+          ? t("settings.modelCfg.grid.hostedApi")
           : t("settings.modelCfg.grid.needsConfig")}
-        muted=${!opt.configured && mode === "pick"}
+        muted=${!opt.configured && !opt.roleOnly && mode === "pick"}
         onClick=${pick}
       />`;
     case "custom":
@@ -606,6 +610,11 @@ function BackendModelSelect({ backendKey, role, overview, onPick, onBack }) {
   // instead of a Use button, so the user does not try it again.
   const refusal = (m) =>
     (status?.verdicts ?? []).find((v) => v.role === role && v.model === m && !v.supported && !v.inconclusive);
+  const assigned = overview.inference.assignments?.[role];
+  const useButton = (m, label) =>
+    assigned?.backendKey === backendKey && assigned.model === m
+      ? html`<span class="picker-row-state">${t("settings.modelCfg.select.inUse")}</span>`
+      : html`<button class="btn-tiny" onClick=${() => onPick(backendKey, m)}>${t(label)}</button>`;
   const backendRefusesRole = curated.suggested.length > 0 && curated.suggested.every((m) => refusal(m));
 
   return html`
@@ -632,7 +641,7 @@ function BackendModelSelect({ backendKey, role, overview, onPick, onBack }) {
                 </div>`
               : html`<div class="picker-row" key=${m}>
                   <div class="picker-row-info"><div class="picker-row-name">${m}${shield}</div></div>
-                  <button class="btn-tiny" onClick=${() => onPick(backendKey, m)}>${t("settings.modelCfg.select.use")}</button>
+                  ${useButton(m, "settings.modelCfg.select.use")}
                 </div>`;
           },
         )}
@@ -648,7 +657,7 @@ function BackendModelSelect({ backendKey, role, overview, onPick, onBack }) {
               ${curated.others.map(
                 (m) => html`<div class="picker-row picker-row--muted" key=${`other/${m}`}>
                   <div class="picker-row-info"><div class="picker-row-name">${m}${shield}</div><div class="picker-row-meta"><span>${t("settings.modelCfg.select.notTypicallyUsed", { role })}</span></div></div>
-                  <button class="btn-tiny" onClick=${() => onPick(backendKey, m)}>${t("settings.modelCfg.select.useAnyway")}</button>
+                  ${useButton(m, "settings.modelCfg.select.useAnyway")}
                 </div>`,
               )}
             </div>`
@@ -707,7 +716,7 @@ function LocalModelList({ role, overview, sys, onInstall, onUse, onUninstall, on
   // Bundled-catalog GGUFs fit for this capability's role. When sideloading /
   // HF-browse lands (#21), an installed model absent from the catalog has no
   // role and would not appear here — it'll need its own home to stay listable.
-  const entries = overview.catalog.filter((e) => e.kind === "gguf" && (e.roles ?? []).includes(CAPABILITY_TO_CATALOG[role]));
+  const entries = catalogEntriesFor(overview.catalog, role, "gguf");
   return html`
     <div class="picker-pane">
       <div class="picker-pane-head">
@@ -744,7 +753,7 @@ function LocalModelList({ role, overview, sys, onInstall, onUse, onUninstall, on
 // ── Anthropic model list ────────────────────────────────────────────────────
 
 function AnthropicModelList({ role, overview, onPick, onBack }) {
-  const entries = overview.catalog.filter((e) => e.kind === "anthropic-api" && (e.roles ?? []).includes(CAPABILITY_TO_CATALOG[role]));
+  const entries = catalogEntriesFor(overview.catalog, role, "anthropic-api");
   const configured = isAnthropicConfigured(overview.inference.backends);
   return html`
     <div class="picker-pane">
@@ -1284,6 +1293,7 @@ export function ModelConfigModal({ role, capTitle, overview, sys, codexLoginFlow
     `;
   } else if (step.name === "grid") {
     body = html`
+      ${role === IMAGE_ROLE ? html`<${ImageModelSteps} />` : null}
       <${RecentModels} role=${role} onPick=${onPickRecent} />
       <${BackendGrid} options=${buildModelPickerOptions(overview, role)} mode="pick" onSelect=${onSelect} />
     `;

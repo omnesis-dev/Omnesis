@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { describe, test, expect, beforeEach, vi } from "vitest";
+import { fakePictures } from "@omnesis/source-sdk/testing";
 import {
   deriveAttachmentStableId,
   extractSchemaOrgDatesFromHtml,
@@ -15,6 +16,7 @@ import {
   makeGmailMessage,
   syncGmailBackfill,
 } from "./testing/mock-google.js";
+import type { SourcePictures } from "@omnesis/source-sdk";
 
 describe("GmailSource", () => {
   let gmail: ReturnType<typeof createMockGmail>;
@@ -2207,6 +2209,211 @@ describe("GmailSource", () => {
           reason: "no-text",
         }),
       );
+    });
+
+    describe("pictures no text was read from", () => {
+      function pictureSource(extract: unknown, pictures?: SourcePictures) {
+        gmail.users.messages.list = vi.fn(() =>
+          Promise.resolve({ data: { messages: [{ id: "msg-1" }] } }),
+        );
+        gmail.users.messages.get = vi.fn((params: { id: string }) =>
+          Promise.resolve({ data: makeMessageWithAttachments(params.id) }),
+        );
+        gmail.users.messages.attachments.get = vi.fn(() =>
+          Promise.resolve({ data: { data: Buffer.from("image-data").toString("base64url") } }),
+        );
+        return createGmailSource(gmail, {
+          attachmentConfig: {
+            enabled: true,
+            maxSizeBytes: 25_000_000,
+            allowedTypes: ["image/jpeg"],
+            maxTextLength: 500_000,
+          },
+          extractAttachment: extract as any,
+          pictures,
+        });
+      }
+      const noText = () => Promise.resolve({ text: "", truncated: false, noText: true });
+      const noExtractor = () => Promise.resolve({ text: "", truncated: false, noExtractor: true });
+
+      test.each([
+        ["OCR found none", noText, "no-text", "no-text"],
+        ["no OCR is configured", noExtractor, "failed", "extraction-failed"],
+        ["the read failed", () => Promise.resolve(null), "failed", "extraction-failed"],
+      ])("become documents saying what they are when %s", async (_name, extract, read, reason) => {
+        const pictures = fakePictures();
+        const result = await pictureSource(extract, pictures).sync(null);
+
+        const [email, child] = result.documents;
+        expect(result.documents).toHaveLength(2);
+        const stableId = deriveAttachmentStableId("photo.jpg", 54321, "image/jpeg");
+        expect(child!.externalId).toBe(`${email!.externalId}/att/${stableId}`);
+        expect(child!.title).toBe("photo.jpg");
+        expect(child!.content).toBe(
+          'Picture attached to "Email with attachments" sent by sender@example.com' +
+            " to recipient@example.com on 2024-01-01",
+        );
+        expect(email!.metadata.extra?.attachments).toContainEqual(
+          expect.objectContaining({
+            filename: "photo.jpg",
+            extracted: false,
+            reason,
+            attachmentId: stableId,
+          }),
+        );
+        expect(pictures.considered).toEqual([
+          expect.objectContaining({ externalId: child!.externalId, read }),
+        ]);
+      });
+
+      test("of a message that arrives later become documents too", async () => {
+        const source = pictureSource(noText, fakePictures());
+        const first = await source.sync(null);
+        gmail.users.history.list = vi.fn(() =>
+          Promise.resolve({
+            data: {
+              history: [{ messagesAdded: [{ message: { id: "msg-2" } }] }],
+              historyId: "99999",
+            },
+          }),
+        );
+        const second = await source.sync(first.cursor);
+        expect(
+          second.documents.filter((d) => d.metadata.documentType === "attachment"),
+        ).toHaveLength(1);
+      });
+
+      test("stay markers when the host turns them down or keeps no small copies", async () => {
+        for (const pictures of [fakePictures(() => false), undefined]) {
+          const result = await pictureSource(noText, pictures).sync(null);
+          expect(result.documents).toHaveLength(1);
+          const markers = result.documents[0]!.metadata.extra?.attachments as any[];
+          const marker = markers.find((m) => m.filename === "photo.jpg");
+          expect(marker).toMatchObject({ extracted: false, reason: "no-text" });
+          expect(marker.attachmentId).toBeUndefined();
+        }
+      });
+    });
+
+    describe("a resync limited to pictures or PDFs", () => {
+      const signal = new AbortController().signal;
+      function passSource(pictures: SourcePictures | undefined, extract: unknown = vi.fn()) {
+        return createGmailSource(gmail, {
+          attachmentConfig: {
+            enabled: true,
+            maxSizeBytes: 25_000_000,
+            allowedTypes: ["image/jpeg", "application/pdf"],
+            maxTextLength: 500_000,
+          },
+          extractAttachment: extract as any,
+          pictures,
+        });
+      }
+      const downloads = () =>
+        gmail.users.messages.attachments.get.mock.calls.map(([params]: any) => params.id);
+
+      beforeEach(() => {
+        gmail.users.messages.list = vi.fn(() =>
+          Promise.resolve({ data: { messages: [{ id: "msg-1" }] } }),
+        );
+        gmail.users.messages.get = vi.fn((params: { id: string }) =>
+          Promise.resolve({ data: makeMessageWithAttachments(params.id) }),
+        );
+        gmail.users.messages.attachments.get = vi.fn(() =>
+          Promise.resolve({ data: { data: Buffer.from("file bytes").toString("base64url") } }),
+        );
+      });
+
+      test("lists by picture names and downloads the picture alone, its text unread", async () => {
+        const noText = () => Promise.resolve({ text: "", truncated: false, noText: true });
+        const ordinary = await passSource(fakePictures(), noText).sync(null);
+        const child = ordinary.documents.find((d) => d.title === "photo.jpg")!;
+        gmail.users.messages.attachments.get.mockClear();
+        gmail.users.messages.list.mockClear();
+        gmail.users.getProfile.mockClear();
+
+        const extract = vi.fn();
+        const pictures = fakePictures();
+        const page = await passSource(pictures, extract).syncContent(null, {
+          content: "pictures",
+          signal,
+        });
+        const { q } = gmail.users.messages.list.mock.calls[0][0];
+        expect(q).toContain("-in:spam -in:trash");
+        expect(q).toContain("filename:jpg");
+        expect(q).not.toContain("filename:pdf");
+        expect(downloads()).toEqual(["att-2"]);
+        expect(extract).not.toHaveBeenCalled();
+        expect(pictures.considered.map((p) => p.read)).toEqual(["failed"]);
+        // The child alone, exactly as an ordinary sync writes it.
+        expect(page.documents).toEqual([child]);
+        expect(page).toMatchObject({ hasMore: false, seen: 1, failed: 0 });
+        expect(gmail.users.getProfile).not.toHaveBeenCalled();
+      });
+
+      test("reads the PDF alone when asked for PDFs", async () => {
+        const extract = vi.fn(async () => ({ text: "Invented lease", truncated: false }));
+        const page = await passSource(fakePictures(), extract).syncContent(null, {
+          content: "pdfs",
+          signal,
+        });
+        expect(gmail.users.messages.list.mock.calls[0][0].q).toContain("filename:pdf");
+        expect(downloads()).toEqual(["att-1"]);
+        expect(page.documents.map((d) => [d.title, d.content])).toEqual([
+          ["report.pdf", "Invented lease"],
+        ]);
+      });
+
+      test("a message or an attachment gone from Gmail brings nothing back", async () => {
+        gmail.users.messages.list = vi.fn(() =>
+          Promise.resolve({ data: { messages: [{ id: "msg-1" }, { id: "msg-gone" }] } }),
+        );
+        const notFound = () =>
+          Promise.reject(Object.assign(new Error("Not Found"), { code: 404, status: 404 }));
+        gmail.users.messages.get = vi.fn((params: { id: string }) =>
+          params.id === "msg-gone"
+            ? notFound()
+            : Promise.resolve({ data: makeMessageWithAttachments(params.id) }),
+        );
+        gmail.users.messages.attachments.get = vi.fn(notFound);
+        const page = await passSource(fakePictures()).syncContent(null, {
+          content: "pictures",
+          signal,
+        });
+        expect(page).toMatchObject({ documents: [], hasMore: false, seen: 1, failed: 1 });
+      });
+
+      test("a new process goes on from the saved position, also once Gmail refuses its token", async () => {
+        gmail.users.messages.list = vi.fn(() =>
+          Promise.resolve({ data: { messages: [{ id: "msg-1" }], nextPageToken: "next" } }),
+        );
+        const first = await passSource(fakePictures()).syncContent(null, {
+          content: "pictures",
+          signal,
+        });
+        expect(first.hasMore).toBe(true);
+        const asked: any[] = [];
+        gmail.users.messages.list = vi.fn((params: any) => {
+          asked.push(params);
+          return params.pageToken
+            ? Promise.reject(Object.assign(new Error("Invalid pageToken"), { code: 400 }))
+            : Promise.resolve({ data: { messages: [{ id: "msg-2" }] } });
+        });
+        const second = await passSource(fakePictures()).syncContent(
+          JSON.parse(JSON.stringify(first.cursor)),
+          { content: "pictures", signal },
+        );
+        expect(asked[0].pageToken).toBe("next");
+        expect(asked[1].q).toMatch(/before:\d+ \{filename:jpg/);
+        expect(second.hasMore).toBe(false);
+        expect(second.documents).toHaveLength(1);
+      });
+
+      test("with copies switched off, pictures are not even listed", async () => {
+        const page = await passSource(undefined).syncContent(null, { content: "pictures", signal });
+        expect(page).toMatchObject({ documents: [], hasMore: false });
+        expect(gmail.users.messages.list).not.toHaveBeenCalled();
+      });
     });
 
     test("partial failure mid-stream: 3 PDFs, second download fails", async () => {

@@ -1,0 +1,315 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+/**
+ * Which kept pictures have been described and which are waiting, in the
+ * preview store's file.
+ *
+ * It sits beside the pictures because it changes with them: triggers add a row
+ * for a new picture, start a replaced one over and drop a deleted one's,
+ * whichever connection does it. The descriptions themselves are kept with the
+ * documents and outlive the pictures; see `data/document-captions.ts`.
+ *
+ * Like the image index's, the tables are created where missing and leave the
+ * file's `user_version` alone.
+ */
+
+import type Database from "better-sqlite3";
+
+type Db = Database.Database;
+
+/**
+ * - `unsorted`: not known yet whether its document is a picture
+ * - `other`: a picture of something else, such as a page of a document
+ * - `waiting`: a picture with no description
+ * - `again`: described before, and the owner asked for another
+ * - `described`, `nothing` (the model had nothing to say), `failed`: done
+ */
+export type CaptionStateName =
+  "unsorted" | "other" | "waiting" | "again" | "described" | "nothing" | "failed";
+
+export interface PictureToDescribe {
+  documentId: string;
+  etag: string;
+  /** Asked for again although it had been done. */
+  again: boolean;
+}
+
+export interface CaptionCounts {
+  /** Kept pictures whose document is a picture. */
+  images: number;
+  described: number;
+  nothing: number;
+  failed: number;
+  /** Pictures to describe, those asked for again included. */
+  waiting: number;
+  /** Pictures asked for again. A description one already has serves until the next is written. */
+  again: number;
+}
+
+/** When the role was assigned, for an owner who wants only newer pictures described. */
+const ASSIGNED_SINCE = "captions_assigned_since";
+/** When every picture was last asked for again. */
+const AGAIN_SINCE = "captions_again_since";
+/** Set while pictures done before then are still being marked. */
+const AGAIN_MARKING = "captions_again_marking";
+
+/** Calls that ended in an error before a picture is left alone. */
+const MAX_ATTEMPTS = 3;
+
+const NOW = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')";
+
+/**
+ * The triggers delete and insert, never `INSERT OR REPLACE`: the statement that
+ * fires a trigger imposes its own way of handling a conflict on it.
+ */
+export function ensureCaptionStateSchema(db: Db): void {
+  const existed = db
+    .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'image_descriptions'")
+    .get();
+  db.transaction(() => {
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS image_descriptions (
+        document_id TEXT PRIMARY KEY,
+        state TEXT NOT NULL,
+        captured_at TEXT NOT NULL,
+        arrived_at TEXT NOT NULL,
+        attempts INTEGER NOT NULL DEFAULT 0,
+        marked_at TEXT NOT NULL DEFAULT ''
+      );
+      CREATE INDEX IF NOT EXISTS image_descriptions_queue
+        ON image_descriptions (state, attempts, captured_at DESC);
+      CREATE INDEX IF NOT EXISTS image_descriptions_arrival
+        ON image_descriptions (state, arrived_at, attempts, captured_at DESC, document_id);
+      CREATE TRIGGER IF NOT EXISTS image_descriptions_preview_added
+        AFTER INSERT ON document_previews BEGIN
+          DELETE FROM image_descriptions WHERE document_id = new.document_id;
+          INSERT INTO image_descriptions (document_id, state, captured_at, arrived_at)
+          VALUES (new.document_id, 'unsorted', new.captured_at, ${NOW});
+        END;
+      CREATE TRIGGER IF NOT EXISTS image_descriptions_preview_replaced
+        AFTER UPDATE OF etag ON document_previews WHEN old.etag IS NOT new.etag BEGIN
+          DELETE FROM image_descriptions WHERE document_id = new.document_id;
+          INSERT INTO image_descriptions (document_id, state, captured_at, arrived_at)
+          VALUES (new.document_id, 'unsorted', new.captured_at, ${NOW});
+        END;
+      CREATE TRIGGER IF NOT EXISTS image_descriptions_preview_deleted
+        AFTER DELETE ON document_previews BEGIN
+          DELETE FROM image_descriptions WHERE document_id = old.document_id;
+        END;
+    `);
+    // Pictures kept before the table was there arrived before any assignment.
+    if (!existed) {
+      db.exec(`
+        INSERT OR IGNORE INTO image_descriptions (document_id, state, captured_at, arrived_at)
+        SELECT document_id, 'unsorted', captured_at, '' FROM document_previews
+      `);
+    }
+  })();
+}
+
+export class CaptionState {
+  constructor(private readonly db: Db) {}
+
+  /** Pictures not sorted yet, newest first, with the exact picture each has now. */
+  unsorted(limit: number): Array<{ documentId: string; etag: string }> {
+    return this.db
+      .prepare<[number], { documentId: string; etag: string }>(
+        `SELECT d.document_id AS documentId, p.etag
+           FROM image_descriptions d JOIN document_previews p USING (document_id)
+          WHERE d.state = 'unsorted' ORDER BY d.attempts, d.captured_at DESC LIMIT ?`,
+      )
+      .all(limit);
+  }
+
+  /** Put pictures in the state they were found to be in; one replaced meanwhile is left alone. */
+  sort(
+    pictures: ReadonlyArray<{ documentId: string; etag: string; state: CaptionStateName }>,
+  ): void {
+    this.db.transaction(() => {
+      for (const { documentId, etag, state } of pictures) this.mark(documentId, etag, state);
+    })();
+  }
+
+  /**
+   * The next pictures to describe, newest first: those without a description,
+   * then those asked for again. With `arrivedSince`, only pictures that arrived
+   * from then on; asking again is a request of its own and is not limited by it.
+   */
+  next(limit: number, arrivedSince: string | null): PictureToDescribe[] {
+    const waiting =
+      arrivedSince === null ? this.queued("waiting", limit) : this.arrived(limit, arrivedSince);
+    const rest = limit - waiting.length;
+    return rest > 0 ? [...waiting, ...this.queued("again", rest)] : waiting;
+  }
+
+  private queued(state: "waiting" | "again", limit: number): PictureToDescribe[] {
+    return this.db
+      .prepare<[string, number], { documentId: string; etag: string }>(
+        `SELECT d.document_id AS documentId, p.etag
+           FROM image_descriptions d JOIN document_previews p USING (document_id)
+          WHERE d.state = ? ORDER BY d.attempts, d.captured_at DESC LIMIT ?`,
+      )
+      .all(state, limit)
+      .map((row) => ({ ...row, again: state === "again" }));
+  }
+
+  private arrived(limit: number, since: string): PictureToDescribe[] {
+    return this.db
+      .prepare<[string, number], { documentId: string; etag: string }>(
+        `SELECT d.document_id AS documentId, p.etag
+           FROM (SELECT document_id, attempts, captured_at
+                   FROM image_descriptions INDEXED BY image_descriptions_arrival
+                  WHERE state = 'waiting' AND arrived_at >= ?
+                  ORDER BY attempts, captured_at DESC LIMIT ?) d
+           JOIN document_previews p USING (document_id)
+          ORDER BY d.attempts, d.captured_at DESC`,
+      )
+      .all(since, limit)
+      .map((row) => ({ ...row, again: false }));
+  }
+
+  /** Record how describing `etag` ended; nothing happens when the picture was replaced meanwhile. */
+  mark(documentId: string, etag: string, state: CaptionStateName): void {
+    this.db
+      .prepare(
+        `UPDATE image_descriptions SET state = ?, marked_at = ?
+          WHERE document_id = ?
+            AND ? = (SELECT etag FROM document_previews WHERE document_id = ?)`,
+      )
+      .run(state, new Date().toISOString(), documentId, etag, documentId);
+  }
+
+  /**
+   * Count a call that failed on this picture while the model described others.
+   * After the last attempt the picture is left alone: `described` when it
+   * still has an earlier description, otherwise `failed`.
+   */
+  recordFailure(documentId: string, etag: string, hasDescription: boolean): void {
+    this.db
+      .prepare(
+        `UPDATE image_descriptions
+            SET attempts = attempts + 1,
+                marked_at = ?,
+                state = CASE WHEN attempts + 1 < ${MAX_ATTEMPTS} THEN state ELSE ? END
+          WHERE document_id = ?
+            AND ? = (SELECT etag FROM document_previews WHERE document_id = ?)`,
+      )
+      .run(
+        new Date().toISOString(),
+        hasDescription ? "described" : "failed",
+        documentId,
+        etag,
+        documentId,
+      );
+  }
+
+  /**
+   * Pictures in id order after `afterId`, whatever their state: asking only
+   * for the described ones would read the whole table when there are few.
+   */
+  pictures(
+    afterId: string,
+    limit: number,
+  ): Array<{ documentId: string; etag: string; state: CaptionStateName }> {
+    return this.db
+      .prepare<[string, number], { documentId: string; etag: string; state: CaptionStateName }>(
+        `SELECT d.document_id AS documentId, p.etag, d.state
+           FROM image_descriptions d JOIN document_previews p USING (document_id)
+          WHERE d.document_id > ? ORDER BY d.document_id LIMIT ?`,
+      )
+      .all(afterId, limit);
+  }
+
+  counts(arrivedSince: string | null): CaptionCounts {
+    const byState = new Map(
+      this.db
+        .prepare<[], { state: CaptionStateName; n: number }>(
+          "SELECT state, COUNT(*) AS n FROM image_descriptions GROUP BY state",
+        )
+        .all()
+        .map(({ state, n }) => [state, n]),
+    );
+    const of = (state: CaptionStateName) => byState.get(state) ?? 0;
+    const waiting =
+      arrivedSince === null
+        ? of("waiting")
+        : this.db
+            .prepare<[string], { n: number }>(
+              `SELECT COUNT(*) AS n FROM image_descriptions INDEXED BY image_descriptions_arrival
+                WHERE state = 'waiting' AND arrived_at >= ?`,
+            )
+            .get(arrivedSince)!.n;
+    return {
+      images: of("waiting") + of("again") + of("described") + of("nothing") + of("failed"),
+      described: of("described"),
+      nothing: of("nothing"),
+      failed: of("failed"),
+      waiting: waiting + of("again"),
+      again: of("again"),
+    };
+  }
+
+  /** When the role was assigned, noting now if it had not been. */
+  assignedSince(): string {
+    const known = this.read(ASSIGNED_SINCE);
+    if (known !== null) return known;
+    const now = new Date().toISOString();
+    this.write(ASSIGNED_SINCE, now);
+    return now;
+  }
+
+  unassigned(): void {
+    this.write(ASSIGNED_SINCE, null);
+  }
+
+  /** Ask for every picture done so far again. {@link markAgain} then marks them. */
+  askAgain(): void {
+    this.db.transaction(() => {
+      this.write(AGAIN_SINCE, new Date().toISOString());
+      this.write(AGAIN_MARKING, "1");
+    })();
+  }
+
+  /** From when on a description answers the last request to describe them again; '' when there was none. */
+  againSince(): string {
+    return this.read(AGAIN_SINCE) ?? "";
+  }
+
+  /** Mark up to `limit` pictures the owner asked for again; false once all are. */
+  markAgain(limit: number): boolean {
+    if (this.read(AGAIN_MARKING) === null) return false;
+    const { changes } = this.db
+      .prepare(
+        `UPDATE image_descriptions SET state = 'again', attempts = 0
+          WHERE document_id IN (
+            SELECT document_id FROM image_descriptions
+             WHERE state IN ('described', 'nothing', 'failed') AND marked_at <= ? LIMIT ?)`,
+      )
+      .run(this.againSince(), limit);
+    if (changes > 0) return true;
+    this.write(AGAIN_MARKING, null);
+    return false;
+  }
+
+  private read(key: string): string | null {
+    return (
+      this.db
+        .prepare<[string], { value: string }>("SELECT value FROM image_index_state WHERE key = ?")
+        .get(key)?.value ?? null
+    );
+  }
+
+  private write(key: string, value: string | null): void {
+    if (value === null) {
+      this.db.prepare("DELETE FROM image_index_state WHERE key = ?").run(key);
+      return;
+    }
+    this.db
+      .prepare(
+        `INSERT INTO image_index_state (key, value) VALUES (?, ?)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+      )
+      .run(key, value);
+  }
+}

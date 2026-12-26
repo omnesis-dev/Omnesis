@@ -9,18 +9,21 @@
  * addresses and phone numbers in the day's text that belong to nobody in it
  * are `mentioned`.
  *
- * An `attachment` document is a photo's OCR text or a document's extracted
- * text, a child of the day it was sent on. The chat fields below describe
- * the conversation; an attachment carries the shared attachment metadata.
+ * An `attachment` document is a photo's OCR text, a line describing a photo
+ * without any (on which everybody in the chat is `mentioned`), or a
+ * document's extracted text, a child of the day it was sent on. The chat
+ * fields below describe the conversation; an attachment carries the shared
+ * attachment metadata.
  */
 
 import type { DocumentEventProfile } from "@omnesis/source-sdk";
 
 /**
  * The source's version. Revision 2 declares the chat filter; revision 3
- * declares every message of a conversation as an item.
+ * declares every message of a conversation as an item; revision 4 writes a
+ * document for a picture without text, saying what it is.
  */
-export const TELEGRAM_OUTPUT_REVISION = 3;
+export const TELEGRAM_OUTPUT_REVISION = 4;
 
 export const CHAT_KINDS = ["private", "saved", "group", "supergroup", "forum", "channel"] as const;
 

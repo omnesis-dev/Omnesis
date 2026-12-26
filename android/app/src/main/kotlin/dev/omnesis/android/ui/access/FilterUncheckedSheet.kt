@@ -3,18 +3,23 @@
 package dev.omnesis.android.ui.access
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.clickable
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import dev.omnesis.android.R
 import dev.omnesis.android.designsystem.components.LoadingRows
 import dev.omnesis.android.transport.dto.*
+import dev.omnesis.android.ui.document.DocumentRowPicture
+import dev.omnesis.android.ui.document.PicturesFor
+import dev.omnesis.android.ui.document.rowPicture
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ensureActive
 import kotlin.coroutines.coroutineContext
@@ -51,25 +56,33 @@ internal fun FilterUncheckedSheet(session: FilterEditorSession, policy: SourceFi
                 leading = stringResource(R.string.access_action_close), onLeading = onClose, scrollable = false,
             ) {
                 if (!current) AccessNotice(stringResource(R.string.access_filter_pairing_changed), error = true)
-                else LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
-                    items(records, key = { it.id }) { record ->
-                        Column(Modifier.fillMaxWidth().clickable(role = androidx.compose.ui.semantics.Role.Button) { if (session.isCurrent()) opened = record.id }.padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(record.title, style = AccessType.RowTitle, color = AccessUi.colors.primary)
-                            Text(stringResource(if (record.reason == "older") R.string.access_filter_unchecked_older else R.string.access_filter_unchecked_unknown),
-                                style = AccessType.RowSecondary, color = AccessUi.colors.secondary)
+                else PicturesFor(records.mapTo(mutableSetOf()) { it.id }) {
+                    LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
+                        items(records, key = { it.id }) { record ->
+                            Row(
+                                Modifier.fillMaxWidth().clickable(role = androidx.compose.ui.semantics.Role.Button) { if (session.isCurrent()) opened = record.id }.padding(vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(record.title, style = AccessType.RowTitle, color = AccessUi.colors.primary)
+                                    Text(stringResource(if (record.reason == "older") R.string.access_filter_unchecked_older else R.string.access_filter_unchecked_unknown),
+                                        style = AccessType.RowSecondary, color = AccessUi.colors.secondary)
+                                }
+                                rowPicture(record.id)?.let { DocumentRowPicture(it, iconSize = 20.dp) }
+                            }
+                            AccessDivider()
                         }
-                        AccessDivider()
-                    }
-                    if (loading) item { LoadingRows(label = stringResource(R.string.access_state_loading)) }
-                    failure?.let { message -> item {
-                        AccessNotice(message, error = true)
-                        AccessTextAction(stringResource(R.string.access_action_try_again)) { retry++ }
-                    } }
-                    if (!loading && failure == null && records.isEmpty()) item {
-                        AccessNotice(stringResource(R.string.access_filter_unchecked_empty))
-                    }
-                    if (!loading && failure == null && next != null) item {
-                        AccessTextAction(stringResource(R.string.access_filter_load_more)) { cursor = next }
+                        if (loading) item { LoadingRows(label = stringResource(R.string.access_state_loading)) }
+                        failure?.let { message -> item {
+                            AccessNotice(message, error = true)
+                            AccessTextAction(stringResource(R.string.access_action_try_again)) { retry++ }
+                        } }
+                        if (!loading && failure == null && records.isEmpty()) item {
+                            AccessNotice(stringResource(R.string.access_filter_unchecked_empty))
+                        }
+                        if (!loading && failure == null && next != null) item {
+                            AccessTextAction(stringResource(R.string.access_filter_load_more)) { cursor = next }
+                        }
                     }
                 }
             }

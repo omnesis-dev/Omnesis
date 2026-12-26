@@ -377,6 +377,19 @@ export function boundedSelfAuthoredText(
 }
 
 /**
+ * What a version of a document holds when it is not its item's full content,
+ * from least to most:
+ *
+ * - `pending`: the content is still to be fetched, and only what a listing
+ *   said is here. It never replaces anything that was read.
+ * - `description`: nothing was read from the file, and the body is a line the
+ *   source wrote about it.
+ * - `partial`: some of the content could not be read this time, such as the
+ *   scanned pages of a PDF while no OCR model answers.
+ */
+export type DocumentContentState = "pending" | "description" | "partial";
+
+/**
  * Metadata attached to a document. Common fields are typed;
  * source-specific fields go in `extra`.
  */
@@ -478,6 +491,15 @@ export interface DocumentMetadata {
    * caption-less, label-less photo). Omitted (never `false`) otherwise.
    */
   lowSignal?: boolean;
+
+  /**
+   * How much of the item's content this version holds, when it is less than
+   * all of it: see {@link DocumentContentState}. Omitted for a full reading.
+   * The gateway never replaces a stored reading with a weaker one of the same
+   * version of the item, so a source sets this whenever it reads less than
+   * the item holds.
+   */
+  contentState?: DocumentContentState;
 
   /**
    * The document is content the user explicitly addressed to the assistant
@@ -702,4 +724,36 @@ export interface DocumentInput {
   items?: DocumentItems;
   /** Set when this document is one part of something split across several. */
   continuation?: DocumentContinuation;
+}
+
+/**
+ * A description of the picture a document is, written by an AI model on the
+ * gateway. Kept beside the document and never part of its `content`.
+ */
+export interface DocumentCaption {
+  text: string;
+  model: string;
+  /** ISO time it was written. */
+  createdAt: string;
+}
+
+/**
+ * Opens a description wherever it is shown as text to a reader or a model:
+ * whose words these are, and that they are not a fact on record.
+ */
+export const CAPTION_LABEL = "Image description (written by AI):";
+
+/**
+ * How a source marks a picture description its own device wrote into
+ * `content`: a line of its own that begins with `linePrefix`. While the
+ * gateway has a description of the same picture, readers and the index are
+ * given the document without that line; the stored content keeps it.
+ */
+export interface DeviceCaptionMark {
+  linePrefix: string;
+}
+
+/** Whether `value` can mark a line: up to 80 characters on one line, starting with a visible one. */
+export function isDeviceCaptionPrefix(value: string): boolean {
+  return value.length <= 80 && /^\S[^\r\n]*$/.test(value);
 }

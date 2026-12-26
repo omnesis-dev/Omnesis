@@ -65,6 +65,8 @@ export const content = {
   "content.docPreview.alt": "Prévia de {title}",
   "content.docPreview.thisDocument": "este documento",
   "content.docPreview.captured": "Prévia capturada {ago}",
+  "content.caption.title": "Descrição da imagem",
+  "content.caption.byAi": "Escrita por IA ({model}). Pode estar errada.",
   "content.score.bm25": "BM25: #{rank}",
   "content.score.vec": "Vec: #{rank}",
   "content.score.time": "Tempo: #{rank}",
@@ -1434,5 +1436,12 @@ export const content = {
   "content.document.parts.label": "Partes deste documento",
   "content.document.parts.position": "Parte {part} de {parts}",
   "content.document.parts.previous": "Parte anterior",
-  "content.document.parts.next": "Próxima parte"
+  "content.document.parts.next": "Próxima parte",
+  "content.resultCard.imageMatch": "Encontrado pela imagem",
+  "content.score.image": "Imagem: #{rank}",
+  "content.search.picturesMatch": { one: "{count} imagem corresponde", other: "{count} imagens correspondem" },
+  "content.search.picturesShowOnly": "Mostrar só imagens",
+  "content.search.picturesOnly": "Mostrando só imagens",
+  "content.search.picturesShowAll": "Mostrar todos os resultados",
+  "content.score.imageStrength": "Força da correspondência: {strength}",
 };

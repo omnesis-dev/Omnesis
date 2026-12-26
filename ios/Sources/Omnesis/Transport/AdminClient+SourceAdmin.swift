@@ -39,6 +39,10 @@ public struct SourceResyncOutcome: Decodable, Equatable, Sendable {
     public var restarting: [String]?
     public var skipped: [String]?
     public var disabled: [String]?
+    /// The one kind of content fetched again, when the resync was limited to
+    /// it, and whether the source could fetch it alone.
+    public var content: String?
+    public var narrow: Bool?
 }
 
 /// What a source's sync or resync answered, for the line that says where it

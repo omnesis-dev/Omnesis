@@ -20,6 +20,10 @@ struct DesktopSearchView: View {
     @State private var searchAttempt: UUID?
     @State private var error: String?
     @State private var completedQuery: String?
+    /// How many items a picture matched; nil from a library that does not count them.
+    @State private var imageMatches: Int?
+    /// The results shown are only those a picture matched.
+    @State private var imagesOnly = false
     @State private var completedTerms: [String] = []
     @State private var selectedTypes: Set<String> = []
     @FocusState private var searchFocused: Bool
@@ -28,12 +32,14 @@ struct DesktopSearchView: View {
         initialQuery: String = "",
         initialCompletedQuery: String? = nil,
         initialResults: [SearchResultItem] = [],
+        initialImageMatches: Int? = nil,
         context: DesktopAPIContext? = nil
     ) {
         self.context = context
         _query = State(initialValue: initialQuery)
         _completedQuery = State(initialValue: initialCompletedQuery)
         _results = State(initialValue: initialResults)
+        _imageMatches = State(initialValue: initialImageMatches)
         _completedTerms = State(initialValue: DesktopHighlight.terms(initialCompletedQuery ?? ""))
     }
 
@@ -72,6 +78,8 @@ struct DesktopSearchView: View {
                 searching = false
                 results = []
                 completedQuery = nil
+                imageMatches = nil
+                imagesOnly = false
                 diagnostics = nil
                 error = nil
             }
@@ -105,7 +113,7 @@ struct DesktopSearchView: View {
                     .accessibilityIdentifier("library-search-diagnostics")
                     .onChange(of: verbose) {
                         diagnostics = nil
-                        if completedQuery == trimmedQuery || searching { submit() }
+                        if completedQuery == trimmedQuery || searching { submit(imagesOnly: imagesOnly) }
                     }
             }
             if let diagnostics, verbose, !searching, error == nil {
@@ -208,6 +216,7 @@ struct DesktopSearchView: View {
                     Text(results.count == 1 ? "1 result" : "\(results.count) results")
                         .font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary)
                         .padding(.leading, DesktopDesignTokens.Space.xSmall)
+                    pictureMatches
                     DesktopRowList(items: results) { result in
                         DesktopSearchResultRow(result: result, terms: completedTerms, source: store.sourceIdentity(result.sourceId), context: context) {
                             navigator?.open(.document(DesktopDocumentSelection(
@@ -227,6 +236,26 @@ struct DesktopSearchView: View {
         }
     }
 
+    /// Pictures the top of the results leaves out, and the way to see only those, then everything again.
+    @ViewBuilder
+    private var pictureMatches: some View {
+        if let line = Self.pictureLine(matches: imageMatches, results: results, only: imagesOnly) {
+            HStack(spacing: DesktopDesignTokens.Space.medium) {
+                Label(line, systemImage: "photo").font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+                    .accessibilityIdentifier("search-pictures")
+                Button(imagesOnly ? "Show All Results" : "Show Only Pictures") { submit(imagesOnly: !imagesOnly) }
+                    .buttonStyle(DesktopButtonStyle()).accessibilityIdentifier("search-pictures-toggle")
+            }
+            .padding(.leading, DesktopDesignTokens.Space.xSmall)
+        }
+    }
+
+    static func pictureLine(matches: Int?, results: [SearchResultItem], only: Bool) -> String? {
+        if only { return "Showing only pictures" }
+        guard let matches, matches > results.prefix(10).filter(\.imageMatch).count else { return nil }
+        return matches == 1 ? "1 picture matches" : "\(matches.formatted()) pictures match"
+    }
+
     private func toggle(_ type: String) {
         select(selectedTypes.symmetricDifference([type]))
     }
@@ -234,13 +263,17 @@ struct DesktopSearchView: View {
     private func select(_ types: Set<String>) {
         selectedTypes = types
         // A search already shown or still running is repeated with the new choice of sources.
-        if completedQuery != nil || searching, !trimmedQuery.isEmpty { submit() }
+        if completedQuery != nil || searching, !trimmedQuery.isEmpty { submit(imagesOnly: imagesOnly) }
     }
 
     /// Starts a search, replacing one still running.
     private func submit() {
+        submit(imagesOnly: false)
+    }
+
+    private func submit(imagesOnly: Bool) {
         searchTask?.cancel()
-        searchTask = context?.run { _ in await search() }
+        searchTask = context?.run { _ in await search(imagesOnly: imagesOnly) }
     }
 
     /// The query as typed, plus one `source:` token per chosen chip; several tokens OR together.
@@ -253,11 +286,12 @@ struct DesktopSearchView: View {
         if let ms = response.timing?.totalMs { lines.append("\(ms.formatted(.number.precision(.fractionLength(0...1)))) ms") }
         if let count = response.timing?.bm25Candidates { lines.append("\(count.formatted()) keyword matches") }
         if let count = response.timing?.vectorCandidates { lines.append("\(count.formatted()) semantic matches") }
+        if let count = response.stages?.image?.candidates { lines.append("\(count.formatted()) image matches") }
         if let model = response.models?.embedding ?? response.model { lines.append(model) }
         return lines.isEmpty ? "No diagnostics were returned." : lines.joined(separator: " · ")
     }
 
-    private func search() async {
+    private func search(imagesOnly: Bool) async {
         guard !Task.isCancelled, let context, context.isCurrent else { return }
         let searched = trimmedQuery
         guard !searched.isEmpty else { return }
@@ -269,13 +303,15 @@ struct DesktopSearchView: View {
         do {
             let text = Self.request(query: searched, types: selectedTypes)
             let detailed = verbose
-            let response = try await context.perform { api in
-                let client = SearchClient(baseURL: api.connection.url, token: api.connection.token, session: api.session)
-                return try await client.search(text: text, limit: 30, verbose: detailed)
-            }
+            var body: [String: Any] = ["text": text, "limit": imagesOnly ? 50 : 30, "verbose": detailed]
+            if imagesOnly { body["imagesOnly"] = true }
+            let answer: DesktopSearchAnswer = try await context.request("POST", "search", body: body)
+            let response = answer.response
             guard searchAttempt == attempt, !Task.isCancelled, context.isCurrent else { return }
             diagnostics = detailed ? Self.report(response) : nil
             results = response.results
+            imageMatches = answer.imageMatches
+            self.imagesOnly = imagesOnly
             completedQuery = searched
             completedTerms = DesktopHighlight.terms(searched)
         } catch {
@@ -283,6 +319,19 @@ struct DesktopSearchView: View {
             results = []
             self.error = DesktopPlainFailure.message(error, fallback: "Search could not finish. Try again.")
         }
+    }
+}
+
+/// A search's answer, with how many items a picture matched.
+struct DesktopSearchAnswer: Decodable {
+    let response: SearchResponse
+    let imageMatches: Int?
+
+    private enum CodingKeys: String, CodingKey { case imageMatches }
+
+    init(from decoder: Decoder) throws {
+        response = try SearchResponse(from: decoder)
+        imageMatches = try decoder.container(keyedBy: CodingKeys.self).decodeIfPresent(Int.self, forKey: .imageMatches)
     }
 }
 
@@ -301,8 +350,19 @@ struct DesktopSearchResultRow: View {
             .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
+    /// Whether the text says nothing the title does not: an item with no text of its own is kept as
+    /// its title, after the name of its type.
+    static func repeatsTitle(_ result: SearchResultItem) -> Bool {
+        func words(_ text: String) -> String {
+            text.lowercased().split { $0.isWhitespace || $0 == "#" }.joined(separator: " ")
+        }
+        guard !result.title.isEmpty else { return false }
+        let rest = words(words(result.chunkText).replacingOccurrences(of: words(result.title), with: ""))
+        return rest.isEmpty || rest == result.documentType.lowercased()
+    }
+
     var body: some View {
-        let snippet = DesktopHighlight.snippet(result.chunkText, terms: terms)
+        let snippet = Self.repeatsTitle(result) ? "" : DesktopHighlight.snippet(result.chunkText, terms: terms)
         Button(action: open) {
             HStack(alignment: .top, spacing: DesktopDesignTokens.Space.medium) {
                 DesktopIdentityIcon(art: source.art, size: 28).padding(.top, 2)
@@ -315,10 +375,16 @@ struct DesktopSearchResultRow: View {
                             .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
                             .lineLimit(2).multilineTextAlignment(.leading)
                     }
-                    Text(metadata).font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.tertiary).lineLimit(1)
+                    HStack(spacing: DesktopDesignTokens.Space.small) {
+                        if result.imageMatch { DesktopImageMatchBadge() }
+                        Text(metadata).font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.tertiary).lineLimit(1)
+                    }
                 }
                 Spacer(minLength: DesktopDesignTokens.Space.small)
-                DesktopPreviewThumbnail(preview: result.preview, context: context) { EmptyView() }
+                DesktopPreviewThumbnail(
+                    preview: result.preview, context: context,
+                    width: result.imageMatch ? 112 : 76, height: result.imageMatch ? 84 : 48
+                ) { EmptyView() }
                 Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold)).foregroundStyle(DesktopTheme.decorative)
                     .padding(.top, 6).accessibilityHidden(true)
             }
@@ -329,8 +395,22 @@ struct DesktopSearchResultRow: View {
         .buttonStyle(.plain)
         .onHover { hovered = $0 }
         .accessibilityLabel("Read \(result.title)")
-        .accessibilityValue([snippet, metadata].filter { !$0.isEmpty }.joined(separator: ", "))
+        .accessibilityValue([snippet, result.imageMatch ? DesktopImageMatchBadge.label : "", metadata].filter { !$0.isEmpty }
+            .joined(separator: ", "))
         .accessibilityIdentifier("search-document-" + result.documentId)
+    }
+}
+
+/// Says a result was found by what its picture shows, not by its words.
+struct DesktopImageMatchBadge: View {
+    static let label = "Matched by image"
+
+    var body: some View {
+        Label(Self.label, systemImage: "photo")
+            .font(DesktopDesignTokens.Typography.caption.weight(.medium)).foregroundStyle(DesktopTheme.accent)
+            .padding(.horizontal, 6).padding(.vertical, 2)
+            .background(DesktopTheme.accent.opacity(0.12), in: Capsule())
+            .fixedSize()
     }
 }
 

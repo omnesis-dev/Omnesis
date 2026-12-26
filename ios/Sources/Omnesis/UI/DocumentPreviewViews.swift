@@ -12,6 +12,7 @@ import UIKit
 /// row thumbnail would cost far more memory than the tile shows.
 enum DocumentPreviewPixelSize {
     static let thumbnail = 216
+    static let largeThumbnail = 480
     static let banner = 1400
     static let full = 2800
 }
@@ -94,6 +95,18 @@ extension EnvironmentValues {
     }
 }
 
+extension DocumentPreviewImageSource {
+    /// The preview decoded for display, kept for the next view that asks; nil
+    /// when it cannot be fetched or read.
+    func image(for preview: DocumentPreview, maxPixelSize: Int) async -> UIImage? {
+        if let cached = DocumentPreviewImageCache.shared.image(for: preview, maxPixelSize: maxPixelSize) { return cached }
+        guard let data = try? await imageData(for: preview),
+              let image = await DocumentPreviewDecoder.decode(data, maxPixelSize: maxPixelSize) else { return nil }
+        DocumentPreviewImageCache.shared.insert(image, for: preview, maxPixelSize: maxPixelSize)
+        return image
+    }
+}
+
 enum DocumentPreviewPhase {
     case loading
     case loaded(UIImage)
@@ -141,73 +154,132 @@ struct DocumentPreviewPicture<Content: View>: View {
             failed = true
             return
         }
-        do {
-            let data = try await source.imageData(for: preview)
-            guard let image = await DocumentPreviewDecoder.decode(data, maxPixelSize: maxPixelSize) else {
-                failed = true
-                return
-            }
-            DocumentPreviewImageCache.shared.insert(image, for: preview, maxPixelSize: maxPixelSize)
+        if let image = await source.image(for: preview, maxPixelSize: maxPixelSize) {
             loaded = (preview, image)
-        } catch {
-            if !Task.isCancelled { failed = true }
+        } else if !Task.isCancelled {
+            failed = true
         }
     }
 }
 
-/// A small fixed-size tile for list rows. It holds its size whether the
-/// image is loading, shown or unavailable, so the row never reflows; the
-/// image fills the tile from its top edge, where a page's heading is.
+/// What a preview shows, which decides the part that matters when it is
+/// cropped. The document's type says which.
+enum DocumentPreviewSubject: Equatable {
+    /// A capture of a web page: read from its top, and dated by its capture.
+    case page
+    /// A photo or a picture.
+    case picture
+
+    init(documentType: String?) {
+        self = documentType == "webpage" ? .page : .picture
+    }
+
+    var cropAlignment: Alignment {
+        self == .page ? .top : Alignment(horizontal: .center, vertical: .pictureCrop)
+    }
+
+    /// The narrowest frame a document's banner takes: a portrait photo is
+    /// shown whole, a long page is cut before it fills the screen.
+    var minimumBannerAspectRatio: Double {
+        self == .page ? 0.9 : 0.75
+    }
+}
+
+private enum PictureCropAlignment: AlignmentID {
+    static func defaultValue(in context: ViewDimensions) -> CGFloat {
+        context.height * 0.3
+    }
+}
+
+extension VerticalAlignment {
+    /// Keeps the part a little above the middle, where faces tend to be.
+    static let pictureCrop = VerticalAlignment(PictureCropAlignment.self)
+}
+
+/// A small tile for list rows. It holds its size while the image loads, and
+/// takes no room when the image cannot be shown.
 @available(iOS 17.0, *)
 struct DocumentPreviewThumbnail: View {
-    static let size = CGSize(width: 64, height: 44)
+    enum Size {
+        case row
+        /// Beside a document an answer cites.
+        case cited
+        /// The picture is why the row is there.
+        case match
+
+        /// At the default text size.
+        var base: CGSize {
+            switch self {
+            case .row: CGSize(width: 64, height: 44)
+            case .cited: CGSize(width: 96, height: 66)
+            case .match: CGSize(width: 96, height: 72)
+            }
+        }
+    }
+
+    /// The most a tile grows with the text, so the words beside it keep room.
+    static let maximumScale: CGFloat = 1.6
+
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     let preview: DocumentPreview
+    var subject = DocumentPreviewSubject.picture
+    var size = Size.row
+
+    private var tile: CGSize {
+        guard size != .row else { return size.base }
+        let growth = ScaledType.bodySize(at: dynamicTypeSize) / ScaledType.defaultBodySize
+        let scale = min(max(growth, 1), Self.maximumScale)
+        return CGSize(width: size.base.width * scale, height: size.base.height * scale)
+    }
 
     var body: some View {
-        DocumentPreviewPicture(preview: preview, maxPixelSize: DocumentPreviewPixelSize.thumbnail) { phase in
-            ZStack {
-                Theme.bgTertiary
-                switch phase {
-                case .loaded(let image):
-                    Color.clear.overlay(alignment: .top) {
-                        Image(uiImage: image)
-                            .resizable()
-                            .scaledToFill()
+        DocumentPreviewPicture(
+            preview: preview,
+            maxPixelSize: size == .row ? DocumentPreviewPixelSize.thumbnail : DocumentPreviewPixelSize.largeThumbnail
+        ) { phase in
+            if case .failed = phase {
+                Color.clear.frame(width: 0, height: 0)
+            } else {
+                ZStack {
+                    Theme.bgTertiary
+                    if case .loaded(let image) = phase {
+                        Color.clear.overlay(alignment: subject.cropAlignment) {
+                            Image(uiImage: image)
+                                .resizable()
+                                .scaledToFill()
+                        }
+                    } else {
+                        Theme.bgTertiary.modifier(LoadingShimmer())
                     }
-                case .loading:
-                    Theme.bgTertiary.modifier(LoadingShimmer())
-                case .failed:
-                    Image(systemName: "photo")
-                        .font(.system(size: 13))
-                        .foregroundStyle(Theme.textMuted)
                 }
+                .frame(width: tile.width, height: tile.height)
+                .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.medium))
+                .overlay(
+                    RoundedRectangle(cornerRadius: Theme.Radius.medium)
+                        .stroke(Theme.border, lineWidth: 0.5)
+                )
             }
-            .frame(width: Self.size.width, height: Self.size.height)
-            .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.medium))
-            .overlay(
-                RoundedRectangle(cornerRadius: Theme.Radius.medium)
-                    .stroke(Theme.border, lineWidth: 0.5)
-            )
         }
         .accessibilityHidden(true)
     }
 }
 
 /// The preview at the top of a document: shaped from the gateway's width and
-/// height before the image arrives, tap to see it full size. A very tall
-/// capture is shown from its top, capped at a square-ish frame, rather than
-/// pushing the document below the fold. Hidden when the image cannot load.
+/// height before the image arrives, tap to see it full size. A preview taller
+/// than its subject allows is cropped rather than pushing the document below
+/// the fold. Hidden when the image cannot load.
 @available(iOS 17.0, *)
 struct DocumentPreviewBanner: View {
     static let defaultAspectRatio = 16.0 / 10.0
-    static let minimumAspectRatio = 0.9
 
     let preview: DocumentPreview
+    let title: String
+    var subject = DocumentPreviewSubject.picture
     @State private var showFullSize = false
 
     private var frameAspectRatio: CGFloat {
-        CGFloat(max(preview.aspectRatio ?? Self.defaultAspectRatio, Self.minimumAspectRatio))
+        CGFloat(max(preview.aspectRatio ?? Self.defaultAspectRatio, subject.minimumBannerAspectRatio))
     }
 
     var body: some View {
@@ -224,9 +296,10 @@ struct DocumentPreviewBanner: View {
                     }
                     .buttonStyle(.plain)
                     .disabled(!phase.isLoaded)
-                    .accessibilityLabel("Preview image")
+                    .accessibilityLabel("Picture of \(title)")
                     .accessibilityHint("Shows the preview full size")
-                    if let when = formatTimeAgo(preview.capturedAt) {
+                    // A picture's copy is made long after the picture was.
+                    if subject == .page, let when = formatTimeAgo(preview.capturedAt) {
                         Text("Preview captured \(when)")
                             .font(.system(size: 11))
                             .foregroundStyle(Theme.textMuted)
@@ -235,7 +308,7 @@ struct DocumentPreviewBanner: View {
             }
         }
         .fullScreenCover(isPresented: $showFullSize) {
-            DocumentPreviewFullScreen(preview: preview)
+            DocumentPreviewFullScreen(preview: preview, title: title)
         }
     }
 
@@ -243,7 +316,7 @@ struct DocumentPreviewBanner: View {
         Theme.bgTertiary
             .aspectRatio(frameAspectRatio, contentMode: .fit)
             .frame(maxWidth: .infinity)
-            .overlay(alignment: .top) {
+            .overlay(alignment: subject.cropAlignment) {
                 switch phase {
                 case .loaded(let image):
                     Image(uiImage: image)
@@ -278,6 +351,7 @@ struct DocumentPreviewFullScreen: View {
     @Environment(\.dismiss) private var dismiss
 
     let preview: DocumentPreview
+    let title: String
     @State private var zoom: CGFloat = 1
     @State private var settledZoom: CGFloat = 1
     @State private var offset: CGSize = .zero
@@ -297,7 +371,7 @@ struct DocumentPreviewFullScreen: View {
                             .offset(offset)
                             .gesture(magnify.simultaneously(with: pan))
                             .onTapGesture(count: 2) { reset() }
-                            .accessibilityLabel("Preview image")
+                            .accessibilityLabel("Picture of \(title)")
                     case .loading:
                         Color(white: 0.12)
                             .aspectRatio(CGFloat(preview.aspectRatio ?? DocumentPreviewBanner.defaultAspectRatio), contentMode: .fit)
@@ -366,9 +440,9 @@ struct DocumentPreviewFullScreen: View {
 @available(iOS 17.0, *)
 #Preview("Preview thumbnail — states") {
     HStack(spacing: 12) {
-        DocumentPreviewThumbnail(preview: PreviewMocks.webPagePreview)
-        DocumentPreviewThumbnail(preview: PreviewMocks.tallPagePreview)
-        DocumentPreviewThumbnail(preview: PreviewMocks.missingPagePreview)
+        DocumentPreviewThumbnail(preview: PreviewMocks.webPagePreview, subject: .page)
+        DocumentPreviewThumbnail(preview: PreviewMocks.tallPagePreview, subject: .page)
+        DocumentPreviewThumbnail(preview: PreviewMocks.missingPagePreview, subject: .page)
     }
     .padding()
     .background(Theme.bgPrimary)
@@ -379,7 +453,7 @@ struct DocumentPreviewFullScreen: View {
 @available(iOS 17.0, *)
 #Preview("Preview banner — landscape") {
     ScrollView {
-        DocumentPreviewBanner(preview: PreviewMocks.webPagePreview)
+        DocumentPreviewBanner(preview: PreviewMocks.webPagePreview, title: "Spring ceramics workshops", subject: .page)
             .padding(Theme.Spacing.lg)
     }
     .background(Theme.bgPrimary)
@@ -390,7 +464,7 @@ struct DocumentPreviewFullScreen: View {
 @available(iOS 17.0, *)
 #Preview("Preview banner — tall capture") {
     ScrollView {
-        DocumentPreviewBanner(preview: PreviewMocks.tallPagePreview)
+        DocumentPreviewBanner(preview: PreviewMocks.tallPagePreview, title: "Spring ceramics workshops", subject: .page)
             .padding(Theme.Spacing.lg)
     }
     .background(Theme.bgPrimary)
@@ -400,7 +474,7 @@ struct DocumentPreviewFullScreen: View {
 
 @available(iOS 17.0, *)
 #Preview("Preview full size") {
-    DocumentPreviewFullScreen(preview: PreviewMocks.webPagePreview)
+    DocumentPreviewFullScreen(preview: PreviewMocks.webPagePreview, title: "Spring ceramics workshops")
         .environment(AppStore.preview())
         .environment(\.documentPreviewSource, PreviewMocks.documentPreviewSource)
 }

@@ -169,6 +169,10 @@ const WRITE_OP_DEFS: readonly WriteOpDef[] = [
   // A resync that deletes nothing: the operator waits on it, like the wipes above.
   { name: "db.resetMemberCursor", priority: "user" },
   { name: "db.resetSourceCursors", priority: "user" },
+  { name: "db.requestContentPass", priority: "user" },
+  { name: "db.offerContentPass", priority: "user" },
+  { name: "db.cancelContentPass", priority: "user" },
+  { name: "db.commitContentPass", priority: "realtime" },
   { name: "db.setSyncState", priority: "realtime" },
   { name: "db.setSourceMeta", priority: "realtime" },
   // Atomic per-page sync write — bundles up to upsertDocuments +
@@ -502,6 +506,8 @@ const WRITE_OP_DEFS: readonly WriteOpDef[] = [
   { name: "live.recordVoiceUsage", priority: "background" },
   { name: "cognition.recordCognitionSpend", priority: "background" },
   { name: "cognition.recordDecision", priority: "background" },
+  { name: "captions.set", priority: "background" },
+  { name: "captions.hideReplaced", priority: "background" },
   // Loop/observation/notes mutations issued by the Brain's tools mid-run —
   // background like the rest: agent runs never contend with ingest.
   { name: "cognition.openLoopCreate", priority: "background" },

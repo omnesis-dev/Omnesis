@@ -8,6 +8,8 @@ import {
   retryRateLimitedRequest,
   stripThinkTags,
   type CompleteCapability,
+  type CompletionImage,
+  type CompletionOptions,
   type ConfidentialInferenceConfig,
 } from "@omnesis/core";
 import {
@@ -46,6 +48,8 @@ interface ResponsesCompletionResponse {
   output_text?: string;
   output?: Array<{ content?: Array<{ type?: string; text?: string }> }>;
   usage?: { input_tokens?: number; output_tokens?: number };
+  /** `incomplete` when the output budget ran out. */
+  status?: string;
 }
 
 /** Decoded token usage of one (possibly retried) completion call. */
@@ -61,6 +65,47 @@ interface HttpCompletionUsage {
 export interface HttpCompletion {
   text: string;
   usage: HttpCompletionUsage | null;
+  /** The output budget ran out before the model was done. */
+  truncated?: boolean;
+}
+
+/** The server answered a completion request with an error status. */
+export class HttpCompletionError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+    this.name = "HttpCompletionError";
+  }
+}
+
+/** A picture as the data URL both OpenAI-compatible request shapes take. */
+export function imageDataUrl(image: CompletionImage): string {
+  return `data:${image.mimeType};base64,${Buffer.from(image.bytes).toString("base64")}`;
+}
+
+/** The user turn of a chat completion: plain text, or pictures followed by the text about them. */
+function chatContent(prompt: string, images: readonly CompletionImage[]): unknown {
+  if (images.length === 0) return prompt;
+  return [
+    ...images.map((image) => ({ type: "image_url", image_url: { url: imageDataUrl(image) } })),
+    { type: "text", text: prompt },
+  ];
+}
+
+/** The same turn as the Responses API's `input`. */
+function responsesInput(prompt: string, images: readonly CompletionImage[]): unknown {
+  if (images.length === 0) return prompt;
+  return [
+    {
+      role: "user",
+      content: [
+        ...images.map((image) => ({ type: "input_image", image_url: imageDataUrl(image) })),
+        { type: "input_text", text: prompt },
+      ],
+    },
+  ];
 }
 
 /**
@@ -109,15 +154,7 @@ export class HttpCompleter implements CompleteCapability {
       "chat-completions";
   }
 
-  async complete(
-    prompt: string,
-    opts?: {
-      maxTokens?: number;
-      temperature?: number;
-      stop?: readonly string[];
-      signal?: AbortSignal;
-    },
-  ): Promise<string> {
+  async complete(prompt: string, opts?: CompletionOptions): Promise<string> {
     return (await this.completeWithUsage(prompt, opts)).text;
   }
 
@@ -128,24 +165,17 @@ export class HttpCompleter implements CompleteCapability {
    * reports none. Cost-accounted consumers (the entailment verifier) use
    * this; plain-text consumers keep calling `complete`.
    */
-  async completeWithUsage(
-    prompt: string,
-    opts?: {
-      maxTokens?: number;
-      temperature?: number;
-      stop?: readonly string[];
-      signal?: AbortSignal;
-    },
-  ): Promise<HttpCompletion> {
+  async completeWithUsage(prompt: string, opts?: CompletionOptions): Promise<HttpCompletion> {
     opts?.signal?.throwIfAborted();
-    const messages = [{ role: "user", content: prompt }];
+    const images = opts?.images ?? [];
+    const messages = [{ role: "user", content: chatContent(prompt, images) }];
     const maxTokens = outputBudgetForSelectedReasoning(
       opts?.maxTokens ?? 150,
       undefined,
       this.modelBehavior?.reasoningBudgetTokens,
     );
     if (this.protocol === "responses") {
-      return this.completeViaResponses(prompt, maxTokens, opts?.signal);
+      return this.completeViaResponses(responsesInput(prompt, images), maxTokens, opts?.signal);
     }
     const reasoningFields = modelReasoningRequestFields(
       this.modelControls,
@@ -238,15 +268,16 @@ export class HttpCompleter implements CompleteCapability {
       }
     }
 
+    const truncated = json.choices?.[0]?.finish_reason === "length";
     // Strip inline <think>…</think> reasoning so it never reaches the expansion
     // parser (it has no labels and would just be discarded as noise anyway).
     content = stripThinkTags(content);
     log.debug(`HTTP completion: model=${this.modelId} tokens=${content.length}`);
-    return { text: content, usage };
+    return { text: content, usage, ...(truncated ? { truncated } : {}) };
   }
 
   private async completeViaResponses(
-    prompt: string,
+    input: unknown,
     maxTokens: number,
     signal?: AbortSignal,
   ): Promise<HttpCompletion> {
@@ -259,7 +290,7 @@ export class HttpCompleter implements CompleteCapability {
       "responses",
       {
         model: this.modelId,
-        input: prompt,
+        input,
         max_output_tokens:
           Object.keys(reasoningFields).length > 0
             ? Math.max(maxTokens, REASONING_RETRY_TOKENS)
@@ -287,7 +318,7 @@ export class HttpCompleter implements CompleteCapability {
       : null;
     const content = stripThinkTags(text);
     log.debug(`HTTP completion: model=${this.modelId} tokens=${content.length}`);
-    return { text: content, usage };
+    return { text: content, usage, ...(json.status === "incomplete" ? { truncated: true } : {}) };
   }
 
   private async post(body: Record<string, unknown>, signal?: AbortSignal): Promise<Response> {
@@ -330,7 +361,8 @@ export class HttpCompleter implements CompleteCapability {
   private async throwHttpError(res: Response): Promise<never> {
     const text = await res.text().catch(() => "");
     const contentType = res.headers.get("content-type") ?? "?";
-    throw new Error(
+    throw new HttpCompletionError(
+      res.status,
       `HTTP completer ${res.status} (model=${this.modelId}, ${text.length} bytes, ${contentType})`,
     );
   }

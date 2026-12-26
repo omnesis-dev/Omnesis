@@ -449,6 +449,7 @@
     <string name="privacy_watch_task_removed">Задача удалена. Срабатывания Watch до неё больше не доходят.</string>
     <string name="privacy_watch_task_failed">Не удалось сохранить ваше решение. Обновите и попробуйте ещё раз.</string>
     <string name="privacy_watch_task_portal_only">Ваш gateway подтверждает эту задачу только в веб-портале. Откройте там Watch, чтобы подтвердить.</string>
+    <string name="privacy_watch_samples">Примеры из уже сохранённого</string>
     <string name="privacy_watch_task_open_portal">Открыть на портале</string>
     <string name="cloud_account_closed_title">У вас уже есть аккаунт Omnesis?</string>
     <string name="cloud_account_signup_closed">Регистрация аккаунтов Omnesis пока закрыта. Следите за новостями на omnesis.dev.</string>
@@ -1642,6 +1643,7 @@
     <string name="source_admin_resync_already_many">уже синхронизируются: %1$s</string>
     <string name="source_admin_resync_paused">источник приостановлен (%1$s); синхронизация начнётся после возобновления</string>
     <string name="source_admin_resync_started">Повторная синхронизация: %1$s</string>
+    <string name="source_admin_resync_after_sync">начнётся (%1$s), когда завершится текущая синхронизация</string>
     <string name="source_admin_resync_skipped">Повторная синхронизация пропущена; %1$s</string>
     <string name="source_admin_resync_queued">Повторная синхронизация в очереди; %1$s</string>
     <string name="source_admin_resync_nothing_deleted">%1$s; ничего не удалено</string>
@@ -1942,6 +1944,144 @@
     <string name="add_source_scope_missing">Этому телефону не разрешено управлять источниками.</string>
     <string name="add_source_empty_body">Добавьте здесь свой первый источник.</string>
     <string name="add_source_use_different_creds">Изменить учётные данные</string>
+    <string name="document_picture_matched">Найдено по изображению</string>
+    <string name="document_picture_of">Изображение: %1$s</string>
+    <string name="document_picture_enlarge">Увеличить изображение</string>
+    <string name="document_picture_close">Закрыть</string>
+    <string name="image_search_unavailable">Поиск по изображениям сейчас не работает.</string>
+    <string name="image_search_remote">Ваш gateway отправляет маленькие копии на %1$s, чтобы по ним можно было искать.</string>
+    <string name="image_search_previous_model">Пока это не завершится, поиск использует предыдущую модель.</string>
+    <string name="image_search_remote_recipient">Ваш gateway отправляет маленькие копии на %1$s, где работает %2$s.</string>
+    <string name="image_search_no_copies">Маленьких копий пока нет. Новые изображения получают копию при синхронизации; синхронизируйте источник заново, чтобы добавить старые.</string>
+    <string name="image_search_bytes">Маленькие копии занимают %1$s на вашем gateway.</string>
+    <string name="image_search_confirm_title">Отправлять маленькие копии ваших изображений на %1$s?</string>
+    <string name="image_search_confirm_body">%1$s получит маленькую копию каждого изображения, которое хранит Omnesis, включая фото с телефона, изображения из сообщений, писем и файлов и снимки веб-страниц, а также слова, которые вы ищете. Оригиналы не отправляются.</string>
+    <string name="image_search_confirm_action">Отправлять копии и использовать</string>
+    <string name="image_description_byline_unnamed">Написано ИИ. Возможны ошибки.</string>
+    <string name="image_captions_unavailable">Описания изображений сейчас не работают.</string>
+    <string name="image_captions_recipient">Ваш gateway отправляет маленькие копии на %1$s, где составляется описание каждого изображения.</string>
+    <string name="resync_content_whole_source_note">%1$s; источник читается заново целиком</string>
+    <string name="image_description_title">Описание изображения</string>
+    <string name="image_description_byline">Написано ИИ (%1$s). Возможны ошибки.</string>
+    <string name="image_captions_none">Маленьких копий пока нет. Новые изображения получают копию при синхронизации.</string>
+    <string name="image_captions_new_only">Описываются только изображения, поступившие после выбора модели.</string>
+    <string name="image_captions_again">Описать все заново</string>
+    <string name="image_captions_again_title">Описать все изображения заново?</string>
+    <string name="image_captions_again_body">Модель прочитает каждое сохранённое изображение и напишет для него новое описание. Это может занять время, а платный сервис берёт плату за каждое изображение.</string>
+    <string name="image_captions_again_confirm">Описать заново</string>
+    <string name="image_captions_confirm_title">Использовать %1$s для описаний изображений?</string>
+    <string name="image_captions_confirm_body">%1$s получит маленькие копии ваших изображений, включая фото с телефона и изображения из сообщений, писем и файлов. Оригиналы не отправляются.</string>
+    <string name="image_captions_written">Для каждого изображения пишется описание, которое хранится на этом gateway.</string>
+    <string name="image_captions_by_ai">Описания пишет ИИ, и в них могут быть ошибки. Они всегда помечены соответствующим образом.</string>
+    <string name="image_captions_existing_toggle">Описывать и уже имеющиеся изображения</string>
+    <string name="image_captions_existing_hint">Без этого описываются только новые изображения.</string>
+    <string name="image_captions_use">Использовать эту модель</string>
+    <string name="older_pictures_title">Прежние изображения</string>
+    <string name="older_pictures_intro">Новые изображения уже учитываются. Прежние нужно заново получить из каждого источника.</string>
+    <string name="older_pictures_include">Добавить прежние изображения</string>
+    <string name="older_pictures_whole_source">Весь источник читается заново. Это может занять много времени.</string>
+    <string name="older_pictures_may_miss">Изображения, которые сервис больше не хранит, получить нельзя.</string>
+    <string name="older_pictures_may_miss_inline">Изображения, вставленные в текст сообщения, могут быть пропущены.</string>
+    <string name="older_pictures_paused">Источник приостановлен. Продолжится после возобновления.</string>
+    <string name="resync_content_may_miss">Файлы, которые сервис больше не хранит, получить нельзя.</string>
+    <string name="older_pictures_nothing_deleted">Ничего не удаляется. Для того, что больше нельзя получить, остаётся уже прочитанное Omnesis.</string>
+    <string name="older_pictures_phones">Фото с телефона добавятся сами, когда на этом телефоне включено «Находить фото по тому, что на них изображено».</string>
+    <string name="older_pictures_waiting">Ожидает запуска</string>
+    <string name="older_pictures_failed">Остановлено до завершения. Полученное сохранено.</string>
+    <string name="older_pictures_stop">Остановить</string>
+    <string name="resync_content_pictures">Только изображения</string>
+    <string name="resync_content_pdfs">Только PDF</string>
+    <string name="resync_content_pictures_body">Заново читает изображения в источнике «%1$s» и добавляет недостающие.</string>
+    <string name="resync_content_pdfs_body">Заново читает PDF в источнике «%1$s» и добавляет недостающий текст.</string>
+    <plurals name="image_captions_existing">
+        <item quantity="one">На gateway уже хранится %1$s изображение.</item>
+        <item quantity="few">На gateway уже хранится %1$s изображения.</item>
+        <item quantity="many">На gateway уже хранится %1$s изображений.</item>
+        <item quantity="other">На gateway уже хранится %1$s изображения.</item>
+    </plurals>
+    <string name="image_captions_again_progress">Повторное описание: готово %1$s из %2$s</string>
+    <string name="image_captions_again_keeps">Прежнее описание каждого изображения сохраняется, пока не будет написано новое.</string>
+    <plurals name="image_captions_describing">
+        <item quantity="one">Описано: %1$s из %2$s изображения</item>
+        <item quantity="few">Описано: %1$s из %2$s изображений</item>
+        <item quantity="many">Описано: %1$s из %2$s изображений</item>
+        <item quantity="other">Описано: %1$s из %2$s изображений</item>
+    </plurals>
+    <plurals name="image_captions_ready">
+        <item quantity="one">Описано: %1$s изображение</item>
+        <item quantity="few">Описано: %1$s изображения</item>
+        <item quantity="many">Описано: %1$s изображений</item>
+        <item quantity="other">Описано: %1$s изображения</item>
+    </plurals>
+    <plurals name="image_captions_nothing">
+        <item quantity="one">Модели нечего было сказать о %1$s изображении.</item>
+        <item quantity="few">Модели нечего было сказать о %1$s изображениях.</item>
+        <item quantity="many">Модели нечего было сказать о %1$s изображениях.</item>
+        <item quantity="other">Модели нечего было сказать о %1$s изображения.</item>
+    </plurals>
+    <plurals name="image_captions_failed">
+        <item quantity="one">Модель не смогла описать %1$s изображение.</item>
+        <item quantity="few">Модель не смогла описать %1$s изображения.</item>
+        <item quantity="many">Модель не смогла описать %1$s изображений.</item>
+        <item quantity="other">Модель не смогла описать %1$s изображения.</item>
+    </plurals>
+    <plurals name="older_pictures_running">
+        <item quantity="one">Проверено изображений: %1$s, добавлено: %2$s</item>
+        <item quantity="few">Проверено изображений: %1$s, добавлено: %2$s</item>
+        <item quantity="many">Проверено изображений: %1$s, добавлено: %2$s</item>
+        <item quantity="other">Проверено изображений: %1$s, добавлено: %2$s</item>
+    </plurals>
+    <plurals name="older_pictures_unreadable">
+        <item quantity="one">Не удалось получить изображений: %1$s.</item>
+        <item quantity="few">Не удалось получить изображений: %1$s.</item>
+        <item quantity="many">Не удалось получить изображений: %1$s.</item>
+        <item quantity="other">Не удалось получить изображений: %1$s.</item>
+    </plurals>
+    <plurals name="older_pictures_done">
+        <item quantity="one">Готово. Добавлено изображений: %1$s.</item>
+        <item quantity="few">Готово. Добавлено изображений: %1$s.</item>
+        <item quantity="many">Готово. Добавлено изображений: %1$s.</item>
+        <item quantity="other">Готово. Добавлено изображений: %1$s.</item>
+    </plurals>
+    <plurals name="image_captions_kept">
+        <item quantity="one">Сохранено %1$s изображение. Выберите модель, чтобы описать его.</item>
+        <item quantity="few">Сохранено %1$s изображения. Выберите модель, чтобы описать их.</item>
+        <item quantity="many">Сохранено %1$s изображений. Выберите модель, чтобы описать их.</item>
+        <item quantity="other">Сохранено %1$s изображения. Выберите модель, чтобы описать их.</item>
+    </plurals>
+    <plurals name="image_search_indexing">
+        <item quantity="one">Изображений доступно для поиска на вашем gateway из всех источников: %1$s из %2$s</item>
+        <item quantity="few">Изображений доступно для поиска на вашем gateway из всех источников: %1$s из %2$s</item>
+        <item quantity="many">Изображений доступно для поиска на вашем gateway из всех источников: %1$s из %2$s</item>
+        <item quantity="other">Изображений доступно для поиска на вашем gateway из всех источников: %1$s из %2$s</item>
+    </plurals>
+    <plurals name="image_search_ready">
+        <item quantity="one">Изображений доступно для поиска на вашем gateway из всех источников: %1$s</item>
+        <item quantity="few">Изображений доступно для поиска на вашем gateway из всех источников: %1$s</item>
+        <item quantity="many">Изображений доступно для поиска на вашем gateway из всех источников: %1$s</item>
+        <item quantity="other">Изображений доступно для поиска на вашем gateway из всех источников: %1$s</item>
+    </plurals>
+    <plurals name="image_search_kept">
+        <item quantity="one">Маленьких копий сохранено: %1$s. Выберите модель, чтобы искать по ним.</item>
+        <item quantity="few">Маленьких копий сохранено: %1$s. Выберите модель, чтобы искать по ним.</item>
+        <item quantity="many">Маленьких копий сохранено: %1$s. Выберите модель, чтобы искать по ним.</item>
+        <item quantity="other">Маленьких копий сохранено: %1$s. Выберите модель, чтобы искать по ним.</item>
+    </plurals>
+    <plurals name="image_search_failed">
+        <item quantity="one">Модель не смогла прочитать %1$s изображение.</item>
+        <item quantity="few">Модель не смогла прочитать %1$s изображения.</item>
+        <item quantity="many">Модель не смогла прочитать %1$s изображений.</item>
+        <item quantity="other">Модель не смогла прочитать %1$s изображения.</item>
+    </plurals>
+    <plurals name="search_pictures_match">
+        <item quantity="one">Подходит %1$s изображение</item>
+        <item quantity="few">Подходят %1$s изображения</item>
+        <item quantity="many">Подходит %1$s изображений</item>
+        <item quantity="other">Подходят %1$s изображения</item>
+    </plurals>
+    <string name="search_pictures_show_only">Показать только изображения</string>
+    <string name="search_pictures_only">Показаны только изображения</string>
+    <string name="search_pictures_show_all">Показать все результаты</string>
     <string name="source_admin_details">Подробности</string>
     <string name="source_admin_device_offline">Не в сети</string>
     <string name="source_admin_detach_shared_details">Если к этому моменту каждое устройство хранит собственные данные, отправленное этим устройством будет удалено.</string>

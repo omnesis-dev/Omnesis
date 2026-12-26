@@ -17,9 +17,9 @@ public struct PhotosSetupStep: PhoneSetupStep {
 
     public static let copy = PhoneSetupCopy(
         title: "Photos",
-        row: "What's in them, never the images",
+        row: "What's in them, never the originals",
         value: "Find anything you photographed by what's in it. "
-            + "Omnesis looks at your photos on this iPhone and sends only what it finds.",
+            + "Omnesis looks at your photos on this iPhone and sends what it finds.",
         ask: "Find the receipt from the bike shop.",
         ledger: PhoneSetupLedger(
             sent: [
@@ -31,9 +31,10 @@ public struct PhotosSetupStep: PhoneSetupStep {
                 "Place and coordinates",
             ],
             staysLabel: "Stays on this iPhone",
-            stays: ["The photos themselves"]
+            stays: ["Your original photos"]
         ),
-        fine: "You can allow all photos or a selection, and add more later.",
+        fine: "You can allow all photos or a selection, and add more later. "
+            + "In Settings you can also keep small copies on your gateway, to search photos by what they show.",
         permissionLabel: "photo access",
         onBody: "Your photos are read in the background, even while Omnesis is closed.",
         limitedBody: "Omnesis can read the photos you chose.",
@@ -43,6 +44,13 @@ public struct PhotosSetupStep: PhoneSetupStep {
         tint: 0x0A84FF,
         symbol: "photo.on.rectangle"
     )
+
+    /// The same page while "Find photos by what they show" is on.
+    public static let copySendingSmallCopies: PhoneSetupCopy = {
+        var copy = PhotosSetupStep.copy
+        copy.ledger?.sent.append("A small copy of each photo")
+        return copy
+    }()
 
     unowned let host: any PhotosSetupHost
 

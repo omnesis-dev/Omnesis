@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.DocumentScanner
+import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Numbers
 import androidx.compose.material.icons.outlined.Shield
@@ -38,6 +39,7 @@ import dev.omnesis.android.designsystem.components.ProviderLogos
 import dev.omnesis.android.designsystem.theme.OmSpacing
 import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.designsystem.theme.OmnesisTheme
+import dev.omnesis.android.transport.client.IMAGE_CAPTIONER_ROLE
 import dev.omnesis.android.transport.dto.ActiveDownload
 import dev.omnesis.android.transport.dto.BackendConfig
 import dev.omnesis.android.transport.dto.BackendStatus
@@ -46,6 +48,7 @@ import dev.omnesis.android.transport.dto.CatalogEntry
 import dev.omnesis.android.transport.dto.CodexBackendStatus
 import dev.omnesis.android.transport.dto.CodexModelStatus
 import dev.omnesis.android.transport.dto.DownloadProgress
+import dev.omnesis.android.transport.dto.ImageSearchStatus
 import dev.omnesis.android.transport.dto.InferenceOverview
 import dev.omnesis.android.transport.dto.ManifestEntry
 import dev.omnesis.android.transport.dto.ModelBehaviorValues
@@ -77,6 +80,7 @@ fun ModelsScreen(
     onOpenBackends: () -> Unit = {},
     vm: ModelsViewModel = hiltViewModel(),
     decisionVm: DecisionSetupViewModel = hiltViewModel(),
+    picturesVm: PictureModelsViewModel = hiltViewModel(),
 ) {
     BackHandler(onBack = onBack)
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -98,6 +102,23 @@ fun ModelsScreen(
     val behaviorError by vm.behaviorError.collectAsStateWithLifecycle()
     val behaviorStatus by vm.behaviorStatus.collectAsStateWithLifecycle()
     val behaviorEpoch by vm.behaviorEpoch.collectAsStateWithLifecycle()
+    val imageSearch by vm.imageSearch.collectAsStateWithLifecycle()
+    val pictures by picturesVm.state.collectAsStateWithLifecycle()
+    if (picker == IMAGE_EMBEDDER_ROLE || picker == IMAGE_CAPTIONER_ROLE) {
+        LaunchedEffect(lifecycleOwner, picturesVm) {
+            lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { picturesVm.follow() }
+        }
+    }
+    val pictureActions = remember(picturesVm, vm) {
+        PictureModelActions(
+            catalog = picturesVm.catalog,
+            describeWith = { option, existing -> vm.assign(IMAGE_CAPTIONER_ROLE, option, describeExisting = existing) },
+            redescribe = picturesVm::redescribeAll,
+            describeExisting = picturesVm::describeExisting,
+            includeOlder = picturesVm::includeOlder,
+            stopOlder = picturesVm::stopOlder,
+        )
+    }
     val decision by decisionVm.state.collectAsStateWithLifecycle()
     LaunchedEffect(decisionVm) { decisionVm.changes.collect { vm.refresh() } }
     val decisionActions = remember(decisionVm, vm) {
@@ -124,7 +145,7 @@ fun ModelsScreen(
         onOpenBackends = onOpenBackends,
         onOpenPicker = vm::openPicker,
         onClosePicker = vm::closePicker,
-        onAssign = vm::assign,
+        onAssign = { role, option -> vm.assign(role, option) },
         onClear = vm::clear,
         onInstall = vm::install,
         onCancelDownload = vm::cancelDownload,
@@ -138,6 +159,9 @@ fun ModelsScreen(
         onDismissNotice = vm::dismissNotice,
         decision = decision,
         decisionActions = decisionActions,
+        imageSearch = imageSearch,
+        pictures = pictures,
+        pictureActions = pictureActions,
     ) }
 }
 
@@ -177,6 +201,9 @@ fun ModelsContent(
     onDismissNotice: () -> Unit = {},
     decision: DecisionUiState = DecisionUiState(),
     decisionActions: DecisionActions = DecisionActions(),
+    imageSearch: ImageSearchStatus? = null,
+    pictures: PictureModelsUi = PictureModelsUi(),
+    pictureActions: PictureModelActions = PictureModelActions(),
 ) {
     var decisionOpen by remember { mutableStateOf(false) }
     GatewaySettingsScaffold(stringResource(R.string.models_title), onBack) { modifier ->
@@ -237,6 +264,9 @@ fun ModelsContent(
                 behaviorError = behaviorError,
                 behaviorStatus = behaviorStatus,
                 behaviorEpoch = behaviorEpoch,
+                imageSearch = imageSearch,
+                pictures = pictures,
+                pictureActions = pictureActions,
             )
         }
     }
@@ -379,6 +409,7 @@ object ModelCapabilityIcon {
         "shield-check" -> Icons.Outlined.Shield
         "mic" -> Icons.Outlined.Mic
         "scan-text" -> Icons.Outlined.DocumentScanner
+        "image" -> Icons.Outlined.Image
         else -> Icons.Outlined.SmartToy
     }
 }

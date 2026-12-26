@@ -38,6 +38,7 @@ import { createSubscriptionTables } from "../subscriptions/store-schema.js";
 import { createTranscriptionVocabularyTables } from "../transcribe/vocabulary/storage.js";
 import { createDocumentFilterNamesTable } from "../access/filter-names.js";
 import { createDocumentFilterValueTables } from "../access/filter-values.js";
+import { createSourceContentPassTable } from "./migration-source-content-passes.js";
 import { addStorageAuthority } from "./migration-219-storage-authority.js";
 import { createDeviceRetirementTables } from "./migration-222-device-retirement.js";
 import { addHistoryCleanup } from "./migration-220-history-cleanup.js";
@@ -73,6 +74,7 @@ import { createReplicaDeletionClaimsTable } from "./repositories/ReplicaDeletion
 import { createDeviceDoctorRunsTable } from "./repositories/DeviceDoctorRunRepository.js";
 import { createAppliedMigrationsTable } from "./keyed-migrations.js";
 import { createDocumentDeletionsTable } from "./document-deletions.js";
+import { createDocumentCaptionsTable } from "./document-captions.js";
 import { createDocumentItemTables } from "./document-items.js";
 import type Database from "better-sqlite3";
 
@@ -764,6 +766,7 @@ function runSchemaSetupInTxn(db: Db): void {
   }
   createDocumentDeletionsTable(db);
   createDocumentItemTables(db);
+  createDocumentCaptionsTable(db);
   // Schema setup precedes migrations on an upgrade, so the column the counts
   // are kept from may not be there yet; the migration that adds it creates
   // them, filled from the documents already stored.
@@ -771,6 +774,7 @@ function runSchemaSetupInTxn(db: Db): void {
   createDocumentFilterIndexQueue(db);
   createDocumentFilterValueTables(db);
   createDocumentFilterNamesTable(db);
+  createSourceContentPassTable(db);
   db.exec(`
     CREATE TABLE IF NOT EXISTS snapshot_absence_cascade_outbox (
       id INTEGER PRIMARY KEY AUTOINCREMENT,

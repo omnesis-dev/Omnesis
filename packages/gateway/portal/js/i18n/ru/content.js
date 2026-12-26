@@ -65,6 +65,8 @@ export const content = {
   "content.docPreview.alt": "Предпросмотр: {title}",
   "content.docPreview.thisDocument": "этот документ",
   "content.docPreview.captured": "Снимок сделан {ago}",
+  "content.caption.title": "Описание изображения",
+  "content.caption.byAi": "Написано ИИ ({model}). Возможны ошибки.",
   "content.score.bm25": "BM25: #{rank}",
   "content.score.vec": "Вектор: #{rank}",
   "content.score.time": "Время: #{rank}",
@@ -1450,5 +1452,12 @@ export const content = {
   "content.document.parts.label": "Части этого документа",
   "content.document.parts.position": "Часть {part} из {parts}",
   "content.document.parts.previous": "Предыдущая часть",
-  "content.document.parts.next": "Следующая часть"
+  "content.document.parts.next": "Следующая часть",
+  "content.resultCard.imageMatch": "Найдено по изображению",
+  "content.score.image": "Изображение: #{rank}",
+  "content.search.picturesMatch": { one: "Подходит {count} изображение", few: "Подходят {count} изображения", many: "Подходит {count} изображений", other: "Подходят {count} изображения" },
+  "content.search.picturesShowOnly": "Показать только изображения",
+  "content.search.picturesOnly": "Показаны только изображения",
+  "content.search.picturesShowAll": "Показать все результаты",
+  "content.score.imageStrength": "Сила совпадения: {strength}",
 };

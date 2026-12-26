@@ -44,8 +44,15 @@ extension KeyedDecodingContainer {
     /// read (or one naming no image path) decodes as nil instead of failing
     /// the document or search response that carries it.
     func decodeDocumentPreview(forKey key: Key) -> DocumentPreview? {
-        guard let preview = try? decodeIfPresent(DocumentPreview.self, forKey: key),
+        guard let preview = try? decode(DocumentPreview.self, forKey: key),
               !preview.url.isEmpty else { return nil }
         return preview
+    }
+
+    /// Stands in for the standard library's version wherever a wire type's
+    /// synthesized decoder reads an optional preview, so those types read the
+    /// block as leniently as the hand-written ones.
+    func decodeIfPresent(_: DocumentPreview.Type, forKey key: Key) throws -> DocumentPreview? {
+        decodeDocumentPreview(forKey: key)
     }
 }

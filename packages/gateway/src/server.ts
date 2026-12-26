@@ -17,6 +17,7 @@ import {
   ownedProcessCleanupReceipt,
   type HostNetwork,
   type WsRequestPayload,
+  resolveSourceSettings,
 } from "@omnesis/core";
 import {
   missingHostedWriteScopes,
@@ -180,6 +181,8 @@ import { registerWebPreviewAdmission } from "./sources/web/preview-admission.js"
 import { DocumentPreviewService } from "./previews/service.js";
 import { cascadeDeletedDocuments } from "./document-deletion-cascade.js";
 import { createDeclaredPreviewAdmission } from "./previews/declared-admission.js";
+import { mountImageCaptionRoutes } from "./http/routes/admin/image-captions.js";
+import { mountImageSearchRoutes } from "./http/routes/admin/image-search.js";
 import { mountDocumentPreviewRoutes } from "./http/routes/document-previews.js";
 import { getOwnedWebDomains } from "./owned-web-domains.js";
 import { mountWatchV2Routes } from "./http/routes/watch.js";
@@ -267,6 +270,8 @@ import type { SqlQueryRunner } from "./sql-query-runner.js";
 import type { TlsLifecyclePort } from "./http/routes/admin/internals.js";
 import type { AgentCertificateTrust } from "./tls-lifecycle/agent-trust.js";
 import type { DocumentPreviewStore } from "./previews/store.js";
+import type { ImageCaptionService } from "./image-captions/service.js";
+import type { ImageSearchService } from "./image-search/service.js";
 import type { PushPlan } from "@omnesis/core/push";
 import type Database from "better-sqlite3";
 import type { BootstrapSettingsView } from "./brain/bootstrap-status.js";
@@ -361,6 +366,10 @@ export function createServer(
      * neither accepted nor served, and documents carry no `preview`.
      */
     previewStore?: DocumentPreviewStore;
+    /** Image search over the preview store; absent with it. */
+    imageSearch?: ImageSearchService;
+    /** Image descriptions over the same store; absent with it. */
+    imageCaptions?: ImageCaptionService;
     /**
      * Optional background-jobs registry.
      */
@@ -1634,8 +1643,21 @@ export function createServer(
       : undefined,
     syncLease,
     listDevices: () => deviceService.listDevices(),
+    lastReportedDescriptors: (deviceId) => collectorDescriptors.lastReported(deviceId),
     notifySourceChange,
     syncSourceSettingsToConfig,
+  });
+
+  // What a source synced while it kept no small copies has none, so a source
+  // that keeps them again is offered its pictures again.
+  opts?.configStore?.onChange((before, after) => {
+    const keepsNone = (config: OmnesisConfig, id: string) =>
+      resolveSourceSettings(config, id).documentPreviews === false;
+    return sourceService.offerPicturesAgain(
+      statusCache.listSources
+        .map((source) => String(source.id))
+        .filter((id) => keepsNone(before, id) && !keepsNone(after, id)),
+    );
   });
 
   const mobilePermissionHealthService = new MobilePermissionHealthService({
@@ -1797,6 +1819,8 @@ export function createServer(
     getBriefsStatus: opts?.getBriefsStatus,
     getWatchCompilerStatus: opts?.getWatchCompilerStatus,
     getDictationStatus: opts?.getDictationStatus,
+    ...(opts?.imageSearch ? { imageSearch: opts.imageSearch } : {}),
+    ...(opts?.imageCaptions ? { imageCaptions: opts.imageCaptions } : {}),
     getWatchCaptureStatus: () => watchRouting.status(),
     getCaptureStatus: () => captureRouting.status(),
     getNoteAgentStatus: opts?.getNoteAgentStatus,
@@ -2241,10 +2265,18 @@ export function createServer(
         gatePush: (sourceIds, auth) => sourceService.gatePush(sourceIds, auth),
         cursorRowFor: (sourceId, auth) => sourceService.cursorRowFor(sourceId, auth),
         streamFor: (sourceId, auth) => sourceService.streamFor(sourceId, auth),
+        assertHosts: (sourceId, auth) => sourceService.sourceAccountAuthority(sourceId, auth)(),
         assertDiskSpace: () => documentService.assertDiskSpace(),
         declared: createDeclaredPreviewAdmission({ db, descriptors: collectorDescriptors }),
       })
     : undefined;
+
+  // Before the document core, whose `/documents/:id` would take `/documents/previews`.
+  mountDocumentPreviewRoutes(app, previewService);
+  if (opts?.imageSearch) {
+    mountImageSearchRoutes(app, opts.imageSearch, () => sourceService.olderPictures());
+  }
+  if (opts?.imageCaptions) mountImageCaptionRoutes(app, opts.imageCaptions);
 
   // Documents core (CRUD, count/stats/recent, list/ids/exists).
   mountDocumentCoreRoutes(app, {
@@ -2271,7 +2303,6 @@ export function createServer(
   mountWebCapturePolicyRoutes(app, webCapturePolicy);
 
   if (previewService) registerWebPreviewAdmission(previewService, webCapturePolicy);
-  mountDocumentPreviewRoutes(app, previewService);
 
   // Developer annotations (OMNESIS_DEV_MODE): the operator → engineer
   // data-quality feedback channel. Each handler 404s unless dev mode is on.
@@ -2677,6 +2708,7 @@ export function createServer(
     browserFind,
     new BrowserFindStreamService({
       authority: browserFind,
+      ...(previewService ? { previews: previewService } : {}),
       runner: new FindSearchService({
         searchPipeline: opts?.searchPipeline,
         getDecision: opts?.getDecision ?? (() => null),

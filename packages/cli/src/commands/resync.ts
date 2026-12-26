@@ -2,7 +2,15 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { defineCommand } from "citty";
-import { hasPerDeviceCursor, memberResyncModes, type ResyncMode } from "@omnesis/types";
+import {
+  RESYNC_CONTENTS,
+  hasPerDeviceCursor,
+  isResyncContent,
+  memberResyncModes,
+  type ResyncContent,
+  type ResyncContentNote,
+  type ResyncMode,
+} from "@omnesis/types";
 import {
   c,
   gatewayFetch,
@@ -27,7 +35,20 @@ import {
 } from "./members.js";
 
 const USAGE =
-  "Usage: omnesis sources resync <pattern> [pattern...] [--from-scratch] [--device <name|id>] [--yes]";
+  "Usage: omnesis sources resync <pattern> [pattern...] [--from-scratch | --only pictures|pdfs] [--device <name|id>] [--yes]";
+
+/** How a content is named in a sentence about a source's files. */
+const CONTENT_NAMES: Readonly<Record<ResyncContent, string>> = {
+  pictures: "pictures",
+  pdfs: "PDFs",
+};
+
+/** What a resync limited to a content can miss, after the sentence that says it was limited. */
+const MISSING: Readonly<Record<ResyncContentNote, string>> = {
+  "whole-source": "",
+  "may-miss-expired": " Files the service no longer keeps cannot be read again.",
+  "may-miss-inline": " Pictures placed inside the text of a message can be missed.",
+};
 
 /**
  * The slice the gateway sent back to the start before it sent the sync: the
@@ -52,6 +73,10 @@ export interface ResyncBody {
    */
   mode?: ResyncMode;
   scope: ResyncScope;
+  /** What the resync was limited to. */
+  content?: ResyncContent;
+  /** With `content`: whether it is read alone, or the whole source is read again to reach it. */
+  narrow?: boolean;
   /** The members that started a fresh sync. */
   deviceIds: string[];
   /** The members that aborted the sync they had in flight and start over once it has stopped. */
@@ -114,6 +139,32 @@ export function inPlaceUnsupportedRefusal(source: Pick<AdminSourceEntry, "id">):
 }
 
 /**
+ * The refusal for `--only` on sources whose listing does not offer it. A
+ * gateway that cannot limit a resync would read everything again, so the
+ * request is never sent.
+ */
+export function contentNotOfferedRefusal(
+  sources: readonly Pick<AdminSourceEntry, "id">[],
+  content: ResyncContent,
+): string {
+  return (
+    `No resync limited to ${CONTENT_NAMES[content]} for ${sources.map((s) => s.id).join(", ")}.\n` +
+    `The source has no such files, its settings do not keep them, or the gateway or the device that syncs it needs an update.`
+  );
+}
+
+/** The refusal for `--only --device` on a source whose members hold the same documents. */
+export function sharedContentRefusal(
+  source: Pick<AdminSourceEntry, "id">,
+  content: ResyncContent,
+): string {
+  return (
+    `The members of ${source.id} share its documents, so its ${CONTENT_NAMES[content]} are read again for the whole source.\n` +
+    RESYNC_WITHOUT_DEVICE
+  );
+}
+
+/**
  * The confirmation question a from-scratch resync asks: the whole source
  * without a device, that member's contribution with one. An in-place resync
  * deletes nothing and asks nothing.
@@ -136,9 +187,19 @@ export function appliedMode(body: Pick<ResyncBody, "mode" | "scope">): ResyncMod
   return body.mode ?? (body.scope === "cursor" ? "in-place" : "from-scratch");
 }
 
-/** What the gateway did before it sent the sync, in one sentence. */
-function resyncSummary(body: ResyncBody, device?: Pick<AdminDeviceEntry, "name">): string {
+/** What the gateway did before it sent the sync, in a sentence or two. */
+function resyncSummary(
+  body: ResyncBody,
+  device?: Pick<AdminDeviceEntry, "name">,
+  note?: ResyncContentNote,
+): string {
   const name = device?.name;
+  if (body.content) {
+    const files = CONTENT_NAMES[body.content];
+    if (!body.narrow)
+      return `Its ${files} cannot be read alone, so everything is read again in place. Nothing was deleted.`;
+    return `Only its ${files} are read; nothing was deleted.${note ? MISSING[note] : ""}`;
+  }
   if (appliedMode(body) === "from-scratch") {
     return body.scope === "source"
       ? "Every document of the source was deleted."
@@ -159,20 +220,23 @@ function resyncSummary(body: ResyncBody, device?: Pick<AdminDeviceEntry, "name">
  * the sync — started it, is restarting the one it had in flight, was already
  * syncing and skipped it, or has the source paused and re-syncs it once
  * resumed — then what the gateway did first in plain words. `device` is the
- * member the resync was scoped to, when it was.
+ * member the resync was scoped to, when it was. A member that is mid-sync
+ * reads a content it was asked for alone once that sync is over.
  */
 export function renderResync(
   body: ResyncBody,
   idLabel: string,
   deviceName: (id: string) => string,
   device?: Pick<AdminDeviceEntry, "name">,
+  note?: ResyncContentNote,
 ): string[] {
+  const follows = body.narrow === true;
   const names = (ids: readonly string[]) => ids.map(deviceName).join(", ");
   const verdicts = [
     body.deviceIds.length > 0 ? `sent to ${names(body.deviceIds)}` : "",
     body.restarting.length > 0 ? `restarting the sync in flight on ${names(body.restarting)}` : "",
     body.skipped.length > 0
-      ? `${names(body.skipped)} ${body.skipped.length === 1 ? "was" : "were"} already syncing`
+      ? `${names(body.skipped)} ${body.skipped.length === 1 ? "was" : "were"} already syncing${follows ? " and will read them next" : ""}`
       : "",
     body.disabled.length > 0
       ? `the source is paused on ${names(body.disabled)}; it re-syncs when resumed`
@@ -183,6 +247,8 @@ export function renderResync(
     head = `${c.green}${device ? `Resync queued; ${device.name} is offline` : "Resync queued; no member is online"}`;
   } else if (body.deviceIds.length > 0 || body.restarting.length > 0) {
     head = `${c.green}Resync ${verdicts.join("; ")}`;
+  } else if (body.skipped.length > 0 && follows) {
+    head = `${c.green}Resync queued; ${verdicts.join("; ")}`;
   } else if (body.skipped.length > 0) {
     head = `${c.yellow}Resync skipped; ${verdicts.join("; ")}`;
   } else {
@@ -190,7 +256,7 @@ export function renderResync(
     head = `${c.yellow}Resync queued; ${verdicts.join("; ")}`;
   }
   const lines = [`${head}:${c.reset} ${idLabel}`];
-  lines.push(`${c.dim}${resyncSummary(body, device)}${c.reset}`);
+  lines.push(`${c.dim}${resyncSummary(body, device, note)}${c.reset}`);
   return lines;
 }
 
@@ -200,7 +266,8 @@ export function renderResync(
  * request per source. In place unless `--from-scratch`: nothing is deleted,
  * each source is read again from the start and every item updates the record
  * it already has. `--from-scratch` deletes the source's data first and asks
- * for confirmation. With `--device` the resync is scoped to that member,
+ * for confirmation. `--only` limits a resync in place to one kind of file,
+ * for a source that offers it. With `--device` the resync is scoped to that member,
  * which only a mode with per-device cursors allows: a device that is not a
  * member, a source whose members share one cursor, or a from-scratch resync
  * of a replicated member is refused before any request, and the gateway's
@@ -220,6 +287,11 @@ export const resyncCommand = defineCommand({
       description:
         "Delete the source's data first, then import everything again (new records; individually deleted items come back)",
     },
+    only: {
+      type: "string",
+      valueHint: "pictures|pdfs",
+      description: "Read only the pictures or only the PDFs again, in place",
+    },
     device: {
       type: "string",
       description: "Resync one member only (with --from-scratch, a partitioned member only)",
@@ -238,11 +310,15 @@ export const resyncCommand = defineCommand({
           `With --from-scratch, everything indexed from the source is deleted first and imported\n` +
           `again: search for it is empty until that finishes, and items you had deleted one by one\n` +
           `come back.\n\n` +
+          `With --only pictures or --only pdfs, only those files are read again: pictures get the\n` +
+          `small copies they lack, and PDFs the text they lack. A source that cannot read them alone\n` +
+          `is read again in full, and the output says so.\n\n` +
           `With --device, only that member is resynced.\n\n` +
           `Examples:\n` +
           `  ${c.cyan}omnesis sources resync gmail:user@gmail.com${c.reset}        Resync a source in place\n` +
           `  ${c.cyan}omnesis sources resync gmail:${c.reset}                      Resync all Gmail accounts\n` +
           `  ${c.cyan}omnesis sources resync apple: --from-scratch${c.reset}       Delete and import again\n` +
+          `  ${c.cyan}omnesis sources resync gmail: --only pictures${c.reset}      Read only the pictures again\n` +
           `  ${c.cyan}omnesis sources resync health:me --device Phone${c.reset}    Resync one member only\n\n` +
           `Run ${c.cyan}omnesis sources${c.reset} to see available source IDs.`,
         EXIT_USER_ERROR,
@@ -250,6 +326,19 @@ export const resyncCommand = defineCommand({
     }
     const mode: ResyncMode = ctx.args["from-scratch"] === true ? "from-scratch" : "in-place";
     const json = ctx.args.json === true;
+    const content = ctx.args.only;
+    if (content !== undefined && !isResyncContent(content)) {
+      throw new CliError(
+        `${c.red}--only takes ${RESYNC_CONTENTS.join(" or ")}.${c.reset}`,
+        EXIT_USER_ERROR,
+      );
+    }
+    if (content !== undefined && mode === "from-scratch") {
+      throw new CliError(
+        `${c.red}--only resyncs in place, so it cannot be used with --from-scratch.${c.reset}`,
+        EXIT_USER_ERROR,
+      );
+    }
 
     const { sources, devices } = await loadSourcesAndDevices();
     if (sources.length === 0) {
@@ -291,6 +380,12 @@ export const resyncCommand = defineCommand({
           EXIT_USER_ERROR,
         );
       }
+      if (content !== undefined && sourceMode(source) !== "partitioned") {
+        throw new CliError(
+          `${c.red}${sharedContentRefusal(source, content)}${c.reset}`,
+          EXIT_USER_ERROR,
+        );
+      }
       if (!memberResyncModes(sourceMode(source)).includes(mode)) {
         throw new CliError(
           `${c.red}${replicatedFromScratchRefusal(source, device)}${c.reset}`,
@@ -303,6 +398,17 @@ export const resyncCommand = defineCommand({
       if (wipesOnly) {
         throw new CliError(
           `${c.red}${inPlaceUnsupportedRefusal(wipesOnly)}${c.reset}`,
+          EXIT_USER_ERROR,
+        );
+      }
+    }
+    if (content !== undefined) {
+      const without = targets.filter(
+        (source) => !source.resyncContents?.some((entry) => entry.content === content),
+      );
+      if (without.length > 0) {
+        throw new CliError(
+          `${c.red}${contentNotOfferedRefusal(without, content)}${c.reset}`,
           EXIT_USER_ERROR,
         );
       }
@@ -345,7 +451,11 @@ export const resyncCommand = defineCommand({
       const res = await withSpinner(`Resyncing ${source.id}`, () =>
         gatewayFetch(`/admin/sources/${encodeURIComponent(source.id)}/resync`, {
           method: "POST",
-          body: JSON.stringify(device ? { deviceId: device.id, mode } : { mode }),
+          body: JSON.stringify({
+            ...(device ? { deviceId: device.id } : {}),
+            mode,
+            ...(content ? { content } : {}),
+          }),
         }),
       );
       if (!res.ok) {
@@ -373,7 +483,8 @@ export const resyncCommand = defineCommand({
         continue;
       }
       const idLabel = `${iconPrefixFor(source.id)}${c.bold}${source.id}${c.reset}`;
-      for (const line of renderResync(body, idLabel, deviceName, device)) console.log(line);
+      const note = source.resyncContents?.find((entry) => entry.content === body.content)?.note;
+      for (const line of renderResync(body, idLabel, deviceName, device, note)) console.log(line);
     }
     if (failures.length > 0) {
       throw new CliError(

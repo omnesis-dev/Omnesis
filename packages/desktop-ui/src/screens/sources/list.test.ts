@@ -504,6 +504,54 @@ describe("the commands of a source", () => {
     );
   });
 
+  it("reads only the pictures or PDFs again, for a source that can", async () => {
+    const path = "/admin/sources/notes:local/resync";
+    library.sources = [
+      source("notes", {
+        resyncContents: [
+          { content: "pictures", narrow: true, note: "may-miss-expired" },
+          { content: "pdfs", narrow: false },
+          { content: "songs", narrow: true },
+        ],
+      }),
+    ];
+    library.on("POST", path, {});
+    await open();
+    await choose("notes:local", "read-again");
+    const options = ui.get("source-read-again-choice").props.options as {
+      value: string;
+      detail: string;
+    }[];
+    expect(options.map(({ value }) => value)).toEqual([
+      "in-place",
+      "pictures",
+      "pdfs",
+      "from-scratch",
+    ]);
+    expect(options[1]!.detail).toBe(
+      "Reads pictures in Notes again and adds the ones that are missing. Nothing is deleted. What can no longer be fetched keeps what Omnesis already read from it. Files the service no longer keeps cannot be fetched.",
+    );
+    expect(options[2]!.detail).toContain("The whole source is read again. This can take long.");
+    await ui.act("source-read-again-cancel");
+    expect(library.to("POST", path)).toEqual([]);
+    await choose("notes:local", "read-again");
+    await ui.act("source-read-again-choice", "change", "pictures");
+    await ui.act("source-read-again-start");
+    expect(ui.find("source-read-again")).toBeUndefined();
+    await pass(ui, 5_000);
+    await choose("notes:local", "read-again");
+    await ui.act("source-read-again-choice", "change", "from-scratch");
+    expect(ui.get("source-read-again-start").props).toMatchObject({
+      title: "Delete and Start Over",
+      style: "destructive",
+    });
+    await ui.act("source-read-again-start");
+    expect(library.to("POST", path).map(({ body }) => body)).toEqual([
+      { mode: "in-place", content: "pictures" },
+      { mode: "from-scratch" },
+    ]);
+  });
+
   it.each([undefined, []])(
     "offers no second reading unless the library does: %s",
     async (modes) => {

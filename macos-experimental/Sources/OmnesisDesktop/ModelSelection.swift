@@ -123,13 +123,21 @@ enum DesktopModelSelection {
     /// Every model a connected OpenAI-compatible service offers for `role`: the ones its probe
     /// suggests, then the rest by id, marked not typical. A speech-to-speech page offers only the
     /// suggested ones, since no other model can hold a call.
-    static func allChoices(for role: String, overview: ModelsOverview) -> [DesktopModelChoice] {
-        let suggested = choices(for: role, overview: overview)
+    ///
+    /// `providers` are the services offered for this role alone. When it has them, a general service
+    /// is listed only once it serves a model for the work.
+    static func allChoices(
+        for role: String, overview: ModelsOverview, providers: [ProviderPreset]? = nil
+    )
+        -> [DesktopModelChoice] {
+        let suggested = choices(for: role, overview: overview, providers: providers)
         guard role != "speech-to-speech" else { return suggested }
         var others: [DesktopModelChoice] = []
         for (key, backend) in overview.inference.backends.sorted(by: { $0.key < $1.key })
             where supportsHTTP(backend, for: role) {
-            let preset = overview.presets.first(where: { $0.id == backend.preset })
+            let general = overview.presets.first(where: { $0.id == backend.preset })
+            if providers != nil, general != nil, !suggested.contains(where: { $0.backend == key }) { continue }
+            let preset = general ?? providers?.first(where: { $0.id == backend.preset })
             let name = preset?.name ?? key
             // As on the portal, the candidates are the models the probe classified.
             let models = (backend.modelRoles ?? [:]).filter { !$0.value.contains(role) }.map(\.key)
@@ -150,7 +158,10 @@ enum DesktopModelSelection {
         return suggested + others.filter { !known.contains($0.id) }
     }
 
-    static func choices(for role: String, overview: ModelsOverview) -> [DesktopModelChoice] {
+    static func choices(
+        for role: String, overview: ModelsOverview, providers: [ProviderPreset]? = nil
+    )
+        -> [DesktopModelChoice] {
         var choices = nativeRuntimes(for: role, overview: overview).filter(\.available).map { runtime in
             DesktopModelChoice(
                 id: runtime.id,
@@ -166,7 +177,7 @@ enum DesktopModelSelection {
         if let catalogRole = CapabilityMeta.catalogRole(for: role) {
             let installed = Set(overview.installed.map(\.id))
             for entry in overview.catalog where entry.roles.contains(catalogRole) {
-                if entry.kind == "gguf", installed.contains(entry.id) {
+                if entry.kind == "gguf", installed.contains(entry.id), CapabilityMeta.offersLocalModels(for: role) {
                     choices.append(.init(
                         id: "local/" + entry.id,
                         title: "\(entry.name) · On your library server",
@@ -180,10 +191,11 @@ enum DesktopModelSelection {
                 } else if entry.kind == "anthropic-api", overview.inference.backends["anthropic"]?.hasApiKey == true,
                           overview.inference.backends["anthropic"]?.status == "ok" {
                     choices.append(.init(
-                        id: "anthropic/" + entry.id,
+                        id: entry.id.hasPrefix("anthropic/") ? entry.id : "anthropic/" + entry.id,
                         title: "\(entry.name) · Anthropic API",
                         onHost: false,
-                        apply: .activate(entry.id, catalogRole),
+                        // Written with its settings in one change, so the library checks the model before any applies.
+                        apply: role == DesktopImageDescriptions.role ? .assign(entry.id) : .activate(entry.id, catalogRole),
                         provider: "Claude",
                         model: DesktopAIProviderCatalog.plainModelName(entry.name),
                         brandId: "anthropic",
@@ -195,7 +207,7 @@ enum DesktopModelSelection {
         for (key, backend) in overview.inference.backends.sorted(by: { $0.key < $1.key })
             where supportsHTTP(backend, for: role) {
             let local = isOnHost(backend.url)
-            let preset = overview.presets.first(where: { $0.id == backend.preset })
+            let preset = (overview.presets + (providers ?? [])).first(where: { $0.id == backend.preset })
             let name = preset?.name ?? key
             let served = (backend.models ?? []).filter { backend.modelRoles?[$0]?.contains(role) == true }
             let suggested = preset?.knownModels?.first(where: served.contains)
@@ -298,6 +310,16 @@ enum DesktopAIRolePresentation {
                 detail: "Finds things by what they mean, not only exact words.",
                 symbol: "text.magnifyingglass"
             )
+        case DesktopImageSearch.role: .init(
+                title: "Image search",
+                detail: "Finds photos and picture attachments by what they show.",
+                symbol: "photo.on.rectangle.angled"
+            )
+        case DesktopImageDescriptions.role: .init(
+                title: PictureCopy.descriptionsTitle,
+                detail: "Writes what each picture shows, so search and answers can use it.",
+                symbol: "captions.bubble"
+            )
         case "ocr": .init(title: "Reads images", detail: "Reads the text in photos and scanned documents.", symbol: "doc.text.viewfinder")
         case "transcriber": .init(title: "Transcribes voice", detail: "Turns voice notes and recordings into text.", symbol: "waveform")
         case "privacy-reviewer": .init(
@@ -327,6 +349,8 @@ struct DesktopAIProvider: Identifiable, Equatable, Hashable {
         case preset(id: String)
         /// Models that run on the computer that keeps the library.
         case local
+        /// A service offered for one kind of work, or a server at an address the person types.
+        case server(preset: ProviderPreset?)
         /// The searchable list of every other provider.
         case more
     }
@@ -338,12 +362,18 @@ struct DesktopAIProvider: Identifiable, Equatable, Hashable {
     let symbol: String
     var connected = false
 
+    /// Whether connecting it adds a server under a name of its own.
+    var isServer: Bool {
+        if case .server = kind { true } else { false }
+    }
+
     var id: String {
         switch kind {
         case .chatGPT: "chatgpt"
         case .credential(let key): "credential-" + key
         case .preset(let id): "preset-" + id
         case .local: "local"
+        case .server(let preset): preset.map { "server-" + $0.id } ?? "server"
         case .more: "more"
         }
     }
@@ -465,10 +495,25 @@ enum DesktopAIProviderCatalog {
                 return overview.presets.first { $0.id == id }?.capabilities.contains(catalogRole) == true
             case .local:
                 return role == "agent"
-            case .more:
+            case .server, .more:
                 return false
             }
         }
+    }
+
+    /// The services offered for a role that has its own, less those already connected, then any other server.
+    static func servers(_ providers: [ProviderPreset], overview: ModelsOverview) -> [DesktopAIProvider] {
+        providers.filter { backendKey(for: $0, in: overview) == nil }.map { preset in
+            DesktopAIProvider(
+                kind: .server(preset: preset),
+                name: preset.isLocal ? "Your own server (\(preset.name))" : preset.name,
+                detail: preset.isLocal ? "Runs on a computer you choose" : "API key",
+                brandId: preset.brandId, symbol: preset.isLocal ? "server.rack" : "key.fill"
+            )
+        } + [DesktopAIProvider(
+            kind: .server(preset: nil), name: "Other server", detail: "Any server with an OpenAI-compatible address",
+            brandId: "", symbol: "server.rack"
+        )]
     }
 
     /// The heading a connected service's models appear under on a capability page.
@@ -478,7 +523,7 @@ enum DesktopAIProviderCatalog {
         case .credential: "Claude"
         case .preset(let id): plainProviderName(overview.presets.first { $0.id == id }?.name ?? id)
         case .local: "Private model"
-        case .more: provider.name
+        case .server, .more: provider.name
         }
     }
 

@@ -13,11 +13,13 @@ import type { DocumentEventProfile } from "@omnesis/source-sdk";
 
 export const maildirDocumentEventProfile: DocumentEventProfile = {
   // One document per message, however many folders hold a copy of it, plus
-  // one child document per attachment whose text was extracted.
+  // one child document per attachment whose text was extracted and per picture
+  // that holds none.
   documentTypes: ["email", "attachment"],
   // `From` becomes the sender; `To`, `Cc` and `Bcc` become recipients; email
   // addresses or phone numbers found in the body become mentions. An
-  // attachment document inherits the sender and recipients of its message.
+  // attachment document inherits the sender and recipients of its message; on a
+  // picture without text the recipients are mentions.
   personRoles: ["sender", "recipient", "mentioned"],
   metadataFields: [
     {

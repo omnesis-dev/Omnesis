@@ -29,6 +29,7 @@ struct ModelsView: View {
     @State private var loading = true
     @State private var loadError: Error?
     @State private var overviewRefreshGate = ModelOverviewRefreshGate()
+    @State private var pictureWork: PictureWork?
 
     /// Preview-only flag: when true, `.task` never reaches the gateway, so a
     /// seeded snapshot renders deterministically. Always false in production.
@@ -72,6 +73,7 @@ struct ModelsView: View {
             .refreshable { await load() }
             .task(id: ModelsPollingLifetime(active: scenePhase == .active, client: store.admin.map(ObjectIdentifier.init))) {
                 guard !isPreview, scenePhase == .active, store.admin != nil else { return }
+                if pictureWork == nil { pictureWork = PictureWork { store.admin } }
                 await overviewRefreshGate.refreshWhileVisible(
                     load: { await load() },
                     interval: { overview?.activeDownloads.isEmpty == false ? .seconds(1) : .seconds(15) },
@@ -98,7 +100,10 @@ struct ModelsView: View {
             ModelsContent(
                 overview: overview,
                 system: system,
-                onAssign: { role, option in try await assign(role: role, option: option) },
+                imageSearch: store.statusSnapshot?.imageSearch,
+                imageDescriptions: store.statusSnapshot?.imageCaptions,
+                pictureWork: pictureWork,
+                onAssign: { try await assign(role: $0, option: $1, describesExisting: $2) },
                 onClear: { role in try await clear(role: role) },
                 onSaveBehavior: { role, assignment, values, expectedValues in
                     try await saveBehavior(
@@ -123,7 +128,7 @@ struct ModelsView: View {
 
     /// Assign one capability, then reload the overview so the new state shows.
     /// Returns the banner text or throws.
-    private func assign(role: String, option: ModelManagement.PickerOption) async throws -> String {
+    private func assign(role: String, option: ModelManagement.PickerOption, describesExisting: Bool?) async throws -> String {
         guard let client = store.admin else { throw URLError(.cannotConnectToHost) }
         switch option.apply {
         case .activate(let catalogId, let catalogRole, let capabilityRole):
@@ -133,7 +138,11 @@ struct ModelsView: View {
                 capability: capabilityRole
             )
         case .assign(let value):
-            try await client.assignCapability(role: role, assignment: value)
+            if let describesExisting {
+                try await client.assignDescriber(value, describeExisting: describesExisting)
+            } else {
+                try await client.assignCapability(role: role, assignment: value)
+            }
         }
         await load()
         await store.refreshGatewayStats()
@@ -249,6 +258,7 @@ struct ModelsView: View {
         }
         guard !Task.isCancelled, overviewRefreshGate.isCurrent(ticket) else { return }
         loading = false
+        await refreshDescriptions()
     }
 
     /// Refresh one visible-screen snapshot using the currently paired gateway.
@@ -259,6 +269,14 @@ struct ModelsView: View {
         }) else { return }
         guard !Task.isCancelled, store.admin === client else { return }
         overview = fresh
+        let status = store.statusSnapshot
+        if status?.imageSearch?.state == .indexing || status?.imageCaptions?.state == .describing { await store.refreshGatewayStats() }
+        await refreshDescriptions()
+    }
+
+    /// While pictures are described, the list also needs what only the detail says.
+    private func refreshDescriptions() async {
+        if store.statusSnapshot?.imageCaptions?.state == .describing { await pictureWork?.refresh() }
     }
 }
 
@@ -273,6 +291,8 @@ enum ModelCapabilityIcon {
         case "binary": "number.square"
         case "bot": "bubble.left.and.text.bubble.right"
         case "shield-check": "checkmark.shield"
+        case "image": "photo"
+        case "captions": "captions.bubble"
         case "mic": "mic"
         case "scan-text": "doc.text.viewfinder"
         case "scan-search": "magnifyingglass"

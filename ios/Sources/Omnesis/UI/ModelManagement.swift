@@ -85,7 +85,8 @@ enum ModelManagement {
         if let catalogRole {
             // Installed local GGUFs for this role.
             for entry in overview.catalog where entry.kind == "gguf"
-                && entry.roles.contains(catalogRole) && installedIds.contains(entry.id) {
+                && CapabilityMeta.offersLocalModels(for: capabilityRole) && entry.roles.contains(catalogRole) && installedIds
+                .contains(entry.id) {
                 out.append(PickerOption(
                     id: "local/\(entry.id)",
                     providerId: "local",
@@ -106,11 +107,10 @@ enum ModelManagement {
                     providerId: "anthropic",
                     label: entry.name,
                     detail: "Cloud",
-                    apply: .activate(
-                        catalogId: entry.id,
-                        catalogRole: catalogRole,
-                        capabilityRole: capabilityRole
-                    )
+                    // Written with its settings in one change, so the gateway checks the model before any applies.
+                    apply: capabilityRole == CapabilityMeta.imageDescriptionsRole
+                        ? .assign(value: entry.id)
+                        : .activate(catalogId: entry.id, catalogRole: catalogRole, capabilityRole: capabilityRole)
                 ))
             }
         }
@@ -392,6 +392,8 @@ enum ModelManagement {
     static func roleLabel(_ role: String) -> String {
         switch role {
         case "embedder": "Embedder"
+        case "image-embedder": "Image search"
+        case "image-captioner": "Image descriptions"
         case "agent": "Agent"
         case "privacy-reviewer": "Privacy reviewer"
         case "background-agent": "Brain agent"
@@ -561,7 +563,8 @@ enum ModelManagement {
         system: SystemInfo?
     )
         -> [LocalModelRow] {
-        guard let catalogRole = catalogRole(for: capabilityRole) else { return [] }
+        guard let catalogRole = catalogRole(for: capabilityRole),
+              CapabilityMeta.offersLocalModels(for: capabilityRole) else { return [] }
         let installedIds = Set(overview.installed.map(\.id))
         return overview.catalog
             .filter { $0.kind == "gguf" && $0.roles.contains(catalogRole) }

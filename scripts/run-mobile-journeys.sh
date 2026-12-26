@@ -490,11 +490,11 @@ run_android() {
   # A skipped test counts as passed in Gradle's verdict. The lane passes only
   # when every journey ran and passed in some attempt.
   if [[ -z "${OMNESIS_JOURNEY_ONLY:-}" ]]; then
-    python3 - "$ARTIFACTS/test-results" "$ROOT/android/app/src/androidTest/kotlin/dev/omnesis/android/journeys/MobileJourneyTest.kt" <<'PY' || return 1
+    python3 - "$ARTIFACTS/test-results" "$ROOT/android/app/src/androidTest/kotlin/dev/omnesis/android/journeys" <<'PY' || return 1
 import pathlib, re, sys
 import xml.etree.ElementTree as ElementTree
-results, source = pathlib.Path(sys.argv[1]), sys.argv[2]
-declared = set(re.findall(r"@Test\s+fun\s+(\w+)\s*\(", open(source).read()))
+results, sources = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+declared = {name for source in sources.glob("*.kt") for name in re.findall(r"@Test\s+fun\s+(\w+)\s*\(", source.read_text())}
 passed, skipped = set(), set()
 for report in results.rglob("TEST-*.xml"):
     for case in ElementTree.parse(report).getroot().iter("testcase"):
@@ -612,6 +612,15 @@ wait_for_corpus() {
 
 export URL
 if [[ "$PLATFORM" == android ]]; then
+  # A photo missing from the phone's library is deleted after one snapshot
+  # without it, not after a day of them, so a journey can see it go.
+  mkdir -p "$OMNESIS_CONFIG_DIR"
+  cat >"$OMNESIS_CONFIG_DIR/omnesis.json" <<'JSON'
+{
+  "inference": { "assignments": { "agent": "replay", "privacy-reviewer": "replay" } },
+  "gateway": { "snapshotAbsence": { "minObservations": 1, "minAge": "1ms", "deletionGrace": "1ms" } }
+}
+JSON
   start_gateway
   wait_for_corpus
   run_android

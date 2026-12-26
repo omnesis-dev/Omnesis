@@ -15,15 +15,19 @@
  */
 
 import { filterBackendModels } from "./backend-model-filter.js";
+import { isLoopbackInferenceUrl } from "./cloud-inference.js";
+import { t } from "./i18n.js";
 import { addablePresets, backendServes } from "./backend-setup.js";
 
 /**
  * Capability role → bundled-catalog role. A capability with no bundled catalog
- * (ocr) maps to `undefined`: it has no Local or Anthropic-catalog card, only
- * HTTP backends.
+ * (ocr, image-embedder) maps to `undefined`: it has no Local or
+ * Anthropic-catalog card, only HTTP backends.
  */
 export const CAPABILITY_TO_CATALOG = {
   embedder: "embed",
+  "image-embedder": undefined,
+  "image-captioner": "agent",
   agent: "agent",
   "privacy-reviewer": "agent",
   "background-agent": "agent",
@@ -63,16 +67,14 @@ export function isAnthropicConfigured(backends) {
   );
 }
 
-/** Count of bundled GGUF catalog entries fit for a capability's catalog role. */
-function localCatalogCount(catalog, catalogRole) {
-  if (!catalogRole) return 0;
-  return catalog.filter((e) => e.kind === "gguf" && (e.roles ?? []).includes(catalogRole)).length;
-}
+/** Chat roles the bundled GGUF models cannot serve: they read no pictures. */
+const NO_LOCAL_MODEL = new Set(["image-captioner"]);
 
-/** Count of Anthropic-API catalog entries fit for a capability's catalog role. */
-function anthropicCatalogCount(catalog, catalogRole) {
-  if (!catalogRole) return 0;
-  return catalog.filter((e) => e.kind === "anthropic-api" && (e.roles ?? []).includes(catalogRole)).length;
+/** The bundled-catalog entries of one kind ("gguf" or "anthropic-api") offered for a capability. */
+export function catalogEntriesFor(catalog, role, kind) {
+  const catalogRole = CAPABILITY_TO_CATALOG[role];
+  if (!catalogRole || (kind === "gguf" && NO_LOCAL_MODEL.has(role))) return [];
+  return (catalog ?? []).filter((entry) => entry.kind === kind && (entry.roles ?? []).includes(catalogRole));
 }
 
 /** Role-matching ("suggested") model count a configured HTTP backend serves. */
@@ -103,6 +105,21 @@ export function isClaudeCodeReady(claudeCode) {
   return claudeCode?.status === "ok" && claudeCode?.loggedIn === true;
 }
 
+/**
+ * Who runs an HTTP assignment's model and where: the provider's name, or the
+ * backend's own when no provider is known, then this machine or the host.
+ */
+export function httpModelSource(overview, assignment, display) {
+  const url = overview.inference?.backends?.[assignment.backendKey]?.url ?? assignment.url;
+  const name = !display || display.providerId === "http" ? assignment.backendKey : display.providerLabel;
+  if (isLoopbackInferenceUrl(url)) return { name, where: t("settings.modelCfg.grid.onThisMachine") };
+  try {
+    return { name, where: new URL(url).hostname };
+  } catch {
+    return { name, where: "" };
+  }
+}
+
 /** Exact serving-provider logo identity for a configured HTTP backend. */
 export function catalogProviderForBackend(overview, backendKey) {
   const prefix = `${backendKey}/`;
@@ -120,6 +137,39 @@ export function catalogProviderForBackend(overview, backendKey) {
  */
 export function nativeRuntimesFor(overview, role) {
   return (overview?.inference?.nativeRuntimes ?? []).filter((runtime) => runtime.role === role);
+}
+
+/** The only providers the gateway offers for a role, or null when every general one fits. */
+export function roleProviders(overview, role) {
+  return overview.capabilities?.find((cap) => cap.role === role)?.providers ?? null;
+}
+
+/**
+ * Options for a role only its own providers serve: the backends already
+ * configured that may, those providers, then "Other server". A backend made
+ * from a general provider shows only when it lists a model for the role; any
+ * other may serve one under a name nothing recognizes.
+ */
+function roleProviderOptions(overview, role, providers) {
+  const general = new Set((overview.presets ?? []).map((preset) => preset.id));
+  const backends = Object.entries(overview.inference?.backends ?? {})
+    .filter(([, backend]) => backend.type === "http" && backendServes(backend) !== "decision")
+    .map(([key, backend]) => ({ key, backend, fitCount: httpFitCount(backend, role) }))
+    .filter(({ key, backend, fitCount }) => fitCount > 0 || !(general.has(key) || general.has(backend.preset)));
+  return [
+    ...backends.map(({ key, backend, fitCount }) => ({
+      kind: "custom",
+      id: key,
+      logoProviderId: catalogProviderForBackend(overview, key),
+      configured: true,
+      fitCount,
+      status: backend.status,
+    })),
+    ...providers
+      .filter((preset) => !backends.some(({ key }) => key === preset.id))
+      .map((preset) => ({ kind: "preset", id: preset.id, preset, roleOnly: true, configured: false, fitCount: 0 })),
+    { kind: "add-custom" },
+  ];
 }
 
 /**
@@ -145,6 +195,9 @@ export function nativeRuntimesFor(overview, role) {
  *   "add-custom" | "typesafe".
  */
 export function buildModelPickerOptions(overview, role) {
+  const providers = roleProviders(overview, role);
+  if (providers) return roleProviderOptions(overview, role, providers);
+
   const decision = isDecisionRole(role);
   // Roles that need a Chat Completions backend (the Responses API has no
   // single-token judgement shape they use).
@@ -155,7 +208,6 @@ export function buildModelPickerOptions(overview, role) {
   const codex = overview.inference?.codex;
   const claudeCode = overview.inference?.claudeCode;
   const catalog = overview.catalog ?? [];
-  const catalogRole = CAPABILITY_TO_CATALOG[role];
   if (role === "speech-to-speech") {
     const options = Object.entries(backends)
       .filter(([, backend]) => backend.type === "http" && Object.values(backend.modelRoles ?? {}).some((roles) => roles.includes(role)))
@@ -174,7 +226,7 @@ export function buildModelPickerOptions(overview, role) {
   const options = decision ? [{ kind: "typesafe" }] : nativeRuntimesFor(overview, role).map((runtime) => ({ kind: "native", id: runtime.id, runtime }));
   if (decision && overview.inference?.decisionChatModels !== true) return options;
 
-  const localCount = localCatalogCount(catalog, catalogRole);
+  const localCount = catalogEntriesFor(catalog, role, "gguf").length;
   if (localCount > 0) options.push({ kind: "local", count: localCount });
 
   const presetIds = new Set(presets.map((p) => p.id));
@@ -230,7 +282,7 @@ export function buildModelPickerOptions(overview, role) {
     });
   }
 
-  const anthropicCount = decision ? 0 : anthropicCatalogCount(catalog, catalogRole);
+  const anthropicCount = decision ? 0 : catalogEntriesFor(catalog, role, "anthropic-api").length;
   if (anthropicCount > 0) {
     options.push({
       kind: "anthropic",

@@ -63,13 +63,15 @@ public enum ProtectedStore: CaseIterable, Sendable, Equatable {
 
     /// Photos asset index (`Application Support/Omnesis/photos-index/`):
     /// maps PHAsset local identifiers to the stable external ids they
-    /// were pushed under, plus rich-analysis marks. Flushed from the
+    /// were pushed under, plus rich-analysis marks, and beside it which
+    /// photos the gateway holds a small copy of. Flushed from the
     /// Photos backfill `BGProcessingTask`, which iOS prefers to run
     /// while the device is idle — typically locked and charging — so
     /// `.complete` would fail every one of those flushes →
     /// `.completeUnlessOpen`. Locked-time loads of the index fail;
     /// `AnalyzedAssetStore` treats an unreadable index as "baseline
-    /// unknown" (never as empty) so a locked-time flush cannot wipe it.
+    /// unknown" (never as empty) so a locked-time flush cannot wipe it, and
+    /// `PhotoCopyStore` refuses to open.
     case photosAssetIndex
 
     /// Pending notes (`Application Support/Omnesis/pending-notes/`):

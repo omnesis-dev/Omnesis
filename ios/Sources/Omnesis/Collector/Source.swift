@@ -35,15 +35,20 @@ public struct HostedSourceContract: Equatable, Sendable {
     public let sourceType: String
     public let multiDeviceMode: SourceMultiDeviceMode
     public let replicaVersionPolicy: String?
+    /// What starts the line of a document's text where this device describes
+    /// its picture; nil for a source whose device describes none.
+    public let deviceCaptionLinePrefix: String?
 
     public init(
         sourceType: String,
         multiDeviceMode: SourceMultiDeviceMode = .exclusive,
-        replicaVersionPolicy: String? = nil
+        replicaVersionPolicy: String? = nil,
+        deviceCaptionLinePrefix: String? = nil
     ) {
         self.sourceType = sourceType
         self.multiDeviceMode = multiDeviceMode
         self.replicaVersionPolicy = replicaVersionPolicy
+        self.deviceCaptionLinePrefix = deviceCaptionLinePrefix
     }
 }
 
@@ -91,6 +96,15 @@ public struct PairingCapabilities: Codable, Equatable, Sendable {
     public var tailscaleJoinNotifications: Bool?
     /// This app routes watch approvals through the shared private notification claim flow.
     public var watchApprovalNotifications: Bool?
+    /// How each hosted source marks the picture descriptions this device
+    /// writes, by source type. Optional so a capability set from an older app
+    /// still decodes.
+    public var deviceCaptions: [String: DeviceCaptionMark]?
+
+    /// Wire shape of one ``deviceCaptions`` entry.
+    public struct DeviceCaptionMark: Codable, Equatable, Sendable {
+        public let linePrefix: String
+    }
 
     /// Wire shape of ``tls``: `{"mode": "system" | "pinned-leaf" | "legacy"}`.
     public struct TLS: Codable, Equatable, Sendable {
@@ -130,7 +144,10 @@ public struct PairingCapabilities: Codable, Equatable, Sendable {
             tls: tlsMode.map { TLS(mode: $0.rawValue) },
             pairingNotifications: true,
             tailscaleJoinNotifications: true,
-            watchApprovalNotifications: true
+            watchApprovalNotifications: true,
+            deviceCaptions: Dictionary(uniqueKeysWithValues: contracts.compactMap { contract in
+                contract.deviceCaptionLinePrefix.map { (contract.sourceType, DeviceCaptionMark(linePrefix: $0)) }
+            })
         )
     }
 
@@ -146,6 +163,9 @@ public struct PairingCapabilities: Codable, Equatable, Sendable {
         if let pairingNotifications { result["pairingNotifications"] = .bool(pairingNotifications) }
         if let tailscaleJoinNotifications { result["tailscaleJoinNotifications"] = .bool(tailscaleJoinNotifications) }
         if let watchApprovalNotifications { result["watchApprovalNotifications"] = .bool(watchApprovalNotifications) }
+        if let deviceCaptions {
+            result["deviceCaptions"] = .object(deviceCaptions.mapValues { .object(["linePrefix": .string($0.linePrefix)]) })
+        }
         if let hostname { result["hostname"] = .string(hostname) }
         if let version { result["version"] = .string(version) }
         if let suggestedName { result["suggestedName"] = .string(suggestedName) }

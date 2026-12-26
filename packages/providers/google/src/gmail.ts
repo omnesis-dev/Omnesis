@@ -31,13 +31,24 @@ import {
   resolveAttachmentConfig,
   shouldExtractAttachment,
   resolveEffectiveMimeType,
+  attachmentDocumentIds,
   buildAttachmentDocuments,
+  buildMediaAttachmentDocument,
+  describeMessagePicture,
+  isShownInline,
   formatAttachmentMarkers,
   deriveAttachmentStableId,
   isInlineDecorationImage,
+  isFileOfContent,
   DEFAULT_MAX_SIZE_BYTES,
 } from "@omnesis/core";
-import { makeCursorValidator, applyDataCutoff, decodeBoundedBase64 } from "@omnesis/source-sdk";
+import {
+  makeCursorValidator,
+  applyDataCutoff,
+  decodeBoundedBase64,
+  readAttachmentWithPicture,
+  canReadContent,
+} from "@omnesis/source-sdk";
 import {
   SourceId,
   ProviderId,
@@ -97,14 +108,16 @@ import type {
   AttachmentExtractFn,
 } from "@omnesis/core";
 import type {
+  ContentPassPage,
   SourceHost,
   SyncCursor,
   SyncOptions,
   SyncResult,
   HistoryCoverage,
   SyncRun,
+  SourcePictures,
 } from "@omnesis/source-sdk";
-import type { DocumentInput, FilterListItem } from "@omnesis/types";
+import type { DocumentInput, FilterListItem, ResyncContent } from "@omnesis/types";
 
 export type { GmailSyncCursor } from "./gmail-sync-state.js";
 
@@ -193,6 +206,26 @@ function listQuery(afterFloor: Date | undefined, before?: Date): string {
  * the second.
  */
 const GMAIL_RESUME_OVERLAP_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * What a resync limited to some content adds to the listing query. Gmail finds
+ * attachments by file name only, so a picture sent under a name without one of
+ * these endings is not listed.
+ */
+const CONTENT_FILE_QUERY: Record<ResyncContent, string> = {
+  pictures: `{${["jpg", "jpeg", "png", "gif", "webp", "heic", "heif", "avif", "tif", "tiff", "bmp"]
+    .map((ending) => `filename:${ending}`)
+    .join(" ")}}`,
+  pdfs: "filename:pdf",
+};
+
+/** Where a resync limited to some content stands in its listing. */
+interface GmailContentCursor {
+  pageToken?: string;
+  /** The oldest message read so far, where the listing starts again without its token. */
+  oldestListedAt?: string;
+  listBefore?: string;
+}
 
 const INVALID_PAGE_TOKEN_PATTERN = /page\s*token/i;
 
@@ -283,6 +316,8 @@ export interface GmailSourceOptions {
   isTranscriptionVocabularyEnabled?: () => boolean;
   attachmentConfig?: AttachmentExtractionConfig;
   extractAttachment?: AttachmentExtractFn;
+  /** Where pictures are handed for their small copies; see `SourcePictures`. */
+  pictures?: SourcePictures;
   /** Paces this account's Gmail requests. Defaults to the per-user budget. */
   quota?: QuotaPacer;
   /**
@@ -372,6 +407,23 @@ function isDraftAccessDenied(err: unknown): boolean {
  */
 type Fetched = { documents: DocumentInput[]; receivedAt?: number } | { gone: true };
 
+/** A message that is mail to index, with when it reached the mailbox. */
+interface FetchedMail {
+  id: string;
+  msg: gmail_v1.Schema$Message;
+  payload: gmail_v1.Schema$MessagePart;
+}
+
+/** One attachment that became a document. */
+interface GmailAttachmentChild {
+  filename: string;
+  mimeType: string;
+  sizeBytes: number | null;
+  seq: number;
+  /** Absent for a picture that has a document though it holds no text. */
+  result?: NonNullable<Awaited<ReturnType<AttachmentExtractFn>>>;
+}
+
 /**
  * Gmail source.
  * Fetches emails and normalizes them into Documents.
@@ -390,6 +442,7 @@ export class GmailSource {
   private dataCutoff?: Date;
   private attachmentConfig: AttachmentExtractionConfig;
   private extractAttachment?: AttachmentExtractFn;
+  private pictures?: SourcePictures;
   private labelMap: Map<string, string> | null = null;
   private labelMapFetchedAt = 0;
   /** The ids of the account's labels a filter can name, as of the last listing. */
@@ -458,6 +511,7 @@ export class GmailSource {
     this.isTranscriptionVocabularyEnabled = opts?.isTranscriptionVocabularyEnabled ?? (() => false);
     this.attachmentConfig = opts?.attachmentConfig ?? resolveAttachmentConfig();
     this.extractAttachment = opts?.extractAttachment;
+    this.pictures = opts?.pictures;
     this.indexDrafts = opts?.indexDrafts ?? true;
     this.draftIdentities = new GmailDraftIdentities(
       this.providerId,
@@ -622,14 +676,83 @@ export class GmailSource {
       return result;
     } catch (error: unknown) {
       this.budget = undefined;
-      const mapped = mapGoogleApiError(error, {
-        consecutiveRateLimits: this.consecutiveRateLimits + 1,
-      });
-      if (mapped.kind === "rate-limit") {
-        this.consecutiveRateLimits += 1;
-        this.lastRateLimitAt = Date.now();
+      throw this.classified(error);
+    }
+  }
+
+  /** A failure as the host understands it, noting a rate limit so the next wait is longer. */
+  private classified(error: unknown) {
+    const mapped = mapGoogleApiError(error, {
+      consecutiveRateLimits: this.consecutiveRateLimits + 1,
+    });
+    if (mapped.kind === "rate-limit") {
+      this.consecutiveRateLimits += 1;
+      this.lastRateLimitAt = Date.now();
+    }
+    return mapped;
+  }
+
+  /**
+   * One page of a resync limited to pictures or PDFs: the messages Gmail finds
+   * by file name, newest first, and of each only the attachments asked for.
+   * The mail itself, the drafts and the source's own cursor are left alone.
+   */
+  async syncContent(
+    cursor: SyncCursor | null,
+    { content, signal }: { content: ResyncContent; signal: AbortSignal },
+  ): Promise<ContentPassPage> {
+    const page: ContentPassPage = { documents: [], cursor: {}, hasMore: false, seen: 0, failed: 0 };
+    if (
+      !canReadContent(content, {
+        attachmentConfig: this.attachmentConfig,
+        extractAttachment: this.extractAttachment,
+        pictures: this.pictures,
+      })
+    )
+      return page;
+    this.attempt = {};
+    try {
+      const state = (cursor ?? {}) as GmailContentCursor;
+      const { res, listBefore } = await this.listPage(
+        state,
+        this.dataCutoff,
+        CONTENT_FILE_QUERY[content],
+      );
+      const ids = (res.data.messages ?? []).flatMap((m) => m.id ?? []);
+      let oldest: number | undefined;
+      const read = await pMap(
+        ids,
+        async (id) => {
+          signal.throwIfAborted();
+          const mail = await this.fetchMail(id);
+          if (!("payload" in mail)) return [];
+          const received = receivedTimestamp(mail.msg.internalDate);
+          if (received !== undefined) oldest = Math.min(oldest ?? received, received);
+          const parts = messageParts(mail.payload);
+          const body = chooseMailBody(parts);
+          const files = await this.readAttachments(id, mail.payload, parts.html, body, content);
+          page.seen += files.infos.length;
+          page.failed = (page.failed ?? 0) + files.failed;
+          if (files.children.length === 0) return [];
+          return this.attachmentDocuments(
+            await this.mailDocument(mail, files.infos),
+            files.children,
+          );
+        },
+        { concurrency: GOOGLE_FETCH_CONCURRENCY },
+      );
+      page.documents = applyDataCutoff(read.flat(), this.dataCutoff);
+      if (res.data.nextPageToken) {
+        page.hasMore = true;
+        page.cursor = {
+          pageToken: res.data.nextPageToken,
+          oldestListedAt: earlierIso(state.oldestListedAt, oldest),
+          listBefore,
+        } satisfies GmailContentCursor;
       }
-      throw mapped;
+      return page;
+    } catch (error: unknown) {
+      throw this.classified(error);
     }
   }
 
@@ -1513,7 +1636,7 @@ export class GmailSource {
       oldestListedAt: priorOldest,
       listBefore: invalidBefore ? undefined : beforeHint,
     };
-    const listed = await this.listBootstrapPage(listingState, afterFloor);
+    const listed = await this.listPage(listingState, afterFloor);
     const { res, listBefore } = listed;
     const restarted = invalidBefore || listed.restarted;
 
@@ -1653,9 +1776,10 @@ export class GmailSource {
    * listed, or from the newest mail when the walk has not recorded one.
    * Re-listed mail is fetched again and lands on the same documents.
    */
-  private async listBootstrapPage(
-    state: GmailSyncCursor,
+  private async listPage(
+    state: GmailContentCursor,
     afterFloor: Date | undefined,
+    files?: string,
   ): Promise<{
     res: { data: gmail_v1.Schema$ListMessagesResponse };
     listBefore?: string;
@@ -1667,7 +1791,9 @@ export class GmailSource {
           userId: "me",
           maxResults: GMAIL_PAGE_SIZE,
           pageToken,
-          q: listQuery(afterFloor, listBefore ? new Date(listBefore) : undefined),
+          q: [listQuery(afterFloor, listBefore ? new Date(listBefore) : undefined), files]
+            .filter(Boolean)
+            .join(" "),
         }),
       );
     try {
@@ -1883,6 +2009,21 @@ export class GmailSource {
   }
 
   private async fetchAndNormalize(messageId: string): Promise<Fetched> {
+    const mail = await this.fetchMail(messageId);
+    if (!("payload" in mail)) return mail;
+    const internal = receivedTimestamp(mail.msg.internalDate);
+    const parts = messageParts(mail.payload);
+    const body = chooseMailBody(parts);
+    const { infos, children } = await this.readAttachments(mail.id, mail.payload, parts.html, body);
+    const document = await this.mailDocument(mail, infos);
+    return {
+      documents: [document, ...this.attachmentDocuments(document, children)],
+      ...(internal === undefined ? {} : { receivedAt: internal }),
+    };
+  }
+
+  /** One message from Gmail, unless it is gone or is not mail to index. */
+  private async fetchMail(messageId: string): Promise<FetchedMail | Fetched> {
     const res = await this.request("messagesGetFull", () =>
       this.gmail.users.messages.get({ userId: "me", id: messageId, format: "full" }),
     ).catch((error: unknown) => {
@@ -1906,8 +2047,16 @@ export class GmailSource {
     // from released collectors. History must not retire those raw anchors.
     if (labels.includes("DRAFT")) return { documents: [], ...received };
 
-    const payload = msg.payload;
-    await this.fetchDeferredBodyText(msg.id, payload);
+    await this.fetchDeferredBodyText(msg.id, msg.payload);
+    return { id: msg.id, msg, payload: msg.payload };
+  }
+
+  /** The document of a message itself, its attachments named under its text. */
+  private async mailDocument(
+    { id, msg, payload }: FetchedMail,
+    attachments: readonly AttachmentInfo[],
+  ): Promise<DocumentInput> {
+    const labels = msg.labelIds ?? [];
     const getHeader = (name: string) => partHeader(payload, name) ?? "";
 
     const subject = getHeader("subject") || "(no subject)";
@@ -1937,26 +2086,24 @@ export class GmailSource {
       isAutoSubmittedGenerated(autoSubmitted) ||
       (senderEmail !== undefined && isAutomatedSenderAddress(senderEmail));
 
-    const attachments = await this.readAttachments(msg.id, payload, parts.html, body);
-
     let content = messageContent({ subject, from, to, cc, bcc, date, body });
-    if (attachments.infos.length > 0) {
-      content += formatAttachmentMarkers(attachments.infos);
+    if (attachments.length > 0) {
+      content += formatAttachmentMarkers([...attachments]);
     }
 
     // Resolving the names lists the account's labels when a message names one
     // not seen before, so the ids written below are judged against that listing.
     const tags = await this.resolveLabels(labels);
 
-    const emailDoc: DocumentInput = {
+    return {
       providerId: this.providerId,
       sourceId: this.id,
-      externalId: msg.id,
+      externalId: id,
       title: subject,
       content,
       contentHash: computeContentHash(content),
       metadata: {
-        sourceUrl: gmailMessageUrl(msg.id, this.accountEmail),
+        sourceUrl: gmailMessageUrl(id, this.accountEmail),
         tags,
         documentType: "email",
         ...(this.isTranscriptionVocabularyEnabled() &&
@@ -2011,24 +2158,29 @@ export class GmailSource {
           // written, empty for a message with none, so a reader can tell "no
           // labels" from a record that predates the field.
           labelIds: gmailRecordLabelIds(labels, this.listedLabelIds),
-          ...(attachments.infos.length > 0 ? { attachments: attachments.infos } : {}),
+          ...(attachments.length > 0 ? { attachments: [...attachments] } : {}),
         },
       },
       sourceCreatedAt: sourceDate,
       sourceUpdatedAt: sourceDate,
     };
+  }
 
-    const documents: DocumentInput[] = [emailDoc];
-    for (const child of attachments.children) {
-      documents.push(
-        ...buildAttachmentDocuments(emailDoc, child.filename, child.result, {
-          mimeType: child.mimeType,
-          sizeBytes: child.sizeBytes,
-          seq: child.seq,
-        }),
-      );
-    }
-    return { documents, ...received };
+  /** The documents of a message's attachments: their text, or a picture's description. */
+  private attachmentDocuments(
+    mail: DocumentInput,
+    children: readonly GmailAttachmentChild[],
+  ): DocumentInput[] {
+    return children.flatMap(({ filename, result, ...meta }) =>
+      result
+        ? buildAttachmentDocuments(mail, filename, result, meta)
+        : [
+            buildMediaAttachmentDocument(mail, filename, {
+              ...meta,
+              description: describeMessagePicture(mail),
+            }),
+          ],
+    );
   }
 
   /**
@@ -2040,25 +2192,30 @@ export class GmailSource {
    * read and adds nothing the message does not already say: a signature sent
    * as an image can carry the only copy of a phone number or an address. A
    * text attachment is read in the charset its part declares.
+   *
+   * A picture no text was read from is a child too, without a `result`, when
+   * the host's `pictures` finds it worth keeping.
+   *
+   * With `only`, attachments of any other kind, and decoration, are neither
+   * downloaded nor named, and a picture's text is not read.
    */
   private async readAttachments(
     messageId: string,
     payload: gmail_v1.Schema$MessagePart,
     html: string | undefined,
     messageText: string,
+    only?: ResyncContent,
   ): Promise<{
     infos: AttachmentInfo[];
-    children: Array<{
-      filename: string;
-      mimeType: string;
-      sizeBytes: number | null;
-      seq: number;
-      result: NonNullable<Awaited<ReturnType<AttachmentExtractFn>>>;
-    }>;
+    children: GmailAttachmentChild[];
+    /** How many of `infos` could not be fetched or read. */
+    failed: number;
   }> {
     const infos: AttachmentInfo[] = [];
-    const children: Awaited<ReturnType<GmailSource["readAttachments"]>>["children"] = [];
-    if (!this.attachmentConfig.enabled || !this.extractAttachment) return { infos, children };
+    const children: GmailAttachmentChild[] = [];
+    let failed = 0;
+    if (!this.attachmentConfig.enabled || !this.extractAttachment)
+      return { infos, children, failed };
 
     const seqByBase = new Map<string, number>();
 
@@ -2076,9 +2233,11 @@ export class GmailSource {
       const seq = seqByBase.get(baseId) ?? 0;
       seqByBase.set(baseId, seq + 1);
       const base = { filename: part.filename, mimeType, size: part.size };
+      if (only && (decoration || !isFileOfContent(mimeType, only))) continue;
 
       const check = shouldExtractAttachment(mimeType, part.size, this.attachmentConfig);
       if (!check.extract) {
+        failed++;
         if (!decoration) infos.push({ ...base, extracted: false, reason: check.reason });
         continue;
       }
@@ -2087,23 +2246,38 @@ export class GmailSource {
       try {
         const data = await this.downloadAttachment(messageId, part.attachmentId);
         if (data === null) {
+          failed++;
           if (!decoration) infos.push({ ...base, extracted: false, reason: "too-large" });
           continue;
         }
         const typed = part.charset ? `${mimeType}; charset=${part.charset}` : mimeType;
-        const result = await this.extractAttachment(data, typed, {
-          maxTextLength: this.attachmentConfig.maxTextLength,
-        });
+        const attachmentId = deriveAttachmentStableId(part.filename, part.size, mimeType, seq);
+        const { result, describe } = await readAttachmentWithPicture(
+          { extractAttachment: this.extractAttachment, pictures: this.pictures },
+          {
+            externalId: attachmentDocumentIds(messageId, attachmentId)[0]!,
+            data,
+            mimeType: typed,
+            maxTextLength: this.attachmentConfig.maxTextLength,
+            inline: isShownInline(part.contentId, html),
+            copyOnly: only === "pictures",
+          },
+        );
         if (decoration && !(result && !result.noText && addsToMessage(result.text, messageText))) {
           continue;
         }
         if (!result) {
+          if (only !== "pictures") failed++;
           info = { ...base, extracted: false, reason: "extraction-failed" };
         } else if (result.noText) {
           info = { ...base, extracted: false, reason: "no-text" };
         } else {
           info = { ...base, extracted: true };
           children.push({ filename: part.filename, mimeType, sizeBytes: part.size, seq, result });
+        }
+        if (describe) {
+          info.attachmentId = attachmentId;
+          children.push({ filename: part.filename, mimeType, sizeBytes: part.size, seq });
         }
       } catch (err) {
         // A transient non-OCR extraction failure must fail the page so it
@@ -2122,11 +2296,12 @@ export class GmailSource {
         log.warn(
           `Failed to download attachment ${part.filename} from ${messageId}: ${err instanceof Error ? err.message : String(err)}`,
         );
+        failed++;
         info = { ...base, extracted: false, reason: "download-failed" };
       }
       infos.push(info);
     }
-    return { infos, children };
+    return { infos, children, failed };
   }
 
   /**

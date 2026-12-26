@@ -11,23 +11,47 @@
  *    sign-in has lapsed on the study computer. The mail sign-in opens a page
  *    that comes back to the computer itself; the calendar asks for a code. The
  *    calendar was added before its type could be shared by several devices.
+ *    The mail can read its pictures again on their own.
  *  - `example-ledger` signs in with a hosted widget and needs credentials.
  *  - `example-folder` needs no sign-in, takes a folder of its own on each
- *    device, can be shared by both computers, and imports history.
+ *    device, can be shared by both computers, and imports history. Only
+ *    reading it all again reaches its older pictures.
+ *  - `example-album` and `example-scans` hold pictures; see
+ *    `native-live-pictures.ts`.
  */
 
 import { hostname } from "node:os";
 import { GatewayWsClient } from "@omnesis/gateway-client";
 import { readPackageVersion, type DeviceCapability } from "@omnesis/core";
+import {
+  ALBUM_ID,
+  ALBUM_TYPE,
+  PICTURE_CONTENTS,
+  SCANS_TYPE,
+  fillAlbum,
+  readAlbumPictures,
+} from "./native-live-pictures.js";
 
 const ACCOUNT = "maya.reeves@example.com";
-const HOSTABLE = ["example-mail", "example-calendar", "example-ledger", "example-folder"];
+const HOSTABLE = [
+  "example-mail",
+  "example-calendar",
+  "example-ledger",
+  "example-folder",
+  ALBUM_TYPE,
+  SCANS_TYPE,
+];
 const CAPABILITIES = {
   platform: "linux",
   version: readPackageVersion(import.meta.url),
   hostableSourceTypes: HOSTABLE,
   multiDeviceModes: { "example-calendar": "replicated", "example-folder": "replicated" },
   memberScopedParams: { "example-calendar": [], "example-folder": ["folder"] },
+  resyncContents: {
+    "example-mail": [{ content: "pictures", narrow: true, note: "may-miss-inline" }],
+    "example-folder": [{ content: "pictures", narrow: false }],
+    ...PICTURE_CONTENTS,
+  },
   syncLease: true,
   deviceDoctor: true,
 } as unknown as DeviceCapability;
@@ -86,6 +110,8 @@ const DESCRIPTORS = [
       fields: [{ key: "archive", label: "Archive", type: "path", required: true }],
     },
   }),
+  descriptor(ALBUM_TYPE, "Example Album", { documentPreviews: true }),
+  descriptor(SCANS_TYPE, "Example Scans", { documentPreviews: true }),
 ];
 
 const CREDENTIALS = {
@@ -146,18 +172,27 @@ interface Computer {
   imports: Map<string, NodeJS.Timeout>;
 }
 
-async function post<T>(url: string, token: string | undefined, body: unknown): Promise<T> {
+async function send<T>(
+  method: string,
+  url: string,
+  token: string | undefined,
+  body: unknown,
+): Promise<T> {
   const response = await fetch(url, {
-    method: "POST",
+    method,
     headers: {
       "Content-Type": "application/json",
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
     },
     body: JSON.stringify(body),
   });
-  if (!response.ok) throw new Error(`POST ${url}: ${response.status} ${await response.text()}`);
+  if (!response.ok)
+    throw new Error(`${method} ${url}: ${response.status} ${await response.text()}`);
   return (await response.json()) as T;
 }
+
+const post = <T>(url: string, token: string | undefined, body: unknown) =>
+  send<T>("POST", url, token, body);
 
 async function host(
   computer: Computer,
@@ -243,6 +278,7 @@ async function answer(computer: Computer, type: string, payload: Record<string, 
         ),
       };
     case "source.sync":
+      if (payload.sourceId === ALBUM_ID) await readAlbumPictures(computer);
       return { ok: true, triggered: 1 };
     case "source.reauth-finalize": {
       const sourceIds = accountSources(computer);
@@ -370,9 +406,32 @@ async function connect({ ws, deviceId }: Computer): Promise<void> {
 export interface FixtureCollectors {
   studyDeviceId: string;
   hallDeviceId: string;
+  albumSourceId: string;
+  scansSourceId: string;
 }
 
-/** Pairs both computers and leaves the study's sign-in to Example lapsed. */
+/**
+ * The study's pictures. The album was read while its small copies were
+ * switched off, so switching them on offers its older pictures.
+ */
+async function hostPictures(
+  study: Computer,
+  adminToken: string,
+): Promise<Pick<FixtureCollectors, "albumSourceId" | "scansSourceId">> {
+  const [albumSourceId, scansSourceId] = await host(
+    study,
+    [ALBUM_TYPE, SCANS_TYPE].map((type) => ({ type, accountId: "local" })),
+  );
+  const settings = `${study.gatewayUrl}/admin/sources/${encodeURIComponent(ALBUM_ID)}/settings`;
+  const keepCopies = (keep: boolean) =>
+    send("PATCH", settings, adminToken, { set: { documentPreviews: keep } });
+  await keepCopies(false);
+  await fillAlbum(study);
+  await keepCopies(true);
+  return { albumSourceId: albumSourceId!, scansSourceId: scansSourceId! };
+}
+
+/** Pairs both computers, leaves the study's sign-in to Example lapsed and gives it its pictures. */
 export async function startFixtureCollectors(
   gatewayUrl: string,
   adminToken: string,
@@ -386,5 +445,6 @@ export async function startFixtureCollectors(
   await connect(study);
   await connect(hall);
   for (const id of lapsed) report(study, id, "needs-auth");
-  return { studyDeviceId: study.deviceId, hallDeviceId: hall.deviceId };
+  const pictures = await hostPictures(study, adminToken);
+  return { studyDeviceId: study.deviceId, hallDeviceId: hall.deviceId, ...pictures };
 }

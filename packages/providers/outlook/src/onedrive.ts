@@ -4,12 +4,14 @@
 import {
   createLogger,
   computeContentHash,
+  extractionContentState,
   extractEmailsFromText,
   extractPhonesFromText,
   resolveAttachmentConfig,
   shouldExtractAttachment,
   resolveEffectiveMimeType,
   fileKindName,
+  isFileOfContent,
 } from "@omnesis/core";
 import {
   DEFAULT_PAGE_DOCUMENT_BYTES,
@@ -20,6 +22,8 @@ import {
   settleMultipartOutcomes,
   syncPage,
   tooLargeFileCount,
+  readAttachmentWithPicture,
+  canReadContent,
 } from "@omnesis/source-sdk";
 import { SourceId, ProviderId, isTransientSyncError, renderTextParts } from "@omnesis/types";
 import {
@@ -51,12 +55,20 @@ import type {
   AttachmentExtractFn,
   ExtractionResult,
 } from "@omnesis/core";
-import type { MultipartFileOutcome, MultipartRecord, SyncResult } from "@omnesis/source-sdk";
+import type {
+  ContentPassPage,
+  MultipartFileOutcome,
+  MultipartRecord,
+  SyncCursor,
+  SyncResult,
+  SourcePictures,
+} from "@omnesis/source-sdk";
 import type {
   SourceId as SourceIdType,
   ProviderId as ProviderIdType,
   DocumentInput,
   PersonMention,
+  ResyncContent,
   SyncIssue,
 } from "@omnesis/types";
 
@@ -78,6 +90,20 @@ const DELTA_ROOT = `/me/drive/root/delta?$top=${ONEDRIVE_PAGE_SIZE}`;
  * race; a drive that loses every enumeration is not going to win the next one.
  */
 const MAX_REWALK_RESTARTS = 2;
+
+/** Where a resync limited to some content stands in a walk of its own. */
+interface OneDriveContentCursor {
+  /** Graph's link to the page to read; absent on the first. */
+  link?: string;
+  pageDone?: OneDriveCursor["pageDone"];
+  /** How often Graph disowned the walk, which then started over. */
+  restarts?: number;
+}
+
+function isDriveFileOf(item: DriveItem, content: ResyncContent): boolean {
+  if (item.deleted || !item.name || !item.file?.mimeType) return false;
+  return isFileOfContent(resolveEffectiveMimeType(item.name, item.file.mimeType), content);
+}
 
 /** The record as a cursor carries it: left out when it names no file. */
 function largeFilesField(largeFiles: MultipartRecord): Pick<OneDriveCursor, "largeFiles"> {
@@ -164,6 +190,7 @@ export class OneDriveSource {
   private dataCutoff?: Date;
   private attachmentConfig: AttachmentExtractionConfig;
   private extractAttachment?: AttachmentExtractFn;
+  private pictures?: SourcePictures;
   private readonly pageDocumentBytes: number;
 
   constructor(
@@ -178,6 +205,7 @@ export class OneDriveSource {
     this.providerId = ProviderId(providerId);
     this.attachmentConfig = opts?.attachmentConfig ?? resolveAttachmentConfig();
     this.extractAttachment = opts?.extractAttachment;
+    this.pictures = opts?.pictures;
     this.pageDocumentBytes = opts?.pageDocumentBytes ?? DEFAULT_PAGE_DOCUMENT_BYTES;
     if (dataCutoff) {
       this.dataCutoff = new Date(dataCutoff);
@@ -209,6 +237,69 @@ export class OneDriveSource {
       // (see `toConnectionAuthError`), so a dead credential is never a fact
       // about this one file.
       if (error instanceof AuthError) throw toConnectionAuthError(error);
+      throw error;
+    }
+  }
+
+  /**
+   * One page of a resync limited to pictures or PDFs. Graph cannot list files
+   * by type, so the walk reads the metadata of the whole drive and downloads
+   * only the files asked for. It keeps a position of its own and leaves the
+   * source's delta link, inventory and fingerprints alone.
+   */
+  async syncContent(
+    cursor: SyncCursor | null,
+    { content, signal }: { content: ResyncContent; signal: AbortSignal },
+  ): Promise<ContentPassPage> {
+    const readable = canReadContent(content, {
+      attachmentConfig: this.attachmentConfig,
+      extractAttachment: this.extractAttachment,
+      pictures: this.pictures,
+    });
+    if (!readable) return { documents: [], cursor: {}, hasMore: false, seen: 0, failed: 0 };
+    const state = (cursor ?? {}) as OneDriveContentCursor;
+    const url = state.link ?? DELTA_ROOT;
+    const goOnFrom = (next: OneDriveContentCursor) => ({
+      cursor: { ...next, ...(state.restarts ? { restarts: state.restarts } : {}) },
+      hasMore: true,
+    });
+    try {
+      const page = await this.graph.get<DriveDeltaResponse>(url);
+      const done = readPageDone(state.pageDone, url);
+      const files = page.value.filter(
+        (item) => isDriveFileOf(item, content) && this.withinCutoff(item) && !done.has(item.id),
+      );
+      const { outcomes, taken } = await readWithinBudget(
+        files,
+        (file) => {
+          signal.throwIfAborted();
+          return this.fetchAndNormalize(file, content);
+        },
+        multipartOutcomeBytes,
+        { maxBytes: this.pageDocumentBytes, concurrency: ONEDRIVE_FETCH_CONCURRENCY },
+      );
+      const read = {
+        documents: outcomes.flatMap((o) => (o.kind === "documents" ? o.documents : [])),
+        seen: taken,
+        failed: outcomes.filter((o) => o.kind === "too-large" || (o.kind === "none" && o.failed))
+          .length,
+      };
+      if (taken < files.length) {
+        const ids = [...done, ...files.slice(0, taken).map((file) => file.id)];
+        return {
+          ...read,
+          ...goOnFrom({ ...(state.link ? { link: url } : {}), pageDone: { link: url, ids } }),
+        };
+      }
+      const link = page["@odata.nextLink"];
+      return link ? { ...read, ...goOnFrom({ link }) } : { ...read, cursor: {}, hasMore: false };
+    } catch (error) {
+      if (error instanceof AuthError) throw toConnectionAuthError(error);
+      const restarts = state.restarts ?? 0;
+      if (error instanceof DeltaExpiredError && state.link && restarts < MAX_REWALK_RESTARTS) {
+        log.warn("OneDrive disowned the walk of a limited resync; starting it over");
+        return { documents: [], cursor: { restarts: restarts + 1 }, hasMore: true, seen: 0 };
+      }
       throw error;
     }
   }
@@ -798,7 +889,11 @@ export class OneDriveSource {
 
   // ── Normalization ──────────────────────────────────────────────────
 
-  private async fetchAndNormalize(item: DriveItem): Promise<MultipartFileOutcome> {
+  /** With `only` pictures, a picture is described without its text being read. */
+  private async fetchAndNormalize(
+    item: DriveItem,
+    only?: ResyncContent,
+  ): Promise<MultipartFileOutcome> {
     const fileId = item.id;
     const fileName = item.name;
     const rawMime = item.file?.mimeType;
@@ -818,15 +913,18 @@ export class OneDriveSource {
       : this.textByteCeiling();
     if (item.size && item.size > sizeCap) return { kind: "too-large", fileId };
 
-    // `extractContent` returns null for a permanent no-content outcome and the
+    // `extractContent` returns null or `"failed"` for a permanent no-content outcome and the
     // file is dropped; `"too-large"` for a file past the download ceiling. A
     // *transient* extraction-backend failure throws instead (it does not
     // collapse to null) so the page fails and retries rather than silently
     // dropping the file forever.
-    const extracted = await this.extractContent(item, mimeType);
+    const extracted = await this.extractContent(item, mimeType, only === "pictures");
+    if (extracted === "failed") return { kind: "none", fileId, failed: true };
     if (extracted === "too-large") return { kind: "too-large", fileId };
-    if (extracted === null || extracted.noText) return { kind: "none", fileId };
-    const textContent = extracted.text;
+    // A picture worth keeping is a document of its heading alone.
+    const pictureOnly = extracted === "picture";
+    if (extracted === null || (!pictureOnly && extracted.noText)) return { kind: "none", fileId };
+    const textContent = pictureOnly ? "" : extracted.text;
 
     const path = folderPath(item);
     const headerLines = [
@@ -868,7 +966,7 @@ export class OneDriveSource {
         title: partTitle(part, parts),
         content,
         contentHash: computeContentHash(content),
-        ...(part === 1 ? { extractedContentHash } : {}),
+        ...(part === 1 && !pictureOnly ? { extractedContentHash } : {}),
         ...(continuation ? { continuation } : {}),
         metadata: {
           // webUrl → sourceUrl is the same URL Outlook `referenceAttachment`
@@ -877,17 +975,20 @@ export class OneDriveSource {
           sourceUrl: item.webUrl ?? undefined,
           tags: [],
           documentType: "file" as const,
+          ...(pictureOnly
+            ? { lowSignal: true, contentState: "description" as const }
+            : extractionContentState(extracted)),
           people: people.length > 0 ? people : undefined,
           extra: {
             // Extractor-emitted extras first (e.g. `ocr`/`ocrPageCount`)
             // so OneDrive carries the same provenance as Drive; own keys override.
-            ...(extracted.extra ?? {}),
+            ...(pictureOnly ? {} : extracted.extra),
             mimeType,
             folderPath: path,
             shared: !!item.shared,
             fileSize: item.size,
-            ...(extracted.pages !== undefined ? { pages: extracted.pages } : {}),
-            ...(extracted.truncated ? { truncated: true } : {}),
+            ...(!pictureOnly && extracted.pages !== undefined ? { pages: extracted.pages } : {}),
+            ...(!pictureOnly && extracted.truncated ? { truncated: true } : {}),
           },
         },
         sourceCreatedAt: item.createdDateTime ?? new Date().toISOString(),
@@ -949,10 +1050,12 @@ export class OneDriveSource {
     return this.attachmentConfig.allowedTypes.includes(mimeType);
   }
 
+  /** The file's text; `"picture"` for one that held none and is still worth a document. */
   private async extractContent(
     item: DriveItem,
     mimeType: string,
-  ): Promise<ExtractionResult | "too-large" | null> {
+    copyOnly: boolean,
+  ): Promise<ExtractionResult | "too-large" | "picture" | "failed" | null> {
     const contentPath = `/me/drive/items/${item.id}/content`;
     try {
       if (isTextMimeType(mimeType)) {
@@ -975,11 +1078,20 @@ export class OneDriveSource {
           log.debug(
             `OneDrive item ${item.id} (${mimeType}, advertised ${item.size} bytes) returned empty bytes — treating as failed extraction`,
           );
-          return null;
+          return "failed";
         }
-        return this.extractAttachment(bytes, mimeType, {
-          maxTextLength: this.attachmentConfig.maxTextLength,
-        });
+        const { result, describe } = await readAttachmentWithPicture(
+          { extractAttachment: this.extractAttachment, pictures: this.pictures },
+          {
+            externalId: item.id,
+            data: bytes,
+            mimeType,
+            maxTextLength: this.attachmentConfig.maxTextLength,
+            copyOnly,
+          },
+        );
+        if (describe) return "picture";
+        return result ?? (copyOnly ? null : "failed");
       }
 
       return null;
@@ -993,7 +1105,7 @@ export class OneDriveSource {
       if (error instanceof DeltaExpiredError || error instanceof AuthError) throw error;
       const msg = error instanceof Error ? error.message : String(error);
       log.warn(`Failed to extract content from OneDrive item ${item.id} (${mimeType}): ${msg}`);
-      return null;
+      return "failed";
     }
   }
 }

@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- Copyright (c) 2026 Adrien Conrath -->
+<resources>
+    <string name="photos_copies_title">按画面内容查找照片</string>
+    <string name="photos_copies_explained">在你的 gateway 上保留每张照片的小尺寸副本，以便你搜索其中的内容。原图留在这部手机上。</string>
+    <string name="photos_copies_remote">你的 gateway 会将小尺寸副本发送给 %1$s，使图片可供搜索。</string>
+    <string name="photos_copies_no_model">正在保留小尺寸副本。请在“设置”的“模型”中选择图片搜索模型以搜索它们。</string>
+    <string name="photos_copies_unavailable">图片搜索目前无法使用。</string>
+    <string name="photos_copies_delete_title">是否同时删除小尺寸副本？</string>
+    <string name="photos_copies_delete">删除副本</string>
+    <string name="photos_copies_keep">保留副本</string>
+    <string name="photos_copies_cancel">取消</string>
+    <string name="photos_copies_deleting">正在删除小尺寸副本</string>
+    <string name="photos_how_it_works">截图和照片在这部手机上分析，提取的文字和元数据会发送到你的 gateway。只有开启“按画面内容查找照片”时，才会发送图片的小尺寸副本。原图留在这部手机上。地名可能会使用手机的定位服务。图库会逐步处理：先是截图，然后是近期照片，最后是其余照片。</string>
+    <string name="photos_copies_remote_recipient">你的 gateway 会将小尺寸副本发送给 %1$s，该服务运行 %2$s。</string>
+    <string name="photos_copies_cost">每份副本约 60 KB。现有照片通过 Wi-Fi 发送，可能需要数小时或数天。</string>
+    <string name="photos_copies_no_model_yet">你的 gateway 还没有图片搜索模型。请在“模型”中选择一个。</string>
+    <string name="photos_copies_unsupported">这个 gateway 无法搜索图片。请更新它以使用小尺寸副本。</string>
+    <string name="photos_copies_delete_body">以后不会再为新照片创建副本。如果删除副本，仍可按文字找到照片，但无法按画面内容查找。如果保留，它们仍可搜索。</string>
+    <string name="photos_copies_delete_now">删除小尺寸副本</string>
+    <string name="photos_copies_delete_now_title">要删除小尺寸副本吗？</string>
+    <string name="photos_copies_delete_now_body">仍可按文字找到照片，但无法按画面内容查找。</string>
+    <string name="photos_copies_descriptions_stay">已写好的图片描述会保留。</string>
+    <string name="photos_copies_deletion_pending">一旦可以访问你的 gateway，就会删除小尺寸副本。</string>
+    <string name="photos_copies_stop_note">这也包括小尺寸副本。如要删除它们，请先关闭“按画面内容查找照片”。</string>
+    <string name="photos_copies_stop_note_off">这也包括小尺寸副本。如要删除它们，请先使用“删除小尺寸副本”。</string>
+    <string name="photos_copies_wait_wifi">其余副本会在这部手机连接 Wi-Fi 时发送。</string>
+    <string name="photos_copies_wait_storage">你的 gateway 存储空间不足。有空间后会继续发送。</string>
+    <string name="photos_copies_wait_busy">你的 gateway 正忙。稍后会继续发送。</string>
+    <string name="photos_copies_wait_unreachable">无法访问你的 gateway。</string>
+    <string name="photos_copies_wait_not_kept">你的 gateway 已设置为不保留照片的小尺寸副本。</string>
+    <string name="photos_copies_older_on_wifi">较早的照片会通过 Wi-Fi 发送。</string>
+    <string name="photos_how_it_works_without_copies">截图和照片在这部手机上分析，提取的文字和元数据会发送到你的 gateway。原图留在这部手机上。地名可能会使用手机的定位服务。图库会逐步处理：先是截图，然后是近期照片，最后是其余照片。</string>
+    <plurals name="photos_copies_sent">
+        <item quantity="other">已从这部手机发送 %1$s/%2$s 份小尺寸副本</item>
+    </plurals>
+    <plurals name="photos_copies_indexing">
+        <item quantity="other">你的 gateway 上来自所有数据源的 %1$s/%2$s 张图片可搜索</item>
+    </plurals>
+    <plurals name="photos_copies_ready">
+        <item quantity="other">你的 gateway 上来自所有数据源的 %1$s 张图片可搜索</item>
+    </plurals>
+</resources>

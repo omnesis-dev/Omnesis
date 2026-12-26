@@ -99,6 +99,8 @@ const FORBIDDEN_TABLES = new Set([
   // Exact unfinished source output is live write authority, never a seed.
   "pending_source_pages",
   "pending_source_page_observations",
+  // A clone reads its sources for itself; nobody asked it for these re-reads.
+  "source_content_passes",
   // Voice notes waiting on the transcriber hold the raw recordings; a clone
   // gets the notes' text, never the audio or the unfinished work.
   "voice_note_transcriptions",
@@ -278,6 +280,7 @@ const SAFE_TABLES = new Set([
   "document_filter_value_sources",
   "source_filter_indexing",
   "document_links",
+  "document_captions",
   "document_continuations",
   "document_item_layouts",
   "document_items",

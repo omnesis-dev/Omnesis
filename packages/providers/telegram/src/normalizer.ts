@@ -19,6 +19,7 @@
 import {
   cleanPersonName,
   computeContentHash,
+  describeChatPicture,
   extractEmailsFromText,
   extractPhonesFromText,
   isAutomatedSenderAddress,
@@ -121,7 +122,7 @@ export function telegramItemId(chatId: number, msgId: number): string {
 }
 
 /** The UTC calendar day a unix-seconds timestamp falls on, `YYYY-MM-DD`. */
-function utcDate(ts: number): string {
+export function utcDate(ts: number): string {
   return new Date(ts * 1000).toISOString().slice(0, 10);
 }
 
@@ -146,6 +147,24 @@ export const RENDER_REVISION = 3;
  */
 function formatTime(ts: number): string {
   return new Date(ts * 1000).toTimeString().slice(0, 5);
+}
+
+/** The line that stands for a picture without text; see `describeChatPicture`. */
+export function describeTelegramPicture(
+  m: StoredMessage,
+  chat: StoredChat,
+  users: ReadonlyMap<number, StoredUser>,
+  selfId: number,
+): string {
+  const fromSelf = m.outgoing || m.senderId === selfId;
+  const user = m.senderId !== undefined ? users.get(m.senderId) : undefined;
+  return describeChatPicture({
+    chat: chat.title,
+    isGroup: chat.kind !== "private",
+    ...(fromSelf ? {} : { sender: personName(user?.displayName) ?? chat.title }),
+    date: utcDate(m.ts),
+    time: formatTime(m.ts),
+  });
 }
 
 function formatDuration(seconds: number | undefined): string | undefined {

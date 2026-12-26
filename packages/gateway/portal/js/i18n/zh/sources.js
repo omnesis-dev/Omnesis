@@ -12,6 +12,13 @@ export const sources = {
   "sources.resync.cancel": "取消",
   "sources.resync.confirmDelete": "删除并重新同步",
   "sources.resync.confirm": "重新同步",
+  "sources.resync.picturesTitle": "仅图片",
+  "sources.resync.picturesBody": "重新读取 {label} 中的图片，并添加缺少的图片。",
+  "sources.resync.pdfsTitle": "仅 PDF",
+  "sources.resync.pdfsBody": "重新读取 {label} 中的 PDF，并添加缺少的文字。",
+  "sources.resync.mayMiss": "服务不再保留的文件无法获取。",
+  "sources.pass.running": "已检查 {seen}，已添加 {added}",
+  "sources.pass.stopAria": "停止 {source} 的“{content}”",
   "sources.notices.problem": {
     "other": "{count} 个问题"
   },
@@ -176,6 +183,7 @@ export const sources = {
   "sources.resyncNote.alreadySyncing": {
     "other": "{names} 已在同步中"
   },
+  "sources.resyncNote.afterSync": "当前同步结束后将在 {names} 上开始",
   "sources.resyncNote.paused": "该数据源在 {names} 上已暂停；恢复后会重新同步",
   "sources.resyncNote.headStarted": "重新同步：{verdicts}",
   "sources.resyncNote.headSkipped": "已跳过重新同步；{verdicts}",

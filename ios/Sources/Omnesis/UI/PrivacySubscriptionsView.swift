@@ -125,13 +125,7 @@ struct PrivacySubscriptionApprovalDetailView: View {
                         }
                         if let estimate = detail.firingEstimate {
                             trustedTextSection(title: "Expected activity", text: estimate.explanation)
-                            let titles = estimate.samples.compactMap(\.title)
-                            if !titles.isEmpty {
-                                trustedTextSection(
-                                    title: "Examples from replay",
-                                    text: titles.joined(separator: "\n")
-                                )
-                            }
+                            WatchSamplesSection(samples: estimate.samples)
                         }
                         trustedTextSection(
                             title: "What to watch for",

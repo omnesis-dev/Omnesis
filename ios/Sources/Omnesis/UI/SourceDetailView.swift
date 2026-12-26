@@ -57,10 +57,10 @@ struct SourceDetailView: View {
                     }
                 }
             }
-            .sourceResyncConfirmation(isPresented: $showResyncConfirm, prompt: resyncPrompt) { mode, deviceId in
+            .sourceResyncConfirmation(isPresented: $showResyncConfirm, prompt: resyncPrompt) { request in
                 Task {
                     await run(.resync) {
-                        try await store.resync(sourceId: sourceId, mode: mode, deviceId: deviceId)
+                        try await store.resync(sourceId: sourceId, request)
                             .map { ActionOutcome(text: sourceActionNote($0, names: deviceNames)) }
                     }
                 }
@@ -322,6 +322,7 @@ extension SourceDetailView {
             offer: resyncOffer,
             sourceName: sourceTitle,
             brainNote: sourceResyncBrainNote(status: store.statusSnapshot),
+            contents: source?.resyncContents ?? [],
             members: ResyncMembers(devices: adminOptions?.members ?? [], modes: adminOptions?.memberModes ?? [])
         )
     }

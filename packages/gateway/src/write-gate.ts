@@ -122,6 +122,7 @@ import type {
   MultiDeviceMode,
   TokenId,
   FilterListOutcome,
+  ResyncContent,
 } from "@omnesis/types";
 import {
   preparePendingSourcePage,
@@ -155,6 +156,11 @@ import {
  */
 
 import { advanceOccWatermark } from "./data/occ-materialized.js";
+import {
+  hideReplacedCaptions,
+  setDocumentCaption,
+  type DocumentCaptionWrite,
+} from "./data/document-captions.js";
 import { deleteSourceItemsStep, type SourceItemsCursor } from "./data/document-items.js";
 import type { PairingGenerationFence } from "./data/pairing-generation-fence.js";
 import { withPairingGenerationFence } from "./data/pairing-generation-fence.js";
@@ -255,6 +261,12 @@ import {
   revokeSyncAttempt,
   resetMemberCursor,
   resetSourceCursors,
+  requestContentPass,
+  offerContentPass,
+  commitContentPass,
+  cancelContentPass,
+  type ContentPassCancel,
+  type ContentPassCommit,
   reserveActiveReauthReminder,
   releaseReauthReminder,
   applySnapshotAbsencePlan,
@@ -1072,12 +1084,33 @@ export interface WriteGate extends KnowledgeWriteGate {
   /** Revoke `expectedEpoch` only when no newer attempt has claimed that row. */
   revokeSyncAttempt(sourceId: string, expectedEpoch: number, cursorRow?: string): Promise<boolean>;
   /** Reset one member's checkpoint; false also discards the identity seed for a from-scratch wipe. */
-  resetMemberCursor(sourceId: string, deviceId: string, retainCursor?: boolean): Promise<void>;
+  resetMemberCursor(
+    sourceId: string,
+    deviceId: string,
+    retainCursor?: boolean,
+    askedContent?: ResyncContent,
+  ): Promise<void>;
   /**
    * Send every cursor row of a source back to a bootstrap, deleting nothing.
    * `memberRows` says its members each sync on a row of their own.
    */
-  resetSourceCursors(sourceId: string, memberRows: boolean): Promise<void>;
+  resetSourceCursors(
+    sourceId: string,
+    memberRows: boolean,
+    asked?: { content: ResyncContent; streamIds: readonly string[] },
+  ): Promise<void>;
+  /** Content passes: see `SourceContentPassRepository`. */
+  requestContentPass(
+    sourceId: string,
+    streamIds: readonly string[],
+    content: ResyncContent,
+  ): Promise<void>;
+  offerContentPass(
+    streams: readonly { sourceId: string; streamId: string }[],
+    content: ResyncContent,
+  ): Promise<void>;
+  commitContentPass(commit: ContentPassCommit): Promise<boolean>;
+  cancelContentPass(sourceId: string, content: ResyncContent): Promise<ContentPassCancel>;
 
   setSyncState(
     sourceId: string,
@@ -2033,6 +2066,12 @@ export interface WriteGate extends KnowledgeWriteGate {
     usage: CognitionRunUsage,
     opts?: { countRun?: boolean },
   ): Promise<void>;
+  /** Keep the description of a document's picture. False when the document has gone. */
+  setDocumentCaption(caption: DocumentCaptionWrite): Promise<boolean>;
+  /** Empty the descriptions of pictures that have been replaced since; each entry names the picture the document has now. */
+  hideReplacedCaptions(
+    pictures: ReadonlyArray<{ documentId: string; etag: string }>,
+  ): Promise<void>;
   /** Record a duration snapshot without fabricating token usage or a dollar cost. */
   recordLiveVoiceUsage(input: LiveVoiceUsageSample): Promise<void>;
   /** Append one decision-model answer to the decision ledger (idempotent on id). */
@@ -2962,10 +3001,15 @@ export function writeGateFromCall(call: WriterCallFn): WriteGate {
     abandonPendingSourcePage: (args) => call("db.abandonPendingSourcePage", [args]),
     revokeSyncAttempt: (sourceId, expectedEpoch, cursorRow) =>
       call("db.revokeSyncAttempt", [sourceId, expectedEpoch, cursorRow]),
-    resetMemberCursor: (sourceId, deviceId, retainCursor) =>
-      call("db.resetMemberCursor", [sourceId, deviceId, retainCursor]),
-    resetSourceCursors: (sourceId, memberRows) =>
-      call("db.resetSourceCursors", [sourceId, memberRows]),
+    resetMemberCursor: (sourceId, deviceId, retainCursor, askedContent) =>
+      call("db.resetMemberCursor", [sourceId, deviceId, retainCursor, askedContent]),
+    resetSourceCursors: (sourceId, memberRows, asked) =>
+      call("db.resetSourceCursors", [sourceId, memberRows, asked]),
+    requestContentPass: (sourceId, streamIds, content) =>
+      call("db.requestContentPass", [sourceId, streamIds, content]),
+    offerContentPass: (streams, content) => call("db.offerContentPass", [streams, content]),
+    commitContentPass: (commit) => call("db.commitContentPass", [commit]),
+    cancelContentPass: (sourceId, content) => call("db.cancelContentPass", [sourceId, content]),
 
     setSyncState: (sourceId, cursor, meta, writeEpoch, deviceId) =>
       call("db.setSyncState", [sourceId, cursor, meta, writeEpoch, deviceId]),
@@ -3295,6 +3339,8 @@ export function writeGateFromCall(call: WriterCallFn): WriteGate {
     recordLiveVoiceUsage: (input) => call("live.recordVoiceUsage", [input]),
     recordCognitionSpend: (day, mechanism, modelId, usage, opts) =>
       call("cognition.recordCognitionSpend", [day, mechanism, modelId, usage, opts]),
+    setDocumentCaption: (caption) => call("captions.set", [caption]),
+    hideReplacedCaptions: (pictures) => call("captions.hideReplaced", [[...pictures]]),
     recordCognitionDecision: (record) => call("cognition.recordDecision", [record]),
     createOpenLoop: (input, dependencies, now) =>
       call("cognition.openLoopCreate", [input, dependencies, now]),
@@ -3671,12 +3717,17 @@ export function directWriteGate(db: Db): WriteGate {
     abandonPendingSourcePage: async (args) => abandonPendingSourcePage(db, args),
     revokeSyncAttempt: async (sourceId, expectedEpoch, cursorRow) =>
       revokeSyncAttempt(db, sourceId, expectedEpoch, cursorRow ?? ""),
-    resetMemberCursor: async (sourceId, deviceId, retainCursor) => {
-      resetMemberCursor(db, sourceId, deviceId, retainCursor);
+    resetMemberCursor: async (sourceId, deviceId, retainCursor, askedContent) => {
+      resetMemberCursor(db, sourceId, deviceId, retainCursor, askedContent);
     },
-    resetSourceCursors: async (sourceId, memberRows) => {
-      resetSourceCursors(db, sourceId, memberRows);
+    resetSourceCursors: async (sourceId, memberRows, asked) => {
+      resetSourceCursors(db, sourceId, memberRows, asked);
     },
+    requestContentPass: async (sourceId, streamIds, content) =>
+      requestContentPass(db, sourceId, streamIds, content),
+    offerContentPass: async (streams, content) => offerContentPass(db, streams, content),
+    commitContentPass: async (commit) => commitContentPass(db, commit),
+    cancelContentPass: async (sourceId, content) => cancelContentPass(db, sourceId, content),
 
     setSyncState: async (sourceId, cursor, meta, writeEpoch, deviceId) =>
       setSyncState(db, sourceId, cursor, meta, undefined, false, writeEpoch, deviceId ?? ""),
@@ -4129,6 +4180,8 @@ export function directWriteGate(db: Db): WriteGate {
     recordCognitionSpend: async (day, mechanism, modelId, usage, opts) => {
       recordCognitionSpend(db, day, mechanism, modelId, usage, opts);
     },
+    setDocumentCaption: async (caption) => setDocumentCaption(db, caption),
+    hideReplacedCaptions: async (pictures) => hideReplacedCaptions(db, pictures),
     recordCognitionDecision: async (record) => {
       insertCognitionDecision(db, record);
     },

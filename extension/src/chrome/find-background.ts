@@ -130,6 +130,8 @@ export function installFindBackground(): {
       msg.progressId.length <= 128
     )
       task = service.flushProgress(msg.toolCallId, msg.progressId).then(() => viewWithTabs());
+    else if (msg.type === "find-thumbnail" && typeof msg.resultId === "string")
+      task = service.thumbnail(msg.resultId, runId).then((image) => ({ image }));
     else if (findPage && msg.type === "find-cancel")
       task = service.cancel().then(() => viewWithTabs());
     else if (findPage && msg.type === "find-result" && typeof msg.resultId === "string")

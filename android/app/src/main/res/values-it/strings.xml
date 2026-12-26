@@ -432,6 +432,7 @@
     <string name="privacy_watch_task_removed">Attività rimossa. Le attivazioni del Watch non la raggiungono più.</string>
     <string name="privacy_watch_task_failed">Impossibile salvare la tua decisione. Aggiorna e riprova.</string>
     <string name="privacy_watch_task_portal_only">Il tuo gateway conferma questa attività solo nel portale web. Apri lì il Watch per confermarla.</string>
+    <string name="privacy_watch_samples">Esempi da ciò che è già salvato</string>
     <string name="privacy_watch_task_open_portal">Apri nel portale</string>
     <string name="cloud_account_closed_title">Hai già un account Omnesis?</string>
     <string name="cloud_account_signup_closed">Per ora le registrazioni di nuovi account Omnesis sono chiuse. Consulta omnesis.dev per sapere quando riapriranno.</string>
@@ -1604,6 +1605,7 @@
     <string name="source_admin_resync_already_many">%1$s stavano già sincronizzando</string>
     <string name="source_admin_resync_paused">la sorgente è in pausa su %1$s; si risincronizzerà alla ripresa</string>
     <string name="source_admin_resync_started">Risincronizzazione %1$s</string>
+    <string name="source_admin_resync_after_sync">parte su %1$s al termine della sincronizzazione in corso</string>
     <string name="source_admin_resync_skipped">Risincronizzazione saltata; %1$s</string>
     <string name="source_admin_resync_queued">Risincronizzazione in coda; %1$s</string>
     <string name="source_admin_resync_nothing_deleted">%1$s; nulla è stato eliminato</string>
@@ -1898,6 +1900,116 @@
     <string name="add_source_scope_missing">Questo telefono non è autorizzato a gestire le sorgenti.</string>
     <string name="add_source_empty_body">Aggiungi qui la tua prima sorgente.</string>
     <string name="add_source_use_different_creds">Modifica le credenziali</string>
+    <string name="document_picture_matched">Trovato tramite l’immagine</string>
+    <string name="document_picture_of">Immagine di %1$s</string>
+    <string name="document_picture_enlarge">Ingrandisci l’immagine</string>
+    <string name="document_picture_close">Chiudi</string>
+    <string name="image_search_unavailable">La ricerca per immagini non funziona in questo momento.</string>
+    <string name="image_search_remote">Il tuo gateway invia le piccole copie a %1$s per renderle ricercabili.</string>
+    <string name="image_search_previous_model">Fino al termine, le ricerche usano ancora il modello precedente.</string>
+    <string name="image_search_remote_recipient">Il tuo gateway invia le piccole copie a %1$s, che esegue %2$s.</string>
+    <string name="image_search_no_copies">Ancora nessuna piccola copia. Le nuove immagini ne ricevono una quando si sincronizzano; risincronizza una sorgente per includere quelle precedenti.</string>
+    <string name="image_search_bytes">Le piccole copie occupano %1$s sul tuo gateway.</string>
+    <string name="image_search_confirm_title">Inviare piccole copie delle tue immagini a %1$s?</string>
+    <string name="image_search_confirm_body">%1$s riceverà la piccola copia di ogni immagine conservata da Omnesis, comprese le foto del telefono, le immagini di messaggi, email e file e gli screenshot delle pagine web, oltre alle parole che cerchi. Gli originali non vengono inviati.</string>
+    <string name="image_search_confirm_action">Invia le copie e usa</string>
+    <string name="image_description_byline_unnamed">Scritta dall’IA. Può essere sbagliata.</string>
+    <string name="image_captions_unavailable">Le descrizioni delle immagini non funzionano in questo momento.</string>
+    <string name="image_captions_recipient">Il tuo gateway invia le piccole copie a %1$s, che scrive una descrizione di ogni immagine.</string>
+    <string name="resync_content_whole_source_note">%1$s; viene riletta l’intera sorgente</string>
+    <string name="image_description_title">Descrizione dell’immagine</string>
+    <string name="image_description_byline">Scritta dall’IA (%1$s). Può essere sbagliata.</string>
+    <string name="image_captions_none">Non ci sono ancora piccole copie. Le nuove immagini ne ricevono una durante la sincronizzazione.</string>
+    <string name="image_captions_new_only">Vengono descritte solo le immagini arrivate dopo la scelta di un modello.</string>
+    <string name="image_captions_again">Descrivi di nuovo tutte</string>
+    <string name="image_captions_again_title">Descrivere di nuovo tutte le immagini?</string>
+    <string name="image_captions_again_body">Il modello legge ogni immagine conservata e ne scrive una nuova descrizione. Può richiedere tempo, e un servizio a pagamento addebita ogni immagine.</string>
+    <string name="image_captions_again_confirm">Descrivi di nuovo</string>
+    <string name="image_captions_confirm_title">Usare %1$s per le descrizioni delle immagini?</string>
+    <string name="image_captions_confirm_body">%1$s riceverà le piccole copie delle tue immagini, comprese le foto del telefono e le immagini di messaggi, email e file. Gli originali non vengono inviati.</string>
+    <string name="image_captions_written">Viene scritta una descrizione di ogni immagine e conservata su questo gateway.</string>
+    <string name="image_captions_by_ai">Le descrizioni sono scritte dall’IA e possono essere sbagliate. Sono sempre contrassegnate come tali.</string>
+    <string name="image_captions_existing_toggle">Descrivi anche le immagini esistenti</string>
+    <string name="image_captions_existing_hint">Senza questa opzione vengono descritte solo le nuove immagini.</string>
+    <string name="image_captions_use">Usa questo modello</string>
+    <string name="older_pictures_title">Immagini precedenti</string>
+    <string name="older_pictures_intro">Le nuove immagini sono già incluse. Quelle precedenti vanno recuperate di nuovo da ogni sorgente.</string>
+    <string name="older_pictures_include">Includi le immagini precedenti</string>
+    <string name="older_pictures_whole_source">L’intera sorgente viene riletta. Può richiedere molto tempo.</string>
+    <string name="older_pictures_may_miss">Le immagini che il servizio non conserva più non si possono recuperare.</string>
+    <string name="older_pictures_may_miss_inline">Le immagini inserite nel testo di un messaggio possono mancare.</string>
+    <string name="older_pictures_paused">La sorgente è in pausa. Riprende quando la riattivi.</string>
+    <string name="resync_content_may_miss">I file che il servizio non conserva più non si possono recuperare.</string>
+    <string name="older_pictures_nothing_deleted">Non viene eliminato nulla. Ciò che non si può più recuperare mantiene quello che Omnesis ne ha già letto.</string>
+    <string name="older_pictures_phones">Le foto del telefono si aggiornano da sole quando “Trova le foto in base a ciò che mostrano” è attivo su quel telefono.</string>
+    <string name="older_pictures_waiting">In attesa di iniziare</string>
+    <string name="older_pictures_failed">Si è fermato prima della fine. Quanto recuperato resta.</string>
+    <string name="older_pictures_stop">Interrompi</string>
+    <string name="resync_content_pictures">Solo le immagini</string>
+    <string name="resync_content_pdfs">Solo i PDF</string>
+    <string name="resync_content_pictures_body">Rilegge le immagini di %1$s e aggiunge quelle mancanti.</string>
+    <string name="resync_content_pdfs_body">Rilegge i PDF di %1$s e aggiunge il testo mancante.</string>
+    <plurals name="image_captions_existing">
+        <item quantity="one">Il gateway conserva già %1$s immagine.</item>
+        <item quantity="other">Il gateway conserva già %1$s immagini.</item>
+    </plurals>
+    <string name="image_captions_again_progress">Nuova descrizione in corso: %1$s di %2$s</string>
+    <string name="image_captions_again_keeps">Ogni immagine conserva la descrizione precedente finché non viene scritta quella nuova.</string>
+    <plurals name="image_captions_describing">
+        <item quantity="one">%1$s di %2$s immagine descritta</item>
+        <item quantity="other">%1$s di %2$s immagini descritte</item>
+    </plurals>
+    <plurals name="image_captions_ready">
+        <item quantity="one">%1$s immagine descritta</item>
+        <item quantity="other">%1$s immagini descritte</item>
+    </plurals>
+    <plurals name="image_captions_nothing">
+        <item quantity="one">Il modello non aveva nulla da dire su %1$s immagine.</item>
+        <item quantity="other">Il modello non aveva nulla da dire su %1$s immagini.</item>
+    </plurals>
+    <plurals name="image_captions_failed">
+        <item quantity="one">Il modello non è riuscito a descrivere %1$s immagine.</item>
+        <item quantity="other">Il modello non è riuscito a descrivere %1$s immagini.</item>
+    </plurals>
+    <plurals name="older_pictures_running">
+        <item quantity="one">%1$s immagine controllata, %2$s aggiunte</item>
+        <item quantity="other">%1$s immagini controllate, %2$s aggiunte</item>
+    </plurals>
+    <plurals name="older_pictures_unreadable">
+        <item quantity="one">Non è stato possibile recuperare %1$s immagine.</item>
+        <item quantity="other">Non è stato possibile recuperare %1$s immagini.</item>
+    </plurals>
+    <plurals name="older_pictures_done">
+        <item quantity="one">Fatto. %1$s immagine aggiunta.</item>
+        <item quantity="other">Fatto. %1$s immagini aggiunte.</item>
+    </plurals>
+    <plurals name="image_captions_kept">
+        <item quantity="one">%1$s immagine conservata. Scegli un modello per descriverla.</item>
+        <item quantity="other">%1$s immagini conservate. Scegli un modello per descriverle.</item>
+    </plurals>
+    <plurals name="image_search_indexing">
+        <item quantity="one">%1$s di %2$s immagine ricercabile sul tuo gateway, da tutte le sorgenti</item>
+        <item quantity="other">%1$s di %2$s immagini ricercabili sul tuo gateway, da tutte le sorgenti</item>
+    </plurals>
+    <plurals name="image_search_ready">
+        <item quantity="one">%1$s immagine ricercabile sul tuo gateway, da tutte le sorgenti</item>
+        <item quantity="other">%1$s immagini ricercabili sul tuo gateway, da tutte le sorgenti</item>
+    </plurals>
+    <plurals name="image_search_kept">
+        <item quantity="one">%1$s piccola copia conservata. Scegli un modello per renderla ricercabile.</item>
+        <item quantity="other">%1$s piccole copie conservate. Scegli un modello per renderle ricercabili.</item>
+    </plurals>
+    <plurals name="image_search_failed">
+        <item quantity="one">Il modello non è riuscito a leggere %1$s immagine.</item>
+        <item quantity="other">Il modello non è riuscito a leggere %1$s immagini.</item>
+    </plurals>
+    <plurals name="search_pictures_match">
+        <item quantity="one">%1$s immagine corrisponde</item>
+        <item quantity="other">%1$s immagini corrispondono</item>
+    </plurals>
+    <string name="search_pictures_show_only">Mostra solo le immagini</string>
+    <string name="search_pictures_only">Sono mostrate solo le immagini</string>
+    <string name="search_pictures_show_all">Mostra tutti i risultati</string>
     <string name="source_admin_details">Dettagli</string>
     <string name="source_admin_device_offline">Offline</string>
     <string name="source_admin_detach_shared_details">Se al momento dell’operazione ogni dispositivo ha dati propri, ciò che questo dispositivo ha inviato viene eliminato.</string>

@@ -25,7 +25,7 @@ it("presents the indexed snippet as a quote while retaining its result link and 
   expect(host.querySelector("blockquote.result-snippet").textContent).toBe("<script>example</script> quoted evidence");
   expect(host.querySelector("script")).toBeNull();
   expect(host.querySelector(".result-card").getAttribute("href")).toBe("/portal/doc/doc-example");
-  expect(host.querySelector(".result-score").textContent).toBe("70%");
+  expect(host.querySelector(".result-score")).toBeNull();
 });
 
 it("retains the snippet length bound inside the quote", () => {
@@ -70,4 +70,28 @@ it("gives the thumbnail's column back to the text when the image fails to load",
   expect(card.getAttribute("class")).toBe("result-card");
   expect(card.querySelector("img")).toBeNull();
   expect(card.querySelector(".result-body .result-title").textContent).toBe("Trail conditions");
+});
+
+it("marks a result its picture matched, and no other", () => {
+  const result = { documentId: "doc-example", sourceId: "example-photos:account", title: "Harbour at dusk", chunkText: "" };
+  render(h(ResultCard, { result: { ...result, imageMatch: true } }), host);
+  expect(host.querySelector(".image-match-badge").textContent).toBe("Matched by image");
+  render(h(ResultCard, { result }), host);
+  expect(host.querySelector(".image-match-badge")).toBeNull();
+});
+
+it("shows the score only with diagnostics", () => {
+  const result = { documentId: "doc-example", sourceId: "example-notes:account", title: "Trail map", score: 0.7 };
+  render(h(ResultCard, { result, verbose: true }), host);
+  expect(host.querySelector(".result-score").textContent).toBe("70%");
+});
+
+it("leaves out a snippet that only repeats the title", () => {
+  const snippet = (over) => {
+    render(h(ResultCard, { result: { documentId: "doc-example", sourceId: "example-photos:account", documentType: "photo", title: "IMG_0042.HEIC", ...over } }), host);
+    return host.querySelector(".result-snippet")?.textContent;
+  };
+  expect(snippet({ chunkText: "Photo IMG_0042.HEIC" })).toBeUndefined();
+  expect(snippet({ chunkText: "# IMG_0042.HEIC\n" })).toBeUndefined();
+  expect(snippet({ chunkText: "Photo IMG_0042.HEIC in Lisbon" })).toBe("Photo IMG_0042.HEIC in Lisbon");
 });

@@ -8477,7 +8477,7 @@ extension PreviewMocks {
         ferrisPhotoPreview.url: PreviewAttachmentArt.ferrisWheel.jpeg(size: ferrisPhotoPreview),
         kiteVideoPreview.url: PreviewAttachmentArt.kite.jpeg(size: kiteVideoPreview),
         menuPDFPreview.url: PreviewAttachmentArt.menuPage.jpeg(size: menuPDFPreview),
-    ]
+    ].merging(photoPreviewImageData) { drawn, _ in drawn }
 
     /// Serves `documentPreviewImageData` and answers 404 for anything else.
     static let documentPreviewSource: any DocumentPreviewImageSource = PreviewDocumentPreviewSource()
@@ -8489,10 +8489,11 @@ extension PreviewMocks {
         for preview in [
             webPagePreview, tallPagePreview,
             harbourPhotoPreview, ferrisPhotoPreview, kiteVideoPreview, menuPDFPreview,
+            bicyclePhotoPreview, lakePhotoPreview, cakePhotoPreview,
         ] {
             guard let data = documentPreviewImageData[preview.url] else { continue }
             for size in [
-                DocumentPreviewPixelSize.thumbnail,
+                DocumentPreviewPixelSize.thumbnail, DocumentPreviewPixelSize.largeThumbnail,
                 DocumentPreviewPixelSize.banner,
                 DocumentPreviewPixelSize.full,
             ] {
@@ -8509,7 +8510,7 @@ extension PreviewMocks {
         SearchResultItem(
             documentId: "web-ceramics",
             sourceId: "web",
-            documentType: "page",
+            documentType: "webpage",
             title: "Spring ceramics workshops — Studio Northstar",
             sourceUrl: "https://studio-northstar.example.com/workshops",
             appUrl: nil,
@@ -8524,7 +8525,7 @@ extension PreviewMocks {
         SearchResultItem(
             documentId: "web-trail",
             sourceId: "web",
-            documentType: "page",
+            documentType: "webpage",
             title: "Riverside Estate trail guide",
             sourceUrl: "https://riverside-estate.example.org/trails",
             appUrl: nil,
@@ -8539,7 +8540,7 @@ extension PreviewMocks {
         SearchResultItem(
             documentId: "web-soup",
             sourceId: "web",
-            documentType: "page",
+            documentType: "webpage",
             title: "Weeknight lentil soup",
             sourceUrl: "https://kitchen-notes.example.com/lentil-soup",
             appUrl: nil,
@@ -8561,7 +8562,7 @@ extension PreviewMocks {
             externalId: "https://studio-northstar.example.com/workshops",
             title: "Spring ceramics workshops — Studio Northstar",
             contentPreview: "Six evening sessions on the wheel, from centring clay to glazing.",
-            documentType: "page",
+            documentType: "webpage",
             relevanceScore: nil,
             sourceCreatedAt: ISO8601DateFormatter().string(from: Date().addingTimeInterval(-3600 * 5)),
             sourceUpdatedAt: nil,
@@ -8573,7 +8574,7 @@ extension PreviewMocks {
             externalId: "https://riverside-estate.example.org/trails",
             title: "Riverside Estate trail guide",
             contentPreview: "The lakeside loop is 6.4 km and mostly flat.",
-            documentType: "page",
+            documentType: "webpage",
             relevanceScore: nil,
             sourceCreatedAt: ISO8601DateFormatter().string(from: Date().addingTimeInterval(-86400 * 2)),
             sourceUpdatedAt: nil,
@@ -8585,7 +8586,7 @@ extension PreviewMocks {
             externalId: "https://kitchen-notes.example.com/",
             title: "Kitchen notes",
             contentPreview: "Recipes for busy weeknights.",
-            documentType: "page",
+            documentType: "webpage",
             relevanceScore: nil,
             sourceCreatedAt: ISO8601DateFormatter().string(from: Date().addingTimeInterval(-86400 * 4)),
             sourceUpdatedAt: nil
@@ -8693,7 +8694,7 @@ extension PreviewMocks {
           "title": "Spring ceramics workshops — Studio Northstar",
           "content": "# Spring ceramics workshops\\n\\nSix evening sessions on the wheel, from centring clay to glazing.\\n\\n- Tuesdays, 7–9 pm\\n- Beginners welcome\\n- Tools and firing included",
           "content_hash": "sha256:preview-web",
-          "metadata": "{\\"documentType\\":\\"page\\",\\"sourceUrl\\":\\"https://studio-northstar.example.com/workshops\\"}",
+          "metadata": "{\\"documentType\\":\\"webpage\\",\\"sourceUrl\\":\\"https://studio-northstar.example.com/workshops\\"}",
           "source_created_at": "2026-11-14T08:00:00Z",
           "source_updated_at": "2026-11-14T08:00:00Z",
           "ingested_at": "2026-11-14T08:00:05Z",

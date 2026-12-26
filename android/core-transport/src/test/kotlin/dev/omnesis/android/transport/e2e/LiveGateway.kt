@@ -37,6 +37,8 @@ internal class LiveGateway private constructor(private val config: Config) {
         val hostIssuer: String,
         val studyDeviceId: String,
         val hallDeviceId: String,
+        val albumSourceId: String,
+        val scansSourceId: String,
         val keeperConnectionId: String,
         val spareConnectionId: String,
         val leavingConnectionId: String,

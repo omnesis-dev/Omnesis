@@ -46,6 +46,9 @@ const log = createLogger("gateway").child("previews");
 /** The refusal code for an upload whose collector has not reported its descriptors yet. */
 export const PREVIEW_ADMISSION_PENDING = "PREVIEW_ADMISSION_PENDING";
 
+/** Document ids read per step of a source-wide delete. */
+const DELETE_PAGE = 200;
+
 const reportedFailures = new Set<string>();
 
 /**
@@ -134,6 +137,8 @@ export interface DocumentPreviewServiceDeps {
    * shared source, and any write during a mode transition.
    */
   cursorRowFor: (sourceId: string, auth: { deviceId: DeviceId | null }) => string;
+  /** Refuses a hosting device that does not host the source. */
+  assertHosts: (sourceId: string, auth: { deviceId: DeviceId | null }) => void;
   /** The stream the caller's documents for a source live in. */
   streamFor: (sourceId: string, auth: { deviceId: DeviceId | null }) => string;
   /** The low-disk and storage-pressure refusal document writes apply (507). */
@@ -158,7 +163,7 @@ export class DocumentPreviewService {
     upload: PreviewUpload,
     auth: PreviewUploadAuth,
     requestHost: string,
-  ): Promise<{ stored: true; preview: DocumentPreviewRef }> {
+  ): Promise<{ stored: true; storedAt: string; preview: DocumentPreviewRef }> {
     enforceWriteScopeForSource(auth.scopes, upload.sourceId);
     assertExternalDocumentWrite(upload.sourceId);
     const caller = { deviceId: auth.deviceId ?? null };
@@ -199,7 +204,41 @@ export class DocumentPreviewService {
       throw new HttpError(404, "PREVIEW_DOCUMENT_NOT_FOUND", "No such document");
     }
     log.debug(`Stored a ${meta.byteLength}-byte preview for ${target.id}`);
-    return { stored: true, preview: previewRef(meta) };
+    return { stored: true, storedAt: meta.storedAt, preview: previewRef(meta) };
+  }
+
+  /**
+   * Delete the previews of a source's documents and keep the documents: a
+   * hosting device's own stream, or every stream for the owner. Returns how
+   * many were deleted.
+   */
+  async deleteForSource(sourceId: string, auth: PreviewUploadAuth): Promise<number> {
+    enforceWriteScopeForSource(auth.scopes, sourceId);
+    assertExternalDocumentWrite(sourceId);
+    const caller = { deviceId: auth.deviceId ?? null };
+    this.deps.assertHosts(sourceId, caller);
+    const streamId = this.deps.streamFor(sourceId, caller);
+    let after = "";
+    let deleted = 0;
+    for (;;) {
+      const page = this.deps.store.listSourceDocumentIds(sourceId, after, DELETE_PAGE);
+      if (page.length === 0) return deleted;
+      after = page[page.length - 1]!;
+      deleted += await this.deps.store.deleteForDocuments(
+        streamId === "" ? page : this.inStream(page, streamId),
+      );
+      await new Promise<void>((resolve) => setImmediate(resolve));
+    }
+  }
+
+  private inStream(documentIds: readonly string[], streamId: string): string[] {
+    return this.deps.db
+      .prepare<string[], { id: string }>(
+        `SELECT id FROM documents
+          WHERE id IN (${documentIds.map(() => "?").join(",")}) AND stream_id = ?`,
+      )
+      .all(...documentIds, streamId)
+      .map((row) => row.id);
   }
 
   /** The preview of a readable document, or null. */

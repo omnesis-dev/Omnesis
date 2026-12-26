@@ -26,6 +26,7 @@
  * yet is worse than letting the rare duplicate through.
  */
 
+import { CAPTION_LABEL } from "@omnesis/types";
 import type Database from "better-sqlite3";
 import type { SearchResultItem } from "./types.js";
 
@@ -89,15 +90,23 @@ export function dedupeByContentHashWith(
   const deduped: SearchResultItem[] = [];
   for (const result of results) {
     const hash = hashByDoc[result.documentId];
-    if (hash === undefined) {
+    if (hash === undefined || result.imageMatch) {
       // No indexed_documents row — fresh ingest, not yet indexed.
       // Pass through; we can't classify it as a duplicate of anything.
+      // Nor a result its picture matched: ten photos of one email read the
+      // same as text and show ten different things.
       deduped.push(result);
       if (deduped.length >= limit) break;
       continue;
     }
-    if (seen.has(hash)) continue;
-    seen.add(hash);
+    // Pictures without text of their own read the same until their descriptions
+    // tell them apart, so a match in a description is a duplicate only of the
+    // same words.
+    const identity = result.chunkText.startsWith(CAPTION_LABEL)
+      ? `${hash}\n${result.chunkText}`
+      : hash;
+    if (seen.has(identity)) continue;
+    seen.add(identity);
     deduped.push(result);
     if (deduped.length >= limit) break;
   }

@@ -431,6 +431,7 @@
     <string name="privacy_watch_task_removed">Aufgabe entfernt. Die Auslösungen der Watch erreichen sie nicht mehr.</string>
     <string name="privacy_watch_task_failed">Ihre Entscheidung konnte nicht gespeichert werden. Aktualisieren Sie und versuchen Sie es erneut.</string>
     <string name="privacy_watch_task_portal_only">Ihr Gateway bestätigt diese Aufgabe nur im Web-Portal. Öffnen Sie dort die Watch.</string>
+    <string name="privacy_watch_samples">Beispiele aus dem bisherigen Bestand</string>
     <string name="privacy_watch_task_open_portal">Im Portal öffnen</string>
     <string name="cloud_account_closed_title">Haben Sie bereits ein Omnesis-Konto?</string>
     <string name="cloud_account_signup_closed">Omnesis-Konten sind derzeit geschlossen. Neuigkeiten zur Wiedereröffnung finden Sie auf omnesis.dev.</string>
@@ -1614,6 +1615,7 @@
     <string name="source_admin_resync_already_many">%1$s synchronisierten bereits</string>
     <string name="source_admin_resync_paused">die Quelle ist auf %1$s pausiert; sie wird beim Fortsetzen neu synchronisiert</string>
     <string name="source_admin_resync_started">Neusynchronisierung %1$s</string>
+    <string name="source_admin_resync_after_sync">sie startet auf %1$s, sobald die laufende Synchronisierung endet</string>
     <string name="source_admin_resync_skipped">Neusynchronisierung übersprungen; %1$s</string>
     <string name="source_admin_resync_queued">Neusynchronisierung eingereiht; %1$s</string>
     <string name="source_admin_resync_nothing_deleted">%1$s; nichts wurde gelöscht</string>
@@ -1908,6 +1910,116 @@
     <string name="add_source_scope_missing">Dieses Telefon darf keine Quellen verwalten.</string>
     <string name="add_source_empty_body">Fügen Sie hier Ihre erste Quelle hinzu.</string>
     <string name="add_source_use_different_creds">Zugangsdaten ändern</string>
+    <string name="document_picture_matched">Über das Bild gefunden</string>
+    <string name="document_picture_of">Bild von %1$s</string>
+    <string name="document_picture_enlarge">Bild vergrößern</string>
+    <string name="document_picture_close">Schließen</string>
+    <string name="image_search_unavailable">Die Bildsuche funktioniert gerade nicht.</string>
+    <string name="image_search_remote">Ihr Gateway sendet die kleinen Kopien an %1$s, um sie durchsuchbar zu machen.</string>
+    <string name="image_search_previous_model">Bis dies abgeschlossen ist, verwenden Suchen weiterhin das vorherige Modell.</string>
+    <string name="image_search_remote_recipient">Ihr Gateway sendet die kleinen Kopien an %1$s, wo %2$s läuft.</string>
+    <string name="image_search_no_copies">Noch keine kleinen Kopien. Neue Bilder erhalten beim Synchronisieren eine; synchronisieren Sie eine Quelle neu, um ältere einzubeziehen.</string>
+    <string name="image_search_bytes">Die kleinen Kopien belegen %1$s auf Ihrem Gateway.</string>
+    <string name="image_search_confirm_title">Kleine Kopien Ihrer Bilder an %1$s senden?</string>
+    <string name="image_search_confirm_body">%1$s erhält die kleine Kopie jedes Bildes, das Omnesis aufbewahrt, einschließlich Fotos vom Telefon, Bildern aus Nachrichten, E-Mails und Dateien sowie Screenshots von Webseiten, und die Wörter, nach denen Sie suchen. Originale werden nicht gesendet.</string>
+    <string name="image_search_confirm_action">Kopien senden und verwenden</string>
+    <string name="image_description_byline_unnamed">Von KI geschrieben. Sie kann falsch sein.</string>
+    <string name="image_captions_unavailable">Bildbeschreibungen funktionieren gerade nicht.</string>
+    <string name="image_captions_recipient">Ihr Gateway sendet die kleinen Kopien an %1$s, wo eine Beschreibung jedes Bildes geschrieben wird.</string>
+    <string name="resync_content_whole_source_note">%1$s; die gesamte Quelle wird erneut gelesen</string>
+    <string name="image_description_title">Bildbeschreibung</string>
+    <string name="image_description_byline">Von KI geschrieben (%1$s). Sie kann falsch sein.</string>
+    <string name="image_captions_none">Noch keine kleinen Kopien. Neue Bilder erhalten beim Synchronisieren eine.</string>
+    <string name="image_captions_new_only">Nur Bilder, die nach der Wahl des Modells angekommen sind, werden beschrieben.</string>
+    <string name="image_captions_again">Alle erneut beschreiben</string>
+    <string name="image_captions_again_title">Alle Bilder erneut beschreiben?</string>
+    <string name="image_captions_again_body">Das Modell liest jedes aufbewahrte Bild und schreibt zu jedem eine neue Beschreibung. Das kann eine Weile dauern, und ein kostenpflichtiger Dienst berechnet jedes Bild.</string>
+    <string name="image_captions_again_confirm">Erneut beschreiben</string>
+    <string name="image_captions_confirm_title">%1$s für Bildbeschreibungen verwenden?</string>
+    <string name="image_captions_confirm_body">%1$s erhält die kleinen Kopien Ihrer Bilder, einschließlich Fotos vom Telefon und Bildern aus Nachrichten, E-Mails und Dateien. Originale werden nicht gesendet.</string>
+    <string name="image_captions_written">Zu jedem Bild wird eine Beschreibung geschrieben und auf diesem Gateway gespeichert.</string>
+    <string name="image_captions_by_ai">Beschreibungen werden von KI geschrieben und können falsch sein. Sie sind immer entsprechend gekennzeichnet.</string>
+    <string name="image_captions_existing_toggle">Vorhandene Bilder ebenfalls beschreiben</string>
+    <string name="image_captions_existing_hint">Ohne diese Option werden nur neue Bilder beschrieben.</string>
+    <string name="image_captions_use">Dieses Modell verwenden</string>
+    <string name="older_pictures_title">Ältere Bilder</string>
+    <string name="older_pictures_intro">Neue Bilder sind abgedeckt. Frühere Bilder müssen aus jeder Quelle erneut abgerufen werden.</string>
+    <string name="older_pictures_include">Ältere Bilder einbeziehen</string>
+    <string name="older_pictures_whole_source">Die gesamte Quelle wird erneut gelesen. Das kann lange dauern.</string>
+    <string name="older_pictures_may_miss">Bilder, die der Dienst nicht mehr aufbewahrt, können nicht abgerufen werden.</string>
+    <string name="older_pictures_may_miss_inline">Bilder, die im Text einer Nachricht stehen, können fehlen.</string>
+    <string name="older_pictures_paused">Die Quelle ist pausiert. Es geht weiter, sobald Sie sie fortsetzen.</string>
+    <string name="resync_content_may_miss">Dateien, die der Dienst nicht mehr aufbewahrt, können nicht abgerufen werden.</string>
+    <string name="older_pictures_nothing_deleted">Es wird nichts gelöscht. Was nicht mehr abgerufen werden kann, behält, was Omnesis bereits daraus gelesen hat.</string>
+    <string name="older_pictures_phones">Fotos vom Telefon werden von selbst nachgeholt, sobald auf dem jeweiligen Telefon „Fotos nach ihrem Inhalt finden“ eingeschaltet ist.</string>
+    <string name="older_pictures_waiting">Wartet auf den Start</string>
+    <string name="older_pictures_failed">Vorzeitig beendet. Was bereits abgerufen wurde, bleibt erhalten.</string>
+    <string name="older_pictures_stop">Stoppen</string>
+    <string name="resync_content_pictures">Nur Bilder</string>
+    <string name="resync_content_pdfs">Nur PDFs</string>
+    <string name="resync_content_pictures_body">Liest Bilder in %1$s erneut und fügt fehlende hinzu.</string>
+    <string name="resync_content_pdfs_body">Liest PDFs in %1$s erneut und ergänzt fehlenden Text.</string>
+    <plurals name="image_captions_existing">
+        <item quantity="one">Ihr Gateway bewahrt bereits %1$s Bild auf.</item>
+        <item quantity="other">Ihr Gateway bewahrt bereits %1$s Bilder auf.</item>
+    </plurals>
+    <string name="image_captions_again_progress">Erneute Beschreibung: %1$s von %2$s fertig</string>
+    <string name="image_captions_again_keeps">Jedes Bild behält seine bisherige Beschreibung, bis die neue geschrieben ist.</string>
+    <plurals name="image_captions_describing">
+        <item quantity="one">%1$s von %2$s Bild beschrieben</item>
+        <item quantity="other">%1$s von %2$s Bildern beschrieben</item>
+    </plurals>
+    <plurals name="image_captions_ready">
+        <item quantity="one">%1$s Bild beschrieben</item>
+        <item quantity="other">%1$s Bilder beschrieben</item>
+    </plurals>
+    <plurals name="image_captions_nothing">
+        <item quantity="one">Zu %1$s Bild hatte das Modell nichts zu sagen.</item>
+        <item quantity="other">Zu %1$s Bildern hatte das Modell nichts zu sagen.</item>
+    </plurals>
+    <plurals name="image_captions_failed">
+        <item quantity="one">Das Modell konnte %1$s Bild nicht beschreiben.</item>
+        <item quantity="other">Das Modell konnte %1$s Bilder nicht beschreiben.</item>
+    </plurals>
+    <plurals name="older_pictures_running">
+        <item quantity="one">%1$s Bild geprüft, %2$s hinzugefügt</item>
+        <item quantity="other">%1$s Bilder geprüft, %2$s hinzugefügt</item>
+    </plurals>
+    <plurals name="older_pictures_unreadable">
+        <item quantity="one">%1$s Bild konnte nicht abgerufen werden.</item>
+        <item quantity="other">%1$s Bilder konnten nicht abgerufen werden.</item>
+    </plurals>
+    <plurals name="older_pictures_done">
+        <item quantity="one">Fertig. %1$s Bild hinzugefügt.</item>
+        <item quantity="other">Fertig. %1$s Bilder hinzugefügt.</item>
+    </plurals>
+    <plurals name="image_captions_kept">
+        <item quantity="one">%1$s Bild aufbewahrt. Wählen Sie ein Modell, um es zu beschreiben.</item>
+        <item quantity="other">%1$s Bilder aufbewahrt. Wählen Sie ein Modell, um sie zu beschreiben.</item>
+    </plurals>
+    <plurals name="image_search_indexing">
+        <item quantity="one">%1$s von %2$s Bild aus allen Quellen auf Ihrem Gateway durchsuchbar</item>
+        <item quantity="other">%1$s von %2$s Bildern aus allen Quellen auf Ihrem Gateway durchsuchbar</item>
+    </plurals>
+    <plurals name="image_search_ready">
+        <item quantity="one">%1$s Bild aus allen Quellen auf Ihrem Gateway durchsuchbar</item>
+        <item quantity="other">%1$s Bilder aus allen Quellen auf Ihrem Gateway durchsuchbar</item>
+    </plurals>
+    <plurals name="image_search_kept">
+        <item quantity="one">%1$s kleine Kopie aufbewahrt. Wählen Sie ein Modell, um sie zu durchsuchen.</item>
+        <item quantity="other">%1$s kleine Kopien aufbewahrt. Wählen Sie ein Modell, um sie zu durchsuchen.</item>
+    </plurals>
+    <plurals name="image_search_failed">
+        <item quantity="one">Das Modell konnte %1$s Bild nicht lesen.</item>
+        <item quantity="other">Das Modell konnte %1$s Bilder nicht lesen.</item>
+    </plurals>
+    <plurals name="search_pictures_match">
+        <item quantity="one">%1$s Bild passt</item>
+        <item quantity="other">%1$s Bilder passen</item>
+    </plurals>
+    <string name="search_pictures_show_only">Nur Bilder anzeigen</string>
+    <string name="search_pictures_only">Es werden nur Bilder angezeigt</string>
+    <string name="search_pictures_show_all">Alle Ergebnisse anzeigen</string>
     <string name="source_admin_details">Details</string>
     <string name="source_admin_device_offline">Offline</string>
     <string name="source_admin_detach_shared_details">Falls bei der Ausführung jedes Gerät seine eigenen Daten hat, wird gelöscht, was dieses Gerät gesendet hat.</string>

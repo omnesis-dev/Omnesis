@@ -171,6 +171,12 @@ public struct PrivacyCitationRow: Equatable, Sendable, Identifiable {
     /// In the draft and withheld whole by the privacy check.
     public let removed: Bool
 
+    /// The document whose picture may stand beside the row: none once the check
+    /// withheld the citation or its title.
+    public var pictureDocumentId: String? {
+        removed || titleWithheld ? nil : id
+    }
+
     public var marksWithheld: Bool {
         removed || titleWithheld || dateWithheld || links.contains(where: \.withheld)
     }

@@ -56,7 +56,7 @@ final class AdminCoordinatorResyncTests: XCTestCase {
 
     func testGatewayWithModesIsSentTheChosenMode() async throws {
         let (coord, session) = await coordinator(resyncModes: #","resyncModes":["in-place","from-scratch"]"#)
-        try await coord.resync(sourceId: sourceId, mode: .inPlace)
+        try await coord.resync(sourceId: sourceId, SourceResyncRequest(mode: .inPlace))
         XCTAssertEqual(session.writes, ["POST /admin/sources/\(sourceId)/resync"])
         let sent = try XCTUnwrap(session.requests.last?.httpBody)
         XCTAssertEqual(try JSONSerialization.jsonObject(with: sent) as? [String: String], ["mode": "in-place"])
@@ -64,7 +64,7 @@ final class AdminCoordinatorResyncTests: XCTestCase {
 
     func testOlderGatewayIsSentTheDeleteThenTheSync() async throws {
         let (coord, session) = await coordinator(resyncModes: "")
-        try await coord.resync(sourceId: sourceId, mode: .fromScratch)
+        try await coord.resync(sourceId: sourceId, SourceResyncRequest(mode: .fromScratch))
         XCTAssertEqual(
             session.writes,
             ["POST /documents/delete-all/source/\(sourceId)", "POST /admin/sources/\(sourceId)/sync"]
@@ -74,7 +74,7 @@ final class AdminCoordinatorResyncTests: XCTestCase {
     func testOlderGatewayIsNeverAskedToResyncInPlace() async {
         let (coord, session) = await coordinator(resyncModes: "")
         do {
-            try await coord.resync(sourceId: sourceId, mode: .inPlace)
+            try await coord.resync(sourceId: sourceId, SourceResyncRequest(mode: .inPlace))
             XCTFail("a gateway without resync modes would delete instead")
         } catch {
             XCTAssertEqual(error as? SourceResyncError, .notOffered)
@@ -85,7 +85,7 @@ final class AdminCoordinatorResyncTests: XCTestCase {
     func testSourceThatCannotBeResyncedIsSentNothing() async {
         let (coord, session) = await coordinator(resyncModes: #","resyncModes":[]"#)
         do {
-            try await coord.resync(sourceId: sourceId, mode: .fromScratch)
+            try await coord.resync(sourceId: sourceId, SourceResyncRequest(mode: .fromScratch))
             XCTFail("a source offering no mode must be refused")
         } catch {
             XCTAssertEqual(error as? SourceResyncError, .notOffered)

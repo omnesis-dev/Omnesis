@@ -6,6 +6,7 @@ import { friendlyDate, friendlyDay } from "../../app/friendly-date.js";
 import { sourceIdentity } from "../../library/catalog.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import { openDocument, openPerson } from "../links.js";
+import { TIMELINE_PICTURE, type DocumentPictures } from "../../library/document-pictures.js";
 import {
   documentPeople,
   fileState,
@@ -16,6 +17,7 @@ import {
   type DocumentFacts,
   type DocumentFile,
 } from "./document-facts.js";
+import type { Pictures } from "../../library/pictures.js";
 import type { App } from "../../app/app.js";
 import type {
   Annotation,
@@ -47,6 +49,9 @@ export interface InspectorState {
   readonly facts: DocumentFacts;
   readonly files: readonly DocumentFile[];
   readonly surroundings: DocumentSurroundings;
+  readonly pictures: Pictures;
+  /** The pictures of the documents on the timeline. */
+  readonly trailPictures: DocumentPictures;
   readonly loading: boolean;
   readonly loadingMore: ReadonlySet<PagedList>;
   readonly failedMore: ReadonlySet<PagedList>;
@@ -350,7 +355,9 @@ function fileRow(state: InspectorState, file: DocumentFile, index: number): UiNo
     subtitle: [typeof size === "number" && app.formats.bytes(size), listed && fileState(listed)]
       .filter(Boolean)
       .join(" · "),
-    icon: { symbol: fileSymbol(listed?.mimeType ?? document?.mimeType) },
+    icon: state.pictures.icon(document?.preview, {
+      symbol: fileSymbol(listed?.mimeType ?? document?.mimeType),
+    }),
     ...(document
       ? { onActivate: () => openDocument(app, document.id) }
       : canFollow(address)
@@ -370,7 +377,7 @@ function connectionRow(state: InspectorState, list: string, link: Connection): U
     name: `document-connection-${list}-${link.key}`,
     title: link.title || "Untitled",
     subtitle: [source?.name, how].filter(Boolean).join(" · "),
-    icon: source?.icon ?? { symbol: "document" },
+    icon: state.pictures.icon(link.preview, source?.icon ?? { symbol: "document" }),
     onActivate: () => openDocument(app, link.documentId!),
   });
 }
@@ -419,16 +426,22 @@ function timeline(state: InspectorState): Children {
       const source = sourceId === undefined ? undefined : sourceIdentity(app, sourceId);
       const opens = event.doc?.documentId ?? event.record?.boundDocumentId ?? undefined;
       const current = opens === state.document.id;
-      return ui.timelineItem({
-        name: `document-timeline-${event.eventId}`,
-        title: event.doc?.title || event.record?.title || "Untitled",
-        subtitle: [source?.name, current && "This document"].filter(Boolean).join(" · "),
-        time:
-          event.at && !Number.isNaN(Date.parse(event.at)) ? app.formats.time(event.at) : undefined,
-        group: friendlyDay(app.formats, event.at) ?? "Undated",
-        icon: source?.icon ?? { symbol: "document" },
-        onActivate: opens && !current ? () => openDocument(app, opens) : undefined,
-      });
+      const title = event.doc?.title || event.record?.title || "Untitled";
+      return ui.timelineItem(
+        {
+          name: `document-timeline-${event.eventId}`,
+          title,
+          subtitle: [source?.name, current && "This document"].filter(Boolean).join(" · "),
+          time:
+            event.at && !Number.isNaN(Date.parse(event.at))
+              ? app.formats.time(event.at)
+              : undefined,
+          group: friendlyDay(app.formats, event.at) ?? "Undated",
+          icon: source?.icon ?? { symbol: "document" },
+          onActivate: opens && !current ? () => openDocument(app, opens) : undefined,
+        },
+        opens && state.trailPictures.draw(opens, title, TIMELINE_PICTURE),
+      );
     }),
   );
 }

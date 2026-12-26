@@ -150,6 +150,8 @@ export interface ParsedDocumentMetadata {
   appUrl?: string;
   /** Source-computed relevance score (0.0–1.0). */
   relevanceScore?: number;
+  /** The source marked the document as saying next to nothing. */
+  lowSignal?: boolean;
   /** Tags / labels from the source system. */
   tags?: unknown;
   /** Structured people mentions. The opaque `unknown` shape mirrors
@@ -212,6 +214,14 @@ export const syncStateCursorCodec = makeCodec({
   fallback: () => ({}),
 });
 export type SyncStateCursor = z.infer<typeof cursorSchema>;
+
+/** source_content_passes.cursor — where a content pass got to, opaque like a sync cursor. */
+export const sourceContentPassCursorCodec = makeCodec({
+  table: "source_content_passes",
+  column: "cursor",
+  schema: cursorSchema,
+  fallback: () => ({}),
+});
 
 /** sync_state.reset_cursor — one opaque pre-reset seed, never a resume position. */
 export const retainedSyncCursorCodec = makeCodec({

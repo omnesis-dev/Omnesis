@@ -201,3 +201,27 @@ test("a wipe choice does not return after support disappears and comes back", as
   await click(confirmButton());
   expect(onConfirm).toHaveBeenCalledExactlyOnceWith({ scopeId: RESYNC_WHOLE_SOURCE, mode: "in-place" });
 });
+
+test("a source that can read only some files again offers that, always in place", async () => {
+  await show({
+    ...exclusive,
+    resyncContents: [{ content: "pictures", narrow: true, note: "may-miss-expired" }, { content: "pdfs", narrow: false }, { content: "videos", narrow: true }],
+  });
+  expect([...host.querySelectorAll(".resync-mode")].map((el) => el.getAttribute("data-mode"))).toEqual([
+    "in-place", "pictures", "pdfs", "from-scratch",
+  ]);
+  expect(modeButton("pictures")!.textContent).toContain("Only pictures");
+  expect(modeButton("pictures")!.textContent).toContain("Nothing is deleted.");
+  expect(modeButton("pictures")!.textContent).not.toContain("whole source");
+  expect(modeButton("pictures")!.textContent).toContain("Files the service no longer keeps cannot be fetched.");
+  expect(modeButton("pdfs")!.textContent).not.toContain("no longer keeps");
+  expect(modeButton("pdfs")!.textContent).toContain("The whole source is read again. This can take long.");
+  await click(modeButton("pictures"));
+  expect(confirmButton().className).not.toContain("danger");
+  await click(confirmButton());
+  expect(onConfirm).toHaveBeenCalledExactlyOnceWith({
+    scopeId: RESYNC_WHOLE_SOURCE,
+    mode: "in-place",
+    content: "pictures",
+  });
+});

@@ -65,6 +65,8 @@ export const content = {
   "content.docPreview.alt": "{title} 미리보기",
   "content.docPreview.thisDocument": "이 문서",
   "content.docPreview.captured": "{ago} 캡처한 미리보기",
+  "content.caption.title": "이미지 설명",
+  "content.caption.byAi": "AI가 작성함({model}). 틀릴 수 있습니다.",
   "content.score.bm25": "BM25: #{rank}",
   "content.score.vec": "벡터: #{rank}",
   "content.score.time": "시간: #{rank}",
@@ -1426,5 +1428,12 @@ export const content = {
   "content.document.parts.label": "이 문서의 부분",
   "content.document.parts.position": "{parts}개 중 {part}번째 부분",
   "content.document.parts.previous": "이전 부분",
-  "content.document.parts.next": "다음 부분"
+  "content.document.parts.next": "다음 부분",
+  "content.resultCard.imageMatch": "이미지로 찾음",
+  "content.score.image": "이미지: #{rank}",
+  "content.search.picturesMatch": { other: "이미지 {count}개 일치" },
+  "content.search.picturesShowOnly": "이미지만 표시",
+  "content.search.picturesOnly": "이미지만 표시하는 중",
+  "content.search.picturesShowAll": "모든 결과 표시",
+  "content.score.imageStrength": "일치 강도: {strength}",
 };

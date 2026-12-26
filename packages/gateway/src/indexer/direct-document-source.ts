@@ -23,15 +23,20 @@ import {
   getDocumentSourceIds,
 } from "../db.js";
 import { toListedDocument } from "../data/document-mappers.js";
+import { withCaptions } from "../data/caption-view.js";
+import { listCaptionChanges } from "../data/document-captions.js";
 import { listItemLayoutChanges, readItemStarts } from "../data/document-items.js";
 import { listIndexableDocumentIds } from "./indexable-documents.js";
 import type {
+  CaptionChange,
   DocumentSource,
   IndexableDocument,
   ItemLayoutChange,
   ItemLayoutCursor,
   LightweightDocumentHeader,
 } from "./types.js";
+
+type ListedMetadata = IndexableDocument["metadata"] & { lowSignal?: boolean };
 
 export class DirectDocumentSource implements DocumentSource {
   constructor(private db: Db) {}
@@ -92,16 +97,26 @@ export class DirectDocumentSource implements DocumentSource {
   async getByIds(ids: string[]): Promise<IndexableDocument[]> {
     if (ids.length === 0) return [];
     // Indexer is a trusted internal consumer — skip Zod validation.
-    const documents: IndexableDocument[] = listDocumentsByIds(this.db, ids).map((d) =>
+    const stored = listDocumentsByIds(this.db, ids).map((d) =>
       toListedDocument(d, { skipValidation: true }),
     );
+    const documents: IndexableDocument[] = withCaptions(this.db, stored);
     const starts = readItemStarts(
       this.db,
       documents.map((document) => ({ id: document.id, contentHash: document.contentHash })),
     );
-    for (const document of documents) {
+    for (const [index, document] of documents.entries()) {
       const itemStarts = starts.get(document.id);
-      if (itemStarts) document.itemStarts = itemStarts;
+      // Offsets are into the stored text, which is not what a described
+      // picture is read as when its device had described it too.
+      if (itemStarts && document.content === stored[index]!.content) {
+        document.itemStarts = itemStarts;
+      }
+      // Its source found nothing to say about the picture; the description does.
+      if (document.caption) {
+        const metadata: ListedMetadata = { ...document.metadata, lowSignal: undefined };
+        document.metadata = metadata;
+      }
     }
     return documents;
   }
@@ -111,6 +126,13 @@ export class DirectDocumentSource implements DocumentSource {
     limit: number,
   ): Promise<ItemLayoutChange[]> {
     return listItemLayoutChanges(this.db, after, limit);
+  }
+
+  async listCaptionChanges(
+    after: ItemLayoutCursor | null,
+    limit: number,
+  ): Promise<CaptionChange[]> {
+    return listCaptionChanges(this.db, after, limit);
   }
 
   async hasDocuments(sourceId: string): Promise<boolean> {

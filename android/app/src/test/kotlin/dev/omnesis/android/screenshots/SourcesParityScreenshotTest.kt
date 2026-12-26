@@ -400,7 +400,7 @@ class SourcesParityScreenshotTest {
         SheetSurface {
             ResyncSheetBody(
                 "Gmail", ResyncOffer.Choice(ResyncMode.entries), brainNote,
-                onConfirm = { _, _ -> }, onCancel = {}, initialMode = initial,
+                onConfirm = {}, onCancel = {}, initialMode = initial,
             )
         }
     }

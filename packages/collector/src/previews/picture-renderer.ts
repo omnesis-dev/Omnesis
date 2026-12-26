@@ -1,0 +1,357 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+/**
+ * Small copies of pictures.
+ *
+ * A picture's bytes become a JPEG that fits {@link SMALL_COPY_MAX_SIDE}
+ * pixels, turned upright, in sRGB and with none of the file's metadata, so a
+ * photo's location never leaves with it. A picture already smaller keeps its
+ * size.
+ *
+ * The bytes come from strangers — a mail attachment, a group chat — so what
+ * decodes them is decided from the bytes, never from the declared type, and
+ * is limited to a handful of formats. A picture that declares too many pixels
+ * is refused from its header, before anything is decoded, and every decode
+ * has a deadline. Decoding runs on libvips' own threads, or in a separate
+ * tool, never on the event loop, and at most {@link MAX_RENDERS} at a time.
+ * Pictures waiting their turn are held whole, so they are bounded by size.
+ *
+ * `sharp` is loaded on the first picture. Where its native library is missing
+ * there are simply no copies, and the source goes on without them. It does
+ * not read HEIC, which is what iPhones take, nor BMP: those are first turned
+ * into a JPEG by `sips` on macOS, or HEIC by libheif's `heif-convert`
+ * elsewhere, and have no copy where the tool is not installed.
+ */
+
+import { execFile } from "node:child_process";
+import { readFile, readdir, stat, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { createLogger, createPrivateScratchAsync, toErrorMessage } from "@omnesis/core";
+import { SMALL_COPY_MAX_SIDE, type RenderedDocumentPreview } from "@omnesis/source-sdk";
+import type { Sharp, SharpOptions } from "sharp";
+
+const log = createLogger("collector:previews").child("render");
+
+/** The most the gateway keeps for one copy. */
+export const MAX_COPY_BYTES = 512 * 1024;
+/** Tried in turn until the copy fits {@link MAX_COPY_BYTES}. */
+const JPEG_QUALITIES = [70, 45] as const;
+/** Pictures decoded at once, across every source. */
+const MAX_RENDERS = 2;
+/** The most bytes of pictures waiting to be decoded, across every source. */
+const MAX_WAITING_BYTES = 64 * 1024 * 1024;
+/** The largest file decoded. */
+const MAX_INPUT_BYTES = 64 * 1024 * 1024;
+/**
+ * The most pixels decoded. A JPEG is scaled down while it is read, so it
+ * costs far less memory per pixel than a format that is decoded whole.
+ */
+const MAX_JPEG_PIXELS = 120_000_000;
+const MAX_OTHER_PIXELS = 50_000_000;
+const DECODE_TIMEOUT_SECONDS = 20;
+const TOOL_TIMEOUT_MS = 30_000;
+
+/** A decoder that ran out of time, which may go differently next time. */
+export class PictureTimeoutError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "PictureTimeoutError";
+  }
+}
+
+/** Too many pictures are waiting already; this one was not looked at. */
+export class PictureBusyError extends Error {
+  constructor() {
+    super("too many pictures are waiting to be decoded");
+    this.name = "PictureBusyError";
+  }
+}
+
+/** What a picture's header says of it, upright. */
+export interface PictureShape {
+  width: number;
+  height: number;
+  animated: boolean;
+}
+
+export type PictureRendering =
+  | {
+      kind: "decoded";
+      shape: PictureShape;
+      /** Null when `wanted` declined it, or it would not fit the limit. */
+      copy: RenderedDocumentPreview | null;
+    }
+  /** The bytes are not a picture this can decode; the same bytes never will be. */
+  | { kind: "undecodable" }
+  /** What decodes this kind of picture is not installed on this machine. */
+  | { kind: "unavailable" };
+
+type SharpFactory = (input: Uint8Array, options?: SharpOptions) => Sharp;
+
+/** Run a tool to completion; rejects on failure, a missing tool or the deadline. */
+export type PictureToolRunner = (
+  command: string,
+  args: string[],
+  timeoutMs: number,
+) => Promise<void>;
+
+export interface PictureRendererOptions {
+  loadSharp?: () => Promise<SharpFactory>;
+  runTool?: PictureToolRunner;
+  platform?: NodeJS.Platform;
+  now?: () => Date;
+  maxWaitingBytes?: number;
+}
+
+type PictureFormat = "jpeg" | "png" | "gif" | "webp" | "tiff" | "avif" | "heic" | "bmp";
+
+const runPictureTool: PictureToolRunner = (command, args, timeoutMs) =>
+  new Promise((resolve, reject) => {
+    execFile(
+      command,
+      args,
+      { timeout: timeoutMs, killSignal: "SIGKILL", maxBuffer: 1024 * 1024 },
+      (err) => {
+        if (!err) resolve();
+        else if (err.killed) reject(new PictureTimeoutError(`${command} did not finish in time`));
+        else reject(err);
+      },
+    );
+  });
+
+export class PictureRenderer {
+  private sharp?: Promise<SharpFactory | null>;
+  private readonly loadSharp: () => Promise<SharpFactory>;
+  private readonly runTool: PictureToolRunner;
+  private readonly platform: NodeJS.Platform;
+  private readonly now: () => Date;
+  private readonly missingTools = new Set<string>();
+  private readonly maxWaitingBytes: number;
+  private active = 0;
+  private waitingBytes = 0;
+  private readonly waiting: (() => void)[] = [];
+
+  constructor(options: PictureRendererOptions = {}) {
+    this.loadSharp = options.loadSharp ?? (async () => (await import("sharp")).default);
+    this.runTool = options.runTool ?? runPictureTool;
+    this.platform = options.platform ?? process.platform;
+    this.now = options.now ?? (() => new Date());
+    this.maxWaitingBytes = options.maxWaitingBytes ?? MAX_WAITING_BYTES;
+  }
+
+  /**
+   * Read a picture's shape and, when `wanted` agrees to it, make its small
+   * copy. Throws only when a decoder ran out of time or too many pictures wait.
+   */
+  async render(
+    data: Uint8Array,
+    wanted: (shape: PictureShape) => boolean = () => true,
+  ): Promise<PictureRendering> {
+    const format = sniffPicture(data);
+    if (!format || data.byteLength > MAX_INPUT_BYTES) return { kind: "undecodable" };
+    const sharp = await this.library();
+    if (!sharp) return { kind: "unavailable" };
+    await this.acquire(data.byteLength);
+    try {
+      if (format !== "heic" && format !== "bmp") return await this.decode(sharp, data, wanted);
+      const converted = await this.convert(data, format);
+      return converted === "unavailable"
+        ? { kind: "unavailable" }
+        : converted
+          ? await this.decode(sharp, converted, wanted, true)
+          : { kind: "undecodable" };
+    } finally {
+      this.release();
+    }
+  }
+
+  private async decode(
+    sharp: SharpFactory,
+    data: Uint8Array,
+    wanted: (shape: PictureShape) => boolean,
+    /** The pixels are upright already, whatever an orientation tag says. */
+    upright = false,
+  ): Promise<PictureRendering> {
+    const maxPixels = sniffPicture(data) === "jpeg" ? MAX_JPEG_PIXELS : MAX_OTHER_PIXELS;
+    const open = (): Sharp =>
+      sharp(data, {
+        limitInputPixels: maxPixels,
+        sequentialRead: true,
+        failOn: "error",
+        pages: 1,
+      }).timeout({ seconds: DECODE_TIMEOUT_SECONDS });
+    try {
+      const header = await open().metadata();
+      if (!header.width || !header.height || header.width * header.height > maxPixels) {
+        return { kind: "undecodable" };
+      }
+      const shape: PictureShape = {
+        ...(upright ? { width: header.width, height: header.height } : header.autoOrient),
+        // A TIFF's pages are pages; a GIF's or a WebP's are frames.
+        animated: (header.pages ?? 1) > 1 && (header.format === "gif" || header.format === "webp"),
+      };
+      if (!wanted(shape)) return { kind: "decoded", shape, copy: null };
+      for (const quality of JPEG_QUALITIES) {
+        // No `keepMetadata`: without it the output carries no EXIF, XMP or
+        // IPTC, and colours are converted to sRGB.
+        const source = upright ? open() : open().autoOrient();
+        const { data: bytes, info } = await source
+          .resize({
+            width: SMALL_COPY_MAX_SIDE,
+            height: SMALL_COPY_MAX_SIDE,
+            fit: "inside",
+            withoutEnlargement: true,
+          })
+          .flatten({ background: "#ffffff" })
+          .jpeg({ quality })
+          .toBuffer({ resolveWithObject: true });
+        if (bytes.byteLength > MAX_COPY_BYTES) continue;
+        return {
+          kind: "decoded",
+          shape,
+          copy: {
+            contentType: "image/jpeg",
+            width: info.width,
+            height: info.height,
+            capturedAt: this.now().toISOString(),
+            bytes: new Uint8Array(bytes),
+          },
+        };
+      }
+      return { kind: "decoded", shape, copy: null };
+    } catch (err) {
+      const message = toErrorMessage(err);
+      if (/timeout/i.test(message)) throw new PictureTimeoutError(message);
+      log.debug(`Could not decode a picture: ${message}`);
+      return { kind: "undecodable" };
+    }
+  }
+
+  /**
+   * A HEIC or BMP picture as a JPEG, made by a tool outside this process. The
+   * tool turns the pixels upright, and `heif-convert` still copies the photo's
+   * orientation tag, so that tag must not be applied to what it wrote.
+   */
+  private async convert(
+    data: Uint8Array,
+    format: "heic" | "bmp",
+  ): Promise<Uint8Array | "unavailable" | null> {
+    const mac = this.platform === "darwin";
+    if (!mac && format === "bmp") return "unavailable";
+    const command = mac ? "sips" : process.env.OMNESIS_HEIF_CONVERT_BIN || "heif-convert";
+    if (this.missingTools.has(command)) return "unavailable";
+    if (declaredPixels(data, format) > MAX_OTHER_PIXELS) return null;
+
+    const scratch = await createPrivateScratchAsync("picture-copy");
+    try {
+      const input = join(scratch.path, `in.${format}`);
+      const output = join(scratch.path, "out.jpg");
+      await writeFile(input, data, { mode: 0o600, flag: "wx" });
+      await this.runTool(
+        command,
+        mac
+          ? ["-s", "format", "jpeg", "-s", "formatOptions", "90", input, "--out", output]
+          : ["-q", "90", input, output],
+        TOOL_TIMEOUT_MS,
+      );
+      // heif-convert numbers its outputs (`out-1.jpg`) when a file holds
+      // several images; the first is the photo.
+      const made = (await readdir(scratch.path))
+        .filter((name) => name.startsWith("out") && name.endsWith(".jpg"))
+        .sort((a, b) => a.length - b.length || a.localeCompare(b))[0];
+      if (!made) return null;
+      const path = join(scratch.path, made);
+      if ((await stat(path)).size > MAX_INPUT_BYTES) return null;
+      return new Uint8Array(await readFile(path));
+    } catch (err) {
+      if (err instanceof PictureTimeoutError) throw err;
+      if ((err as NodeJS.ErrnoException).code === "ENOENT") {
+        this.missingTools.add(command);
+        log.info(`${command} is not installed, so ${format.toUpperCase()} pictures get no copy`);
+        return "unavailable";
+      }
+      log.debug(`${command} could not read a picture: ${toErrorMessage(err)}`);
+      return null;
+    } finally {
+      await scratch.cleanup().catch(() => {});
+    }
+  }
+
+  private library(): Promise<SharpFactory | null> {
+    this.sharp ??= this.loadSharp().catch((err: unknown) => {
+      log.warn(
+        `The image library could not be loaded, so pictures get no small copy: ${toErrorMessage(err)}`,
+      );
+      return null;
+    });
+    return this.sharp;
+  }
+
+  private async acquire(bytes: number): Promise<void> {
+    if (this.active < MAX_RENDERS) {
+      this.active++;
+      return;
+    }
+    if (this.waitingBytes + bytes > this.maxWaitingBytes) throw new PictureBusyError();
+    this.waitingBytes += bytes;
+    await new Promise<void>((resolve) => this.waiting.push(resolve));
+    this.waitingBytes -= bytes;
+  }
+
+  /** Hand the slot to whoever waits, or give it back. */
+  private release(): void {
+    const next = this.waiting.shift();
+    if (next) next();
+    else this.active--;
+  }
+}
+
+/** The picture format the bytes themselves say they are, among those decoded here. */
+export function sniffPicture(bytes: Uint8Array): PictureFormat | null {
+  if (bytes.length < 16) return null;
+  const ascii = (from: number, to: number): string =>
+    String.fromCharCode(...bytes.subarray(from, to));
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return "jpeg";
+  if (bytes[0] === 0x89 && ascii(1, 4) === "PNG") return "png";
+  if (ascii(0, 4) === "GIF8") return "gif";
+  if (ascii(0, 4) === "RIFF" && ascii(8, 12) === "WEBP") return "webp";
+  const tiff = ascii(0, 4);
+  if (tiff === "II*\0" || tiff === "MM\0*") return "tiff";
+  if (ascii(0, 2) === "BM") return "bmp";
+  if (ascii(4, 8) === "ftyp") {
+    const brand = ascii(8, 12);
+    if (brand === "avif" || brand === "avis") return "avif";
+    if (["heic", "heix", "hevc", "hevx", "heim", "heis", "mif1", "msf1"].includes(brand)) {
+      return "heic";
+    }
+  }
+  return null;
+}
+
+/** The header bytes searched for a HEIC's declared sizes. */
+const HEIC_HEADER_BYTES = 256 * 1024;
+
+/**
+ * The most pixels a HEIC or BMP says it holds, so an absurd one is refused
+ * before a tool is started on it. Zero when its header names no size.
+ */
+function declaredPixels(bytes: Uint8Array, format: "heic" | "bmp"): number {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (format === "bmp") {
+    if (bytes.length < 26) return 0;
+    return Math.abs(view.getInt32(18, true)) * Math.abs(view.getInt32(22, true));
+  }
+  // Every image item's size is an `ispe` box: type, version and flags, width, height.
+  const header = Buffer.from(
+    bytes.buffer,
+    bytes.byteOffset,
+    Math.min(bytes.byteLength, HEIC_HEADER_BYTES),
+  );
+  let most = 0;
+  for (let at = header.indexOf("ispe"); at !== -1; at = header.indexOf("ispe", at + 4)) {
+    if (at + 16 > header.length) break;
+    most = Math.max(most, view.getUint32(at + 8) * view.getUint32(at + 12));
+  }
+  return most;
+}

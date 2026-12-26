@@ -30,7 +30,7 @@ beforeEach(() => {
   library = new CollectingLibrary();
   library.kinds = [kind("notes", "Notes")];
   library.sources = [source("notes")];
-  library.on("GET", "/documents/recent/notes:local", { documents: [] });
+  library.on("GET", "/sources/notes:local/recent", { documents: [] });
 });
 
 afterEach(async () => {
@@ -52,13 +52,29 @@ describe("the page of a source", () => {
       title: index === 0 ? " " : `Trail notes ${index}`,
       contentPreview: "# Trail",
     }));
-    library.on("GET", "/documents/recent/notes:local", { documents });
+    library.on("GET", "/sources/notes:local/recent", { documents });
     await open();
     expect(ui.get("source-recent-d0").props.title).toBe("Untitled");
     expect(ui.text()).not.toContain("# Trail");
     expect(ui.find("source-recent-d5")).toBeUndefined();
     await ui.act("source-recent-more");
     expect(ui.find("source-recent-d5")).toBeDefined();
+  });
+
+  it("shows the picture of an item that has one", async () => {
+    const preview = { url: "/documents/d0/preview", width: 300, height: 200 };
+    library.on("GET", "/sources/notes:local/recent", {
+      documents: [
+        { id: "d0", title: "Harbour", preview },
+        { id: "d1", title: "Packing list" },
+      ],
+    });
+    library.on("GET", "/documents/d0/preview", null);
+    await open();
+    const pictures = ui.all().filter(({ kind }) => kind === "image");
+    expect(pictures.map(({ props }) => props)).toMatchObject([
+      { asset: expect.any(String), description: "Preview of Harbour" },
+    ]);
   });
 
   it("leads with Resume while it is paused", async () => {

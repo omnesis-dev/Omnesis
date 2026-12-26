@@ -54,6 +54,33 @@ describe("AnthropicCompleter", () => {
     });
   });
 
+  test("sends pictures ahead of the prompt and passes the caller's signal on", async () => {
+    mockCreate.mockClear();
+    const { signal } = new AbortController();
+    const provider = new AnthropicCompleter("claude-haiku-4-5-20251001", "test-key");
+    await provider.complete("describe", {
+      images: [{ bytes: new Uint8Array([1, 2, 3]), mimeType: "image/webp" }],
+      signal,
+    });
+    expect(mockCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        messages: [
+          {
+            role: "user",
+            content: [
+              {
+                type: "image",
+                source: { type: "base64", media_type: "image/webp", data: "AQID" },
+              },
+              { type: "text", text: "describe" },
+            ],
+          },
+        ],
+      }),
+      { signal },
+    );
+  });
+
   test("complete() uses default maxTokens and temperature", async () => {
     const provider = new AnthropicCompleter("claude-haiku-4-5-20251001", "test-key");
 
@@ -233,6 +260,14 @@ describe("AnthropicCompleter", () => {
       text: "ok",
       usage: { promptTokens: 40, completionTokens: 3 },
     });
+  });
+
+  test("completeWithUsage() says when the output budget ran out", async () => {
+    mockCreate.mockImplementationOnce(() =>
+      Promise.resolve({ content: [], stop_reason: "max_tokens" } as never),
+    );
+    const provider = new AnthropicCompleter("claude-sonnet-5-5", "test-key");
+    await expect(provider.completeWithUsage("prompt")).resolves.toMatchObject({ truncated: true });
   });
 
   test("completeWithUsage() reports no usage when the reply carries none", async () => {

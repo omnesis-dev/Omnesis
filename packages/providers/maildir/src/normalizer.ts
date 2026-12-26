@@ -4,12 +4,15 @@
 /**
  * One parsed message, and the folders and flags it has across the tree, as the
  * documents Omnesis stores: the email itself and one child per attachment
- * whose text was extracted.
+ * whose text was extracted, or that is a picture worth keeping without any.
  */
 
 import {
   attachmentDocumentIds,
   buildAttachmentDocuments,
+  buildMediaAttachmentDocument,
+  describeMessagePicture,
+  isShownInline,
   computeContentHash,
   createLogger,
   deriveAttachmentStableId,
@@ -20,9 +23,11 @@ import {
   isAutoSubmittedGenerated,
   mailHeaderRelevancePenalty,
   mailPeopleMentions,
+  isFileOfContent,
   resolveEffectiveMimeType,
   shouldExtractAttachment,
 } from "@omnesis/core";
+import { readAttachmentWithPicture, withDescribedPictures } from "@omnesis/source-sdk";
 import {
   continuationExternalIds,
   isTransientSyncError,
@@ -36,7 +41,8 @@ import type {
   ExtractionResult,
   MailAddress,
 } from "@omnesis/core";
-import type { DocumentInput, ProviderId, SourceId, TextPart } from "@omnesis/types";
+import type { SourcePictures } from "@omnesis/source-sdk";
+import type { DocumentInput, ProviderId, ResyncContent, SourceId, TextPart } from "@omnesis/types";
 import type { EmittedAttachment } from "./index-store.js";
 import type { ParsedAttachment, ParsedMessage } from "./message.js";
 
@@ -73,6 +79,8 @@ export interface NormalizeContext {
   providerId: ProviderId;
   attachmentConfig: AttachmentExtractionConfig;
   extractAttachment?: AttachmentExtractFn;
+  /** Where pictures are handed for their small copies; see `SourcePictures`. */
+  pictures?: SourcePictures;
 }
 
 export interface NormalizedMessage {
@@ -82,7 +90,7 @@ export interface NormalizedMessage {
   parts: number;
   /** Whether the file was larger than the parse reads, so its attachments were left out. */
   oversized: boolean;
-  /** The attachments as emitted; each extracted one is a child document the snapshot names. */
+  /** The attachments as emitted; the snapshot names the child documents they made. */
   attachments: EmittedAttachment[];
 }
 
@@ -104,11 +112,21 @@ export function emittedDocumentIds(
   ];
 }
 
-/** The child documents a message's emitted attachments made: every part of each extracted attachment. */
+/**
+ * The child documents a message's emitted attachments made: every part of each
+ * extracted attachment, each picture described without text, and what an
+ * earlier read made of one that could not be read again.
+ */
 function attachmentChildIds(key: string, attachments: readonly EmittedAttachment[]): string[] {
   return attachments
-    .filter((a) => a.info.extracted)
-    .flatMap((a) => attachmentDocumentIds(key, a.stableId, a.parts ?? 1));
+    .filter((a) => attachmentDocumentCount(a) > 0)
+    .flatMap((a) => attachmentDocumentIds(key, a.stableId, attachmentDocumentCount(a)));
+}
+
+/** How many documents the gateway may hold for an attachment. */
+function attachmentDocumentCount(attachment: EmittedAttachment): number {
+  const made = attachment.info.extracted || attachment.described ? (attachment.parts ?? 1) : 0;
+  return Math.max(made, attachment.earlierDocuments ?? 0);
 }
 
 const NAMED_ENTITIES: Record<string, string> = {
@@ -214,15 +232,24 @@ async function extractOne(
   attachment: ParsedAttachment,
   mimeType: string,
   ctx: NormalizeContext,
-): Promise<{ info: AttachmentInfo; result?: ExtractionResult }> {
+  child: { messageKey: string; stableId: string; inline: boolean; copyOnly?: boolean },
+): Promise<{ info: AttachmentInfo; result?: ExtractionResult; describe?: boolean }> {
   const base = { filename: attachment.filename, mimeType, size: attachment.size };
   try {
-    const result = await ctx.extractAttachment!(attachment.content, mimeType, {
-      maxTextLength: ctx.attachmentConfig.maxTextLength,
-    });
-    if (result?.noText) return { info: { ...base, extracted: false, reason: "no-text" } };
+    const { result, describe } = await readAttachmentWithPicture(
+      { extractAttachment: ctx.extractAttachment!, pictures: ctx.pictures },
+      {
+        externalId: attachmentDocumentIds(child.messageKey, child.stableId)[0]!,
+        data: attachment.content,
+        mimeType,
+        maxTextLength: ctx.attachmentConfig.maxTextLength,
+        inline: child.inline,
+        copyOnly: child.copyOnly,
+      },
+    );
+    if (result?.noText) return { info: { ...base, extracted: false, reason: "no-text" }, describe };
     if (result) return { info: { ...base, extracted: true }, result };
-    return { info: { ...base, extracted: false, reason: "extraction-failed" } };
+    return { info: { ...base, extracted: false, reason: "extraction-failed" }, describe };
   } catch (error) {
     // Extraction runs on the host; a typed or transient failure there is
     // infrastructure, and failing the page retries it. Recording it as this
@@ -253,32 +280,22 @@ function isRetryableFailure(attachment: EmittedAttachment): boolean {
  * starring or archiving a message does not re-run text extraction or OCR on
  * what is attached to it, and child documents already made are left as they
  * are. An attachment whose extraction failed is tried again.
+ *
+ * `earlier` is what was last emitted for them under any settings. An
+ * attachment read again without result keeps the documents it names.
  */
 export async function normalizeMessage(
   message: ParsedMessage,
   placement: MessagePlacement,
   ctx: NormalizeContext,
   reuse?: readonly EmittedAttachment[],
+  earlier: readonly EmittedAttachment[] = reuse ?? [],
 ): Promise<NormalizedMessage> {
-  const title = message.subject || "(no subject)";
-  const body = tidyBody(messageBody(message));
-  const date = message.date ?? new Date(placement.dateMs);
-  const createdAt = date.toISOString();
-  const automatedSender =
-    isAutoSubmittedGenerated(message.autoSubmitted) ||
-    isAutomatedSenderAddress(message.from[0]?.address ?? "");
-  const schemaDates = message.html ? extractSchemaOrgDatesFromHtml(message.html) : {};
-  const threadId = message.references[0] ?? message.inReplyTo ?? message.messageId ?? placement.key;
-  const people = mailPeopleMentions(message, body, MAX_PEOPLE_PER_MESSAGE);
-
   const recorded: EmittedAttachment[] = [];
-  const extracted: Array<{
-    attachment: ParsedAttachment;
-    mimeType: string;
-    result: ExtractionResult;
-    emitted: EmittedAttachment;
-  }> = [];
+  const extracted: ExtractedAttachment[] = [];
+  const described: DescribedAttachment[] = [];
   const reused = new Map((reuse ?? []).map((a) => [a.stableId, a]));
+  const earlierDocuments = new Map(earlier.map((a) => [a.stableId, attachmentDocumentCount(a)]));
   if (attachmentsEnabled(ctx)) {
     for (const attachment of message.attachments) {
       // The real type when the sender labelled the part generically.
@@ -303,13 +320,56 @@ export async function normalizeMessage(
         });
         continue;
       }
-      const { info, result } = await extractOne(attachment, mimeType, ctx);
+      const { info, result, describe } = await extractOne(attachment, mimeType, ctx, {
+        messageKey: placement.key,
+        stableId,
+        inline: isShownInline(attachment.contentId, message.html),
+      });
       const emitted: EmittedAttachment = { stableId, info };
       recorded.push(emitted);
-      if (result) extracted.push({ attachment, mimeType, result, emitted });
+      const standing = earlierDocuments.get(stableId) ?? 0;
+      if (!result && standing > 0) emitted.earlierDocuments = standing;
+      if (result) {
+        extracted.push({ attachment, mimeType, result, emitted });
+      } else if (describe || previous?.described) {
+        // One described before stays so while its text still cannot be read.
+        info.attachmentId = stableId;
+        emitted.described = true;
+        described.push({ attachment, mimeType });
+      }
     }
   }
-  const attachmentInfos: AttachmentInfo[] = recorded.map((a) => a.info);
+  const messageDocs = messageDocuments(
+    message,
+    placement,
+    ctx,
+    recorded.map((a) => a.info),
+  );
+  return {
+    parts: messageDocs.length,
+    oversized: message.oversized,
+    documents: [...messageDocs, ...childDocuments(messageDocs[0], extracted, described)],
+    attachments: recorded,
+  };
+}
+
+/** The message's own documents, one per part of its body, saying what became of its attachments. */
+function messageDocuments(
+  message: ParsedMessage,
+  placement: MessagePlacement,
+  ctx: NormalizeContext,
+  attachmentInfos: AttachmentInfo[],
+): [DocumentInput, ...DocumentInput[]] {
+  const title = message.subject || "(no subject)";
+  const body = tidyBody(messageBody(message));
+  const date = message.date ?? new Date(placement.dateMs);
+  const createdAt = date.toISOString();
+  const automatedSender =
+    isAutoSubmittedGenerated(message.autoSubmitted) ||
+    isAutomatedSenderAddress(message.from[0]?.address ?? "");
+  const schemaDates = message.html ? extractSchemaOrgDatesFromHtml(message.html) : {};
+  const threadId = message.references[0] ?? message.inReplyTo ?? message.messageId ?? placement.key;
+  const people = mailPeopleMentions(message, body, MAX_PEOPLE_PER_MESSAGE);
 
   const from = formatAddresses(message.from);
   const to = formatAddresses(message.to);
@@ -374,7 +434,29 @@ export async function normalizeMessage(
     sourceCreatedAt: createdAt,
     sourceUpdatedAt: createdAt,
   });
-  const [emailDoc, ...laterParts] = rendered.map(partDoc) as [DocumentInput, ...DocumentInput[]];
+  return rendered.map(partDoc) as [DocumentInput, ...DocumentInput[]];
+}
+
+/** An attachment whose text was read. */
+interface ExtractedAttachment {
+  attachment: ParsedAttachment;
+  mimeType: string;
+  result: ExtractionResult;
+  emitted: EmittedAttachment;
+}
+
+/** A picture with a document though no text was read from it. */
+interface DescribedAttachment {
+  attachment: ParsedAttachment;
+  mimeType: string;
+}
+
+/** The documents of a message's attachments, hanging under its first document. */
+function childDocuments(
+  emailDoc: DocumentInput,
+  extracted: readonly ExtractedAttachment[],
+  described: readonly DescribedAttachment[],
+): DocumentInput[] {
   const attachmentDocs = extracted.flatMap(({ attachment, mimeType, result, emitted }) => {
     const children = buildAttachmentDocuments(emailDoc, attachment.filename, result, {
       mimeType,
@@ -384,10 +466,83 @@ export async function normalizeMessage(
     if (children.length > 1) emitted.parts = children.length;
     return children;
   });
-  return {
-    parts: rendered.length,
-    oversized: message.oversized,
-    documents: [emailDoc, ...laterParts, ...attachmentDocs],
-    attachments: recorded,
-  };
+  const describedDocs = described.map(({ attachment, mimeType }) =>
+    buildMediaAttachmentDocument(emailDoc, attachment.filename, {
+      mimeType,
+      sizeBytes: attachment.size,
+      description: describeMessagePicture(emailDoc),
+    }),
+  );
+  return withDescribedPictures(attachmentDocs, describedDocs);
+}
+
+/** Whether what was emitted for an attachment says it is a picture, or a PDF. */
+export function isAttachmentOf({ info }: EmittedAttachment, content: ResyncContent): boolean {
+  return isFileOfContent(info.mimeType, content);
+}
+
+/**
+ * Read a message's pictures, or its PDFs, again and build their documents
+ * alone. A picture is handed over for its small copy and its text is not read.
+ *
+ * `emitted` is what was last emitted for the message's attachments. When this
+ * read added something, the answer holds it twice: `named` is what was known
+ * before, naming the new documents too, and `attachments` is with them read.
+ * An attachment read without result keeps what it had.
+ */
+export async function readAttachmentsOfContent(
+  message: ParsedMessage,
+  placement: MessagePlacement,
+  ctx: NormalizeContext,
+  content: ResyncContent,
+  emitted: readonly EmittedAttachment[],
+): Promise<{
+  documents: DocumentInput[];
+  recorded?: { named: EmittedAttachment[]; attachments: EmittedAttachment[] };
+  failed: number;
+}> {
+  const attachments = new Map(emitted.map((a) => [a.stableId, a]));
+  const extracted: ExtractedAttachment[] = [];
+  const described: DescribedAttachment[] = [];
+  let failed = 0;
+  for (const attachment of message.attachments) {
+    const mimeType = resolveEffectiveMimeType(attachment.filename, attachment.mimeType);
+    if (!isFileOfContent(mimeType, content)) continue;
+    const stableId = deriveAttachmentStableId(attachment.filename, attachment.size, mimeType);
+    const before = attachments.get(stableId);
+    if (!before) continue;
+    if (!shouldExtractAttachment(mimeType, attachment.size, ctx.attachmentConfig).extract) {
+      failed++;
+      continue;
+    }
+    const { info, result, describe } = await extractOne(attachment, mimeType, ctx, {
+      messageKey: placement.key,
+      stableId,
+      inline: isShownInline(attachment.contentId, message.html),
+      copyOnly: content === "pictures",
+    });
+    if (result) {
+      const after: EmittedAttachment = { stableId, info };
+      attachments.set(stableId, after);
+      extracted.push({ attachment, mimeType, result, emitted: after });
+    } else if (describe) {
+      described.push({ attachment, mimeType });
+      // One whose text was read keeps the documents that hold it.
+      if (!before.info.extracted) {
+        const named = { ...before.info, attachmentId: stableId };
+        attachments.set(stableId, { ...before, info: named, described: true });
+      }
+    } else if (content === "pdfs" && info.reason === "extraction-failed") {
+      failed++;
+    }
+  }
+  if (extracted.length + described.length === 0) return { documents: [], failed };
+  const infos = [...attachments.values()].map((a) => a.info);
+  const [emailDoc] = messageDocuments(message, placement, ctx, infos);
+  const documents = childDocuments(emailDoc, extracted, described);
+  const named = emitted.map((before) => {
+    const made = attachmentDocumentCount(attachments.get(before.stableId)!);
+    return made > attachmentDocumentCount(before) ? { ...before, earlierDocuments: made } : before;
+  });
+  return { documents, recorded: { named, attachments: [...attachments.values()] }, failed };
 }

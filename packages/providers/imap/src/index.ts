@@ -157,9 +157,11 @@ export default defineProvider<ImapContext>({
       description: "Email from any account that offers IMAP over TLS on port 993",
       unitName: "emails",
       readsAttachments: true,
+      documentPreviews: true,
+      contentPasses: [{ content: "pictures" }, { content: "pdfs" }],
       icon: genericImapIcon,
       contract: {
-        outputRevision: 2,
+        outputRevision: 3,
         // The host resolves the stored cursor against this before `sync`
         // runs, so a value from a build that could not read it never
         // reaches `sync`.
@@ -196,11 +198,16 @@ export default defineProvider<ImapContext>({
           providerId,
           () => createImapClient(ctx.credentials),
           dataCutoff,
-          { attachmentConfig, extractAttachment: host?.extractAttachment },
+          {
+            attachmentConfig,
+            extractAttachment: host?.extractAttachment,
+            pictures: host?.pictures,
+          },
         );
         return Promise.resolve({
           icon: imapIconForHost(ctx.credentials.host),
           sync: (cursor, opts) => source.sync(validateImapEmailCursor(cursor), opts),
+          syncContent: (cursor, options) => source.syncContent(cursor, options),
           suspend: () => source.suspend(),
           resume: () => source.resume(),
           dispose: () => source.dispose(),

@@ -193,9 +193,13 @@
             apps extract <strong>text, captions, and metadata</strong>, which can include capture
             time and location coordinates, from your images to make them searchable.
             <strong
-              >No photo or image itself ever leaves your device — only the extracted text and
-              metadata are sent to your gateway.</strong
+              >Only the extracted text and metadata are sent to your gateway, unless you turn on
+              “Find photos by what they show”.</strong
             >
+            That setting is off by default. While it is on, the app also sends your gateway a small
+            copy of each photo, at most 768 pixels on its longer side and without the location or
+            camera data embedded in the file. The original never leaves your device. You can turn
+            the setting off at any time and delete the copies from your gateway.
           </li>
           <li>
             <strong>Web pages you read in Safari</strong> (iOS and iPadOS) — once you turn on the
@@ -273,10 +277,11 @@
         </p>
         <ul>
           <li>
-            The app sends the data it reads (for photos, only the extracted text and metadata) to
-            the gateway URL you approve at pairing time. If you run the gateway, you control that
-            endpoint. If someone else supplies it, that party controls the endpoint and processes
-            the data sent to it. Mobile apps require HTTPS and reject plain-HTTP gateway addresses.
+            The app sends the data it reads (for photos, the extracted text and metadata, and a
+            small copy of each photo if you turned that on) to the gateway URL you approve at
+            pairing time. If you run the gateway, you control that endpoint. If someone else
+            supplies it, that party controls the endpoint and processes the data sent to it. Mobile
+            apps require HTTPS and reject plain-HTTP gateway addresses.
           </li>
           <li>
             A gateway ordinarily runs on the user's own hardware. A user may instead pair with a

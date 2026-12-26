@@ -70,6 +70,7 @@ final class PrivacyDirectCardsTests: XCTestCase {
         XCTAssertEqual(sections[1].heading, "second")
         XCTAssertEqual(sections[1].error, DirectCardError(code: "search_failed", message: "Search failed."))
         XCTAssertFalse(sections[1].showsEmpty)
+        XCTAssertEqual(content.documentIds.first, "doc_1")
     }
 
     func testSearchBatchChildWithoutHitsReadsNoResult() {

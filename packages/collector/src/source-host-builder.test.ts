@@ -12,6 +12,7 @@ import {
   sourceSavesPreviews,
 } from "./source-host-builder.js";
 import type { GatewayClient } from "@omnesis/source-sdk";
+import type { PictureDesk } from "./previews/picture-desk.js";
 
 function tempConfigDir(): string {
   return mkdtempSync(join(tmpdir(), "omnesis-host-"));
@@ -355,6 +356,49 @@ describe("document previews", () => {
     });
     expect(undeclared.previews).toBeUndefined();
     expect(sinks).toHaveLength(1);
+  });
+
+  it("lends pictures while they are declared, and a renderer only while copies are saved", () => {
+    const desks: Array<{ sourceId: string; saving: boolean; ledgerPath: string }> = [];
+    const pictures = { consider: () => Promise.resolve(false), isDescribed: () => false };
+    const renderPicture = () => Promise.resolve(null);
+    const outbox = {
+      ...outboxSpy().outbox,
+      picturesFor: (source: { sourceId: string; saving: boolean; ledgerPath: string }) => {
+        desks.push(source);
+        return pictures as unknown as PictureDesk;
+      },
+      renderPicture,
+    };
+    const host = (declaresPreviews: boolean, declaresPictures: boolean) =>
+      buildSourceHost({
+        ...inputs("/cfg"),
+        sourceId: "acme-mail:person@example.com",
+        sourceType: "acme-mail",
+        declaresAnalytics: false,
+        previewOutbox: outbox,
+        declaresPreviews,
+        declaresPictures,
+      });
+
+    const saving = host(true, true);
+    expect(saving.pictures).toBe(pictures);
+    expect(saving.renderPicture).toBe(renderPicture);
+
+    // Switched off by the owner: still told which pictures have a document.
+    const switchedOff = host(false, true);
+    expect(switchedOff.pictures).toBe(pictures);
+    expect(switchedOff.renderPicture).toBeUndefined();
+    expect(switchedOff.previews).toBeUndefined();
+    expect(desks.map((desk) => desk.saving)).toEqual([true, false]);
+    expect(desks[0]!.ledgerPath).toBe(
+      join("/cfg", "acme", "person@example.com", "pictures-acme-mail.db"),
+    );
+
+    const undeclared = host(false, false);
+    expect(undeclared.pictures).toBeUndefined();
+    expect(undeclared.renderPicture).toBeUndefined();
+    expect(desks).toHaveLength(2);
   });
 
   it("are saved by a declaring source unless its settings switch them off", () => {

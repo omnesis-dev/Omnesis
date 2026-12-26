@@ -44,6 +44,8 @@ import type { ReleaseCheckSnapshot } from "@omnesis/core/release-check";
 import type { DiskUsageSnapshot } from "@omnesis/core/doctor";
 import type { BriefsFeatureStatus } from "../../brain/index.js";
 import type { NoteAgentStatus } from "../../brain/note-agent/runner.js";
+import type { ImageCaptionService } from "../../image-captions/service.js";
+import type { ImageSearchService } from "../../image-search/service.js";
 import type { DeviceService } from "../services/DeviceService.js";
 import type { ConfigStore } from "../../config-store.js";
 import type { StatusCache } from "../services/StatusCache.js";
@@ -101,6 +103,10 @@ export interface StatusRoutesDeps {
   getDictationStatus?: () => DictationFeatureStatus;
   /** Whether a Tell Omnesis note runs an agent turn that can change tasks, and why not. */
   getNoteAgentStatus?: () => NoteAgentStatus;
+  /** Image search; `/status` carries its state only where the gateway has it. */
+  imageSearch?: Pick<ImageSearchService, "status">;
+  /** Image descriptions; carried the same way. */
+  imageCaptions?: Pick<ImageCaptionService, "status">;
   /** Corpus vocabulary is independent of whether the gateway transcribes audio. */
   getTranscriptionVocabularyEnabled?: () => boolean;
   /**
@@ -711,6 +717,10 @@ export function mountStatusRoutes(app: RouteApp, deps: StatusRoutesDeps): void {
       // The optional wire features an authenticated client decides about,
       // the same entries `/health` names.
       capabilities: appCapabilities(getDictationStatus !== undefined, lab),
+      // Presence tells a client this gateway keeps small copies of a phone's
+      // pictures and can search them.
+      ...(deps.imageSearch ? { imageSearch: deps.imageSearch.status() } : {}),
+      ...(deps.imageCaptions ? { imageCaptions: deps.imageCaptions.status() } : {}),
       transcriptionVocabulary: getTranscriptionVocabularyEnabled?.() ?? false,
       // How long the gateway believes a client's "I am showing this
       // conversation" mark without a refresh. Clients pace their own refresh

@@ -12,6 +12,7 @@
       "lib/source-*.js",
       "lib/sources-poll.js",
       "components/index-hero.js",
+      "components/content-passes.js",
       "components/resync-modal.js",
       "components/source-account-header.js",
       "components/source-notices.js",

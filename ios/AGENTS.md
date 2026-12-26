@@ -366,6 +366,7 @@ If you're running on a host without Xcode (e.g. the Linux dev box), you can stil
 export OMNESIS_EPIC_MACOS_HOST=<your-macos-ssh-alias>
 scripts/ios-snapshot.sh                                  # the default PreviewSnapshotTests suite
 scripts/ios-snapshot.sh OmnesisTests/PreviewSnapshotTests/testPersonDetail   # one case
+scripts/ios-snapshot.sh --language de OmnesisTests/PreviewSnapshotTests/testPictureScreens   # in German
 ```
 
 `scripts/ios-snapshot.sh` rsyncs your **uncommitted** `ios/` working tree to a **dedicated scratch checkout** on the host (it hard-fails if the target resolves into the primary checkout or a CI runner `_work` clone — it never touches live state), runs the suite over `ssh` with code-signing disabled (a simulator render needs none), then rsyncs the PNGs back to `/tmp/omnesis-snapshots/` on the local box so you can `Read` them. It fails loud at every step (unreachable host, rsync error, build/test failure, or zero PNGs produced) — never a silent empty success. Configure the scratch path / destination / output dir via the env vars documented at the top of the script. Then run the same `Read` + self-critique loop above on the returned PNGs.
@@ -465,6 +466,8 @@ Timings: the same delegate logs a `[live-e2e]` line per request with its DNS, co
 Stalls: a loaded simulator can hold every request for over a minute and then recover, so `setUp` probes `/health` before each test and retries only timeouts, for up to 240 s. A wait of a second or more logs `[live-e2e] transport ready after …`. Past the budget the test fails; it never skips.
 
 The suite also runs the real `DeviceSocket` over the real WebSocket and TLS stack: a `LoopbackForwarder` takes the gateway away and brings it back, and path reports are scripted, because a simulator shares its host's network and `NWPathMonitor` never sees a change there. Radio transitions and iOS suspension can only be checked on a device.
+
+`GatewayLiveE2EPhotosTests` drives PhotoKit itself: the wrapper grants the app access to Photos, and the test adds a few drawn pictures to the simulator's library, once per simulator, before it sends the library and its small copies. Deleting a photo is not driven, because iOS asks the owner first.
 
 Not covered by this suite (intentional follow-up): pairing UI E2E (the wrapper pairs a registered owner phone through the real API).
 

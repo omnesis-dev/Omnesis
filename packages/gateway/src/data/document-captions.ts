@@ -1,0 +1,172 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+/**
+ * Descriptions of pictures, written by the `image-captioner` model.
+ *
+ * A description belongs to the gateway, not to the source: it sits in its own
+ * table beside the document, so a source that sends the document again leaves
+ * it alone, and writing one changes nothing the source, the Brain or a client
+ * reads as an edit of the document.
+ *
+ * `picture_etag` names the exact picture that was described. When the picture
+ * changes, the text is emptied rather than the row deleted: `changed_at` moves
+ * forward, which is how the index learns to drop the words. An empty text is
+ * no description to every reader.
+ */
+
+import type { DocumentCaption } from "@omnesis/types";
+import type { Db } from "./types.js";
+
+export function createDocumentCaptionsTable(db: Db): void {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS document_captions (
+      document_id TEXT PRIMARY KEY REFERENCES documents(id) ON DELETE CASCADE,
+      text TEXT NOT NULL,
+      picture_etag TEXT NOT NULL,
+      model TEXT NOT NULL,
+      prompt_version INTEGER NOT NULL,
+      created_at TEXT NOT NULL,
+      changed_at INTEGER NOT NULL
+    ) WITHOUT ROWID
+  `);
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS idx_document_captions_changed
+      ON document_captions(changed_at, document_id)
+  `);
+}
+
+export interface DocumentCaptionWrite {
+  documentId: string;
+  text: string;
+  pictureEtag: string;
+  model: string;
+  promptVersion: number;
+  /** ISO time the model wrote it. */
+  createdAt: string;
+}
+
+/** A stored row; an empty `text` is a description hidden because its picture changed. */
+export interface StoredDocumentCaption extends DocumentCaption {
+  documentId: string;
+  pictureEtag: string;
+}
+
+/** Later than every change so far, so a reader that has passed the last one sees this one too. */
+const NEXT_CHANGE =
+  "MAX(CAST(unixepoch('subsec') * 1000 AS INTEGER), 1 + COALESCE((SELECT MAX(changed_at) FROM document_captions), 0))";
+
+/** Keep a description. False when the document has gone. */
+export function setDocumentCaption(db: Db, caption: DocumentCaptionWrite): boolean {
+  return (
+    db
+      .prepare(
+        `INSERT INTO document_captions
+           (document_id, text, picture_etag, model, prompt_version, created_at, changed_at)
+         SELECT id, ?, ?, ?, ?, ?, ${NEXT_CHANGE} FROM documents WHERE id = ?
+         ON CONFLICT(document_id) DO UPDATE SET
+           text = excluded.text,
+           picture_etag = excluded.picture_etag,
+           model = excluded.model,
+           prompt_version = excluded.prompt_version,
+           created_at = excluded.created_at,
+           changed_at = excluded.changed_at`,
+      )
+      .run(
+        caption.text,
+        caption.pictureEtag,
+        caption.model,
+        caption.promptVersion,
+        caption.createdAt,
+        caption.documentId,
+      ).changes > 0
+  );
+}
+
+/**
+ * Empty the descriptions of pictures that have since been replaced. Each entry
+ * names the picture its document has now; a description of that picture stays.
+ */
+export function hideReplacedCaptions(
+  db: Db,
+  pictures: ReadonlyArray<{ documentId: string; etag: string }>,
+): void {
+  const hide = db.prepare(
+    `UPDATE document_captions SET text = '', changed_at = ${NEXT_CHANGE}
+      WHERE document_id = ? AND picture_etag <> ? AND text <> ''`,
+  );
+  db.transaction(() => {
+    for (const { documentId, etag } of pictures) hide.run(documentId, etag);
+  })();
+}
+
+interface CaptionRow {
+  document_id: string;
+  text: string;
+  picture_etag: string;
+  model: string;
+  created_at: string;
+}
+
+/** The stored rows of `documentIds`, hidden ones included. */
+export function readStoredCaptions(
+  db: Db,
+  documentIds: readonly string[],
+): Map<string, StoredDocumentCaption> {
+  const out = new Map<string, StoredDocumentCaption>();
+  for (let i = 0; i < documentIds.length; i += 500) {
+    const page = documentIds.slice(i, i + 500);
+    const rows = db
+      .prepare<string[], CaptionRow>(
+        `SELECT document_id, text, picture_etag, model, created_at FROM document_captions
+          WHERE document_id IN (${page.map(() => "?").join(",")})`,
+      )
+      .all(...page);
+    for (const row of rows) {
+      out.set(row.document_id, {
+        documentId: row.document_id,
+        text: row.text,
+        pictureEtag: row.picture_etag,
+        model: row.model,
+        createdAt: row.created_at,
+      });
+    }
+  }
+  return out;
+}
+
+/** The descriptions readers are given, by document id. */
+export function readDocumentCaptions(
+  db: Db,
+  documentIds: readonly string[],
+): Map<string, DocumentCaption> {
+  const out = new Map<string, DocumentCaption>();
+  for (const [id, { text, model, createdAt }] of readStoredCaptions(db, documentIds)) {
+    if (text !== "") out.set(id, { text, model, createdAt });
+  }
+  return out;
+}
+
+export function readDocumentCaption(db: Db, documentId: string): DocumentCaption | undefined {
+  return readDocumentCaptions(db, [documentId]).get(documentId);
+}
+
+export interface CaptionChange {
+  documentId: string;
+  changedAt: number;
+}
+
+/** Descriptions written or hidden after a position, oldest first, for the index to follow. */
+export function listCaptionChanges(
+  db: Db,
+  after: { changedAt: number; documentId: string } | null,
+  limit: number,
+): CaptionChange[] {
+  return db
+    .prepare<[number, string, number], CaptionChange>(
+      `SELECT document_id AS documentId, changed_at AS changedAt FROM document_captions
+        WHERE (changed_at, document_id) > (?, ?)
+        ORDER BY changed_at, document_id LIMIT ?`,
+    )
+    .all(after?.changedAt ?? 0, after?.documentId ?? "", limit);
+}

@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import type { AgentEvent, RateLimitPatience } from "@omnesis/core";
+import type { DocumentPreviewRef } from "../../previews/store.js";
 
 /** Bounded structured destinations per ephemeral Browser Find agent task. */
 export const BROWSER_FIND_AGENT_RESULT_LIMIT = 30;
@@ -43,6 +44,8 @@ export interface FindSearchResult {
   sourceId: string;
   chunkText: string;
   sourceCreatedAt?: string;
+  /** The picture of the result's document, when it has one. */
+  preview?: DocumentPreviewRef;
   evidence?: FindEvidence[];
 }
 export interface FindDecision {

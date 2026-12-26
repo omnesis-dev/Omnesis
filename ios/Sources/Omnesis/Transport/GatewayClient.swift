@@ -21,6 +21,8 @@ extension RouteHealingSession: URLSessionLike {}
 ///   - POST `/documents`                         ingest summary documents
 ///   - POST `/documents/delete`                  delete documents by natural key
 ///   - POST `/documents/reconcile`                whole-library snapshot deletion
+///   - PUT  `/documents/preview`                 store a document's small copy
+///   - DELETE `/documents/previews`              delete this device's small copies
 ///   - GET  `/sync-state/<sourceId>`             fetch a source's cursor
 ///   - POST `/sync-state/<sourceId>`             save a source's cursor
 ///   - POST `/sync-state/<sourceId>/meta`        publish identity without advancing sync
@@ -28,7 +30,7 @@ extension RouteHealingSession: URLSessionLike {}
 public final class GatewayClient: Sendable {
     public let baseURL: URL
     public let token: String
-    private let session: URLSessionLike
+    let session: URLSessionLike
     private let encoder: JSONEncoder
     private let decoder: JSONDecoder
 

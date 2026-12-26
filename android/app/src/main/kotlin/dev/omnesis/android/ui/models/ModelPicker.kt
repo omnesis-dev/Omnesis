@@ -28,9 +28,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import dev.omnesis.android.R
 import dev.omnesis.android.designsystem.theme.OmTheme
+import dev.omnesis.android.sources.SourceCatalog
+import dev.omnesis.android.transport.client.IMAGE_CAPTIONER_ROLE
 import dev.omnesis.android.transport.dto.BackendConfig
 import dev.omnesis.android.transport.dto.CapabilityMeta
 import dev.omnesis.android.transport.dto.CatalogEntry
+import dev.omnesis.android.transport.dto.ImageSearchStatus
 import dev.omnesis.android.transport.dto.ModelBehaviorValues
 import dev.omnesis.android.transport.dto.ModelsOverview
 import dev.omnesis.android.transport.dto.RecentModelEntry
@@ -76,15 +79,30 @@ fun ModelPickerContent(
     behaviorError: String? = null,
     behaviorStatus: String? = null,
     behaviorEpoch: Int = 0,
+    imageSearch: ImageSearchStatus? = null,
+    pictures: PictureModelsUi = PictureModelsUi(),
+    pictureActions: PictureModelActions = PictureModelActions(),
     previewSelectedBackend: String? = null,
     previewSearch: String = "",
 ) {
     // The provider whose page is on screen; null on the first page.
     var provider by remember { mutableStateOf(previewSelectedBackend) }
     var showAddSheet by remember { mutableStateOf(false) }
-    val pickAndReturn: (ModelManagement.PickerOption) -> Unit = { option ->
+    // A model that would receive the small copies elsewhere, waiting for a yes.
+    var remoteImageModel by remember { mutableStateOf<ModelManagement.PickerOption?>(null) }
+    // A model that would describe the pictures, waiting for the owner to agree.
+    var describingModel by remember { mutableStateOf<ModelManagement.PickerOption?>(null) }
+    val applyAndReturn: (ModelManagement.PickerOption) -> Unit = { option ->
         provider = null
         onPick(option)
+    }
+    val pickAndReturn: (ModelManagement.PickerOption) -> Unit = { option ->
+        val recipient = imageCopiesRecipient(option, overview)
+        when {
+            cap.role == IMAGE_EMBEDDER_ROLE && recipient != null -> remoteImageModel = option
+            cap.role == IMAGE_CAPTIONER_ROLE -> describingModel = option
+            else -> applyAndReturn(option)
+        }
     }
     val outcome: @Composable () -> Unit = { notice?.let { NoticeCard(it.text, it.ok, onDismissNotice) } }
     val back = { provider = null }
@@ -116,11 +134,43 @@ fun ModelPickerContent(
                     onSaveBehavior,
                     onBudgetBehavior,
                 )
-                RecentlyUsed(cap.role, overview, recent, busy, onPick)
+                if (cap.role == IMAGE_EMBEDDER_ROLE && imageSearch != null) ImageSearchProgress(imageSearch, offersOlder = pictures.older.isNotEmpty())
+                val captions = pictures.captions.takeIf { cap.role == IMAGE_CAPTIONER_ROLE }
+                captions?.let { ImageCaptionsProgress(it, pictures.changingCaptions, pictureActions.redescribe, pictureActions.describeExisting) }
+                if (cap.role == IMAGE_EMBEDDER_ROLE || (cap.role == IMAGE_CAPTIONER_ROLE && currentlyConfigured)) {
+                    OlderPicturesSection(
+                        pictures.older, pictures.asking, pictures.error,
+                        pictureActions.catalog, pictureActions.includeOlder, pictureActions.stopOlder,
+                    )
+                }
+                RecentlyUsed(cap.role, overview, recent, busy, pickAndReturn)
                 Providers(cap, overview, busy, onOpen = { provider = it }, onAddBackend = { showAddSheet = true })
                 ClearAssignment(cap, overview, currentlyConfigured, busy, onClear)
             }
         }
+    }
+
+    remoteImageModel?.let { option ->
+        RemoteImageModelDialog(
+            recipient = imageCopiesRecipient(option, overview) ?: option.label,
+            onConfirm = { remoteImageModel = null; applyAndReturn(option) },
+            onDismiss = { remoteImageModel = null },
+        )
+    }
+
+    describingModel?.let { option ->
+        DescribeImagesDialog(
+            model = option.label,
+            recipient = imageCopiesRecipient(option, overview),
+            images = pictures.captions?.images ?: 0,
+            describeExisting = pictures.captions?.describeExisting ?: true,
+            onConfirm = { existing ->
+                describingModel = null
+                provider = null
+                pictureActions.describeWith(option, existing)
+            },
+            onDismiss = { describingModel = null },
+        )
     }
 
     if (showAddSheet) {
@@ -137,6 +187,18 @@ fun ModelPickerContent(
         }
     }
 }
+
+/** What the two picture models' pages can ask for. */
+class PictureModelActions(
+    val catalog: SourceCatalog = SourceCatalog(),
+    /** Assign the model that describes pictures, saying whether those already there are described too. */
+    val describeWith: (ModelManagement.PickerOption, describeExisting: Boolean) -> Unit = { _, _ -> },
+    val redescribe: () -> Unit = {},
+    /** Describe the pictures from before the model was chosen after all. */
+    val describeExisting: () -> Unit = {},
+    val includeOlder: (sourceId: String) -> Unit = {},
+    val stopOlder: (sourceId: String) -> Unit = {},
+)
 
 /** The model that does this now, whether it answers, and what can be set about it. */
 @Composable

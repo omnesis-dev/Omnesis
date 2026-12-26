@@ -60,6 +60,8 @@ const RECENT_MODEL_REFERENCE_GROUPS: Readonly<Record<CapabilityRole, readonly Ca
   ocr: ["ocr"],
   transcriber: ["transcriber"],
   embedder: ["embedder"],
+  "image-embedder": ["image-embedder"],
+  "image-captioner": ["image-captioner"],
   "entailment-verifier": [],
   decision: ["decision"],
   "speech-to-speech": ["speech-to-speech"],

@@ -141,6 +141,20 @@ export {
 } from "./data/repositories/SyncStateRepository.js";
 
 export {
+  advanceWholeContentPasses,
+  cancelContentPass,
+  commitContentPass,
+  contentPassIsLive,
+  listContentPasses,
+  offerContentPass,
+  pendingContentPasses,
+  requestContentPass,
+  type ContentPassCancel,
+  type ContentPassCommit,
+  type StoredContentPass,
+} from "./data/repositories/SourceContentPassRepository.js";
+
+export {
   upsertSourceWatermark,
   listSourceWatermarks,
   getSourceWatermark,

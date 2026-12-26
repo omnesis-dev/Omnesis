@@ -76,6 +76,25 @@ describe("verbose search pipeline", () => {
     ).toBe("tomorrow → 2026-10-08");
   });
 
+  it("shows the image lane beside the others, and a result's rank in it", () => {
+    render(
+      h(PipelineDebug, {
+        response: {
+          query: { original: "boats at dusk" },
+          timing: { totalMs: 80 },
+          results: [],
+          stages: { image: { status: "ran", durationMs: 21, candidates: 37 } },
+        },
+      }),
+      host,
+    );
+    expect(host.textContent).toContain("Image");
+    expect(host.textContent).toContain("37");
+    render(h(ScoreDetails, { breakdown: { imageRank: 2, imageStrength: 0.714, finalScore: 0.03 } }), host);
+    expect(host.textContent).toContain("#2");
+    expect(host.textContent).toContain("Match strength: 0.71");
+  });
+
   it("shows a result's rank in the temporal lane", () => {
     render(h(ScoreDetails, { breakdown: { bm25Rank: 4, temporalRank: 1, finalScore: 0.03 } }), host);
     expect(host.textContent).toContain("Time: #1");

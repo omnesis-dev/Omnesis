@@ -19,6 +19,7 @@
 @import url("compact-source-summary.css");
 @import url("document-access.css");
 @import url("document-items.css");
+@import url("image-search.css");
 
 /* Omnesis portal — shared component styles. Theme roles live in tokens.css. */
 
@@ -10215,6 +10216,21 @@ div.source-activity-popover-link:hover {
   font-size: 11px;
   line-height: 1.4;
   color: var(--text-secondary);
+}
+
+.source-content-pass {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin-top: 6px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-secondary);
+}
+
+.source-content-pass strong {
+  font-weight: 600;
 }
 
 /* Member picker modal — the device list between title and actions. */

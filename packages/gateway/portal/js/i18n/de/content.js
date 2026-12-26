@@ -65,6 +65,8 @@ export const content = {
   "content.docPreview.alt": "Vorschau von {title}",
   "content.docPreview.thisDocument": "diesem Dokument",
   "content.docPreview.captured": "Vorschau erfasst {ago}",
+  "content.caption.title": "Bildbeschreibung",
+  "content.caption.byAi": "Von KI geschrieben ({model}). Sie kann falsch sein.",
   "content.score.bm25": "BM25: #{rank}",
   "content.score.vec": "Vektor: #{rank}",
   "content.score.time": "Zeit: #{rank}",
@@ -1434,5 +1436,12 @@ export const content = {
   "content.document.parts.label": "Teile dieses Dokuments",
   "content.document.parts.position": "Teil {part} von {parts}",
   "content.document.parts.previous": "Vorheriger Teil",
-  "content.document.parts.next": "Nächster Teil"
+  "content.document.parts.next": "Nächster Teil",
+  "content.resultCard.imageMatch": "Über das Bild gefunden",
+  "content.score.image": "Bild: #{rank}",
+  "content.search.picturesMatch": { one: "{count} Bild passt", other: "{count} Bilder passen" },
+  "content.search.picturesShowOnly": "Nur Bilder anzeigen",
+  "content.search.picturesOnly": "Es werden nur Bilder angezeigt",
+  "content.search.picturesShowAll": "Alle Ergebnisse anzeigen",
+  "content.score.imageStrength": "Übereinstimmung: {strength}",
 };

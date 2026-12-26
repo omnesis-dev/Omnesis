@@ -58,9 +58,13 @@ const catalogRoles: Readonly<Record<string, string>> = {
   "background-agent": "agent",
   "watch-compiler": "agent",
   "watch-judge": "agent",
+  "image-captioner": "agent",
   transcriber: "transcribe",
 };
 export const catalogRole = (role: string): string | undefined => catalogRoles[role];
+
+/** Chat work the private models can’t do: they read no pictures. */
+const noPrivateModel = new Set(["image-captioner"]);
 
 /** Work whose choice of model can be tried on a real request before it is made. */
 const checkable = new Set([
@@ -103,6 +107,16 @@ const roleWords: Readonly<Record<string, RoleWords>> = {
     title: "Understands meaning",
     detail: "Finds things by what they mean, not only exact words.",
     symbol: "search",
+  },
+  "image-embedder": {
+    title: "Image search",
+    detail: "Finds photos and picture attachments by what they show.",
+    symbol: "image",
+  },
+  "image-captioner": {
+    title: "Image descriptions",
+    detail: "Writes a short description of each photo and picture attachment.",
+    symbol: "note",
   },
   ocr: {
     title: "Reads images",
@@ -163,8 +177,24 @@ export function capabilities(overview: ModelsOverview): Capability[] {
   ];
 }
 
+/** Every service the library knows how to reach, including those offered for one kind of work only. */
+export const knownPresets = (overview: ModelsOverview): Preset[] => [
+  ...overview.presets,
+  ...overview.capabilities.flatMap(({ providers }) => providers ?? []),
+];
+
 const presetOf = (backend: Backend, overview: ModelsOverview): Preset | undefined =>
-  overview.presets.find(({ id }) => id === backend.preset);
+  knownPresets(overview).find(({ id }) => id === backend.preset);
+
+/**
+ * Whether a connected service may do work that only certain services can: it lists a model for it,
+ * or it is a server of the owner's own, whose models can have any name.
+ */
+function mayServe(key: string, backend: Backend, role: string, overview: ModelsOverview): boolean {
+  if (!overview.capabilities.find((capability) => capability.role === role)?.providers) return true;
+  const general = overview.presets.some(({ id }) => id === key || id === backend.preset);
+  return !general || Object.values(backend.modelRoles ?? {}).some((able) => able.includes(role));
+}
 
 const byName = (a: string, b: string): number =>
   a.localeCompare(b, "en", { sensitivity: "base", numeric: true });
@@ -296,7 +326,7 @@ export function servicesFor(role: string, overview: ModelsOverview): ModelServic
     catalog.filter(
       (entry) => kind !== undefined && entry.kind === of && entry.roles.includes(kind),
     );
-  const local = entries("gguf");
+  const local = noPrivateModel.has(role) ? [] : entries("gguf");
   if (local.length > 0) {
     services.push({
       key: "local",
@@ -313,6 +343,7 @@ export function servicesFor(role: string, overview: ModelsOverview): ModelServic
     .filter(([, backend]) => backend.type === "http" && backend.url)
     // The library can't ask such a service for the short verdicts this work needs.
     .filter(([, backend]) => role !== "watch-judge" || backend.protocol !== "responses")
+    .filter(([key, backend]) => mayServe(key, backend, role, overview))
     .map(([key, backend]) => httpService(key, backend, role, overview))
     .filter((service) => role !== "speech-to-speech" || service.choices.length > 0)
     .sort((a, b) => byName(a.name, b.name));
@@ -339,7 +370,11 @@ export function servicesFor(role: string, overview: ModelsOverview): ModelServic
       confidential: false,
       available: key.status !== "unreachable",
       typed: false,
-      choices: claude.map((entry) => catalogChoice(entry, kind!, "anthropic", installed)),
+      choices: claude.map((entry) => ({
+        ...catalogChoice(entry, kind!, "anthropic", installed),
+        // Written with its settings in one change, so the library checks the model before any applies.
+        ...(role === "image-captioner" && { apply: { type: "assign", value: entry.id } as const }),
+      })),
     });
   }
   return services.filter((service) => service !== undefined);
@@ -449,11 +484,32 @@ export const backendOf = (preset: Preset, overview: ModelsOverview): string | un
       backend.type === "http" && (key === preset.id || backend.preset === preset.id),
   )?.[0];
 
+const presetService = (preset: Preset, connected: boolean): AiService => ({
+  id: `preset-${preset.id}`,
+  kind: "preset",
+  name: providerName(preset.name),
+  detail: preset.kind === "local" ? "Runs on your own computer" : "API key",
+  brand: preset.id,
+  connected,
+  confidential: Boolean(preset.confidential),
+  works: preset.capabilities ?? [],
+});
+
+/** The service a preset describes, whether or not it is connected. */
+export function serviceOf(id: string, overview: ModelsOverview): AiService | undefined {
+  const preset = knownPresets(overview).find((known) => `preset-${known.id}` === id);
+  return preset && presetService(preset, backendOf(preset, overview) !== undefined);
+}
+
 export function aiServices(
   overview: ModelsOverview,
   credentials: readonly ModelCredential[],
 ): AiService[] {
-  const { inference, presets } = overview;
+  const { inference } = overview;
+  // A service for one kind of work is offered there, and listed here once it is connected.
+  const presets = knownPresets(overview).filter(
+    (preset) => overview.presets.includes(preset) || backendOf(preset, overview) !== undefined,
+  );
   const services: AiService[] = [];
   const answers = ["agent"];
   if (inference.codex) {
@@ -499,16 +555,7 @@ export function aiServices(
     const backend = backendOf(preset, overview);
     if (backend) used.add(backend);
     if (!preset.defaultUrl || preset.builtIn) continue;
-    services.push({
-      id: `preset-${preset.id}`,
-      kind: "preset",
-      name: providerName(preset.name),
-      detail: preset.kind === "local" ? "Runs on your own computer" : "API key",
-      brand: preset.id,
-      connected: backend !== undefined,
-      confidential: Boolean(preset.confidential),
-      works: preset.capabilities ?? [],
-    });
+    services.push(presetService(preset, backend !== undefined));
   }
   for (const [key, backend] of Object.entries(inference.backends)) {
     if (backend.type !== "http" || !backend.url || used.has(key)) continue;

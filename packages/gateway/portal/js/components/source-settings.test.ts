@@ -56,7 +56,7 @@ const VIEW = {
     { name: "account", label: "Account", kind: "string", change: "fixed", owner: "source", readOnly: "fixed" },
     { name: "cacheDir", label: "Cache folder", kind: "path", scope: "member", change: "next-sync", owner: "source" },
     { name: "syncInterval", label: "Sync every", kind: "string", change: "next-sync", owner: "omnesis", pattern: "^\\d+[smhd]$", patternHint: 'Use a duration such as "15m"', maxLength: 12 },
-    { name: "documentPreviews", label: "Save previews", kind: "boolean", default: true, change: "resync", owner: "omnesis" },
+    { name: "documentPreviews", label: "Keep small image copies", kind: "boolean", default: true, change: "resync", owner: "omnesis" },
     { name: "attachmentMaxSizeBytes", label: "Largest attachment", kind: "number", advanced: true, change: "resync", owner: "omnesis" },
   ],
   shared: {

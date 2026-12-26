@@ -98,6 +98,9 @@ public struct SourceRecord: Decodable, Hashable, Sendable, Identifiable {
     public var pushBased = false
     /// The device whose turn it is on a source its devices take turns syncing.
     public var leaseHolder: String?
+    /// The kinds of content it can fetch again on their own. Empty on a
+    /// gateway that predates the choice, which must not be sent one.
+    public var resyncContents: [ResyncContentOffer] = []
 
     /// Whether `deviceId` contributes to this source, on gateways with and
     /// without membership.
@@ -153,7 +156,7 @@ public struct SourceRecord: Decodable, Hashable, Sendable, Identifiable {
     private enum CodingKeys: String, CodingKey {
         case id, type, accountId, deviceId, config, enabled, createdAt, updatedAt
         case members, multiDeviceMode, resyncModes, dormantHosts, archived, archivedDevices, hasSettings
-        case joinCandidates, pushBased, leaseHolder
+        case joinCandidates, pushBased, leaseHolder, resyncContents
     }
 
     public init(from decoder: Decoder) throws {
@@ -176,6 +179,7 @@ public struct SourceRecord: Decodable, Hashable, Sendable, Identifiable {
         joinCandidates = try container.decodeIfPresent([String].self, forKey: .joinCandidates)
         pushBased = try container.decodeIfPresent(Bool.self, forKey: .pushBased) ?? false
         leaseHolder = try container.decodeIfPresent(String.self, forKey: .leaseHolder)
+        resyncContents = container.readableList(ResyncContentOffer.self, .resyncContents)
     }
 }
 

@@ -20,6 +20,7 @@ import dev.omnesis.android.R
 import dev.omnesis.android.designsystem.components.LoadingRows
 import dev.omnesis.android.designsystem.components.LoadingStyle
 import dev.omnesis.android.designsystem.theme.OmTheme
+import dev.omnesis.android.sources.SourceCatalog
 import dev.omnesis.android.transport.dto.SubscriptionFiringDetail
 import dev.omnesis.android.transport.dto.WatchDeliveryReceipt
 import dev.omnesis.android.transport.dto.WatchFiringDocumentDto
@@ -34,6 +35,7 @@ import dev.omnesis.android.ui.common.RowGroup
 import dev.omnesis.android.ui.common.TimeFormat
 import dev.omnesis.android.ui.common.classifyGatewayError
 import dev.omnesis.android.ui.common.countedHeading
+import dev.omnesis.android.ui.document.PicturesFor
 import dev.omnesis.android.ui.privacy.externalAgentNarrativeName
 
 /**
@@ -85,6 +87,7 @@ internal fun WatchFiringContent(
     row: WatchFiringRow,
     page: WatchPage?,
     ui: WatchFiringUi,
+    catalog: SourceCatalog = SourceCatalog(),
     onOpenDocument: (documentId: String, itemId: String?) -> Unit = { _, _ -> },
     onOpenExchange: (conversationId: String, taskId: String) -> Unit = { _, _ -> },
     onRetry: () -> Unit = {},
@@ -93,7 +96,7 @@ internal fun WatchFiringContent(
     val facts = WatchFiringFacts(row, page, ui.detail)
     GroupedPage(modifier) {
         FiringHeader(row, facts)
-        WhatItMatched(row, facts, ui.loading, onOpenDocument)
+        WhatItMatched(row, facts, ui.loading, catalog, onOpenDocument)
         (page?.request ?: page?.label ?: page?.name)?.takeIf { it.isNotBlank() }?.let { asked ->
             RowGroup(header = stringResource(R.string.watch_title)) {
                 row { GroupedContent { Text(asked, style = MaterialTheme.typography.bodyLarge, color = OmTheme.colors.textPrimary) } }
@@ -120,7 +123,7 @@ private fun FiringHeader(row: WatchFiringRow, facts: WatchFiringFacts) {
 }
 
 @Composable
-private fun WhatItMatched(row: WatchFiringRow, facts: WatchFiringFacts, loading: Boolean, onOpenDocument: (String, String?) -> Unit) {
+private fun WhatItMatched(row: WatchFiringRow, facts: WatchFiringFacts, loading: Boolean, catalog: SourceCatalog, onOpenDocument: (String, String?) -> Unit) {
     val heading = stringResource(R.string.watch_what_matched)
     val untitled = stringResource(R.string.watch_untitled)
     val count = facts.shownItems.size + facts.shownDocuments.size
@@ -131,16 +134,26 @@ private fun WhatItMatched(row: WatchFiringRow, facts: WatchFiringFacts, loading:
         }
         return
     }
-    RowGroup(header = if (count > 1) countedHeading(heading, count) else heading) {
-        facts.shownItems.forEach { item ->
-            row {
-                FiringItemRow(item, facts.documents.firstOrNull { it.id == item.docId }, showsExcerpt = count > 1) {
-                    onOpenDocument(item.docId, item.id)
+    PicturesFor((facts.shownItems.map { it.docId } + facts.shownDocuments.map { it.id }).toSet()) {
+        RowGroup(header = if (count > 1) countedHeading(heading, count) else heading) {
+            facts.shownItems.forEach { item ->
+                row(leading = WATCH_ICON_SLOT) {
+                    FiringItemRow(item, facts.documents.firstOrNull { it.id == item.docId }, showsExcerpt = count > 1, catalog) {
+                        onOpenDocument(item.docId, item.id)
+                    }
                 }
             }
-        }
-        facts.shownDocuments.forEach { document ->
-            link(document.title.ifBlank { untitled }, modifier = Modifier.testTag("watch-firing-document")) { onOpenDocument(document.id, null) }
+            facts.shownDocuments.forEach { document ->
+                row(leading = WATCH_ICON_SLOT) {
+                    GroupedRow(
+                        title = document.title.ifBlank { untitled },
+                        modifier = Modifier.testTag("watch-firing-document"),
+                        leading = { WatchDocumentIcon(document.id, document.sourceId, catalog) },
+                        opensPage = true,
+                        onClick = { onOpenDocument(document.id, null) },
+                    )
+                }
+            }
         }
     }
 }
@@ -150,7 +163,13 @@ private fun WhatItMatched(row: WatchFiringRow, facts: WatchFiringFacts, loading:
  * so a lone item leaves them to the page's heading.
  */
 @Composable
-private fun FiringItemRow(item: WatchFiringItem, document: WatchFiringDocumentDto?, showsExcerpt: Boolean, onClick: () -> Unit) {
+private fun FiringItemRow(
+    item: WatchFiringItem,
+    document: WatchFiringDocumentDto?,
+    showsExcerpt: Boolean,
+    catalog: SourceCatalog,
+    onClick: () -> Unit,
+) {
     val where = (item.title ?: document?.title)?.takeIf { it.isNotBlank() }
     val origin = listOfNotNull(item.author?.let { stringResource(R.string.watch_from, it) }, item.at?.let(TimeFormat::dateTime))
     val excerpt = item.excerpt?.takeIf { showsExcerpt && it.isNotBlank() }
@@ -158,6 +177,7 @@ private fun FiringItemRow(item: WatchFiringItem, document: WatchFiringDocumentDt
         title = excerpt ?: where ?: stringResource(R.string.watch_matched_item),
         caption = (listOfNotNull(where.takeIf { excerpt != null }) + origin).joinToString(" · ").ifEmpty { null },
         modifier = Modifier.testTag("watch-firing-item"),
+        leading = { WatchDocumentIcon(item.docId, document?.sourceId, catalog) },
         opensPage = true,
         onClick = onClick,
     )

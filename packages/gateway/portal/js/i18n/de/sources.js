@@ -12,6 +12,13 @@ export const sources = {
   "sources.resync.cancel": "Abbrechen",
   "sources.resync.confirmDelete": "Löschen und neu synchronisieren",
   "sources.resync.confirm": "Neu synchronisieren",
+  "sources.resync.picturesTitle": "Nur Bilder",
+  "sources.resync.picturesBody": "Liest Bilder in {label} erneut und fügt fehlende hinzu.",
+  "sources.resync.pdfsTitle": "Nur PDFs",
+  "sources.resync.pdfsBody": "Liest PDFs in {label} erneut und ergänzt fehlenden Text.",
+  "sources.resync.mayMiss": "Dateien, die der Dienst nicht mehr aufbewahrt, können nicht abgerufen werden.",
+  "sources.pass.running": "{seen} geprüft, {added} hinzugefügt",
+  "sources.pass.stopAria": "„{content}“ für {source} stoppen",
   "sources.notices.problem": {
     "one": "{count} Problem",
     "other": "{count} Probleme"
@@ -183,6 +190,7 @@ export const sources = {
     "one": "{names} synchronisierte bereits",
     "other": "{names} synchronisierten bereits"
   },
+  "sources.resyncNote.afterSync": "sie startet auf {names}, sobald die laufende Synchronisierung endet",
   "sources.resyncNote.paused": "die Quelle ist auf {names} pausiert; sie wird beim Fortsetzen neu synchronisiert",
   "sources.resyncNote.headStarted": "Neusynchronisierung {verdicts}",
   "sources.resyncNote.headSkipped": "Neusynchronisierung übersprungen; {verdicts}",

@@ -183,6 +183,13 @@ describe("normalizeFile, a text longer than one document carries", () => {
     }
   });
 
+  test("a text whose OCR did not finish says it is only part of the file", () => {
+    const state = (extra: Record<string, unknown> | undefined) =>
+      one(txt(), "Floor plan, page 1", extra).docs[0]!.metadata.contentState;
+    expect(state({ ocrIncomplete: true })).toBe("partial");
+    expect(state({ ocr: true })).toBeUndefined();
+  });
+
   test("a short tail of spaces is its own low-signal document only when it holds no text", () => {
     const { docs } = one(txt(), `${"x".repeat(FILE_PART_CHARS)} tail`, undefined);
     expect(docs).toHaveLength(2);

@@ -357,6 +357,7 @@ export type {
   EntityContextSeedKind,
 } from "./tools/types.js";
 export { CitationReads } from "./tools/citation-reads.js";
+export { captionText, isFromCaption, withoutCaptionLabel } from "./tools/caption.js";
 
 export { invokeToolHandle } from "./invoke-tool.js";
 export { markActivity, setActivityMarker, type ActivityMarker } from "./activity.js";

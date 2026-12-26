@@ -12,6 +12,8 @@ export function ScoreDetails({ breakdown }) {
       ${breakdown.bm25Rank != null && html`<span>${t("content.score.bm25", { rank: breakdown.bm25Rank })}</span>`}
       ${breakdown.vectorRank != null && html`<span>${t("content.score.vec", { rank: breakdown.vectorRank })}</span>`}
       ${breakdown.temporalRank != null && html`<span>${t("content.score.time", { rank: breakdown.temporalRank })}</span>`}
+      ${breakdown.imageRank != null && html`<span>${t("content.score.image", { rank: breakdown.imageRank })}</span>`}
+      ${breakdown.imageStrength != null && html`<span>${t("content.score.imageStrength", { strength: breakdown.imageStrength.toFixed(2) })}</span>`}
       ${breakdown.rrfScore != null && html`<span>${t("content.score.rrf", { score: breakdown.rrfScore.toFixed(4) })}</span>`}
       ${breakdown.rankBonus != null && html`<span>${t("content.score.rankBonus", { bonus: breakdown.rankBonus.toFixed(3) })}</span>`}
       ${breakdown.typeBoost != null && html`<span>${t("content.score.typeBoost", { boost: breakdown.typeBoost.toFixed(3) })}</span>`}

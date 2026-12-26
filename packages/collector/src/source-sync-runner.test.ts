@@ -1977,6 +1977,34 @@ describe("SourceSyncRunner — document branch watermarks", () => {
   });
 });
 
+describe("SourceSyncRunner — a source whose cursor is gone", () => {
+  test("is told it starts over once, though its first page fails, and again next time", async () => {
+    const { registry } = makeRegistry();
+    const gateway = new RecordingGateway();
+    const events: string[] = [];
+    let failing = true;
+    const source = makeDocumentSource("chat-days", async (cursor) => {
+      events.push(cursor === null ? "from the start" : "resume");
+      if (failing) throw new SyncError("network", "upstream unreachable");
+      return { documents: [], deletedExternalIds: [], cursor: { day: 1 }, hasMore: false };
+    });
+    source.instance.onResync = () => events.push("onResync");
+    registry.registerProvider(makeProvider(source));
+    const runner = new SourceSyncRunner(gateway as unknown as GatewayClient, registry, 60_000);
+
+    await runner.runOne(source);
+    failing = false;
+    await runner.runOne(source);
+    await runner.runOne(source);
+    expect(events).toEqual(["onResync", "from the start", "from the start", "resume"]);
+
+    // A resync asked for while this collector was away: only the cursor says so.
+    gateway.syncStates.delete("chat-days");
+    await runner.runOne(source);
+    expect(events.slice(4)).toEqual(["onResync", "from the start"]);
+  });
+});
+
 describe("SourceSyncRunner — in-place re-read", () => {
   function rereads(pending: Set<string>) {
     const settled: Array<[string, number]> = [];
@@ -4193,6 +4221,40 @@ describe("SourceSyncRunner — previews wait for their page", () => {
     expect(writesWhenRendered.has("day-2/att/photo")).toBe(false);
     expect(uploads).toEqual(["day-1/att/photo"]);
     expect(outbox.pending).toBe(0);
+  });
+
+  test("a sync says it is starting, and whether from nothing, before its first page", async () => {
+    const { registry } = makeRegistry();
+    const gateway = new RecordingGateway();
+    const events: string[] = [];
+    const gate = {
+      begin: (_sourceId: string, sync: { fromStart: boolean }) =>
+        void events.push(`begin fromStart=${sync.fromStart}`),
+      release: () => void events.push("release"),
+      drop: () => {},
+    };
+    let page = 0;
+    const source = makeDocumentSource("photos-synth:maya@example.com", async () => {
+      page += 1;
+      events.push(`page ${page}`);
+      return {
+        documents: [makeDoc(`day-${page}`, "photos-synth:maya@example.com")],
+        deletedExternalIds: [],
+        cursor: { page },
+        hasMore: page === 1,
+      };
+    });
+    registry.registerProvider(makeProvider(source));
+    await new SourceSyncRunner(
+      gateway as unknown as GatewayClient,
+      registry,
+      60_000,
+      undefined,
+      undefined,
+      gate as unknown as PreviewOutbox,
+    ).runOne(source);
+    expect(events.slice(0, 2)).toEqual(["begin fromStart=true", "page 1"]);
+    expect(events.filter((event) => event.startsWith("begin"))).toHaveLength(1);
   });
 
   test("a sync that throws defers the offers its page made", async () => {

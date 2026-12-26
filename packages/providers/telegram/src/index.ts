@@ -167,6 +167,11 @@ export function buildTelegramProvider(
         description: "Sync your Telegram chats through your own Telegram API app (QR sign-in)",
         unitName: "messages",
         readsAttachments: true,
+        documentPreviews: true,
+        contentPasses: [
+          { content: "pictures", note: "may-miss-expired" },
+          { content: "pdfs", note: "may-miss-expired" },
+        ],
         conversational: true,
         contentRetention: "complete",
         defaultSyncInterval: "15m",
@@ -238,6 +243,7 @@ export function buildTelegramProvider(
             attachmentConfig: resolveAttachmentConfig(sourceConfig, { defaultEnabled: true }),
             ...(host?.transcribeAudio ? { transcribeAudio: host.transcribeAudio } : {}),
             ...(host?.extractAttachment ? { extractAttachment: host.extractAttachment } : {}),
+            ...(host?.pictures ? { pictures: host.pictures } : {}),
             takeout: true,
             walkLimits: {
               requestsPerPage: positiveInt(options?.historyRequestsPerPage, WALK_REQUESTS_PER_PAGE),
@@ -250,6 +256,7 @@ export function buildTelegramProvider(
           const instance: SourceInstance = {
             icon: telegramIcon,
             sync: (cursor, opts) => source.sync(cursor as TelegramSyncCursor | null, opts),
+            syncContent: (cursor, options) => source.syncContent(cursor, options),
             onPushEvent: (callback) => source.onPushEvent(callback),
             onResync: () => source.onResync(),
             onSourceError: (callback) => provider.onSourceError(callback),

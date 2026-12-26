@@ -15,6 +15,7 @@ import type {
   SearchFilters,
   SearchParams,
   SearchSourcePriorsConfig,
+  SearchImageConfig,
   SearchTemporalConfig,
   SearchVectorConfig,
 } from "./types.js";
@@ -189,6 +190,22 @@ export function resolveTemporalConfig(
   };
 }
 
+/**
+ * Default RRF weight of the image lane's list: as much as the two text lists
+ * together. A good text result is usually in both; a picture without text can
+ * only ever be in this one, and at a weight of 1 the best photo of a horse
+ * ranks below any text both text lanes brought up.
+ */
+export const DEFAULT_IMAGE_WEIGHT = 2.0;
+
+/** Merge user-supplied image-lane config (then a per-request override) onto the defaults. */
+export function resolveImageConfig(
+  config?: SearchConfig,
+  override?: SearchImageConfig,
+): Required<SearchImageConfig> {
+  return { weight: override?.weight ?? config?.image?.weight ?? DEFAULT_IMAGE_WEIGHT };
+}
+
 export interface SearchConfig {
   /** Default-on grouping and graph provenance for unrestricted agent searches. */
   v2?: Partial<SearchV2Config>;
@@ -202,6 +219,8 @@ export interface SearchConfig {
   vector?: SearchVectorConfig;
   /** Temporal-lane knobs. */
   temporal?: SearchTemporalConfig;
+  /** Image-lane knobs. */
+  image?: SearchImageConfig;
   bm25?: { commonTokenThreshold?: number; memoryIndex?: boolean };
   /**
    * Snapshot isolation for the search-handle index.db connection.

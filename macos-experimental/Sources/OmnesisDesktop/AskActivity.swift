@@ -26,6 +26,7 @@ struct AskActivityLine: Identifiable, Equatable {
     let id: Int
     var sourceId: String?
     var sourceType: String?
+    var documentId: String?
     var symbol: String?
     let text: String
 }
@@ -63,23 +64,25 @@ enum AskActivityContent {
     static func lines(_ call: AgentToolCall) -> [AskActivityLine] {
         guard let result = call.result else { return [] }
         var lines: [AskActivityLine] = []
-        func add(_ text: String?, sourceId: String? = nil, sourceType: String? = nil, symbol: String? = nil) {
+        func add(_ text: String?, sourceId: String? = nil, sourceType: String? = nil, documentId: String? = nil, symbol: String? = nil) {
             guard let text = text?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty,
                   lines.count < maximumLines else { return }
-            lines.append(AskActivityLine(id: lines.count, sourceId: sourceId, sourceType: sourceType, symbol: symbol, text: text))
+            lines.append(AskActivityLine(
+                id: lines.count, sourceId: sourceId, sourceType: sourceType, documentId: documentId, symbol: symbol, text: text
+            ))
         }
         switch result {
         case .searchResults(_, _, _, let results):
             for ref in results {
-                add(ref.title ?? ref.snippet, sourceId: ref.sourceId, sourceType: ref.sourceType)
+                add(ref.title ?? ref.snippet, sourceId: ref.sourceId, sourceType: ref.sourceType, documentId: ref.documentId)
             }
         case .document(let ref, let content, _):
-            add(ref.title, sourceId: ref.sourceId, sourceType: ref.sourceType)
+            add(ref.title, sourceId: ref.sourceId, sourceType: ref.sourceType, documentId: ref.documentId)
             for line in (content ?? "").split(separator: "\n").prefix(10) {
                 add(String(line), symbol: "text.alignleft")
             }
         case .documentByUrl(_, _, let ref):
-            if let ref { add(ref.title, sourceId: ref.sourceId, sourceType: ref.sourceType) }
+            if let ref { add(ref.title, sourceId: ref.sourceId, sourceType: ref.sourceType, documentId: ref.documentId) }
         case .sqlRows(_, _, let rows, _, _, _, _, _):
             for row in rows {
                 add(row.map(cell).joined(separator: " · "), symbol: "tablecells")
@@ -90,7 +93,11 @@ enum AskActivityContent {
             }
         case .eventTrailBuilt(_, let events, _, _):
             for event in events {
-                if let doc = event.doc { add(doc.title, sourceId: doc.sourceId) } else { add(event.record?.title, symbol: "tablecells") }
+                if let doc = event.doc {
+                    add(doc.title, sourceId: doc.sourceId, documentId: doc.documentId)
+                } else {
+                    add(event.record?.title, symbol: "tablecells")
+                }
             }
         case .loopsSearched(_, _, let loops):
             for loop in loops {
@@ -184,6 +191,7 @@ struct AskActivityCard: View {
         .padding(.vertical, 4)
         .padding(.leading, 10)
         .overlay(alignment: .leading) { Rectangle().fill(DesktopTheme.accent.opacity(0.5)).frame(width: 2) }
+        .documentPictures(for: lines.compactMap(\.documentId))
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("ask-tool-activity")
         .accessibilityLabel(Text("\(AgentToolCards.label(for: call.tool)) \(AskActivityContent.argument(call))"))
@@ -259,7 +267,9 @@ private struct AskRollingSlot: View {
             ForEach(lines) { line in
                 HStack(spacing: 6) {
                     if let sourceId = line.sourceId {
-                        AskSourceIcon(sourceId: sourceId, sourceType: line.sourceType, size: 14)
+                        DesktopDocumentIcon(documentId: line.documentId, size: 14, pictureSize: 17) {
+                            AskSourceIcon(sourceId: sourceId, sourceType: line.sourceType, size: 14)
+                        }
                     } else if let symbol = line.symbol {
                         Image(systemName: symbol).font(.system(size: 10)).foregroundStyle(DesktopTheme.tertiary).frame(width: 14)
                     }

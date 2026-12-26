@@ -13,6 +13,12 @@ import {
   attachmentDocumentIds,
   buildAttachmentDocuments,
   buildMediaAttachmentDocument,
+  describeChatPicture,
+  describeMessagePicture,
+  isDecorativePicture,
+  isPictureMimeType,
+  isRepeatableDecoration,
+  isShownInline,
   isTrivialExtraction,
   ATTACHMENT_PART_CHARS,
   DEFAULT_MAX_SIZE_BYTES,
@@ -726,6 +732,12 @@ describe("buildAttachmentDocuments, a text that fits one document", () => {
   });
 });
 
+test("only a small picture, or one shown in a body, may be a repeated signature", () => {
+  expect(isRepeatableDecoration({ bytes: 100 * 1024 })).toBe(true);
+  expect(isRepeatableDecoration({ bytes: 100 * 1024 + 1 })).toBe(false);
+  expect(isRepeatableDecoration({ bytes: 2_000_000, inline: true })).toBe(true);
+});
+
 describe("buildMediaAttachmentDocument", () => {
   const parent: DocumentInput = {
     providerId: ProviderId("chat:maya@example.com"),
@@ -784,9 +796,34 @@ describe("buildMediaAttachmentDocument", () => {
     expect(doc.metadata.sourceUrl).toBe(parent.metadata.sourceUrl);
   });
 
-  test("inherits the parent's participants but none of its mentions", () => {
+  test("a chat's participants are mentioned, and its own mentions are left out", () => {
     const doc = buildMediaAttachmentDocument(parent, "IMG_0001.HEIC", meta);
-    expect(doc.metadata.people).toEqual([parent.metadata.people![0]]);
+    expect(doc.metadata.people).toEqual([
+      { role: "mentioned", name: "Maya Reeves", phones: ["+15550100142"] },
+    ]);
+  });
+
+  test("whoever sent or wrote the message keeps that role, the rest are mentioned", () => {
+    const people: DocumentInput["metadata"]["people"] = [
+      { role: "sender", name: "Maya Reeves", emails: ["maya@example.com"] },
+      { role: "recipient", emails: ["sarah@example.com"], isSelf: true },
+      { role: "recipient", emails: ["lena@example.com"] },
+      { role: "mentioned", emails: ["jamie@example.com"] },
+    ];
+    const mail = { ...parent, metadata: { ...parent.metadata, people } };
+    expect(buildMediaAttachmentDocument(mail, "a.jpg", meta).metadata.people).toEqual([
+      people[0],
+      { ...people[1], role: "mentioned" },
+      { ...people[2], role: "mentioned" },
+    ]);
+    // Text read from the file later gives everybody their role back.
+    const read = buildAttachmentDocument(
+      mail,
+      "a.jpg",
+      { text: "Platform 4", truncated: false },
+      meta,
+    );
+    expect(read.metadata.people).toEqual(people.slice(0, 3));
   });
 
   test("shares its externalId with the text child, so extraction replaces it in place", () => {
@@ -1074,5 +1111,106 @@ describe("attachmentDocumentIds", () => {
       "msg-1/att/abcd:1#part-2",
       "msg-1/att/abcd:1#part-3",
     ]);
+  });
+});
+
+describe("isPictureMimeType", () => {
+  test("is a picture made of pixels, whatever its parameters", () => {
+    for (const type of ["image/jpeg", "image/heic", "IMAGE/PNG", "image/png; name=a.png"]) {
+      expect(isPictureMimeType(type)).toBe(true);
+    }
+    for (const type of ["image/svg+xml", "application/pdf", "video/mp4", ""]) {
+      expect(isPictureMimeType(type)).toBe(false);
+    }
+  });
+});
+
+describe("isDecorativePicture", () => {
+  const photo = { bytes: 200_000, width: 1600, height: 1200 };
+
+  test("a photo is not, inside a message's body or outside it", () => {
+    expect(isDecorativePicture(photo)).toBe(false);
+    expect(isDecorativePicture({ ...photo, inline: true })).toBe(false);
+  });
+
+  test.each([
+    ["a tracking pixel", { bytes: 43, width: 1, height: 1 }],
+    ["a file under five kilobytes, whatever its size", { ...photo, bytes: 5 * 1024 - 1 }],
+    ["a picture with no side of 200 pixels", { bytes: 20_000, width: 199, height: 199 }],
+    ["a banner under 100 pixels high", { bytes: 20_000, width: 1200, height: 99 }],
+    ["anything that plays", { ...photo, animated: true }],
+    ["a logo-sized file in a body", { ...photo, bytes: 64 * 1024, inline: true }],
+    ["a logo-sized picture in a body", { bytes: 90_000, width: 399, height: 200, inline: true }],
+  ])("%s is", (_name, picture) => {
+    expect(isDecorativePicture(picture)).toBe(true);
+  });
+
+  test("the smallest kept picture, and one nothing could decode, are not", () => {
+    expect(isDecorativePicture({ bytes: 5 * 1024, width: 200, height: 100 })).toBe(false);
+    expect(isDecorativePicture({ bytes: 20_000 })).toBe(false);
+  });
+});
+
+describe("isShownInline", () => {
+  test("only when the body names the part", () => {
+    const html = '<p>Hello</p><img src="cid:Logo01@example.com">';
+    expect(isShownInline("<logo01@example.com>", html)).toBe(true);
+    expect(isShownInline("photo02@example.com", html)).toBe(false);
+    expect(isShownInline(undefined, html)).toBe(false);
+    expect(isShownInline("logo01@example.com", undefined)).toBe(false);
+  });
+});
+
+describe("the line that stands for a picture", () => {
+  const sent = { chat: "Marathon crew", date: "2026-03-10", time: "09:30" };
+
+  test("in a chat says who sent it, where and when", () => {
+    expect(describeChatPicture({ ...sent, isGroup: true, sender: "Maya Reeves" })).toBe(
+      "Photo sent by Maya Reeves in Marathon crew on 2026-03-10 at 09:30",
+    );
+    expect(
+      describeChatPicture({ ...sent, chat: "Maya Reeves", isGroup: false, sender: "Maya Reeves" }),
+    ).toBe("Photo sent by Maya Reeves on 2026-03-10 at 09:30");
+    expect(describeChatPicture({ ...sent, isGroup: true })).toBe(
+      "Photo sent by you to Marathon crew on 2026-03-10 at 09:30",
+    );
+  });
+
+  test("on a message names it, its people and its day, leaving out what is unknown", () => {
+    const parent = (
+      over: Pick<DocumentInput, "sourceCreatedAt" | "metadata"> = {
+        sourceCreatedAt: "",
+        metadata: {},
+      },
+    ): DocumentInput => ({
+      providerId: ProviderId("acme:maya@example.com"),
+      sourceId: SourceId("acme-mail:maya@example.com"),
+      externalId: "msg-1",
+      title: "Garden plans",
+      sourceUpdatedAt: "2026-03-10T09:30:00.000Z",
+      content: "See attached",
+      contentHash: computeContentHash("See attached"),
+      ...over,
+    });
+    expect(describeMessagePicture(parent())).toBe('Picture attached to "Garden plans"');
+    const recipient = (box: string) => ({
+      identifiers: [{ kind: "email" as const, value: `${box}@example.org` }],
+      role: "recipient" as const,
+    });
+    expect(
+      describeMessagePicture(
+        parent({
+          sourceCreatedAt: "2026-03-10T09:30:00.000Z",
+          metadata: {
+            people: [
+              { name: "Maya Reeves", role: "sender" },
+              ...["a", "b", "c", "d", "e"].map(recipient),
+            ],
+          },
+        }),
+      ),
+    ).toMatch(
+      /^Picture attached to "Garden plans" sent by Maya Reeves to a@example\.org, b@example\.org, c@example\.org and 2 more on 2026-03-10$/u,
+    );
   });
 });

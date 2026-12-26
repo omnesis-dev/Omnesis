@@ -23,7 +23,11 @@ struct DocumentDetailPreviewWrapper: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Spacing.md) {
                 if let preview = doc.preview {
-                    DocumentPreviewBanner(preview: preview)
+                    DocumentPreviewBanner(
+                        preview: preview,
+                        title: doc.title,
+                        subject: DocumentPreviewSubject(documentType: doc.documentType)
+                    )
                 }
                 HStack(alignment: .top, spacing: 10) {
                     SourceIconView(sourceId: doc.sourceId, store: store, size: 32)

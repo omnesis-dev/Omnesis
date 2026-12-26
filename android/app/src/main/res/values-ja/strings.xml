@@ -422,6 +422,7 @@
     <string name="privacy_watch_task_removed">タスクを削除しました。Watchの発火は届かなくなります。</string>
     <string name="privacy_watch_task_failed">決定を保存できませんでした。更新して、もう一度お試しください。</string>
     <string name="privacy_watch_task_portal_only">このgatewayでは、このタスクはWebポータルでのみ確認できます。ポータルでWatchを開いて確認してください。</string>
+    <string name="privacy_watch_samples">保存済みデータからの例</string>
     <string name="privacy_watch_task_open_portal">ポータルで開く</string>
     <string name="cloud_account_closed_title">Omnesisアカウントをすでにお持ちですか？</string>
     <string name="cloud_account_signup_closed">現在、Omnesisアカウントの新規受け付けは停止しています。再開の情報はomnesis.devをご確認ください。</string>
@@ -1600,6 +1601,7 @@
     <string name="source_admin_resync_already_many">%1$sはすでに同期中</string>
     <string name="source_admin_resync_paused">%1$sでソースが一時停止中。再開時に再同期します</string>
     <string name="source_admin_resync_started">再同期: %1$s</string>
+    <string name="source_admin_resync_after_sync">進行中の同期が終わると%1$sで始まります</string>
     <string name="source_admin_resync_skipped">再同期をスキップ: %1$s</string>
     <string name="source_admin_resync_queued">再同期を予約: %1$s</string>
     <string name="source_admin_resync_nothing_deleted">%1$s。何も削除されていません</string>
@@ -1891,6 +1893,102 @@
     <string name="add_source_scope_missing">このスマートフォンにはソースを管理する権限がありません。</string>
     <string name="add_source_empty_body">ここから最初のソースを追加してください。</string>
     <string name="add_source_use_different_creds">認証情報を変更</string>
+    <string name="document_picture_matched">画像で一致</string>
+    <string name="document_picture_of">%1$sの画像</string>
+    <string name="document_picture_enlarge">画像を拡大</string>
+    <string name="document_picture_close">閉じる</string>
+    <string name="image_search_unavailable">現在、画像検索は動作していません。</string>
+    <string name="image_search_remote">gatewayは小さなコピーを%1$sに送信して、検索できるようにします。</string>
+    <string name="image_search_previous_model">完了するまで、検索には以前のモデルが使われます。</string>
+    <string name="image_search_remote_recipient">gatewayは小さなコピーを%1$sに送信します。そこで%2$sが動作しています。</string>
+    <string name="image_search_no_copies">小さなコピーはまだありません。新しい画像には同期時に作成されます。以前の画像も含めるには、ソースを再同期してください。</string>
+    <string name="image_search_bytes">小さなコピーはgatewayで%1$sを使用しています。</string>
+    <string name="image_search_confirm_title">画像の小さなコピーを%1$sに送信しますか？</string>
+    <string name="image_search_confirm_body">%1$sは、Omnesisが保存しているすべての画像の小さなコピー（スマートフォンの写真、メッセージ・メール・ファイルの画像、Webページのスクリーンショットを含む）と、検索語句を受け取ります。元の画像は送信されません。</string>
+    <string name="image_search_confirm_action">コピーを送信して使用</string>
+    <string name="image_description_byline_unnamed">AIが作成しました。誤りがある場合があります。</string>
+    <string name="image_captions_unavailable">現在、画像の説明は動作していません。</string>
+    <string name="image_captions_recipient">gatewayは小さなコピーを%1$sに送信し、そこで各画像の説明が作成されます。</string>
+    <string name="resync_content_whole_source_note">%1$s。ソース全体をもう一度読み取ります</string>
+    <string name="image_description_title">画像の説明</string>
+    <string name="image_description_byline">AIが作成（%1$s）。間違っていることがあります。</string>
+    <string name="image_captions_none">小さなコピーはまだありません。新しい画像には同期時に作成されます。</string>
+    <string name="image_captions_new_only">モデルを選んだ後に届いた画像だけに説明が書かれます。</string>
+    <string name="image_captions_again">すべての説明を書き直す</string>
+    <string name="image_captions_again_title">すべての画像の説明を書き直しますか？</string>
+    <string name="image_captions_again_body">モデルが保存済みのすべての画像を読み取り、それぞれの説明を新しく書きます。時間がかかることがあり、有料サービスでは画像ごとに料金がかかります。</string>
+    <string name="image_captions_again_confirm">書き直す</string>
+    <string name="image_captions_confirm_title">画像の説明に%1$sを使いますか？</string>
+    <string name="image_captions_confirm_body">%1$sは、スマートフォンの写真やメッセージ・メール・ファイルの画像を含む、あなたの画像の小さなコピーを受け取ります。元の画像は送信されません。</string>
+    <string name="image_captions_written">各画像の説明が書かれ、このgatewayに保存されます。</string>
+    <string name="image_captions_by_ai">説明はAIが書いたもので、間違っていることがあります。常にその旨が表示されます。</string>
+    <string name="image_captions_existing_toggle">既存の画像の説明も書く</string>
+    <string name="image_captions_existing_hint">オフの場合は、新しい画像だけに説明が書かれます。</string>
+    <string name="image_captions_use">このモデルを使う</string>
+    <string name="older_pictures_title">以前の画像</string>
+    <string name="older_pictures_intro">新しい画像は対象になっています。以前の画像は、ソースごとに取得し直す必要があります。</string>
+    <string name="older_pictures_include">以前の画像を含める</string>
+    <string name="older_pictures_whole_source">ソース全体を読み直します。時間がかかることがあります。</string>
+    <string name="older_pictures_may_miss">サービス側にもう残っていない画像は取得できません。</string>
+    <string name="older_pictures_may_miss_inline">メッセージの本文中に配置された画像は、取得できないことがあります。</string>
+    <string name="older_pictures_paused">ソースは一時停止中です。再開すると続きます。</string>
+    <string name="resync_content_may_miss">サービス側にもう残っていないファイルは取得できません。</string>
+    <string name="older_pictures_nothing_deleted">何も削除されません。取得できなくなったものについては、Omnesisがすでに読み取った内容が残ります。</string>
+    <string name="older_pictures_phones">スマートフォンの写真は、そのスマートフォンで「写っているもので写真を探す」をオンにすると、自動的に追加されます。</string>
+    <string name="older_pictures_waiting">開始を待っています</string>
+    <string name="older_pictures_failed">途中で停止しました。取得済みのものは残ります。</string>
+    <string name="older_pictures_stop">停止</string>
+    <string name="resync_content_pictures">画像のみ</string>
+    <string name="resync_content_pdfs">PDFのみ</string>
+    <string name="resync_content_pictures_body">%1$sの画像を読み直し、足りないものを追加します。</string>
+    <string name="resync_content_pdfs_body">%1$sのPDFを読み直し、足りないテキストを追加します。</string>
+    <plurals name="image_captions_existing">
+        <item quantity="other">gatewayにはすでに%1$s枚の画像が保存されています。</item>
+    </plurals>
+    <string name="image_captions_again_progress">説明を書き直しています：%2$s枚中%1$s枚完了</string>
+    <string name="image_captions_again_keeps">新しい説明ができるまで、各画像の以前の説明がそのまま使われます。</string>
+    <plurals name="image_captions_describing">
+        <item quantity="other">%2$s枚中%1$s枚の説明を作成済み</item>
+    </plurals>
+    <plurals name="image_captions_ready">
+        <item quantity="other">%1$s枚の画像の説明を作成済み</item>
+    </plurals>
+    <plurals name="image_captions_nothing">
+        <item quantity="other">%1$s枚の画像については、モデルから説明することがありませんでした。</item>
+    </plurals>
+    <plurals name="image_captions_failed">
+        <item quantity="other">モデルは%1$s枚の画像の説明を書けませんでした。</item>
+    </plurals>
+    <plurals name="older_pictures_running">
+        <item quantity="other">%1$s枚を確認、%2$s枚を追加</item>
+    </plurals>
+    <plurals name="older_pictures_unreadable">
+        <item quantity="other">%1$s枚の画像を取得できませんでした。</item>
+    </plurals>
+    <plurals name="older_pictures_done">
+        <item quantity="other">完了しました。%1$s枚の画像を追加しました。</item>
+    </plurals>
+    <plurals name="image_captions_kept">
+        <item quantity="other">%1$s枚の画像を保存しています。説明を作成するモデルを選択してください。</item>
+    </plurals>
+    <plurals name="image_search_indexing">
+        <item quantity="other">gateway上で、すべてのソースの画像%2$s枚中%1$s枚を検索できます</item>
+    </plurals>
+    <plurals name="image_search_ready">
+        <item quantity="other">gateway上で、すべてのソースの画像%1$s枚を検索できます</item>
+    </plurals>
+    <plurals name="image_search_kept">
+        <item quantity="other">%1$s枚の小さなコピーを保存しています。検索するにはモデルを選択してください。</item>
+    </plurals>
+    <plurals name="image_search_failed">
+        <item quantity="other">モデルは%1$s枚の画像を読み取れませんでした。</item>
+    </plurals>
+    <plurals name="search_pictures_match">
+        <item quantity="other">%1$s件の画像が一致</item>
+    </plurals>
+    <string name="search_pictures_show_only">画像だけを表示</string>
+    <string name="search_pictures_only">画像だけを表示しています</string>
+    <string name="search_pictures_show_all">すべての結果を表示</string>
     <string name="source_admin_details">詳細</string>
     <string name="source_admin_device_offline">オフライン</string>
     <string name="source_admin_detach_shared_details">実行時に各デバイスが自分のデータを別々に持つ設定になっていた場合、このデバイスが送ったデータは削除されます。</string>

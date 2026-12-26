@@ -14,6 +14,8 @@ enum ModelsPreviewData {
             icon: "binary",
             section: "core"
         ),
+        imageSearchCapability,
+        imageDescriptionsCapability,
         CapabilityMeta(
             role: "agent",
             title: "Agent",
@@ -191,6 +193,13 @@ enum ModelsPreviewData {
                 available: true,
                 configured: true
             ),
+            "image-embedder": ModelDisplay(
+                providerId: "http",
+                providerLabel: "vLLM",
+                modelName: "qwen3-vl-embedding-2b",
+                available: true,
+                configured: true
+            ),
             "agent": ModelDisplay(
                 providerId: "openai",
                 providerLabel: "OpenAI",
@@ -263,7 +272,7 @@ enum ModelsPreviewData {
                     models: ["dots-ocr", "llama-vision-8b"],
                     modelRoles: [
                         "dots-ocr": ["ocr"],
-                        "llama-vision-8b": ["ocr", "agent", "privacy-reviewer"],
+                        "llama-vision-8b": ["ocr", "agent", "privacy-reviewer", "image-captioner"],
                     ],
                     hasApiKey: false
                 ),
@@ -271,10 +280,11 @@ enum ModelsPreviewData {
                     type: "http",
                     status: "ok",
                     url: "http://example.local:8000/v1",
-                    models: ["llama-3.3-70b", "qwen-embed-0.6b"],
+                    models: ["llama-3.3-70b", "qwen-embed-0.6b", "qwen3-vl-embedding-2b"],
                     modelRoles: [
                         "llama-3.3-70b": ["agent", "privacy-reviewer"],
                         "qwen-embed-0.6b": ["embedder"],
+                        "qwen3-vl-embedding-2b": ["embedder", "image-embedder"],
                     ],
                     hasApiKey: false
                 ),
@@ -301,9 +311,11 @@ enum ModelsPreviewData {
             ),
             assignments: [
                 "embedder": ResolvedAssignment(kind: "local", available: true),
+                "image-embedder": ResolvedAssignment(kind: "http", available: true, model: "qwen3-vl-embedding-2b"),
                 "agent": ResolvedAssignment(kind: "http", available: true),
                 "privacy-reviewer": ResolvedAssignment(kind: "codex", available: true),
                 "transcriber": ResolvedAssignment(kind: "unresolved"),
+                "image-captioner": ResolvedAssignment(kind: "unresolved"),
                 "ocr": ResolvedAssignment(kind: "http", available: false, reason: "Backend unreachable"),
                 "decision": ResolvedAssignment(kind: "typesafe", available: true, model: "jev-example", hasApiKey: true),
             ]
@@ -414,6 +426,31 @@ enum ModelsPreviewData {
             ),
         ]
     }
+}
+
+@available(iOS 17.0, *)
+extension ModelsPreviewData {
+    static let imageSearchCapability = CapabilityMeta(
+        role: "image-embedder",
+        title: "Image search",
+        description: """
+        Finds photos and picture attachments by what they show. Reads the small copies your gateway keeps, with a model that \
+        understands both pictures and words. Text search works the same with or without it.
+        """,
+        icon: "image",
+        section: "core"
+    )
+
+    static let imageDescriptionsCapability = CapabilityMeta(
+        role: "image-captioner",
+        title: "Image descriptions",
+        description: """
+        Writes a short description of each photo and picture attachment, so text search and the assistant can use what it \
+        shows. Reads the small copies your gateway keeps, with a chat model that understands pictures.
+        """,
+        icon: "captions",
+        section: "core"
+    )
 }
 
 @available(iOS 17.0, *)

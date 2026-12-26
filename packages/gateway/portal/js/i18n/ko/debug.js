@@ -669,5 +669,6 @@ export const debug = {
   "debug.cognition.ledgerRun": "실행 ",
   "debug.cognition.loadMoreLedgerEntries": "원장 항목 더 불러오기",
   "debug.cognition.filterAllKinds": "모든 종류",
-  "debug.cognition.provenanceNotRecorded": "기록 없음 — 실행 귀속 기능 이전 항목입니다({runId})"
+  "debug.cognition.provenanceNotRecorded": "기록 없음 — 실행 귀속 기능 이전 항목입니다({runId})",
+  "debug.pipeline.stageImage": "이미지",
 };

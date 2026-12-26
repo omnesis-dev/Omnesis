@@ -23,6 +23,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -30,6 +31,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -38,7 +40,9 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import dev.omnesis.android.designsystem.components.AuthoritativeSyncStatus
 import dev.omnesis.android.designsystem.components.MembershipRefusalNotice
 import dev.omnesis.android.designsystem.components.OmnesisCard
@@ -50,10 +54,13 @@ import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.designsystem.theme.OmnesisTheme
 import dev.omnesis.android.feature.photos.PhotosAccess
 import dev.omnesis.android.feature.photos.PhotosSyncCoordinator
-import dev.omnesis.android.feature.photos.setup.PhotosSetupCopy
+import dev.omnesis.android.feature.photos.R
+import dev.omnesis.android.feature.photos.setup.photosWhatsSent
+import dev.omnesis.android.setup.ui.LocalOpenModels
 import dev.omnesis.android.setup.ui.LocalOpenPhoneSetupStep
 import dev.omnesis.android.setup.ui.SourceSettings
 import dev.omnesis.android.setup.ui.openAppDetailsSettings
+import kotlinx.coroutines.delay
 
 /**
  * The "Photos" block of the app's Settings page. Disabled -> a set-up card
@@ -65,9 +72,20 @@ fun PhotosSettingsSection(vm: PhotosViewModel = hiltViewModel()) {
     val state by vm.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val openSetupStep = LocalOpenPhoneSetupStep.current
+    val openModels = LocalOpenModels.current
     // Re-read the permission grant on every RESUME — the user may have just
     // returned from the system Settings app after granting/revoking it there.
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.refresh() }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val following = state.copiesEnabled || state.copiesDeletionPending
+    LaunchedEffect(lifecycle, following) {
+        if (following) lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                delay(COPIES_REFRESH_MS)
+                vm.refreshCopies()
+            }
+        }
+    }
 
     val permanentlyDenied = !state.hasPermission && state.permissionPermanentlyDenied
 
@@ -79,8 +97,12 @@ fun PhotosSettingsSection(vm: PhotosViewModel = hiltViewModel()) {
         onSyncNow = vm::syncNow,
         onOpenAppSettings = { openAppDetailsSettings(context) },
         onDisable = vm::disable,
+        copies = PhotoCopiesActions(turnOn = vm::turnOnCopies, turnOff = vm::turnOffCopies, openModels = openModels),
     )
 }
+
+/** How often a visible page re-reads how the small copies stand. */
+private const val COPIES_REFRESH_MS = 15_000L
 
 /** Stateless body, split out so previews and screenshots can drive every state. */
 @Composable
@@ -92,21 +114,34 @@ fun PhotosSettingsSectionContent(
     onDisable: () -> Unit,
     permanentlyDenied: Boolean = false,
     showDetails: Boolean = false,
+    copies: PhotoCopiesActions = PhotoCopiesActions(),
 ) {
+    // A gateway that takes no small copies leaves nothing to say about them.
+    val copiesKnown = state.imageSearch != null || state.copiesEnabled
     SourceSettings(
         title = "Photos", enabled = state.enabled,
         syncing = state.syncing,
         pass = state.pass,
         onEnable = onSetUp, onDisable = onDisable, onSync = onSyncNow,
-        copy = PhotosSetupCopy, howItWorks = "Screenshots and photos are analyzed on-device. Only extracted text and metadata reach your gateway, never images. Place names may use your phone’s location service. The library processes gradually: screenshots, recent photos, then the rest.", showDetails = showDetails,
+        copy = photosWhatsSent(offered = copiesKnown, on = state.copiesEnabled),
+        howItWorks = stringResource(if (copiesKnown) R.string.photos_how_it_works else R.string.photos_how_it_works_without_copies),
+        showDetails = showDetails,
+        stopNote = when {
+            state.copiesEnabled -> stringResource(R.string.photos_copies_stop_note)
+            state.copiesMayExist && !state.copiesDeletionPending -> stringResource(R.string.photos_copies_stop_note_off)
+            else -> null
+        },
         attention = state.membershipRefusal ?: state.membershipPending,
         status = { StatusRow(state) },
         controls = {
             state.membershipRefusal?.let { MembershipRefusalNotice(it) }
             state.membershipPending?.let { MembershipRefusalNotice(it) }
-            if (state.enabled) StatusCard(state, onOpenAppSettings)
-            else if (permanentlyDenied) PermanentlyDeniedCard(onOpenAppSettings)
-
+            if (state.enabled) {
+                StatusCard(state, onOpenAppSettings)
+            } else if (permanentlyDenied) {
+                PermanentlyDeniedCard(onOpenAppSettings)
+            }
+            PhotoCopiesCard(state, copies)
         },
     )
 }

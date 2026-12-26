@@ -5,6 +5,7 @@ import { sourcePermissionsRequestSchema } from "@omnesis/core";
 import { z } from "zod";
 import {
   buildPage,
+  isResyncContent,
   SourceId,
   tryAccountId,
   tryDeviceId,
@@ -77,6 +78,7 @@ import type { AppEnv, RouteApp } from "../types.js";
  *   DELETE /admin/sources/:id
  *   POST   /admin/sources/:id/sync
  *   POST   /admin/sources/:id/resync
+ *   POST   /admin/sources/:id/content-passes/:content/cancel
  *   POST   /admin/sync-now
  *   GET    /admin/sources/:id/legacy-rows
  *   POST   /admin/sources/:id/legacy-rows
@@ -745,11 +747,25 @@ export function mountSourceRoutes(app: RouteApp, deps: AdminRoutesDeps): void {
     async (c) => {
       const id = SourceId(c.req.param("id"));
       assertMutableSource(id);
-      const { deviceId, mode } = c.req.valid("json");
-      const result = await sourceService.resync(id, deviceId, mode ?? "from-scratch");
+      const { deviceId, mode, content } = c.req.valid("json");
+      const result = await sourceService.resync(id, deviceId, mode ?? "from-scratch", content);
       return c.json({ ok: true, ...result });
     },
   );
+
+  // Stop a content pass (a resync limited to pictures or PDFs). What it
+  // already stored stays, and pictures are offered again.
+  app.post("/admin/sources/:id/content-passes/:content/cancel", scope.admin(), async (c) => {
+    const id = SourceId(c.req.param("id"));
+    assertMutableSource(id);
+    const content = c.req.param("content");
+    if (!isResyncContent(content)) throw new NotFoundError(`no content "${content}"`);
+    return c.json({
+      ok: true,
+      content,
+      cancelled: await sourceService.cancelContentPass(id, content),
+    });
+  });
 
   // ── Legacy rows no account has claimed ──
   // A table several accounts of one source type share can hold rows written

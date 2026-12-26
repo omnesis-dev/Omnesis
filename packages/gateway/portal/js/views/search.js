@@ -19,6 +19,7 @@ import {
 import { SearchSourcePicker } from "../components/search-source-picker.js";
 import { Loading } from "../components/loading.js";
 import { ResultCard } from "../components/result-card.js";
+import { ImageMatchBar } from "../components/image-match-bar.js";
 import { FacetPanel } from "../components/facets.js";
 import { PipelineDebug } from "../components/pipeline-debug.js";
 import { IndexerWarmingCard } from "../components/indexer-warming-card.js";
@@ -61,6 +62,9 @@ function loadSearchCache() {
   }
 }
 
+/** The most picture matches the gateway counts, so all of them fit one page. */
+const MOST_IMAGE_MATCHES = 50;
+
 function clearSearchCache() {
   sessionStorage.removeItem(SEARCH_CACHE_KEY);
 }
@@ -70,25 +74,30 @@ function clearSearchCache() {
  * the address bar can be shared or bookmarked. Only the search page's own
  * address carries a query; other paths this view answers keep theirs.
  */
-function syncQueryToUrl(text) {
+function syncQueryToUrl(text, imagesOnly = false) {
   if (typeof location === "undefined") return;
   if (location.pathname !== "/portal/search" && location.pathname !== "/portal/search/") return;
-  const path = text ? `/portal/search?q=${encodeURIComponent(text)}` : "/portal/search";
+  const path = text
+    ? `/portal/search?q=${encodeURIComponent(text)}${imagesOnly ? "&images=1" : ""}`
+    : "/portal/search";
   if (location.pathname + location.search !== path) replaceUrl(path);
 }
 
 /**
  * The search page. `initialQuery` comes from the URL (`/portal/search?q=…`),
- * so a link can open the page on a search; each completed search is written
+ * so a link can open the page on a search, and `initialImagesOnly` from its
+ * `images=1`, which keeps only picture matches; each completed search is written
  * back to the URL, which then always names what the page shows.
  */
-export function SearchView({ initialQuery = "" } = {}) {
+export function SearchView({ initialQuery = "", initialImagesOnly = false } = {}) {
   const cached = loadSearchCache();
 
   const [query, setQuery] = useState(initialQuery || cached?.query || "");
   const [verbose, setVerbose] = useState(cached?.verbose || false);
   const [results, setResults] = useState(cached?.results || null);
   const [response, setResponse] = useState(cached?.response || null);
+  // Whether the results shown are the picture matches alone.
+  const [imagesOnly, setImagesOnly] = useState(cached?.imagesOnly || false);
   const [peopleByDoc, setPeopleByDoc] = useState({});
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
@@ -115,10 +124,10 @@ export function SearchView({ initialQuery = "" } = {}) {
   const inputRef = useRef(null);
 
   // The unmount snapshot reads the latest committed search state.
-  const stateRef = useRef({ query, verbose, results, response });
+  const stateRef = useRef({ query, verbose, results, response, imagesOnly });
   useLayoutEffect(() => {
-    stateRef.current = { query, verbose, results, response };
-  }, [query, verbose, results, response]);
+    stateRef.current = { query, verbose, results, response, imagesOnly };
+  }, [query, verbose, results, response, imagesOnly]);
 
   // Pick corpus-anchored example values once at mount. Best-effort:
   // any failure leaves `exampleAnchors` null and the help block falls
@@ -181,12 +190,12 @@ export function SearchView({ initialQuery = "" } = {}) {
       searchSequence.current++;
       const s = stateRef.current;
       if (s.results) {
-        saveSearchCache({ query: s.query, verbose: s.verbose, results: s.results, response: s.response, scrollY: window.scrollY });
+        saveSearchCache({ query: s.query, verbose: s.verbose, results: s.results, response: s.response, imagesOnly: s.imagesOnly, scrollY: window.scrollY });
       }
     };
   }, []);
 
-  const doSearch = useCallback(async (text, v) => {
+  const doSearch = useCallback(async (text, v, picturesOnly = false) => {
     if (!text.trim()) return;
     const sequence = ++searchSequence.current;
     setLoading(true);
@@ -201,14 +210,15 @@ export function SearchView({ initialQuery = "" } = {}) {
       .then((current) => { if (sequence === searchSequence.current) setReadiness(current); })
       .catch(() => {});
     try {
-      const res = await search(text, { verbose: v });
+      const res = await search(text, { verbose: v, ...(picturesOnly ? { imagesOnly: true, limit: MOST_IMAGE_MATCHES } : {}) });
       if (sequence !== searchSequence.current) return;
       setResponse(res);
       setResults(res.results || []);
+      setImagesOnly(picturesOnly);
       setCompletedQuery(text);
-      syncQueryToUrl(text);
+      syncQueryToUrl(text, picturesOnly);
       setPeopleByDoc({});
-      saveSearchCache({ query: text, verbose: v, results: res.results || [], response: res, scrollY: 0 });
+      saveSearchCache({ query: text, verbose: v, results: res.results || [], response: res, imagesOnly: picturesOnly, scrollY: 0 });
       const ids = (res.results || []).map((x) => x.documentId).filter(Boolean);
       if (ids.length > 0) {
         getDocumentsPeopleBulk(ids)
@@ -238,10 +248,12 @@ export function SearchView({ initialQuery = "" } = {}) {
   // A query in the URL that the page does not already show is searched, on
   // arrival and when a link changes it while the page is open.
   useEffect(() => {
-    if (!initialQuery || initialQuery === stateRef.current.response?.query?.original) return;
+    const shown = stateRef.current;
+    if (!initialQuery) return;
+    if (initialQuery === shown.response?.query?.original && initialImagesOnly === shown.imagesOnly) return;
     setQuery(initialQuery);
-    doSearch(initialQuery, stateRef.current.verbose);
-  }, [initialQuery]);
+    doSearch(initialQuery, shown.verbose, initialImagesOnly);
+  }, [initialQuery, initialImagesOnly]);
 
   // Diagnostic context is never cached. A capability change or a newer search
   // invalidates the in-flight response before it can attach to another query.
@@ -278,7 +290,8 @@ export function SearchView({ initialQuery = "" } = {}) {
 
   function handleSubmit(e) {
     e.preventDefault();
-    doSearch(query, verbose);
+    // Other words are a new search, which starts from every kind of result.
+    doSearch(query, verbose, imagesOnly && query === completedQuery);
   }
 
   // A chip edits the query text. With a blank query it only sets the token,
@@ -297,7 +310,7 @@ export function SearchView({ initialQuery = "" } = {}) {
       clearSearchCache();
       syncQueryToUrl("");
     } else if (query.trim()) {
-      doSearch(next, verbose);
+      doSearch(next, verbose, imagesOnly);
     }
   }
 
@@ -305,7 +318,7 @@ export function SearchView({ initialQuery = "" } = {}) {
     const prefix = filterType === "type" ? "type:" : "source:";
     const newQuery = `${query.trim()} ${prefix}${value}`;
     setQuery(newQuery);
-    doSearch(newQuery, verbose);
+    doSearch(newQuery, verbose, imagesOnly);
   }
 
   // Readiness polling. Only runs while the worker is not yet ready —
@@ -381,13 +394,19 @@ export function SearchView({ initialQuery = "" } = {}) {
         <div class="search-error" role="alert">
           <div class="search-error-title">${t("content.search.failedTitle")}</div>
           <div class="search-error-message">${error}</div>
-          <button class="search-error-retry" onClick=${() => doSearch(query, verbose)}>
+          <button class="search-error-retry" onClick=${() => doSearch(query, verbose, imagesOnly)}>
             ${t("content.search.retry")}
           </button>
         </div>
       `}
 
       ${loading && html`<${Loading} label=${null} />`}
+
+      ${!loading && !error && hasSearched && html`<${ImageMatchBar}
+        response=${response}
+        imagesOnly=${imagesOnly}
+        onChange=${(next) => { setQuery(completedQuery ?? query); doSearch(completedQuery ?? query, verbose, next); }}
+      />`}
 
       ${!loading && !error && hasSearched && results.length === 0 && html`
         <div class="empty-state">

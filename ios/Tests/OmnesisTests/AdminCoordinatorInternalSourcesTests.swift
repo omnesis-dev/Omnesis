@@ -60,7 +60,7 @@ final class AdminCoordinatorInternalSourcesTests: XCTestCase {
         let actions: [() async throws -> Void] = [
             { try await coord.triggerSync(sourceId: "example-internal") },
             { try await coord.setEnabled(sourceId: "example-internal", enabled: false) },
-            { try await coord.resync(sourceId: "example-internal", mode: .fromScratch) },
+            { try await coord.resync(sourceId: "example-internal", SourceResyncRequest(mode: .fromScratch)) },
             { try await coord.removeSource(sourceId: "example-internal") },
         ]
         for action in actions {
