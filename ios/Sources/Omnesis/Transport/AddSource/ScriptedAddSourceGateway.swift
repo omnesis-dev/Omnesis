@@ -19,6 +19,8 @@ final class ScriptedAddSourceGateway: AddSourceGateway, @unchecked Sendable {
     var failures: [String: Error] = [:]
     /// Runs inside `startSignIn`, before the flow id is handed back.
     var whileStarting: (@MainActor () -> Void)?
+    /// Runs inside `signIn`, while the gateway is still answering.
+    var whileReading: (@MainActor () -> Void)?
     private(set) var calls: [String] = []
     private(set) var signInRequests: [SignInRequest] = []
     private(set) var added: [AddSourceRequest] = []
@@ -98,19 +100,20 @@ final class ScriptedAddSourceGateway: AddSourceGateway, @unchecked Sendable {
         signInRequests.append(request)
         try call("start")
         whileStarting?()
-        return "flow-1"
+        return "flow-\(signInRequests.count)"
     }
 
     @MainActor
     func signIn(flowId: String) async throws -> SignInRecord {
         try call("read")
+        whileReading?()
         let record = records.count > 1 ? records.removeFirst() : records.first
         return try record?.get() ?? SignInRecord(state: "starting")
     }
 
     @MainActor
-    func sendSignInCode(flowId: String, code: String) async throws {
-        try call("code", code)
+    func sendSignInCode(flowId: String, code: String, scope: String?) async throws {
+        try call("code", [code, scope].compactMap { $0 }.joined(separator: " "))
     }
 
     @MainActor
@@ -124,8 +127,8 @@ final class ScriptedAddSourceGateway: AddSourceGateway, @unchecked Sendable {
     }
 
     @MainActor
-    func cancelSignIn(flowId: String) async throws {
-        try call("cancel", flowId)
+    func cancelSignIn(flowId: String, reason: SignInCancelReason?) async throws {
+        try call("cancel", reason.map { "\(flowId) \($0.rawValue)" } ?? flowId)
     }
 
     @MainActor

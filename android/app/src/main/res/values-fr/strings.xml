@@ -1894,6 +1894,13 @@
     <string name="add_source_reconnecting">Omnesis est injoignable pour le moment. Cet écran continue d’essayer.</string>
     <string name="add_source_open_sign_in">Ouvrir la page de connexion</string>
     <string name="add_source_return_here">Revenez ici ensuite. Cet écran continue tout seul.</string>
+    <string name="add_source_comes_back">Une fois connecté, ce téléphone vous ramène ici.</string>
+    <string name="add_source_declined">Vous avez refusé la connexion, rien n’a donc été connecté.</string>
+    <string name="add_source_refused_by_provider">Le fournisseur a mis fin à la connexion sans donner accès.</string>
+    <string name="sign_in_page_done_title">Retour à Omnesis</string>
+    <string name="sign_in_page_done">Omnesis a reçu la connexion et la finalise. Vous pouvez fermer cette page.</string>
+    <string name="sign_in_page_refused_title">Non connecté</string>
+    <string name="sign_in_page_refused">Rien n’a été connecté. Vous pouvez fermer cette page et revenir à Omnesis.</string>
     <string name="add_source_loopback_screen_waits">La dernière page de cette connexion ne se charge que sur %1$s. Ouvrez ce lien là-bas dans n’importe quel navigateur. Cet écran attend et continue tout seul.</string>
     <string name="add_source_loopback_waiting">En attente de la connexion sur %1$s…</string>
     <string name="add_source_share_link">Partager le lien</string>
@@ -1920,6 +1927,8 @@
     <string name="add_source_more_sources">Autres sources</string>
     <string name="add_source_move_instead">La déplacer vers un autre ordinateur</string>
     <string name="add_source_not_back">Pas de retour automatique ?</string>
+    <string name="add_source_other_way">Se connecter autrement</string>
+    <string name="add_source_other_way_body">Si la page ne s’ouvre pas ou si le fournisseur refuse la connexion, essayez autrement.</string>
     <string name="add_source_now_shared">Un autre ordinateur peut maintenant lire %1$s.</string>
     <string name="source_detail_sync_now">Synchroniser maintenant</string>
     <string name="source_detail_recent_items">Éléments récents</string>

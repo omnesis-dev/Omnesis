@@ -1,0 +1,40 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- Copyright (c) 2026 Adrien Conrath -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Omnesis sign-in</title>
+    <link rel="stylesheet" href="page.css" />
+    <script type="module" src="page.js"></script>
+  </head>
+  <body>
+    <main>
+      <section id="bad-link" hidden>
+        <h1>Start from Omnesis</h1>
+        <p>
+          This page only passes a sign-in back to your own Omnesis. Open Omnesis and start the
+          sign-in there.
+        </p>
+      </section>
+      <section id="continue-section" hidden>
+        <h1>Going back to Omnesis</h1>
+        <p>If nothing happens, <a id="continue" href="./">open Omnesis</a>.</p>
+      </section>
+      <section id="lost" hidden>
+        <h1>Paste this address into Omnesis</h1>
+        <p>
+          The sign-in worked, but it did not begin in this browser, so this page does not know where
+          your Omnesis is. Copy the address below and paste it where Omnesis asks for it.
+        </p>
+        <textarea id="address" readonly aria-label="Address to copy"></textarea>
+        <button id="copy" type="button">Copy the address</button>
+      </section>
+      <noscript>
+        <h1>This page needs JavaScript</h1>
+        <p>Turn it on for this page, then start the sign-in again from Omnesis.</p>
+      </noscript>
+    </main>
+  </body>
+</html>

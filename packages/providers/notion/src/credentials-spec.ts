@@ -23,6 +23,7 @@ import type { ProviderCredentialsSpec } from "@omnesis/core";
 export const notionCredentialsSpec: ProviderCredentialsSpec = {
   fileKey: "notion",
   required: true,
+  returnAddresses: { localhost: "http://localhost:3002/oauth2callback", takes: "list" },
   fields: [
     {
       name: "client_id",
@@ -59,8 +60,11 @@ export const notionCredentialsSpec: ProviderCredentialsSpec = {
         kind: "instruction",
         title: "Configure the integration",
         body:
-          "Add a name + workspace, then under **OAuth Domain & URIs**, add:\n" +
-          "  • Redirect URI: `http://localhost:3002/oauth2callback`\n\n" +
+          "Add a name + workspace, then under **OAuth Domain & URIs**, add every " +
+          "redirect URI in this list:\n" +
+          "{returnAddresses}\n\n" +
+          "They are the places Notion may send you back to after you sign in. Omnesis picks the " +
+          "one that works from the browser you are using, so add them all.\n\n" +
           "Set the **Capabilities** scopes to read content, read user info " +
           "(without email is fine).",
       },

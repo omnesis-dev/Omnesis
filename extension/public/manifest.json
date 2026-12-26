@@ -15,6 +15,7 @@
     "contextMenus",
     "sidePanel",
     "tabs",
+    "webNavigation",
     "favicon",
     "search"
   ],

@@ -130,6 +130,7 @@ async function main(): Promise<never> {
   const flowId = await stdinReceiver.flowId();
   const rawReauthAccountId = await stdinReceiver.accountId();
   const publicBaseUrl = await stdinReceiver.publicBaseUrl();
+  const returnChoice = await stdinReceiver.returnChoice();
   // What the client that started this flow says it can draw. A client that says
   // nothing gets only the redirect and QR kinds the legacy protocol can carry.
   const declaredRenders = await stdinReceiver.renders();
@@ -208,6 +209,7 @@ async function main(): Promise<never> {
       flowId: flowId ?? "",
       reauthAccountId,
       publicBaseUrl,
+      returnChoice,
       configDir,
       providerDir,
       // Whatever a client of the older shape collected up front: the credential

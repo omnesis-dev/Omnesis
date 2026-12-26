@@ -2364,10 +2364,11 @@
       "paths": [
         "android/AGENTS.md",
         "android/CLAUDE.md",
-        "android/app/src/androidTest/kotlin/dev/omnesis/android/journeys/JourneyGateway.kt",
+        "android/app/src/testing/kotlin/dev/omnesis/android/journeys/JourneyGateway.kt",
         "android/core-pairing/src/test/kotlin/dev/omnesis/android/pairing/PairingPayloadTest.kt",
         "android/core-transport/src/main/kotlin/dev/omnesis/android/transport/tls/LeafCertPinner.kt",
         "docs/mobile-journeys.md",
+        "scripts/ci/android-sign-in-e2e.sh",
         "scripts/run-mobile-journeys.sh"
       ],
       "reason": "reviewed existing fixture"

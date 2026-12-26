@@ -3,6 +3,7 @@
 
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -69,7 +70,10 @@ async function makeConfigDir(): Promise<string> {
 }
 
 /** A config dir holding an OAuth client whose redirect lands on `port`. */
-async function configDirWithClient(port: number): Promise<string> {
+async function configDirWithClient(
+  port: number,
+  extra: Record<string, string> = {},
+): Promise<string> {
   const dir = await makeConfigDir();
   await writeFile(
     join(dir, "google-credentials.json"),
@@ -77,6 +81,7 @@ async function configDirWithClient(port: number): Promise<string> {
       client_id: "123456789012-abc.apps.googleusercontent.com",
       client_secret: "GOCSPX-not-a-real-secret",
       redirect_uri: `http://127.0.0.1:${port}/oauth2callback`,
+      ...extra,
     }),
   );
   return dir;
@@ -118,6 +123,7 @@ interface ScriptedSession {
 function scriptedSession(options: {
   configDir: string;
   accountId?: string;
+  returnTo?: AuthSession["returnTo"];
   answer?: (challenge: AskableChallenge) => Promise<Record<string, unknown>>;
 }): ScriptedSession {
   const shown: AuthChallenge[] = [];
@@ -126,6 +132,7 @@ function scriptedSession(options: {
     reason: options.accountId ? "reauthenticate" : "connect",
     flowId: "flow-1",
     accountId: options.accountId,
+    returnTo: options.returnTo,
     supplied: {},
     host: {
       log: createLogger("test:google"),
@@ -259,6 +266,32 @@ describe("parseOAuthCallbackUrl", () => {
 });
 
 describe("Google authenticate", () => {
+  test("ends on the sign-in page the host chose, with a verifier only this process holds", async () => {
+    const page = "https://signin.example.com/return";
+    const { port, release } = await occupiedPort();
+    try {
+      const { session, asked } = scriptedSession({
+        // The port is held throughout: this route listens on nothing.
+        configDir: await configDirWithClient(port),
+        returnTo: { via: "page", page },
+        answer: async () => ({ code: "page-code" }),
+      });
+
+      await authenticateWith(session);
+
+      expect(asked[0]).toMatchObject({ kind: "redirect", via: "page", page });
+      const { searchParams } = new URL((asked[0] as { url: string }).url);
+      expect(searchParams.get("state")).toBe("flow-1");
+      expect(searchParams.get("code_challenge_method")).toBe("S256");
+      const { codeVerifier } = gapi.getToken.mock.calls[0]![0] as { codeVerifier: string };
+      expect(searchParams.get("code_challenge")).toBe(
+        createHash("sha256").update(codeVerifier).digest("base64url"),
+      );
+    } finally {
+      await release();
+    }
+  });
+
   test.each([undefined, "0.0.0.0"])(
     "the browser redirect reaches the held listener (bind override: %s)",
     async (bindHost) => {
@@ -286,7 +319,10 @@ describe("Google authenticate", () => {
       expect(asked).toHaveLength(1);
       expect(asked[0]).toMatchObject({ kind: "redirect", via: "loopback" });
       expect(shown.map((c) => c.kind)).toContain("wait");
-      expect(gapi.getToken).toHaveBeenCalledWith("browser-code");
+      expect(gapi.getToken).toHaveBeenCalledWith({
+        code: "browser-code",
+        codeVerifier: expect.any(String),
+      });
       expect(result.accounts).toEqual([
         { accountId: ACCOUNT, state: { status: "connected", scopes: SCOPES } },
       ]);
@@ -310,7 +346,10 @@ describe("Google authenticate", () => {
       return await authenticateWith(session, {});
     });
 
-    expect(gapi.getToken).toHaveBeenCalledWith("pasted-code");
+    expect(gapi.getToken).toHaveBeenCalledWith({
+      code: "pasted-code",
+      codeVerifier: expect.any(String),
+    });
     expect(result.accounts[0].accountId).toBe(ACCOUNT);
   });
 

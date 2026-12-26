@@ -62,6 +62,7 @@
           "views/credentials-wizard.js",
           "views/reauth-*.js",
           "components/auth-flow.js",
+          "lib/sign-in-bridge.js",
           "components/setup-markdown.js",
           "components/source-setup-guide.js",
           "components/native-widget-host.js"
@@ -74,7 +75,8 @@
         "macos": [
           "OmnesisDesktop/AddSourcePage.swift",
           "OmnesisDesktop/SourceFlow*.swift",
-          "OmnesisDesktop/SourceWidgetView.swift"
+          "OmnesisDesktop/SourceWidgetView.swift",
+          "DesktopCore/SignIn*.swift"
         ],
         "linux-windows": [
           "screens/sources/add.ts",

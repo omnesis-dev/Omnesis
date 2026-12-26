@@ -85,6 +85,7 @@ export const sources = {
   "sources.settings.changedElsewhere": "Queste impostazioni sono cambiate da quando le hai aperte. Sono mostrati i valori attuali; salva di nuovo per applicare le tue modifiche.",
 
   "sources.creds.required": "{label} è obbligatorio",
+  "sources.creds.optional": "{label} (facoltativo)",
   "sources.creds.invalidFormat": "{label} ha un formato non valido",
   "sources.creds.estMinutes": { one: "Tempo stimato: ~{count} minuto.", other: "Tempo stimato: ~{count} minuti." },
   "sources.creds.stepOf": "Passaggio {step} di {total}",

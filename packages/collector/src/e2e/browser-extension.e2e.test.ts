@@ -2,15 +2,10 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import "./synth-env.js";
-import { execFileSync } from "node:child_process";
-import { existsSync } from "node:fs";
-import { mkdtemp, rm } from "node:fs/promises";
-import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import {
-  chromium,
   type BrowserContext,
   type Page,
   type Request as BrowserRequest,
@@ -19,6 +14,11 @@ import {
 } from "playwright";
 import { DWELL_MS, MUTATION_DEBOUNCE_MS } from "@omnesis/extension/capture/lifecycle";
 import { TEST_EXTENSION_ID } from "@omnesis/extension/scripts/test-manifest";
+import {
+  extensionBrowserAvailable,
+  launchExtension,
+  type ExtensionBrowser,
+} from "./extension-browser.js";
 import { untilPageVisits } from "./page-visits.js";
 import { SyntheticE2EHarness } from "./synth-harness.js";
 
@@ -73,21 +73,7 @@ declare const chrome: {
   };
 };
 
-const require = createRequire(import.meta.url);
-// scripts/test-manifest.mjs sits one directory below the extension root.
-const extensionRoot = dirname(dirname(require.resolve("@omnesis/extension/scripts/test-manifest")));
-
-const browserAvailable = existsSync(chromium.executablePath());
-if (!browserAvailable && process.env.CI) {
-  throw new Error(
-    "browser-extension.e2e: the Playwright chromium browser is missing; the e2e job must run `npx playwright install chromium`",
-  );
-}
-if (!browserAvailable) {
-  console.warn(
-    "browser-extension.e2e: the Playwright chromium browser is not installed — skipping.",
-  );
-}
+const browserAvailable = extensionBrowserAvailable("browser-extension.e2e");
 
 const FIXTURE_ORIGIN = "https://fixture.example.test";
 /** Dwell (5 s) + mutation-settle debounce, with headroom for a busy box. */
@@ -124,8 +110,7 @@ describe.skipIf(!browserAvailable)("Browser-capture extension in headless Chromi
   let harness: SyntheticE2EHarness;
   let context: BrowserContext;
   let worker: Worker;
-  let dist: string;
-  let profile: string;
+  let browser: ExtensionBrowser;
   let baselineDocs = 0;
 
   const optionsUrl = `chrome-extension://${TEST_EXTENSION_ID}/options.html`;
@@ -139,29 +124,8 @@ describe.skipIf(!browserAvailable)("Browser-capture extension in headless Chromi
     });
     await harness.start();
 
-    dist = await mkdtemp(join(tmpdir(), "omnesis-extension-e2e-dist-"));
-    profile = await mkdtemp(join(tmpdir(), "omnesis-extension-e2e-profile-"));
-    execFileSync(process.execPath, [join(extensionRoot, "scripts", "build.mjs")], {
-      cwd: extensionRoot,
-      env: {
-        ...process.env,
-        OMNESIS_EXTENSION_TEST_BUILD: "1",
-        OMNESIS_EXTENSION_DIST_DIR: dist,
-      },
-      // A failed build must show esbuild's diagnostics, not just "Command failed".
-      stdio: ["ignore", "pipe", "inherit"],
-    });
-
-    context = await chromium.launchPersistentContext(profile, {
-      channel: "chromium",
-      headless: true,
-      ignoreHTTPSErrors: true,
-      args: [
-        `--disable-extensions-except=${dist}`,
-        `--load-extension=${dist}`,
-        "--ignore-certificate-errors",
-      ],
-    });
+    browser = await launchExtension();
+    context = browser.context;
     await context.route(`${FIXTURE_ORIGIN}/**`, (route) => {
       const { pathname } = new URL(route.request().url());
       const ordinal = pathname.replace(/^\/notes-/, "") || "one";
@@ -179,11 +143,8 @@ describe.skipIf(!browserAvailable)("Browser-capture extension in headless Chromi
   }, 240_000);
 
   afterAll(async () => {
-    await context?.close().catch(() => undefined);
+    await browser?.close();
     await harness?.destroy();
-    for (const dir of [dist, profile]) {
-      if (dir) await rm(dir, { recursive: true, force: true });
-    }
   }, 60_000);
 
   async function webDocCount(): Promise<number> {
@@ -429,12 +390,7 @@ describe.skipIf(!browserAvailable)("Browser-capture extension in headless Chromi
       // Stop the worker the way Chrome does when it idles out. The next event
       // (the content script's capture message) must revive a fresh worker that
       // finds its pairing and queue in storage.
-      const bootstrap = await context.newPage();
-      const cdp = await context.newCDPSession(bootstrap);
-      await cdp.send("ServiceWorker.enable");
-      await cdp.send("ServiceWorker.stopAllWorkers");
-      await cdp.detach();
-      await bootstrap.close();
+      await browser.stopWorker();
 
       const article = await openPage(`${FIXTURE_ORIGIN}/notes-two`);
       await article.bringToFront();

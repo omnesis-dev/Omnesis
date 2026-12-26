@@ -872,6 +872,17 @@ export default defineSource({
           code pasted by hand carries none.
         </p>
         <p>
+          A provider whose user registers redirect addresses declares
+          <code>returnAddresses</code> in its credentials spec: its <code>localhost</code> address,
+          and whether the provider takes a <code>list</code> of addresses or one
+          <code>domain</code>. Omnesis then writes this install's
+          <a href="sources#return-addresses">return addresses</a> into the setup steps, in place of
+          <code>{returnAddresses}</code>, <code>{returnDomains}</code> or
+          <code>{returnDomain}</code>, and saves the list with the credentials. For each sign-in,
+          <code>signInEnd(session)</code> says where it ends (<code>localhost</code>, an address of
+          the gateway or the sign-in page) and so which redirect to begin it with.
+        </p>
+        <p>
           For API-key providers, where the pasted value is the account's own credential rather than
           a shared app credential, <code>authenticate(session)</code> receives the fields, verifies
           them, resolves which account they belong to, and only then stores them under that account,

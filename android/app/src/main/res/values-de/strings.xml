@@ -1894,6 +1894,13 @@
     <string name="add_source_reconnecting">Omnesis ist gerade nicht erreichbar. Es wird weiter versucht.</string>
     <string name="add_source_open_sign_in">Anmeldeseite öffnen</string>
     <string name="add_source_return_here">Kehren Sie danach hierher zurück. Dieser Bildschirm geht von selbst weiter.</string>
+    <string name="add_source_comes_back">Wenn Sie sich angemeldet haben, bringt dieses Telefon Sie hierher zurück.</string>
+    <string name="add_source_declined">Sie haben die Anmeldung abgelehnt, daher wurde nichts verbunden.</string>
+    <string name="add_source_refused_by_provider">Der Anbieter hat die Anmeldung beendet, ohne Zugriff zu gewähren.</string>
+    <string name="sign_in_page_done_title">Zurück zu Omnesis</string>
+    <string name="sign_in_page_done">Omnesis hat die Anmeldung erhalten und schließt sie ab. Sie können diese Seite schließen.</string>
+    <string name="sign_in_page_refused_title">Nicht angemeldet</string>
+    <string name="sign_in_page_refused">Es wurde nichts verbunden. Sie können diese Seite schließen und zu Omnesis zurückkehren.</string>
     <string name="add_source_loopback_screen_waits">Die letzte Seite dieser Anmeldung lädt nur auf %1$s. Öffnen Sie diesen Link dort in einem beliebigen Browser. Dieser Bildschirm wartet weiter und geht von selbst weiter.</string>
     <string name="add_source_loopback_waiting">Warten auf die Anmeldung auf %1$s…</string>
     <string name="add_source_share_link">Link teilen</string>
@@ -1920,6 +1927,8 @@
     <string name="add_source_more_sources">Weitere Quellen</string>
     <string name="add_source_move_instead">Auf einen anderen Computer verschieben</string>
     <string name="add_source_not_back">Nicht automatisch zurückgekehrt?</string>
+    <string name="add_source_other_way">Anders anmelden</string>
+    <string name="add_source_other_way_body">Wenn sich die Seite nicht öffnet oder der Anbieter die Anmeldung ablehnt, versuchen Sie es anders.</string>
     <string name="add_source_now_shared">Ein weiterer Computer kann jetzt %1$s lesen.</string>
     <string name="source_detail_sync_now">Jetzt synchronisieren</string>
     <string name="source_detail_recent_items">Letzte Einträge</string>

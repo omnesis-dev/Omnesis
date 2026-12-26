@@ -55,6 +55,7 @@ scripts/distribution/  package those archives for npm, Homebrew and Debian. Keep
 scripts/release/       publish pipeline — stage packages, transform src-pointing manifests to dist at publish time (see docs/releasing.md)
 ios/                   native iPhone app — pairs with the gateway, hosts Apple Health; embeds the Safari extension that captures pages read in Safari
 macos-experimental/    experimental native macOS app — read macos-experimental/AGENTS.md; portable managed lifecycle lives in packages/cli/src/desktop/, architecture in docs/desktop.md
+signin-page/           static page at signin.omnesis.app where a provider can return a browser that is not on the collector's computer; it passes the return on to the gateway that began the sign-in (rules shared with every client in `packages/core/src/sign-in-return.ts`, vectors in `wire-fixtures/sign-in-return.json`)
 website/               static site Cloudflare publishes to omnesis.dev — landing page, public docs (website/docs/), privacy policy, installer mirror
 docs/                  internal design docs, process docs (e.g. issue-labels.md)
 ```

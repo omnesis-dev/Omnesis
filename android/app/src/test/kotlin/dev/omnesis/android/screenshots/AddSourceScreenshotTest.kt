@@ -21,6 +21,7 @@ import dev.omnesis.android.transport.dto.SourceSettingField
 import dev.omnesis.android.transport.sourcesetup.HostDevice
 import dev.omnesis.android.transport.sourcesetup.ListedSource
 import dev.omnesis.android.transport.sourcesetup.SignInRecord
+import dev.omnesis.android.transport.sourcesetup.SignInReturn
 import dev.omnesis.android.transport.sourcesetup.SourceCredentialsEntry
 import dev.omnesis.android.transport.sourcesetup.SourceCredentialsSpec
 import dev.omnesis.android.transport.sourcesetup.SourceFormField
@@ -33,9 +34,13 @@ import dev.omnesis.android.ui.sources.add.AddSourceFlowContent
 import dev.omnesis.android.ui.sources.add.AddSourceFrame
 import dev.omnesis.android.ui.sources.add.AddedSources
 import dev.omnesis.android.ui.sources.add.AttentionNames
+import dev.omnesis.android.ui.sources.add.CredentialsAsk
+import dev.omnesis.android.ui.sources.add.CredentialsWizard
 import dev.omnesis.android.ui.sources.add.RemediationGroup
+import dev.omnesis.android.ui.sources.add.FakeSignInBrowser
 import dev.omnesis.android.ui.sources.add.ScriptedSetupGateway
 import dev.omnesis.android.ui.sources.add.SetupCatalogue
+import dev.omnesis.android.ui.sources.add.SetupPage
 import dev.omnesis.android.ui.sources.add.SignInAgainContent
 import dev.omnesis.android.ui.sources.add.SignInAgainFlow
 import dev.omnesis.android.ui.sources.add.SignInAgainGroup
@@ -151,15 +156,21 @@ class AddSourceScreenshotTest {
 
     private fun asking(challenge: String) = record("""{"state":"awaiting","pendingChallenge":{"id":"q","expectsAnswer":true,"challenge":$challenge}}""")
 
+    /** A sign-in that ends on this phone. */
+    private val returning = asking(
+        """{"kind":"redirect","title":"Sign in to Example Mail","instructions":"Choose the account to read, then allow access.","via":"loopback",
+        "url":"https://accounts.example.com/authorize?state=example&redirect_uri=http%3A%2F%2Flocalhost%3A3103%2Fcallback"}""",
+    )
+
     private fun page(via: String) = asking(
         """{"kind":"redirect","title":"Sign in to Example Mail","instructions":"Choose the account to read, then allow access.",
         "url":"https://accounts.example.com/authorize?client_id=example","via":"$via"}""",
     )
 
     /** Starts adding [offer] and leaves the flow where the scripted gateway takes it. */
-    private fun flow(offer: SourceOffer, script: ScriptedSetupGateway.() -> Unit = {}): AddSourceFlow {
+    private fun flow(offer: SourceOffer, browser: FakeSignInBrowser = FakeSignInBrowser(), script: ScriptedSetupGateway.() -> Unit = {}): AddSourceFlow {
         val gateway = ScriptedSetupGateway(catalogue).apply(script)
-        return AddSourceFlow(offer, catalogue, gateway, scope, scope).apply { start() }
+        return AddSourceFlow(offer, catalogue, gateway, scope, scope, browser).apply { start() }
     }
 
     private fun captureFlow(name: String, flow: AddSourceFlow) {
@@ -202,6 +213,32 @@ class AddSourceScreenshotTest {
     }
 
     @Test
+    fun `the addresses a provider may send people back to`() {
+        val gateway = "https://omnesis.example.org/oauth/callback"
+        val steps = mapOf(
+            "list" to SourceCredentialsSpec.Step(
+                "Create the client",
+                "Under **Return addresses**, add every address in this list:\n  • `http://localhost:3103/callback`\n  • `$gateway`\n" +
+                    "  • `https://signin.example.com/return`\n\nOmnesis picks the one that works from the browser you are using.",
+            ),
+            "choice" to SourceCredentialsSpec.Step("Create the app", "**Callback domain**: `omnesis.example.org`, with no scheme or path.", choose = "domain"),
+        )
+        val domain = SourceCredentialsSpec.Field(
+            "domain", "Callback domain", defaultValue = "omnesis.example.org", hidden = true,
+            options = listOf(
+                SourceFormField.Option("omnesis.example.org", "omnesis.example.org (your gateway)"),
+                SourceFormField.Option("signin.example.com", "signin.example.com (the sign-in page)"),
+            ),
+        )
+        for ((name, step) in steps) {
+            val ask = CredentialsAsk(mail.name, credentials.copy(fields = credentials.fields + domain, steps = listOf(step)), studio.name)
+            capture("add_source_credentials_$name") {
+                AddSourceFrame(mail.name, {}) { SetupPage { CredentialsWizard(ask, isSaving = false, problem = null, initialPage = 0) {} } }
+            }
+        }
+    }
+
+    @Test
     fun `every step of a sign-in`() {
         val steps = mapOf(
             "page" to page("gateway"),
@@ -218,6 +255,19 @@ class AddSourceScreenshotTest {
             "unsupported" to asking("""{"kind":"hologram","title":"Look at the camera"}"""),
         )
         for ((name, record) in steps) captureFlow("sign_in_$name", flow(mail) { records = listOf(record) })
+    }
+
+    @Test
+    fun `a sign-in that comes back to this phone`() {
+        for ((name, back) in listOf("opens" to null, "code_sent" to SignInReturn.Code("example", null), "declined" to SignInReturn.Refused(denied = true))) {
+            val browser = FakeSignInBrowser()
+            val flow = flow(mail, browser) { records = listOf(returning) }
+            if (back != null) {
+                (flow.stage as AddSourceFlow.Stage.SigningIn).signIn.openPage()
+                browser.comeBackWith!!(back)
+            }
+            captureFlow("sign_in_returns_$name", flow)
+        }
     }
 
     @Test
@@ -283,7 +333,7 @@ class AddSourceScreenshotTest {
         )
         for ((name, record) in records) {
             val gateway = ScriptedSetupGateway(catalogue).also { it.records = listOf(record) }
-            val flow = SignInAgainFlow(group, studio.name, gateway, scope, scope).apply { start() }
+            val flow = SignInAgainFlow(group, studio.name, gateway, scope, scope, FakeSignInBrowser()).apply { start() }
             capture("sign_in_again_$name") { SignInAgainContent(flow, "Example Mail, Example Calendar", null) {} }
             flow.leave()
         }

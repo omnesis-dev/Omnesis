@@ -889,3 +889,55 @@ describe("each address's own MCP resource", () => {
       expect(policy.resourceAt(id)).toBeNull();
   });
 });
+
+describe("the gateway's addresses away from home", () => {
+  test("lists each one that serves the gateway, those only the tailnet reaches last", async () => {
+    const { policy } = addresses();
+    expect(await policy.awayFromHome()).toEqual([
+      { origin: DOMAIN, reach: "unknown" },
+      { origin: RELAY, reach: "unknown" },
+      { origin: HOST, reach: "private" },
+      { origin: TAILNET, reach: "private" },
+    ]);
+  });
+
+  test("an address opened to the Internet comes before the private ones", async () => {
+    const { policy, tailscale } = addresses({ publicBaseUrl: () => undefined });
+    await tailscale.updateSettings({ publicAccess: true });
+    expect(await policy.awayFromHome()).toEqual([
+      { origin: RELAY, reach: "unknown" },
+      { origin: TAILNET, reach: "public" },
+      { origin: HOST, reach: "private" },
+    ]);
+  });
+
+  test("leaves out a relay that is not serving and a Tailscale that serves something else", async () => {
+    const { policy, host } = addresses({
+      relayState: async () => ({ origin: RELAY, serving: false }),
+      tailscale: undefined,
+    });
+    // The look taken at start finds it serving the gateway.
+    await policy.awayFromHome();
+    host.state.served = false;
+    expect(await policy.awayFromHome()).toEqual([{ origin: DOMAIN, reach: "unknown" }]);
+  });
+
+  test("names a public address that is another way's own only once", async () => {
+    const { policy } = addresses({ publicBaseUrl: () => RELAY });
+    const origins = (await policy.awayFromHome()).map(({ origin }) => origin);
+    expect(origins.filter((origin) => origin === RELAY)).toHaveLength(1);
+  });
+
+  test("a public address on this computer's Tailscale name counts though nothing publishes it", async () => {
+    const own = `${HOST}:7600`;
+    const { policy, host } = addresses({
+      publicBaseUrl: () => own,
+      relayState: undefined,
+      relayOrigin: undefined,
+      tailscale: undefined,
+    });
+    await policy.awayFromHome();
+    host.state.served = false;
+    expect(await policy.awayFromHome()).toEqual([{ origin: own, reach: "private" }]);
+  });
+});

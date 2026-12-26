@@ -1877,6 +1877,13 @@
     <string name="add_source_reconnecting">現在Omnesisに接続できません。この画面で接続を試し続けます。</string>
     <string name="add_source_open_sign_in">サインインページを開く</string>
     <string name="add_source_return_here">終わったらここに戻ってください。この画面は自動で進みます。</string>
+    <string name="add_source_comes_back">サインインが終わると、このスマートフォンが自動でここに戻ります。</string>
+    <string name="add_source_declined">サインインを拒否したため、何も接続されませんでした。</string>
+    <string name="add_source_refused_by_provider">プロバイダーがアクセスを許可せずにサインインを終了しました。</string>
+    <string name="sign_in_page_done_title">Omnesisに戻る</string>
+    <string name="sign_in_page_done">Omnesisがサインインを受け取り、完了しています。このページは閉じてかまいません。</string>
+    <string name="sign_in_page_refused_title">サインインしていません</string>
+    <string name="sign_in_page_refused">何も接続されませんでした。このページを閉じてOmnesisに戻ってください。</string>
     <string name="add_source_loopback_screen_waits">このサインインの最後のページは%1$sでのみ読み込まれます。そこで任意のブラウザでこのリンクを開いてください。この画面は待機を続け、自動で進みます。</string>
     <string name="add_source_loopback_waiting">%1$s でのサインインを待っています…</string>
     <string name="add_source_share_link">リンクを共有</string>
@@ -1903,6 +1910,8 @@
     <string name="add_source_more_sources">その他のソース</string>
     <string name="add_source_move_instead">別のコンピュータに移す</string>
     <string name="add_source_not_back">自動で戻りませんでしたか？</string>
+    <string name="add_source_other_way">別の方法でサインイン</string>
+    <string name="add_source_other_way_body">ページが開かない場合や、プロバイダーがサインインを拒否した場合は、別の方法をお試しください。</string>
     <string name="add_source_now_shared">別のコンピュータも%1$sを読み取れるようになりました。</string>
     <string name="source_detail_sync_now">今すぐ同期</string>
     <string name="source_detail_recent_items">最近の項目</string>

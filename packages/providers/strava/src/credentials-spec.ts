@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import type { ProviderCredentialsSpec } from "@omnesis/core";
+import { RETURN_ADDRESSES_FIELD, type ProviderCredentialsSpec } from "@omnesis/core";
 
 /**
  * Strava OAuth credentials spec.
@@ -20,6 +20,7 @@ import type { ProviderCredentialsSpec } from "@omnesis/core";
 export const stravaCredentialsSpec: ProviderCredentialsSpec = {
   fileKey: "strava",
   required: true,
+  returnAddresses: { localhost: "http://localhost:3003/oauth2callback", takes: "domain" },
   fields: [
     {
       name: "client_id",
@@ -61,15 +62,14 @@ export const stravaCredentialsSpec: ProviderCredentialsSpec = {
       {
         kind: "instruction",
         title: "Fill in the form",
+        choose: RETURN_ADDRESSES_FIELD,
         body:
           "Application Name: anything (e.g. Omnesis).\n" +
           "Category: pick anything (e.g. Other).\n" +
           "Website: any URL (e.g. `https://omnesis.dev`).\n" +
-          "**Authorization Callback Domain** — this one matters. If your gateway has a " +
-          "public address (gateway.publicBaseUrl), enter its host name, e.g. " +
-          "`omnesis.example.com`; otherwise enter localhost. No scheme, no port, no path. " +
-          "Strava accepts localhost whatever you enter here, so a sign-in without a public " +
-          "address keeps working.\n\n" +
+          "**Authorization Callback Domain**: `{returnDomain}`, with no scheme, port or path. " +
+          "It is where Strava may send you back to after you sign in. Strava takes only one, and " +
+          "accepts localhost besides it.\n\n" +
           "Tick the agreement and click **Create**.",
       },
       {

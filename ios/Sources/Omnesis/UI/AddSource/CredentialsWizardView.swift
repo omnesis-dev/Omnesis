@@ -29,9 +29,7 @@ struct CredentialsWizardView: View {
         self.problem = problem
         self.onSubmit = onSubmit
         _page = State(initialValue: page)
-        _values = State(initialValue: Dictionary(
-            ask.spec.fields.map { ($0.name, $0.defaultValue ?? "") }, uniquingKeysWith: { first, _ in first }
-        ))
+        _values = State(initialValue: ask.spec.defaults)
     }
 
     private var steps: [SourceCredentialsSpec.Step] {
@@ -77,7 +75,18 @@ struct CredentialsWizardView: View {
         Text(AddSourceCopy.credsStep(String(page + 1), String(steps.count)))
             .font(.footnote)
             .foregroundStyle(Theme.textSecondary)
-        SignInStepHeading(title: step.title, instructions: step.body)
+        SignInStepHeading(title: step.title, instructions: nil)
+        if let field = ask.spec.choice(on: step) {
+            AddSourceGroup([field]) { field in
+                CredentialsChoiceMenu(label: field.label, options: field.options, value: value(of: field))
+            }
+        }
+        MarkdownView(
+            text: ask.spec.text(of: step, with: values),
+            bodySize: 15,
+            copyValues: true,
+            copyFont: .systemFont(ofSize: 15)
+        )
         if let address = step.url, SignInAddress.isWebPage(address), let url = URL(string: address) {
             Button(AddSourceCopy.credsOpenPage) { openURL(url) }.buttonStyle(GroupedSecondaryButtonStyle())
         }
@@ -91,13 +100,13 @@ struct CredentialsWizardView: View {
             title: AddSourceCopy.credsPasteTitle,
             instructions: ask.isAccount ? AddSourceCopy.credsCollectOnly : AddSourceCopy.credsSavedOn(ask.deviceName)
         )
-        AddSourceGroup(ask.spec.fields) { field in
+        AddSourceGroup(ask.spec.shownFields) { field in
             VStack(alignment: .leading, spacing: 6) {
                 AddSourceTextInput(
                     label: field.label,
                     placeholder: field.placeholder ?? "",
                     isSecret: field.secret == true,
-                    text: Binding(get: { values[field.name] ?? "" }, set: { values[field.name] = $0 })
+                    text: value(of: field)
                 )
                 if let problem = problems[field.name] { AddSourceProblem(text: problem) }
             }
@@ -107,6 +116,10 @@ struct CredentialsWizardView: View {
             .buttonStyle(GroupedConfirmButtonStyle())
             .disabled(isSaving)
         backButton
+    }
+
+    private func value(of field: SourceCredentialsSpec.Field) -> Binding<String> {
+        Binding(get: { values[field.name] ?? "" }, set: { values[field.name] = $0 })
     }
 
     private var saveLabel: String {
@@ -123,7 +136,46 @@ struct CredentialsWizardView: View {
     private func submit() {
         problems = ask.spec.problems(in: values)
         guard problems.isEmpty else { return }
-        onSubmit(values.mapValues(\.trimmed))
+        onSubmit(ask.spec.answers(from: values))
+    }
+}
+
+/// One of a few values, such as an address, under its name so a long one has the whole width.
+private struct CredentialsChoiceMenu: View {
+    let label: String
+    let options: [SourceFormField.Option]
+    @Binding var value: String
+
+    private var chosen: String {
+        options.first { $0.value == value }?.label ?? value
+    }
+
+    var body: some View {
+        Menu {
+            Picker(label, selection: $value) {
+                ForEach(options, id: \.self) { Text($0.label).tag($0.value) }
+            }
+        } label: {
+            HStack(spacing: Theme.Spacing.sm) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(label)
+                        .font(.footnote)
+                        .foregroundStyle(Theme.textSecondary)
+                    Text(chosen)
+                        .font(.body)
+                        .foregroundStyle(Theme.textPrimary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.footnote)
+                    .foregroundStyle(Theme.textSecondary)
+            }
+            .contentShape(Rectangle())
+        }
+        .accessibilityLabel(label)
+        .accessibilityValue(chosen)
     }
 }
 #endif

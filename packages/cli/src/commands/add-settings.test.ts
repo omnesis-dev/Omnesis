@@ -199,6 +199,30 @@ describe("checking what was supplied against the descriptor", () => {
   });
 });
 
+describe("a value the add form fills in by itself", () => {
+  const withReturns = (field: Record<string, unknown>) =>
+    setupKeys({
+      ...photos,
+      credentials: {
+        ...photos.credentials!,
+        fields: [
+          { name: "return_addresses", label: "Return addresses", required: false, hidden: true },
+        ].map((base) => ({ ...base, ...field })),
+      },
+    }).find(({ key }) => key === "return_addresses");
+
+  test("is described with what it would be, and is not required", () => {
+    const key = withReturns({ default: "http://localhost:3000/back" });
+    expect(key).toMatchObject({ required: false, type: "string" });
+    expect(key!.help).toContain('"http://localhost:3000/back"');
+  });
+
+  test("offers its choices", () => {
+    const options = [{ value: "omnesis.example.com", label: "omnesis.example.com" }];
+    expect(withReturns({ default: "omnesis.example.com", options })!.options).toEqual(options);
+  });
+});
+
 describe("the refusal for what nobody can be asked", () => {
   test("names each missing key with the flag that supplies it", () => {
     const keys = setupKeys(notes);

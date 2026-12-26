@@ -18,6 +18,8 @@
  * is mocked so the prompt arming is observable without a real TTY.
  */
 
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { describe, test, expect, vi, beforeEach, afterEach } from "vitest";
 
 const rlHolder = vi.hoisted(() => ({
@@ -28,6 +30,7 @@ const rlHolder = vi.hoisted(() => ({
 const utilsMocks = vi.hoisted(() => ({
   gatewayFetch: vi.fn(),
   gatewayJson: vi.fn(),
+  gatewayUrl: "https://omnesis.example.com",
 }));
 
 const promptMocks = vi.hoisted(() => ({
@@ -56,12 +59,16 @@ vi.mock("./utils.js", () => ({
   c: new Proxy({}, { get: () => "" }) as Record<string, string>,
   gatewayFetch: utilsMocks.gatewayFetch,
   gatewayJson: utilsMocks.gatewayJson,
+  get GATEWAY_URL() {
+    return utilsMocks.gatewayUrl;
+  },
   buildCliFx: () => Promise.resolve({}),
   linkify: (text: string) => text,
   withSpinner: (_label: string, fn: (spin: { message: (m: string) => void }) => unknown) =>
     Promise.resolve(fn({ message: () => {} })),
 }));
 
+import { collectorHostname } from "@omnesis/core";
 import { EXIT_USER_ERROR } from "@omnesis/cli-shared";
 import { completedAccountIds, describeWait, runAuthFlowDetailed } from "./auth-flow.js";
 
@@ -107,6 +114,8 @@ beforeEach(() => {
   utilsMocks.gatewayJson.mockReset();
   for (const mock of [promptMocks.text, promptMocks.password, promptMocks.select, qrMock])
     mock.mockReset();
+  utilsMocks.gatewayUrl = "https://omnesis.example.com";
+  vi.stubEnv("SSH_CONNECTION", undefined);
   // The paste prompt only arms on a TTY.
   Object.defineProperty(process.stdin, "isTTY", { value: true, configurable: true });
   logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
@@ -115,6 +124,7 @@ beforeEach(() => {
 
 afterEach(() => {
   if (ttyDescriptor) Object.defineProperty(process.stdin, "isTTY", ttyDescriptor);
+  vi.unstubAllEnvs();
   logSpy.mockRestore();
   errorSpy.mockRestore();
 });
@@ -245,6 +255,7 @@ describe("runAuthFlowDetailed — paste prompt gating + code delivery", () => {
       // cannot draw is refused with a sentence instead of emitting it and
       // waiting out the timeout. A widget is the kind that is absent.
       renders: ["redirect", "code", "qr", "fields", "wait"],
+      returns: { localhost: "caught", page: true, skip: [] },
     });
   });
 
@@ -405,6 +416,260 @@ describe("typed challenge rendering through the live event loop", () => {
       ),
     ).toHaveLength(1);
     expect(rlHolder.createCount).toBe(0);
+  });
+});
+
+describe("a sign-in caught on this computer", () => {
+  async function freePort(): Promise<number> {
+    const server = createServer();
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const { port } = server.address() as AddressInfo;
+    await new Promise((resolve) => server.close(resolve));
+    return port;
+  }
+
+  /** Starts a flow whose redirect is on this computer, and records what reaches the gateway. */
+  async function begin(answer: (path: string) => Response) {
+    const port = await freePort();
+    const redirect = `http://localhost:${port}/callback`;
+    const url = `https://auth.example.com/consent?state=s1&redirect_uri=${encodeURIComponent(redirect)}`;
+    const sse = sseChannel();
+    const posts: Array<{ path: string; body: unknown }> = [];
+    utilsMocks.gatewayJson.mockResolvedValue({ flowId: "flow-1" });
+    utilsMocks.gatewayFetch.mockImplementation((path: string, init?: RequestInit) => {
+      if (path.endsWith("/events")) return Promise.resolve(sse.response);
+      posts.push({ path, body: JSON.parse(String(init?.body)) });
+      return Promise.resolve(answer(path));
+    });
+    const run = runAuthFlowDetailed({ deviceId: "dev-1" }, "files-source", {});
+    sse.push("auth", {
+      type: "challenge",
+      id: "c1",
+      expectsAnswer: true,
+      challenge: { kind: "redirect", via: "loopback", title: "Sign in", url },
+    });
+    await waitFor(() => logSpy.mock.calls.some((call: unknown[]) => String(call[0]).includes(url)));
+    return { redirect, sse, run, posts };
+  }
+
+  test("passes the code and its scope on, and stops listening when the flow ends", async () => {
+    const { redirect, sse, run, posts } = await begin(() => new Response("{}"));
+    const stray = await fetch(`${redirect}?state=other&code=x`);
+    expect(stray.status).toBe(404);
+    const page = await fetch(`${redirect}?state=s1&code=c-1&scope=files.read`);
+    expect(await page.text()).toContain("Signed in");
+    await vi.waitFor(() =>
+      expect(posts).toEqual([
+        { path: "/admin/auth-flows/flow-1/code", body: { code: "c-1", scope: "files.read" } },
+      ]),
+    );
+    sse.push("auth", { type: "complete", ok: true, accountId: "maya@example.com" });
+    await expect(run).resolves.toEqual({ accountIds: ["maya@example.com"] });
+    await expect(fetch(redirect)).rejects.toThrow();
+  });
+
+  test("reports a refusal at the provider as declined", async () => {
+    const { redirect, sse, run, posts } = await begin(() => new Response("{}"));
+    const page = await fetch(`${redirect}?state=s1&error=access_denied`);
+    expect(await page.text()).toContain("Nothing was connected");
+    await vi.waitFor(() =>
+      expect(posts).toEqual([
+        { path: "/admin/auth-flows/flow-1/cancel", body: { reason: "denied" } },
+      ]),
+    );
+    sse.push("auth", { type: "complete", ok: false, error: "Declined", code: "denied" });
+    await expect(run).resolves.toMatchObject({ errorMessage: "Declined" });
+  });
+
+  test("keeps the code through a gateway that fails for a moment", async () => {
+    let failures = 1;
+    const { redirect, sse, run, posts } = await begin(() =>
+      failures-- > 0 ? new Response("", { status: 502 }) : new Response("{}"),
+    );
+    await fetch(`${redirect}?state=s1&code=c-1`);
+    await vi.waitFor(() => expect(posts).toHaveLength(2), 5_000);
+    expect(posts[1]).toEqual(posts[0]);
+    sse.push("auth", { type: "complete", ok: true, accountId: "maya@example.com" });
+    await run;
+  });
+});
+
+describe("the ways a sign-in can come back", () => {
+  const consent = (redirect: string) =>
+    `https://auth.example.com/consent?state=flow-1&redirect_uri=${encodeURIComponent(redirect)}`;
+  const PAGE = "https://signin.example.com/return";
+  const viaGateway = {
+    kind: "redirect",
+    title: "Sign in",
+    via: "gateway",
+    url: consent("https://omnesis.example.com/oauth/callback"),
+  };
+  const viaPage = {
+    kind: "redirect",
+    title: "Sign in",
+    via: "page",
+    page: PAGE,
+    url: consent(PAGE),
+  };
+
+  /** One stream per sign-in the command starts, and what it asked for each time. */
+  function gateway(
+    count: number,
+    collectorHostname = "studio.example.com",
+    endOfCancelled: Record<string, unknown> = { ok: false, error: "cancelled" },
+  ) {
+    const streams = Array.from({ length: count }, sseChannel);
+    const started: Array<Record<string, unknown>> = [];
+    const posts: Array<{ path: string; body: unknown }> = [];
+    utilsMocks.gatewayJson.mockImplementation((path: string, init?: RequestInit) => {
+      if (path.startsWith("/admin/credentials")) {
+        return Promise.resolve({ hostname: collectorHostname, items: [] });
+      }
+      started.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+      return Promise.resolve({ flowId: `flow-${started.length}` });
+    });
+    utilsMocks.gatewayFetch.mockImplementation((path: string, init?: RequestInit) => {
+      const stream = /flow-(\d)\/events$/.exec(path);
+      if (stream) return Promise.resolve(streams[Number(stream[1]) - 1]!.response);
+      posts.push({ path, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+      const left = /flow-(\d)\/cancel$/.exec(path);
+      if (left) {
+        // The flow's own ending reaches the stream before the cancel is answered.
+        streams[Number(left[1]) - 1]!.push("auth", { type: "complete", ...endOfCancelled });
+        return new Promise((resolve) => setTimeout(() => resolve(new Response("{}")), 20));
+      }
+      return Promise.resolve(new Response("{}"));
+    });
+    const show = (at: number, challenge: Record<string, unknown>) =>
+      streams[at]!.push("auth", {
+        type: "challenge",
+        id: `c${at}`,
+        expectsAnswer: true,
+        challenge,
+      });
+    const finish = (at: number) =>
+      streams[at]!.push("auth", { type: "complete", ok: true, accountId: "maya@example.com" });
+    return { started, posts, show, finish };
+  }
+  const printed = () => logSpy.mock.calls.map(([line]: unknown[]) => String(line)).join("\n");
+  const begin = () =>
+    runAuthFlowDetailed({ deviceId: "dev-1" }, "files", {}, { acceptsAuthCode: true });
+
+  test("a sign-in through the page is printed as one link that returns to this gateway", async () => {
+    const { show, finish } = gateway(1);
+    const run = begin();
+    show(0, viaPage);
+    await waitFor(() => rlHolder.createCount === 1);
+    const link = new URL(/https:\/\/signin\.example\.com\/start\S+/.exec(printed())![0]);
+    const carried = new URLSearchParams(link.hash.slice(1));
+    expect(carried.get("to")).toBe("https://omnesis.example.com");
+    expect(carried.get("next")).toBe(viaPage.url);
+    finish(0);
+    await expect(run).resolves.toEqual({ accountIds: ["maya@example.com"] });
+  });
+
+  test("typing `other` leaves this sign-in and starts the next way", async () => {
+    const { started, posts, show, finish } = gateway(2);
+    const run = begin();
+    const skip = [viaGateway.url];
+    show(0, { ...viaGateway, otherWay: skip });
+    await waitFor(() => rlHolder.createCount === 1);
+    rlHolder.callbacks[0]!(" Other ");
+    await waitFor(() => started.length === 2);
+    expect(posts).toEqual([{ path: "/admin/auth-flows/flow-1/cancel", body: undefined }]);
+    expect(started[0]!.returns).toEqual({ localhost: "caught", page: true, skip: [] });
+    expect(started[1]!.returns).toEqual({ localhost: "caught", page: true, skip });
+    show(1, viaPage);
+    await waitFor(() => rlHolder.createCount === 2);
+    finish(1);
+    await expect(run).resolves.toEqual({ accountIds: ["maya@example.com"] });
+    expect(errorSpy).not.toHaveBeenCalled();
+  });
+
+  test("a sign-in that succeeds as it is left for another way is kept", async () => {
+    const { started, show } = gateway(1, undefined, { ok: true, accountId: "maya@example.com" });
+    const run = begin();
+    show(0, { ...viaGateway, otherWay: [viaGateway.url] });
+    await waitFor(() => rlHolder.createCount === 1);
+    rlHolder.callbacks[0]!("other");
+    await expect(run).resolves.toEqual({ accountIds: ["maya@example.com"] });
+    expect(started).toHaveLength(1);
+  });
+
+  test("the word is an ordinary answer when there is no other way", async () => {
+    const { started, posts, show, finish } = gateway(1);
+    const run = begin();
+    show(0, viaGateway);
+    await waitFor(() => rlHolder.createCount === 1);
+    rlHolder.callbacks[0]!("other");
+    await waitFor(() => posts.length === 1);
+    expect(posts[0]).toEqual({ path: "/admin/auth-flows/flow-1/code", body: { code: "other" } });
+    finish(0);
+    await run;
+    expect(started).toHaveLength(1);
+  });
+
+  async function heldAddress() {
+    const holder = createServer();
+    await new Promise<void>((resolve) => holder.listen(0, "127.0.0.1", resolve));
+    const { port } = holder.address() as AddressInfo;
+    const challenge = {
+      kind: "redirect",
+      title: "Sign in",
+      via: "loopback",
+      url: consent(`http://localhost:${port}/callback`),
+      otherWay: ["localhost"],
+    };
+    return { challenge, release: () => new Promise((resolve) => holder.close(resolve)) };
+  }
+
+  test("moves on by itself when another program holds the localhost address", async () => {
+    const { challenge, release } = await heldAddress();
+    try {
+      const { started, show, finish } = gateway(2);
+      const run = begin();
+      show(0, challenge);
+      await vi.waitFor(() => expect(started).toHaveLength(2));
+      expect(started[1]!.returns).toMatchObject({ skip: ["localhost"] });
+      expect(printed()).not.toContain(challenge.url);
+      show(1, viaGateway);
+      await waitFor(() => rlHolder.createCount === 1);
+      expect(printed()).toContain(viaGateway.url);
+      finish(1);
+      await expect(run).resolves.toEqual({ accountIds: ["maya@example.com"] });
+    } finally {
+      await release();
+    }
+  });
+
+  test("stays when the program that holds it is the collector on this computer", async () => {
+    const { challenge, release } = await heldAddress();
+    try {
+      const { started, show, finish } = gateway(1, collectorHostname());
+      const run = begin();
+      show(0, challenge);
+      await vi.waitFor(() => expect(printed()).toContain(challenge.url));
+      finish(0);
+      await run;
+      expect(started).toHaveLength(1);
+    } finally {
+      await release();
+    }
+  });
+
+  test.each([
+    ["https://omnesis.example.com", true],
+    ["http://localhost:7600", false],
+    ["http://192.0.2.10:7600", false],
+  ])("over SSH with the gateway at %s, the page is usable: %s", async (url, page) => {
+    vi.stubEnv("SSH_CONNECTION", "192.0.2.1 50000 192.0.2.2 22");
+    utilsMocks.gatewayUrl = url;
+    const { started, finish } = gateway(1);
+    const run = begin();
+    await waitFor(() => started.length === 1);
+    expect(started[0]!.returns).toEqual({ localhost: "paste", page, skip: [] });
+    finish(0);
+    await run;
   });
 });
 

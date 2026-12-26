@@ -26,6 +26,7 @@ const SCOPE_LIST = RESOURCES.map(
 export const googleActivityCredentialsSpec: ProviderCredentialsSpec = {
   fileKey: FILE_KEY,
   required: true,
+  returnAddresses: { localhost: "http://localhost:3004/oauth2callback", takes: "list" },
   fields: [
     {
       name: "client_id",
@@ -106,7 +107,12 @@ export const googleActivityCredentialsSpec: ProviderCredentialsSpec = {
         title: "Create the OAuth client",
         body:
           "Click **+ Create credentials → OAuth client ID**.\n\n" +
-          "Application type: **Desktop app**. Name: anything.\n\n" +
+          "Application type: **Web application**. Name: anything. Under **Authorized redirect " +
+          "URIs**, add every address in this list:\n" +
+          "{returnAddresses}\n\n" +
+          "They are the places Google may send you back to after you sign in. Omnesis picks the " +
+          "one that works from the browser you are using, so add them all. Google also asks for " +
+          "{returnDomains} under **Authorized domains** on the **Branding** page.\n\n" +
           "Click **Create** — you'll get a **Client ID** and **Client secret**. " +
           "Keep that dialog open; you'll paste both on the next screen.",
         url: "https://console.cloud.google.com/apis/credentials",

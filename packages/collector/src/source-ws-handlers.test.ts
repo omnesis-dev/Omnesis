@@ -7,6 +7,9 @@
  * / source.validate-param / source.add / sources.snapshot.request.
  */
 
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, test, expect } from "vitest";
 import { makeCommand } from "@omnesis/core";
 import { AccountId, ProviderType, SourceType } from "@omnesis/types";
@@ -545,9 +548,6 @@ describe("source-ws-handlers (descriptors / credentials)", () => {
   });
 
   test("credentials.status lists the accounts the credential broker holds", async () => {
-    const { mkdtempSync, rmSync } = await import("node:fs");
-    const { tmpdir } = await import("node:os");
-    const { join } = await import("node:path");
     const { writeBrokerBinding } = await import("@omnesis/core");
     const dir = mkdtempSync(join(tmpdir(), "omnesis-ws-broker-"));
     try {
@@ -589,9 +589,6 @@ describe("source-ws-handlers (descriptors / credentials)", () => {
   });
 
   test("auth.begin refuses to renew an account the credential broker holds", async () => {
-    const { mkdtempSync, rmSync } = await import("node:fs");
-    const { tmpdir } = await import("node:os");
-    const { join } = await import("node:path");
     const { writeBrokerBinding } = await import("@omnesis/core");
     const dir = mkdtempSync(join(tmpdir(), "omnesis-ws-broker-"));
     try {

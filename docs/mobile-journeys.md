@@ -21,6 +21,12 @@ something on screen.
 | Lose the network       | Opens Settings and takes the network away, then brings it back. Android toggles airplane mode, so the system's network callback fires; a simulator shares its host's network, so iOS stops a local forwarder between app and gateway and returns to the app instead. Passes when the row reads as a temporary state without asking to pair again, then reads _Connected_ on the same pairing.                                                                                                     |
 | Choose a language      | Android only. Opens Settings, taps _Language_, picks French, then goes back to the phone's own language. It passes when Settings redraws in French with French shown as the choice, and then in the first language again.                                                                                                                                                                                                                                                                         |
 
+Signing in to a source leaves the app for a browser, so its tests are apart
+from these: `android/sign-in-tests/` drives the app and the emulator's own
+Chrome from a separate process, against the fixture gateway of
+`scripts/run-android-e2e.sh`, and the Android lane runs them after the
+journeys.
+
 The gateway serves the `e2e-minimal` universe (`evals/universes/e2e-minimal/`,
 see `docs/universes.md`), a corpus small enough for a hosted runner to embed in
 a few minutes; the searched document is its Granola note _Acme Q3 Planning_.

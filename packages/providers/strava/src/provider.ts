@@ -18,6 +18,7 @@ import {
   providerCredentialsPath,
   readSecretJsonFile,
   readSecretTextFileSync,
+  signInEnd,
   writeSecretJsonFile,
 } from "@omnesis/core";
 import { AccountId } from "@omnesis/types";
@@ -491,7 +492,9 @@ export async function authenticate(session: AuthSession): Promise<AuthResult> {
   let code: string;
   let scope: string | undefined;
 
-  if (session.publicBaseUrl) {
+  const end = signInEnd(session);
+  if (end.via !== "loopback") {
+    const redirectUri = end.via === "page" ? end.page : end.redirectUri;
     const state = session.flowId;
     if (!state) {
       throw new AuthFailure(
@@ -502,10 +505,10 @@ export async function authenticate(session: AuthSession): Promise<AuthResult> {
     }
     const answer = await session.ask({
       kind: "redirect",
-      via: "gateway",
+      ...(end.via === "page" ? { via: end.via, page: end.page } : { via: end.via }),
       title,
       instructions,
-      url: buildAuthorizeUrl(creds, gatewayRedirectUri(session.publicBaseUrl), state),
+      url: buildAuthorizeUrl(creds, redirectUri, state),
     });
     assertMatchingState(answer.state, state);
     code = answer.code;

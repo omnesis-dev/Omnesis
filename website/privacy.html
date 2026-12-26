@@ -317,6 +317,18 @@
           for its processing.
         </p>
 
+        <h2 id="sign-in-page">Optional sign-in page</h2>
+        <p>
+          When you connect Google, Notion or Strava, the provider can return your browser through
+          <code>signin.omnesis.app</code>, a page of static files served by Cloudflare. This happens
+          only if you registered that address with the provider, and only when the sign-in cannot
+          return to your own computer or gateway directly. The request carries the provider's
+          one-time code and your IP address. The code cannot be used without the client secret,
+          which stays on your own collector. The address of your gateway stays in your browser's
+          storage for the length of the sign-in and is not sent to the page's host. We keep no
+          record of these requests.
+        </p>
+
         <h2>This website</h2>
         <p>
           This website does not run analytics or set advertising cookies. You can submit an email

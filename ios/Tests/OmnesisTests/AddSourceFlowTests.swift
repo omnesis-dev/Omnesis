@@ -58,6 +58,22 @@ final class AddSourceFlowTests: XCTestCase {
         XCTAssertEqual(report(flow)?.lines.first?.title, AddSourceCopy.addedTitle("Example Mail (me)"))
     }
 
+    /// Nothing opens itself over a setup until the person leaves it, not even
+    /// once the account is added: that would cover what came of it.
+    func testASetupIsInProgressUntilItIsLeft() async {
+        let gateway = gateway(offer())
+        gateway.records = [.success(finished(["me"]))]
+        let flow = flow(gateway)
+        XCTAssertFalse(SetupInProgress.flows.contains(flow))
+        flow.start()
+        XCTAssertTrue(SetupInProgress.flows.contains(flow))
+        await wait { self.report(flow) != nil }
+        XCTAssertTrue(SetupInProgress.isAny)
+        XCTAssertTrue(SetupInProgress.flows.contains(flow))
+        flow.leave()
+        XCTAssertFalse(SetupInProgress.flows.contains(flow))
+    }
+
     func testOneSignInForSeveralAccountsOffersTheChoice() async {
         let gateway = gateway(offer(), sources: [
             ListedSource(id: "mail:old", type: "mail", accountId: "old", deviceId: "studio"),

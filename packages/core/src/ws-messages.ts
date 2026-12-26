@@ -295,6 +295,16 @@ const authBeginRequest = z.object({
     .refine((r) => Object.keys(r).length <= 32, "too many credential fields")
     .optional(),
   publicBaseUrl: z.string().url().optional(),
+  // What the browser of this sign-in can come back through, for a provider
+  // whose user registered return addresses. `chooseReturn` reads it.
+  returns: z
+    .object({
+      localhost: z.enum(["here", "caught", "paste"]).catch("paste"),
+      page: z.boolean(),
+      gateways: z.array(z.string().url().max(512)).max(16),
+      skip: z.array(z.string().max(2048)).max(16),
+    })
+    .optional(),
   // Which challenge kinds the client driving this flow can draw. Declared,
   // because this object is strict: a field the gateway sends and this schema
   // does not name is stripped here and never reaches the collector.

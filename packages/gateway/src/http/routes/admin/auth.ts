@@ -14,12 +14,15 @@ import { friendlyOauthError, renderOauthCallbackPage } from "../../oauth-callbac
 import { gt, resolveRequestLocale } from "../../../i18n/index.js";
 import {
   authAnswerBody,
+  authCancelBody,
   authCodeBody,
   authStartBody,
   authWidgetResultBody,
 } from "../../schemas/index.js";
 import { isAwaitingCode } from "../../../auth-flows.js";
 import { log, type AdminRoutesDeps } from "./internals.js";
+import type { SerializedProviderCredentialsSpec } from "@omnesis/core";
+import type { DeviceId } from "@omnesis/types";
 import type { RouteApp } from "../types.js";
 
 /**
@@ -45,7 +48,22 @@ import type { RouteApp } from "../types.js";
  * an auth flow is not a sub-resource of any single source.
  */
 export function mountAuthRoutes(app: RouteApp, deps: AdminRoutesDeps): void {
-  const { authFlows, wsServer, resolveCollectorDeviceIdForType, publicBaseUrl } = deps;
+  const {
+    authFlows,
+    wsServer,
+    resolveCollectorDeviceIdForType,
+    publicBaseUrl,
+    signInAddresses,
+    collectorDescriptors,
+    isOnThisComputer,
+  } = deps;
+
+  /** Whether this collector's source has its user register return addresses. */
+  async function registersReturns(deviceId: string, sourceType: string): Promise<boolean> {
+    const descriptors = await collectorDescriptors?.descriptorsFor(deviceId as DeviceId);
+    const credentials = descriptors?.find(({ id }) => id === sourceType)?.credentials;
+    return !!(credentials as SerializedProviderCredentialsSpec | undefined)?.returnAddresses;
+  }
 
   app.get("/admin/auth-flows", scope.admin(), (c) => {
     const flows = authFlows?.list() ?? [];
@@ -62,6 +80,10 @@ export function mountAuthRoutes(app: RouteApp, deps: AdminRoutesDeps): void {
     if (typeof deviceId !== "string") return deviceId;
     if (!authFlows || !wsServer)
       throw new ServiceUnavailableError("auth orchestration unavailable");
+
+    const gateways = (await registersReturns(deviceId, body.sourceType))
+      ? await signInAddresses?.forClient(c.req.header("host"))
+      : undefined;
 
     const flow = authFlows.start({
       sourceType: body.sourceType as Parameters<
@@ -88,6 +110,21 @@ export function mountAuthRoutes(app: RouteApp, deps: AdminRoutesDeps): void {
           credentials: body.credentials,
           publicBaseUrl: publicBaseUrl?.(),
           renders: body.renders,
+          ...(gateways
+            ? {
+                returns: {
+                  // A client on the gateway's computer says "here", which is
+                  // the collector's computer only when the two are the same.
+                  localhost:
+                    body.returns?.localhost === "here" && isOnThisComputer?.(deviceId) === false
+                      ? "paste"
+                      : (body.returns?.localhost ?? "paste"),
+                  page: body.returns?.page ?? false,
+                  gateways,
+                  skip: body.returns?.skip ?? [],
+                },
+              }
+            : {}),
         },
         30_000,
       );
@@ -222,7 +259,7 @@ export function mountAuthRoutes(app: RouteApp, deps: AdminRoutesDeps): void {
 
   app.post("/admin/auth-flows/:id/code", scope.admin(), validateJson(authCodeBody), async (c) => {
     const id = c.req.param("id");
-    const { code } = c.req.valid("json");
+    const { code, scope: granted } = c.req.valid("json");
     if (!authFlows) throw new ServiceUnavailableError("auth orchestration unavailable");
     if (!wsServer) throw new ServiceUnavailableError("no WS");
 
@@ -241,7 +278,12 @@ export function mountAuthRoutes(app: RouteApp, deps: AdminRoutesDeps): void {
     }
 
     try {
-      await wsServer.sendCommand(latch.flow.deviceId, "auth.code", { flowId: id, code }, 30_000);
+      await wsServer.sendCommand(
+        latch.flow.deviceId,
+        "auth.code",
+        { flowId: id, code, ...(granted ? { scope: granted } : {}) },
+        30_000,
+      );
       return c.json({ ok: true });
     } catch (err) {
       authFlows.update(id, {
@@ -348,16 +390,32 @@ export function mountAuthRoutes(app: RouteApp, deps: AdminRoutesDeps): void {
     if (!flow) throw new NotFoundError("flow not found");
     if (!wsServer) throw new ServiceUnavailableError("no WS");
     if (flow.state === "completed" || flow.state === "error") return c.json({ ok: true });
+    // Clients that only stop a flow send no body at all.
+    const body = authCancelBody.safeParse(await c.req.json().catch(() => ({})));
+    // `denied` and `failed`: the provider sent the browser back without a code.
+    const reason = body.success ? body.data.reason : undefined;
+    const refused = reason === "denied" || reason === "failed";
+    const detail = refused
+      ? friendlyOauthError(
+          reason === "denied" ? "access_denied" : "",
+          resolveRequestLocale(c.req.header("accept-language")),
+        )
+      : undefined;
     // Latch before awaiting the collector: late success/QR events cannot
     // change a cancellation into a completed connection.
     authFlows?.ingestEvent(id, {
       type: "complete",
       ok: false,
-      error: "cancelled",
-      code: "user-cancelled",
+      error: detail ?? "cancelled",
+      code: refused ? "denied" : "user-cancelled",
     });
     try {
-      await wsServer.sendCommand(flow.deviceId, "auth.cancel", { flowId: id }, 5_000);
+      await wsServer.sendCommand(
+        flow.deviceId,
+        "auth.cancel",
+        { flowId: id, ...(refused ? { reason: "denied", detail } : {}) },
+        5_000,
+      );
     } catch {
       /* collector may already be gone — registry cleanup still applies */
     }

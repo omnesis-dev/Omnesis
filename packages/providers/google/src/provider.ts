@@ -23,10 +23,13 @@ import {
   oauthCallbackHost,
   BrokerCredentialError,
   BrokeredCredentials,
+  createPkcePair,
   CredentialPersistError,
   DEFAULT_CONFIG_DIR,
   hasBrokerBinding,
   MissingCredentialsError,
+  returnName,
+  signInEnd,
   readBrokerBinding,
   readProviderCredentials,
   readSecretJsonFile,
@@ -57,12 +60,11 @@ export const SCOPES = [
 /**
  * Where Google sends the browser when the authorization completes.
  *
- * A loopback address, and only a loopback address. The wizard has every
- * install create a **Desktop app** OAuth client, and Google accepts nothing
- * but `http://localhost` and `http://127.0.0.1` redirects for that client
- * type — so there is no gateway-caught variant of this flow to offer, however
- * reachable the gateway is. A browser on another machine gets through by
- * bringing the code back by hand instead.
+ * An OAuth client of the **Desktop app** type accepts nothing but loopback
+ * addresses. One of the **Web application** type, which the wizard has people
+ * create, also lists the sign-in page, and the credentials then name it. A
+ * gateway's own address is never used: Google takes only addresses under a
+ * public domain, which most gateways do not have.
  */
 const DEFAULT_REDIRECT_URI = "http://localhost:3000/oauth2callback";
 const DEFAULT_CALLBACK_PORT = 3000;
@@ -314,7 +316,9 @@ export interface AuthenticateDeps {
 /**
  * Connect a Google account.
  *
- * The authorization is caught two ways at once. A listener on this machine
+ * A client that can open the sign-in page this install registered is sent
+ * there, and the gateway hands back the code. Otherwise the authorization is
+ * caught two ways at once. A listener on this machine
  * takes the redirect when the browser is here, and the same redirect is put to
  * the operator as a question, so a browser on another machine gets through by
  * bringing the code back by hand — the loopback address it lands on carries
@@ -343,7 +347,13 @@ export async function authenticateWith(
   // this flow. Thrown as the real class: the host routes it to the wizard
   // that collects a client id and secret, which no failure code can ask for.
   const creds = await loadClientCredentials(configDir);
-  const redirectUri = deps.redirectUri ?? creds.redirect_uri ?? DEFAULT_REDIRECT_URI;
+  // Without a list of registered addresses the client is one made for `localhost`,
+  // so the gateway's own address is not offered to it.
+  const end = signInEnd({ returnTo: session.returnTo });
+  const redirectUri =
+    end.via === "loopback"
+      ? (deps.redirectUri ?? creds.redirect_uri ?? DEFAULT_REDIRECT_URI)
+      : returnName(end);
   const oauth2Client = new google.auth.OAuth2(creds.client_id, creds.client_secret, redirectUri);
 
   // `session.supplied` is deliberately not read. It carries the source
@@ -352,42 +362,59 @@ export async function authenticateWith(
   // parameters, and its credentials spec is shared across accounts rather than
   // `perAccount`, so the host sends nothing. A bridge here could not fire.
   const reauthAccountId = session.accountId;
-  const state = randomUUID();
-  const authUrl = oauth2Client.generateAuthUrl({
-    ...accountSelectionParams(reauthAccountId),
-    access_type: "offline",
-    scope: SCOPES,
-    state,
-  });
+  // The gateway finds the sign-in a browser brings back by its flow id.
+  const state = end.via === "loopback" ? randomUUID() : session.flowId;
+  // The code crosses the browser, and through the sign-in page a public one. The
+  // verifier never leaves this process, so the code alone is worth nothing.
+  const pkce = createPkcePair();
+  const authUrl = new URL(
+    oauth2Client.generateAuthUrl({
+      ...accountSelectionParams(reauthAccountId),
+      access_type: "offline",
+      scope: SCOPES,
+      state,
+    }),
+  );
+  authUrl.searchParams.set("code_challenge", pkce.challenge);
+  authUrl.searchParams.set("code_challenge_method", "S256");
+  const challenge = {
+    kind: "redirect" as const,
+    title: "Authorize Omnesis in Google",
+    instructions:
+      "Sign in and approve the access Omnesis asks for. Leaving every box ticked is what " +
+      "lets mail, calendar, files and contacts all sync.",
+    url: authUrl.toString(),
+  };
 
-  const listener = await bindCallbackListener(state, redirectUri, deps.timeoutMs);
   let code: string;
-  try {
-    const delivered = session.ask({
-      kind: "redirect",
-      via: "loopback",
-      title: "Authorize Omnesis in Google",
-      instructions:
-        "Sign in and approve the access Omnesis asks for. Leaving every box ticked is what " +
-        "lets mail, calendar, files and contacts all sync.",
-      url: authUrl,
+  if (end.via !== "loopback") {
+    const answer = await session.ask({
+      ...challenge,
+      ...(end.via === "page" ? { via: end.via, page: end.page } : { via: end.via }),
     });
-    // Only one of these is awaited to completion, so the other's eventual
-    // rejection needs a reader of its own or it surfaces as an unhandled
-    // rejection long after this flow has moved on.
-    void delivered.catch(() => {});
-    void listener.result.catch(() => {});
-    const answer = await Promise.race([listener.result, delivered]);
     assertMatchingState(answer.state, state);
     code = answer.code;
-  } finally {
-    listener.close();
+  } else {
+    const listener = await bindCallbackListener(state, redirectUri, deps.timeoutMs);
+    try {
+      const delivered = session.ask({ ...challenge, via: "loopback" });
+      // Only one of these is awaited to completion, so the other's eventual
+      // rejection needs a reader of its own or it surfaces as an unhandled
+      // rejection long after this flow has moved on.
+      void delivered.catch(() => {});
+      void listener.result.catch(() => {});
+      const answer = await Promise.race([listener.result, delivered]);
+      assertMatchingState(answer.state, state);
+      code = answer.code;
+    } finally {
+      listener.close();
+    }
   }
 
   session.show({ kind: "wait", title: "Finishing the Google authorization" });
   let tokens;
   try {
-    ({ tokens } = await oauth2Client.getToken(code));
+    ({ tokens } = await oauth2Client.getToken({ code, codeVerifier: pkce.verifier }));
   } catch (err) {
     throw exchangeFailure(err);
   }
@@ -639,8 +666,8 @@ function callbackFailure(callback: {
   }
   return new AuthFailure("unknown", `Google refused the authorization: ${callback.error}.`, {
     remedy:
-      "Check that the OAuth client in your Google Cloud project is a Desktop app and that " +
-      "the consent screen is published, then try again.",
+      "Check that the OAuth client in your Google Cloud project lists the return addresses " +
+      "Omnesis uses and that the consent screen is published, then try again.",
   });
 }
 

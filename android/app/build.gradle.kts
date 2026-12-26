@@ -211,6 +211,9 @@ android {
         buildConfigField("boolean", "CLOUD_RELAY_PUBLIC_CERT_CHECK", (firebaseBuildValue("OMNESIS_CLOUD_RELAY_PUBLIC_CERT_CHECK") != "0").toString())
     }
 
+    // The gateway the journeys and the tests in :sign-in-tests both run against.
+    sourceSets["androidTest"].java.srcDir("src/testing/kotlin")
+
     flavorDimensions += "distribution"
     productFlavors {
         create("play") {
@@ -293,6 +296,7 @@ dependencies {
     implementation(project(":feature-photos"))
     implementation(project(":feature-recording"))
 
+    implementation(libs.androidx.browser)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.work.runtime)
     implementation(libs.androidx.lifecycle.runtime.ktx)

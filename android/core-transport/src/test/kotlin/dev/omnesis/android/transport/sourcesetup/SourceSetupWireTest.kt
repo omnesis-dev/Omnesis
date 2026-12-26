@@ -46,6 +46,9 @@ class SourceSetupWireTest {
     @Test
     fun `reads every kind of step`() {
         assertEquals(SignInStep.Page("https://example.com/connect", "Connect account"), stepFor("auth-challenge-redirect"))
+        val throughPage = stepFor("auth-challenge-redirect-page") as SignInStep.Page
+        assertEquals("https://signin.example.com/return", throughPage.signInPage)
+        assertFalse(throughPage.finishesOnCollector)
         assertEquals(SignInStep.Scan("fictional-pairing-payload", "Scan code"), stepFor("auth-challenge-qr"))
         val code = stepFor("auth-challenge-code") as SignInStep.Code
         assertEquals("question-code", code.id)
@@ -72,6 +75,39 @@ class SourceSetupWireTest {
         for (via in listOf("gateway", "elsewhere", "something-new")) {
             assertFalse((step(record.replace("loopback", via)) as SignInStep.Page).finishesOnCollector)
         }
+    }
+
+    @Test
+    fun `a page that ends on the gateway says so, and another way is kept as it came`() {
+        fun page(more: String) = step(
+            """{"state":"awaiting","pendingChallenge":{"id":"q","expectsAnswer":true,
+            "challenge":{"kind":"redirect","title":"Sign in","url":"https://example.com/a"$more}}}""",
+        ) as SignInStep.Page
+        val gateway = page(""","via":"gateway","otherWay":["https://g.example.org/oauth/callback","a b"]""")
+        assertTrue(gateway.finishesOnGateway)
+        assertFalse(gateway.finishesOnCollector)
+        assertEquals(listOf("https://g.example.org/oauth/callback", "a b"), gateway.otherWay)
+        for (more in listOf("", ""","via":null,"otherWay":null""", ""","via":"a-new-way","otherWay":[]""", ""","via":7,"otherWay":"localhost"""")) {
+            assertFalse(more, page(more).finishesOnGateway)
+            assertNull(more, page(more).otherWay)
+        }
+    }
+
+    @Test
+    fun `a gateway page counts as an end of its own only among other ways`() {
+        fun page(otherWay: List<String>?, hasStartedOver: Boolean) = SignInStep.of(
+            SignInRecord(
+                "awaiting",
+                pendingChallenge = SignInRecord.Pending(
+                    "q", SignInChallenge("redirect", url = "https://example.com/a", via = "gateway", otherWay = otherWay),
+                ),
+            ),
+            acceptsAuthCode = false,
+            hasStartedOver = hasStartedOver,
+        ) as SignInStep.Page
+        assertFalse(page(null, hasStartedOver = false).finishesOnGateway)
+        assertTrue(page(null, hasStartedOver = true).finishesOnGateway)
+        assertTrue(page(listOf("localhost"), hasStartedOver = false).finishesOnGateway)
     }
 
     @Test
@@ -114,6 +150,54 @@ class SourceSetupWireTest {
         assertEquals(SignInAddress.Pasted.Problem.NO_CODE_IN_ADDRESS, SignInAddress.codeIn("https://x.example.com/cb?state=1"))
         assertEquals(SignInAddress.Pasted.Problem.NOT_A_CODE, SignInAddress.codeIn("two words"))
         assertEquals(SignInAddress.Pasted.Problem.UNDECODABLE, SignInAddress.codeIn("abc%zz"))
+    }
+
+    // The credentials a provider needs
+
+    private fun credentials(fields: String, step: String) = checkNotNull(
+        SourceCredentialsSpec.from(
+            json("""{"fileKey":"example","fields":[{"name":"clientId","label":"Client ID"},$fields],"wizard":{"steps":[$step]}}"""),
+        ),
+    )
+
+    @Test
+    fun `a hidden field goes back as it came`() {
+        val spec = credentials(
+            """{"name":"addresses","label":"Addresses","required":false,"hidden":true,"default":"http://localhost:1/cb https://g.example.org/cb "},
+            {"name":"empty","label":"Empty","hidden":true}""",
+            """{"title":"Register","body":"Add `x`"}""",
+        )
+        assertEquals(listOf("clientId"), spec.shownFields.map { it.name })
+        assertEquals(
+            mapOf("clientId" to "abc", "addresses" to "http://localhost:1/cb https://g.example.org/cb "),
+            spec.filled(mapOf("clientId" to " abc "), emptyMap()),
+        )
+        assertNull(spec.choiceOn(spec.steps.single()))
+    }
+
+    @Test
+    fun `a value chosen on a step takes the place of the default`() {
+        fun spec(options: String) = credentials(
+            """{"name":"domain","label":"Domain","hidden":true,"default":"g.example.org","options":[$options]}""",
+            """{"title":"Domain","body":"Enter `g.example.org`, not g.example.org.","choose":"domain"}""",
+        ).expanding("https://g.example.org")
+        val both = spec("""{"value":"g.example.org","label":"Your gateway"},{"value":"signin.example.com"},{"label":"no value"}""")
+        val step = both.steps.single()
+        assertEquals(
+            listOf(SourceFormField.Option("g.example.org", "Your gateway"), SourceFormField.Option("signin.example.com", "signin.example.com")),
+            both.choiceOn(step)?.options,
+        )
+        assertEquals(step.body, both.bodyOf(step, emptyMap()))
+        val chosen = mapOf("domain" to "signin.example.com")
+        assertEquals("Enter `signin.example.com`, not g.example.org.", both.bodyOf(step, chosen))
+        assertEquals("signin.example.com", both.filled(emptyMap(), chosen)["domain"])
+        assertEquals("g.example.org", both.filled(emptyMap(), emptyMap())["domain"])
+        val withdrawn = mapOf("domain" to "old.example.org")
+        assertEquals("a value no longer offered is not used", "g.example.org", both.filled(emptyMap(), withdrawn)["domain"])
+        assertEquals(step.body, both.bodyOf(step, withdrawn))
+        val single = spec("""{"value":"g.example.org","label":"Your gateway"}""")
+        assertEquals("g.example.org", single.filled(emptyMap(), chosen)["domain"])
+        assertNull(single.choiceOn(single.steps.single()))
     }
 
     // The calls
@@ -169,6 +253,25 @@ class SourceSetupWireTest {
         val (change, override) = sent()
         assertEquals("PATCH", change.method)
         assertEquals(json("""{"configOverride":{"params":{"path":"~/x"}}}"""), override)
+    }
+
+    @Test
+    fun `a sign-in says how it can come back, and passes on what a browser brought`() = runBlocking {
+        val client = client("""{"flowId":"f"}""", """{"flowId":"f"}""", "{}", "{}", "{}", "{}", "{}")
+        client.startSignIn(SignInRequest("example", "studio"))
+        assertEquals(json("""{"localhost":"caught","page":true}"""), sent().second["returns"])
+        client.startSignIn(SignInRequest("example", "studio", returns = SignInReturnOptions(skip = listOf("localhost"))))
+        assertEquals(json("""{"localhost":"caught","page":true,"skip":["localhost"]}"""), sent().second["returns"])
+        client.sendSignInCode("f", "fictional")
+        assertEquals(json("""{"code":"fictional"}"""), sent().second)
+        client.sendSignInCode("f", "fictional", "read write")
+        assertEquals(json("""{"code":"fictional","scope":"read write"}"""), sent().second)
+        client.cancelSignIn("f")
+        assertEquals(json("{}"), sent().second)
+        client.cancelSignIn("f", SignInReturn.Refused(denied = true))
+        assertEquals(json("""{"reason":"denied"}"""), sent().second)
+        client.cancelSignIn("f", SignInReturn.Refused(denied = false))
+        assertEquals(json("""{"reason":"failed"}"""), sent().second)
     }
 
     @Test

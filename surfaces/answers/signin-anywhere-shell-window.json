@@ -1,0 +1,6 @@
+{
+  "journeys": ["shell/window"],
+  "notNeeded": {
+    "linux-windows": "The Mac store only names its existing check of which pages are safe to open, so a test can admit its own provider. Nothing in the window changed."
+  }
+}

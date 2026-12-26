@@ -32,6 +32,7 @@ import {
 } from "@omnesis/core";
 import { serializeDescriptor } from "@omnesis/source-sdk";
 import { authSubprocessEnvironment } from "./auth-subprocess-env.js";
+import { chooseSignInReturn, rememberPassedOver } from "./sign-in-choice.js";
 import { spawnAuthProcess, type AuthProcess } from "./auth-process.js";
 import { CollectorSourcePermissions } from "./source-permissions.js";
 import {
@@ -107,6 +108,11 @@ export interface SourceWsHandlerDeps {
    * dedup or resolve.
    */
   onSourcesChanged?: () => void;
+  /**
+   * Arguments for the Node that runs each auth subprocess, before its script.
+   * Tests preload a module there that stands in for the providers' servers.
+   */
+  authNodeArgs?: readonly string[];
   /** Synchronous admission notification for the Collector's watchdog fence. */
   onOwnershipChanged?: () => void;
 }
@@ -364,7 +370,9 @@ export function createSourceWsHandlers(deps: SourceWsHandlerDeps): SourceWsHandl
    * `auth.update` / `auth.complete`. Returns immediately so the gateway can
    * wire up subscribers — the actual flow runs asynchronously.
    */
-  function handleAuthBegin(body: WsRequestPayload<"auth.begin">): WsResponsePayload<"auth.begin"> {
+  async function handleAuthBegin(
+    body: WsRequestPayload<"auth.begin">,
+  ): Promise<WsResponsePayload<"auth.begin">> {
     if (activeFlows.has(body.flowId))
       throw new Error(`Auth flow is already active: ${body.flowId}`);
     const descriptor = sourceManager.getDescriptors().find((d) => String(d.id) === body.sourceType);
@@ -391,7 +399,7 @@ export function createSourceWsHandlers(deps: SourceWsHandlerDeps): SourceWsHandl
     // Source mode spawns node with the tsx loader on `auth-subprocess.ts`;
     // compiled mode spawns node on the emitted dist sibling directly.
     const entry = resolveSubprocessEntry("./auth-subprocess.ts", import.meta.url);
-    const args = [...entry.args, body.sourceType];
+    const args = [...(deps.authNodeArgs ?? []), ...entry.args, body.sourceType];
     if (body.params) args.push(JSON.stringify(body.params));
 
     // Forward the host paths and keyring settings authentication needs, while
@@ -419,6 +427,15 @@ export function createSourceWsHandlers(deps: SourceWsHandlerDeps): SourceWsHandl
     // a provider that echoes its input must not be able to leak it there.
     // Known bug: #97 — masks every credential field, not only the ones the spec marks secret.
     const secretValues = Object.values(cleanedCredentials ?? {}).filter((v) => v.length > 0);
+
+    const returnChoice = await chooseSignInReturn(
+      descriptor.credentials,
+      body.returns,
+      sourceManager.getConfigDir(),
+    );
+    // While the credentials were read, the same id may have begun, or a shutdown.
+    work.assertAdmitting();
+    if (activeFlows.has(flowId)) throw new Error(`Auth flow is already active: ${flowId}`);
 
     const owner = spawnAuthProcess(entry.command, args, {
       cwd: import.meta.dirname,
@@ -453,6 +470,8 @@ export function createSourceWsHandlers(deps: SourceWsHandlerDeps): SourceWsHandl
       accountId: body.accountId || undefined,
       credentials: cleanedCredentials,
       publicBaseUrl: body.publicBaseUrl || undefined,
+      returnTo: returnChoice?.returnTo,
+      otherWay: returnChoice?.otherWay,
       renders: body.renders,
     });
 
@@ -503,7 +522,16 @@ export function createSourceWsHandlers(deps: SourceWsHandlerDeps): SourceWsHandl
     void work
       .run(owner, async () => {
         try {
-          await runFlowSubprocess(flowId, body.sourceType, owner, stderrTail, secretValues);
+          await runFlowSubprocess(flowId, body.sourceType, owner, stderrTail, secretValues, () =>
+            returnChoice && fileKey
+              ? rememberPassedOver(
+                  fileKey,
+                  returnChoice,
+                  body.returns?.skip ?? [],
+                  sourceManager.getConfigDir(),
+                )
+              : Promise.resolve(),
+          );
         } catch (error) {
           if (work.observe(error)) throw error;
           await owner.stop();
@@ -527,6 +555,8 @@ export function createSourceWsHandlers(deps: SourceWsHandlerDeps): SourceWsHandl
     stderrTail: string[] = [],
     /** Pasted values to strip from any diagnostic this flow emits. */
     secretValues: readonly string[] = [],
+    /** Runs once the sign-in succeeded, before anyone is told. */
+    onSignedIn: () => Promise<void> = () => Promise.resolve(),
   ): Promise<void> {
     const proc = owner.child;
     const stdout = proc.stdout;
@@ -699,6 +729,7 @@ export function createSourceWsHandlers(deps: SourceWsHandlerDeps): SourceWsHandl
       // Users who actually want a clean re-bootstrap should use
       // `cli remove <source>` followed by `cli add <source>`.
       //
+      await onSignedIn();
       // `accountId` carries the first id for back-compat with single-account
       // consumers; `accountIds` carries the full set so a one-session →
       // many-institutions hosted-widget flow registers every selected account.

@@ -169,14 +169,15 @@ data class SourceFormField(
                 pattern = json.text("pattern"),
                 patternHint = json.text("patternHint"),
                 help = json.text("help"),
-                options = json.children("options").mapNotNull { option ->
-                    option.text("value")?.let { Option(it, option.text("label") ?: it) }
-                },
+                options = json.options(),
                 validateWhenEmpty = json.flag("validateWhenEmpty"),
             )
         }
     }
 }
+
+private fun JsonObject.options(): List<SourceFormField.Option> =
+    children("options").mapNotNull { option -> option.text("value")?.let { SourceFormField.Option(it, option.text("label") ?: it) } }
 
 /** Whether the text matches a source's pattern. One this phone cannot read is left for the source to judge. */
 fun String.matchesPattern(pattern: String?): Boolean {
@@ -204,9 +205,44 @@ data class SourceCredentialsSpec(
         val secret: Boolean = false,
         val pattern: String? = null,
         val patternHint: String? = null,
+        /** Sent back with its default and never shown: the person has nothing to type. */
+        val hidden: Boolean = false,
+        /** The values to choose from, on the step that names this field. */
+        val options: List<SourceFormField.Option> = emptyList(),
     )
 
-    data class Step(val title: String, val body: String, val url: String? = null)
+    data class Step(
+        val title: String,
+        val body: String,
+        val url: String? = null,
+        /** The field whose value is chosen on this step. */
+        val choose: String? = null,
+    )
+
+    /** The fields the person fills in. */
+    val shownFields: List<Field> get() = fields.filterNot { it.hidden }
+
+    /** The field to choose a value for on [step]; null when there is nothing to choose between. */
+    fun choiceOn(step: Step): Field? = fields.firstOrNull { it.name == step.choose && it.options.size > 1 }
+
+    /** The value of [field]: the one in [choices] while the field still offers it, else its default. */
+    fun valueOf(field: Field, choices: Map<String, String>): String? =
+        choices[field.name]?.takeIf { chosen -> field.options.size > 1 && field.options.any { it.value == chosen } } ?: field.defaultValue
+
+    /** The text of [step], naming the value among [choices] where it names the default. */
+    fun bodyOf(step: Step, choices: Map<String, String>): String {
+        val field = choiceOn(step) ?: return step.body
+        val chosen = valueOf(field, choices) ?: return step.body
+        return if (field.defaultValue == null) step.body else step.body.replace("`${field.defaultValue}`", "`$chosen`")
+    }
+
+    /** The fields to send: what was [typed], and the [choices] or defaults of the hidden ones. */
+    fun filled(typed: Map<String, String>, choices: Map<String, String>): Map<String, String> = buildMap {
+        for (field in fields) {
+            val value = if (field.hidden) valueOf(field, choices) else typed[field.name].orEmpty().trim()
+            if (value != null) put(field.name, value)
+        }
+    }
 
     /** The spec with the gateway's address written into its texts and defaults. */
     fun expanding(gatewayOrigin: String): SourceCredentialsSpec {
@@ -221,7 +257,7 @@ data class SourceCredentialsSpec(
             },
             intro = intro.expanded(),
             why = why.expanded(),
-            steps = steps.map { Step(it.title.expanded(), it.body.expanded(), it.url?.expanded()) },
+            steps = steps.map { it.copy(title = it.title.expanded(), body = it.body.expanded(), url = it.url?.expanded()) },
         )
     }
 
@@ -243,13 +279,16 @@ data class SourceCredentialsSpec(
                             secret = field.flag("secret"),
                             pattern = field.text("pattern"),
                             patternHint = field.text("patternHint"),
+                            hidden = field.flag("hidden"),
+                            options = field.options(),
                         )
                     }
                 },
                 intro = wizard?.text("intro").orEmpty(),
                 why = wizard?.text("why").orEmpty(),
                 estMinutes = wizard?.number("estMinutes")?.toInt(),
-                steps = wizard?.children("steps").orEmpty().map { Step(it.text("title").orEmpty(), it.text("body").orEmpty(), it.text("url")) },
+                steps = wizard?.children("steps").orEmpty()
+                    .map { Step(it.text("title").orEmpty(), it.text("body").orEmpty(), it.text("url"), it.text("choose")) },
             )
         }
     }

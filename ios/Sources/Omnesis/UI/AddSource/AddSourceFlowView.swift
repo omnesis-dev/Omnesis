@@ -11,6 +11,7 @@ struct AddSourceFlowView: View {
     private let onAddAnother: (() -> Void)?
     let onDone: () -> Void
     @State private var showsPairing = false
+    @Environment(AppStore.self) private var store
     @Environment(\.dismiss) private var dismiss
 
     /// The devices a source could move to, when a preview knows them.
@@ -43,7 +44,11 @@ struct AddSourceFlowView: View {
         .navigationTitle(flow.offer.name)
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { flow.start() }
-        .onDisappear { flow.leave() }
+        .onDisappear {
+            flow.leave()
+            // A decision that waited for the setup to end can open now.
+            store.notificationRouter.approvalAvailable()
+        }
         .sheet(isPresented: $showsPairing) { PairDeviceView() }
     }
 

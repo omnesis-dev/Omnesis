@@ -1366,10 +1366,10 @@ Help me install Omnesis across the devices I choose. Read https://omnesis.dev/in
         </p>
         <p>
           OAuth callback ports 3000–3003 are published on host loopback in bridge mode. A provider
-          redirect to localhost refers to the computer running the browser. For a headless server
-          use the portal authentication flow where offered, or forward each needed port over SSH
-          (for example <code>ssh -L 3000:127.0.0.1:3000 user@&lt;server&gt;</code>) before opening
-          the authorization URL locally. Do not expose callback ports to the internet.
+          redirect to localhost refers to the computer running the browser, so a headless server
+          needs no port forwarding:
+          <a href="sources#finishing-a-sign-in">sign in from any device</a> with an app, the
+          <code>omnesis</code> command or the portal. Do not expose callback ports to the internet.
         </p>
         <p>
           A collector sees only files mounted into its container. For a filesystem source, add a

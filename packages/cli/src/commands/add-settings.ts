@@ -90,6 +90,14 @@ function keyFromSpec(spec: SettingSpec, kind: "setting" | "omnesis-setting"): Se
   };
 }
 
+/** What a value the add form fills in by itself is, for someone who gives it as a flag. */
+function registeredHelp(suggested: string): string {
+  return (
+    `Where the provider may send the browser back to: what you registered there, such as "${suggested}". ` +
+    `Left out, every sign-in returns to localhost.`
+  );
+}
+
 /**
  * Every key an add of this source can be given: the add form's settings, then
  * the settings the form leaves out and the ones Omnesis gives every source —
@@ -147,6 +155,8 @@ export function setupKeys(descriptor: DescriptorSetup): SetupKey[] {
       type: field.secret ? "secret" : "string",
       required: field.required !== false,
       secret: field.secret === true,
+      ...(field.hidden && field.default ? { help: registeredHelp(field.default) } : {}),
+      ...(field.options?.length ? { options: field.options } : {}),
       ...(field.placeholder ? { placeholder: field.placeholder } : {}),
       ...(field.pattern ? { pattern: field.pattern } : {}),
       ...(field.patternHint ? { patternHint: field.patternHint } : {}),

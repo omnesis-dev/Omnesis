@@ -168,9 +168,12 @@ enum PrivacyApprovalAutoOpenPolicy {
         /// still outranks a decision that opens itself.
         var pushRoutedMeanwhile = false
         var capturePending = false
+        /// A source is being added or signed in to again; what opens over it
+        /// would lose its sign-in or hide what came of it.
+        var settingUpSource = false
 
         var isOccupied: Bool {
-            alreadyPresenting || pushPending || pushRoutedMeanwhile || capturePending
+            alreadyPresenting || pushPending || pushRoutedMeanwhile || capturePending || settingUpSource
         }
     }
 

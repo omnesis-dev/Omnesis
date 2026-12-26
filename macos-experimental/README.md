@@ -126,6 +126,21 @@ Actual signed handoff, Finder move/replacement/Trash and next-login behavior nee
 packaged qualification; pure metadata and owned-process tests do not prove them.
 When a source loses its sign-in, choose **Sign in again** in **Sources** to
 reconnect the existing account on the device that reported the problem.
+
+A provider sign-in opens in the default browser. When another computer collects
+the source and the provider returns to `http://localhost`, the app listens on that
+address, on loopback only, passes the answer on to that computer through the
+library and comes forward. It listens from the moment the page opens until the
+sign-in ends, is cancelled or has waited 15 minutes. If another program holds the
+address, the app leaves the sign-in to it. **It didn’t come back?** takes the
+address of the browser’s last page instead.
+`scripts/desktop/sign-in-live.mjs` proves this with the real browsers of a Mac:
+
+```sh
+OMNESIS_EPIC_MACOS_HOST=<your-macos-ssh-alias> node scripts/desktop/sign-in-live.mjs \
+  <command that runs DesktopSignInLiveTests on that Mac>
+```
+
 During startup, Setup retries unavailable checks for up to 15 seconds before
 showing a warning. Confirmed denials appear immediately. Sources needing Full
 Disk Access share a settings button while each source is checked separately.

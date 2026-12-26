@@ -63,7 +63,10 @@ export const outlookCredentialsSpec: ProviderCredentialsSpec = {
           "signs in against the consumer authority, so a multi-tenant registration " +
           "would still be refused a work or school account.\n" +
           "Redirect URI: pick **Public client/native (mobile & desktop)** and enter " +
-          "`http://localhost:3001/auth/callback`.\n\n" +
+          "`http://localhost:3001/auth/callback`.\n" +
+          "If your gateway has a public address (gateway.publicBaseUrl), Omnesis signs in " +
+          "through it: after registering, add `{gatewayOrigin}/oauth/callback` to the same " +
+          "platform on the **Authentication** page.\n\n" +
           "Click **Register**.",
       },
       {

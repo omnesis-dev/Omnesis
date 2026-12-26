@@ -15,15 +15,17 @@ import type { ProviderCredentialsSpec } from "@omnesis/core";
  *
  * The wizard walks the user through creating the project, enabling APIs,
  * configuring the OAuth consent screen (External) and publishing it to
- * Production, and creating a Desktop-app OAuth client. Publishing to
- * Production matters: Google expires the refresh token after 7 days for
- * Testing-status apps that request sensitive scopes, which would force a
- * weekly re-auth. Production status stops that and needs no verification for
- * personal use.
+ * Production, and creating a Web-application OAuth client registered with every
+ * address a sign-in may end on. A Desktop-app client takes no addresses and ends
+ * every sign-in on `localhost`. Publishing to Production matters: Google expires
+ * the refresh token after 7 days for Testing-status apps that request sensitive
+ * scopes, which would force a weekly re-auth. Production status stops that and
+ * needs no verification for personal use.
  */
 export const googleCredentialsSpec: ProviderCredentialsSpec = {
   fileKey: "google",
   required: true,
+  returnAddresses: { localhost: "http://localhost:3000/oauth2callback", takes: "list" },
   fields: [
     {
       name: "client_id",
@@ -82,8 +84,9 @@ export const googleCredentialsSpec: ProviderCredentialsSpec = {
           "of your own: Google " +
           "reviews these links only when an app is submitted for verification, which " +
           "Omnesis doesn't need. Enter `https://omnesis.dev` as the home page, " +
-          "`https://omnesis.dev/privacy` as the privacy policy, and add `omnesis.dev` " +
-          "under **Authorized domains**, or use any public page you control. Don't " +
+          "`https://omnesis.dev/privacy` as the privacy policy. Under **Authorized domains**, " +
+          "add `omnesis.dev`, and {returnDomains} for the addresses you register in the next " +
+          "step. Don't " +
           "submit the app for verification.\n\n" +
           "On the **Scopes** page, leave the defaults: Omnesis asks for the access it needs " +
           "when you sign in.\n\n" +
@@ -102,7 +105,11 @@ export const googleCredentialsSpec: ProviderCredentialsSpec = {
         title: "Create the OAuth client",
         body:
           "Click **+ Create credentials → OAuth client ID**.\n\n" +
-          "Application type: **Desktop app**. Name: anything.\n\n" +
+          "Application type: **Web application**. Name: anything. Under **Authorized redirect " +
+          "URIs**, add every address in this list:\n" +
+          "{returnAddresses}\n\n" +
+          "They are the places Google may send you back to after you sign in. Omnesis picks the " +
+          "one that works from the browser you are using, so add them all.\n\n" +
           "Click **Create** — you'll get a **Client ID** and **Client secret**. " +
           "Keep that dialog open; you'll paste both on the next screen.",
         url: "https://console.cloud.google.com/apis/credentials",

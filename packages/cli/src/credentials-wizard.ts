@@ -18,6 +18,8 @@ import {
   expandSpecTokens,
   publicBaseUrlFromAdminConfig,
   secretFileWritesEncrypted,
+  stepBody,
+  stepChoice,
   type SerializedProviderCredentialsSpec,
 } from "@omnesis/core";
 import { browserInvocation } from "./browser-command.js";
@@ -244,11 +246,26 @@ export async function collectCredentialFields(
   // Walk the steps sequentially. Each step waits for the user before
   // moving on so they can work through the platform's UI without losing
   // context.
+  const fields: Record<string, string> = {};
   for (let i = 0; i < spec.wizard.steps.length; i++) {
     const step = spec.wizard.steps[i];
     const stepNum = `${i + 1}/${spec.wizard.steps.length}`;
     console.log(`\n${c.bold}[${stepNum}] ${step.title}${c.reset}\n`);
-    console.log(step.body);
+    const choice = stepChoice(step, spec.fields);
+    if (choice) {
+      const chosen = await prompts.select({
+        message: choice.label,
+        initialValue: choice.default,
+        options: choice.options ?? [],
+      });
+      if (prompts.isCancel(chosen)) {
+        prompts.cancel("Cancelled — credentials not set up.");
+        return null;
+      }
+      fields[choice.name] = String(chosen);
+      console.log();
+    }
+    console.log(stepBody(step, spec.fields, fields));
 
     if (step.kind === "open-url" && step.url) {
       console.log();
@@ -289,20 +306,24 @@ export async function collectCredentialFields(
   });
   console.log(`${c.dim}${destinationLines.join("\n")}${c.reset}\n`);
 
-  const fields: Record<string, string> = {};
   for (const field of spec.fields) {
+    if (field.hidden) {
+      const value = fields[field.name] ?? field.default;
+      if (value) fields[field.name] = value;
+      continue;
+    }
     const ask = field.secret ? prompts.password : prompts.text;
     // Pre-fill a (non-secret) field that ships an expanded default — e.g. the
     // redirect URL — so the user just confirms the exact value rather than
     // retyping it. Secrets are never seeded.
     const seeded = !field.secret && field.default ? { initialValue: field.default } : {};
     const value = await ask({
-      message: field.label,
+      message: field.required === false ? `${field.label} (optional)` : field.label,
       placeholder: field.placeholder,
       ...seeded,
       validate: (raw) => {
         const v = (raw ?? "").toString().trim();
-        if (!v) return `${field.label} is required`;
+        if (!v) return field.required === false ? undefined : `${field.label} is required`;
         if (field.pattern && !new RegExp(field.pattern).test(v)) {
           return field.patternHint ?? `${field.label} has invalid format`;
         }
@@ -313,7 +334,7 @@ export async function collectCredentialFields(
       prompts.cancel("Cancelled — credentials not set up.");
       return null;
     }
-    fields[field.name] = String(value).trim();
+    fields[field.name] = String(value ?? "").trim();
   }
 
   return fields;

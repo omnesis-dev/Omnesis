@@ -516,7 +516,11 @@ instead; both paths use the same versioning, validation and publication gates.
 8. On a clean checkout of the release commit (`git checkout --detach <sha>`
    when main has moved on since), `npm run release -- tag` — preflight, then the
    annotated tag on the verified commit.
-9. `git push origin v<version>` — this is the act that publishes.
+9. When `signin-page/` changed since it was last deployed, or was never deployed,
+   run the `signin-page` workflow by hand first and check that
+   `https://signin.omnesis.app/start` and `/return` answer. New Google, Notion
+   and Strava credentials name that page, so their portal sign-ins need it.
+10. `git push origin v<version>` — this is the act that publishes.
 
 To sign the tag, pass `--sign` and configure the release key in git
 (`gpg.format=ssh`, `user.signingkey`), then verify it against the release

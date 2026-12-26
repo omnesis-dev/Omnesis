@@ -6,6 +6,7 @@ package dev.omnesis.android.ui.sources.add
 import dev.omnesis.android.transport.sourcesetup.AddSourceRequest
 import dev.omnesis.android.transport.sourcesetup.SignInRecord
 import dev.omnesis.android.transport.sourcesetup.SignInRequest
+import dev.omnesis.android.transport.sourcesetup.SignInReturn
 import dev.omnesis.android.transport.sourcesetup.SourceCredentialsEntry
 import dev.omnesis.android.transport.sourcesetup.SourceSetupGateway
 import dev.omnesis.android.transport.sourcesetup.ValueVerdict
@@ -27,6 +28,12 @@ class ScriptedSetupGateway(var catalogue: SetupCatalogue = SetupCatalogue()) : S
 
     /** Runs inside [startSignIn], before the flow id is handed back. */
     var whileStarting: () -> Unit = {}
+
+    /** Runs inside [signIn], while the gateway is still answering. */
+    var whileReading: () -> Unit = {}
+
+    /** Runs inside [sendSignInCode], while the code is on its way. */
+    var whileSendingCode: suspend () -> Unit = {}
     val calls = mutableListOf<String>()
     val signInRequests = mutableListOf<SignInRequest>()
     val added = mutableListOf<AddSourceRequest>()
@@ -67,24 +74,29 @@ class ScriptedSetupGateway(var catalogue: SetupCatalogue = SetupCatalogue()) : S
         signInRequests += request
         call("start")
         whileStarting()
-        return "flow-1"
+        return "flow-${signInRequests.size}"
     }
 
     override suspend fun signIn(flowId: String): SignInRecord {
         call("read")
+        whileReading()
         val record = records.firstOrNull() ?: return SignInRecord()
         if (records.size > 1) records = records.drop(1)
         return record.getOrThrow()
     }
 
-    override suspend fun sendSignInCode(flowId: String, code: String) = call("code", code)
+    override suspend fun sendSignInCode(flowId: String, code: String, scope: String?) {
+        whileSendingCode()
+        call("code", listOfNotNull(code, scope).joinToString(" "))
+    }
 
     override suspend fun answerSignIn(flowId: String, challengeId: String, answer: Map<String, String>) =
         call("answer", "$challengeId ${text(answer)}")
 
     override suspend fun sendWidgetResult(flowId: String, token: String, metadata: JsonObject) = call("widget", token)
 
-    override suspend fun cancelSignIn(flowId: String) = call("cancel", flowId)
+    override suspend fun cancelSignIn(flowId: String, refused: SignInReturn.Refused?) =
+        call("cancel", listOfNotNull(flowId, refused?.let { if (it.denied) "denied" else "failed" }).joinToString(" "))
 
     override suspend fun finishSigningInAgain(deviceId: String, providerType: String, accountId: String) =
         call("finish", "$deviceId $providerType $accountId")

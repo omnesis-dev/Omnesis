@@ -61,7 +61,7 @@
       <main id="main" class="docs-content">
         <p class="docs-kicker">Legal</p>
         <h1>Omnesis Browser Extension Privacy Policy</h1>
-        <p class="docs-lead"><strong>Last updated:</strong> 2026-12-06</p>
+        <p class="docs-lead"><strong>Last updated:</strong> 2026-12-25</p>
 
         <h2>Summary</h2>
         <p>
@@ -129,6 +129,16 @@
             fifteen minutes, and never the code itself. The extension's own version number is sent
             when pairing and with each upload and periodic check, so the gateway can show which
             build each paired browser runs; it identifies the extension build, not you.
+          </li>
+          <li>
+            <strong>Signing in to a source</strong> — some providers end a sign-in at a
+            <code>http://localhost</code> address that does not open on your computer. When you
+            start such a sign-in in your gateway's portal, the extension remembers the address it
+            should end at, in memory, for at most fifteen minutes. If a tab fails to open that
+            address, the extension passes it, with the provider's one-time code, to the portal tab
+            you started from, which sends it to your gateway. The extension does not store the code
+            or send it anywhere itself. Other <code>localhost</code> pages are ignored and not
+            recorded.
           </li>
           <li>
             <strong>Experimental features</strong> — page notes and Find are hidden unless the
@@ -240,7 +250,8 @@
           <li>
             <strong>Scripting</strong> lets the extension register the capture script after page
             access is granted. The popup uses that same optional page grant to report capture
-            status.
+            status. It also registers the script that brings a sign-in back on your own gateway's
+            portal pages.
           </li>
           <li>
             <strong>Active tab</strong> gives temporary access to the page URL, title and selected
@@ -254,7 +265,14 @@
           <li>
             <strong>Tabs</strong> lets Find indicate source links already open across the Chrome
             profile. Matching stays local and the tab list is not uploaded. Chrome requests this
-            permission at installation or upgrade. Browser-history access is not requested.
+            permission at installation or upgrade. Browser-history access is not requested. It also
+            lets the extension replace the failed tab of a sign-in with a page saying how it ended.
+          </li>
+          <li>
+            <strong>Web navigation</strong> tells the extension when a tab failed to open a
+            <code>http://localhost</code> page, so that it can bring back the sign-in you started in
+            your gateway's portal. Pages that load, and pages on any website, are not reported to it
+            through this permission.
           </li>
           <li>
             <strong>Favicon</strong> displays site icons through Chrome's local favicon service.

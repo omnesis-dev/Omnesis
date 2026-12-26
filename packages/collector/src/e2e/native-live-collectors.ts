@@ -11,25 +11,49 @@
  *    sign-in has lapsed on the study computer. The mail sign-in opens a page
  *    that comes back to the computer itself; the calendar asks for a code. The
  *    calendar was added before its type could be shared by several devices.
+ *  - `example-files` signs in at a provider that really checks: its page has
+ *    Approve and Decline, and the code it ends with is exchanged. Its saved
+ *    credentials list `localhost` and a sign-in page, and each sign-in ends on
+ *    the one a collector would choose.
  *  - `example-ledger` signs in with a hosted widget and needs credentials.
  *  - `example-folder` needs no sign-in, takes a folder of its own on each
  *    device, can be shared by both computers, and imports history.
  */
 
-import { hostname } from "node:os";
 import { GatewayWsClient } from "@omnesis/gateway-client";
-import { readPackageVersion, type DeviceCapability } from "@omnesis/core";
+import {
+  chooseReturn,
+  readPackageVersion,
+  serializeCredentialsSpec,
+  type DeviceCapability,
+  type ReturnOptions,
+} from "@omnesis/core";
+import {
+  FakeOAuthProvider,
+  serveProvider,
+  serveSignInPage,
+  type ServerTls,
+} from "./fake-oauth-provider.js";
 
 const ACCOUNT = "maya.reeves@example.com";
-const HOSTABLE = ["example-mail", "example-calendar", "example-ledger", "example-folder"];
+/** Another computer than the one a client runs on, which the command line tells apart by name. */
+const HOSTNAME = "study.example.com";
+const HOSTABLE = [
+  "example-mail",
+  "example-calendar",
+  "example-files",
+  "example-ledger",
+  "example-folder",
+];
 const CAPABILITIES = {
   platform: "linux",
   version: readPackageVersion(import.meta.url),
   hostableSourceTypes: HOSTABLE,
   multiDeviceModes: { "example-calendar": "replicated", "example-folder": "replicated" },
-  memberScopedParams: { "example-calendar": [], "example-folder": ["folder"] },
+  memberScopedParams: { "example-calendar": [], "example-files": [], "example-folder": ["folder"] },
   syncLease: true,
   deviceDoctor: true,
+  sourcePermissions: true,
 } as unknown as DeviceCapability;
 
 function descriptor(id: string, name: string, fields: Record<string, unknown>) {
@@ -47,6 +71,22 @@ function descriptor(id: string, name: string, fields: Record<string, unknown>) {
   };
 }
 
+const FILES_REDIRECT = "http://localhost:3103/oauth2callback";
+const FILES_CREDENTIALS = serializeCredentialsSpec({
+  fileKey: "files",
+  required: true,
+  fields: [{ name: "clientId", label: "Client ID" }],
+  returnAddresses: { localhost: FILES_REDIRECT, takes: "list" },
+  wizard: {
+    intro: "Register an application with Files.",
+    why: "Files only answers registered applications.",
+    estMinutes: 5,
+    steps: [
+      { kind: "instruction", title: "Allow the return addresses", body: "{returnAddresses}" },
+    ],
+  },
+});
+
 const DESCRIPTORS = [
   descriptor("example-mail", "Example Mail", {
     authType: "oauth",
@@ -57,6 +97,13 @@ const DESCRIPTORS = [
     authType: "oauth",
     hasAuthFlow: true,
     multiDeviceMode: "replicated",
+  }),
+  descriptor("example-files", "Example Files", {
+    provider: { id: "files", name: "Files" },
+    authType: "oauth",
+    hasAuthFlow: true,
+    acceptsAuthCode: true,
+    credentials: FILES_CREDENTIALS,
   }),
   descriptor("example-ledger", "Example Ledger", {
     provider: { id: "ledger", name: "Ledger" },
@@ -136,7 +183,80 @@ const CHALLENGES: Record<string, unknown> = {
   },
 };
 
+const FILES_ACCOUNT = "maya.files@example.com";
+
+/** The provider behind `example-files`, and where its sign-ins are waiting. */
+interface FilesSignIn {
+  provider: FakeOAuthProvider;
+  client: { id: string; secret: string; redirectUris: string[] };
+  providerOrigin: string;
+  page: string;
+  /** The redirect address each open sign-in was started with. */
+  redirects: Map<string, string>;
+  close(): Promise<unknown>;
+}
+
+async function startFilesSignIn(tls?: ServerTls): Promise<FilesSignIn> {
+  const client = {
+    id: "fictional-files",
+    secret: "fictional-secret",
+    redirectUris: [FILES_REDIRECT],
+  };
+  const provider = new FakeOAuthProvider([client]);
+  const providerServer = await serveProvider(provider, tls);
+  const pageServer = await serveSignInPage([providerServer.origin]);
+  const page = `${pageServer.origin}/return`;
+  client.redirectUris.push(page);
+  return {
+    provider,
+    client,
+    providerOrigin: providerServer.origin,
+    page,
+    redirects: new Map(),
+    close: () => Promise.all([providerServer.close(), pageServer.close()]),
+  };
+}
+
+function filesChallenge(files: FilesSignIn, flowId: string, options: ReturnOptions | undefined) {
+  const { returnTo, otherWay } = chooseReturn(
+    `${FILES_REDIRECT} ${files.page}`,
+    "",
+    options ?? { localhost: "paste", page: false, gateways: [], skip: [] },
+  );
+  const redirectUri = returnTo.via === "page" ? returnTo.page : FILES_REDIRECT;
+  files.redirects.set(flowId, redirectUri);
+  const url = new URL("/authorize", files.providerOrigin);
+  url.search = new URLSearchParams({
+    client_id: files.client.id,
+    redirect_uri: redirectUri,
+    response_type: "code",
+    scope: "files.read",
+    state: flowId,
+  }).toString();
+  return {
+    kind: "redirect",
+    title: "Sign in to Example Files",
+    instructions: "Approve access on the page that opens.",
+    url: url.toString(),
+    ...returnTo,
+    ...(otherWay ? { otherWay } : {}),
+  };
+}
+
+function finishFiles(computer: Computer, flowId: string, code: string): void {
+  const { provider, client, redirects } = computer.files;
+  const ok = provider.spend(code, client, redirects.get(flowId) ?? "");
+  redirects.delete(flowId);
+  computer.ws.emitEvent("auth.complete", {
+    flowId,
+    ...(ok
+      ? { ok, accountId: FILES_ACCOUNT, accountIds: [FILES_ACCOUNT] }
+      : { ok, error: "Example refused the code.", code: "challenge-expired" }),
+  });
+}
+
 interface Computer {
+  files: FilesSignIn;
   deviceId: string;
   token: string;
   gatewayUrl: string;
@@ -173,14 +293,16 @@ async function host(
   return result.sources.map(({ id }) => id);
 }
 
-function accountSources(computer: Computer): string[] {
-  return [...computer.configured].filter((id) => id.endsWith(`:${ACCOUNT}`));
+function accountSources(computer: Computer, account: string): string[] {
+  return [...computer.configured].filter((id) => id.endsWith(`:${account}`));
 }
 
 function report(computer: Computer, sourceId: string, state: "needs-auth" | "completed"): void {
   computer.ws.emitEvent("sync.status", {
     sourceId,
-    providerId: `example:${ACCOUNT}`,
+    providerId: sourceId.startsWith("example-files:")
+      ? `files:${FILES_ACCOUNT}`
+      : `example:${ACCOUNT}`,
     state,
     ...(state === "needs-auth" ? { errorMessage: "Example asks you to sign in again." } : {}),
   });
@@ -203,7 +325,7 @@ async function answer(computer: Computer, type: string, payload: Record<string, 
   const flowId = String(payload.flowId ?? "");
   switch (type) {
     case "source.descriptors":
-      return { descriptors: DESCRIPTORS, hostname: hostname() };
+      return { descriptors: DESCRIPTORS, hostname: HOSTNAME };
     case "sources.snapshot": {
       const sources = payload.sources as Array<{ id: string }>;
       computer.configured = new Set(sources.map(({ id }) => id));
@@ -223,6 +345,17 @@ async function answer(computer: Computer, type: string, payload: Record<string, 
           [...computer.configured].map((id) => [id, { enabled: true }]),
         ),
       };
+    case "source.permissions":
+      // Nothing here reads files another program guards.
+      return {
+        descriptorId: payload.descriptorId,
+        ...(payload.sourceId ? { sourceId: payload.sourceId } : {}),
+        checkedAt: new Date().toISOString(),
+        scopeDigest: payload.expectedScopeDigest,
+        status: "not-required",
+        requirements: [],
+        target: "unverified",
+      };
     case "source.discover":
       return { accounts: ["notes"] };
     case "source.validate-param":
@@ -231,28 +364,41 @@ async function answer(computer: Computer, type: string, payload: Record<string, 
         : { valid: false, error: "Give the folder's full path." };
     case "source.resolve-account":
       return { accountId: "notes" };
-    case "source.add":
-      return {
-        sourceIds: await host(
-          computer,
-          (payload.accountIds as string[]).map((accountId) => ({
-            type: String(payload.descriptorId),
-            accountId,
-            memberConfig: { params: payload.params ?? {} },
-          })),
-        ),
-      };
+    case "source.add": {
+      const sourceIds = await host(
+        computer,
+        (payload.accountIds as string[]).map((accountId) => ({
+          type: String(payload.descriptorId),
+          accountId,
+          memberConfig: { params: payload.params ?? {} },
+        })),
+      );
+      // The first sync names the provider account a client signs in to again.
+      if (payload.descriptorId === "example-files") {
+        later(() => sourceIds.forEach((id) => report(computer, id, "completed")));
+      }
+      return { sourceIds };
+    }
     case "source.sync":
       return { ok: true, triggered: 1 };
     case "source.reauth-finalize": {
-      const sourceIds = accountSources(computer);
+      const sourceIds = accountSources(computer, String(payload.accountId));
       later(() => sourceIds.forEach((id) => report(computer, id, "completed")));
       return { sourceIds };
     }
     case "credentials.status":
       return {
-        hostname: hostname(),
-        entries: [{ ...CREDENTIALS, configured: computer.credentialsSaved }],
+        hostname: HOSTNAME,
+        entries: [
+          { ...CREDENTIALS, configured: computer.credentialsSaved },
+          {
+            fileKey: "files",
+            providerType: "files",
+            providerName: "Files",
+            spec: FILES_CREDENTIALS,
+            configured: true,
+          },
+        ],
       };
     case "credentials.set":
       computer.credentialsSaved = true;
@@ -263,12 +409,20 @@ async function answer(computer: Computer, type: string, payload: Record<string, 
           flowId,
           type: "challenge",
           id: "first",
-          challenge: CHALLENGES[String(payload.sourceType)],
+          challenge:
+            CHALLENGES[String(payload.sourceType)] ??
+            filesChallenge(computer.files, flowId, payload.returns as ReturnOptions | undefined),
           expectsAnswer: true,
         }),
       );
       return { started: true };
     case "auth.code":
+      later(() =>
+        computer.files.redirects.has(flowId)
+          ? finishFiles(computer, flowId, String(payload.code))
+          : finishSignIn(computer, flowId),
+      );
+      return { ok: true };
     case "auth.answer":
     case "auth.widget-result":
       later(() => finishSignIn(computer, flowId));
@@ -331,7 +485,12 @@ async function answer(computer: Computer, type: string, payload: Record<string, 
   }
 }
 
-async function pair(gatewayUrl: string, adminToken: string, name: string): Promise<Computer> {
+async function pair(
+  gatewayUrl: string,
+  adminToken: string,
+  name: string,
+  files: FilesSignIn,
+): Promise<Computer> {
   const paired = await post<{ device: { id: string }; token: string }>(
     `${gatewayUrl}/admin/devices`,
     adminToken,
@@ -344,6 +503,7 @@ async function pair(gatewayUrl: string, adminToken: string, name: string): Promi
   );
   const ws = new GatewayWsClient(gatewayUrl, paired.token, { capabilities: CAPABILITIES });
   const computer: Computer = {
+    files,
     deviceId: paired.device.id,
     token: paired.token,
     gatewayUrl,
@@ -370,15 +530,23 @@ async function connect({ ws, deviceId }: Computer): Promise<void> {
 export interface FixtureCollectors {
   studyDeviceId: string;
   hallDeviceId: string;
+  /** The return address of the sign-in page `example-files` can end on. */
+  signInPage: string;
+  close(): Promise<void>;
 }
 
-/** Pairs both computers and leaves the study's sign-in to Example lapsed. */
+/**
+ * Pairs both computers and leaves the study's sign-in to Example lapsed. With
+ * `tls`, the provider of `example-files` is on HTTPS.
+ */
 export async function startFixtureCollectors(
   gatewayUrl: string,
   adminToken: string,
+  tls?: ServerTls,
 ): Promise<FixtureCollectors> {
-  const study = await pair(gatewayUrl, adminToken, "study computer");
-  const hall = await pair(gatewayUrl, adminToken, "hall computer");
+  const files = await startFilesSignIn(tls);
+  const study = await pair(gatewayUrl, adminToken, "study computer", files);
+  const hall = await pair(gatewayUrl, adminToken, "hall computer", files);
   const lapsed = await host(
     study,
     ["example-mail", "example-calendar"].map((type) => ({ type, accountId: ACCOUNT })),
@@ -386,5 +554,14 @@ export async function startFixtureCollectors(
   await connect(study);
   await connect(hall);
   for (const id of lapsed) report(study, id, "needs-auth");
-  return { studyDeviceId: study.deviceId, hallDeviceId: hall.deviceId };
+  return {
+    studyDeviceId: study.deviceId,
+    hallDeviceId: hall.deviceId,
+    signInPage: files.page,
+    close: async () => {
+      study.ws.disconnect();
+      hall.ws.disconnect();
+      await files.close();
+    },
+  };
 }

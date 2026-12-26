@@ -21,6 +21,7 @@ import { DEFAULT_CONFIG_DIR } from "./utils.js";
 import { createLogger } from "./logger.js";
 import { readSecretTextFile, writeSecretJsonFile, type SecretFileOptions } from "./secret-file.js";
 import { hasBrokerBinding } from "./credential-broker.js";
+import { withReturnAddresses, type ProviderReturnAddresses } from "./return-addresses.js";
 import type { AuthErrorCode } from "./auth-error-codes.js";
 
 const log = createLogger("core:credentials");
@@ -43,6 +44,10 @@ export interface ProviderCredentialsField {
   pattern?: string;
   /** Hint shown on validation failure. */
   patternHint?: string;
+  /** Sent back with its `default` as it is, and not shown: the user has nothing to decide. */
+  hidden?: boolean;
+  /** The values to choose from. A client shows them on the step that names this field. */
+  options?: Array<{ value: string; label: string }>;
 }
 
 /** One step in the wizard sequence. Sequential — each waits for the user. */
@@ -53,6 +58,16 @@ export interface ProviderCredentialsWizardStep {
   title: string;
   /** Body — markdown, rendered as plain text in CLI. */
   body: string;
+  /**
+   * `body` before the return addresses were written into it. The gateway writes
+   * its own in and leaves this out; clients never need it.
+   */
+  template?: string;
+  /**
+   * Names the field with `options` the user settles on this step. `body` shows
+   * the field's `default` as code; a client puts the chosen value in its place.
+   */
+  choose?: string;
   /** Required when kind === "open-url". */
   url?: string;
 }
@@ -95,6 +110,12 @@ export interface ProviderCredentialsSpec {
    * offer a retry on failure.
    */
   perAccount?: boolean;
+  /**
+   * Where this provider's sign-ins may end, for a provider that has its user
+   * register return addresses. Step bodies name them with the tokens of
+   * `withReturnAddresses`, which also adds the field that saves them.
+   */
+  returnAddresses?: ProviderReturnAddresses;
   /** Pasted fields, in display order. */
   fields: ProviderCredentialsField[];
   /** Setup wizard. */
@@ -585,6 +606,8 @@ export interface SerializedProviderCredentialsSpec {
   publicClient: boolean;
   /** See `ProviderCredentialsSpec.perAccount`. */
   perAccount?: boolean;
+  /** See `ProviderCredentialsSpec.returnAddresses`. */
+  returnAddresses?: ProviderReturnAddresses;
   fields: ProviderCredentialsField[];
   wizard: ProviderCredentialsSpec["wizard"];
 }
@@ -592,14 +615,18 @@ export interface SerializedProviderCredentialsSpec {
 export function serializeCredentialsSpec(
   spec: ProviderCredentialsSpec,
 ): SerializedProviderCredentialsSpec {
-  return {
-    fileKey: spec.fileKey,
-    required: spec.required,
-    publicClient: spec.publicClient ?? false,
-    perAccount: spec.perAccount ?? false,
-    fields: spec.fields,
-    wizard: spec.wizard,
-  };
+  return withReturnAddresses(
+    {
+      fileKey: spec.fileKey,
+      required: spec.required,
+      publicClient: spec.publicClient ?? false,
+      perAccount: spec.perAccount ?? false,
+      ...(spec.returnAddresses ? { returnAddresses: spec.returnAddresses } : {}),
+      fields: spec.fields,
+      wizard: spec.wizard,
+    },
+    [],
+  );
 }
 
 /**

@@ -444,4 +444,17 @@ export const ja: ExtensionCatalog = {
     "未送信のメモを確認できませんでした。もう一度ペアリング解除をお試しください。",
   "chrome.notes.unpairConfirm":
     "ペアリングを解除すると、このブラウザの下書き、未保存の編集、未送信のメモが削除されます。保存したメモはOmnesisに残ります。解除しますか？",
+
+  // The page a returned sign-in ends on
+  "chrome.signIn.finishing": "サインインを完了しています…",
+  "chrome.signIn.finishingDetail": "Omnesisがアカウントを接続しています。",
+  "chrome.signIn.slow": "Omnesisに戻ってください",
+  "chrome.signIn.slowDetail": "サインインを引き渡しました。結果はOmnesisのタブに表示されます。",
+  "chrome.signIn.done": "サインインしました",
+  "chrome.signIn.closeTab": "このタブは閉じてかまいません。",
+  "chrome.signIn.refused": "サインインが拒否されました",
+  "chrome.signIn.failed": "サインインを完了できませんでした",
+  "chrome.signIn.retryDetail":
+    "Omnesisのタブに戻って、もう一度お試しください。このタブは閉じてかまいません。",
+  "chrome.signIn.over": "このサインインは終了しました",
 };

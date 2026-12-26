@@ -97,7 +97,10 @@ export async function loadClientCredentials(configDir: string): Promise<ClientCr
   if (!fields?.client_id || !fields.client_secret) {
     throw new MissingCredentialsError(FILE_KEY, "Google Activity");
   }
-  return { clientId: fields.client_id, clientSecret: fields.client_secret };
+  return {
+    clientId: fields.client_id,
+    clientSecret: fields.client_secret,
+  };
 }
 
 /**
