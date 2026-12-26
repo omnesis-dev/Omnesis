@@ -518,6 +518,25 @@ describe("the settings of a source", () => {
     expect(ui.find("source-settings-omnesis-save")).toBeUndefined();
   });
 
+  it("follow a computer that connects while they show, and keep an edit made meanwhile", async () => {
+    await open();
+    expect(ui.text()).toContain("On Studio (offline)");
+    const connected = settings({
+      members: settings().members.map((member) => ({ ...member, online: true })),
+    });
+    library.on("GET", SETTINGS, connected);
+    await ui.act("source-setting-depth", "change", "5");
+    await pass(ui, 6_000);
+    expect(ui.text()).toContain("On Studio (offline)");
+    expect(ui.get("source-setting-depth").props.value).toBe("5");
+    await ui.act("source-settings-omnesis-discard");
+    await pass(ui, 6_000);
+    expect(ui.text()).not.toContain("(offline)");
+    const reads = library.to("GET", SETTINGS).length;
+    await pass(ui, 20_000);
+    expect(library.to("GET", SETTINGS)).toHaveLength(reads);
+  });
+
   it("can change while the source is paused, beside what was collected before", async () => {
     library.sources[0]!.enabled = false;
     library.health = [
