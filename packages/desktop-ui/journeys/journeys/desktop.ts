@@ -31,14 +31,16 @@ async function repairSources(): Promise<void> {
 const sources = async (): Promise<Source[]> =>
   (await library.get<{ items: Source[] }>("/admin/sources")).items;
 
-/** Waits until the icon's menu has an entry with this title. */
-const offered = (stage: Stage, title: string): Promise<true> =>
+/** Waits until the icon's menu has an entry with this title, and gives the title in full. */
+const offered = (stage: Stage, title: string | RegExp): Promise<string> =>
   stage.until(
     `The tray does not offer "${title}".`,
     async () =>
-      (await stage.desk.tray())?.menu.some((entry) => entry.title === title && entry.enabled)
-        ? true
-        : undefined,
+      (await stage.desk.tray())?.menu.find(
+        (entry) =>
+          entry.enabled &&
+          (typeof title === "string" ? entry.title === title : title.test(entry.title)),
+      )?.title,
     HEALTH_MS,
   );
 
@@ -122,17 +124,15 @@ export const desktopJourneys: readonly Journey[] = [
         stage.until(`The library does not collect from ${count} sources.`, async () =>
           (await sources()).filter(({ enabled }) => enabled).length === count ? true : undefined,
         );
-      const paused = "Pause Collecting on This Computer";
-      const resumed = "Resume Collecting on This Computer";
-      await offered(stage, paused);
-      await stage.desk.choose(paused);
+      const pause = /^Pause Collecting on This (?:Computer|PC)$/u;
+      await stage.desk.choose(await offered(stage, pause));
       await collecting(0);
-      await offered(stage, resumed);
+      const resume = await offered(stage, /^Resume Collecting on This (?:Computer|PC)$/u);
       await stage.click("sidebar-place-sources");
       await stage.picture("paused");
-      await stage.desk.choose(resumed);
+      await stage.desk.choose(resume);
       await collecting(running);
-      await offered(stage, paused);
+      await offered(stage, pause);
     },
   },
   {

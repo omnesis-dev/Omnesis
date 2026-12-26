@@ -390,6 +390,16 @@ describe("updates", () => {
     expect(commands().filter((command) => command === "updateFinish")).toHaveLength(1);
   });
 
+  it("reads the state and checks once, however often it is considered meanwhile", async () => {
+    const { app, commands } = await open(home);
+    const count = (name: string) => commands().filter((command) => command === name).length;
+    const [reads, checks] = [count("updateStatus"), count("updateCheck")];
+    expect(reads).toBe(1);
+    const tomorrow = Date.now() + 25 * 3_600_000;
+    await Promise.all([1, 2, 3].map(() => app.updates.consider(tomorrow)));
+    expect([count("updateStatus"), count("updateCheck")]).toEqual([reads, checks + 1]);
+  });
+
   it("checks daily while the window is not in use, and an hour after a failure", async () => {
     let fails = false;
     const { app, ui, commands } = await open(home, undefined, {
