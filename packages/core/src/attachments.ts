@@ -5,12 +5,13 @@ import {
   continuationExternalIds,
   DOCUMENT_CONTINUATION_MAX_PARTS,
   renderTextParts,
-  type DocumentContentState,
-  type DocumentContinuation,
 } from "@omnesis/types";
 import { computeContentHash } from "./utils.js";
 import { extractEmailsAndPhonesFromText } from "./people-utils.js";
 import { personIdentifiers } from "./document.js";
+import type { ResyncContent,
+  DocumentContentState,
+  DocumentContinuation } from "@omnesis/types";
 import type { DocumentInput, PersonMention } from "./document.js";
 
 /**
@@ -401,6 +402,16 @@ export interface PictureFacts {
 export function isPictureMimeType(mimeType: string): boolean {
   const base = baseMimeType(mimeType);
   return base.startsWith("image/") && base !== "image/svg+xml";
+}
+
+/**
+ * Whether a file is one a resync limited to `content` reads again: a picture
+ * made of pixels, or a PDF.
+ */
+export function isFileOfContent(mimeType: string, content: ResyncContent): boolean {
+  return content === "pictures"
+    ? isPictureMimeType(mimeType)
+    : baseMimeType(mimeType) === "application/pdf";
 }
 
 /**

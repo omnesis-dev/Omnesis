@@ -17,6 +17,7 @@ import {
   assignAttachmentSeqs,
   computeContentHash,
   transcriptionSyncIssues,
+  isFileOfContent,
   AUDIO_TOO_LARGE,
   AUDIO_UNREADABLE,
   MAX_TRANSCRIBE_AUDIO_BYTES,
@@ -104,6 +105,7 @@ import type {
   ExtractionResult,
 } from "@omnesis/core";
 import type {
+  ContentPassPage,
   PictureRenderFn,
   RenderedDocumentPreview,
   SourcePreviewSink,
@@ -111,7 +113,8 @@ import type {
   SyncProgress,
   SyncResult,
 } from "@omnesis/source-sdk";
-import type { DocumentInput, FilterListItem, SyncIssue } from "@omnesis/types";
+import type { DocumentInput, FilterListItem, SyncIssue,
+  ResyncContent } from "@omnesis/types";
 import type { AppleProvider } from "./provider.js";
 import type {
   AppleIMessageSyncCursor,
@@ -275,6 +278,14 @@ interface IMessageAttachmentEntry {
   raw: RawIMessageAttachment;
   filename: string;
   mimeType: string;
+}
+
+/** One day-chat as it renders: its documents, and the messages and files behind them. */
+interface RenderedDay {
+  parts: [DocumentInput, ...DocumentInput[]];
+  dayParsed: ParsedIMessage[];
+  attMap: Map<number, RawIMessageAttachment[]>;
+  info: IMessageChatInfo;
 }
 
 /** A photo, video or PDF document this pass wrote, whose thumbnail may be offered. */
@@ -1040,6 +1051,8 @@ export class AppleIMessageSource {
 
   /** Record in the index how many documents each day and attachment just rendered takes. */
   private recordRenderedDayParts(index: DayIndex): void {
+    if (this.renderedDayParts.size > 0 && this.hasTranscriptSidecar())
+      this.extractionCache()?.forgetParts([...this.renderedDayParts.keys()]);
     for (const [key, parts] of this.renderedDayParts) index.setParts(key, parts);
     this.renderedDayParts.clear();
   }
@@ -1054,12 +1067,37 @@ export class AppleIMessageSource {
     date: string,
     cutoffNs: number | null,
   ): Promise<DocumentInput[]> {
+    const day = await this.renderDay(db, chatIdentifier, date, cutoffNs, { transcribe: true });
+    if (!day) return [];
+    this.renderedDayParts.set(day.parts[0].externalId, day.parts.length);
+    // Every attachment of the day hangs from its first document.
+    const attachmentDocs = await this.extractAttachments(
+      day.parts[0],
+      day.dayParsed,
+      day.attMap,
+      day.info,
+    );
+    return [...day.parts, ...attachmentDocs];
+  }
+
+  /**
+   * One day's conversation documents and the messages behind them, or null
+   * when nothing of the day renders. Without `transcribe`, a voice clip is
+   * left as a mention: only for a caller that does not store the documents.
+   */
+  private async renderDay(
+    db: Db,
+    chatIdentifier: string,
+    date: string,
+    cutoffNs: number | null,
+    { transcribe }: { transcribe: boolean },
+  ): Promise<RenderedDay | null> {
     // Reading chat.db is synchronous; giving the event loop a turn before each
     // day keeps the collector answering the gateway through a long run.
     await nextTurn();
     const rosterCache = new Map<string, string[]>();
     const { rows, attMap } = this.fetchRenderableRowsForDay(db, chatIdentifier, date, cutoffNs);
-    if (rows.length === 0) return [];
+    if (rows.length === 0) return null;
 
     // The chat the day's first message was read through, whichever path
     // renders the day, so a conversation split over two chat rows renders the
@@ -1074,11 +1112,11 @@ export class AppleIMessageSource {
       .map((row) => this.parseMessageRow(row, attMap))
       .filter((msg): msg is ParsedIMessage => msg !== null);
 
-    if (dayParsed.length === 0) return [];
+    if (dayParsed.length === 0) return null;
 
     // Transcribe voice clips inline before rendering, so the spoken text lands
     // in the conversation document and is searchable.
-    await this.transcribeDayAudio(dayParsed, info, `${chatIdentifier}:${date}`);
+    if (transcribe) await this.transcribeDayAudio(dayParsed, info, `${chatIdentifier}:${date}`);
 
     const parts = normalizeDayChatParts(
       date,
@@ -1089,12 +1127,8 @@ export class AppleIMessageSource {
       this.isTranscriptionVocabularyEnabled?.() === true,
       this.fetchReplyTargets(db, chatIdentifier, dayParsed, cutoffNs),
     );
-    const first = parts[0];
-    if (!first) return [];
-    this.renderedDayParts.set(first.externalId, parts.length);
-    // Every attachment of the day hangs from its first document.
-    const attachmentDocs = await this.extractAttachments(first, dayParsed, attMap, info);
-    return [...parts, ...attachmentDocs];
+    const [first, ...rest] = parts;
+    return first ? { parts: [first, ...rest], dayParsed, attMap, info } : null;
   }
 
   /**
@@ -1826,6 +1860,9 @@ export class AppleIMessageSource {
       this.recordRenderedDayParts(index);
       const days = new Set(index.keys());
       const ids = [...days].flatMap((key) => continuationExternalIds(key, index.partsOf(key)));
+      const notedParts = this.hasTranscriptSidecar()
+        ? this.extractionCache()?.notedParts()
+        : undefined;
       await nextTurn();
       let expanded = 0;
       for (const [key, entries] of readInventory()) {
@@ -1836,7 +1873,8 @@ export class AppleIMessageSource {
         if (days.has(key)) {
           // A file whose text took several documents is every one of them.
           for (const id of enumerateAttachmentExternalIdsForDay(key, entries)) {
-            ids.push(...continuationExternalIds(id, index.partsOf(id)));
+            const parts = Math.max(index.partsOf(id), notedParts?.get(id) ?? 1);
+            ids.push(...continuationExternalIds(id, parts));
           }
         }
         expanded += entries.length;
@@ -2449,23 +2487,7 @@ export class AppleIMessageSource {
       dayParsed.filter((msg) => !msg.tapback),
       dayAttMap,
     );
-    const eligibleEntries: IMessageAttachmentEntry[] = [];
-    for (const { raw } of carried) {
-      const entry = this.attachmentChildEntry(raw);
-      if (entry) eligibleEntries.push(entry);
-    }
-    const seqByAttachmentRowId = new Map<number, number>();
-    for (const { item, seq } of assignAttachmentSeqs(
-      eligibleEntries,
-      (entry) => ({
-        filename: entry.filename,
-        sizeBytes: entry.raw.totalBytes,
-        mimeType: entry.mimeType,
-      }),
-      (entry) => `${entry.raw.guid ?? ""}:${entry.raw.attachmentRowId}`,
-    )) {
-      seqByAttachmentRowId.set(item.raw.attachmentRowId, seq);
-    }
+    const seqByAttachmentRowId = this.childSeqs(carried.map(({ raw }) => raw));
 
     for (const { message: msg, raw: att } of carried) {
       const filename = imessageAttachmentFilename(att);
@@ -2497,18 +2519,7 @@ export class AppleIMessageSource {
 
       const seq = seqByAttachmentRowId.get(att.attachmentRowId) ?? 0;
       const attachmentId = deriveAttachmentStableId(filename, att.totalBytes, mimeType, seq);
-      const childMeta = {
-        mimeType,
-        sizeBytes: att.totalBytes,
-        seq,
-        // The parent is a whole day of chat, so its timestamps bound the
-        // day rather than dating this file, and its link opens the day's
-        // first message. Stamp and link the message that carried it, or
-        // every attachment sent that day sorts and opens as if it arrived
-        // with the first message.
-        occurredAt: msg.date.toISOString(),
-        sourceUrl: buildIMessageSourceUrl(msg.guid),
-      };
+      const childMeta = childMetadata(msg, att, mimeType, seq);
 
       if (check.extract && att.guid) readGuids.push(att.guid);
       const outcome: AttachmentReadOutcome = !check.extract
@@ -2567,6 +2578,170 @@ export class AppleIMessageSource {
     }
 
     return attachmentDocs;
+  }
+
+  /** The number each of a day's attachments that become children gets, by attachment row. */
+  private childSeqs(attachments: readonly RawIMessageAttachment[]): Map<number, number> {
+    const entries = attachments.flatMap((raw) => this.attachmentChildEntry(raw) ?? []);
+    return new Map(
+      assignAttachmentSeqs(
+        entries,
+        (entry) => ({
+          filename: entry.filename,
+          sizeBytes: entry.raw.totalBytes,
+          mimeType: entry.mimeType,
+        }),
+        (entry) => `${entry.raw.guid ?? ""}:${entry.raw.attachmentRowId}`,
+      ).map(({ item, seq }) => [item.raw.attachmentRowId, seq]),
+    );
+  }
+
+  /**
+   * One page of a resync limited to pictures or PDFs: the day-chats holding
+   * such a file, newest first, a page as large as a page of the media
+   * backfill. Only the children of those files are returned; the conversation
+   * documents stay as they are, and nothing is noted in the source's cursor.
+   *
+   * A picture is described and its small copy offered, whether or not one was
+   * before, since the gateway may have deleted the copies it held; its text is
+   * not read. A PDF is read as an ordinary render reads it. A file that is not
+   * on this Mac is counted as failed: its day renders again once it arrives.
+   */
+  async syncContent(
+    cursor: SyncCursor | null,
+    { content, signal }: { content: ResyncContent; signal: AbortSignal },
+  ): Promise<ContentPassPage> {
+    try {
+      return await this.contentPage(cursor, content, signal);
+    } finally {
+      this.tapbacksByChat.clear();
+    }
+  }
+
+  private async contentPage(
+    cursor: SyncCursor | null,
+    content: ResyncContent,
+    signal: AbortSignal,
+  ): Promise<ContentPassPage> {
+    const db = this.provider.getIMessageDb();
+    if (!db) {
+      throwOnOpenFailure(this.provider.getIMessageOpenFailure());
+      throw new Error("The Messages database is not available");
+    }
+    const page: ContentPassPage = { documents: [], cursor: {}, hasMore: false, seen: 0, failed: 0 };
+    if (!this.attachmentConfig.enabled || (content === "pictures" && !this.previews)) return page;
+    this.names = this.contactNames.current();
+    this.previewCandidates = [];
+    const cutoffNs = this.dataCutoff ? isoToImessageNs(this.dataCutoff) : null;
+    const before = typeof cursor?.before === "string" ? cursor.before : undefined;
+    const days = [...this.attachmentInventory(db, cutoffNs)]
+      .filter(([, entries]) => entries.some((entry) => isFileOfContent(entry.mimeType, content)))
+      .map(([key]) => key)
+      .filter((key) => before === undefined || compareDayKeysNewestFirst(key, before) > 0)
+      .sort(compareDayKeysNewestFirst);
+
+    let walked = 0;
+    for (const key of days) {
+      if (walked >= MAX_MEDIA_BACKFILL_DAYS_PER_PASS) break;
+      if (page.seen >= MAX_MEDIA_BACKFILL_ATTACHMENTS_PER_PASS || signal.aborted) break;
+      walked++;
+      const parsed = parseDayExternalId(key);
+      const day = parsed
+        ? await this.renderDay(db, parsed.chatIdentifier, parsed.date, cutoffNs, {
+            transcribe: false,
+          })
+        : null;
+      if (day) await this.contentChildren(day, content, page);
+    }
+    if (content === "pdfs") this.offerPreviews(db, false);
+    if (walked < days.length) {
+      page.hasMore = true;
+      page.cursor = walked === 0 ? (cursor ?? {}) : { before: days[walked - 1]! };
+    }
+    return page;
+  }
+
+  /** Add to `page` the children of one day's pictures or PDFs. */
+  private async contentChildren(
+    day: RenderedDay,
+    content: ResyncContent,
+    page: ContentPassPage,
+  ): Promise<void> {
+    const parent = day.parts[0];
+    const carried = eachAttachmentOnce(
+      day.dayParsed.filter((msg) => !msg.tapback),
+      day.attMap,
+    );
+    const seqs = this.childSeqs(carried.map(({ raw }) => raw));
+    for (const { message, raw: att } of carried) {
+      const mimeType = att.mimeType;
+      if (!mimeType || !isFileOfContent(mimeType, content)) continue;
+      page.seen++;
+      const filename = imessageAttachmentFilename(att);
+      const meta = childMetadata(message, att, mimeType, seqs.get(att.attachmentRowId) ?? 0);
+      const described = () =>
+        buildMediaAttachmentDocument(parent, filename, {
+          ...meta,
+          description: describeMediaAttachment(message, mimeType, day.info),
+        });
+      if (content === "pictures") {
+        const child = described();
+        if (this.offerPictureAgain(child.externalId, parent.externalId, att, mimeType)) {
+          page.documents.push(child);
+        } else page.failed = (page.failed ?? 0) + 1;
+        continue;
+      }
+      const outcome: AttachmentReadOutcome =
+        this.extractAttachment &&
+        shouldExtractAttachment(mimeType, att.totalBytes, this.attachmentConfig).extract
+          ? await this.readAttachment(
+              att,
+              filename,
+              mimeType,
+              parent.externalId,
+              this.extractAttachment,
+            )
+          : { kind: "nothing-to-read", reason: "extraction-failed" };
+      if (outcome.kind === "read-failed") {
+        page.failed = (page.failed ?? 0) + 1;
+        continue;
+      }
+      const children =
+        outcome.kind === "text"
+          ? buildAttachmentDocuments(parent, filename, outcome.result, meta)
+          : [described()];
+      const id = children[0]!.externalId;
+      if (children.length > 1) {
+        // The snapshot names every part of a long text, and learns how many
+        // there are from here until the day next renders.
+        const sidecar = this.extractionCache();
+        if (!sidecar) {
+          page.failed = (page.failed ?? 0) + 1;
+          continue;
+        }
+        sidecar.noteParts(id, children.length);
+      }
+      page.documents.push(...children);
+      this.notePreviewCandidate(id, parent, att, mimeType, message);
+    }
+  }
+
+  /** Offer a picture's small copy whatever became of an earlier one. False when its file is not here. */
+  private offerPictureAgain(
+    externalId: string,
+    dayKey: string,
+    att: RawIMessageAttachment,
+    mimeType: string,
+  ): boolean {
+    const filePath = resolveAttachmentPath(att.filename);
+    const fileSignature = attachmentFileSignature(att.filename);
+    if (!filePath || !fileSignature.startsWith("file:")) return false;
+    const ledger = this.getPreviewLedger();
+    if (this.previews && ledger) {
+      const entry = { key: previewKey(att), externalId, dayKey, fileSignature };
+      this.offerPreview(this.previews, ledger, entry, filePath, mimeType, Date.now());
+    }
+    return true;
   }
 
   /**
@@ -2680,6 +2855,28 @@ function eachAttachmentOnce<M extends { rowId: number }>(
     }
   }
   return carried;
+}
+
+/**
+ * What an attachment's child says of itself. The parent is a whole day of
+ * chat, so its timestamps bound the day rather than dating this file, and its
+ * link opens the day's first message. The child is stamped with, and links to,
+ * the message that carried it, or every attachment sent that day would sort
+ * and open as if it arrived with the first message.
+ */
+function childMetadata(
+  message: ParsedIMessage,
+  att: RawIMessageAttachment,
+  mimeType: string,
+  seq: number,
+) {
+  return {
+    mimeType,
+    sizeBytes: att.totalBytes,
+    seq,
+    occurredAt: message.date.toISOString(),
+    sourceUrl: buildIMessageSourceUrl(message.guid),
+  };
 }
 
 /** The child ids a day-chat's eligible attachments get, numbered as `extractAttachments` numbers them. */

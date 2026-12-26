@@ -940,6 +940,7 @@ export {
   DEFAULT_MAX_TEXT_LENGTH,
   ATTACHMENT_PART_CHARS,
   isInlineDecorationImage,
+  isFileOfContent,
   isPictureMimeType,
   isDecorativePicture,
   isRepeatableDecoration,
