@@ -335,7 +335,9 @@ export class MaildirSource {
    * One page of a resync limited to pictures or PDFs, newest first. The index
    * knows which messages carry one, so only their files are opened. What the
    * pass adds is noted with the message, whose own documents are not sent
-   * again; the source's cursor and its snapshot are left to the ordinary syncs.
+   * again: its documents at once, so a snapshot names them, and that the file
+   * was read once the page is committed. The source's cursor and its snapshot
+   * are left to the ordinary syncs.
    */
   async syncContent(
     cursor: SyncCursor | null,
@@ -356,19 +358,27 @@ export class MaildirSource {
           ? pass.entries
           : this.passEntries(content, at);
       this.pass = undefined;
+      const read = new Map<string, EmittedAttachment[]>();
+      page.committed = () => {
+        if (epoch !== this.epoch) return;
+        for (const [key, attachments] of read) this.index?.recordAttachments(key, attachments);
+      };
       for (const entry of entries.splice(0, PASS_MESSAGES_PER_PAGE)) {
         signal.throwIfAborted();
-        const read = await this.readForPass(entry, content);
+        const { documents, recorded, failed } = await this.readForPass(entry, content);
         if (epoch !== this.epoch) {
           throw new SyncError(
             "transient",
             "The Maildir source was restarted while this page was being built",
           );
         }
-        if (read.attachments) this.openIndex().recordAttachments(entry.key, read.attachments);
-        page.documents.push(...read.documents);
+        if (recorded) {
+          this.openIndex().recordAttachments(entry.key, recorded.named);
+          read.set(entry.key, recorded.attachments);
+        }
+        page.documents.push(...documents);
         page.seen += entry.wanted;
-        page.failed = (page.failed ?? 0) + read.failed;
+        page.failed = (page.failed ?? 0) + failed;
         page.cursor = { dateMs: entry.dateMs, key: entry.key };
       }
       if (entries.length === 0) return { ...page, cursor: {} };

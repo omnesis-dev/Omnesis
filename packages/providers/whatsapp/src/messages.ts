@@ -386,6 +386,10 @@ export class WhatsAppMessagesSource {
     if (!this.downloadMedia || !canReadContent(content, host)) return page;
     const failure = this.connectionFailure?.();
     if (failure) throw new SyncError(failure.kind, failure.message);
+    const read: StoredMessage[] = [];
+    page.committed = () => {
+      for (const msg of read) this.advanceMediaLifecycle(msg, { kind: "extracted" });
+    };
     let at = archivedPosition(cursor);
     const goOnFrom = (wait: boolean): ContentPassPage => ({
       ...page,
@@ -414,18 +418,20 @@ export class WhatsAppMessagesSource {
       if (open && file) {
         if (page.seen >= PASS_FILES_PER_PAGE) return goOnFrom(false);
         signal.throwIfAborted();
-        const read = await this.readForPass(open, file, content);
-        if (read === "offline") return goOnFrom(true);
+        const documents = await this.readForPass(open, file, content);
+        if (documents === "offline") return goOnFrom(true);
         page.seen++;
-        if (read === "failed") page.failed = (page.failed ?? 0) + 1;
-        else if (read.length > 0) {
+        if (documents === "failed") page.failed = (page.failed ?? 0) + 1;
+        else if (documents.length > 0) {
+          if (documents.every((doc) => doc.metadata.contentState === undefined))
+            read.push(file.msg);
           this.store.recordAttachmentDocuments(
             chatJid,
             date,
             id,
-            read.map((doc) => doc.externalId),
+            documents.map((doc) => doc.externalId),
           );
-          page.documents.push(...read);
+          page.documents.push(...documents);
         }
       }
       at = { chatJid, timestamp, id };
@@ -512,9 +518,6 @@ export class WhatsAppMessagesSource {
     if (content === "pictures") return [];
     if (!result) return "failed";
     if (result.noText) return [];
-    if (result.extra?.ocrIncomplete !== true) {
-      this.advanceMediaLifecycle(msg, { kind: "extracted" });
-    }
     return buildAttachmentDocuments(day.parent, filename, result, childMeta);
   }
 

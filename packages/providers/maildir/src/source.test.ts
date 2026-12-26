@@ -1248,6 +1248,7 @@ describe("a resync limited to pictures or PDFs", () => {
     expect(page.documents.map((d) => d.metadata.contentState)).toEqual(["description"]);
     const [child] = page.documents;
     gateway.docs.set(child!.externalId, child!);
+    page.committed!();
     expect(gateway.cursor).toBe(cursor);
 
     // The next snapshot names it, nothing is emitted again, a move keeps it.
@@ -1321,6 +1322,39 @@ describe("a resync limited to pictures or PDFs", () => {
     const next = await gateway.cycle(source);
     expect(next.emitted).toEqual([]);
     expect(next.present).toContain(page.documents[0]!.externalId);
+  });
+
+  test.each([
+    ["stopped before its page was stored", false],
+    ["cut short after its page was stored", true],
+  ])("a pass %s leaves the PDF for the next read", async (_name, storedPage) => {
+    const inbox = folder("INBOX");
+    deliverMessage(inbox, "1.a.host", mail("one", [picture, lease]), { flags: "S" });
+    const gateway = new FakeGateway();
+    // Nothing could read the files when the mail was first synced.
+    await gateway.cycle(makeSource({ extractAttachment: () => Promise.resolve(null) }));
+    const cut = makeSource({ extractAttachment: fakeExtract });
+    const page = await cut.syncContent(null, { content: "pdfs", signal });
+    const [child] = page.documents;
+    if (storedPage) gateway.docs.set(child!.externalId, child!);
+    await cut.dispose();
+
+    const extract = vi.fn(fakeExtract);
+    const source = makeSource({ extractAttachment: extract });
+    // A snapshot names a document the gateway may hold.
+    expect((await gateway.cycle(source)).present).toContain(child!.externalId);
+    // The pass reads the same page again,
+    const again = await source.syncContent(null, { content: "pdfs", signal });
+    expect(again.documents).toEqual(page.documents);
+    // and so does an ordinary sync, the next time the message is due.
+    extract.mockClear();
+    renameSync(
+      join(inbox, "cur", maildirFileName("1.a.host", "cur", "S")),
+      join(inbox, "cur", maildirFileName("1.a.host", "cur", "FS")),
+    );
+    const due = await gateway.cycle(source);
+    expect(extract.mock.calls.map(([, mimeType]) => mimeType)).toContain("application/pdf");
+    expect(due.emitted.map((d) => d.externalId)).toContain(child!.externalId);
   });
 
   test("a PDF that reads worse, or a file that is gone, changes nothing recorded", async () => {
