@@ -511,7 +511,8 @@ export interface DocumentPreviewUpload {
 /**
  * How the gateway answered a preview upload.
  *
- * - `stored`: kept.
+ * - `stored`: kept. `storedAt` is since when the gateway has this very image;
+ *   an older gateway does not say.
  * - `not-found`: the gateway has no such document.
  * - `unsupported`: this gateway keeps no previews for the source — an older
  *   gateway without the route, one without its preview store, or a source
@@ -524,7 +525,7 @@ export interface DocumentPreviewUpload {
  *   `retryAfterMs` when the gateway named a wait.
  */
 export type DocumentPreviewUploadResult =
-  | { outcome: "stored" }
+  | { outcome: "stored"; storedAt?: string }
   | { outcome: "not-found" }
   | { outcome: "unsupported"; code?: string }
   | { outcome: "refused"; status: number; code?: string }

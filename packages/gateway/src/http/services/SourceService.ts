@@ -2001,6 +2001,8 @@ export class SourceService {
           state: pass.state,
           seen: pass.seen,
           added: pass.added,
+          failed: pass.failed,
+          ...(source.enabled ? {} : { paused: true as const }),
           ...(support.note ? { note: support.note } : {}),
         },
       ];
@@ -2027,7 +2029,7 @@ export class SourceService {
     return this.modeFor(source) === "partitioned" ? this.membersOf(source) : [""];
   }
 
-  /** Stop a source's content pass, or set an offer aside. What it brought stays. */
+  /** Stop a source's content pass. What it brought stays, and pictures are offered again. */
   async cancelContentPass(id: SourceId, content: ResyncContent): Promise<boolean> {
     if (!getSource(this.deps.db, id))
       throw new HttpError(404, "SOURCE_NOT_FOUND", `source ${id} not found`);
