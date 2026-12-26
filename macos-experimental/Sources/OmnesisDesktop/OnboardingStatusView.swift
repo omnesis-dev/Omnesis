@@ -48,7 +48,9 @@ struct DesktopWaitingStep: View {
     @Environment(DesktopStore.self) private var store
 
     var body: some View {
-        if store.state.retired == true {
+        if store.state.canStartFresh(after: store.removalOutcome) {
+            DesktopFreshSetupView()
+        } else if store.state.retired == true {
             VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.section) {
                 DesktopStatusCard(
                     kind: .off,

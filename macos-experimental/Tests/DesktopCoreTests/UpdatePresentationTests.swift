@@ -48,7 +48,7 @@ final class UpdatePresentationTests: XCTestCase {
             return try DesktopUpdateAction(JSONDecoder().decode(DesktopUpdatePresentation.self, from: Data(json.utf8)))
         }
         XCTAssertEqual(try action("application-replaced")?.command, "updateApplyCurrent")
-        XCTAssertEqual(try action("application-replaced")?.title, "Finish Update")
+        XCTAssertEqual(try action("application-replaced")?.title, "Try Again")
         XCTAssertEqual(try action("available", token)?.command, "updateApply")
         XCTAssertEqual(try action("available", token)?.title, "Update to 1.1.0")
         XCTAssertEqual(try action("verified", token)?.confirmation, token)
@@ -102,19 +102,19 @@ final class UpdatePresentationTests: XCTestCase {
         XCTAssertNil(DesktopUpdateAutomation.finishConfirmation(complete, libraryReady: true, attempted: nil))
     }
 
-    func testSameVersionReplacementExplainsTheSwitchAndStillRequiresAnAction() throws {
+    func testSameVersionReplacementOffersARecoveryActionWithoutVersionOrBackupWarnings() throws {
         let json = #"{"kind":"desktopUpdate","phase":"application-replaced","currentVersion":"1.0.0","targetVersion":"1.0.0","message":"m"}"#
         let update = try JSONDecoder().decode(DesktopUpdatePresentation.self, from: Data(json.utf8))
-        XCTAssertEqual(update.heldTitle, "Switch to this copy of Omnesis 1.0.0")
-        XCTAssertTrue(update.heldDetail?.contains("Updates don’t create a backup") == true)
+        XCTAssertEqual(update.heldTitle, "Finish updating Omnesis")
+        XCTAssertFalse(try XCTUnwrap(update.heldDetail).contains("backup"))
         XCTAssertEqual(DesktopUpdateAction(update)?.command, "updateApplyCurrent")
         XCTAssertNil(DesktopUpdateAutomation.finishConfirmation(update, libraryReady: true, attempted: nil))
     }
 
-    func testAHeldLibraryIsNamedByTheVersionItIsMovingTo() throws {
+    func testOnlyAHeldLibraryNeedsAnUpdateTitle() throws {
         let json = #"{"kind":"desktopUpdate","phase":"application-replaced","currentVersion":"1.0.0","targetVersion":"1.1.0","message":"m"}"#
         let held = try JSONDecoder().decode(DesktopUpdatePresentation.self, from: Data(json.utf8))
-        XCTAssertEqual(held.heldTitle, "Omnesis was updated to 1.1.0")
+        XCTAssertEqual(held.heldTitle, "Finish updating Omnesis")
         XCTAssertNotNil(held.heldDetail)
         let idle = try JSONDecoder().decode(DesktopUpdatePresentation.self, from: Data(json.replacingOccurrences(of: "application-replaced", with: "idle").utf8))
         XCTAssertNil(idle.heldTitle)

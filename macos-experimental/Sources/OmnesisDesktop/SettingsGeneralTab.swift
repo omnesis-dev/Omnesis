@@ -74,7 +74,7 @@ struct DesktopGeneralSettingsView: View {
                             detail: storageDetail,
                             symbol: "internaldrive",
                             status: badge(store.homeServices.storage, ready: "Ready", blocked: "Full"),
-                            open: { store.settingsTab = DesktopSettingsTab.storage.rawValue }
+                            open: store.homeServices.storage == .blocked ? { store.settingsTab = DesktopSettingsTab.storage.rawValue } : nil
                         )
                         .accessibilityIdentifier("settings-storage")
                         DesktopRowSeparator()
@@ -177,6 +177,10 @@ struct DesktopGeneralSettingsView: View {
                         Button("Stop…") { confirmingStop = true }.disabled(store.busy).accessibilityIdentifier("settings-stop")
                     }
                     DesktopRowSeparator()
+                    if let role = DesktopResetRole(state: store.state) {
+                        DesktopResetRow(role: role)
+                        DesktopRowSeparator()
+                    }
                     DesktopSettingsRow(
                         title: "Remove Omnesis from this Mac",
                         detail: "Choose what to keep before anything is removed.",
@@ -313,15 +317,11 @@ struct DesktopGeneralSettingsView: View {
 
     /// A laptop that sleeps is a supported library: it pauses, and devices catch up when it wakes.
     private var laptopPauses: Bool {
-        guard store.serverPower.laptop else { return false }
-        switch store.serverPower.status {
-        case .sleepEnabled, .onBattery, .unavailable: return true
-        case .ready, .checking, .needed: return false
-        }
+        store.serverPower.laptop && store.serverPower.status == .sleepEnabled
     }
 
     private var sleepStatus: (DesktopStatusKind, String) {
-        if laptopPauses { return (.paused, "Pauses asleep") }
+        if laptopPauses { return (.paused, "Can sleep") }
         return switch store.serverPower.status {
         case .ready: (.ready, "Ready")
         case .checking, .needed: (.working, "Checking")
@@ -341,7 +341,7 @@ struct DesktopGeneralSettingsView: View {
             : "Sleep is off while plugged in. The display can still turn off."
         case .checking, .needed: "Checking this Mac’s sleep settings…"
         case .sleepEnabled: "This Mac sleeps by itself. Show the steps to keep it awake."
-        case .onBattery: "Connect this Mac to power."
+        case .onBattery: DesktopMacServerPrerequisite.batteryDetail(store.serverPower.observation)
         case .unavailable: "Omnesis couldn’t read the sleep settings. Show the steps to check them."
         }
     }

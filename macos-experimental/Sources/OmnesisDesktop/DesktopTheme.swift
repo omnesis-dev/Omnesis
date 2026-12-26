@@ -109,6 +109,7 @@ extension EnvironmentValues {
 }
 
 private struct DesktopThemeModifier: ViewModifier {
+    let sceneManaged: Bool
     @Environment(\.colorScheme) private var systemScheme
     @Environment(\.desktopThemeApplied) private var applied
     @Environment(\.desktopAppearanceOverride) private var appearanceOverride
@@ -121,10 +122,11 @@ private struct DesktopThemeModifier: ViewModifier {
     func body(content: Content) -> some View {
         if applied { content }
         else {
-            content
+            let scheme = appearance.colorScheme ?? systemScheme
+            let themed = content
                 .environment(\.desktopThemeApplied, true)
-                .toolbarColorScheme(appearance.colorScheme, for: .windowToolbar)
-                .toolbarBackground(DesktopTheme.toolbarCanvas(appearance.colorScheme ?? systemScheme), for: .windowToolbar)
+                .toolbarColorScheme(sceneManaged ? appearance.colorScheme : scheme, for: .windowToolbar)
+                .toolbarBackground(DesktopTheme.toolbarCanvas(scheme), for: .windowToolbar)
                 .toolbarBackground(.visible, for: .windowToolbar)
                 .tint(DesktopTheme.accent)
                 .foregroundStyle(DesktopTheme.ink)
@@ -132,7 +134,16 @@ private struct DesktopThemeModifier: ViewModifier {
                 .scrollContentBackground(.hidden)
                 .groupBoxStyle(DesktopGroupBoxStyle())
                 .background(DesktopTheme.canvas.ignoresSafeArea())
-                .background(DesktopWindowAppearance(appearance: appearance))
+
+            if sceneManaged {
+                // The scene owns the title and toolbar as well as the content. Leave
+                // System unmodified so a previous explicit scheme cannot feed back.
+                themed.preferredColorScheme(appearance.colorScheme)
+            } else {
+                // Standalone NSHostingViews have no Window scene to apply the preference.
+                themed.environment(\.colorScheme, scheme)
+                    .background(DesktopWindowAppearance(appearance: appearance))
+            }
         }
     }
 }
@@ -144,8 +155,19 @@ private struct DesktopWindowAppearance: NSViewRepresentable {
 
     final class View: NSView {
         var preferredAppearance: NSAppearance.Name?
+        private var observation: NSKeyValueObservation?
+
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
+            observation?.invalidate()
+            // SwiftUI can keep this view light while the scene clears the window override.
+            // Observe the override itself, even if clearing it leaves the effective color unchanged.
+            observation = window?.observe(\.appearance, options: [.new]) { [weak self] window, _ in
+                Task { @MainActor [weak self, weak window] in
+                    guard let self, let window, self.window === window, self.preferredAppearance != nil else { return }
+                    self.applyAppearance()
+                }
+            }
             applyAppearance()
         }
 
@@ -216,8 +238,8 @@ extension View {
         })
     }
 
-    func omnesisTheme() -> some View {
-        modifier(DesktopThemeModifier())
+    func omnesisTheme(sceneManaged: Bool = false) -> some View {
+        modifier(DesktopThemeModifier(sceneManaged: sceneManaged))
     }
 
     func omnesisCard() -> some View {

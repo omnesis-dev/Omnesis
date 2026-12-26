@@ -7,9 +7,8 @@
  * same isolation pattern the auth subprocess uses. Free, on-device, fast, and
  * multi-language; the recommended backend when the gateway runs on macOS.
  *
- * The helper is compiled on first use (see `apple/swift-helper.ts`). When the
- * gateway runs off macOS, or the Command Line Tools are absent, the backend
- * reports unavailable and images stay unread.
+ * Desktop ships the compiled helper. Headless installations use SwiftHelper
+ * to build the same source on first use with the Command Line Tools.
  *
  * The subprocess runner is injectable so unit tests run without macOS.
  */
@@ -20,52 +19,12 @@ import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { createLogger } from "@omnesis/core";
 import { appleRuntimeProblem } from "../apple/native-runtimes.js";
-import { SwiftHelper } from "../apple/swift-helper.js";
-import { processLauncher } from "../process-launcher/index.js";
+import { bundledVisionHelper, SwiftHelper } from "../apple/swift-helper.js";
+import { assertProcessCleanupConfirmed, processLauncher } from "../process-launcher/index.js";
+import { HELPER_SWIFT_SOURCE } from "./apple-vision-helper.js";
 import type { OcrCapability, OcrResult } from "@omnesis/core";
 
 const log = createLogger("gateway:ocr:apple-vision");
-
-/** Headless Vision OCR: read an image path (argv[1]), print recognized lines. */
-const HELPER_SWIFT_SOURCE = `import Foundation
-import Vision
-import AppKit
-
-/// Vision reads transparent pixels as black, which hides dark text: put the image on white.
-func opaque(_ image: CGImage) -> CGImage {
-  switch image.alphaInfo {
-  case .none, .noneSkipFirst, .noneSkipLast: return image
-  default: break
-  }
-  guard let page = CGContext(
-    data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: 0,
-    space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
-  else { return image }
-  let bounds = CGRect(x: 0, y: 0, width: image.width, height: image.height)
-  page.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
-  page.fill(bounds)
-  page.draw(image, in: bounds)
-  return page.makeImage() ?? image
-}
-
-guard CommandLine.arguments.count > 1 else { exit(2) }
-let path = CommandLine.arguments[1]
-guard let image = NSImage(contentsOfFile: path),
-      let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { exit(3) }
-let request = VNRecognizeTextRequest()
-request.recognitionLevel = .accurate
-request.usesLanguageCorrection = true
-if CommandLine.arguments.count > 2 { request.recognitionLanguages = [CommandLine.arguments[2]] }
-let handler = VNImageRequestHandler(cgImage: opaque(cg), options: [:])
-do {
-  try handler.perform([request])
-  let lines = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
-  print(lines.joined(separator: "\\n"))
-} catch {
-  FileHandle.standardError.write("vision error: \\(error)".data(using: .utf8)!)
-  exit(4)
-}
-`;
 
 const helper = new SwiftHelper("apple-vision", HELPER_SWIFT_SOURCE);
 
@@ -81,13 +40,14 @@ export async function appleVisionProblem(runner?: VisionHelperRunner): Promise<s
 }
 
 const defaultRunner: VisionHelperRunner = async (imagePath, opts) => {
-  const bin = await helper.path();
+  const bin = bundledVisionHelper() ?? (await helper.path());
   const args = [imagePath];
   if (opts.language) args.push(opts.language);
   const run = await processLauncher().run(bin, args, {
     timeoutMs: opts.timeoutMs,
     ...(opts.signal ? { signal: opts.signal } : {}),
   });
+  assertProcessCleanupConfirmed(run);
   if (run.failure === "timeout")
     throw new Error(`apple-vision helper timed out after ${opts.timeoutMs}ms`);
   if (run.failure === "aborted")
@@ -125,7 +85,7 @@ export class AppleVisionOcr implements OcrCapability {
     // The helper reads the image from a path, so spill the bytes to a temp file
     // for the call and remove it afterwards.
     const imagePath = join(tmpdir(), `omnesis-ocr-${randomUUID()}`);
-    await writeFile(imagePath, image);
+    await writeFile(imagePath, image, { mode: 0o600, flag: "wx" });
     try {
       const text = (
         await this.runHelper(imagePath, {

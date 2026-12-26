@@ -85,6 +85,8 @@ struct DesktopApprovalTarget: Hashable, Sendable {
 /// Posts and withdraws the approval notifications. Tests record instead.
 @MainActor
 protocol DesktopApprovalNotifying: AnyObject {
+    /// Requests notification authorization when the library first opens.
+    func requestAuthorizationIfNeeded()
     /// Shows that `target` waits.
     func post(_ target: DesktopApprovalTarget)
     /// Withdraws every approval notification of `kinds` that is not about one of `waiting`: the
@@ -93,7 +95,7 @@ protocol DesktopApprovalNotifying: AnyObject {
 }
 
 /// The system's notification centre for approvals. Clicking a notification opens the app at the
-/// item it names; while the app is in front the item shows in the window instead of as a banner.
+/// item it names. Assistant sign-ins and held answers also show banners while the app is in front.
 @MainActor
 final class DesktopApprovalNotifications: NSObject, DesktopApprovalNotifying, UNUserNotificationCenterDelegate {
     static let shared = DesktopApprovalNotifications()
@@ -108,6 +110,7 @@ final class DesktopApprovalNotifications: NSObject, DesktopApprovalNotifying, UN
     }
 
     private var clicked: DesktopApprovalTarget?
+    private var waitingTargets: Set<DesktopApprovalTarget> = []
 
     /// Notifications belong to the installed app; tests and unbundled runs have no notification centre.
     private var available: Bool {
@@ -155,13 +158,17 @@ final class DesktopApprovalNotifications: NSObject, DesktopApprovalNotifying, UN
 
     func withdraw(kinds: Set<DesktopApprovalKind>, keeping waiting: Set<DesktopApprovalTarget>) {
         guard available, !kinds.isEmpty else { return }
-        let keep = Set(waiting.map(\.notificationIdentifier))
+        waitingTargets = waitingTargets.filter { !kinds.contains($0.kind) }.union(waiting)
         UNUserNotificationCenter.current().getDeliveredNotifications { delivered in
-            let stale = delivered.map(\.request.identifier).filter { identifier in
-                guard let target = DesktopApprovalTarget(notificationIdentifier: identifier) else { return false }
-                return kinds.contains(target.kind) && !keep.contains(identifier)
+            let identifiers = delivered.map(\.request.identifier)
+            Task { @MainActor in
+                // Another signal may have arrived while macOS was fetching the delivered notices.
+                let stale = identifiers.filter { identifier in
+                    guard let target = DesktopApprovalTarget(notificationIdentifier: identifier) else { return false }
+                    return kinds.contains(target.kind) && !self.waitingTargets.contains(target)
+                }
+                if !stale.isEmpty { UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: stale) }
             }
-            if !stale.isEmpty { UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: stale) }
         }
     }
 
@@ -187,13 +194,13 @@ final class DesktopApprovalNotifications: NSObject, DesktopApprovalNotifying, UN
         completionHandler(Self.presentation(for: DesktopApprovalTarget(notificationIdentifier: notification.request.identifier)?.kind))
     }
 
-    /// While Omnesis is in front the window already shows what arrived, so most notifications only
-    /// join the list in Notification Centre, from where a decision elsewhere withdraws it. An
-    /// assistant asking to connect is the exception: its sign-in window waits on the person, who is
-    /// usually looking at the assistant rather than at Omnesis, so it always shows a banner and
-    /// plays its sound.
+    /// Keep time-sensitive assistant requests visible even when the window is focused on another
+    /// page or a sheet. Other approvals stay in Notification Centre.
     nonisolated static func presentation(for kind: DesktopApprovalKind?) -> UNNotificationPresentationOptions {
-        kind == .connection ? [.banner, .list, .sound] : [.list]
+        switch kind {
+        case .answer, .connection: [.banner, .list, .sound]
+        case .device, .tailscaleJoin, .watchRequest, .watchChange, nil: [.list]
+        }
     }
 
     private func deliver(_ target: DesktopApprovalTarget) {

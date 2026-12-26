@@ -13,6 +13,33 @@ final class DesktopSourcesLive {
     }
 }
 
+/// Sources keeps suggesting only connections the library does not already have.
+/// An offline device still counts. A source retained after unpairing also counts.
+struct DesktopSourceSuggestions {
+    static let assistants: [DesktopAssistantKind] = [.claude, .chatgpt, .grok, .muse, .antigravity, .openclaw, .hermes]
+
+    let phone: Bool
+    let browser: DesktopDescriptor?
+    let safari: Bool
+    let assistant: Bool
+    var count: Int { [phone, browser != nil, safari, assistant].filter { $0 }.count }
+
+    init(devices: [DesktopDevice], sources: [DesktopSource], descriptors: [DesktopDescriptor],
+         capture: DesktopSafariCaptureProgress, assistant: Bool) {
+        let browser = DesktopAddSourceCatalog.browserCapture(descriptors)
+        let kinds = Set(devices.filter { $0.revokedAt == nil }.map(\.kind))
+        let phones = Set(["ios", "android"])
+        let phoneIDs = Set(devices.filter { phones.contains($0.kind) }.map(\.id))
+        phone = kinds.isDisjoint(with: phones) && !sources.contains { source in
+            phoneIDs.contains(source.deviceId) || !phoneIDs.isDisjoint(with: source.members ?? []) ||
+                source.archivedDevices?.contains(where: { phones.contains($0.kind) }) == true
+        }
+        self.browser = kinds.contains("browser") || sources.contains { $0.type == browser?.id } ? nil : browser
+        safari = capture.available && capture.extensionState != .unknown && !capture.isOn && !capture.skipped
+        self.assistant = assistant
+    }
+}
+
 /// The Sources page: a table of every source with its state, count, how much is searchable, its last
 /// collection, newest item and computer, as the browser shows it. Problems come first, each with the
 /// one action that fixes it. The page keeps itself current while visible.
@@ -163,6 +190,10 @@ struct DesktopSourcesView: View {
         .onChange(of: scenePhase) { if scenePhase == .active { healthRevision += 1 } }
         .task(id: store.sourceSettingsFocus) { await openFocusedSource() }
         .task { if observe { await store.safariCapture.observe() } }
+        .task(id: store.approvals.canConnectFirstAssistant) {
+            guard observe, !usesLibraryOnly, store.approvals.canConnectFirstAssistant, let context = store.apiContext else { return }
+            await DesktopAssistantMarks.shared.load(context)
+        }
         .task(id: DesktopSourcesRequest(api: store.api.map(ObjectIdentifier.init), revision: healthRevision)) {
             guard observe else { return }
             await health.observe(api: store.api)
@@ -214,6 +245,8 @@ struct DesktopSourcesView: View {
                 }
             }
             if !store.sourceRemovals.isEmpty { removals }
+        }
+        if store.api != nil, store.sourcesLoaded, !usesLibraryOnly {
             suggestions
         }
     }
@@ -420,45 +453,54 @@ struct DesktopSourcesView: View {
     private static let suggestionMinimum: CGFloat = 220
 
     /// Only the full set needs balanced rows. Smaller sets use the grid's adaptive columns.
-    static func suggestionColumns(for width: CGFloat, browser: Bool, safari: Bool) -> Int? {
-        guard browser, safari else { return nil }
+    static func suggestionColumns(for width: CGFloat, count: Int) -> Int? {
+        guard count == 4 else { return nil }
         return DesktopTileLayout.columns(for: width, minimum: suggestionMinimum)
     }
 
-    private var suggestions: some View {
-        let capture = store.api == nil ? nil : DesktopAddSourceCatalog.browserCapture(store.descriptors)
-        let safari = store.api != nil && store.safariCapture.progress.available
-        let columns = Self.suggestionColumns(for: suggestionWidth, browser: capture != nil, safari: safari)
-        return DesktopSection(title: "More connections") {
-            DesktopTileGrid(minimum: Self.suggestionMinimum, uniformText: true, columnCount: columns) {
-                DesktopIconTile(
-                    title: "Connect your phone",
-                    detail: "Add your health data, photos and notes from your phone.",
-                    art: DesktopIdentityArt(color: "#FFFFFF", background: "#3A7BE0", symbol: "iphone"),
-                    badgedIcon: true
-                ) { store.destination = .devices }
-                if let capture {
-                    DesktopIconTile(
-                        title: "Browser extension",
-                        detail: "Keep the web pages you read so you can find them again.",
-                        art: capture.art,
-                        badgedIcon: true
-                    ) { starting = capture }
-                        .accessibilityIdentifier("sources-browser-extension")
+    @ViewBuilder private var suggestions: some View {
+        let options = DesktopSourceSuggestions(
+            devices: store.devices, sources: store.sources, descriptors: store.descriptors,
+            capture: store.safariCapture.progress, assistant: store.approvals.canConnectFirstAssistant
+        )
+        if options.count > 0 {
+            let columns = Self.suggestionColumns(for: suggestionWidth, count: options.count)
+            DesktopSection(title: "More connections") {
+                DesktopTileGrid(minimum: Self.suggestionMinimum, uniformText: true, columnCount: columns) {
+                    if options.phone {
+                        DesktopIconTile(
+                            title: "Connect your phone",
+                            detail: "Add your health data, photos and notes from your phone.",
+                            art: DesktopIdentityArt(color: "#FFFFFF", background: "#3A7BE0", symbol: "iphone"),
+                            badgedIcon: true
+                        ) { store.destination = .devices }
+                    }
+                    if let capture = options.browser {
+                        DesktopIconTile(
+                            title: "Browser extension",
+                            detail: "Keep the web pages you read so you can find them again.",
+                            art: capture.art,
+                            badgedIcon: true
+                        ) { starting = capture }
+                            .accessibilityIdentifier("sources-browser-extension")
+                    }
+                    // A copy of Omnesis that cannot add an extension to Safari offers no Safari tile.
+                    if options.safari {
+                        DesktopSafariCaptureTile(capture: store.safariCapture) { showingSafari = true }
+                    }
+                    if options.assistant {
+                        let logos = DesktopSourceSuggestions.assistants.map { DesktopAssistantMarks.shared.art($0.mark) }
+                        DesktopIconTile(
+                            title: "Connect an assistant",
+                            detail: "Let Claude, ChatGPT and others ask Omnesis.",
+                            art: DesktopIdentityArt(symbol: "sparkles"),
+                            logoStrip: logos.filter { $0.image != nil }
+                        ) { store.destination = .assistants }
+                    }
                 }
-                // A copy of Omnesis that cannot add an extension to Safari offers no Safari tile.
-                if safari {
-                    DesktopSafariCaptureTile(capture: store.safariCapture) { showingSafari = true }
-                }
-                DesktopIconTile(
-                    title: "Connect an assistant",
-                    detail: "Let Claude, ChatGPT and others ask Omnesis.",
-                    art: DesktopIdentityArt(color: "#FFFFFF", background: "#7A5AD8", symbol: "sparkles"),
-                    badgedIcon: true
-                ) { store.destination = .assistants }
-            }
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { suggestionWidth = $0 }
-        }.padding(.top, DesktopDesignTokens.Space.regular)
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { suggestionWidth = $0 }
+            }.padding(.top, DesktopDesignTokens.Space.regular)
+        }
     }
 
     private var emptyState: some View {

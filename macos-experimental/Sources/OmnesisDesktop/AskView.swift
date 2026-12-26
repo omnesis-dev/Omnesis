@@ -283,7 +283,7 @@ private struct DesktopAskContent: View {
                     // Loaded cursor pages remain materialized so native row anchors survive a prepend.
                     // Further pages are requested only when their header enters the viewport.
                     VStack(alignment: .leading, spacing: 28) {
-                        if chat.opening, engine.turns.isEmpty {
+                        if chat.opening, !chat.hasTranscript {
                             DesktopLoadingRows(count: 4, style: .chat).accessibilityLabel("Opening conversation")
                         }
                         if engine.hasOlderMessages {
@@ -298,7 +298,7 @@ private struct DesktopAskContent: View {
                                 .accessibilityLabel("Loading earlier messages")
                         }
                         if let origin = engine.conversationOrigin { AskOriginCard(origin: origin) }
-                        ForEach(engine.turns) { turn in
+                        ForEach(chat.visibleTurns) { turn in
                             AskTurnView(turn: turn).equatable()
                                 .environment(
                                     \.askTranscriptTextRegistration,
@@ -307,7 +307,7 @@ private struct DesktopAskContent: View {
                                 .background(AskTranscriptRowMarker(id: turn.id, rows: transcriptRows))
                                 .id(turn.id)
                         }
-                        if engine.workingIndicatorActive, !activityVisible {
+                        if engine.workingIndicatorActive || (chat.opening && chat.sendingFirst), !activityVisible {
                             AskWorkingIndicator(version: engine.transcriptVersion).padding(.leading, 26)
                         }
                         if !engine.planItems.isEmpty { AskPlanPanel(items: engine.planItems) }
@@ -387,7 +387,7 @@ private struct DesktopAskContent: View {
     private var notices: some View {
         Group {
             if chat.opening {
-                if !engine.turns.isEmpty || !engine.transcriptLoading {
+                if !chat.sendingFirst, !engine.turns.isEmpty || !engine.transcriptLoading {
                     DesktopActivityIndicator("Opening conversation…").controlSize(.small)
                 }
             } else if let failure = chat.terminalFailure {
@@ -493,6 +493,7 @@ struct AskModelHeader: View {
             Text(Self.line(model, next: next)).lineLimit(1)
             if model.confidential {
                 Image(systemName: "lock.shield").font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(DesktopTheme.success)
                     .help("Your questions reach this model only encrypted, inside verified secure hardware.")
                     .accessibilityLabel("Confidential")
             }

@@ -90,6 +90,9 @@ struct DesktopUpdatesView: View {
                 message: "You have \(update.currentVersion). Omnesis will download and verify the new version, then restart."
             ) { primary(update) }
                 .accessibilityIdentifier("update-status")
+        case .applicationReplaced where store.applyingReplacement:
+            DesktopStatusCard(kind: .working, title: "Finishing update…")
+                .accessibilityIdentifier("update-status")
         case .verified, .applicationReplaced:
             DesktopStatusCard(
                 kind: .attention,

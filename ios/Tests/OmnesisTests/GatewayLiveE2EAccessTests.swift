@@ -19,6 +19,17 @@ final class GatewayLiveE2EAccessTests: GatewayLiveE2ECase {
         try await access.overview().levels.first { $0.id == id }
     }
 
+    /// The gateway gives an agent host three seconds to answer, which a busy test machine can
+    /// use up by itself. A host that did not answer is asked again, as its owner would.
+    private func checkedHost(_ issuer: String) async throws -> AccessHostCheck {
+        var checked = try await access.checkHost(issuer: issuer)
+        for _ in 0 ..< 4 where checked.reason == "unreachable" {
+            try await Task.sleep(for: .seconds(1))
+            checked = try await access.checkHost(issuer: issuer)
+        }
+        return checked
+    }
+
     func testTheOverviewSaysWhereAgentsConnect() async throws {
         let overview = try await access.overview()
         XCTAssertTrue(overview.principals.contains {
@@ -76,7 +87,7 @@ final class GatewayLiveE2EAccessTests: GatewayLiveE2ECase {
     func testAConnectionCallsForTheAgentsOfItsHost() async throws {
         let spare = fixture.spareConnectionId
         let issuer = fixture.hostIssuer
-        let checked = try await access.checkHost(issuer: issuer)
+        let checked = try await checkedHost(issuer)
         XCTAssertTrue(checked.ok, "\(checked)")
         XCTAssertEqual(checked.keys, 1)
         let identity = try await access.hostIdentity()

@@ -52,7 +52,11 @@ struct DesktopUpdateRecoveryStep: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.medium) {
-            if let action = DesktopUpdateAction(store.update) {
+            if store.checkingHeldUpdate {
+                DesktopActivityIndicator("Checking the update…").controlSize(.small)
+            } else if store.applyingReplacement {
+                DesktopUpdateProgressRow()
+            } else if let action = DesktopUpdateAction(store.update) {
                 DesktopUpdateButton(action: action, large: true)
                 if store.busy { DesktopUpdateProgressRow() }
             } else if store.update?.phase != .applicationOlder {

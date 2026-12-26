@@ -1638,7 +1638,7 @@ const SLASH_ICONS = {
  * character so the empty state stays uncluttered. When the slash menu is
  * open, Enter selects the highlighted command instead of sending.
  */
-export function Composer({ disabled, onSubmit, onCancel, busy, variant = "default", autoFocus = false, experimental = false, placeholder = null, draftKey = "new", controlsSupported = true }) {
+export function Composer({ disabled, sendingFirst = false, onSubmit, onCancel, busy, variant = "default", autoFocus = false, experimental = false, placeholder = null, draftKey = "new", controlsSupported = true }) {
   const [text, setText] = useState(() => readConversationDraft(draftKey).text);
   const textRef = useRef(text);
   textRef.current = text;
@@ -1653,7 +1653,7 @@ export function Composer({ disabled, onSubmit, onCancel, busy, variant = "defaul
   const [sending, setSending] = useState(false);
   const [storageFailed, setStorageFailed] = useState(false);
   const taRef = useRef(null);
-  const canSend = !disabled && !sending && (!busy || controlsSupported) && text.trim().length > 0;
+  const canSend = !disabled && !sendingFirst && !sending && (!busy || controlsSupported) && text.trim().length > 0;
   function updateDraft(value, command = armed) {
     textRef.current = value;
     armedRef.current = command;
@@ -1678,7 +1678,7 @@ export function Composer({ disabled, onSubmit, onCancel, busy, variant = "defaul
   // textarea's Enter selects the first match rather than submitting.
   // `experimental` remains available to gate future experimental commands.
   // Deep Research itself is available on every gateway.
-  const menu = matchSlashCommands(text, { experimental });
+  const menu = matchSlashCommands(sendingFirst ? "" : text, { experimental });
 
   useEffect(() => {
     if (autoFocus) taRef.current?.focus();
@@ -1734,7 +1734,7 @@ export function Composer({ disabled, onSubmit, onCancel, busy, variant = "defaul
 
   return html`
     <form class=${`agent-composer agent-composer-${variant}`} onSubmit=${submit}>
-      ${armed
+      ${armed && !sendingFirst
         ? html`
           <div class="agent-composer-pills">
             <span class="agent-composer-pill" data-command=${armed.id}>
@@ -1775,8 +1775,8 @@ export function Composer({ disabled, onSubmit, onCancel, busy, variant = "defaul
         name="text"
         class="agent-composer-input"
         placeholder=${busy ? t("agent.parts.addFollowUp") : (placeholder ?? (variant === "hero" ? t("agent.parts.askOmnesisHero") : t("agent.parts.askOmnesis")))}
-        disabled=${disabled || sending}
-        value=${text}
+        disabled=${disabled || sending || sendingFirst}
+        value=${sendingFirst ? "" : text}
         onInput=${(e) => updateDraft(e.target.value)}
         onKeyDown=${(e) => {
           if (e.key === "Escape" && menu.open) {
@@ -1800,7 +1800,7 @@ export function Composer({ disabled, onSubmit, onCancel, busy, variant = "defaul
       />
       ${storageFailed ? html`<p role="status">${t("agent.parts.draftStorageFailed")}</p>` : null}
       <div class="agent-composer-actions">
-        ${busy ? html`<button type="button" onClick=${onCancel}>${t("agent.parts.stop")}</button>` : null}
+        ${busy && onCancel ? html`<button type="button" onClick=${onCancel}>${t("agent.parts.stop")}</button>` : null}
         ${busy && canSend ? html`<button type="button" onClick=${(e) => submit(e, "interrupt")}>${t("agent.parts.interruptAndSend")}</button>` : null}
         ${canSend ? html`<button type="submit" class="agent-composer-submit">${busy ? t("agent.parts.sendFollowUp") : t("agent.parts.send")}</button>` : null}
       </div>

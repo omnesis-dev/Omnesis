@@ -56,6 +56,7 @@ final class AccountProgressTests: XCTestCase {
         XCTAssertEqual(states(address), ["✓ verify", "✓ signIn", "→ secureAddress", "· linking"])
         XCTAssertFalse(address.waitsOnBrowser)
         XCTAssertTrue(address.detail.contains("certificate"))
+        XCTAssertTrue(address.detail.contains("a few minutes"))
 
         let done = try XCTUnwrap(DesktopAccountProgress(
             interaction(["intent": "create", "stage": "done", "existingAccount": true]),

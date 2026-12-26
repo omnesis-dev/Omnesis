@@ -170,12 +170,24 @@ public enum DesktopBackgroundRebind {
     /// A fresh profile has no daemon or data to transfer. Only release
     /// the authenticated idle helper for this exact installation and epoch.
     public static func releaseForLocationChange(epoch: String) async throws {
+        guard try DesktopLibraryLocation.selectedParent() == nil else { throw DesktopDataUsageLease.Failure.blocked }
+        try await releaseIdle(profile: DesktopBackgroundManagedProfile.current(), epoch: epoch)
+    }
+
+    /// The helper captures its installation at startup. Wait for that exact process to exit
+    /// before the bridge publishes the next generation, even when the app stays in place.
+    public static func releaseAfterErase(epoch: String) async throws {
         let profile = try DesktopBackgroundManagedProfile.current()
+        guard try profile.completedErase() else { throw DesktopDataUsageLease.Failure.blocked }
+        try await releaseIdle(profile: profile, epoch: epoch)
+    }
+
+    private static func releaseIdle(profile: DesktopBackgroundManagedProfile, epoch: String) async throws {
         let observed = try DesktopBackgroundControlClient.observation(.init(
             action: .hello, binding: profile.binding, expectedEpoch: epoch
         ))
         guard observed.reply.state == .helperIdle, observed.reply.originStatus?.state == .verified,
-              try !profile.configured(), try DesktopLibraryLocation.selectedParent() == nil else {
+              try !profile.configured() else {
             throw DesktopDataUsageLease.Failure.blocked
         }
         let reply = try DesktopBackgroundControlClient.exchange(

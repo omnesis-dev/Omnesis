@@ -55,6 +55,16 @@ final class AccountProgressPresentationTests: XCTestCase {
         }
 
         XCTAssertEqual(closed, 0, "The sign-in sheet stays up while its page is the current step")
+        try send(bridge, base.merging(["stage": "secureAddress", "step": "certificate"]) { $1 })
+        try await DesktopSnapshotRenderer.render(
+            DesktopOnboardingView().environment(store),
+            name: "account-progress-certificate",
+            size: CGSize(width: 900, height: 820)
+        ) { host in
+            let detail = try DesktopAccessibilityDriver.element("account-step-detail", in: host)
+            let message = detail.accessibilityTextValue() ?? detail.accessibilityLabel() ?? ""
+            XCTAssertTrue(message.contains("a few minutes"), message)
+        }
         try send(bridge, base.merging(["stage": "secureAddress", "step": "tunnel"]) { $1 })
         XCTAssertEqual(closed, 1, "Moving past the page closes the sign-in sheet")
         XCTAssertEqual(store.accountProgress?.steps.map(\.state), [.done, .done, .current, .upcoming])
