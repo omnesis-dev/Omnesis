@@ -28,6 +28,7 @@ export const bundles = {
       "multi-*.e2e.test.ts",
       "source-*.e2e.test.ts",
       "older-pictures-described.e2e.test.ts",
+      "older-pictures-interrupted.e2e.test.ts",
       "*lease*.e2e.test.ts",
       "*replica*.e2e.test.ts",
       "*replicated*.e2e.test.ts",
@@ -57,6 +58,8 @@ export const bundles = {
     tests: [
       "*search*.e2e.test.ts",
       "image-captions.e2e.test.ts",
+      "image-captions-bad-server.e2e.test.ts",
+      "image-captions-interrupted.e2e.test.ts",
       "older-pictures-described.e2e.test.ts",
       "golden-corpus.e2e.test.ts",
       "adjacency-retrieval.e2e.test.ts",
