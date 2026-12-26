@@ -17,6 +17,7 @@ final class SourcesViewLoadingTests: XCTestCase {
         private(set) var paths: [String] = []
         private(set) var askedWhenCancelled = 0
         private(set) var cancelled = 0
+        private(set) var answered = 0
         private let delay: Duration
 
         init(delay: Duration) {
@@ -36,6 +37,7 @@ final class SourcesViewLoadingTests: XCTestCase {
                 cancelled += 1
                 throw URLError(.cancelled)
             }
+            answered += 1
             let body = #"{"items":[],"removedSourceIds":[],"pageInfo":{"hasMore":false,"limit":0}}"#
             return try (Data(body.utf8), XCTUnwrap(HTTPURLResponse(
                 url: XCTUnwrap(request.url), statusCode: 200, httpVersion: nil, headerFields: nil
@@ -72,20 +74,30 @@ final class SourcesViewLoadingTests: XCTestCase {
         return controller?.children.lazy.compactMap { self.navigation(in: $0) }.first
     }
 
+    /// Waits for a step however slow the simulator is; the test's own assertion reports one that never came.
+    private func wait(until done: () async -> Bool) async throws {
+        for _ in 0 ..< 400 {
+            if await done() { return }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+    }
+
     private func openAddSource() async throws {
         let navigation = try XCTUnwrap(navigation(in: window?.rootViewController))
         let item = try XCTUnwrap(navigation.topViewController?.navigationItem.trailingItemGroups.flatMap(\.barButtonItems).first)
         try UIApplication.shared.sendAction(XCTUnwrap(item.action), to: item.target, from: item, for: nil)
-        try await Task.sleep(for: .seconds(1))
+        try await wait { navigation.viewControllers.count == 2 }
         XCTAssertEqual(navigation.viewControllers.count, 2, "Add a source did not open")
     }
 
     func testAddingASourceWhileTheListLoadsDoesNotReadItAgain() async throws {
         // Slow enough that the list cannot arrive before Add a source has covered the screen.
-        let gateway = EmptyGateway(delay: .seconds(5))
+        let gateway = EmptyGateway(delay: .seconds(60))
         let store = try await show(gateway)
-        try await Task.sleep(for: .milliseconds(400))
+        try await wait { await gateway.paths.count == 3 }
         try await openAddSource()
+        try await wait { await gateway.cancelled >= 3 }
+        // Time for a restarted load to show itself.
         try await Task.sleep(for: .seconds(1))
 
         let reads = await gateway.sourceReads
@@ -97,7 +109,7 @@ final class SourcesViewLoadingTests: XCTestCase {
         XCTAssertNil(store.sourcesError, "giving up on a read is not a gateway failure")
 
         navigation(in: window?.rootViewController)?.popViewController(animated: false)
-        try await Task.sleep(for: .seconds(1))
+        try await wait { await gateway.sourceReads >= 2 }
 
         let readsAfterReturning = await gateway.sourceReads
         XCTAssertEqual(readsAfterReturning, 2, "coming back reads the list that never arrived")
@@ -107,8 +119,12 @@ final class SourcesViewLoadingTests: XCTestCase {
     func testARefreshBehindAddASourceReadsTheListOnce() async throws {
         let gateway = EmptyGateway(delay: .milliseconds(50))
         let store = try await show(gateway)
-        try await Task.sleep(for: .milliseconds(600))
+        // The sources read asks three things and the gateway's figures two.
+        try await wait { await gateway.answered == 5 }
         try await openAddSource()
+        try await wait { await gateway.paths.contains { $0.hasSuffix("/admin/source-descriptors") } }
+        // The screen underneath counts as gone only once the opening animation ends.
+        try await Task.sleep(for: .seconds(1))
         let before = await gateway.sourceReads
         await store.refreshSources()
         try await Task.sleep(for: .seconds(1))
