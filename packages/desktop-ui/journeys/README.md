@@ -57,6 +57,20 @@ A target file says how to reach one application:
   `NODE_EXTRA_CA_CERTS`.
 - `stop` ends the application. It gets the journey's folder as its last argument, for logs.
 
+## Scenes
+
+The interface's unit tests come to windows that no journey reaches quickly: a sign-in that was refused,
+a certificate nobody asked for, a disk that is full. `scenes/` records every window those tests draw and
+has the real application draw it again:
+
+    export OMNESIS_SCENES=/tmp/scenes
+    npx vitest run --config packages/desktop-ui/scenes/vitest.config.ts
+    scripts/desktop/linux/session.sh packages/desktop-ui/journeys/local.sh /tmp/journeys scenes
+
+The journey keeps one picture for each window and fails when the page did not come to the front or the
+toolkit complained. `OMNESIS_SCENES_PART=2/4` draws the second quarter. A new state of a page needs
+nothing here: its test is enough.
+
 ## The gallery
 
 `gallery-events` draws every page of the gallery and causes every event of every kind of node with the

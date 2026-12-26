@@ -1,0 +1,58 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import { setTimeout as delay } from "node:timers/promises";
+import { readScenes, type Scene } from "../../scenes/scene.js";
+import type { Journey } from "../journey.js";
+
+/** The title of the page in front, unless something lies over it. */
+function titleOf({ window: { slots } }: Scene): string | undefined {
+  const title = slots["children"]?.at(-1)?.props["title"];
+  return typeof title === "string" && !slots["overlays"]?.length ? title : undefined;
+}
+
+/** The scenes of this run: all of them, or part 2 of 4 as OMNESIS_SCENES_PART=2/4. */
+function chosen(folder: string): Scene[] {
+  const all = readScenes(folder);
+  if (all.length === 0) throw new Error(`No scenes were recorded in ${folder}.`);
+  const [, part, parts] = /^(\d+)\/(\d+)$/u.exec(process.env.OMNESIS_SCENES_PART ?? "") ?? [];
+  if (!part) return all;
+  return all.filter((_, index) => index % Number(parts) === Number(part) - 1);
+}
+
+export const scenesJourneys: readonly Journey[] = [
+  {
+    id: "scenes",
+    title: "Draw every window the interface's tests came to",
+    areas: [],
+    starts: "scenes",
+    async run(stage) {
+      const { OMNESIS_SCENES: folder, OMNESIS_SCENES_PORT: port } = process.env;
+      if (!folder || !port) throw new Error("Set OMNESIS_SCENES and OMNESIS_SCENES_PORT.");
+      const address = `http://127.0.0.1:${port}/`;
+      // The application is there before its interface is.
+      for (let turn = 0; ; turn++) {
+        if (await fetch(address).catch(() => undefined)) break;
+        if (turn === 100) throw new Error("The interface that draws the scenes did not start.");
+        await delay(200);
+      }
+      const failures: string[] = [];
+      for (const scene of chosen(folder)) {
+        const title = titleOf(scene);
+        try {
+          const answer = await fetch(`${address}${scene.id}`);
+          if (!answer.ok) throw new Error("The interface does not know this scene.");
+          if (title !== undefined) await stage.front(title);
+          await stage.still();
+          await stage.pictureAs(scene.id);
+          await stage.clean();
+        } catch (error) {
+          const reason = error instanceof Error ? error.message : String(error);
+          failures.push(`${scene.id} (${scene.file}: ${scene.test}): ${reason}`);
+        }
+      }
+      if (failures.length > 0)
+        throw new Error(`${failures.length} scenes were not drawn:\n${failures.join("\n")}`);
+    },
+  },
+];

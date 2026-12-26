@@ -34,6 +34,7 @@ const target = z.object({
     fresh: command.optional(),
     library: command.optional(),
     gallery: command.optional(),
+    scenes: command.optional(),
   }),
   /** Ends the application and collects its log into the folder given as last argument. */
   stop: command.optional(),

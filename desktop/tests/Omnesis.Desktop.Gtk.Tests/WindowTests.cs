@@ -357,6 +357,36 @@ public sealed class WindowTests
     }
 
     [Fact]
+    public void ACardIsNoTallerThanWhatItSaysOnAPageWithRoomLeft()
+    {
+        (Kit kit, GtkViewFactory factory) = Open();
+        kit.Window.SetDefaultSize(360, 600);
+        kit.Narrow = true;
+        ViewTree tree = new(factory, (_, _, _) => 0);
+        tree.Applied += kit.PatchApplied;
+        tree.RootChanged += view =>
+        {
+            Adw.NavigationView pages = Adw.NavigationView.New();
+            if (view is PageView page) pages.Add(page.Page);
+            kit.Window.SetContent(pages);
+        };
+        tree.Apply(JsonNode.Parse("""
+            [
+              {"op":"create","node":1,"kind":"page","parent":0,"slot":"children","index":0,"props":{"title":"Updates"}},
+              {"op":"create","node":2,"kind":"statusCard","parent":1,"slot":"children","index":0,
+               "props":{"kind":"attention","title":"Omnesis was updated","message":"Open it again to use the new version."}},
+              {"op":"create","node":3,"kind":"button","parent":2,"slot":"actions","index":0,"events":["activate"],
+               "props":{"title":"Reopen Omnesis"}}
+            ]
+            """)!.AsArray(), 0);
+        Run();
+        Gtk.Widget card = Assert.Single(All(kit.Window), widget => widget.HasCssClass("omn-status-card"));
+        card.Measure(Gtk.Orientation.Vertical, card.GetWidth(), out _, out int natural, out _, out _);
+        Assert.InRange(card.GetHeight(), 1, natural);
+        kit.Window.Destroy();
+    }
+
+    [Fact]
     public void StateOfARowIsReadWholeInANarrowTable()
     {
         (Kit kit, GtkViewFactory factory) = Open();

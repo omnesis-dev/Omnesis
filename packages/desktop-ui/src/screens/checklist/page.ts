@@ -13,7 +13,7 @@ import { sourceIcon } from "../sources/identity.js";
 import { SourceSetupScreen } from "../sources/setup.js";
 import type { App } from "../../app/app.js";
 import type { ChecklistReadiness, Requirement, RequirementId } from "./readiness.js";
-import type { Status, SymbolName } from "../../protocol/shapes.js";
+import type { IconTint, Status, SymbolName } from "../../protocol/shapes.js";
 
 const MODEL_MS = 30_000;
 const answerModel = z.looseObject({
@@ -33,6 +33,7 @@ interface Step {
   readonly title: string;
   readonly detail: string;
   readonly symbol: SymbolName;
+  readonly tint: IconTint;
   readonly status?: Status | false | undefined;
   readonly run: () => void;
 }
@@ -198,12 +199,12 @@ export class ChecklistScreen extends Screen {
       { title: "Optional steps" },
       ui.grid(
         { minTileWidth: 150 },
-        this.#steps().map(({ name, title, detail, symbol, status, run }) =>
+        this.#steps().map(({ name, title, detail, symbol, tint, status, run }) =>
           ui.tile({
             name,
             title,
             detail,
-            icon: { symbol },
+            icon: { symbol, tint },
             status: status || undefined,
             onActivate: run,
           }),
@@ -243,6 +244,7 @@ export class ChecklistScreen extends Screen {
                     ? "1 source in your library"
                     : `${app.formats.number(count)} sources in your library`,
               symbol: "source" as const,
+              tint: "accent" as const,
               status: count > 0 && DONE,
               run: () => (count > 0 ? app.show("sources") : showAddSource(app)),
             },
@@ -257,6 +259,7 @@ export class ChecklistScreen extends Screen {
             ? "Your model needs you"
             : "Choose a model for Ask",
         symbol: "sparkle",
+        tint: "violet",
         status: answers ? DONE : model?.configured === true && { kind: "attention" },
         run: () => showSettings(app, "ai"),
       },
@@ -265,7 +268,8 @@ export class ChecklistScreen extends Screen {
         name: "setup-link",
         title: "Connect an assistant",
         detail: assistants > 0 ? "Connected" : "ChatGPT, Claude and others",
-        symbol: "assistants",
+        symbol: "link",
+        tint: "rose",
         status: assistants > 0 && DONE,
         run: () => app.show("assistants"),
       },
@@ -280,6 +284,7 @@ export class ChecklistScreen extends Screen {
       name: "setup-iphone",
       title: "Connect your phone",
       symbol: "phone" as const,
+      tint: "mint" as const,
       run: () => (all.length > 0 ? app.show("devices") : connectPhone(app)),
     };
     if (lost.length > 0) {

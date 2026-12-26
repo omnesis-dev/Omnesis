@@ -1,0 +1,6 @@
+{
+  "journeys": ["models"],
+  "notNeeded": {
+    "all": "The two apps now draw the wait for a ChatGPT sign-in as the Mac app does, and no longer offer to sign in again while it finishes. The Mac, the portal and the phones keep showing the sign-in until it is finished."
+  }
+}

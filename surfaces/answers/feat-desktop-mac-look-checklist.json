@@ -1,0 +1,6 @@
+{
+  "journeys": ["checklist"],
+  "notNeeded": {
+    "macos": "Only gives the steps the coloured symbols the Mac app's checklist has."
+  }
+}

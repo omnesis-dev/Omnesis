@@ -94,15 +94,24 @@ internal sealed class WindowView : GtkView<WindowProps>
 internal sealed class SidebarView : GtkView<SidebarProps>
 {
     private readonly Adw.ToolbarView view = Adw.ToolbarView.New();
-    private readonly Adw.WindowTitle title = Adw.WindowTitle.New("", "");
+    private readonly Gtk.Label title = Gtk.Label.New(null);
+    private readonly Gtk.Label subtitle = Gtk.Label.New(null);
     private readonly ListSlot children;
     private readonly BoxSlot footer;
 
     public SidebarView()
     {
-        Adw.HeaderBar header = Adw.HeaderBar.New();
-        header.SetTitleWidget(title);
-        header.PackEnd(PrimaryMenu.NewButton());
+        // A header bar keeps the middle for a title, and would cut the words beside the mark.
+        Gtk.Box line = Gtk.Box.New(Gtk.Orientation.Horizontal, 6);
+        line.AddCssClass("omn-brand-bar");
+        line.Append(Gtk.WindowControls.New(Gtk.PackType.Start));
+        line.Append(Brand());
+        Gtk.MenuButton menu = PrimaryMenu.NewButton();
+        menu.SetValign(Gtk.Align.Center);
+        menu.AddCssClass("flat");
+        line.Append(menu);
+        Gtk.WindowHandle header = Gtk.WindowHandle.New();
+        header.SetChild(line);
         view.AddTopBar(header);
 
         children = new ListSlot(6, createList: NewList);
@@ -131,9 +140,36 @@ internal sealed class SidebarView : GtkView<SidebarProps>
 
     public override void Update(SidebarProps props, PropertyChanges changes)
     {
-        title.SetTitle(props.Title);
-        title.SetSubtitle(props.Subtitle ?? "");
+        title.SetText(props.Title.ToUpperInvariant());
+        subtitle.SetVisible(props.Subtitle is not null);
+        subtitle.SetText(props.Subtitle ?? "");
         children.ListName = props.Title;
+    }
+
+    /// <summary>The mark and the name of Omnesis, above the places.</summary>
+    private Gtk.Box Brand()
+    {
+        Gtk.Image mark = Gtk.Image.NewFromIconName("omnesis-mark");
+        mark.SetPixelSize(34);
+        title.AddCssClass("omn-brand-title");
+        subtitle.AddCssClass("omn-brand-subtitle");
+        Gtk.Box words = Gtk.Box.New(Gtk.Orientation.Vertical, 0);
+        words.SetValign(Gtk.Align.Center);
+        words.SetHexpand(true);
+        foreach (Gtk.Label label in new[] { title, subtitle })
+        {
+            label.SetXalign(0);
+            label.SetEllipsize(Pango.EllipsizeMode.End);
+            label.TellWhenCut();
+            words.Append(label);
+        }
+
+        Gtk.Box brand = Gtk.Box.New(Gtk.Orientation.Horizontal, 10);
+        brand.AddCssClass("omn-brand");
+        brand.SetHexpand(true);
+        brand.Append(mark);
+        brand.Append(words);
+        return brand;
     }
 
     protected override ISlot Slot(string name) => name switch
@@ -213,7 +249,7 @@ internal sealed class NavItemView : SidebarRowView<NavItemProps>
 
     public override void Update(NavItemProps props, PropertyChanges changes)
     {
-        icon.SetFromIconName(Symbols.NameOf(props.Symbol));
+        icon.SetFromIconName(Symbols.PlaceNameOf(props.Symbol));
         title.SetText(props.Title);
         count.SetVisible(props.Count is > 0);
         count.SetText(props.Count?.ToString(System.Globalization.CultureInfo.CurrentCulture) ?? "");
@@ -232,10 +268,7 @@ internal sealed class NavSectionView : GtkView<NavSectionProps>
 {
     private readonly NavSectionEvents events;
     private readonly Gtk.Box box = Gtk.Box.New(Gtk.Orientation.Vertical, 0);
-    private readonly Gtk.Label title = Gtk.Label.New(null);
     private readonly BusyMark busy = new();
-    private readonly Gtk.ToggleButton searchButton = Gtk.ToggleButton.New();
-    private readonly Gtk.Revealer searchArea = Gtk.Revealer.New();
     private readonly Gtk.SearchEntry search = Gtk.SearchEntry.New();
     private readonly ListSlot children = new(0, createList: SidebarView.NewList);
     private bool updating;
@@ -243,35 +276,19 @@ internal sealed class NavSectionView : GtkView<NavSectionProps>
     public NavSectionView(NavSectionEvents events)
     {
         this.events = events;
-        title.SetXalign(0);
-        title.SetHexpand(true);
-        title.AddCssClass("caption-heading");
-        title.AddCssClass("dim-label");
-        searchButton.SetIconName("system-search-symbolic");
-        searchButton.AddCssClass("flat");
-        searchButton.AddCssClass("circular");
-        searchButton.AddCssClass("omn-small-button");
-
-        Gtk.Box header = Gtk.Box.New(Gtk.Orientation.Horizontal, 6);
-        header.AddCssClass("omn-section-header");
-        header.Append(title);
-        header.Append(busy.Widget);
-        header.Append(searchButton);
-        search.AddCssClass("omn-section-search");
-        searchArea.SetChild(search);
+        search.SetHexpand(true);
+        Gtk.Box line = Gtk.Box.New(Gtk.Orientation.Horizontal, 6);
+        line.AddCssClass("omn-section-search");
+        line.Append(search);
+        line.Append(busy.Widget);
+        Gtk.Separator edge = Gtk.Separator.New(Gtk.Orientation.Horizontal);
+        edge.AddCssClass("omn-section-edge");
         children.Box.AddCssClass("omn-section-children");
-        box.Append(header);
-        box.Append(searchArea);
+        box.Append(edge);
+        box.Append(line);
         box.Append(children.Box);
 
-        searchButton.OnToggled += (_, _) =>
-        {
-            bool open = searchButton.GetActive();
-            searchArea.SetRevealChild(open);
-            if (open) search.GrabFocus();
-            else if (search.GetText().Length > 0) search.SetText("");
-        };
-        search.OnEscape(() => searchButton.SetActive(false));
+        search.OnEscape(() => search.SetText(""));
         ((Gtk.Editable)search).OnChanged += (_, _) =>
         {
             if (!updating) events.Search(search.GetText());
@@ -283,29 +300,26 @@ internal sealed class NavSectionView : GtkView<NavSectionProps>
 
     public override void Update(NavSectionProps props, PropertyChanges changes)
     {
-        title.SetText(props.Title);
         children.ListName = props.Title;
         busy.Show(props.Busy == true);
-        searchButton.SetVisible(props.SearchLabel is not null);
+        search.SetVisible(props.SearchLabel is not null);
         if (props.SearchLabel is { } label)
         {
             search.SetPlaceholderText(label);
             search.SetAccessibleLabel(label);
-            searchButton.SetTooltipText(label);
         }
 
         string query = props.Query ?? "";
         updating = true;
         if (search.GetText() != query) search.SetText(query);
         updating = false;
-        if (query.Length > 0) searchButton.SetActive(true);
     }
 
     protected override ISlot Slot(string name) => name == Slots.Children ? children : base.Slot(name);
 
 #if AUTOMATION
     protected override IEnumerable<Shared.Automation.AutomationPart> Parts() =>
-        [.. Automation.Geometry.Part(searchButton, "search", null, searchButton.GetActive())];
+        [.. Automation.Geometry.Part(search, "search", null, Automation.Geometry.HasFocusInside(search))];
 #endif
 }
 
@@ -373,40 +387,46 @@ internal sealed class ConversationItemView : SidebarRowView<ConversationItemProp
 
 internal sealed class SidebarStatusView : GtkView<SidebarStatusProps>
 {
+    private readonly SidebarStatusEvents events;
     private readonly Gtk.Button button = Gtk.Button.New();
-    private readonly StatusMark mark = new(showsLabel: false);
+    private readonly Gtk.Box dot = Gtk.Box.New(Gtk.Orientation.Horizontal, 0);
     private readonly Gtk.Label title = Gtk.Label.New(null);
-    private readonly Gtk.Label detail = Gtk.Label.New(null);
+    private readonly Gtk.Image arrow = Gtk.Image.NewFromIconName("go-next-symbolic");
 
     public SidebarStatusView(SidebarStatusEvents events)
     {
-        Gtk.Box words = Gtk.Box.New(Gtk.Orientation.Vertical, 0);
-        foreach (Gtk.Label label in new[] { title, detail })
-        {
-            label.SetXalign(0);
-            label.SetEllipsize(Pango.EllipsizeMode.End);
-            words.Append(label);
-        }
-
-        title.AddCssClass("heading");
-        detail.AddCssClass("caption");
-        detail.AddCssClass("dim-label");
-        Gtk.Box content = Gtk.Box.New(Gtk.Orientation.Horizontal, 10);
-        content.Append(mark.Widget);
-        content.Append(words);
+        this.events = events;
+        title.SetXalign(0);
+        title.SetHexpand(true);
+        title.SetEllipsize(Pango.EllipsizeMode.End);
+        dot.AddCssClass("omn-state-dot");
+        dot.SetValign(Gtk.Align.Center);
+        arrow.SetPixelSize(12);
+        arrow.AddCssClass("dim-label");
+        Gtk.Box content = Gtk.Box.New(Gtk.Orientation.Horizontal, 8);
+        content.Append(dot);
+        content.Append(title);
+        content.Append(arrow);
         button.SetChild(content);
         button.AddCssClass("flat");
         button.AddCssClass("omn-sidebar-status");
         button.OnClicked += (_, _) => events.Activate();
+        EventsChanged();
     }
 
     public override Gtk.Widget Widget => button;
 
+    public override void EventsChanged()
+    {
+        arrow.SetVisible(events.HasActivate);
+        button.SetCanTarget(events.HasActivate);
+        button.SetFocusable(events.HasActivate);
+    }
+
     public override void Update(SidebarStatusProps props, PropertyChanges changes)
     {
-        mark.Show(props.Status);
+        dot.SetGround(props.Status.Kind);
         title.SetText(props.Title);
-        detail.SetVisible(props.Detail is not null);
-        detail.SetText(props.Detail ?? "");
+        button.SetTooltipText(props.Detail);
     }
 }

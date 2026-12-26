@@ -24,6 +24,26 @@ export async function restoreAppearance(app: App): Promise<void> {
 
 export const opensAtLogin = (app: App): boolean => app.readiness.opensAtLogin === true;
 
+/** The setup for which opening at sign-in was last decided, by Omnesis or by its owner. */
+const DECIDED = "openAtLoginDecided";
+
+/**
+ * Omnesis opens at sign-in unless its owner says otherwise, so a new setup turns it on once. After
+ * that the choice is the owner's, whether they make it here or in the system's own settings.
+ */
+export async function openAtLoginByDefault(app: App, installation: string): Promise<void> {
+  if (app.preferences.get(DECIDED, z.string(), "") === installation) return;
+  await app.call("setOpenAtLogin", { enabled: true });
+  app.preferences.set(DECIDED, installation);
+  await app.readiness.refreshComputer();
+}
+
+/** A removed application opens nothing, and one installed again starts with the default. */
+export async function forgetOpenAtLogin(app: App): Promise<void> {
+  await app.call("setOpenAtLogin", { enabled: false });
+  app.preferences.set(DECIDED, "");
+}
+
 export async function chooseOpenAtLogin(app: App, enabled: boolean): Promise<void> {
   await app.call("setOpenAtLogin", { enabled });
   await app.readiness.refreshComputer();

@@ -1,0 +1,6 @@
+{
+  "journeys": ["library"],
+  "owed": {
+    "macos": "Show the same search details as the portal: how the query was read, each stage with why it was left out, and the scores of each result. The Mac app shows one line."
+  }
+}
