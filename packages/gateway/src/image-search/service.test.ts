@@ -292,6 +292,23 @@ describe("ImageSearchService", () => {
     expect(service.status().reason).toBeUndefined();
   });
 
+  it("leaves a model that failed alone although more pictures arrive", async () => {
+    fakePauses();
+    server.down = true;
+    keep("p-kite", 0);
+    begin();
+    await settle("unavailable");
+    const asked = server.hosts.length;
+    for (const [i, id] of ["p-second", "p-third", "p-fourth"].entries()) {
+      keep(id, i);
+      await vi.advanceTimersByTimeAsync(100);
+    }
+    expect(server.hosts).toHaveLength(asked);
+    server.down = false;
+    await settle("ready");
+    expect(service.status()).toMatchObject({ embedded: 4, failed: 0 });
+  });
+
   it("sends no further picture once consent is withdrawn", async () => {
     fakePauses();
     for (let i = 0; i < 60; i++) keep(`p-${i}`, i);

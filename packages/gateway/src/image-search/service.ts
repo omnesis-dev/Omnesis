@@ -132,11 +132,11 @@ export class ImageSearchService {
     this.unsubscribe = this.deps.store.subscribe({
       stored: (meta) => {
         this.deps.client.notify("pictureStored", meta.documentId, meta.etag);
-        this.wake();
+        this.picturesChanged();
       },
       deleted: (documentIds) => {
         this.deps.client.notify("picturesDeleted", documentIds);
-        this.wake();
+        this.picturesChanged();
       },
     });
     // Read once here, at startup, and kept in step from then on.
@@ -356,10 +356,16 @@ export class ImageSearchService {
     return { model };
   }
 
+  /** Pictures came or went. While a failed model is left alone, they wait with the others. */
+  private picturesChanged(): void {
+    if (this.retryTimer === undefined) this.wake();
+  }
+
   /** Run the loop, or once more when it is already running. */
   private wake(): void {
     if (this.closing.signal.aborted) return;
     clearTimeout(this.retryTimer);
+    this.retryTimer = undefined;
     this.wakeRequested = true;
     this.running ??= this.run().finally(() => {
       this.running = null;
