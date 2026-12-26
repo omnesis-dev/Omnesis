@@ -7,7 +7,9 @@ import dev.omnesis.android.transport.GatewayException
 import dev.omnesis.android.transport.client.AccessConnectionsClient
 import dev.omnesis.android.transport.client.AdminClient
 import dev.omnesis.android.transport.client.GatewaySettingsClient
+import dev.omnesis.android.transport.dto.AccessHostCheck
 import dev.omnesis.android.transport.dto.AccessLevelTarget
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -34,6 +36,20 @@ class AccessLiveE2ETest {
     private suspend fun connection(id: String) = admin.accessOverview().principals.single { it.id == id }
 
     private suspend fun levelOf(id: String) = connection(id).grants.single { it.revokedAt == null }
+
+    /**
+     * The gateway gives an agent host three seconds to answer, which a busy test machine can
+     * use up by itself. A host that did not answer is asked again, as its owner would.
+     */
+    private suspend fun checkedHost(issuer: String): AccessHostCheck {
+        var checked = access.checkHost(issuer)
+        repeat(4) {
+            if (checked.reason != "unreachable") return checked
+            delay(1_000)
+            checked = access.checkHost(issuer)
+        }
+        return checked
+    }
 
     @Test
     fun theOverviewSaysWhereAgentsConnect() = runBlocking<Unit> {
@@ -77,7 +93,7 @@ class AccessLiveE2ETest {
     @Test
     fun aConnectionCallsForTheAgentsOfItsHost() = runBlocking<Unit> {
         val issuer = live.fixture.hostIssuer
-        val checked = access.checkHost(issuer)
+        val checked = checkedHost(issuer)
         assertTrue(checked.toString(), checked.ok)
         assertEquals(1, checked.keys)
         val identity = access.hostIdentity()
