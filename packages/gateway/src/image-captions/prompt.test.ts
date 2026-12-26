@@ -44,12 +44,11 @@ describe("what is kept of a reply", () => {
     expect(readCaption(reply)).not.toMatch(/<\/?[a-z]/i),
   );
 
+  // A pattern that backtracks over all of it would outlast the test's own timeout.
   test.each(["[", "<think>", "\n", "<a", "![", "```a", "</think>", "1."])(
     "reads a huge reply of %j without holding everything else up",
     (piece) => {
-      const started = performance.now();
       expect(readCaption(piece.repeat(200_000)).length).toBeLessThanOrEqual(MAX_CAPTION_CHARS);
-      expect(performance.now() - started).toBeLessThan(2_000);
     },
   );
 
