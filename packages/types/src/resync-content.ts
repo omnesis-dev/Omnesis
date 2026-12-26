@@ -55,6 +55,8 @@ export interface ContentPassStatus {
   added: number;
   /** Of them, the ones it could not read. */
   failed: number;
+  /** Of a `failed` pass, why it stopped before the end; absent when the collector did not say. */
+  reason?: string;
   /** Set while a re-read of the whole source carries the pass out, which cannot be stopped. */
   whole?: true;
 }

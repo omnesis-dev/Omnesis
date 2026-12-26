@@ -243,6 +243,8 @@ export interface ContentPassProgress {
   seen: number;
   added: number;
   failed: number;
+  /** With `outcome: "failed"`, why the pass could not go on. */
+  reason?: string;
 }
 
 /**

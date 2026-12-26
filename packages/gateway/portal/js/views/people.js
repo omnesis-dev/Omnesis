@@ -818,7 +818,7 @@ function PersonDetail({ id }) {
                       ${doc.source_created_at ? ` \u00B7 ${timeAgo(doc.source_created_at)}` : ""}
                     </span>
                   </div>
-                  <${PreviewThumbnail} preview=${doc.preview} className="people-doc-thumb" />
+                  <${PreviewThumbnail} preview=${doc.preview} documentType=${meta.documentType} className="people-doc-thumb" />
                   ${summary && summary.people?.length > 0 && html`
                     <${PeopleBubbles}
                       people=${summary.people}

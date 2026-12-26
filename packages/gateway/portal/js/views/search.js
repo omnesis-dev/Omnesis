@@ -121,6 +121,7 @@ export function SearchView({ initialQuery = "", initialImagesOnly = false } = {}
   // document counts and the gateway's experimental mode. Null until loaded;
   // a failed load leaves the page without chips.
   const [chipInputs, setChipInputs] = useState(null);
+  const [searchesImages, setSearchesImages] = useState(false);
   const inputRef = useRef(null);
 
   // The unmount snapshot reads the latest committed search state.
@@ -143,6 +144,7 @@ export function SearchView({ initialQuery = "", initialImagesOnly = false } = {}
           getAdminSources().catch(() => null),
         ]);
         if (cancelled) return;
+        setSearchesImages(["ready", "indexing"].includes(status?.imageSearch?.state));
         if (adminSources) {
           setChipInputs({
             sources: adminSources.items ?? [],
@@ -388,7 +390,7 @@ export function SearchView({ initialQuery = "", initialImagesOnly = false } = {}
       </form>
 
       <div class="sr-only" role="status" aria-live="polite" aria-atomic="true">${loading ? t("content.search.searchingStatus") : !error && hasSearched ? t("content.search.resultsFoundSr", { count: results?.length ?? 0 }) : ""}</div>
-      <${IndexerWarmingCard} readiness=${readiness} />
+      <${IndexerWarmingCard} readiness=${readiness} imageSearch=${searchesImages} />
 
       ${!loading && error && html`
         <div class="search-error" role="alert">

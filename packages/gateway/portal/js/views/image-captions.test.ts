@@ -85,9 +85,9 @@ afterEach(async () => {
 });
 
 describe("Image descriptions on the Models tab", () => {
-  it("says what they do, that AI writes them, and how many pictures are already here", async () => {
+  it("says what they need, that AI writes them, and how many pictures are already here", async () => {
     await open();
-    expect(host.textContent).toContain("writes a short description of each photo and picture attachment");
+    expect(host.textContent).toContain("It needs a chat model that can read pictures.");
     expect(host.textContent).toContain("Descriptions are written by AI and can be wrong.");
     expect(host.textContent).toContain("Your gateway already keeps 1,240 pictures.");
     expect(button("Describe all again")).toBeUndefined();
@@ -97,25 +97,25 @@ describe("Image descriptions on the Models tab", () => {
     api.getModelsOverview.mockResolvedValue(overview({ assigned: true }));
     api.getImageCaptions.mockResolvedValue(captions({ state: "describing", described: 310, failed: 2 }));
     await open();
-    expect(host.textContent).toContain("310 of 1,240 images described");
+    expect(host.textContent).toContain("310 of 1,240 pictures described");
     expect(host.querySelector("[role=progressbar]").getAttribute("aria-valuenow")).toBe("312");
-    expect(host.textContent).toContain("could not describe 2 images");
+    expect(host.textContent).toContain("could not describe 2 pictures");
     await open("capability-grid-fallback");
-    expect(host.querySelector(".models-overview").textContent).toContain("310 of 1,240 images described");
+    expect(host.querySelector(".models-overview").textContent).toContain("310 of 1,240 pictures described");
   });
 
   it("counts pictures the model had nothing to say about as done, and says how many", async () => {
     api.getModelsOverview.mockResolvedValue(overview({ assigned: true }));
     api.getImageCaptions.mockResolvedValue(captions({ state: "describing", images: 10, described: 5, nothing: 3, failed: 1, waiting: 1 }));
     await open();
-    expect(host.textContent).toContain("5 of 10 images described");
-    expect(host.textContent).toContain("The model had nothing to say about 3 images.");
+    expect(host.textContent).toContain("5 of 10 pictures described");
+    expect(host.textContent).toContain("The model had nothing to say about 3 pictures.");
     expect(host.querySelector("[role=progressbar]").getAttribute("aria-valuenow")).toBe("9");
     await act(() => render(null, host));
     api.getImageCaptions.mockResolvedValue(captions({ images: 10, described: 7, nothing: 3 }));
     await open();
-    expect(host.textContent).toContain("7 images described");
-    expect(host.textContent).toContain("The model had nothing to say about 3 images.");
+    expect(host.textContent).toContain("7 pictures described");
+    expect(host.textContent).toContain("The model had nothing to say about 3 pictures.");
   });
 
   it("says that descriptions stay while every picture is described again", async () => {
@@ -124,14 +124,14 @@ describe("Image descriptions on the Models tab", () => {
     await open();
     expect(host.textContent).toContain("Describing again: 0 of 10 done");
     expect(host.textContent).toContain("Each picture keeps its earlier description until the new one is written.");
-    expect(host.textContent).not.toContain("images described");
+    expect(host.textContent).not.toContain("pictures described");
   });
 
   it("counts only the pictures it is asked for while existing ones are left out", async () => {
     api.getModelsOverview.mockResolvedValue(overview({ assigned: true }));
     api.getImageCaptions.mockResolvedValue(captions({ state: "describing", described: 2, waiting: 2, describeExisting: false }));
     await open();
-    expect(host.textContent).toContain("2 of 4 images described");
+    expect(host.textContent).toContain("2 of 4 pictures described");
     expect(host.querySelector("[role=progressbar]").getAttribute("aria-valuemax")).toBe("4");
   });
 
@@ -154,7 +154,8 @@ describe("Image descriptions on the Models tab", () => {
     await settle();
     await click("Use");
     expect(dialog().textContent).toContain("Send small copies of your pictures to Anthropic?");
-    expect(dialog().textContent).toContain("Describe existing pictures too");
+    expect(dialog().textContent).toContain("Describe the 1,240 existing pictures too");
+    expect(dialog().textContent).toContain("A paid service charges for every picture.");
     expect(api.patchAdminConfig).not.toHaveBeenCalled();
     await untick();
     await click("Send copies and use");
@@ -163,11 +164,59 @@ describe("Image descriptions on the Models tab", () => {
     });
   });
 
-  it("gives the reason it cannot run", async () => {
+  it("says it cannot describe right now, what is described so far, and then why", async () => {
     api.getModelsOverview.mockResolvedValue(overview({ assigned: true }));
-    api.getImageCaptions.mockResolvedValue(captions({ state: "unavailable", reason: "The model is not answering." }));
+    api.getImageCaptions.mockResolvedValue(captions({ state: "unavailable", described: 310, failed: 2, retriesFailed: true, reason: "The model is not answering." }));
     await open();
-    expect(host.textContent).toContain("The model is not answering.");
+    expect([...host.querySelector(".image-search-status").children].map((line) => line.textContent)).toEqual([
+      "Pictures can't be described right now. Your gateway will try again by itself.",
+      "310 pictures described",
+      "The model is not answering.",
+    ]);
+    expect(button("Describe all again")).toBeUndefined();
+    expect(button("Try these again")).toBeUndefined();
+  });
+
+  it("says the earlier descriptions still serve when it stops in the middle of describing again", async () => {
+    api.getModelsOverview.mockResolvedValue(overview({ assigned: true }));
+    api.getImageCaptions.mockResolvedValue(captions({ state: "unavailable", described: 0, waiting: 310, again: 310 }));
+    await open();
+    expect(host.querySelector(".image-search-status").textContent).toContain("Each picture keeps its earlier description until the new one is written.");
+  });
+
+  it.each([
+    [{ failed: 3, retriesFailed: true }, true],
+    [{ failed: 3 }, false],
+    [{ failed: 0, retriesFailed: true }, false],
+    [{ failed: 3, retriesFailed: true, state: "describing" }, false],
+  ])("offers to retry only the failed pictures with %o: %s", async (fields, offered) => {
+    api.getModelsOverview.mockResolvedValue(overview({ assigned: true }));
+    api.getImageCaptions.mockResolvedValue(captions(fields));
+    await open();
+    expect(button("Try these again") !== undefined).toBe(offered);
+    expect(button("Describe all again") !== undefined).toBe(fields.state !== "describing");
+    if (!offered) return;
+    await click("Try these again");
+    expect(dialog()).toBeUndefined();
+    expect(api.redescribeImages).toHaveBeenCalledExactlyOnceWith({ onlyFailed: true });
+  });
+
+  it("offers to describe all again only when there is a picture", async () => {
+    api.getModelsOverview.mockResolvedValue(overview({ assigned: true }));
+    api.getImageCaptions.mockResolvedValue(captions({ images: 0, described: 0 }));
+    await open();
+    expect(button("Describe all again")).toBeUndefined();
+  });
+
+  it("says beside Disable what turning it off leaves", async () => {
+    const kept = "If you turn this off, new pictures get no description. Descriptions already written stay.";
+    await open();
+    expect(host.textContent).not.toContain(kept);
+    await act(() => render(null, host));
+    api.getModelsOverview.mockResolvedValue(overview({ assigned: true }));
+    api.getImageCaptions.mockResolvedValue(captions());
+    await open();
+    expect(host.querySelector(".cap-detail-actions").textContent).toContain(kept);
   });
 
   it("asks about the pictures already here before a model on this machine is used", async () => {
@@ -175,6 +224,7 @@ describe("Image descriptions on the Models tab", () => {
     expect(dialog().textContent).toContain(`Use ${MODEL} for image descriptions?`);
     expect(dialog().textContent).toContain("A description of each picture is written and kept on this gateway.");
     expect(dialog().querySelector("input[type=checkbox]").hasAttribute("checked")).toBe(true);
+    expect(dialog().textContent).not.toContain("paid service");
     expect(api.patchAdminConfig).not.toHaveBeenCalled();
     await click("Use this model");
     expect(api.patchAdminConfig).toHaveBeenCalledExactlyOnceWith({
@@ -206,6 +256,7 @@ describe("Image descriptions on the Models tab", () => {
     await pick(assignment);
     expect(dialog().textContent).toContain(`Send small copies of your pictures to ${recipient}`);
     expect(dialog().textContent).toContain("A description of each picture is written");
+    expect(dialog().textContent.match(/A paid service charges for every picture\./g)).toHaveLength(1);
     await click("Cancel");
     expect(api.patchAdminConfig).not.toHaveBeenCalled();
   });
@@ -245,7 +296,7 @@ describe("Image descriptions on the Models tab", () => {
     await click("Describe all again");
     await click("Describe again");
     expect(api.redescribeImages).toHaveBeenCalledOnce();
-    expect(host.textContent).toContain("1,240 images described");
+    expect(host.textContent).toContain("1,240 pictures described");
     expect(host.textContent).not.toContain("Started.");
   });
 
@@ -281,8 +332,20 @@ describe("Image descriptions on the Models tab", () => {
   });
 });
 
+/** Presses the button the owner sees with `text`, within one element. */
+const press = async (text, within) => {
+  await act(async () => { button(text, within).dispatchEvent(new window.Event("click")); });
+  await settle();
+};
+
 describe.each([ROLE, "image-embedder"])("Older pictures on the page of %s", (role) => {
   const section = () => host.querySelector(".older-pictures");
+  const rows = () => [...section().querySelectorAll("li")];
+  const text = (element) => element.textContent.replace(/\s+/g, " ").trim();
+  beforeEach(() => {
+    api.getModelsOverview.mockResolvedValue(overview({ assigned: true }));
+    api.getImageCaptions.mockResolvedValue(captions());
+  });
 
   it("offers each source on its own, says what it means, and starts nothing by itself", async () => {
     api.getImageSearch.mockResolvedValue(search({ olderPictures: [
@@ -291,17 +354,17 @@ describe.each([ROLE, "image-embedder"])("Older pictures on the page of %s", (rol
       older({ sourceId: "example-chat:maya", note: "may-miss-expired" }),
     ] }));
     await open(role);
-    expect(section().textContent).toContain("New pictures are covered. Pictures from before need to be fetched again from each source.");
+    expect(section().textContent).toContain("New pictures are included automatically. Pictures from before need to be fetched again from each source.");
     expect(section().textContent).toContain("Nothing is deleted. What can no longer be fetched keeps what Omnesis already read from it.");
     expect(section().textContent).toContain("Phone photos catch up by themselves once “Find photos by what they show” is on, on that phone.");
     const [mail, files, chat] = section().querySelectorAll("li");
     expect(mail.textContent).not.toContain("whole source");
-    expect(files.textContent.match(/The whole source is read again/g)).toHaveLength(1);
+    expect(files.textContent.match(/The whole source is read again\./g)).toHaveLength(1);
+    expect(files.textContent).not.toContain("Nothing is deleted.");
     expect(chat.textContent).toContain("Pictures the service no longer keeps cannot be fetched.");
     expect(section().textContent).not.toMatch(/scratch/i);
     expect(api.resyncSource).not.toHaveBeenCalled();
-    await act(async () => { button("Include older pictures", mail).dispatchEvent(new window.Event("click")); });
-    await settle();
+    await press("Include older pictures", mail);
     expect(api.resyncSource).toHaveBeenCalledExactlyOnceWith("example-mail:maya@example.com", { mode: "in-place", content: "pictures" });
   });
 
@@ -315,7 +378,38 @@ describe.each([ROLE, "image-embedder"])("Older pictures on the page of %s", (rol
     api.getImageSearch.mockResolvedValue(search({ olderPictures: [older({ state, narrow: false })] }));
     await open(role);
     expect(section().querySelector("li button")).toBeNull();
-    expect(section().textContent).toContain("The whole source is read again");
+    expect(section().textContent).toContain("This source is read in one go and can't be stopped.");
+    expect(section().querySelector(".source-filter-spinner")).not.toBeNull();
+  });
+
+  it("asks before a source is read whole for its pictures, naming the account", async () => {
+    api.getImageSearch.mockResolvedValue(search({ olderPictures: [older({ narrow: false, note: "whole-source" })] }));
+    await open(role);
+    await press("Include older pictures", section());
+    expect(api.resyncSource).not.toHaveBeenCalled();
+    expect(dialog().querySelector(".confirm-modal-title").textContent).toBe("Read all of Example Mail (maya@example.com) again?");
+    expect(dialog().textContent).toContain("This can take long and cannot be stopped, only paused in Sources. Nothing is deleted.");
+    await press("Cancel", dialog());
+    expect(api.resyncSource).not.toHaveBeenCalled();
+    await press("Include older pictures", section());
+    await press("Read again", dialog());
+    expect(api.resyncSource).toHaveBeenCalledExactlyOnceWith("example-mail:maya@example.com", { mode: "in-place", content: "pictures" });
+  });
+
+  it("says why one stopped early, and that the fetched pictures are kept", async () => {
+    api.getImageSearch.mockResolvedValue(search({ olderPictures: [older({ state: "failed", failed: 2, reason: "The mail server closed the connection." })] }));
+    await open(role);
+    expect(text(rows()[0])).toContain("It stopped before the end: The mail server closed the connection.");
+    expect(text(rows()[0])).toContain("The pictures already fetched are kept.");
+    expect(text(rows()[0])).toContain("2 pictures could not be fetched.");
+    expect(text(rows()[0])).not.toContain("What it brought stays.");
+  });
+
+  it("keeps the line about phone photos when no source has older pictures", async () => {
+    api.getImageSearch.mockResolvedValue(search({ olderPictures: [] }));
+    await open(role);
+    expect(section().querySelector("ul")).toBeNull();
+    expect(section().textContent).toContain("Phone photos catch up by themselves");
   });
 
   it("follows a started one and stops it", async () => {
@@ -324,6 +418,22 @@ describe.each([ROLE, "image-embedder"])("Older pictures on the page of %s", (rol
     expect(section().textContent).toContain("1,200 pictures checked, 34 added");
     await click("Stop");
     expect(api.cancelContentPass).toHaveBeenCalledExactlyOnceWith("example-mail:maya@example.com", "pictures");
+  });
+
+  it("moves the focus with the row, and says what a stopped one had added", async () => {
+    api.getImageSearch.mockResolvedValue(search({ olderPictures: [older()] }));
+    await open(role);
+    const focused = vi.fn();
+    window.HTMLElement.prototype.focus = function focus() { focused(this.textContent.trim()); };
+    api.getImageSearch.mockResolvedValue(search({ olderPictures: [older({ state: "running", seen: 5, added: 1 })] }));
+    await press("Include older pictures", section());
+    expect(focused).toHaveBeenLastCalledWith("Stop");
+    // One more came in since the page last asked.
+    api.getImageSearch.mockResolvedValueOnce(search({ olderPictures: [older({ state: "running", seen: 9, added: 2 })] }));
+    api.getImageSearch.mockResolvedValue(search({ olderPictures: [older()] }));
+    await press("Stop", section());
+    expect(text(rows()[0])).toContain("Stopped. 2 pictures added.");
+    expect(focused).toHaveBeenLastCalledWith("Include older pictures");
   });
 
   it("says when one waits, is done or stopped early", async () => {
@@ -361,16 +471,34 @@ describe.each([ROLE, "image-embedder"])("Older pictures on the page of %s", (rol
   });
 
   it("shows a refusal and keeps the row", async () => {
-    api.getImageSearch.mockResolvedValue(search({ olderPictures: [older()] }));
+    api.getImageSearch.mockResolvedValue(search({ olderPictures: [older({ sourceId: "example-chat:maya" }), older()] }));
     api.resyncSource.mockRejectedValue(new Error("offline"));
     await open(role);
-    await click("Include older pictures");
-    expect(section().querySelector("[role=alert]").textContent).toContain("could not be started");
-    expect(button("Include older pictures")).toBeTruthy();
+    await press("Include older pictures", rows()[1]);
+    expect(rows()[0].querySelector("[role=alert]")).toBeNull();
+    expect(rows()[1].querySelector("[role=alert]").textContent).toContain("could not be started");
+    expect(button("Include older pictures", rows()[1])).toBeTruthy();
   });
 
   it("is absent on a gateway that cannot do it", async () => {
     await open(role);
     expect(section()).toBeNull();
+  });
+});
+
+describe("Older pictures while no model is chosen", () => {
+  beforeEach(() => api.getImageSearch.mockResolvedValue(search({ olderPictures: [older()] })));
+
+  it("are left off the page of image descriptions", async () => {
+    await open(ROLE);
+    expect(host.querySelector(".older-pictures")).toBeNull();
+  });
+
+  it("say on the page of image search that a model is still needed", async () => {
+    await open("image-embedder");
+    expect(host.querySelector(".older-pictures").textContent).toContain(
+      "Fetching older pictures gives them a small copy. They become searchable or described once you choose a model.",
+    );
+    expect(host.querySelector(".older-pictures").textContent).not.toContain("included automatically");
   });
 });

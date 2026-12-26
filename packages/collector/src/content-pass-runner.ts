@@ -226,6 +226,7 @@ export class ContentPassRunner {
       seen: 0,
       added: 0,
       failed: 0,
+      reason: toErrorMessage(error),
     });
     return "finished";
   }

@@ -58,7 +58,14 @@ describe("rendered", () => {
     expect(img?.getAttribute("width")).toBe("768");
     expect(img?.getAttribute("height")).toBe("480");
     expect(img?.getAttribute("alt")).toBe("Preview of Invented page");
-    expect(host.querySelector(".doc-preview-caption")?.textContent).toMatch(/^Preview captured /);
+    expect(host.querySelector(".doc-preview-caption")?.textContent).toMatch(/^Small copy from /);
+  });
+
+  test("a thumbnail shows a page from its top, and a photo around its middle", () => {
+    for (const [documentType, page] of [["webpage", true], ["photo", false]] as const) {
+      act(() => render(h(PreviewThumbnail, { preview: PREVIEW, documentType }), host));
+      expect(host.querySelector("img")?.classList.contains("preview-thumb-page")).toBe(page);
+    }
   });
 
   test("no preview renders nothing", () => {

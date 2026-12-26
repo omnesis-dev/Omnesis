@@ -2267,6 +2267,7 @@ export function createServer(
         streamFor: (sourceId, auth) => sourceService.streamFor(sourceId, auth),
         assertHosts: (sourceId, auth) => sourceService.sourceAccountAuthority(sourceId, auth)(),
         assertDiskSpace: () => documentService.assertDiskSpace(),
+        onDeleted: (sourceId, streamId) => sourceService.offerDeletedPictures(sourceId, streamId),
         declared: createDeclaredPreviewAdmission({ db, descriptors: collectorDescriptors }),
       })
     : undefined;

@@ -2038,8 +2038,9 @@ export const getImageSearch = () => request("GET", "/admin/image-search");
 export const reembedImages = () => request("POST", "/admin/image-search/reembed", { body: {} });
 /** Image descriptions: their state, and how many of the kept copies have one. */
 export const getImageCaptions = () => request("GET", "/admin/image-captions");
-/** Write the description of every kept copy again. */
-export const redescribeImages = () => request("POST", "/admin/image-captions/redescribe", { body: {} });
+/** Write the description of every kept copy again, or only of those the model could not describe. */
+export const redescribeImages = ({ onlyFailed = false } = {}) =>
+  request("POST", "/admin/image-captions/redescribe", onlyFailed ? { query: { only: "failed" } } : { body: {} });
 /** Delete the small copies kept for one source; its documents stay. Returns `{ deleted }`. */
 export const deleteSourcePreviews = (sourceId) =>
   request("DELETE", "/documents/previews", { query: { sourceId } });

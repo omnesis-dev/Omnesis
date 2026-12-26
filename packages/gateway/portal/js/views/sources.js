@@ -82,7 +82,7 @@ import { useDialogFocus } from "../components/dialog-focus.js";
 import { RowActionMenu } from "../components/row-action-menu.js";
 import { Loading } from "../components/loading.js";
 import { ResyncModal } from "../components/resync-modal.js";
-import { RESYNC_WHOLE_SOURCE, resyncChoices, resyncOptions } from "../lib/resync-options.js";
+import { RESYNC_IN_PLACE, RESYNC_WHOLE_SOURCE, resyncChoices, resyncOptions } from "../lib/resync-options.js";
 import { MemberPickerModal } from "../components/member-picker-modal.js";
 import { joinCandidates } from "../lib/join-candidates.js";
 import { ImportHistoryModal } from "../components/import-history-modal.js";
@@ -981,6 +981,18 @@ export function SourcesView({ demo = false } = {}) {
     });
   }
 
+  /** Read a source's pictures or PDFs again; a source read whole for them asks first. */
+  function handleRetryPass(s, content) {
+    const again = () => confirmResync(s.id, { scopeId: RESYNC_WHOLE_SOURCE, mode: RESYNC_IN_PLACE, content });
+    if (s.resyncContents?.find((offer) => offer.content === content)?.narrow !== false) return again();
+    setConfirmState({
+      title: t("settings.models.older.wholeTitle", { source: sourceLabel(s.id) }),
+      body: `${t("settings.models.older.longRead")} ${t("settings.models.older.nothingDeleted")}`,
+      confirmLabel: t("settings.models.image.reembedConfirm"),
+      onConfirm: again,
+    });
+  }
+
   async function handleRemove(s) {
     const body = wholeSourceRemovalBody(s);
     setConfirmState({
@@ -1052,6 +1064,7 @@ export function SourcesView({ demo = false } = {}) {
         onSync=${() => handleSync(s)}
         onResync=${() => setResyncDialog(s.id)}
         onStopPass=${(content) => withBusy(s.id, "stopping", () => cancelContentPass(s.id, content))}
+        onRetryPass=${(content) => handleRetryPass(s, content)}
         onSettings=${hasSettings ? () => setSettingsFor(s.id) : null}
         onDebug=${() => handleDebug(s)}
         onRemove=${() => handleRemove(s)}
@@ -1207,6 +1220,7 @@ export function SourcesView({ demo = false } = {}) {
         title=${confirmState?.title}
         body=${confirmState?.body}
         confirmLabel=${confirmState?.confirmLabel}
+        cancelLabel=${t("sources.resync.cancel")}
         destructive=${!!confirmState?.danger}
         onCancel=${() => setConfirmState(null)}
         onConfirm=${async () => {
@@ -1356,6 +1370,7 @@ function SourceRow({
   onSync,
   onResync,
   onStopPass,
+  onRetryPass,
   onSettings,
   onDebug,
   onRemove,
@@ -1400,7 +1415,7 @@ function SourceRow({
           </div>
         `}
         ${progress && html`<${SyncProgress} model=${progress} />`}
-        ${!s.removing && !s.archived ? html`<${ContentPasses} source=${s} label=${label} busy=${!!busy} onStop=${onStopPass} />` : null}
+        ${!s.removing && !s.archived ? html`<${ContentPasses} source=${s} label=${label} busy=${!!busy} onStop=${onStopPass} onRetry=${onRetryPass} />` : null}
         ${!s.internal && !s.removing && !s.archived ? html`<${SourceFilterReadinessSummary} sourceId=${s.id} refreshKey=${`${state}:${busy ?? ""}`} />` : null}
       </td>
       <td class="source-num">

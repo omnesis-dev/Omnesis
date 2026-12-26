@@ -56,6 +56,12 @@ const CONTENT_COPY = {
   pdfs: { title: "sources.resync.pdfsTitle", body: "sources.resync.pdfsBody" },
 };
 
+/** What such a read can leave out, by the gateway's word for it. */
+const NOTE_COPY = {
+  "may-miss-expired": "sources.resync.mayMiss",
+  "may-miss-inline": "settings.models.older.mayMissInline",
+};
+
 /**
  * The contents a resync can be limited to, as `{ content, narrow, note }`. Empty for
  * a gateway that does not list them: it would ignore the limit.
@@ -82,20 +88,18 @@ export function resyncOptions({ source, label, device = null, brainNote = false 
   const offered = offeredModes(source, device);
   const copy = {
     [RESYNC_IN_PLACE]: {
-      title: "In place",
+      title: t("sources.resync.inPlaceTitle"),
       body: device
-        ? `${device.name} reads ${label} again and updates what it already sent. Your records keep their place, anything you deleted stays deleted, and search keeps working meanwhile.`
-        : `Reads ${label} again and updates what is already here. Your records keep their place, anything you deleted stays deleted, and search keeps working meanwhile.`,
+        ? t("sources.resync.inPlaceDeviceBody", { device: device.name, label })
+        : t("sources.resync.inPlaceBody", { label }),
       note: null,
     },
     [RESYNC_FROM_SCRATCH]: {
-      title: "From scratch",
+      title: t("sources.resync.scratchTitle"),
       body: device
-        ? `Deletes everything ${device.name} sent for ${label}, then imports it again from that device. What it sent is missing from search until it finishes, items you had deleted one by one come back, and what other devices sent stays.`
-        : `Deletes everything indexed from ${label}, then imports it again. Search for this source is empty until it finishes, and items you had deleted one by one come back.`,
-      note: brainNote
-        ? `What the Brain built from ${label} will point at records that no longer exist.`
-        : null,
+        ? t("sources.resync.scratchDeviceBody", { device: device.name, label })
+        : t("sources.resync.scratchBody", { label }),
+      note: brainNote ? t("sources.resync.brainNote", { label }) : null,
     },
   };
   const modes = [RESYNC_IN_PLACE, RESYNC_FROM_SCRATCH]
@@ -103,10 +107,9 @@ export function resyncOptions({ source, label, device = null, brainNote = false 
     .map((id) => ({ id, ...copy[id] }));
   let footnote = Array.isArray(source?.resyncModes) ? null : t("sources.resync.unavailable");
   if (modes.length === 2) {
-    footnote =
-      "In place never deletes, so it does not clear duplicate or stray records. From scratch is the tool for that.";
+    footnote = t("sources.resync.scratchClears");
   } else if (modes.length === 1 && modes[0].id === RESYNC_IN_PLACE && device) {
-    footnote = `Nothing is deleted. To clear duplicate or stray records, resync the whole source from scratch.`;
+    footnote = t("sources.resync.wholeScratchClears");
   }
   const contents = offeredContents(source, device).map(({ content, narrow, note }) => ({
     id: content,
@@ -114,8 +117,8 @@ export function resyncOptions({ source, label, device = null, brainNote = false 
     title: t(CONTENT_COPY[content].title),
     body: `${t(CONTENT_COPY[content].body, { label })} ${t("settings.models.older.keeps")}`,
     note: narrow === false
-      ? t("settings.models.older.wholeSource")
-      : note === "may-miss-expired" ? t("sources.resync.mayMiss") : null,
+      ? `${t("settings.models.older.wholeSource")} ${t("settings.models.older.longRead")}`
+      : Object.hasOwn(NOTE_COPY, note ?? "") ? t(NOTE_COPY[note]) : null,
   }));
   const wipe = modes.findIndex((mode) => mode.id === RESYNC_FROM_SCRATCH);
   modes.splice(wipe === -1 ? modes.length : wipe, 0, ...contents);

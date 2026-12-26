@@ -72,28 +72,27 @@ describe("Image search on the Models tab", () => {
     if (originalWindow === undefined) delete globalThis.window; else globalThis.window = originalWindow;
   });
 
-  it("says what turning it on does, needs and leaves alone while it is off", async () => {
+  it("says once what it does, and what it needs, while it is off", async () => {
     await open();
-    expect(host.textContent).toContain("findable by what they show");
     expect(host.textContent).toContain("a model that understands both pictures and words");
-    expect(host.textContent).toContain("Text search works the same");
+    expect(host.textContent.match(/by what they show\b/g)).toHaveLength(2); // the description, and the phone's switch
     expect(host.querySelectorAll(".image-search-steps li").length).toBe(3);
     expect(host.querySelector(".image-search-steps a").getAttribute("href")).toBe("https://omnesis.dev/docs/operating#image-search");
     expect(host.textContent).toContain("Phone photos are included only after you turn on");
-    expect(button("Read all images again")).toBeUndefined();
+    expect(button("Read all pictures again")).toBeUndefined();
   });
 
   it("shows progress, the previous model still serving and unreadable pictures", async () => {
     api.getModelsOverview.mockResolvedValue(overview({ assigned: true }));
     api.getImageSearch.mockResolvedValue(status({ state: "indexing", embedded: 310, servingPrevious: true, failed: 1 }));
     await open();
-    expect(host.textContent).toContain("Preparing for the new model: 310 of 1,240 images");
+    expect(host.textContent).toContain("Preparing for the new model: 310 of 1,240 pictures");
     expect(host.textContent).not.toContain("searchable");
     expect(host.querySelector("[role=progressbar]").getAttribute("aria-valuenow")).toBe("310");
     expect(host.textContent).toContain("Search keeps using the previous model until then.");
-    expect(host.textContent).toContain("could not read 1 image. It can still be found by its text.");
+    expect(host.textContent).toContain("could not read 1 picture. It can still be found by its text.");
     await open("capability-grid-fallback");
-    expect(host.querySelector(".cap-card").textContent).toContain("Preparing for the new model: 310 of 1,240 images");
+    expect(host.querySelector(".cap-card").textContent).toContain("Preparing for the new model: 310 of 1,240 pictures");
   });
 
   it("gives the reason it cannot run", async () => {
@@ -112,11 +111,24 @@ describe("Image search on the Models tab", () => {
     await click("Delete copies");
     expect(host.querySelector("[role=dialog]").textContent).toContain("New pictures still get copies while “Keep small image copies” is on.");
     expect(api.deleteSourcePreviews).not.toHaveBeenCalled();
+    const focused = vi.fn();
+    window.HTMLElement.prototype.focus = function focus() { focused(this.textContent.trim()); };
     await act(async () => { host.querySelector("[role=dialog] .btn-primary").dispatchEvent(new window.Event("click")); });
     await settle();
+    expect(focused).toHaveBeenLastCalledWith("Small copies");
     expect(api.deleteSourcePreviews).toHaveBeenCalledExactlyOnceWith("example-photos:local");
     expect(host.textContent).toContain("1,200 small copies deleted.");
     expect(api.getImageSearch).toHaveBeenCalledTimes(2);
+  });
+
+  it("names the account of the source whose copies it asks about", async () => {
+    api.getModelsOverview.mockResolvedValue(overview({ assigned: true }));
+    api.getImageSearch.mockResolvedValue(status());
+    await open();
+    const [, mail] = [...host.querySelectorAll(".image-search-copies li button")];
+    expect(mail.getAttribute("aria-label")).toContain("(maya@example.com)");
+    await act(async () => { mail.dispatchEvent(new window.Event("click")); });
+    expect(host.querySelector("[role=dialog]").textContent).toMatch(/Delete the small copies of .+ \(maya@example\.com\)\?/);
   });
 
   it("names the phone's own switch when a phone sends the pictures", async () => {
@@ -163,18 +175,42 @@ describe("Image search on the Models tab", () => {
     api.getImageSearch.mockResolvedValue(status());
     api.reembedImages.mockRejectedValueOnce(new Error("offline")).mockResolvedValue({ started: true });
     await open();
-    await click("Read all images again");
+    await click("Read all pictures again");
     expect(api.reembedImages).not.toHaveBeenCalled();
+    expect(host.querySelector("[role=dialog]").textContent).not.toContain("paid service");
     await click("Read again");
     expect(host.querySelector("[role=alert]").textContent).toContain("could not be started");
     api.getImageSearch.mockResolvedValue(status({ state: "indexing" }));
-    await click("Read all images again");
+    await click("Read all pictures again");
     await click("Read again");
     expect(host.textContent).toContain("Started.");
     api.getImageSearch.mockResolvedValue(status());
-    await click("Read all images again");
+    await click("Read all pictures again");
     await click("Read again");
     expect(host.textContent).not.toContain("Started.");
+  });
+
+  it("says what reading everything again costs when the model runs elsewhere", async () => {
+    api.getModelsOverview.mockResolvedValue(overview({ assigned: true }));
+    api.getImageSearch.mockResolvedValue(status({ remote: true, recipient: "models.example.com" }));
+    await open();
+    await click("Read all pictures again");
+    expect(host.querySelector("[role=dialog]").textContent).toContain("A paid service charges for every picture.");
+  });
+
+  it("does not choose a model id with Enter and answer the next question with the same key", async () => {
+    await open();
+    await click("Choose model");
+    await act(async () => { [...host.querySelectorAll(".backend-opt")].find((entry) => entry.textContent.includes("cloud")).dispatchEvent(new window.Event("click")); });
+    await settle();
+    const input = host.querySelector(".picker-custom-input");
+    input.value = "typed-model";
+    await act(async () => { input.dispatchEvent(new window.Event("input", { bubbles: true })); });
+    const enter = Object.assign(new window.Event("keydown", { bubbles: true, cancelable: true }), { key: "Enter" });
+    await act(async () => { input.dispatchEvent(enter); });
+    await settle();
+    expect(enter.defaultPrevented).toBe(true);
+    expect([...host.querySelectorAll("[role=dialog]")].at(-1).textContent).toContain("Send small copies of your pictures to models.example.com?");
   });
 
   it.each([true, false])("asks before a remote model receives the copies (cloud inference allowed: %s)", async (allowRemote) => {
@@ -182,8 +218,9 @@ describe("Image search on the Models tab", () => {
     await pick(`cloud/${MODEL}`);
     const dialog = [...host.querySelectorAll("[role=dialog]")].at(-1).textContent;
     expect(dialog).toContain("Send small copies of your pictures to models.example.com?");
-    expect(dialog).toContain("models.example.com will receive the small copy of every image Omnesis keeps, including phone photos");
+    expect(dialog).toContain("models.example.com will receive the small copy of every picture Omnesis keeps, including phone photos");
     expect(dialog).toContain("web page screenshots, and the words you search for. Originals are not sent.");
+    expect(dialog).toContain("A paid service charges for every picture.");
     expect(dialog.includes("also turns on cloud inference")).toBe(!allowRemote);
     await click("Cancel");
     expect(api.patchAdminConfig).not.toHaveBeenCalled();

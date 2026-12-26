@@ -6,7 +6,13 @@ import { isAbort, LibraryRefusal, query } from "../../library/api.js";
 import { sourceIdentity } from "../../library/catalog.js";
 import { Model } from "../../runtime/model.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
-import { accountOf, isReading, olderPictures, OlderPictures } from "./ai-older-pictures.js";
+import {
+  accountOf,
+  fullName,
+  isReading,
+  olderPictures,
+  OlderPictures,
+} from "./ai-older-pictures.js";
 import { paced, Work } from "./shared.js";
 import type { App } from "../../app/app.js";
 
@@ -36,6 +42,8 @@ const imageSearch = z.looseObject({
   olderPictures: z.array(olderPictures).nullish(),
 });
 export type ImageSearchState = z.infer<typeof imageSearch>;
+/** Said wherever a service is about to read every picture. */
+export const CHARGES = "A paid service charges for every picture.";
 type Copies = ImageSearchState["sources"][number];
 
 /** How many pictures can be found by what they show, in one line. */
@@ -51,7 +59,7 @@ export function imageProgress(app: App, state: ImageSearchState | undefined): st
 }
 
 const imageCount = (app: App, count: number): string =>
-  count === 1 ? "1 image" : `${app.formats.number(count)} images`;
+  count === 1 ? "1 picture" : `${app.formats.number(count)} pictures`;
 
 /** Finding pictures by what they show: how far it is, and the small copies it reads. */
 export class ImageSearch extends Model {
@@ -98,20 +106,23 @@ export class ImageSearch extends Model {
     }
   }
 
-  /** The pictures from before a model read pictures, for every model that does. */
-  older(): Children {
-    return this.#older.render(this.#state?.olderPictures);
+  /** The pictures from before a model read pictures. `read`: one does now. */
+  older(read: boolean): Children {
+    return this.#older.render(this.#state?.olderPictures, read);
   }
 
-  /** `keepsDescriptions`: the library writes descriptions, which outlive the copies they came from. */
-  render(keepsDescriptions: boolean): Children {
+  /**
+   * `keepsDescriptions`: the library writes descriptions, which outlive the copies they came from.
+   * `describes`: a model writes them now.
+   */
+  render(keepsDescriptions: boolean, describes: boolean): Children {
     const state = this.#state;
     if (!state) return undefined;
     return [
       this.#work.card("image-search-problem"),
       state.state === "off" ? this.#off() : this.#progress(state),
       this.#copies(state, keepsDescriptions),
-      this.older(),
+      this.older(state.state !== "off" || describes),
       !state.olderPictures &&
         ui.text({
           name: "image-search-phones",
@@ -147,7 +158,7 @@ export class ImageSearch extends Model {
   #progress(state: ImageSearchState): UiNode {
     const again = ui.button({
       name: "image-search-reembed",
-      title: "Read All Images Again",
+      title: "Read All Pictures Again",
       busy: this.#work.is("again"),
       disabled: this.#work.busy && !this.#work.is("again"),
       onActivate: () => void this.#readAgain(),
@@ -198,7 +209,7 @@ export class ImageSearch extends Model {
       {
         name: "image-search-copies",
         title: "Small copies",
-        description: `Omnesis keeps one small copy of each image, ${formats.bytes(state.bytes)} in all. Originals stay where they are.`,
+        description: `Omnesis keeps one small copy of each picture, ${formats.bytes(state.bytes)} in all. Originals stay where they are.`,
       },
       state.sources.map((copies) => {
         const { name, icon } = sourceIdentity(this.#app, copies.sourceId);
@@ -218,7 +229,7 @@ export class ImageSearch extends Model {
             title: "Delete Copies…",
             busy: this.#work.is(key),
             disabled: this.#work.busy && !this.#work.is(key),
-            onActivate: () => void this.#delete(copies, name, key, keepsDescriptions),
+            onActivate: () => void this.#delete(copies, key, keepsDescriptions),
           }),
         });
       }),
@@ -233,9 +244,10 @@ export class ImageSearch extends Model {
   async #readAgain(): Promise<void> {
     const agreed = await this.#app.nav.confirm({
       name: "image-search-reembed-confirm",
-      title: "Read all images again?",
-      message:
-        "The model reads every small copy from the beginning. Until it finishes, searches may miss pictures by what they show. Text search is unaffected.",
+      title: "Read all pictures again?",
+      message: `The model reads every small copy from the beginning. Until it finishes, searches may miss pictures by what they show. Text search is unaffected.${
+        this.#state?.recipient ? ` ${CHARGES}` : ""
+      }`,
       action: "Read Again",
     });
     if (!agreed) return;
@@ -245,15 +257,10 @@ export class ImageSearch extends Model {
     });
   }
 
-  async #delete(
-    { sourceId }: Copies,
-    name: string,
-    key: string,
-    keepsDescriptions: boolean,
-  ): Promise<void> {
+  async #delete({ sourceId }: Copies, key: string, keepsDescriptions: boolean): Promise<void> {
     const agreed = await this.#app.nav.confirm({
       name: "image-copies-delete-confirm",
-      title: `Delete the small copies of ${name}?`,
+      title: `Delete the small copies of ${fullName(this.#app, sourceId)}?`,
       message: `These pictures will no longer show in results or be found by what they show. Their text stays searchable. ${
         this.#sentByDevice(sourceId)
           ? "New copies are controlled on the device that sends them: for phone photos, turn off “Find photos by what they show” on the phone."

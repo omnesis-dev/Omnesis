@@ -46,6 +46,22 @@ export const sourceRow = z.looseObject({
       }),
     )
     .nullish(),
+  /** Readings of only the pictures or the PDFs, asked for or offered. */
+  contentPasses: z
+    .array(
+      z.looseObject({
+        content: z.string(),
+        /** `offered`, `waiting`, `running`, `done` or `failed`. */
+        state: z.string(),
+        seen: z.number().default(0),
+        added: z.number().default(0),
+        /** Reading the whole source does it, which goes on to the end. */
+        whole: z.boolean().nullish(),
+        /** Why it stopped before the end. */
+        reason: z.string().nullish(),
+      }),
+    )
+    .nullish(),
   hasSettings: z.boolean().nullish(),
   lastSyncedAt: z.string().nullish(),
 });

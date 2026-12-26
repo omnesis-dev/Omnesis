@@ -143,6 +143,8 @@ export interface DocumentPreviewServiceDeps {
   streamFor: (sourceId: string, auth: { deviceId: DeviceId | null }) => string;
   /** The low-disk and storage-pressure refusal document writes apply (507). */
   assertDiskSpace?: () => void;
+  /** Hears that previews of a source were deleted and its documents kept: in one stream, or all for `''`. */
+  onDeleted?: (sourceId: string, streamId: string) => Promise<void>;
   /** Previews a collector's descriptors declare, for sources with no registration. */
   declared?: DeclaredPreviewAdmission;
 }
@@ -220,14 +222,19 @@ export class DocumentPreviewService {
     const streamId = this.deps.streamFor(sourceId, caller);
     let after = "";
     let deleted = 0;
-    for (;;) {
-      const page = this.deps.store.listSourceDocumentIds(sourceId, after, DELETE_PAGE);
-      if (page.length === 0) return deleted;
-      after = page[page.length - 1]!;
-      deleted += await this.deps.store.deleteForDocuments(
-        streamId === "" ? page : this.inStream(page, streamId),
-      );
-      await new Promise<void>((resolve) => setImmediate(resolve));
+    try {
+      for (;;) {
+        const page = this.deps.store.listSourceDocumentIds(sourceId, after, DELETE_PAGE);
+        if (page.length === 0) return deleted;
+        after = page[page.length - 1]!;
+        deleted += await this.deps.store.deleteForDocuments(
+          streamId === "" ? page : this.inStream(page, streamId),
+        );
+        await new Promise<void>((resolve) => setImmediate(resolve));
+      }
+    } finally {
+      // Also when it stopped half way: what is gone is worth offering.
+      if (deleted > 0) await this.deps.onDeleted?.(sourceId, streamId);
     }
   }
 

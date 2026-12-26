@@ -25,6 +25,19 @@ function respond(status: number, body: unknown) {
   );
 }
 
+describe("describing pictures again", () => {
+  test("asks for every picture, or only for those the model could not describe", async () => {
+    const fetchMock = respond(202, { started: true });
+    vi.stubGlobal("fetch", fetchMock);
+    await sourcesApi.redescribeImages();
+    await sourcesApi.redescribeImages({ onlyFailed: true });
+    expect(fetchMock.mock.calls.map(([url, init]: any[]) => [url, init.method, init.body])).toEqual([
+      ["/admin/image-captions/redescribe", "POST", "{}"],
+      ["/admin/image-captions/redescribe?only=failed", "POST", undefined],
+    ]);
+  });
+});
+
 describe("source membership API wrappers", () => {
   test("enables the descriptor's mode on an existing source", async () => {
     const reply = { source: { id: "notes:local", multiDeviceMode: "partitioned" } };

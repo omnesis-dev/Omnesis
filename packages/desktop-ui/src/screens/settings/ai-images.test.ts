@@ -88,14 +88,14 @@ describe("image search", () => {
   it("shows how far it is, and that the previous model still answers", async () => {
     withImages(state({ state: "indexing", embedded: 310, failed: 2, servingPrevious: true }));
     const { ui, page } = await open();
-    const progress = "Preparing for the new model: 310 of 1,240 images";
+    const progress = "Preparing for the new model: 310 of 1,240 pictures";
     expect(ui.get("model-capability-image-embedder").props.subtitle).toBe(progress);
     await page();
     expect(ui.get("image-search-state").props).toMatchObject({
       kind: "working",
       title: progress,
       message:
-        "Search keeps using the previous model until then. The model could not read 2 images. They can still be found by their text.",
+        "Search keeps using the previous model until then. The model could not read 2 pictures. They can still be found by their text.",
     });
     expect(ui.all().find(({ kind }) => kind === "progress")?.props.value).toBe(0.25);
   });
@@ -150,7 +150,9 @@ describe("image search", () => {
     });
     const { ui, page } = await open();
     await page();
+    expect(ui.get("image-search-reembed").props.title).toMatch(/^Read all pictures again$/i);
     await ui.act("image-search-reembed");
+    expect(ui.get("image-search-reembed-confirm").props.message).not.toContain("paid service");
     expect(tests.library.to("POST", "/admin/image-search/reembed")).toEqual([]);
     await ui.act("image-search-reembed-confirm", "choose", "confirm");
     expect(ui.get("image-search-problem").props.kind).toBe("failed");
@@ -165,7 +167,10 @@ describe("image search", () => {
     const { title, message } = ui.get("model-role-confirm-image-embedder").props;
     expect(title).toBe("Send small copies of your pictures to ai.example.com?");
     expect(message).toContain(
-      "ai.example.com will receive the small copy of every image Omnesis keeps, including phone photos, pictures from messages, email and files, and web page screenshots, and the words you search for. Originals are not sent.",
+      "ai.example.com will receive the small copy of every picture Omnesis keeps, including phone photos, pictures from messages, email and files, and web page screenshots, and the words you search for. Originals are not sent. A paid service charges for every picture.",
+    );
+    expect(ui.get("model-role-confirm-image-embedder").props.actions).toContainEqual(
+      expect.objectContaining({ title: expect.stringMatching(/^Send copies and use$/i) }),
     );
     expect(tests.library.to("PATCH", "/admin/config")).toEqual([]);
     await ui.act("model-role-confirm-image-embedder", "choose", "confirm");
@@ -215,6 +220,10 @@ describe("image search", () => {
     expect(ui.get("model-current-image-embedder").props.subtitle).toBe(
       "studio · On your library’s computer",
     );
+    await ui.act("image-search-reembed");
+    expect(ui.get("image-search-reembed-confirm").props.message).toContain(
+      "A paid service charges for every picture.",
+    );
   });
 
   it("fetches older pictures one source at a time, and stops when asked", async () => {
@@ -236,7 +245,9 @@ describe("image search", () => {
     });
     const { ui, page } = await open();
     await page();
-    expect(ui.get("older-pictures").props.description).toContain("Nothing is deleted.");
+    expect(ui.get("older-pictures").props.description).toMatch(
+      /^New pictures are included automatically\..*Nothing is deleted\./,
+    );
     expect(ui.get(`older-pictures-row-${MAIL}`).props.subtitle).toBe(
       "Pictures the service no longer keeps cannot be fetched.",
     );
@@ -249,9 +260,10 @@ describe("image search", () => {
     expect(tests.library.to("POST", resync).map(({ body }) => body)).toEqual([
       { mode: "in-place", content: "pictures" },
     ]);
-    expect(ui.get(`older-pictures-row-${PHOTOS}`).props.subtitle).toBe(
-      "1,200 pictures checked, 1 added",
-    );
+    expect(ui.get(`older-pictures-row-${PHOTOS}`).props).toMatchObject({
+      subtitle: "1,200 pictures checked, 1 added",
+      status: { kind: "working" },
+    });
     await ui.act(`older-pictures-stop-${PHOTOS}`);
     expect(tests.library.to("POST", cancel)).toHaveLength(1);
     expect(ui.get(`older-pictures-start-${PHOTOS}`).props.title).toMatch(/^Try again$/i);
@@ -274,7 +286,12 @@ describe("image search", () => {
     await page();
     const row = (id: string) => `mail:${id}@example.com`;
     const subtitle = (id: string) => ui.get(`older-pictures-row-${row(id)}`).props.subtitle;
-    expect(subtitle("whole")).toBe("The whole source is read again. This can take long.");
+    expect(subtitle("whole")).toBe("The whole source is read again.");
+    expect(subtitle("reading")).toContain("This source is read in one go and can’t be stopped.");
+    expect(ui.get(`older-pictures-row-${row("reading")}`).props.status).toEqual({
+      kind: "working",
+    });
+    expect(ui.get(`older-pictures-row-${row("paused")}`).props.status).toBeUndefined();
     expect(ui.find(`older-pictures-stop-${row("reading")}`)).toBeUndefined();
     expect(subtitle("paused")).toBe("The source is paused. This continues when you resume it.");
     expect(subtitle("unread")).toBe("Done. 33 pictures added.\n17 pictures could not be fetched.");
@@ -295,9 +312,7 @@ describe("image search", () => {
     const { ui, page } = await open();
     await page();
     expect(ui.find(`older-pictures-stop-${PHOTOS}`)).toBeUndefined();
-    expect(ui.get(`older-pictures-row-${PHOTOS}`).props.subtitle).toContain(
-      "The whole source is read again.",
-    );
+    expect(ui.get(`older-pictures-row-${PHOTOS}`).props.subtitle).toContain("can’t be stopped");
     expect(ui.get(`older-pictures-row-${MAIL}`).props.subtitle).toBe(
       "Pictures placed inside the text of a message can be missed.",
     );
@@ -311,8 +326,72 @@ describe("image search", () => {
     const { ui, page } = await open();
     await page();
     await ui.act(`older-pictures-start-${PHOTOS}`);
-    expect(ui.get("older-pictures-problem").props.title).toBe(
+    expect(ui.get(`older-pictures-row-${PHOTOS}`).props.subtitle).toBe(
       "This could not be started. Try again.",
+    );
+    // The next try starts clean.
+    tests.library.on("POST", `/admin/sources/${PHOTOS}/resync`, {});
+    await ui.act(`older-pictures-start-${PHOTOS}`);
+    expect(ui.get(`older-pictures-row-${PHOTOS}`).props.subtitle).toBeUndefined();
+  });
+
+  it("asks before it reads a whole source for its pictures", async () => {
+    const MAIL = "mail:maya@example.com";
+    withImages(state({ olderPictures: [{ sourceId: MAIL, state: "offered", narrow: false }] }));
+    tests.library.on("GET", "/admin/sources", {
+      items: [
+        {
+          id: MAIL,
+          type: "mail",
+          accountId: "maya@example.com",
+          enabled: true,
+          deviceId: "device-1",
+        },
+      ],
+    });
+    const resync = `/admin/sources/${MAIL}/resync`;
+    tests.library.on("POST", resync, {});
+    const { ui, page } = await open();
+    await page();
+    await ui.act(`older-pictures-start-${MAIL}`);
+    const { title, message } = ui.get("older-pictures-whole-confirm").props;
+    expect(title).toMatch(/^Read all of .+ \(maya@example\.com\) again\?$/);
+    expect(message).toBe(
+      "This can take long and cannot be stopped, only paused in Sources. Nothing is deleted.",
+    );
+    await ui.act("older-pictures-whole-confirm", "choose", "cancel");
+    expect(tests.library.to("POST", resync)).toEqual([]);
+    await ui.act(`older-pictures-start-${MAIL}`);
+    await ui.act("older-pictures-whole-confirm", "choose", "confirm");
+    expect(tests.library.to("POST", resync)).toHaveLength(1);
+  });
+
+  it("says why a source stopped early, where the library knows", async () => {
+    const MAIL = "mail:maya@example.com";
+    withImages(
+      state({
+        olderPictures: [
+          { sourceId: PHOTOS, state: "failed", narrow: true },
+          { sourceId: MAIL, state: "failed", narrow: true, reason: "The folder is locked." },
+        ],
+      }),
+    );
+    const { ui, page } = await open();
+    await page();
+    expect(ui.get(`older-pictures-row-${PHOTOS}`).props.subtitle).toBe(
+      "It stopped before the end. What it brought stays.",
+    );
+    expect(ui.get(`older-pictures-row-${MAIL}`).props.subtitle).toBe(
+      "It stopped before the end: The folder is locked.\nThe pictures already fetched are kept.",
+    );
+  });
+
+  it("says what fetching older pictures is good for while no model reads them", async () => {
+    withImages({ ...off, olderPictures: [{ sourceId: PHOTOS, state: "offered" }] }, false);
+    const { ui, page } = await open();
+    await page();
+    expect(ui.get("older-pictures").props.description).toContain(
+      "They become searchable or described once you choose a model.",
     );
   });
 

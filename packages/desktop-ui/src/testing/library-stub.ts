@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { readFileSync } from "node:fs";
 import { LibraryApi, LibraryRefusal, type LibraryRequest } from "../library/api.js";
 import type { LifecycleState } from "../app/lifecycle.js";
 
@@ -14,7 +15,12 @@ export interface StubRequest {
 
 type Answer = ((request: StubRequest) => unknown) | object | string | number | boolean | null;
 
-const PICTURE = { mime: "image/png", data: Buffer.from("picture"), name: undefined };
+/** A drawn boat, so that a window the tests come to shows a picture when an application draws it. */
+export const PICTURE = {
+  mime: "image/png",
+  data: readFileSync(new URL("picture.png", import.meta.url)),
+  name: undefined,
+};
 
 /** A refusal as the library sends one. */
 export const refusal = (status: number, code?: string): LibraryRefusal =>

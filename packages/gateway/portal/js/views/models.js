@@ -20,7 +20,7 @@
 
 import { html } from "htm/preact";
 import { Loading } from "../components/loading.js";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import {
   getModelsOverview,
   saveModelBehavior,
@@ -61,6 +61,7 @@ import { remoteAssignmentConsent, inferenceAssignmentPatch } from "../lib/cloud-
 import { ConfirmModal } from "../components/confirm-modal.js";
 import { formatBytes } from "../lib/model-format.js";
 import { CapabilityIcon } from "../components/capability-icon.js";
+import { localizeCapabilities } from "../lib/capability-text.js";
 import { useVisiblePoll } from "../lib/use-visible-poll.js";
 import { ProviderIcon } from "../components/provider-icon.js";
 import { Monogram, ProviderLogo } from "../components/backend-option-card.js";
@@ -729,6 +730,7 @@ export function CapabilityDetail({ role, overview, imageSearch, imageCaptions, d
           ? null
           : html`<button class="btn-secondary" onClick=${onAddBackend}>${t("settings.models.cap.addBackend")}</button>`}
         ${canClear ? html`<button class="btn-secondary" onClick=${onDisable}>${defaultsToAgent(cap) ? t("settings.models.cap.useAgentModel") : t("settings.models.cap.disable")}</button>` : null}
+        ${canClear && role === CAPTION_ROLE ? html`<p class="cap-detail-desc">${t("settings.models.caption.disableBody")}</p>` : null}
       </div>
 
       ${enabled && display ? null : behaviorEditor}
@@ -738,6 +740,7 @@ export function CapabilityDetail({ role, overview, imageSearch, imageCaptions, d
             imageSearch=${imageSearch}
             assignmentReason=${assignment?.reason}
             keepsDescriptions=${capabilityFor(overview, CAPTION_ROLE) !== undefined}
+            describes=${isConfigured(overview.inference.assignments[CAPTION_ROLE])}
           />`
         : null}
       ${role === CAPTION_ROLE && imageCaptions
@@ -945,7 +948,9 @@ export function resolveModelsSection(section, validRoles) {
 }
 
 export function ModelsView({ section, onModelsRefresh }) {
-  const [overview, setOverview] = useState(null);
+  const [served, setOverview] = useState(null);
+  const locale = getLocale();
+  const overview = useMemo(() => localizeCapabilities(served), [served, locale]);
   const [sys, setSys] = useState(null);
   const [error, setError] = useState(null);
   const [flash, setFlash] = useState(null);
@@ -972,6 +977,7 @@ export function ModelsView({ section, onModelsRefresh }) {
 
   const validRoles = (overview?.capabilities ?? []).map((c) => c.role);
   const { view, role } = resolveModelsSection(section ?? null, validRoles);
+  const titleOf = (targetRole) => capabilityFor(overview, targetRole)?.title ?? targetRole;
   const imageSearch = useImageSearch(
     validRoles.includes(IMAGE_ROLE) && (view === "grid" || role === IMAGE_ROLE || role === CAPTION_ROLE),
     overview?.inference?.assignments?.[IMAGE_ROLE]?.model,
@@ -1471,13 +1477,11 @@ export function ModelsView({ section, onModelsRefresh }) {
           // cutover request supersedes it (gateway newest-wins) — stop the old
           // model now, keyword-only search until the rebuild completes.
           await rebuildIndex("hard");
-          flashOk(`Switching ${role} to ${model} — hard cutover; keyword-only search until ready.`);
+          flashOk(t("settings.models.switchingHard", { capability: titleOf(role), name: model }));
         } else if (role === "embedder") {
-          flashOk(`Switching ${role} to ${model} — search stays live, switches automatically when ready.`);
-        } else if (role === IMAGE_ROLE || role === CAPTION_ROLE) {
-          flashOk(t("settings.models.nowUses", { capability: capabilityFor(overview, role)?.title ?? role, name: model }));
+          flashOk(t("settings.models.switchingGraceful", { capability: titleOf(role), name: model }));
         } else {
-          flashOk(`Switched ${role} to ${model} on "${backendKey}".`);
+          flashOk(t("settings.models.nowUses", { capability: titleOf(role), name: model }));
         }
         await refresh();
         if (isDecisionRole(role) && overview.inference.backends?.[backendKey]?.decision) void verifyDecision(backendKey, model);
@@ -1512,7 +1516,7 @@ export function ModelsView({ section, onModelsRefresh }) {
         if (mode === "hard") {
           try {
             await rebuildIndex("hard");
-            flashOk(`Switching ${role} to ${entry.name} — hard cutover; keyword-only search until ready.`);
+            flashOk(t("settings.models.switchingHard", { capability: titleOf(role), name: entry.name }));
           } catch (e) {
             flashErr(e?.message ?? String(e));
           }
@@ -1546,7 +1550,7 @@ export function ModelsView({ section, onModelsRefresh }) {
     try {
       const res = await assignCapability(role, runtime.id);
       if (!res.ok) flashErr(res.body?.errors?.[0]?.message ?? res.body?.error ?? t("settings.models.updateConfigError"));
-      else flashOk(t("settings.models.nowUses", { capability: capabilityFor(overview, role)?.title ?? role, name: runtime.name }));
+      else flashOk(t("settings.models.nowUses", { capability: titleOf(role), name: runtime.name }));
       await refresh();
     } catch (e) {
       flashErr(e?.message ?? String(e));
@@ -1564,7 +1568,7 @@ export function ModelsView({ section, onModelsRefresh }) {
   };
 
   const assignCodexModel = async (targetRole, model) => {
-    const targetTitle = capabilityFor(overview, targetRole)?.title ?? targetRole;
+    const targetTitle = titleOf(targetRole);
     try {
       const res = await saveAssignment(targetRole, "codex", model);
       if (!res) return false;
@@ -1582,7 +1586,7 @@ export function ModelsView({ section, onModelsRefresh }) {
   };
 
   const assignClaudeCodeModel = async (targetRole, model) => {
-    const targetTitle = capabilityFor(overview, targetRole)?.title ?? targetRole;
+    const targetTitle = titleOf(targetRole);
     try {
       const res = await saveAssignment(targetRole, "claude-code", model);
       if (!res) return false;
@@ -1624,7 +1628,7 @@ export function ModelsView({ section, onModelsRefresh }) {
   };
 
   const assignTypeSafe = async (targetRole, model) => {
-    const targetTitle = capabilityFor(overview, targetRole)?.title ?? targetRole;
+    const targetTitle = titleOf(targetRole);
     try {
       const res = await saveAssignment(targetRole, "typesafe", model);
       if (!res) return;
@@ -1684,7 +1688,7 @@ export function ModelsView({ section, onModelsRefresh }) {
           if (!res.ok) {
             flashErr(res.body?.errors?.[0]?.message ?? res.body?.error ?? "Failed to update config.");
           } else {
-            flashOk(`Switched ${role} to ${decision.value}.`);
+            flashOk(t("settings.models.nowUses", { capability: titleOf(role), name: decision.value }));
           }
           await refresh();
         })
@@ -1703,8 +1707,8 @@ export function ModelsView({ section, onModelsRefresh }) {
     const reset = defaultsToAgent(cap);
     const pictures = { [IMAGE_ROLE]: "settings.models.image", [CAPTION_ROLE]: "settings.models.caption" }[role];
     setConfirmState({
-      title: pictures ? t(`${pictures}.disableTitle`) : reset ? t("settings.models.cap.resetTitle", { title: cap.title }) : `Disable ${role}?`,
-      body: pictures ? t(`${pictures}.disableBody`) : reset ? t("settings.models.cap.resetBody") : "This capability will be turned off until you choose a model again.",
+      title: pictures ? t(`${pictures}.disableTitle`) : reset ? t("settings.models.cap.resetTitle", { title: cap.title }) : t("settings.models.cap.disableTitle", { title: titleOf(role) }),
+      body: pictures ? t(`${pictures}.disableBody`) : reset ? t("settings.models.cap.resetBody") : t("settings.models.cap.disableBody"),
       confirmLabel: t(reset ? "settings.models.cap.useAgentModel" : "settings.models.cap.disable"),
       destructive: !reset,
       onConfirm: async () => {
@@ -1712,7 +1716,7 @@ export function ModelsView({ section, onModelsRefresh }) {
           const res = await assignCapability(role, null);
           if (!res.ok) flashErr(res.body?.errors?.[0]?.message ?? res.body?.error ?? "Failed to update config.");
           else if (pictures) flashOk(t(`${pictures}.disabled`));
-          else flashOk(reset ? t("settings.models.cap.resetSuccess") : `Disabled ${role}.`);
+          else flashOk(reset ? t("settings.models.cap.resetSuccess") : t("settings.models.cap.disabled", { title: titleOf(role) }));
           await refresh();
         } catch (e) {
           flashErr(e?.message ?? String(e));
@@ -1878,7 +1882,7 @@ export function ModelsView({ section, onModelsRefresh }) {
       ${showPicker && role
         ? html`<${ModelConfigModal}
             role=${role}
-            capTitle=${capabilityFor(overview, role)?.title ?? role}
+            capTitle=${titleOf(role)}
             overview=${overview}
             sys=${sys}
             codexLoginFlow=${codexLoginFlow}
