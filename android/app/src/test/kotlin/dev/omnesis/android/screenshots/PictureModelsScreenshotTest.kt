@@ -163,7 +163,11 @@ class PictureModelsScreenshotTest {
     @Test fun older_offered_dark() = capture("older_offered_dark", dark = true) { Embedder(older) }
 
     @Test fun older_whole_asks() = capture("older_whole_asks") {
-        Confirm(stringResource(R.string.older_whole_title, "Notion"), stringResource(R.string.older_whole_body), stringResource(R.string.older_whole_confirm), danger = false, onDismiss = {}) {}
+        Confirm(stringResource(R.string.older_whole_title, catalog.fullLabel("notion:studio")), stringResource(R.string.older_whole_body), stringResource(R.string.older_whole_confirm), danger = false, onDismiss = {}) {}
+    }
+
+    @Test fun older_no_model() = capture("older_no_model") {
+        ModelPickerContent(embedder, overview, currentlyConfigured = false, pictures = PictureModelsUi(older = older), pictureActions = PictureModelActions(catalog))
     }
 
     @Test fun older_none() = capture("older_none") { Embedder(emptyList()) }

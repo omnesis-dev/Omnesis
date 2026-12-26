@@ -1926,7 +1926,8 @@
     <string name="image_captions_existing_hint">不勾选时，只为新图片写描述。</string>
     <string name="image_captions_use">使用此模型</string>
     <string name="older_pictures_title">较早的图片</string>
-    <string name="older_pictures_intro">新图片已包含在内。之前的图片需要从每个数据源重新获取。</string>
+    <string name="older_pictures_intro">新图片会自动包含在内。之前的图片需要从每个数据源重新获取。</string>
+    <string name="older_pictures_intro_no_model">获取旧图片会为其生成小尺寸副本。选择模型后，这些图片即可搜索或获得描述。</string>
     <string name="older_pictures_include">包含较早的图片</string>
     <string name="older_pictures_whole_source">会重新读取整个数据源，可能需要较长时间。</string>
     <string name="older_pictures_may_miss">服务不再保留的图片无法获取。</string>
@@ -1950,7 +1951,7 @@
     <string name="resync_content_pdfs_body">重新读取 %1$s 中的 PDF，并添加缺少的文字。</string>
     <string name="image_captions_paid">付费服务会按图片收费。</string>
     <string name="image_captions_retry_failed">重试这些图片</string>
-    <string name="image_captions_clear_note">新图片不会有描述。已写好的描述会保留。</string>
+    <string name="image_captions_clear_note">关闭后，新图片不会有描述。已写好的描述会保留。</string>
     <string name="older_pictures_one_go">此数据源会一次性读完，无法停止。</string>
     <string name="resync_read_again">重新读取的内容</string>
     <string name="resync_everything">全部</string>

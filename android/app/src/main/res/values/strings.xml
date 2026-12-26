@@ -1943,7 +1943,8 @@
     <string name="image_captions_existing_hint">Without this, only new pictures are described.</string>
     <string name="image_captions_use">Use this model</string>
     <string name="older_pictures_title">Older pictures</string>
-    <string name="older_pictures_intro">New pictures are covered. Pictures from before need to be fetched again from each source.</string>
+    <string name="older_pictures_intro">New pictures are included automatically. Pictures from before need to be fetched again from each source.</string>
+    <string name="older_pictures_intro_no_model">Fetching older pictures gives them a small copy. They become searchable or described once you choose a model.</string>
     <string name="older_pictures_include">Include older pictures</string>
     <string name="older_pictures_whole_source">The whole source is read again. This can take long.</string>
     <string name="older_pictures_may_miss">Pictures the service no longer keeps cannot be fetched.</string>
@@ -1967,7 +1968,7 @@
     <string name="resync_content_pdfs_body">Reads PDFs in %1$s again and adds the text that is missing.</string>
     <string name="image_captions_paid">A paid service charges for every picture.</string>
     <string name="image_captions_retry_failed">Try these again</string>
-    <string name="image_captions_clear_note">New pictures get no description. Descriptions already written stay.</string>
+    <string name="image_captions_clear_note">If you turn this off, new pictures get no description. Descriptions already written stay.</string>
     <string name="older_pictures_one_go">This source is read in one go and can’t be stopped.</string>
     <string name="resync_read_again">What to read again</string>
     <string name="resync_everything">Everything</string>

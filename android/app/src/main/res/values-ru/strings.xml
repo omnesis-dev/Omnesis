@@ -1977,7 +1977,8 @@
     <string name="image_captions_existing_hint">Без этого описываются только новые изображения.</string>
     <string name="image_captions_use">Использовать эту модель</string>
     <string name="older_pictures_title">Прежние изображения</string>
-    <string name="older_pictures_intro">Новые изображения уже учитываются. Прежние нужно заново получить из каждого источника.</string>
+    <string name="older_pictures_intro">Новые изображения добавляются автоматически. Прежние нужно заново получить из каждого источника.</string>
+    <string name="older_pictures_intro_no_model">При получении прежних изображений для них создаётся маленькая копия. Поиск по ним или их описание появятся, когда вы выберете модель.</string>
     <string name="older_pictures_include">Добавить прежние изображения</string>
     <string name="older_pictures_whole_source">Весь источник читается заново. Это может занять много времени.</string>
     <string name="older_pictures_may_miss">Изображения, которые сервис больше не хранит, получить нельзя.</string>
@@ -2001,7 +2002,7 @@
     <string name="resync_content_pdfs_body">Заново читает PDF в источнике «%1$s» и добавляет недостающий текст.</string>
     <string name="image_captions_paid">Платный сервис берёт плату за каждое изображение.</string>
     <string name="image_captions_retry_failed">Повторить для них</string>
-    <string name="image_captions_clear_note">Новые изображения не получат описаний. Уже составленные описания останутся.</string>
+    <string name="image_captions_clear_note">Если отключить эту функцию, новые изображения не будут получать описания. Уже написанные описания останутся.</string>
     <string name="older_pictures_one_go">Этот источник читается целиком за один раз, остановить это нельзя.</string>
     <string name="resync_read_again">Что прочитать заново</string>
     <string name="resync_everything">Всё</string>

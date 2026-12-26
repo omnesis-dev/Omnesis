@@ -1926,7 +1926,8 @@
     <string name="image_captions_existing_hint">이 옵션을 끄면 새 이미지만 설명합니다.</string>
     <string name="image_captions_use">이 모델 사용</string>
     <string name="older_pictures_title">이전 이미지</string>
-    <string name="older_pictures_intro">새 이미지는 이미 포함됩니다. 이전 이미지는 각 소스에서 다시 가져와야 합니다.</string>
+    <string name="older_pictures_intro">새 이미지는 자동으로 포함됩니다. 이전 이미지는 각 소스에서 다시 가져와야 합니다.</string>
+    <string name="older_pictures_intro_no_model">이전 이미지를 가져오면 작은 사본이 만들어집니다. 모델을 선택하면 검색하거나 설명할 수 있게 됩니다.</string>
     <string name="older_pictures_include">이전 이미지 포함</string>
     <string name="older_pictures_whole_source">소스 전체를 다시 읽습니다. 오래 걸릴 수 있습니다.</string>
     <string name="older_pictures_may_miss">서비스에 더 이상 보관되지 않는 이미지는 가져올 수 없습니다.</string>
@@ -1950,7 +1951,7 @@
     <string name="resync_content_pdfs_body">%1$s의 PDF를 다시 읽고 빠진 텍스트를 추가합니다.</string>
     <string name="image_captions_paid">유료 서비스는 이미지마다 요금을 부과합니다.</string>
     <string name="image_captions_retry_failed">이 이미지 다시 시도</string>
-    <string name="image_captions_clear_note">새 이미지에는 설명이 작성되지 않습니다. 이미 작성된 설명은 유지됩니다.</string>
+    <string name="image_captions_clear_note">이 기능을 끄면 새 이미지에는 설명이 작성되지 않습니다. 이미 작성된 설명은 그대로 남습니다.</string>
     <string name="older_pictures_one_go">이 소스는 한 번에 전체를 읽으므로 중지할 수 없습니다.</string>
     <string name="resync_read_again">다시 읽을 내용</string>
     <string name="resync_everything">전체</string>
