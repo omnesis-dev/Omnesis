@@ -192,10 +192,6 @@ extension PreviewSnapshotTests {
 
     // MARK: - Models
 
-    private var stateSize: CGSize {
-        CGSize(width: 393, height: 1300)
-    }
-
     func testPictureScreens() throws {
         let overview = ModelsPreviewData.overview()
         let store = AppStore.preview(sourceLabelByType: ["gmail": "Gmail"])
@@ -222,14 +218,14 @@ extension PreviewSnapshotTests {
             )
             .environment(store),
             name: "picture-describer-page",
-            size: CGSize(width: 393, height: 1900)
+            size: CGSize(width: 393, height: 2350)
         )
         snapshot(
             Form { OlderPicturesSection(older: PictureWorkPreview.older, work: PictureWorkPreview.work()) }
                 .groupedPage()
                 .environment(store),
             name: "picture-older",
-            size: stateSize
+            size: CGSize(width: 393, height: 1750)
         )
         for recipient in ["api.northstar.example", nil] {
             snapshot(
@@ -297,7 +293,7 @@ extension PreviewSnapshotTests {
                 )
                 .environment(AppStore.preview()),
                 name: "picture-search-page-\(name)",
-                size: CGSize(width: 393, height: older?.isEmpty == false ? 1900 : 1000)
+                size: CGSize(width: 393, height: older?.isEmpty == false ? 2350 : 1000)
             )
         }
     }
