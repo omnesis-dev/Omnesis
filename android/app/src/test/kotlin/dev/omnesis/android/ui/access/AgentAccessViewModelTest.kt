@@ -11,6 +11,7 @@ import dev.omnesis.android.transport.dto.OmnesisJson
 import dev.omnesis.android.transport.http.GatewayHttp
 import dev.omnesis.android.ui.common.OpenViewModels
 import java.util.Collections
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -40,7 +41,9 @@ class AgentAccessViewModelTest {
     private val fixtures = AgentAccessFixtures
     private lateinit var server: MockWebServer
     private val models = OpenViewModels()
-    private val sent = Collections.synchronizedList(mutableListOf<String>())
+
+    // A reload can still be recording requests while an assertion iterates after the page closes.
+    private val sent = CopyOnWriteArrayList<String>()
 
     /** What each route answers, by its method and path. A route that is missing answers 404, as an older gateway would. */
     private val routes = Collections.synchronizedMap(mutableMapOf<String, MockResponse>())
@@ -106,6 +109,7 @@ class AgentAccessViewModelTest {
         val vm = connection()
         vm.remove(null)
         assertNull(vm.state.await { it == null })
+        assertTrue("POST /portal/api/access/revoke" in sent)
         assertFalse(sent.any { it.startsWith("DELETE") })
     }
 
