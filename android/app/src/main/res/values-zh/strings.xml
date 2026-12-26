@@ -1945,6 +1945,8 @@
     <plurals name="image_captions_existing">
         <item quantity="other">gateway 已保留 %1$s 张图片。</item>
     </plurals>
+    <string name="image_captions_again_progress">正在重新描述：已完成 %1$s/%2$s</string>
+    <string name="image_captions_again_keeps">在新描述写好之前，每张图片会保留原来的描述。</string>
     <plurals name="image_captions_describing">
         <item quantity="other">%2$s 张图片中有 %1$s 张已有描述</item>
     </plurals>

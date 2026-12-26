@@ -1963,6 +1963,8 @@
         <item quantity="one">Votre gateway conserve déjà %1$s image.</item>
         <item quantity="other">Votre gateway conserve déjà %1$s images.</item>
     </plurals>
+    <string name="image_captions_again_progress">Nouvelle description en cours : %1$s sur %2$s</string>
+    <string name="image_captions_again_keeps">Chaque image garde sa description précédente jusqu’à ce que la nouvelle soit écrite.</string>
     <plurals name="image_captions_describing">
         <item quantity="one">%1$s image décrite sur %2$s</item>
         <item quantity="other">%1$s images décrites sur %2$s</item>

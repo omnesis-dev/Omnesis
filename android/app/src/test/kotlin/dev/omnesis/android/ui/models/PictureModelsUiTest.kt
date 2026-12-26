@@ -156,6 +156,14 @@ class PictureModelsUiTest {
     @Test fun a_run_over_new_pictures_counts_only_those() {
         show(null, PictureModelsUi(ImageCaptionsStatus("describing", described = 2, images = 1_204, describeExisting = false, waiting = 2)), configured = true)
         compose.onNodeWithText("2 of 4 images described").assertExists()
+        compose.onNodeWithText("keeps its earlier description", substring = true).assertDoesNotExist()
+    }
+
+    @Test fun describing_again_says_the_earlier_descriptions_stay() {
+        show(null, PictureModelsUi(ImageCaptionsStatus("describing", images = 52, nothing = 2, waiting = 50, again = 50)), configured = true)
+        compose.onNodeWithText("Describing again: 2 of 52 done").assertExists()
+        compose.onNodeWithText("Each picture keeps its earlier description until the new one is written.").assertExists()
+        compose.onNodeWithText("0 of 52", substring = true).assertDoesNotExist()
     }
 
     @Test fun pictures_left_out_can_be_described_after_all() {

@@ -1945,6 +1945,8 @@
     <plurals name="image_captions_existing">
         <item quantity="other">gateway에 이미 이미지 %1$s개가 보관되어 있습니다.</item>
     </plurals>
+    <string name="image_captions_again_progress">다시 설명하는 중: %2$s개 중 %1$s개 완료</string>
+    <string name="image_captions_again_keeps">새 설명이 작성될 때까지 각 이미지의 이전 설명이 그대로 유지됩니다.</string>
     <plurals name="image_captions_describing">
         <item quantity="other">이미지 %2$s개 중 %1$s개 설명됨</item>
     </plurals>

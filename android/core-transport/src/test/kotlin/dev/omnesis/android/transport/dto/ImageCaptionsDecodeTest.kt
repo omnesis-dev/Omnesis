@@ -46,6 +46,8 @@ class ImageCaptionsDecodeTest {
         val status = decode<StatusSnapshot>("""{"imageCaptions":{"state":"describing","described":40,"images":120}}""").imageCaptions!!
         assertEquals(ImageCaptionsStatus.Phase.DESCRIBING, status.phase)
         assertEquals(40 to 120, status.described to status.images)
+        assertEquals("a gateway that does not say describes nothing again", 0, status.again)
+        assertEquals(7, decode<StatusSnapshot>("""{"imageCaptions":{"state":"describing","waiting":9,"again":7}}""").imageCaptions?.again)
         val phases = mapOf(
             "off" to ImageCaptionsStatus.Phase.OFF,
             "ready" to ImageCaptionsStatus.Phase.READY,

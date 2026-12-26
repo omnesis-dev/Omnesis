@@ -1999,6 +1999,8 @@
         <item quantity="many">На gateway уже хранится %1$s изображений.</item>
         <item quantity="other">На gateway уже хранится %1$s изображения.</item>
     </plurals>
+    <string name="image_captions_again_progress">Повторное описание: готово %1$s из %2$s</string>
+    <string name="image_captions_again_keeps">Прежнее описание каждого изображения сохраняется, пока не будет написано новое.</string>
     <plurals name="image_captions_describing">
         <item quantity="one">Описано: %1$s из %2$s изображения</item>
         <item quantity="few">Описано: %1$s из %2$s изображений</item>

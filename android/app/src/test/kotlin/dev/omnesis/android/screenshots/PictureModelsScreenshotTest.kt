@@ -86,6 +86,14 @@ class PictureModelsScreenshotTest {
     @Config(qualifiers = "de-w411dp-h1400dp-xxhdpi")
     fun describing_german() = capture("describing_german") { Captioner(describing.copy(described = 40, describeExisting = false, waiting = 9), older) }
 
+    private val describingAgain = describing.copy(again = 4_532)
+
+    @Test fun describing_again() = capture("describing_again") { Captioner(describingAgain) }
+
+    @Test
+    @Config(qualifiers = "de-w411dp-h1400dp-xxhdpi")
+    fun describing_again_german() = capture("describing_again_german", dark = true) { Captioner(describingAgain) }
+
     @Test fun ready() = capture("ready") { Captioner(ImageCaptionsStatus("ready", described = 5_787, images = 5_787, model = "studio/vision")) }
 
     @Test fun off() = capture("off") { Captioner(ImageCaptionsStatus("off", images = 5_787)) }
