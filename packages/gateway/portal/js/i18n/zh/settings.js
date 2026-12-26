@@ -780,6 +780,7 @@ export const settings = {
   "settings.models.caption.describeExistingHint": "不勾选时，只为新图片写描述。",
   "settings.models.caption.progress": { other: "{images} 张图片中有 {described} 张已有描述" },
   "settings.models.caption.ready": { other: "{images} 张图片已有描述" },
+  "settings.models.caption.nothing": { other: "模型对 {images} 张图片没有可描述的内容。" },
   "settings.models.caption.failed": { other: "模型无法描述 {images} 张图片。" },
   "settings.models.caption.newOnly": "只为选择模型之后收到的图片写描述。",
   "settings.models.caption.newOnlyError": "无法更改。请重试。",

@@ -804,6 +804,7 @@ export const settings = {
   "settings.models.caption.describeExistingHint": "Без этого описываются только новые изображения.",
   "settings.models.caption.progress": { one: "Описано: {described} из {images} изображения", few: "Описано: {described} из {images} изображений", many: "Описано: {described} из {images} изображений", other: "Описано: {described} из {images} изображений" },
   "settings.models.caption.ready": { one: "Описано: {images} изображение", few: "Описано: {images} изображения", many: "Описано: {images} изображений", other: "Описано: {images} изображения" },
+  "settings.models.caption.nothing": { one: "Модели нечего было сказать о {images} изображении.", few: "Модели нечего было сказать о {images} изображениях.", many: "Модели нечего было сказать о {images} изображениях.", other: "Модели нечего было сказать о {images} изображения." },
   "settings.models.caption.failed": { one: "Модель не смогла описать {images} изображение.", few: "Модель не смогла описать {images} изображения.", many: "Модель не смогла описать {images} изображений.", other: "Модель не смогла описать {images} изображения." },
   "settings.models.caption.newOnly": "Описываются только изображения, поступившие после выбора модели.",
   "settings.models.caption.newOnlyError": "Не удалось изменить. Попробуйте ещё раз.",

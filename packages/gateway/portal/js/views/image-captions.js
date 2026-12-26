@@ -9,7 +9,7 @@ import { html } from "htm/preact";
 import { useState } from "preact/hooks";
 import { patchAdminConfig, redescribeImages } from "../api.js";
 import { ConfirmModal } from "../components/confirm-modal.js";
-import { imageCaptionsProgressText } from "../lib/image-search.js";
+import { imageCaptionsProgress, imageCaptionsProgressText } from "../lib/image-search.js";
 import { t } from "../lib/i18n.js";
 import { formatNumber } from "../lib/locale-format.js";
 import { OlderPictures } from "./older-pictures.js";
@@ -28,14 +28,15 @@ function Explanation({ status }) {
 }
 
 function ProgressBar({ status }) {
-  const percent = status.images > 0 ? Math.min(100, (status.described / status.images) * 100) : 0;
+  const { done, total } = imageCaptionsProgress(status);
+  const percent = total > 0 ? Math.min(100, (done / total) * 100) : 0;
   return html`<div
     class="image-search-bar"
     role="progressbar"
     aria-label=${t("settings.models.caption.title")}
     aria-valuemin="0"
-    aria-valuemax=${status.images}
-    aria-valuenow=${status.described}
+    aria-valuemax=${total}
+    aria-valuenow=${done}
   ><span style=${`width: ${percent}%`}></span></div>`;
 }
 
@@ -61,8 +62,9 @@ function Status({ status, assignmentReason, busy, onRedescribe, onDescribeExisti
           <button type="button" class="btn-tiny" disabled=${busy} onClick=${onDescribeExisting}>${t("settings.models.caption.describeExisting")}</button>
         </div>`
       : null}
+    ${status.nothing > 0 ? html`<p>${t("settings.models.caption.nothing", { count: status.nothing, images: formatNumber(status.nothing) })}</p>` : null}
     ${status.failed > 0 ? html`<p>${t("settings.models.caption.failed", { count: status.failed, images: formatNumber(status.failed) })}</p>` : null}
-    ${status.recipient ? html`<p>${t("settings.models.image.remoteNote", { recipient: status.recipient, model: status.model })}</p>` : null}
+    ${status.recipient && status.model ? html`<p>${t("settings.models.image.remoteNote", { recipient: status.recipient, model: status.model })}</p>` : null}
     <p>${t("settings.models.caption.byAi")}</p>
   </div>`;
 }

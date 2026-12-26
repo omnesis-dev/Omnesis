@@ -797,6 +797,7 @@ export const settings = {
   "settings.models.caption.describeExistingHint": "Without this, only new pictures are described.",
   "settings.models.caption.progress": { one: "{described} of {images} image described", other: "{described} of {images} images described" },
   "settings.models.caption.ready": { one: "{images} image described", other: "{images} images described" },
+  "settings.models.caption.nothing": { one: "The model had nothing to say about {images} image.", other: "The model had nothing to say about {images} images." },
   "settings.models.caption.failed": { one: "The model could not describe {images} image.", other: "The model could not describe {images} images." },
   "settings.models.caption.newOnly": "Only pictures that arrived after you chose a model are described.",
   "settings.models.caption.newOnlyError": "This could not be changed. Try again.",

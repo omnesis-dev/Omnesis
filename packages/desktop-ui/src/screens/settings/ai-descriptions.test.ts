@@ -37,6 +37,7 @@ async function open(answer: object, assigned = true) {
         {
           backends: {
             studio: server("http://127.0.0.1:9001/v1"),
+            anthropic: { type: "anthropic", status: "ok", hasApiKey: true },
             acme: { ...server("https://ai.example.com/v1"), preset: "acme" },
           },
           assignments: assigned
@@ -47,6 +48,15 @@ async function open(answer: object, assigned = true) {
           capabilities: [
             { role: ROLE, title: "Image descriptions", description: "Describes. At length." },
             { role: "image-embedder", title: "Image search", description: "Finds pictures." },
+          ],
+          catalog: [
+            { kind: "gguf", id: "northstar-1b", name: "Northstar 1B", roles: ["agent"] },
+            {
+              kind: "anthropic-api",
+              id: "anthropic/claude-example",
+              name: "Claude Example",
+              roles: ["agent"],
+            },
           ],
           assignmentDisplays: assigned ? { [ROLE]: display("http", "studio", "see") } : {},
         },
@@ -130,14 +140,59 @@ describe("image descriptions", () => {
   });
 
   it("show how far they are", async () => {
-    const { ui, page } = await open(state({ state: "describing", described: 310, failed: 2 }));
+    const { ui, page } = await open(
+      state({ state: "describing", described: 310, nothing: 308, failed: 2 }),
+    );
     const progress = "310 of 1,240 images described";
     expect(ui.get(`model-capability-${ROLE}`).props.subtitle).toBe(progress);
     await page();
     const { props } = ui.get("image-descriptions-state");
     expect(props).toMatchObject({ kind: "working", title: progress });
     expect(props.message).toContain("The model could not describe 2 images.");
-    expect(ui.all().find(({ kind }) => kind === "progress")?.props.value).toBe(0.25);
+    expect(ui.all().find(({ kind }) => kind === "progress")?.props.value).toBe(0.5);
+  });
+
+  it("end also when the model had nothing to say about some pictures", async () => {
+    const { ui, page } = await open(
+      state({ state: "describing", images: 10, described: 5, nothing: 3, failed: 1, waiting: 1 }),
+    );
+    await page();
+    const { props } = ui.get("image-descriptions-state");
+    expect(props.title).toBe("5 of 10 images described");
+    expect(props.message).toContain("The model had nothing to say about 3 images.");
+    expect(ui.all().find(({ kind }) => kind === "progress")?.props.value).toBe(0.9);
+  });
+
+  it("count only the pictures asked for while existing ones are left out", async () => {
+    const { ui, page } = await open(
+      state({ state: "describing", described: 2, waiting: 2, describeExisting: false }),
+    );
+    await page();
+    expect(ui.get("image-descriptions-state").props.title).toBe("2 of 4 images described");
+  });
+
+  it("can be written by Claude, never by a private model, once the owner agrees", async () => {
+    const { ui, page } = await open(off, false);
+    await page();
+    expect(ui.find(`model-backend-${ROLE}-local`)).toBeUndefined();
+    await ui.act(`model-backend-${ROLE}-anthropic`);
+    await ui.act(`model-choice-${ROLE}-anthropic/anthropic/claude-example`);
+    expect(ui.get("image-descriptions-confirm").props.title).toBe(
+      "Send small copies of your pictures to Anthropic?",
+    );
+    expect(ui.get("image-descriptions-describe-existing").props.value).toBe(true);
+    expect(saved()).toEqual([]);
+    await ui.act("image-descriptions-use");
+    expect(saved()).toEqual([
+      {
+        inference: {
+          allowRemoteInference: true,
+          imageCaptions: { describeExisting: true },
+          assignments: { [ROLE]: "anthropic/claude-example" },
+        },
+      },
+    ]);
+    expect(tests.library.to("POST", "/admin/models/activate")).toEqual([]);
   });
 
   it("are written again only once the owner agrees", async () => {

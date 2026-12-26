@@ -21,7 +21,10 @@ const imageCaptions = z.looseObject({
   state: z.string(),
   images: z.number().default(0),
   described: z.number().default(0),
+  /** Pictures the model had nothing to say about. */
+  nothing: z.number().default(0),
   failed: z.number().default(0),
+  waiting: z.number().default(0),
   reason: z.string().nullish(),
   model: z.string().nullish(),
   /** Who receives the small copies, when the model runs outside the library's computer. */
@@ -33,10 +36,19 @@ type State = z.infer<typeof imageCaptions>;
 const pictures = (app: App, count: number, one: string): string =>
   `${app.formats.number(count)} ${count === 1 ? one : `${one}s`}`;
 
+/**
+ * How far describing is. Every picture the model answered or failed on is done, so this ends also
+ * when some got no description. While only new pictures are described, the others are left out.
+ */
+function progressOf({ described, nothing, failed, waiting, images }: State) {
+  const done = described + nothing + failed;
+  return { done, total: waiting > 0 ? done + waiting : images };
+}
+
 /** How many of the kept copies have a description, in one line. */
 export function descriptionProgress(app: App, state: State | undefined): string | undefined {
   if (state?.state === "describing") {
-    return `${app.formats.number(state.described)} of ${pictures(app, state.images, "image")} described`;
+    return `${app.formats.number(state.described)} of ${pictures(app, progressOf(state).total, "image")} described`;
   }
   if (state?.state !== "ready") return undefined;
   return state.images === 0
@@ -127,13 +139,17 @@ export class ImageDescriptions extends Model {
       });
     }
     const describing = state.state === "describing";
+    const { done, total } = progressOf(state);
     const newOnly = state.describeExisting === false;
     const notes = [
       state.images === 0 && "New pictures get one as they sync.",
       newOnly && "Only pictures that arrived after you chose a model are described.",
+      state.nothing > 0 &&
+        `The model had nothing to say about ${pictures(this.#app, state.nothing, "image")}.`,
       state.failed > 0 &&
         `The model could not describe ${pictures(this.#app, state.failed, "image")}.`,
       state.recipient &&
+        state.model &&
         `Your library sends the small copies to ${state.recipient}, which runs ${state.model}.`,
       WRITTEN_BY_AI,
     ].filter(Boolean);
@@ -162,9 +178,7 @@ export class ImageDescriptions extends Model {
             }),
         ],
       },
-      describing &&
-        state.images > 0 &&
-        ui.progress({ value: Math.min(1, state.described / state.images) }),
+      describing && total > 0 && ui.progress({ value: Math.min(1, done / total) }),
     );
   }
 

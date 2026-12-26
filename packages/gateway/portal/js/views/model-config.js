@@ -49,7 +49,7 @@ import { fuzzyMatchFields } from "../lib/fuzzy-match.js";
 import {
   buildModelPickerOptions,
   buildAddBackendOptions,
-  CAPABILITY_TO_CATALOG,
+  catalogEntriesFor,
   isAnthropicConfigured,
   catalogProviderForBackend,
   TYPESAFE_DEFAULT_MODEL,
@@ -716,7 +716,7 @@ function LocalModelList({ role, overview, sys, onInstall, onUse, onUninstall, on
   // Bundled-catalog GGUFs fit for this capability's role. When sideloading /
   // HF-browse lands (#21), an installed model absent from the catalog has no
   // role and would not appear here — it'll need its own home to stay listable.
-  const entries = overview.catalog.filter((e) => e.kind === "gguf" && (e.roles ?? []).includes(CAPABILITY_TO_CATALOG[role]));
+  const entries = catalogEntriesFor(overview.catalog, role, "gguf");
   return html`
     <div class="picker-pane">
       <div class="picker-pane-head">
@@ -753,7 +753,7 @@ function LocalModelList({ role, overview, sys, onInstall, onUse, onUninstall, on
 // ── Anthropic model list ────────────────────────────────────────────────────
 
 function AnthropicModelList({ role, overview, onPick, onBack }) {
-  const entries = overview.catalog.filter((e) => e.kind === "anthropic-api" && (e.roles ?? []).includes(CAPABILITY_TO_CATALOG[role]));
+  const entries = catalogEntriesFor(overview.catalog, role, "anthropic-api");
   const configured = isAnthropicConfigured(overview.inference.backends);
   return html`
     <div class="picker-pane">

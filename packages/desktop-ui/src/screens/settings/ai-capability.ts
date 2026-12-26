@@ -44,6 +44,13 @@ import type {
 
 const FILTER_FROM = 8;
 
+/** Who runs the services that are named after a product. */
+const companies: Readonly<Record<string, string>> = {
+  anthropic: "Anthropic",
+  "claude-code": "Anthropic",
+  codex: "OpenAI",
+};
+
 /** Choosing the model for one kind of work: the service first, then one of its models. */
 export class CapabilityScreen extends Screen {
   readonly #app: App;
@@ -677,6 +684,8 @@ export class CapabilityScreen extends Screen {
 
   /** Who is sent the small copies when a service outside the library's computer reads them. */
   #recipient(service: ModelService): string {
+    const company = companies[service.key];
+    if (company) return company;
     const address = this.#ai.overview?.inference.backends[service.key]?.url;
     return URL.parse(address ?? "")?.hostname || service.name;
   }

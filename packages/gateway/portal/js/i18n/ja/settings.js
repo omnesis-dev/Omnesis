@@ -780,6 +780,7 @@ export const settings = {
   "settings.models.caption.describeExistingHint": "オフの場合は、新しい画像だけに説明が書かれます。",
   "settings.models.caption.progress": { other: "{images}枚中{described}枚の説明を作成済み" },
   "settings.models.caption.ready": { other: "{images}枚の画像の説明を作成済み" },
+  "settings.models.caption.nothing": { other: "{images}枚の画像については、モデルから説明することがありませんでした。" },
   "settings.models.caption.failed": { other: "モデルは{images}枚の画像の説明を書けませんでした。" },
   "settings.models.caption.newOnly": "モデルを選んだ後に届いた画像だけに説明が書かれます。",
   "settings.models.caption.newOnlyError": "変更できませんでした。もう一度お試しください。",

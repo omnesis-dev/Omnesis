@@ -59,13 +59,24 @@ export function imageCopiesRecipient(overview, backendKey) {
   }
 }
 
+/**
+ * How far describing is: `done` counts every picture the model answered or
+ * failed on, so it reaches `total` also when some got no description. While
+ * only new pictures are described, `total` leaves the others out.
+ */
+export function imageCaptionsProgress(status) {
+  const done = status.described + (status.nothing ?? 0) + (status.failed ?? 0);
+  return { done, total: status.waiting > 0 ? done + status.waiting : status.images };
+}
+
 /** How many of the kept copies have a description, or null while that is off or cannot run. */
 export function imageCaptionsProgressText(status) {
   if (status?.state === "describing") {
+    const { total } = imageCaptionsProgress(status);
     return t("settings.models.caption.progress", {
-      count: status.images,
+      count: total,
       described: formatNumber(status.described),
-      images: formatNumber(status.images),
+      images: formatNumber(total),
     });
   }
   if (status?.state === "ready") {

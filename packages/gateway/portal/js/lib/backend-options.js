@@ -21,13 +21,13 @@ import { addablePresets, backendServes } from "./backend-setup.js";
 
 /**
  * Capability role → bundled-catalog role. A capability with no bundled catalog
- * (ocr, image-embedder, image-captioner) maps to `undefined`: it has no Local or Anthropic-catalog card, only
- * HTTP backends.
+ * (ocr, image-embedder) maps to `undefined`: it has no Local or
+ * Anthropic-catalog card, only HTTP backends.
  */
 export const CAPABILITY_TO_CATALOG = {
   embedder: "embed",
   "image-embedder": undefined,
-  "image-captioner": undefined,
+  "image-captioner": "agent",
   agent: "agent",
   "privacy-reviewer": "agent",
   "background-agent": "agent",
@@ -67,16 +67,14 @@ export function isAnthropicConfigured(backends) {
   );
 }
 
-/** Count of bundled GGUF catalog entries fit for a capability's catalog role. */
-function localCatalogCount(catalog, catalogRole) {
-  if (!catalogRole) return 0;
-  return catalog.filter((e) => e.kind === "gguf" && (e.roles ?? []).includes(catalogRole)).length;
-}
+/** Chat roles the bundled GGUF models cannot serve: they read no pictures. */
+const NO_LOCAL_MODEL = new Set(["image-captioner"]);
 
-/** Count of Anthropic-API catalog entries fit for a capability's catalog role. */
-function anthropicCatalogCount(catalog, catalogRole) {
-  if (!catalogRole) return 0;
-  return catalog.filter((e) => e.kind === "anthropic-api" && (e.roles ?? []).includes(catalogRole)).length;
+/** The bundled-catalog entries of one kind ("gguf" or "anthropic-api") offered for a capability. */
+export function catalogEntriesFor(catalog, role, kind) {
+  const catalogRole = CAPABILITY_TO_CATALOG[role];
+  if (!catalogRole || (kind === "gguf" && NO_LOCAL_MODEL.has(role))) return [];
+  return (catalog ?? []).filter((entry) => entry.kind === kind && (entry.roles ?? []).includes(catalogRole));
 }
 
 /** Role-matching ("suggested") model count a configured HTTP backend serves. */
@@ -210,7 +208,6 @@ export function buildModelPickerOptions(overview, role) {
   const codex = overview.inference?.codex;
   const claudeCode = overview.inference?.claudeCode;
   const catalog = overview.catalog ?? [];
-  const catalogRole = CAPABILITY_TO_CATALOG[role];
   if (role === "speech-to-speech") {
     const options = Object.entries(backends)
       .filter(([, backend]) => backend.type === "http" && Object.values(backend.modelRoles ?? {}).some((roles) => roles.includes(role)))
@@ -229,7 +226,7 @@ export function buildModelPickerOptions(overview, role) {
   const options = decision ? [{ kind: "typesafe" }] : nativeRuntimesFor(overview, role).map((runtime) => ({ kind: "native", id: runtime.id, runtime }));
   if (decision && overview.inference?.decisionChatModels !== true) return options;
 
-  const localCount = localCatalogCount(catalog, catalogRole);
+  const localCount = catalogEntriesFor(catalog, role, "gguf").length;
   if (localCount > 0) options.push({ kind: "local", count: localCount });
 
   const presetIds = new Set(presets.map((p) => p.id));
@@ -285,7 +282,7 @@ export function buildModelPickerOptions(overview, role) {
     });
   }
 
-  const anthropicCount = decision ? 0 : anthropicCatalogCount(catalog, catalogRole);
+  const anthropicCount = decision ? 0 : catalogEntriesFor(catalog, role, "anthropic-api").length;
   if (anthropicCount > 0) {
     options.push({
       kind: "anthropic",

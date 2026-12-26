@@ -98,10 +98,60 @@ describe("Image descriptions on the Models tab", () => {
     api.getImageCaptions.mockResolvedValue(captions({ state: "describing", described: 310, failed: 2 }));
     await open();
     expect(host.textContent).toContain("310 of 1,240 images described");
-    expect(host.querySelector("[role=progressbar]").getAttribute("aria-valuenow")).toBe("310");
+    expect(host.querySelector("[role=progressbar]").getAttribute("aria-valuenow")).toBe("312");
     expect(host.textContent).toContain("could not describe 2 images");
     await open("capability-grid-fallback");
     expect(host.querySelector(".models-overview").textContent).toContain("310 of 1,240 images described");
+  });
+
+  it("counts pictures the model had nothing to say about as done, and says how many", async () => {
+    api.getModelsOverview.mockResolvedValue(overview({ assigned: true }));
+    api.getImageCaptions.mockResolvedValue(captions({ state: "describing", images: 10, described: 5, nothing: 3, failed: 1, waiting: 1 }));
+    await open();
+    expect(host.textContent).toContain("5 of 10 images described");
+    expect(host.textContent).toContain("The model had nothing to say about 3 images.");
+    expect(host.querySelector("[role=progressbar]").getAttribute("aria-valuenow")).toBe("9");
+    await act(() => render(null, host));
+    api.getImageCaptions.mockResolvedValue(captions({ images: 10, described: 7, nothing: 3 }));
+    await open();
+    expect(host.textContent).toContain("7 images described");
+    expect(host.textContent).toContain("The model had nothing to say about 3 images.");
+  });
+
+  it("counts only the pictures it is asked for while existing ones are left out", async () => {
+    api.getModelsOverview.mockResolvedValue(overview({ assigned: true }));
+    api.getImageCaptions.mockResolvedValue(captions({ state: "describing", described: 2, waiting: 2, describeExisting: false }));
+    await open();
+    expect(host.textContent).toContain("2 of 4 images described");
+    expect(host.querySelector("[role=progressbar]").getAttribute("aria-valuemax")).toBe("4");
+  });
+
+  it("offers Anthropic's models, never the bundled ones, and asks before one is used", async () => {
+    const data = overview();
+    api.getModelsOverview.mockResolvedValue({
+      ...data,
+      catalog: [
+        { kind: "gguf", id: "northstar-1b", name: "Northstar 1B", roles: ["agent"] },
+        { kind: "anthropic-api", id: "anthropic/claude-example", apiModelId: "claude-example", name: "Claude Example", roles: ["agent"] },
+      ],
+      inference: { ...data.inference, backends: { ...data.inference.backends, anthropic: { type: "anthropic", status: "ok", hasApiKey: true } } },
+    });
+    await open();
+    await click("Choose model");
+    expect(dialog().textContent).not.toContain("Local");
+    await act(async () => {
+      [...dialog().querySelectorAll("button")].find((entry) => entry.textContent.includes("Anthropic")).dispatchEvent(new window.Event("click", { bubbles: false }));
+    });
+    await settle();
+    await click("Use");
+    expect(dialog().textContent).toContain("Send small copies of your pictures to Anthropic?");
+    expect(dialog().textContent).toContain("Describe existing pictures too");
+    expect(api.patchAdminConfig).not.toHaveBeenCalled();
+    await untick();
+    await click("Send copies and use");
+    expect(api.patchAdminConfig).toHaveBeenCalledExactlyOnceWith({
+      inference: { assignments: { [ROLE]: "anthropic/claude-example" }, imageCaptions: { describeExisting: false } },
+    });
   });
 
   it("gives the reason it cannot run", async () => {

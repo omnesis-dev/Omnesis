@@ -780,6 +780,7 @@ export const settings = {
   "settings.models.caption.describeExistingHint": "이 옵션을 끄면 새 이미지만 설명합니다.",
   "settings.models.caption.progress": { other: "이미지 {images}개 중 {described}개 설명됨" },
   "settings.models.caption.ready": { other: "이미지 {images}개 설명됨" },
+  "settings.models.caption.nothing": { other: "이미지 {images}개에 대해서는 모델이 설명할 내용이 없었습니다." },
   "settings.models.caption.failed": { other: "모델이 이미지 {images}개를 설명하지 못했습니다." },
   "settings.models.caption.newOnly": "모델을 선택한 후에 들어온 이미지만 설명합니다.",
   "settings.models.caption.newOnlyError": "변경하지 못했습니다. 다시 시도하세요.",

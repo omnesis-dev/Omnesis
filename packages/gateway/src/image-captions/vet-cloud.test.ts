@@ -52,6 +52,17 @@ test("a model that names both pictures may be assigned, and one that sees nothin
   });
 });
 
+test("Anthropic's model is asked too", async () => {
+  const claude = { ...codex(false), kind: "anthropic", catalogId: "anthropic/chat-1" };
+  const { load, verdict } = vet(
+    claude as ResolvedAssignment,
+    model(() => "blue"),
+    { inference: { allowRemoteInference: true } },
+  );
+  expect((await verdict).ok).toBe(false);
+  expect(load.mock.calls[0]![0]).toMatchObject({ kind: "anthropic", allowRemoteInference: true });
+});
+
 test("consent given in the same write counts; without any, nobody is asked", async () => {
   const given = vet(
     codex(false),
