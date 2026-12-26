@@ -186,7 +186,9 @@ final class SignInOnThisPhoneUITests: XCTestCase {
         retap(until: sources, has: "exists == true AND enabled == true", or: "the menu did not open") {
             tap(app.buttons["menu.toggle"], "the menu button")
         }
-        retap(until: sources, has: "enabled == false", or: "tapping Sources never left the menu") { sources.tap() }
+        retap(until: sources, has: "enabled == false", or: "tapping Sources never left the menu") {
+            if sources.isHittable { sources.tap() }
+        }
         let add = app.buttons["sources.add"]
         XCTAssertTrue(add.waitForExistence(timeout: 30), "the Add a source button never appeared")
         retap(until: app.navigationBars["Add a source"], has: "exists == true", or: "the button did not open Add a source") {
