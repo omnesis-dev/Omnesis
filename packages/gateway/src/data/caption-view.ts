@@ -54,6 +54,39 @@ export function withCaptions<T extends Captionable>(
   });
 }
 
+/**
+ * The same for rows as the document routes read them. A document with items
+ * keeps its text as stored, which is what the items' offsets point into.
+ */
+export function withCaptionsOnRows<T extends object>(
+  db: Db,
+  rows: readonly T[],
+  hasItems: (row: T) => boolean = () => false,
+): Array<T & { caption?: DocumentCaption }> {
+  const views = withCaptions(
+    db,
+    (rows as ReadonlyArray<T & DocumentRow>).map((row) => ({
+      id: row.id,
+      sourceId: row.source_id,
+      title: row.title,
+      content: row.content,
+    })),
+  );
+  return rows.map((row, index) => {
+    const { caption, content } = views[index]!;
+    if (!caption) return row;
+    return { ...row, caption, ...(hasItems(row) ? {} : { content }) };
+  });
+}
+
+/** What a row of the documents table must carry to be described. */
+interface DocumentRow {
+  id: string;
+  source_id: string;
+  title: string;
+  content: string;
+}
+
 /** The text without the lines the device's own description is on; the title when nothing else is left. */
 function withoutDeviceCaption(document: Captionable, prefix: string | null): string {
   if (prefix === null || !document.content.includes(prefix)) return document.content;

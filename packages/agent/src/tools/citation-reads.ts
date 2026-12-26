@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { captionText } from "./caption.js";
 import type { ToolContext } from "../backend.js";
 import type { DocumentPortResult } from "./types.js";
 
@@ -133,6 +134,12 @@ export class CitationReads {
         matches.set(span.offset + match.offset, match.text);
         if (matches.size > 1) return { ok: false, reason: "quote_ambiguous", full: read.full };
       }
+    }
+    // A description comes whole with every read of its document.
+    if (matches.size === 0) {
+      const caption = captionText(document);
+      const [match] = caption === undefined ? [] : whitespaceMatches(caption, quote);
+      if (match) return { ok: true, quote: match.text };
     }
     return matches.size === 1
       ? { ok: true, quote: matches.values().next().value! }

@@ -720,6 +720,27 @@ const modelAssignCommand = defineCommand({
       }
     }
 
+    if (role === "image-captioner" && assignment !== null) {
+      const answer = await gatewayFetch("/admin/image-captions");
+      const captions = (answer.ok ? await answer.json() : {}) as {
+        images?: number;
+        describeExisting?: boolean;
+        recipient?: string;
+      };
+      if (captions.images !== undefined) {
+        console.log(
+          captions.describeExisting === false
+            ? "Pictures that arrive from now on are described in the background."
+            : `${captions.images} kept pictures, and new ones, are described in the background. For new ones only: omnesis config set inference.imageCaptions.describeExisting false`,
+        );
+      }
+      if (captions.recipient) {
+        console.log(
+          `Omnesis sends the small copy of those pictures to ${captions.recipient}. Originals are not sent. To stop: omnesis model assign image-captioner disabled`,
+        );
+      }
+    }
+
     if (role === "embedder" && assignment !== null && swapMode === "hard") {
       // The config change above already kicked off a graceful swap; the hard
       // cutover request supersedes it (gateway newest-wins / bounded-to-two),
