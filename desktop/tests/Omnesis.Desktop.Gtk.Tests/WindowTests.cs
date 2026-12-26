@@ -40,6 +40,51 @@ public sealed class WindowTests
         kit.Window.Destroy();
     }
 
+    [Theory]
+    [InlineData("page")]
+    [InlineData("dialog")]
+    public void AButtonThatTurnsOffLeavesTheKeyboardWithItsPage(string place)
+    {
+        (Kit kit, GtkViewFactory factory) = Open();
+        ViewTree tree = new(factory, (_, _, _) => 0);
+        tree.Applied += kit.PatchApplied;
+        tree.RootChanged += view => kit.Toasts.SetChild(((GtkView?)view)?.Widget);
+        tree.Apply(JsonNode.Parse("""
+            [
+              {"op":"create","node":1,"kind":"window","parent":0,"slot":"children","index":0,"props":{"title":"Omnesis","layout":"library"}},
+              {"op":"create","node":3,"kind":"pageStack","parent":1,"slot":"children","index":0,"events":["back"],"props":{}},
+              {"op":"create","node":4,"kind":"page","parent":3,"slot":"children","index":0,"props":{"title":"Access"}},
+              {"op":"create","node":5,"kind":"page","parent":3,"slot":"children","index":1,"props":{"title":"Sources"}}
+            ]
+            """)!.AsArray(), 0);
+        if (place == "dialog")
+        {
+            tree.Apply(JsonNode.Parse("""[{"op":"create","node":6,"kind":"dialog","parent":1,"slot":"overlays","index":0,"events":["close"],"props":{"title":"All Sources"}}]""")!.AsArray(), 0);
+        }
+
+        tree.Apply([new JsonObject
+        {
+            ["op"] = "create",
+            ["node"] = 7,
+            ["kind"] = "button",
+            ["parent"] = place == "dialog" ? 6 : 5,
+            ["slot"] = "children",
+            ["index"] = 0,
+            ["props"] = new JsonObject { ["title"] = "Allow All" },
+        }], 0);
+        Run();
+        Gtk.Button button = All(kit.Window).OfType<Gtk.Button>().Single(each => All(each).Any(part => part is Gtk.Label label && label.GetText() == "Allow All"));
+        Assert.True(button.GrabFocus());
+
+        tree.Apply([new JsonObject { ["op"] = "update", ["node"] = 7, ["props"] = new JsonObject { ["disabled"] = true } }], 0);
+        Run();
+        Gtk.Widget? focused = kit.Window.GetFocus();
+        Assert.NotNull(focused);
+        Assert.True(button.IsAncestor(focused));
+        Assert.False(focused.GetFocusable());
+        kit.Window.Destroy();
+    }
+
     /// <remarks>
     /// GTK never forgets all of the listeners that a button with a named action adds to the containers around
     /// it. With one on every page, a dialog took half a minute to open after a few hundred pages.
