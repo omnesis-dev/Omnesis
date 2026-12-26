@@ -223,9 +223,21 @@ describe("Image descriptions on the Models tab", () => {
     await click("Describe all again");
     expect(dialog().textContent).toContain("a paid service charges for every picture");
     expect(api.redescribeImages).not.toHaveBeenCalled();
+    api.getImageCaptions.mockResolvedValue(captions({ state: "describing", described: 0, waiting: 1240 }));
     await click("Describe again");
     expect(api.redescribeImages).toHaveBeenCalledOnce();
     expect(host.textContent).toContain("Started.");
+  });
+
+  it("stops saying it started once every picture is described", async () => {
+    api.getModelsOverview.mockResolvedValue(overview({ assigned: true }));
+    api.getImageCaptions.mockResolvedValue(captions());
+    await open();
+    await click("Describe all again");
+    await click("Describe again");
+    expect(api.redescribeImages).toHaveBeenCalledOnce();
+    expect(host.textContent).toContain("1,240 images described");
+    expect(host.textContent).not.toContain("Started.");
   });
 
   it("can include the existing pictures later", async () => {

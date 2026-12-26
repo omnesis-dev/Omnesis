@@ -73,15 +73,16 @@ export function ImageCaptionsSection({ imageCaptions, imageSearch, assignmentRea
   const { status, failed, refresh } = imageCaptions;
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState(null); // { error: boolean, text }
+  const [message, setMessage] = useState(null); // { error: boolean, text, whileState? }
 
-  const run = async (work, errorText) => {
+  /** `whileState` is the only state in which what `work` says is still true. */
+  const run = async (work, errorText, whileState) => {
     setAsking(false);
     setBusy(true);
     setMessage(null);
     try {
       const text = await work();
-      if (text) setMessage({ error: false, text });
+      if (text) setMessage({ error: false, text, whileState });
       await refresh();
     } catch (error) {
       setMessage({ error: true, text: error?.serverMessage ?? errorText });
@@ -92,7 +93,7 @@ export function ImageCaptionsSection({ imageCaptions, imageSearch, assignmentRea
   const redescribe = () => run(async () => {
     await redescribeImages();
     return t("settings.models.caption.redescribeStarted");
-  }, t("settings.models.image.reembedError"));
+  }, t("settings.models.image.reembedError"), "describing");
   const describeExisting = () => run(async () => {
     const res = await patchAdminConfig(describeExistingPatch(true));
     if (!res.ok) throw new Error(t("settings.models.caption.newOnlyError"));
@@ -110,7 +111,7 @@ export function ImageCaptionsSection({ imageCaptions, imageSearch, assignmentRea
           onDescribeExisting=${describeExisting}
         />`}
     ${!status && failed ? html`<div class="cap-detail-warn" role="alert">${t("settings.models.caption.loadError")}</div>` : null}
-    ${message ? html`<div class=${message.error ? "cap-detail-warn" : "cap-detail-hint"} role=${message.error ? "alert" : "status"}>${message.text}</div>` : null}
+    ${message && (!message.whileState || message.whileState === status?.state) ? html`<div class=${message.error ? "cap-detail-warn" : "cap-detail-hint"} role=${message.error ? "alert" : "status"}>${message.text}</div>` : null}
     <${OlderPictures} imageSearch=${imageSearch} />
     <${ConfirmModal}
       open=${asking}

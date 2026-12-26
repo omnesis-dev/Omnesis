@@ -1104,7 +1104,9 @@ omnesis storage cancel JOB_ID --yes</pre>
           Before you assign a model, <strong>Settings → Models</strong> says how many are kept and
           lets you choose whether they are described too or only the ones that arrive from now on
           (<code>inference.imageCaptions.describeExisting</code>, on by default);
-          <code>omnesis model assign</code> says how many pictures are waiting.
+          <code>omnesis model assign</code> says how many pictures are waiting. Once a model is
+          assigned, the same page counts the pictures described, the ones the model had nothing to
+          say about and the ones it could not describe.
         </p>
         <p>
           A backend on another machine or a hosted service receives the small copy of every picture
