@@ -279,10 +279,12 @@ describe("DeepResearchService.run", () => {
       new DeepResearchService({
         host: { subagent: scriptedPort(reader(summary)).port, document: pictures },
       }).run("S", "where is the kite");
-    expect((await run(`Found it.\n> ${quote}`)).verification).toMatchObject({
-      quotesVerified: 1,
+    expect((await run(`Found it.\n> ${quote}`)).verification).toEqual({
+      quotesChecked: 0,
+      quotesVerified: 0,
     });
-    expect((await run("Found it.\n> a blue boat at anchor")).verification).toMatchObject({
+    expect((await run("Found it.\n> a blue boat at anchor")).verification).toEqual({
+      quotesChecked: 1,
       quotesVerified: 0,
     });
   });

@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import { join as fixtureJoin } from "node:path";
 import { tmpdir as fixtureTmpdir } from "node:os";
 import { describe, test, expect, afterEach } from "vitest";
-import { CAPTION_LABEL } from "../data/caption-view.js";
+import { CAPTION_LABEL } from "@omnesis/types";
 import { createIndexDatabase, setIndexedDocument } from "../indexer/db.js";
 import { dedupeByContentHash } from "./dedupe.js";
 import { closeTempDb } from "./test-utils.js";

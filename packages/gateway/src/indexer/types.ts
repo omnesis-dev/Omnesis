@@ -173,6 +173,8 @@ export interface Chunk {
   text: string;
   /** Text with metadata preamble for embedding (not stored) */
   embeddingInput: string;
+  /** The text is an AI model's description of the document's picture, not the document's own. */
+  isCaption?: true;
 }
 
 export interface Chunker {

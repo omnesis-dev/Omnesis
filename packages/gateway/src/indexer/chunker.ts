@@ -7,7 +7,6 @@
  */
 
 import { deriveAuthor, readConversationTurns, renderConversationTurn } from "@omnesis/core";
-import { CAPTION_LABEL } from "../data/caption-view.js";
 import { normalizeContent } from "./normalize.js";
 import { readChunkBoundaries } from "./chunk-boundaries.js";
 import { buildEmbeddingInput, buildEmbeddingPreamble } from "./embedding-input.js";
@@ -37,11 +36,12 @@ export class DocumentChunker implements Chunker {
     const chunks = this.chunkBody(doc);
     if (doc.caption) {
       const preamble = this.buildPreamble(doc);
-      for (const text of this.mergeSegments([`${CAPTION_LABEL} ${doc.caption.text}`])) {
+      for (const text of this.mergeSegments([doc.caption.text])) {
         chunks.push({
           index: chunks.length,
           text,
           embeddingInput: buildEmbeddingInput(preamble, text),
+          isCaption: true,
         });
       }
     }

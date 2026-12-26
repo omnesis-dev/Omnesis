@@ -738,6 +738,12 @@ export interface DocumentCaption {
 }
 
 /**
+ * Opens a description wherever it is shown as text to a reader or a model:
+ * whose words these are, and that they are not a fact on record.
+ */
+export const CAPTION_LABEL = "Image description (written by AI):";
+
+/**
  * How a source marks a picture description its own device wrote into
  * `content`: a line of its own that begins with `linePrefix`. While the
  * gateway has a description of the same picture, readers and the index are

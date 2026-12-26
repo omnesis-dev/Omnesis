@@ -787,6 +787,8 @@ export const settings = {
   "settings.models.caption.describeExisting": "Descrever também as imagens existentes",
   "settings.models.caption.describeExistingHint": "Sem esta opção, só as novas imagens são descritas.",
   "settings.models.caption.progress": { one: "{described} de {images} imagem descrita", other: "{described} de {images} imagens descritas" },
+  "settings.models.caption.againProgress": "Descrevendo de novo: {done} de {images}",
+  "settings.models.caption.againKeeps": "Cada imagem mantém a descrição anterior até a nova ser escrita.",
   "settings.models.caption.ready": { one: "{images} imagem descrita", other: "{images} imagens descritas" },
   "settings.models.caption.nothing": { one: "O modelo não teve nada a dizer sobre {images} imagem.", other: "O modelo não teve nada a dizer sobre {images} imagens." },
   "settings.models.caption.failed": { one: "O modelo não conseguiu descrever {images} imagem.", other: "O modelo não conseguiu descrever {images} imagens." },

@@ -72,7 +72,11 @@ export function imageCaptionsProgress(status) {
 /** How many of the kept copies have a description, or null while that is off or cannot run. */
 export function imageCaptionsProgressText(status) {
   if (status?.state === "describing") {
-    const { total } = imageCaptionsProgress(status);
+    const { done, total } = imageCaptionsProgress(status);
+    // The earlier descriptions still serve, so "0 described" would be untrue.
+    if (status.again > 0) {
+      return t("settings.models.caption.againProgress", { done: formatNumber(done), images: formatNumber(total) });
+    }
     return t("settings.models.caption.progress", {
       count: total,
       described: formatNumber(status.described),

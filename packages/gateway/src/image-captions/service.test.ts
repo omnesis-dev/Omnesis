@@ -220,6 +220,7 @@ describe("describing", () => {
       nothing: 0,
       failed: 0,
       waiting: 0,
+      again: 0,
       model: "local/vision-1",
       describeExisting: true,
     });
@@ -633,8 +634,10 @@ describe("the owner's choices", () => {
     await vi.waitFor(() => expect(model.active).toBe(1));
     expect(textOf(id)).toBe("Scene 1 by vision-1.");
     expect(service.status()).toMatchObject({ state: "describing", described: 0, images: 1 });
+    expect(service.details()).toMatchObject({ waiting: 1, again: 1 });
     open();
     await settled();
+    expect(service.details().again).toBe(0);
     expect(textOf(id)).toBe("Scene 1 by vision-2.");
   });
 

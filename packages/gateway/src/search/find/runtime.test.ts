@@ -11,6 +11,7 @@ import {
   type TurnInput,
   type ToolHandle,
 } from "@omnesis/agent";
+import { CAPTION_LABEL, type AgentEvent } from "@omnesis/core";
 import { AgentService } from "../../agent/service.js";
 import {
   browserResultsSchema,
@@ -19,7 +20,6 @@ import {
 } from "./results-tool.js";
 import { buildBrowserFindRuntime } from "./runtime.js";
 import { BROWSER_FIND_RATE_LIMIT_PATIENCE, BROWSER_FIND_TIMEOUT_MS } from "./types.js";
-import type { AgentEvent } from "@omnesis/core";
 
 const document: DocumentPort = {
   fetch: async (id) =>
@@ -119,6 +119,36 @@ describe("grounded browser result presentation", () => {
         results: [{ ...result(), evidence: { documentIds: ["doc-1"], record: reference } }],
       }).success,
     ).toBe(false);
+  });
+
+  it("accepts a passage of the picture's description, labelled as written by AI", async () => {
+    const onResults = vi.fn();
+    const evidence = new BrowserFindEvidence();
+    evidence.documentIds.add("doc-1");
+    const tool = createBrowserResultsTool({
+      evidence,
+      ports: {
+        document: {
+          fetch: async (id) => {
+            const found = (await document.fetch(id))!;
+            const caption = { text: "Two runners on a pier.", model: "m", createdAt: "2026-01-02" };
+            return { ...found, document: { ...(found.document as object), caption } };
+          },
+        },
+      },
+      onResults,
+    });
+    for (const snippet of ["Two runners", `${CAPTION_LABEL} Two runners`]) {
+      expect(await tool.invoke({ results: [{ ...result(), snippet }] }, context)).toMatchObject({
+        kind: "structured",
+      });
+      expect(onResults.mock.lastCall![0][0].chunkText).toBe(`${CAPTION_LABEL} Two runners`);
+    }
+    for (const snippet of ["Three runners", CAPTION_LABEL]) {
+      expect(await tool.invoke({ results: [{ ...result(), snippet }] }, context)).toMatchObject({
+        code: "ungrounded_snippet",
+      });
+    }
   });
 
   it("requires retrieved evidence, accepts embedded URLs, and rejects invented snippets atomically", async () => {

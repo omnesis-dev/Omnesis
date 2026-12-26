@@ -41,7 +41,10 @@ export interface CaptionCounts {
   described: number;
   nothing: number;
   failed: number;
+  /** Pictures to describe, those asked for again included. */
   waiting: number;
+  /** Pictures asked for again. A description one already has serves until the next is written. */
+  again: number;
 }
 
 /** When the role was assigned, for an owner who wants only newer pictures described. */
@@ -243,6 +246,7 @@ export class CaptionState {
       nothing: of("nothing"),
       failed: of("failed"),
       waiting: waiting + of("again"),
+      again: of("again"),
     };
   }
 
