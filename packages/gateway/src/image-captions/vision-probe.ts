@@ -21,7 +21,8 @@ const SHOWN = [
   { name: "blue", rgb: [30, 60, 210] },
   { name: "yellow", rgb: [240, 210, 30] },
 ] as const;
-const ANSWER_TOKENS = 64;
+/** Room for a model that thinks before its one word. */
+const ANSWER_TOKENS = 1_024;
 
 export type VisionVerdict = { sees: true } | { sees: false; detail: string };
 

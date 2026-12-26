@@ -30,6 +30,7 @@
 
 import { createHash } from "node:crypto";
 import { PREVIEW_STORE_SCHEMA_VERSION } from "@omnesis/core";
+import { CaptionState, ensureCaptionStateSchema } from "../image-captions/state.js";
 import { ensureImageIndexSchema } from "../image-search/vector-store.js";
 import { openEncryptedSqlite, type EncryptedSqliteDatabase } from "../sqlite-encryption.js";
 import type Database from "better-sqlite3";
@@ -137,14 +138,21 @@ export interface PreviewStoreListener {
 }
 
 export class DocumentPreviewStore {
-  private listener: PreviewStoreListener | undefined;
+  private readonly listeners = new Set<PreviewStoreListener>();
   /** {@link usageBySource}, read once and kept in step with every change. */
   private usage: Map<string, { images: number; bytes: number }> | undefined;
 
   private constructor(private readonly db: EncryptedSqliteDatabase) {}
 
-  setListener(listener: PreviewStoreListener | undefined): void {
-    this.listener = listener;
+  /** Tell `listener` about every change from now on, until the returned function is called. */
+  subscribe(listener: PreviewStoreListener): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  /** Which pictures are described, kept in this store's file; see `image-captions/state.ts`. */
+  captionState(): CaptionState {
+    return new CaptionState(this.db);
   }
 
   static open(path: string, key: Buffer | null): DocumentPreviewStore {
@@ -155,6 +163,7 @@ export class DocumentPreviewStore {
       db.pragma("busy_timeout = 5000");
       migrate(db, path);
       ensureImageIndexSchema(db);
+      ensureCaptionStateSchema(db);
     } catch (error) {
       db.close();
       throw error;
@@ -207,7 +216,7 @@ export class DocumentPreviewStore {
     };
     if (replaced) this.tally(replaced.sourceId, -1, -replaced.byteLength);
     this.tally(meta.sourceId, 1, meta.byteLength);
-    this.listener?.stored(meta);
+    for (const listener of this.listeners) listener.stored(meta);
     return meta;
   }
 
@@ -263,7 +272,9 @@ export class DocumentPreviewStore {
           : this.deleteStatement(chunk.length);
       const deleted = statement.all(...chunk);
       for (const row of deleted) this.tally(row.source_id, -1, -row.byte_length);
-      if (deleted.length > 0) this.listener?.deleted(chunk);
+      if (deleted.length > 0) {
+        for (const listener of this.listeners) listener.deleted(chunk);
+      }
       removed += deleted.length;
       if (i + PREVIEW_DELETE_BATCH < unique.length) await yieldToEventLoop();
     }

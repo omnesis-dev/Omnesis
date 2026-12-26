@@ -123,12 +123,13 @@ export class ImageSearchService {
   private wakeRequested = false;
   private retryTimer: NodeJS.Timeout | undefined;
   private reembedding = false;
+  private unsubscribe: (() => void) | undefined;
 
   constructor(private readonly deps: ImageSearchDeps) {}
 
   /** Follow the preview store and begin embedding whatever has no vector yet. */
   start(): void {
-    this.deps.store.setListener({
+    this.unsubscribe = this.deps.store.subscribe({
       stored: (meta) => {
         this.deps.client.notify("pictureStored", meta.documentId, meta.etag);
         this.wake();
@@ -263,7 +264,7 @@ export class ImageSearchService {
   }
 
   async close(): Promise<void> {
-    this.deps.store.setListener(undefined);
+    this.unsubscribe?.();
     this.closing.abort();
     for (const { model } of this.models.values()) this.retire(model);
     clearTimeout(this.retryTimer);

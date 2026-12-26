@@ -103,7 +103,7 @@ const PROBE_TIMEOUT_MS = 10_000;
 const TRANSCRIBE_PROBE_TIMEOUT_MS = 60_000;
 
 /** A vision model may load its picture encoder on the first request. */
-const VISION_PROBE_TIMEOUT_MS = 60_000;
+export const VISION_PROBE_TIMEOUT_MS = 60_000;
 
 /** One second of a quiet 440 Hz tone at 16 kHz, the audio the transcription probe sends. */
 function probePcm(): Float32Array {
