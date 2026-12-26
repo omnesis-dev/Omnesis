@@ -37,10 +37,17 @@ export const scenesJourneys: readonly Journey[] = [
         await delay(200);
       }
       const failures: string[] = [];
+      let last = "the first scene";
       for (const scene of chosen(folder)) {
         const title = titleOf(scene);
+        // Without an interface the application is gone, and nothing after this can be drawn.
+        const answer = await fetch(`${address}${scene.id}`).catch((error: unknown) => {
+          throw new Error(`The application ended at ${last}.\n${failures.join("\n")}`, {
+            cause: error,
+          });
+        });
+        last = `${scene.id} (${scene.file}: ${scene.test})`;
         try {
-          const answer = await fetch(`${address}${scene.id}`);
           if (!answer.ok) throw new Error("The interface does not know this scene.");
           if (title !== undefined) await stage.front(title);
           await stage.still();
@@ -48,7 +55,7 @@ export const scenesJourneys: readonly Journey[] = [
           await stage.clean();
         } catch (error) {
           const reason = error instanceof Error ? error.message : String(error);
-          failures.push(`${scene.id} (${scene.file}: ${scene.test}): ${reason}`);
+          failures.push(`${last}: ${reason}`);
         }
       }
       if (failures.length > 0)
