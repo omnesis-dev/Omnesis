@@ -85,23 +85,22 @@ test("renders setup Markdown and copies every exact value across wizard steps", 
   expect(writeText).toHaveBeenLastCalledWith("localhost");
 });
 
-test("an optional field explains itself and may be left empty", async () => {
+test("an optional field may be left empty", async () => {
   const saveCredentials = vi.fn(async () => {});
   await act(async () => { render(h(CredentialsWizard, {
     entry: { fileKey: "example", providerName: "Example", spec: {
       fields: [
         { name: "key", label: "Application key" },
-        { name: "page", label: "Sign-in page", required: false, help: "Add it to your **client**." },
+        { name: "team", label: "Team", required: false },
       ],
       wizard: { intro: "Configure access", why: "Read documents", estMinutes: 1, steps: [] },
     } }, saveCredentials, onClose: vi.fn(),
   }), host); });
   await click(".creds-wizard-btn-primary");
   const labels = [...host.querySelectorAll(".creds-wizard-field-label")].map((label) => label.textContent!.trim());
-  expect(labels).toEqual(["Application key", "Sign-in page (optional)"]);
-  expect(host.querySelector(".form-hint strong")!.textContent).toBe("client");
-  const [key, page] = host.querySelectorAll<HTMLInputElement>("input");
-  expect(page!.getAttribute("aria-required")).toBe("false");
+  expect(labels).toEqual(["Application key", "Team (optional)"]);
+  const [key, team] = host.querySelectorAll<HTMLInputElement>("input");
+  expect(team!.getAttribute("aria-required")).toBe("false");
   await click(".creds-wizard-btn-primary");
   expect(saveCredentials).not.toHaveBeenCalled();
   expect(host.querySelectorAll(".creds-wizard-field-error")).toHaveLength(1);
@@ -109,6 +108,51 @@ test("an optional field explains itself and may be left empty", async () => {
   await click(".creds-wizard-btn-primary");
   expect(saveCredentials).toHaveBeenCalledOnce();
 });
+
+test.each([undefined, "signin.example.com"])(
+  "a value settled on a step is written into it and saved without being asked for: %s",
+  async (picked) => {
+    const saveCredentials = vi.fn(async (_saved: { fields: Record<string, string> }) => {});
+    await act(async () => { render(h(CredentialsWizard, {
+      entry: { fileKey: "example", providerName: "Example", spec: {
+        fields: [
+          { name: "key", label: "Application key" },
+          {
+            name: "domain", label: "Callback domain", required: false, hidden: true, default: "omnesis.example.com",
+            options: [
+              { value: "omnesis.example.com", label: "omnesis.example.com (your gateway)" },
+              { value: "signin.example.com", label: "signin.example.com (the sign-in page)" },
+            ],
+          },
+          { name: "unset", label: "Never shown", required: false, hidden: true },
+        ],
+        wizard: { intro: "Configure access", why: "Read documents", estMinutes: 1, steps: [
+          { kind: "instruction", title: "Register", body: "Enter `omnesis.example.com`.", choose: "domain" },
+        ] },
+      } }, saveCredentials, onClose: vi.fn(),
+    }), host); });
+    await click(".creds-wizard-btn-primary");
+    const select = host.querySelector("select")!;
+    expect([...select.querySelectorAll("option")].map((option) => option.value)).toEqual([
+      "omnesis.example.com",
+      "signin.example.com",
+    ]);
+    if (picked) {
+      await act(async () => {
+        Object.defineProperty(select, "value", { configurable: true, value: picked });
+        select.dispatchEvent(new window.Event("change", { bubbles: true }));
+      });
+    }
+    const domain = picked ?? "omnesis.example.com";
+    expect(host.querySelector(".creds-wizard-step-body")!.textContent).toContain(`Enter ${domain}`);
+    await click(".creds-wizard-btn-primary");
+    const inputs = host.querySelectorAll<HTMLInputElement>("input");
+    expect(inputs).toHaveLength(1);
+    await act(async () => { inputs[0]!.value = "invented-key"; inputs[0]!.dispatchEvent(new window.Event("input")); });
+    await click(".creds-wizard-btn-primary");
+    expect(saveCredentials.mock.calls[0]![0].fields).toEqual({ key: "invented-key", domain });
+  },
+);
 
 test("names the dialog, traps focus, restores its opener, and protects a pending save", async () => {
   let active: Element | null = null;

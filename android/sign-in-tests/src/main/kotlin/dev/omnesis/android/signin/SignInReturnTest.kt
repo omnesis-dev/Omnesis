@@ -115,11 +115,8 @@ class SignInReturnTest {
         assertAdded()
     }
 
-    @Test
-    fun aTakenPortGoesThroughTheSignInPage() = withPortTaken {
-        phone.tap(OPEN)
-        phone.seeConsent()
-        phone.shot("page-route-consent")
+    /** Approves a sign-in that comes back through the sign-in page. */
+    private fun approveThroughThePage() {
         phone.tapOnPage("Approve")
         // Chrome may hold the way back to the app until it is tapped.
         if (phone.look(By.pkg(APP).textContains("added."), 10_000) == null) {
@@ -127,6 +124,26 @@ class SignInReturnTest {
             phone.tap(By.pkg(CHROME).text("open Omnesis"))
         }
         assertAdded()
+    }
+
+    @Test
+    fun aTakenPortGoesThroughTheSignInPage() = withPortTaken {
+        phone.tap(OPEN)
+        phone.seeConsent()
+        phone.shot("page-route-consent")
+        approveThroughThePage()
+    }
+
+    @Test
+    fun anotherWayGoesThroughTheSignInPage() {
+        phone.tap(OPEN)
+        phone.seeConsent()
+        phone.leavePage()
+        phone.tap("Didn’t come back by itself?")
+        phone.tapInList("Sign in another way")
+        phone.seeConsent()
+        assertTrue("the address is still held", runCatching { ask("/") }.isFailure)
+        approveThroughThePage()
     }
 
     @Test

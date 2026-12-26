@@ -378,6 +378,9 @@ struct DesktopDescriptor: Decodable, Equatable, Identifiable {
                 let title: String
                 let body: String
                 let url: URL?
+                /// The field whose value is chosen on this step. `body` shows the field's default as
+                /// code, where the chosen value goes.
+                let choose: String?
             }
         }
 
@@ -390,9 +393,30 @@ struct DesktopDescriptor: Decodable, Equatable, Identifiable {
             let required: Bool?
             let pattern: String?
             let patternHint: String?
+            /// Sent back with its default as it is, and never shown.
+            let hidden: Bool?
+            /// The values to choose from, on the step that names this field.
+            let options: [Param.Option]?
             var id: String {
                 name
             }
+        }
+
+        /// The fields the person fills in.
+        var shownFields: [Field] {
+            fields.filter { $0.hidden != true }
+        }
+
+        /// The field chosen on `step`, when there is more than one value to choose from.
+        func choice(on step: Wizard.Step) -> Field? {
+            fields.first { $0.name == step.choose && ($0.options?.count ?? 0) > 1 }
+        }
+
+        /// The text of `step`, showing the value chosen on it.
+        func text(of step: Wizard.Step, with values: [String: String]) -> String {
+            guard let field = choice(on: step), let usual = field.default, !usual.isEmpty,
+                  let chosen = values[field.name], !chosen.isEmpty else { return step.body }
+            return step.body.replacingOccurrences(of: "`\(usual)`", with: "`\(chosen)`")
         }
     }
 }

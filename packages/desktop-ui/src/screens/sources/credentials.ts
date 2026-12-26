@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { stepBody, stepChoice } from "@omnesis/core/credentials-tokens";
 import { z } from "zod";
 import { isSecureUrl } from "../../app/lifecycle.js";
 import { OwnerError } from "../../app/plain-failure.js";
@@ -16,12 +17,15 @@ import type { SourceCredentials, SourceDescriptor } from "../../library/descript
 const ORIGIN = "{gatewayOrigin}";
 
 type Field = SourceCredentials["fields"][number];
+type Step = NonNullable<SourceCredentials["wizard"]>["steps"][number];
 
 export type CredentialValues = Readonly<Record<string, string>>;
 
 /** "Client ID and Client secret". */
 function fieldNames(fields: readonly Field[]): string {
-  const labels = fields.filter(({ required }) => required !== false).map(({ label }) => label);
+  const labels = fields
+    .filter(({ required, hidden }) => required !== false && !hidden)
+    .map(({ label }) => label);
   if (labels.length < 2) return labels[0] ?? "details";
   return `${labels.slice(0, -1).join(", ")} and ${labels.at(-1)}`;
 }
@@ -106,7 +110,8 @@ export class CredentialsStep extends Model {
           value: (index + 1) / this.#steps.length,
         }),
         ui.text({ text: this.#expand(step.title), style: "heading" }),
-        prose(this.#app, this.#expand(step.body)),
+        this.#choice(step),
+        prose(this.#app, this.#expand(stepBody(step, this.#spec.fields, this.#chosen))),
       ),
       ui.stack(
         { direction: "horizontal", gap: "normal", justify: "end" },
@@ -138,8 +143,31 @@ export class CredentialsStep extends Model {
     ];
   }
 
+  get #chosen(): Readonly<Record<string, string>> {
+    return Object.fromEntries(this.#values);
+  }
+
+  /** The value settled on this step rather than pasted at the end, such as a callback domain. */
+  #choice(step: Step): Children {
+    const field = stepChoice(step, this.#spec.fields);
+    if (!field) return undefined;
+    return ui.group({}, [
+      ui.selectRow({
+        name: `source-credentials-${field.name}`,
+        title: field.label,
+        value: this.#values.get(field.name) ?? "",
+        options: field.options.map(({ value, label }) => ({ value, title: label })),
+        onChange: (value) => {
+          this.#values.set(field.name, value);
+          this.changed();
+        },
+      }),
+    ]);
+  }
+
   #form(): Children {
-    const { fields, wizard } = this.#spec;
+    const { wizard } = this.#spec;
+    const fields = this.#spec.fields.filter(({ hidden }) => !hidden);
     const provider = this.#descriptor.provider?.name ?? this.#descriptor.name;
     const where = deviceInSentence(this.#app, this.#deviceId);
     const from = wizard ? `the window ${provider} showed when you created it` : provider;
@@ -205,7 +233,13 @@ export class CredentialsStep extends Model {
       this.#sent = true;
       this.#onDone(
         Object.fromEntries(
-          this.#spec.fields.map(({ name }) => [name, this.#values.get(name)?.trim() ?? ""]),
+          this.#spec.fields
+            .map(
+              ({ name, hidden }) => [name, this.#values.get(name)?.trim() ?? "", hidden] as const,
+            )
+            // A hidden field has a default or nothing to say.
+            .filter(([, value, hidden]) => value !== "" || !hidden)
+            .map(([name, value]) => [name, value]),
         ),
       );
     }

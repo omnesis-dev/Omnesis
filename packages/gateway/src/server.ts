@@ -34,6 +34,7 @@ import { PairingQrService } from "./http/services/PairingQrService.js";
 import { mountTailscaleRoutes } from "./http/routes/tailscale.js";
 import { mountRemoteAccessRoutes } from "./http/routes/remote-access.js";
 import { AddressChecks } from "./remote-access/address-check.js";
+import { SignInAddresses } from "./remote-access/sign-in-addresses.js";
 import { HostAccess } from "./remote-access/host-access.js";
 import { HostTailscaleService } from "./remote-access/host-tailscale.js";
 import { RemoteAccessSettingsStore } from "./remote-access/settings.js";
@@ -2074,6 +2075,7 @@ export function createServer(
   // Admin block (metrics, devices, tokens, sources core, sync/status,
   // sources/auth, /oauth/callback, /devices/pair).
   const configStore = opts?.configStore;
+  const addressChecks = new AddressChecks();
   mountAdminRoutes(app, {
     managedInstallation,
     db,
@@ -2121,6 +2123,9 @@ export function createServer(
     backgroundJobs: opts?.backgroundJobs,
     pairingTtlMs: opts?.timings?.pairingTtlMs,
     publicBaseUrl: () => opts?.publicAddress?.baseUrl(),
+    ...(mcpAddresses
+      ? { signInAddresses: new SignInAddresses({ addresses: mcpAddresses, checks: addressChecks }) }
+      : {}),
     resolveCollectorDeviceId,
     resolveCollectorDeviceIdForType,
     resolveCollectorDeviceIdForReauth,
@@ -2173,7 +2178,7 @@ export function createServer(
   if (remoteAccessSettings && mcpAddresses) {
     mountRemoteAccessRoutes(app, {
       settings: remoteAccessSettings,
-      checks: new AddressChecks(),
+      checks: addressChecks,
       ...(hostAccess ? { hostAccess } : {}),
       publicAddress: opts?.publicAddress,
       mcpAddresses,

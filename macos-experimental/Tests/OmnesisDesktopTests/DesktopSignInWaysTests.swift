@@ -1,0 +1,279 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import DesktopCore
+import Foundation
+@testable import OmnesisDesktop
+import XCTest
+
+/// The ways a sign-in can end, and starting over on another one: a scripted library and a real listener.
+@MainActor
+final class DesktopSignInWaysTests: XCTestCase {
+    private static let port: UInt16 = 38519
+    private static let usual = "https://library.example.com/oauth/callback"
+    private static let other = "https://signin.example.com/return"
+
+    func testAnAddressInUseGoesAnotherWayWhichOpensItsOwnPage() async throws {
+        let holder = await hold()
+        XCTAssertNotNil(holder)
+        defer { holder?.close() }
+        let script = WaysScript()
+        script.challenges = [Self.challenge("loopback", otherWay: ["way-1"]), Self.challenge("page", otherWay: ["way-1", "way-2"])]
+        let (flow, close) = try flow(script)
+        defer { close() }
+        await flow.begin()
+        try await wait { flow.auth?.pendingChallenge != nil }
+        XCTAssertFalse(flow.opensNextPage)
+        var opened: [String] = []
+        let isOpen = await flow.openSignIn(at: signInURL(), in: { opened.append($0.absoluteString)
+            return true
+        })
+        XCTAssertFalse(isOpen)
+        XCTAssertEqual(opened, [])
+        try await wait { flow.auth?.pendingChallenge != nil }
+        XCTAssertTrue(flow.opensNextPage)
+        XCTAssertFalse(flow.isChangingWay)
+        XCTAssertEqual(script.started.count, 2)
+        XCTAssertEqual(script.started[0]["returns"] as? NSDictionary, ["localhost": "caught", "page": true])
+        XCTAssertEqual(script.started[1]["returns"] as? NSDictionary, ["localhost": "caught", "page": true, "skip": ["way-1"]])
+        XCTAssertTrue(script.paths.contains("/admin/auth-flows/flow-1/cancel"))
+
+        var broughtForward = 0
+        flow.bringForward = { broughtForward += 1 }
+        let nowOpen = await flow.openSignIn(at: signInURL(), in: { opened.append($0.absoluteString)
+            return true
+        })
+        XCTAssertTrue(nowOpen)
+        let start = "https://signin.example.com/start#to=https%3A%2F%2Flibrary.example.com&next=https%3A%2F%2Faccounts"
+        XCTAssertTrue(opened[0].hasPrefix(start))
+        script.challenges = []
+        try await wait { flow.auth?.pendingChallenge == nil }
+        XCTAssertEqual(broughtForward, 1)
+        await flow.cancel()
+    }
+
+    func testAnAddressInUseWithNoOtherWayOpensAnyway() async throws {
+        let holder = await hold()
+        defer { holder?.close() }
+        let script = WaysScript()
+        script.challenges = [Self.challenge("loopback", otherWay: nil)]
+        let (flow, close) = try flow(script)
+        defer { close() }
+        await flow.begin()
+        try await wait { flow.auth?.pendingChallenge != nil }
+        let isOpen = await flow.openSignIn(at: signInURL(), in: { _ in true })
+        XCTAssertTrue(isOpen)
+        XCTAssertEqual(script.started.count, 1)
+        await flow.cancel()
+        XCTAssertFalse(flow.isChangingWay)
+    }
+
+    func testAnotherWayEndsOnTheLibraryWithNothingToHandBack() async throws {
+        let script = WaysScript()
+        script.challenges = [Self.challenge("page", otherWay: ["way-1"]), Self.challenge("gateway", otherWay: nil)]
+        let (flow, close) = try flow(script)
+        defer { close() }
+        await flow.begin()
+        try await wait { flow.auth?.pendingChallenge != nil }
+        XCTAssertTrue(flow.hasAnotherWay)
+        await flow.signInAnotherWay()
+        try await wait { flow.auth?.pendingChallenge?.challenge.via == "gateway" }
+        XCTAssertFalse(flow.hasAnotherWay)
+        XCTAssertEqual((script.started[1]["returns"] as? [String: Any])?["skip"] as? [String], ["way-1"])
+        var opened: [URL] = []
+        var broughtForward = 0
+        flow.bringForward = { broughtForward += 1 }
+        _ = await flow.openSignIn(at: signInURL(), in: { opened.append($0)
+            return true
+        })
+        XCTAssertEqual(opened, [signInURL()])
+        script.challenges = []
+        try await wait { broughtForward == 1 }
+        XCTAssertFalse(script.paths.contains { $0.hasSuffix("/code") })
+        await flow.cancel()
+    }
+
+    func testHiddenCredentialsAreSentWithTheChosenOnes() async throws {
+        let script = WaysScript()
+        script.challenges = [Self.challenge("gateway", otherWay: nil)]
+        let credentials = """
+        "credentials":{"fileKey":"invented-key","required":true,"fields":[
+          {"name":"token","label":"Access key"},
+          {"name":"tier","label":"Tier","hidden":true},
+          {"name":"address","label":"Return address","hidden":true,"default":"\(Self.usual)",
+           "options":[{"value":"\(Self.usual)","label":"Library"},{"value":"\(Self.other)","label":"Sign-in page"}]},
+          {"name":"addresses","label":"Registered","hidden":true,"default":"\(Self.usual)"}
+        ],"wizard":{"intro":"","why":"","estMinutes":1,"steps":[
+          {"kind":"instruction","title":"Paste","body":"Paste `\(Self.usual)`.","choose":"address","template":"{x}"}
+        ]}},
+        """
+        let (flow, close) = try flow(script, credentials: credentials)
+        defer { close() }
+        await flow.begin()
+        XCTAssertTrue(flow.needsCredentials)
+        let spec = try XCTUnwrap(flow.descriptor.credentials)
+        let step = try XCTUnwrap(spec.wizard?.steps.first)
+        XCTAssertEqual(spec.shownFields.map(\.name), ["token"])
+        XCTAssertEqual(spec.choice(on: step)?.name, "address")
+        XCTAssertEqual(spec.text(of: step, with: flow.credentials), "Paste `\(Self.usual)`.")
+        flow.credentials["address"] = Self.other
+        XCTAssertEqual(spec.text(of: step, with: flow.credentials), "Paste `\(Self.other)`.")
+
+        await flow.continueCredentials()
+        XCTAssertEqual(flow.error, "Enter access key.")
+        flow.credentials["token"] = "invented"
+        await flow.continueCredentials()
+        XCTAssertEqual(
+            script.saved?["fields"] as? [String: String],
+            ["token": "invented", "address": Self.other, "addresses": Self.usual]
+        )
+        await flow.reviewCredentials()
+        XCTAssertNil(flow.credentials["token"])
+        XCTAssertEqual(flow.credentials["address"], Self.other, "The choice is offered again as it was made")
+        await flow.cancel()
+    }
+
+    // MARK: - Support
+
+    private static func challenge(_ via: String, otherWay: [String]?) -> [String: Any] {
+        var challenge: [String: Any] = [
+            "kind": "redirect", "title": "Sign in", "via": via, "url": signInURL().absoluteString,
+        ]
+        if via == "page" { challenge["page"] = other }
+        challenge["otherWay"] = otherWay
+        return challenge
+    }
+
+    private static func signInURL() -> URL {
+        URL(string: "https://accounts.example.com/authorize?state=s-1&redirect_uri=http%3A%2F%2Flocalhost%3A\(port)%2Fcb")!
+    }
+
+    private func signInURL() -> URL {
+        Self.signInURL()
+    }
+
+    /// Something else on this Mac that holds the address.
+    private func hold() async -> DesktopSignInCatcher? {
+        await DesktopSignInCatcher.start(
+            plan: DesktopSignInPlan(host: "localhost", port: Self.port, path: "/", state: "other"),
+            pages: DesktopSourceFlow.returnPages
+        )
+    }
+
+    private func flow(_ script: WaysScript, credentials: String = "") throws -> (DesktopSourceFlow, () -> Void) {
+        let text = """
+        {"id":"invented","name":"Invented","description":"Fictional source","hasAuthFlow":true,"hasDiscover":false,\(credentials)
+         "permissionRequirements":[],"devices":[{"id":"studio","name":"Studio computer"}]}
+        """
+        script.descriptor = text
+        WaysURLProtocol.script = script
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [WaysURLProtocol.self]
+        let session = URLSession(configuration: config)
+        let connection = try JSONDecoder().decode(DesktopConnection.self, from: Data(
+            #"{"url":"https://library.example.com","token":"invented-token","collectorDeviceId":"local"}"#.utf8
+        ))
+        let flow = try DesktopSourceFlow(
+            descriptor: JSONDecoder().decode(DesktopDescriptor.self, from: Data(text.utf8)),
+            api: DesktopAPI(connection: connection, sessionOverride: session)
+        )
+        flow.bringForward = {}
+        return (flow, {
+            session.invalidateAndCancel()
+            WaysURLProtocol.script = nil
+        })
+    }
+
+    private func wait(_ condition: () throws -> Bool) async throws {
+        for _ in 0 ..< 250 {
+            if try condition() { return }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTFail("The sign-in never got there")
+    }
+}
+
+/// A library whose sign-ins each go through one of `challenges`, in turn.
+private final class WaysScript: @unchecked Sendable {
+    private let lock = NSLock()
+    private var seen: [(path: String, body: [String: Any])] = []
+    private var scripted: [[String: Any]] = []
+    var descriptor = ""
+
+    /// None left means that the sign-in is being completed.
+    var challenges: [[String: Any]] {
+        get { lock.withLock { scripted } }
+        set { lock.withLock { scripted = newValue } }
+    }
+
+    var paths: [String] {
+        lock.withLock { seen.map(\.path) }
+    }
+
+    var started: [[String: Any]] {
+        lock.withLock { seen.filter { $0.path == "/admin/auth-flows" }.map(\.body) }
+    }
+
+    var saved: [String: Any]? {
+        lock.withLock { seen.last { $0.path == "/admin/credentials/invented-key" }?.body }
+    }
+
+    func answer(_ request: URLRequest) -> String {
+        let path = request.url?.path ?? ""
+        var body: [String: Any] = [:]
+        if let stream = request.httpBodyStream {
+            stream.open()
+            body = (try? JSONSerialization.jsonObject(with: stream) as? [String: Any]) ?? [:]
+            stream.close()
+        }
+        return lock.withLock {
+            seen.append((path, body))
+            let starts = seen.filter { $0.path == "/admin/auth-flows" }.count
+            switch path {
+            case "/admin/devices":
+                return #"{"items":[{"id":"studio","name":"Studio computer","kind":"collector","revokedAt":null}]}"#
+            case "/admin/sources/descriptors":
+                return #"{"deviceId":"studio","items":[\#(descriptor)]}"#
+            case "/admin/credentials":
+                return #"{"items":[{"fileKey":"invented-key","configured":false}]}"#
+            case "/admin/auth-flows":
+                return #"{"flowId":"flow-\#(starts)"}"#
+            case "/admin/auth-flows/flow-\(starts)":
+                guard !scripted.isEmpty else { return #"{"state":"completing"}"# }
+                let challenge = scripted[min(starts, scripted.count) - 1]
+                let record: [String: Any] = [
+                    "state": "awaiting-user",
+                    "pendingChallenge": ["id": "q-\(starts)", "expectsAnswer": true, "challenge": challenge],
+                ]
+                return (try? JSONSerialization.data(withJSONObject: record)).map { String(decoding: $0, as: UTF8.self) } ?? "{}"
+            default:
+                return "{}"
+            }
+        }
+    }
+}
+
+private final class WaysURLProtocol: URLProtocol {
+    nonisolated(unsafe) static var script: WaysScript?
+
+    override static func canInit(with _: URLRequest) -> Bool {
+        true
+    }
+
+    override static func canonicalRequest(for request: URLRequest) -> URLRequest {
+        request
+    }
+
+    override func startLoading() {
+        guard let url = request.url, let text = Self.script?.answer(request),
+              let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: nil) else {
+            client?.urlProtocol(self, didFailWithError: URLError(.cannotConnectToHost))
+            return
+        }
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(text.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {}
+}

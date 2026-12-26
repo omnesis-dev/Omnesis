@@ -1615,12 +1615,12 @@
           the approval page alone shows only a code.
         </p>
         <p>
-          The public address is also where the Notion, Outlook and Strava sources send their sign-in
-          back once <code>gateway.publicBaseUrl</code> is set, unless their credentials name a
-          <a href="sources#sign-in-page">sign-in page</a>:
-          <code>https://studio.tail-example.ts.net/oauth/callback</code>. Add that redirect address
-          to the app you registered with the provider before you next sign one of them in. A Strava
-          app takes a callback domain rather than an address: set it to the host name alone,
+          The public address is also one of the
+          <a href="sources#return-addresses">places a source's sign-in can return to</a>, as
+          <code>https://studio.tail-example.ts.net/oauth/callback</code>. An Outlook app of your
+          own, and Notion and Strava credentials saved before their guide listed return addresses,
+          always use it once <code>gateway.publicBaseUrl</code> is set, so register it with the
+          provider before you next sign one of them in; Strava takes the host name alone,
           <code>studio.tail-example.ts.net</code>. <code>tailscale funnel reset</code> takes the
           gateway off the Internet again, along with any other Tailscale Serve configuration on the
           machine; hosted connectors stop working until it is published again.

@@ -2513,9 +2513,9 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
               <tr>
                 <td>The portal, on another computer</td>
                 <td>
-                  By itself for Google, Notion and Strava once the
-                  <a href="#sign-in-page">sign-in page</a> is registered. Outlook asks you to paste
-                  an address.
+                  By itself for Google, Notion and Strava, through one of the
+                  <a href="#return-addresses">return addresses</a> you registered. Outlook asks you
+                  to paste an address.
                 </td>
               </tr>
             </tbody>
@@ -2531,20 +2531,34 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
           On a phone, you can leave the app to sign in and come back; it picks the sign-in up where
           it stands. Closing the screen cancels the sign-in.
         </p>
-        <h3 id="sign-in-page">The sign-in page for the portal</h3>
+        <h3 id="return-addresses">The addresses a sign-in may return to</h3>
         <p>
-          A browser tab cannot listen on <code>localhost</code>. For the portal,
-          <code>https://signin.omnesis.app/return</code> can take the return instead and pass it
-          straight on to your gateway. It is optional. To use it, add that address beside the
-          <code>localhost</code> one where you registered the application, and keep it in the
-          <strong>Sign-in page</strong> field of the credentials in Omnesis:
+          Google, Notion and Strava send a browser back only to addresses you registered with them.
+          The setup guide lists every address this install could use; register them all once, and
+          Omnesis picks one for each sign-in:
         </p>
+        <ul>
+          <li>
+            <strong><code>localhost</code></strong
+            >, for the apps, the <code>omnesis</code> command and a browser on the collector's own
+            computer.
+          </li>
+          <li>
+            <strong>Your gateway's own addresses</strong>, one for each https name it has: your
+            domain, the Omnesis relay, or a Tailscale name. IP addresses and <code>.local</code>
+            names are left out, because providers refuse them.
+          </li>
+          <li>
+            <strong>The <a href="#sign-in-page">sign-in page</a></strong
+            >, for a browser that reaches none of the others.
+          </li>
+        </ul>
         <div class="table-wrap">
           <table>
             <thead>
               <tr>
                 <th>Provider</th>
-                <th>Where to add it</th>
+                <th>Where to register them</th>
               </tr>
             </thead>
             <tbody>
@@ -2553,7 +2567,8 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
                 <td>
                   Google Cloud Console → Clients → your client → Authorized redirect URIs. The
                   client must be of type <strong>Web application</strong>; a Desktop app client has
-                  no such list.
+                  no such list and always returns to <code>localhost</code>. Add each name's domain
+                  under Branding → Authorized domains too.
                 </td>
               </tr>
               <tr>
@@ -2563,29 +2578,30 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
               <tr>
                 <td>Strava</td>
                 <td>
-                  API settings → Authorization Callback Domain: enter
-                  <code>signin.omnesis.app</code>. Strava accepts <code>localhost</code> beside any
-                  domain.
+                  API settings → Authorization Callback Domain. Strava takes one name, so the guide
+                  lets you choose it and suggests your gateway's own. <code>localhost</code> works
+                  beside any name.
                 </td>
               </tr>
             </tbody>
           </table>
         </div>
         <p>
-          For credentials saved earlier, choose
-          <strong>Make this sign-in come back by itself</strong> while signing in on the portal, or
-          run
-          <code>omnesis creds set notion --set sign_in_page=https://signin.omnesis.app/return</code
-          >. The saved secret stays as it is; an empty value removes the page.
+          The list is saved with the credentials, and a sign-in never uses an address that is not on
+          it. An address that is gone or does not answer is passed over. If a provider refuses the
+          sign-in or its last page does not open, choose <strong>Sign in another way</strong> to try
+          the next address; one that worked is preferred the next time. Credentials you saved before
+          the guide had a list keep returning where they did. To use the other addresses, register
+          them and go through the guide again.
         </p>
+        <h3 id="sign-in-page">The sign-in page</h3>
         <p>
-          The page is a pair of static files. Your browser keeps your gateway's address in its own
-          storage for the length of the sign-in, so the page's host never receives it. The host does
-          receive the one-time code the provider issues, which is of no use without the client
-          secret that stays on your collector. To use your own copy, serve the
-          <code>signin-page/public</code> directory of the source repository over https and enter
-          its <code>/return</code> address in both places. The server has to answer
-          <code>/start</code> and <code>/return</code> with the matching <code>.html</code> files.
+          <code>https://signin.omnesis.app/return</code> passes a return straight on to your
+          gateway. It is a pair of static files and it is optional: every sign-in can also be
+          finished without it. Your browser keeps your gateway's address in its own storage for the
+          length of the sign-in, so the page's host never receives it. The host does receive the
+          one-time code the provider issues, which is of no use without the client secret that stays
+          on your collector.
         </p>
 
         <h3 id="adding-without-a-terminal">Adding a source from a script or an agent</h3>
@@ -2766,10 +2782,9 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
           project, enable the Gmail, Google Calendar, Google Drive and People APIs, configure the
           consent screen for External users, publish it, then create an OAuth client and paste its
           client ID and secret. Choose the type <strong>Web application</strong> and add the
-          redirect addresses the wizard shows; a client of type <strong>Desktop app</strong> also
-          works, with the <a href="#sign-in-page">Sign-in page</a> field left empty. In the portal
-          the same wizard opens when you choose <strong>+ Add source</strong> for a Google source
-          and no client is configured. Additional Google accounts reuse the client you registered.
+          <a href="#return-addresses">return addresses</a> the wizard shows. In the portal the same
+          wizard opens when you choose <strong>+ Add source</strong> for a Google source and no
+          client is configured. Additional Google accounts reuse the client you registered.
         </p>
         <div class="term">
           <div class="term-bar"><span></span><span></span><span></span></div>

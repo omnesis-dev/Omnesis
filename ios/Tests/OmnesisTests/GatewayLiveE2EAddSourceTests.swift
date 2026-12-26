@@ -121,9 +121,9 @@ final class GatewayLiveE2EAddSourceTests: GatewayLiveE2ECase {
             fields: ["clientId": "fictional", "clientSecret": "fictional"]
         )
         let saved = try await admin.credentialsEntries(deviceId: study)
-        XCTAssertEqual(saved.map(\.configured), [true])
+        XCTAssertEqual(saved.first { $0.fileKey == missing.fileKey }?.configured, true)
         let elsewhere = try await admin.credentialsEntries(deviceId: hall)
-        XCTAssertEqual(elsewhere.map(\.configured), [false])
+        XCTAssertEqual(elsewhere.first { $0.fileKey == missing.fileKey }?.configured, false)
     }
 
     func testAPageThatReturnsToTheComputerSaysSo() async throws {

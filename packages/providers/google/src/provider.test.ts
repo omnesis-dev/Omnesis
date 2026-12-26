@@ -123,7 +123,7 @@ interface ScriptedSession {
 function scriptedSession(options: {
   configDir: string;
   accountId?: string;
-  signInPage?: boolean;
+  returnTo?: AuthSession["returnTo"];
   answer?: (challenge: AskableChallenge) => Promise<Record<string, unknown>>;
 }): ScriptedSession {
   const shown: AuthChallenge[] = [];
@@ -132,7 +132,7 @@ function scriptedSession(options: {
     reason: options.accountId ? "reauthenticate" : "connect",
     flowId: "flow-1",
     accountId: options.accountId,
-    signInPage: options.signInPage,
+    returnTo: options.returnTo,
     supplied: {},
     host: {
       log: createLogger("test:google"),
@@ -266,14 +266,14 @@ describe("parseOAuthCallbackUrl", () => {
 });
 
 describe("Google authenticate", () => {
-  test("ends on the registered sign-in page, with a verifier only this process holds", async () => {
+  test("ends on the sign-in page the host chose, with a verifier only this process holds", async () => {
     const page = "https://signin.example.com/return";
     const { port, release } = await occupiedPort();
     try {
       const { session, asked } = scriptedSession({
         // The port is held throughout: this route listens on nothing.
-        configDir: await configDirWithClient(port, { sign_in_page: page }),
-        signInPage: true,
+        configDir: await configDirWithClient(port),
+        returnTo: { via: "page", page },
         answer: async () => ({ code: "page-code" }),
       });
 

@@ -1927,6 +1927,8 @@
     <string name="add_source_more_sources">Mais fontes</string>
     <string name="add_source_move_instead">Mover para outro computador</string>
     <string name="add_source_not_back">Não voltou sozinho?</string>
+    <string name="add_source_other_way">Fazer login de outra forma</string>
+    <string name="add_source_other_way_body">Se a página não abrir ou o provedor recusar o login, tente de outra forma.</string>
     <string name="add_source_now_shared">Agora outro computador pode ler %1$s.</string>
     <string name="source_detail_sync_now">Sincronizar agora</string>
     <string name="source_detail_recent_items">Itens recentes</string>

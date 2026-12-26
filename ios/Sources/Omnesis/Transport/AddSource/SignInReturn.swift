@@ -95,6 +95,17 @@ enum SignInRoute: Equatable {
     case caught(url: URL, plan: SignInCatchPlan)
     /// The sign-in page opens the app when the provider is done.
     case throughPage(start: URL, state: String)
+    /// The provider hands the sign-in to the gateway itself. Nothing comes back
+    /// here: the gateway's record says when it is done.
+    case endsOnGateway(url: URL)
+
+    /// The page to open.
+    var opening: URL {
+        switch self {
+        case .caught(let url, _), .endsOnGateway(let url): url
+        case .throughPage(let start, _): start
+        }
+    }
 
     /// The route for a redirect to a loopback address.
     init?(authorizationUrl: String) {

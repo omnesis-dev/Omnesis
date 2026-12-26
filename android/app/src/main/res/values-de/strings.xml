@@ -1927,6 +1927,8 @@
     <string name="add_source_more_sources">Weitere Quellen</string>
     <string name="add_source_move_instead">Auf einen anderen Computer verschieben</string>
     <string name="add_source_not_back">Nicht automatisch zurückgekehrt?</string>
+    <string name="add_source_other_way">Anders anmelden</string>
+    <string name="add_source_other_way_body">Wenn sich die Seite nicht öffnet oder der Anbieter die Anmeldung ablehnt, versuchen Sie es anders.</string>
     <string name="add_source_now_shared">Ein weiterer Computer kann jetzt %1$s lesen.</string>
     <string name="source_detail_sync_now">Jetzt synchronisieren</string>
     <string name="source_detail_recent_items">Letzte Einträge</string>

@@ -3,7 +3,13 @@
 
 import { setTimeout as delay } from "node:timers/promises";
 import { catchSignIn, type SignInCatcher } from "@omnesis/core/sign-in-catcher";
-import { catchPlan, readReturnAddress, type SignInReturn } from "@omnesis/core/sign-in-return";
+import {
+  catchPlan,
+  DEFAULT_SIGN_IN_PAGE,
+  readReturnAddress,
+  signInPageStart,
+  type SignInReturn,
+} from "@omnesis/core/sign-in-return";
 import { z } from "zod";
 import { isLoopback } from "../../app/lifecycle.js";
 import { isBrowsable } from "../../app/session.js";
@@ -61,6 +67,10 @@ const challenge = z.looseObject({
   patternHint: z.string().nullish(),
   /** How the provider hands the sign-in back, such as to a page on the collecting computer. */
   via: z.string().nullish(),
+  /** The page a sign-in goes through when `via` is `page`. */
+  page: z.string().nullish(),
+  /** What `returns.skip` takes to start over on the next way, when there is one. */
+  otherWay: z.array(z.string()).nullish(),
   expiresAt: z.string().nullish(),
 });
 type Challenge = z.infer<typeof challenge>;
@@ -113,6 +123,11 @@ export interface SignInResult {
   readonly notices: readonly { title: string; detail?: string | null | undefined }[];
 }
 
+/** The owner took another way for the sign-in to come back than the ones in `skip`. */
+interface OtherWay {
+  readonly skip: readonly string[];
+}
+
 export interface SignInRequest {
   readonly descriptor: SourceDescriptor;
   readonly deviceId: string;
@@ -146,6 +161,7 @@ export class SignIn extends Model {
   /** Absent when this computer has no part in how the sign-in ends. */
   #return: Return | undefined;
   #catcher: SignInCatcher | undefined;
+  #switch: (other: OtherWay) => void = () => {};
   readonly #refused = Promise.withResolvers<never>();
   #helping = false;
   #sending = false;
@@ -167,6 +183,15 @@ export class SignIn extends Model {
 
   /** Resolves with the accounts the owner signed in to. */
   async run(): Promise<SignInResult> {
+    for (let skip: readonly string[] = []; ;) {
+      const ended = await this.#attempt(skip);
+      if ("accounts" in ended) return ended;
+      ({ skip } = ended);
+    }
+  }
+
+  /** One sign-in, to its end or to the ways to skip when the owner takes another. */
+  async #attempt(skip: readonly string[]): Promise<SignInResult | OtherWay> {
     const { descriptor, deviceId, params, credentials, accountId } = this.#request;
     const started = await this.#library.api.json(
       "POST",
@@ -178,6 +203,11 @@ export class SignIn extends Model {
           deviceId,
           params,
           renders: ["redirect", "code", "qr", "fields", "wait"],
+          returns: {
+            localhost: "caught",
+            page: this.#throughPage(DEFAULT_SIGN_IN_PAGE, "https://provider.example/") !== null,
+            ...(skip.length ? { skip } : {}),
+          },
           ...(credentials ? { credentials } : {}),
           ...(accountId === undefined ? {} : { accountId }),
         },
@@ -188,11 +218,21 @@ export class SignIn extends Model {
       this.#cancel();
       throw new DOMException("The sign-in was left.", "AbortError");
     }
-    return Promise.race([this.#follow(), this.#refused.promise]);
+    const elsewhere = Promise.withResolvers<OtherWay>();
+    this.#switch = elsewhere.resolve;
+    const left = new AbortController();
+    const signal = AbortSignal.any([this.#stop.signal, left.signal]);
+    const followed = this.#follow(signal);
+    // Its end is nobody's concern once another way was taken.
+    followed.catch(() => {});
+    try {
+      return await Promise.race([followed, this.#refused.promise, elsewhere.promise]);
+    } finally {
+      left.abort();
+    }
   }
 
-  async #follow(): Promise<SignInResult> {
-    const { signal } = this.#stop;
+  async #follow(signal: AbortSignal): Promise<SignInResult> {
     for (let failures = 0; ;) {
       let next: Flow;
       try {
@@ -294,6 +334,11 @@ export class SignIn extends Model {
       catcher?.close();
       return;
     }
+    // Another program holds the address, so this sign-in could not come back to it.
+    if (!catcher && this.#otherWay) {
+      this.#takeOtherWay(this.#otherWay);
+      return;
+    }
     this.#catcher = catcher ?? undefined;
     this.#return = catcher ? "listening" : "open";
     this.#open(url);
@@ -357,6 +402,30 @@ export class SignIn extends Model {
     }
   }
 
+  /** The next way for this sign-in to come back, when the library knows one. */
+  get #otherWay(): string[] | undefined {
+    const otherWay = this.#flow?.pendingChallenge?.challenge.otherWay;
+    return otherWay?.length ? otherWay : undefined;
+  }
+
+  /** Leaves this attempt and starts over on the next way. */
+  #takeOtherWay(skip: string[]): void {
+    this.#stopListening();
+    this.#cancel();
+    this.#flow = undefined;
+    this.#page = undefined;
+    this.#return = undefined;
+    this.#helping = false;
+    this.#failure = undefined;
+    this.changed();
+    this.#switch({ skip });
+  }
+
+  /** The address that opens `url` through a sign-in page which returns to this library. */
+  #throughPage(page: string, url: string): string | null {
+    return signInPageStart(page, url, new URL(this.#library.api.webPage("/")).origin);
+  }
+
   #stopListening(): void {
     const catcher = this.#catcher;
     this.#catcher = undefined;
@@ -366,7 +435,9 @@ export class SignIn extends Model {
 
   #open(url: string): void {
     this.#openedAt = Date.now();
-    this.#app.run(this.#app.call("openUrl", { url }));
+    const { via, page } = this.#flow?.pendingChallenge?.challenge ?? {};
+    const start = via === "page" && page ? this.#throughPage(page, url) : null;
+    this.#app.run(this.#app.call("openUrl", { url: start ?? url }));
   }
 
   render(): Children {
@@ -480,6 +551,14 @@ export class SignIn extends Model {
     });
   }
 
+  /** The browser ends on the library's own address, and nothing has to listen here. */
+  get #comesBackAlone(): boolean {
+    const via = this.#flow?.pendingChallenge?.challenge.via;
+    return (
+      (via === "gateway" || via === "page") && this.#flow?.pendingChallenge?.expectsAnswer === true
+    );
+  }
+
   #redirect(title: string | undefined, instructions: string | null | undefined): Children {
     const url = this.#url;
     if (url === undefined) {
@@ -498,6 +577,7 @@ export class SignIn extends Model {
     if (this.#return === undefined && this.#endsElsewhere(url)) {
       return this.#handOver(url, instructions, accepts);
     }
+    const helps = this.#return === "listening" || this.#comesBackAlone || !!this.#otherWay;
     return [
       ui.progress({
         name: "source-auth-waiting",
@@ -510,8 +590,9 @@ export class SignIn extends Model {
         style: "link",
         onActivate: () => this.#open(url),
       }),
-      this.#return === "listening" && this.#help(),
+      helps && this.#help(),
       accepts &&
+        !helps &&
         (this.#return === "open" ||
           (this.#return === undefined && Date.now() - this.#openedAt > STUCK_MS)) && [
           ui.group(
@@ -547,9 +628,28 @@ export class SignIn extends Model {
           }),
           this.#addressRow(),
           this.#sendAddress(),
+          this.#otherWayButton(),
         ],
       ),
     );
+  }
+
+  /** Starts over on another address the provider can send the browser back to. */
+  #otherWayButton(): Children {
+    const skip = this.#otherWay;
+    if (!skip) return undefined;
+    return [
+      ui.text({
+        text: "If the page does not open, or the provider refuses the sign-in, try another way.",
+        tone: "secondary",
+      }),
+      ui.button({
+        name: "source-auth-other-way",
+        title: "Sign in another way",
+        style: "link",
+        onActivate: () => this.#takeOtherWay(skip),
+      }),
+    ];
   }
 
   /**

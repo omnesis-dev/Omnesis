@@ -1896,10 +1896,11 @@ export const deleteDirectAuditSession = (sessionId) =>
 export const PORTAL_RENDERS = ["redirect", "code", "qr", "fields", "widget", "wait"];
 
 /**
- * `signInPage` says this browser can open a sign-in through the provider's
- * registered sign-in page, which then sends it back to this gateway.
+ * `returns` says what this browser can do with a sign-in that comes back:
+ * `localhost` ("here" on the collector's computer, else "paste"), `page` (it
+ * can go through the sign-in page) and `skip` (the ways already turned down).
  */
-export const startAuthFlow = ({ deviceId, sourceType, params, accountId, credentials, signInPage }) =>
+export const startAuthFlow = ({ deviceId, sourceType, params, accountId, credentials, returns }) =>
   request("POST", "/admin/auth-flows", {
     body: {
       deviceId,
@@ -1908,7 +1909,7 @@ export const startAuthFlow = ({ deviceId, sourceType, params, accountId, credent
       accountId,
       credentials,
       renders: PORTAL_RENDERS,
-      signInPage: signInPage === true ? true : undefined,
+      returns,
     },
   });
 
@@ -2000,10 +2001,9 @@ export const finalizeReauth = ({ deviceId, providerType, accountId }) =>
 export const getCredentialsStatus = (deviceId) =>
   request("GET", "/admin/credentials", { query: deviceId ? { deviceId } : undefined });
 
-/** With `keepSaved`, only the given fields change and the rest stay as saved. */
-export const setProviderCredentials = ({ fileKey, deviceId, fields, keepSaved }) =>
+export const setProviderCredentials = ({ fileKey, deviceId, fields }) =>
   request("POST", `/admin/credentials/${encodeURIComponent(fileKey)}`, {
-    body: { deviceId, fields, keepSaved },
+    body: { deviceId, fields },
   });
 
 /**

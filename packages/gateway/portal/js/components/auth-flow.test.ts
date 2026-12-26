@@ -8,7 +8,6 @@ import {
   extensionSignIn,
   offersAuthCodePaste,
   pageSignInUrl,
-  signInPageHelp,
   parseAuthCodeInput,
   reduceAuthEvent,
   redirectsToLoopback,
@@ -565,18 +564,6 @@ describe("a sign-in that comes back by itself", () => {
     expect(pageSignInUrl(loopback, "https://omnesis.example.com")).toBeNull();
     const plain = { ...loopback, via: "page", page: "http://signin.example.com/return" };
     expect(pageSignInUrl(plain, "https://omnesis.example.com")).toBeNull();
-  });
-
-  test("offers to add the page only when it could have been used and is missing", () => {
-    const field = { name: "sign_in_page", help: "Add the address." };
-    const descriptor = { credentials: { fileKey: "files", fields: [field] } };
-    const state = { offeredPage: true, challenge: loopback };
-    expect(signInPageHelp(descriptor, state)).toMatchObject({ help: "Add the address." });
-    expect(signInPageHelp(descriptor, { ...state, offeredPage: false })).toBeNull();
-    const throughPage = { ...state, challenge: { ...loopback, via: "page" } };
-    expect(signInPageHelp(descriptor, throughPage)).toBeNull();
-    expect(signInPageHelp({ credentials: { fields: [] } }, state)).toBeNull();
-    expect(signInPageHelp({}, state)).toBeNull();
   });
 
   test("the extension is asked only about a localhost sign-in that takes a code", () => {

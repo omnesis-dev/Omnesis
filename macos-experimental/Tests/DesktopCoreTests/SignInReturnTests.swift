@@ -38,8 +38,16 @@ final class SignInReturnTests: XCTestCase {
             let requests: [Request]
         }
 
+        struct Start: Decodable { let name: String
+            let page: String
+            let url: String
+            let to: String
+            let start: String?
+        }
+
         let plans: [PlanCase]
         let returns: Returns
+        let starts: [Start]
     }
 
     private func fixture() throws -> Fixture {
@@ -67,6 +75,28 @@ final class SignInReturnTests: XCTestCase {
             }
             let read = DesktopSignInReturn(returns.plan.plan, method: entry.method, host: entry.host, target: entry.target)
             XCTAssertEqual(read, expected, entry.name)
+        }
+    }
+
+    func testEverySharedStartThatReturnsToALibrary() throws {
+        let starts = try fixture().starts.filter { $0.to != "app" || $0.start == nil }
+        XCTAssertTrue(starts.contains { $0.start != nil })
+        for entry in starts {
+            let library = entry.to == "app" ? "https://library.example.com" : entry.to
+            XCTAssertEqual(
+                DesktopReturnPage.start(entry.page, authorizationURL: entry.url, library: library), entry.start, entry.name
+            )
+        }
+    }
+
+    func testALibraryIsReturnedToOnlyWhereASignInIsSafe() throws {
+        for (address, origin) in [
+            ("https://Library.example.com:443/portal/", "https://library.example.com"),
+            ("https://192.0.2.10:7600", "https://192.0.2.10:7600"),
+            ("http://127.0.0.1:7600/", "http://127.0.0.1:7600"),
+            ("http://library.example.com", nil),
+        ] {
+            XCTAssertEqual(try DesktopReturnPage.origin(XCTUnwrap(URL(string: address))), origin, address)
         }
     }
 

@@ -64,7 +64,7 @@ internal fun SignInStepContent(
     widgetHost: WidgetHost?,
 ) {
     val context = LocalContext.current
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { signIn.readNow() }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { signIn.isInFront() }
     LaunchedEffect(signIn.opening) { signIn.opening?.let { signIn.show(it, context) } }
     Column(verticalArrangement = Arrangement.spacedBy(OmSpacing.lg)) {
         if (signIn.isReconnecting || signIn.isCodeWaiting) SetupNote(NoteTone.WARNING, text = stringResource(R.string.add_source_reconnecting))
@@ -110,10 +110,21 @@ private fun PageStep(signIn: SourceSignIn, page: SignInStep.Page, providerName: 
         if (signIn.comesBack) signIn.openPage() else browser.openWebPage(page.url)
     }
     SetupLead(stringResource(if (signIn.comesBack) R.string.add_source_comes_back else R.string.add_source_return_here))
-    if (page.acceptsPaste) {
-        var pastes by rememberSaveable { mutableStateOf(false) }
-        SetupFold(stringResource(R.string.add_source_not_back), pastes, { pastes = !pastes }) { PasteForm(signIn) }
+    if (page.acceptsPaste || signIn.otherWay != null) {
+        var isOpen by rememberSaveable { mutableStateOf(false) }
+        SetupFold(stringResource(R.string.add_source_not_back), isOpen, { isOpen = !isOpen }) {
+            if (page.acceptsPaste) PasteForm(signIn)
+            OtherWay(signIn)
+        }
     }
+}
+
+/** Starts the sign-in over on the next address the provider can send it back to, when there is one. */
+@Composable
+private fun OtherWay(signIn: SourceSignIn) {
+    if (signIn.otherWay == null) return
+    SetupLead(stringResource(R.string.add_source_other_way_body))
+    SetupQuietButton(stringResource(R.string.add_source_other_way), onClick = signIn::goAnotherWay)
 }
 
 /**
@@ -152,6 +163,7 @@ private fun LoopbackHandover(signIn: SourceSignIn, page: SignInStep.Page, machin
         GroupedSecondaryButton(stringResource(R.string.add_source_open_here)) { browser.openWebPage(page.url) }
         if (page.acceptsPaste) PasteForm(signIn)
     }
+    OtherWay(signIn)
 }
 
 /** Takes the address of the browser's last page, or the code in it. */

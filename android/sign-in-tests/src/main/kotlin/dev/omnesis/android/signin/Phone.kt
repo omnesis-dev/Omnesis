@@ -205,25 +205,27 @@ class Phone(private val gateway: JourneyGateway) {
     // The browser
 
     /**
-     * Waits for the provider's page, past whatever Chrome asks the first time it is opened. Chrome
-     * describes some of the pages it opens to other apps by their title alone, for as long as they
-     * are open; such a page is closed and opened again.
+     * Waits for the whole of the provider's page, past whatever Chrome asks the first time it is
+     * opened. Chrome can describe a page to other apps as it stood while its tab was opening, its
+     * title alone or without what comes last on it, for as long as the page is open; such a page is
+     * closed and opened again. "Decline" is the last thing on the page, so the page is whole with it.
      */
-    fun seeConsent(): UiObject2 {
+    fun seeConsent() {
         val approve = By.pkg(CHROME).text("Approve")
+        val decline = By.pkg(CHROME).text("Decline")
         val deadline = System.currentTimeMillis() + LONG_MS
         while (System.currentTimeMillis() < deadline) {
-            look(approve, 8_000)?.let { return it }
+            if (look(decline, 8_000) != null && device.hasObject(approve)) return
             for (text in listOf("Use without an account", "Accept & continue", "No thanks", "Got it")) {
                 device.findObject(By.pkg(CHROME).text(text))?.let { runCatching { it.click() } }
             }
-            if (device.hasObject(By.pkg(CHROME).text(PAGE_TITLE)) && !device.hasObject(approve)) {
-                Log.i("SignInReturnTest", "Chrome shows the page's title alone; opening it again")
+            if (device.hasObject(By.pkg(CHROME).text(PAGE_TITLE)) && !device.hasObject(decline)) {
+                Log.i("SignInReturnTest", "Chrome describes a part of the page alone; opening it again: ${texts()}")
                 leavePage()
                 tap(OPEN)
             }
         }
-        error("the provider's page never appeared; on screen: ${texts()}")
+        error("the provider's page never appeared whole; on screen: ${texts()}")
     }
 
     fun tapOnPage(text: String) {

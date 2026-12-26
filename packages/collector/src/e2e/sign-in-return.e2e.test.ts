@@ -16,10 +16,15 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { chromium, type Browser, type BrowserContext, type Page } from "playwright";
+import { chromium, type Browser, type BrowserContext, type Locator, type Page } from "playwright";
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import { GatewayWsClient, HttpGatewayClient } from "@omnesis/gateway-client";
-import { DEFAULT_SIGN_IN_PAGE, readProviderCredentials } from "@omnesis/core";
+import {
+  DEFAULT_SIGN_IN_PAGE,
+  readProviderCredentials,
+  RETURN_ADDRESSES_FIELD,
+  WORKED_ADDRESSES_FIELD,
+} from "@omnesis/core";
 import googleActivityDefinition from "@omnesis/provider-google-activity";
 import googleDefinition from "@omnesis/provider-google";
 import notionDefinition from "@omnesis/provider-notion";
@@ -34,6 +39,18 @@ import { FakeOAuthProvider, signInPageFile, type FakeAnswer } from "./fake-oauth
 import { MultiCollectorHarness, waitForCondition } from "./multi-collector-harness.js";
 import type { AddressInfo } from "node:net";
 import type { CollectorInternalConfig } from "../internal-config.js";
+
+/** What the setup guides of these providers have their users register, in one saved value. */
+const shownAddresses = async (
+  call: <T>(path: string) => Promise<T>,
+  fileKey: string,
+): Promise<string> => {
+  const { items } = await call<{
+    items: Array<{ fileKey: string; spec: { fields: Array<{ name: string; default?: string }> } }>;
+  }>("/admin/credentials");
+  const { fields } = items.find((item) => item.fileKey === fileKey)!.spec;
+  return fields.find(({ name }) => name === RETURN_ADDRESSES_FIELD)!.default!;
+};
 
 const DEFINITIONS = [
   googleDefinition,
@@ -75,14 +92,12 @@ const CREDENTIALS = {
     client_id: "555011-fictional.apps.googleusercontent.com",
     client_secret: "GOCSPX-fictional_secret_000000001",
   },
-  /** Google lets this kind of client end a sign-in on `localhost` only. */
-  desktop: {
-    client_id: "555012-fictional.apps.googleusercontent.com",
-    client_secret: "GOCSPX-fictional_secret_000000002",
-  },
   notion: { client_id: "fictional-integration", client_secret: "secret_fictional" },
   strava: { client_id: "555010", client_secret: "ab".repeat(20) },
 };
+
+/** What is registered with each provider now. A test adds to it, as a user does in the console. */
+const registered: Record<string, string[]> = {};
 
 /** The providers, by the host their sign-in page is on. */
 function makeProviders() {
@@ -90,7 +105,7 @@ function makeProviders() {
   const client = (key: keyof typeof CREDENTIALS, ...redirectUris: string[]) => ({
     id: CREDENTIALS[key].client_id,
     secret: CREDENTIALS[key].client_secret,
-    redirectUris,
+    redirectUris: (registered[key] = redirectUris),
   });
   const now = Math.floor(Date.now() / 1000);
   return {
@@ -98,7 +113,6 @@ function makeProviders() {
       [
         client("google", "http://localhost:3000/oauth2callback", page),
         client("google-activity", "http://localhost:3004/oauth2callback", page),
-        client("desktop", "http://localhost:3000/oauth2callback"),
       ],
       { refresh_token_expires_in: 180 * 86_400 },
     ),
@@ -203,12 +217,27 @@ describe.skipIf(!browserAvailable)("a sign-in brought back to the portal", () =>
     return (await res.json()) as T;
   };
   const configDir = () => join(scratch, "collector-config");
-  const saveCredentials = (fileKey: keyof typeof CREDENTIALS, signInPage?: string) =>
+  /** Saves what the guide would, or only the keys as an older collector did. */
+  const saveCredentials = async (
+    fileKey: keyof typeof CREDENTIALS,
+    { list = true }: { list?: boolean } = {},
+  ) =>
     call(`/admin/credentials/${fileKey}`, {
       method: "POST",
       body: JSON.stringify({
-        fields: { ...CREDENTIALS[fileKey], ...(signInPage ? { sign_in_page: signInPage } : {}) },
+        fields: {
+          ...CREDENTIALS[fileKey],
+          ...(list ? { [RETURN_ADDRESSES_FIELD]: await shownAddresses(call, fileKey) } : {}),
+        },
       }),
+    });
+  /** The address the portal is open on when away, as the owner's own domain. */
+  const awayOrigin = () => originIn(away);
+  const awayReturn = () => `${awayOrigin()}/oauth/callback`;
+  const setDomain = (publicBaseUrl: string) =>
+    call("/admin/config", {
+      method: "PATCH",
+      body: JSON.stringify({ gateway: { publicBaseUrl } }),
     });
   const sourceIds = async () =>
     (await call<{ items: Array<{ id: string }> }>("/admin/sources")).items.map(({ id }) => id);
@@ -410,7 +439,7 @@ describe.skipIf(!browserAvailable)("a sign-in brought back to the portal", () =>
   ] as const)(
     "%s comes back through the sign-in page, and again when signed in anew",
     async (type, fileKey, sourceId) => {
-      await saveCredentials(fileKey, DEFAULT_SIGN_IN_PAGE);
+      await saveCredentials(fileKey);
       const portal = await openPortal(await profile(away));
       await startAdding(portal, type);
       const tab = await signIn(portal);
@@ -439,7 +468,7 @@ describe.skipIf(!browserAvailable)("a sign-in brought back to the portal", () =>
   );
 
   test("Google Activity comes back through the sign-in page", async () => {
-    await saveCredentials("google-activity", DEFAULT_SIGN_IN_PAGE);
+    await saveCredentials("google-activity");
     const type = DESCRIPTORS.find((d) => d.provider.id === "google-activity")!.id;
     const portal = await openPortal(await profile(away));
     await startAdding(portal, type);
@@ -452,7 +481,7 @@ describe.skipIf(!browserAvailable)("a sign-in brought back to the portal", () =>
   });
 
   test("declining at the provider says so in the portal and adds nothing", async () => {
-    await saveCredentials("google", DEFAULT_SIGN_IN_PAGE);
+    await saveCredentials("google");
     const before = await sourceIds();
     const portal = await openPortal(await profile(away));
     await startAdding(portal, "google-calendar");
@@ -464,7 +493,7 @@ describe.skipIf(!browserAvailable)("a sign-in brought back to the portal", () =>
   });
 
   test("finished in another browser, the page gives an address to paste", async () => {
-    await saveCredentials("google", DEFAULT_SIGN_IN_PAGE);
+    await saveCredentials("google");
     const portal = await openPortal(await profile(away));
     await startAdding(portal, "google-drive");
     const link = await portal
@@ -482,8 +511,45 @@ describe.skipIf(!browserAvailable)("a sign-in brought back to the portal", () =>
     await expectAdded(`google-drive:${GOOGLE_ACCOUNT}`);
   });
 
+  test("where the browser blocks site storage, the page says so and the other way works", async () => {
+    await saveCredentials("google");
+    const { exchanges } = providers["accounts.google.com"];
+    const before = exchanges.length;
+    const context = await profile(away);
+    await context.addInitScript((origin) => {
+      if (location.origin !== origin) return;
+      Object.defineProperty(window, "localStorage", {
+        get() {
+          throw new DOMException("The operation is insecure.", "SecurityError");
+        },
+      });
+    }, new URL(DEFAULT_SIGN_IN_PAGE).origin);
+    const portal = await openPortal(context);
+    await startAdding(portal, "google-calendar");
+    const tab = await signIn(portal);
+    await tab.locator("#no-storage").waitFor();
+    // Blocked only on the way back, the page still hands over the address to paste.
+    const link = await portal
+      .getByRole("link", { name: "Sign in", exact: true })
+      .getAttribute("href");
+    await tab.goto(new URLSearchParams(new URL(link!).hash.slice(1)).get("next")!);
+    await tab.locator("#approve").click();
+    await tab.locator("#lost").waitFor();
+    expect(await tab.locator("#address").inputValue()).toMatch(/[?&]code=/);
+
+    await portal.getByText("It did not come back?").click();
+    await portal.getByRole("button", { name: "Sign in another way" }).click();
+    expect(await pasteFromHere(portal)).toContain("http://localhost:3000/oauth2callback?");
+    await waitForCondition(
+      () => Promise.resolve(exchanges.length > before),
+      20_000,
+      "the pasted code was exchanged",
+    );
+    expect(exchanges.at(-1)).toMatchObject({ status: 200 });
+  });
+
   test("with the page down, the other way pastes the localhost address", async () => {
-    await saveCredentials("strava", DEFAULT_SIGN_IN_PAGE);
+    await saveCredentials("strava");
     const { exchanges } = providers["www.strava.com"];
     const before = exchanges.length;
     const portal = await openPortal(await profile(away, { page: false }));
@@ -501,61 +567,23 @@ describe.skipIf(!browserAvailable)("a sign-in brought back to the portal", () =>
     expect(exchanges.at(-1)).toMatchObject({ status: 200 });
   });
 
-  test("credentials saved without the page gain it in place and keep the secret", async () => {
-    await saveCredentials("notion");
+  test("credentials saved before there was a list keep ending on localhost", async () => {
+    await saveCredentials("notion", { list: false });
     const portal = await openPortal(await profile(away));
     await startAdding(portal, "notion-databases");
-    await portal.getByText("Make this sign-in come back by itself").click();
-    await portal.getByRole("button", { name: "I added it, sign in again" }).click();
-    const tab = await signIn(portal);
-    await tab.locator("#approve").click();
+    expect(await pasteFromHere(portal)).toContain("http://localhost:3002/oauth2callback?");
     await expectAdded(`notion-databases:${NOTION_WORKSPACE}`);
-    expect(await readProviderCredentials("notion", configDir())).toEqual({
-      ...CREDENTIALS.notion,
-      sign_in_page: DEFAULT_SIGN_IN_PAGE,
-    });
+    expect(await readProviderCredentials("notion", configDir())).toEqual(CREDENTIALS.notion);
   });
 
-  test("a Google client that cannot take the page goes back to localhost, or is replaced", async () => {
-    await call("/admin/credentials/google", {
-      method: "POST",
-      body: JSON.stringify({ fields: CREDENTIALS.desktop }),
-    });
-    const portal = await openPortal(await profile(away));
-    await startAdding(portal, "google-calendar");
-    const offer = portal.getByText("Make this sign-in come back by itself");
-    await offer.click();
-    await portal.getByRole("button", { name: "I added it, sign in again" }).click();
-    const refused = await signIn(portal);
-    await refused.getByText("redirect_uri_mismatch").waitFor();
-    await portal.getByText("It did not come back?").click();
-    await portal.getByRole("button", { name: "Sign in another way" }).click();
-    await portal.getByText("Continue here anyway").waitFor();
-    expect(await readProviderCredentials("google", configDir())).toEqual(CREDENTIALS.desktop);
-
-    // Through the page again, this time with a client that lists it.
-    await portal.getByRole("button", { name: "Cancel" }).click();
-    await startAdding(portal, "google-calendar");
-    await offer.click();
-    await portal.getByLabel("Client ID").fill(CREDENTIALS.google.client_id);
-    await portal.getByLabel("Client secret").fill(CREDENTIALS.google.client_secret);
-    await portal.getByRole("button", { name: "I added it, sign in again" }).click();
-    const tab = await signIn(portal);
-    await tab.locator("#approve").click();
-    await expectAdded(`google-calendar:${GOOGLE_ACCOUNT}`);
-    expect(await readProviderCredentials("google", configDir())).toEqual({
-      ...CREDENTIALS.google,
-      sign_in_page: DEFAULT_SIGN_IN_PAGE,
-    });
-  }, 60_000);
-
   test.each([
-    ["outlook-email", undefined, `outlook-email:${OUTLOOK_ACCOUNT}`],
-    ["google-contacts", "google", `google-contacts:${GOOGLE_ACCOUNT}`],
+    ["outlook-email", undefined, false, `outlook-email:${OUTLOOK_ACCOUNT}`],
+    ["google-contacts", "google", false, `google-contacts:${GOOGLE_ACCOUNT}`],
+    ["google-calendar", "google", true, `google-calendar:${GOOGLE_ACCOUNT}`],
   ] as const)(
-    "%s ends on localhost in a browser on the collector's computer",
-    async (type, fileKey, sourceId) => {
-      if (fileKey) await saveCredentials(fileKey);
+    "%s ends on localhost in a browser on the collector's computer (page registered: %s, %s)",
+    async (type, fileKey, list, sourceId) => {
+      if (fileKey) await saveCredentials(fileKey, { list });
       const portal = await openPortal(await profile(here));
       await startAdding(portal, type);
       const link = portal.locator(".add-source-auth-url-row a");
@@ -573,7 +601,7 @@ describe.skipIf(!browserAvailable)("a sign-in brought back to the portal", () =>
   });
 
   test("a client that cannot open the page is sent to localhost as before", async () => {
-    await saveCredentials("notion", DEFAULT_SIGN_IN_PAGE);
+    await saveCredentials("notion");
     const { flowId } = await call<{ flowId: string }>("/admin/auth-flows", {
       method: "POST",
       body: JSON.stringify({ sourceType: "notion-pages", renders: ["redirect"] }),
@@ -594,5 +622,127 @@ describe.skipIf(!browserAvailable)("a sign-in brought back to the portal", () =>
       "http://localhost:3002/oauth2callback",
     );
     await call(`/admin/auth-flows/${flowId}/cancel`, { method: "POST" });
+  });
+
+  describe("with an address of its own", () => {
+    beforeAll(() => setDomain(awayOrigin()));
+
+    /** Goes through the guide the portal shows, and answers the text of its steps. */
+    async function throughGuide(
+      portal: Page,
+      keys: { client_id: string; client_secret: string },
+      onStep: (dialog: Locator) => Promise<void> = async () => {},
+    ): Promise<string> {
+      const dialog = portal.getByRole("dialog");
+      const primary = dialog.locator(".creds-wizard-btn-primary");
+      await primary.click();
+      let text = "";
+      while (!(await dialog.locator("form").isVisible())) {
+        await onStep(dialog);
+        text += await dialog.locator(".creds-wizard-body").innerText();
+        await primary.click();
+      }
+      const inputs = dialog.locator("form input");
+      expect(await inputs.count()).toBe(2);
+      await inputs.nth(0).fill(keys.client_id);
+      await inputs.nth(1).fill(keys.client_secret);
+      await primary.click();
+      await dialog.waitFor({ state: "detached" });
+      return text;
+    }
+    const forget = (fileKey: string) => call(`/admin/credentials/${fileKey}`, { method: "DELETE" });
+
+    /** Opens the add page of a source whose provider has no keys yet, up to its guide. */
+    async function openGuide(portal: Page, type: string): Promise<void> {
+      await portal.goto(`${originOf(portal)}/portal/sources/add/${type}`);
+      const another = portal.getByText(/^\+ Connect a different/);
+      const dialog = portal.getByRole("dialog");
+      await another.or(dialog).first().waitFor();
+      if (await another.isVisible()) await another.click({ timeout: 2_000 }).catch(() => {});
+      await dialog.waitFor();
+    }
+
+    test("the guide lists every address, and the sign-in ends on the gateway", async () => {
+      await forget("notion");
+      const portal = await openPortal(await profile(away));
+      await openGuide(portal, "notion-pages");
+      const steps = await throughGuide(portal, CREDENTIALS.notion);
+      const list = ["http://localhost:3002/oauth2callback", awayReturn(), DEFAULT_SIGN_IN_PAGE];
+      for (const address of list) expect(steps).toContain(address);
+      registered.notion!.push(awayReturn());
+      expect(await readProviderCredentials("notion", configDir())).toEqual({
+        ...CREDENTIALS.notion,
+        [RETURN_ADDRESSES_FIELD]: list.join(" "),
+      });
+
+      const tab = await signIn(portal);
+      expect(new URL(tab.url()).searchParams.get("redirect_uri")).toBe(awayReturn());
+      await tab.locator("#approve").click();
+      await tab.waitForURL(`${awayReturn()}?**`);
+      await expect
+        .poll(async () => (await readProviderCredentials("notion", configDir()))!)
+        .toMatchObject({ [WORKED_ADDRESSES_FIELD]: awayReturn() });
+    });
+
+    test("Strava's one domain is chosen in the guide", async () => {
+      await forget("strava");
+      const portal = await openPortal(await profile(away));
+      await openGuide(portal, "strava-activities");
+      let offered: string[] = [];
+      const steps = await throughGuide(portal, CREDENTIALS.strava, async (dialog) => {
+        const select = dialog.locator("select");
+        if (!(await select.isVisible())) return;
+        expect(await select.inputValue()).toBe(GATEWAY_NAME);
+        offered = await select
+          .locator("option")
+          .evaluateAll((all) => all.map((option) => (option as HTMLOptionElement).value));
+        await select.selectOption("signin.omnesis.app");
+      });
+      expect(offered).toEqual([GATEWAY_NAME, "signin.omnesis.app", "localhost"]);
+      expect(steps).toContain("signin.omnesis.app");
+      expect(await readProviderCredentials("strava", configDir())).toEqual({
+        ...CREDENTIALS.strava,
+        [RETURN_ADDRESSES_FIELD]: "signin.omnesis.app",
+      });
+      const tab = await signIn(portal);
+      await tab.locator("#approve").click();
+      await tab.waitForURL(`${awayReturn()}?**`);
+    });
+
+    test("an address the provider refuses is left for the next, which is then remembered", async () => {
+      await saveCredentials("google");
+      const portal = await openPortal(await profile(away));
+      await startAdding(portal, "google-contacts");
+      // Never added in the provider's console, although it was on the list.
+      const refused = await signIn(portal);
+      await refused.getByText("redirect_uri_mismatch").waitFor();
+      await portal.getByText("It did not come back?").click();
+      await portal.getByRole("button", { name: "Sign in another way" }).click();
+      const tab = await signIn(portal);
+      await tab.locator("#approve").click();
+      await tab.waitForURL(`${awayReturn()}?**`);
+      await expect
+        .poll(async () => (await readProviderCredentials("google", configDir()))!)
+        .toMatchObject({ [WORKED_ADDRESSES_FIELD]: DEFAULT_SIGN_IN_PAGE });
+
+      await startAdding(portal, "google-drive");
+      const link = portal.getByRole("link", { name: "Sign in", exact: true });
+      expect(await link.getAttribute("href")).toContain(
+        new URL("start", DEFAULT_SIGN_IN_PAGE).href,
+      );
+    });
+
+    test("an address the gateway no longer has is passed over by itself", async () => {
+      await saveCredentials("strava");
+      await setDomain("https://moved.example.com");
+      try {
+        const portal = await openPortal(await profile(away));
+        await startAdding(portal, "strava-activities");
+        // Strava took the old name, so only localhost is left.
+        expect(await pasteFromHere(portal)).toContain("http://localhost:3003/oauth2callback?");
+      } finally {
+        await setDomain(awayOrigin());
+      }
+    });
   });
 });

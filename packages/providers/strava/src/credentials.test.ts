@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, test, expect, beforeEach, afterEach } from "vitest";
-import { isMissingCredentialsError } from "@omnesis/core";
+import { isMissingCredentialsError, serializeCredentialsSpec, stepChoice } from "@omnesis/core";
 import { buildAuthorizeUrl, loadClientCredentials, parseOAuthCallbackUrl } from "./provider.js";
 import { stravaCredentialsSpec } from "./credentials-spec.js";
 
@@ -64,11 +64,7 @@ describe("stravaCredentialsSpec", () => {
   test("required, fileKey strava, two fields", () => {
     expect(stravaCredentialsSpec.required).toBe(true);
     expect(stravaCredentialsSpec.fileKey).toBe("strava");
-    expect(stravaCredentialsSpec.fields.map((f) => f.name)).toEqual([
-      "client_id",
-      "client_secret",
-      "sign_in_page",
-    ]);
+    expect(stravaCredentialsSpec.fields.map((f) => f.name)).toEqual(["client_id", "client_secret"]);
   });
 
   test("client_id pattern accepts numeric strings", () => {
@@ -104,14 +100,16 @@ describe("stravaCredentialsSpec", () => {
     expect(why).toMatch(/\bten\b/);
   });
 
-  test("the callback domain step names the sign-in page, and a gateway's public address instead", () => {
-    // A sign-in the gateway catches lands on its public host, and Strava only
-    // redirects inside the app's callback domain — `localhost` alone breaks it.
-    const step = stravaCredentialsSpec.wizard.steps.find((s) => s.body.includes("Callback"));
-    expect(step?.body).toContain("gateway.publicBaseUrl");
-    expect(step?.body).toContain("host name");
-    expect(step?.body).toMatch(/Enter `signin\.omnesis\.app`/);
-    expect(step?.body).not.toContain("`localhost`");
+  test("the callback domain step takes the domain chosen on it", () => {
+    // Strava redirects inside the app's one callback domain, and to localhost besides.
+    const spec = serializeCredentialsSpec(stravaCredentialsSpec);
+    const step = spec.wizard.steps.find((s) => s.body.includes("Callback"))!;
+    expect(stepChoice(step, spec.fields)?.options.map(({ value }) => value)).toEqual([
+      "signin.omnesis.app",
+      "localhost",
+    ]);
+    expect(step.body).toMatch(/Domain\*\*: `signin\.omnesis\.app`/);
+    expect(step.body).not.toMatch(/\{\w+\}/);
   });
 });
 

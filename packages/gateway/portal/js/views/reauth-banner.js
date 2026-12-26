@@ -283,7 +283,7 @@ function ReauthModal({ group, descriptors, descLoadError, providerName, onClose,
     return () => { cancelled = true; };
   }, [group.deviceId, group.deviceName]);
 
-  const { authState, start, startWithoutPage, startWithNewPage, cancel, reset } = useAuthFlow({
+  const { authState, start, startAnotherWay, cancel, reset } = useAuthFlow({
     deviceId: group.deviceId,
     onAccount: async (accountId, accountIds) => {
       // The user might have signed in to a DIFFERENT account in the
@@ -392,7 +392,7 @@ function ReauthModal({ group, descriptors, descLoadError, providerName, onClose,
               : !descriptor
                 ? html`<${Loading} variant="detail" count=${2} label=${t("content.reauth.loading")} />`
               : phase === "auth"
-                ? html`<${AuthStep} descriptor=${descriptor} state=${authState} collectorName=${deviceName} onOtherWay=${startWithoutPage} onNewPage=${startWithNewPage} onCancel=${handleClose} />`
+                ? html`<${AuthStep} descriptor=${descriptor} state=${authState} collectorName=${deviceName} onOtherWay=${startAnotherWay} onCancel=${handleClose} />`
                 : phase === "finalizing"
                   ? html`<div class="add-source-loading">${t("content.reauth.refreshingSources")}</div>`
                   : phase === "done"

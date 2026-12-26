@@ -679,9 +679,11 @@ export {
   expandGatewayOriginToken,
   publicBaseUrlFromAdminConfig,
   expandSpecTokens,
+  stepBody,
+  stepChoice,
 } from "./credentials-tokens.js";
 export * from "./sign-in-return.js";
-export { signInPageField } from "./credentials.js";
+export * from "./return-addresses.js";
 
 export {
   OMNESIS_SECRET_SERVICE,

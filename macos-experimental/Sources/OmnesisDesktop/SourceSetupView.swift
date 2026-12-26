@@ -72,7 +72,8 @@ struct SourceSetupView: View {
                 if flow.complete {
                     completed
                 } else {
-                    if flow.advertisedHosts.count > 1, flow.canChooseHost, flow.auth == nil, !flow.descriptor.hasCompanionGuide {
+                    if flow.advertisedHosts.count > 1, flow.canChooseHost, flow.auth == nil, !flow.isChangingWay,
+                       !flow.descriptor.hasCompanionGuide {
                         hostPicker
                     }
                     step
@@ -135,6 +136,8 @@ struct SourceSetupView: View {
             SourceCredentialsView(flow: flow)
         } else if let auth = flow.auth {
             SourceSignInStep(flow: flow, auth: auth)
+        } else if flow.isChangingWay {
+            DesktopLoadingRows(count: 2)
         } else if !flow.accounts.isEmpty {
             accountChooser
         } else {
@@ -347,6 +350,13 @@ struct SourceSignInStep: View {
             guard openedAt != nil, !redirectStalled else { return }
             do { try await Task.sleep(for: Self.redirectPatience) } catch { return }
             redirectStalled = true
+            if flow.hasAnotherWay { showingPaste = true }
+        }
+        .task(id: auth.pendingChallenge?.id) {
+            guard flow.opensNextPage, let pending = auth.pendingChallenge else { return }
+            flow.opensNextPage = false
+            guard pending.challenge.kind == "redirect", let url = pending.challenge.url, !endsElsewhere(pending, url: url) else { return }
+            open(url)
         }
     }
 
@@ -385,9 +395,10 @@ struct SourceSignInStep: View {
     @ViewBuilder private func redirectView(_ pending: AuthSnapshot.Pending, url: URL) -> some View {
         let challenge = pending.challenge
         let provider = flow.descriptor.provider?.name ?? flow.descriptor.name
-        let catches = pending.expectsAnswer && challenge.via == "loopback" && flow.catchesReturn(of: url)
-        let elsewhere = challenge.via == "loopback" && flow.deviceId != flow.api.connection.collectorDeviceId && !catches
-        let askForLink = pending.expectsAnswer && !catches && (elsewhere || redirectStalled)
+        let catches = catches(pending, url: url)
+        let elsewhere = endsElsewhere(pending, url: url)
+        let another = flow.hasAnotherWay
+        let askForLink = pending.expectsAnswer && !catches && (elsewhere || (redirectStalled && !another))
         SourceFieldGroup {
             Text(challenge.title).font(DesktopDesignTokens.Typography.body.weight(.semibold))
             if let instructions = challenge.instructions {
@@ -408,7 +419,9 @@ struct SourceSignInStep: View {
                 reopen(url)
             }
         }
-        if catches, openedAt != nil { quietPaste { addressField } }
+        if catches || another, !elsewhere, openedAt != nil {
+            quietPaste(accepts: pending.expectsAnswer) { addressField }
+        }
         if elsewhere || askForLink {
             SourceFieldGroup {
                 Text(elsewhere ? "Continue here anyway" : "Did your browser show an error page?")
@@ -426,6 +439,27 @@ struct SourceSignInStep: View {
                 if askForLink { addressField }
             }
         }
+        if elsewhere, another { anotherWay }
+    }
+
+    /// Whether this Mac listens for the end of the sign-in at `url`.
+    private func catches(_ pending: AuthSnapshot.Pending, url: URL) -> Bool {
+        pending.expectsAnswer && pending.challenge.via == "loopback" && flow.catchesReturn(of: url)
+    }
+
+    /// Whether the last page of the sign-in at `url` only loads on another computer.
+    private func endsElsewhere(_ pending: AuthSnapshot.Pending, url: URL) -> Bool {
+        pending.challenge.via == "loopback" && flow.deviceId != flow.api.connection.collectorDeviceId && !catches(pending, url: url)
+    }
+
+    private var anotherWay: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("If the page does not open, or the provider refuses the sign-in, try another way.")
+                .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Button("Sign in another way") { Task { await flow.signInAnotherWay() } }.buttonStyle(.link).disabled(flow.busy)
+                .accessibilityIdentifier("source-auth-another-way")
+        }
     }
 
     private func reopen(_ url: URL) -> some View {
@@ -435,10 +469,10 @@ struct SourceSignInStep: View {
 
     /// The way out when this Mac waits for the browser and it does not come back, folded away until
     /// someone looks for it.
-    @ViewBuilder private func quietPaste(@ViewBuilder _ field: @escaping () -> some View) -> some View {
+    @ViewBuilder private func quietPaste(accepts: Bool = true, @ViewBuilder _ field: @escaping () -> some View) -> some View {
         Button("It didn’t come back?") { showingPaste.toggle() }.buttonStyle(.link)
             .accessibilityIdentifier("source-auth-paste-instead")
-        if showingPaste {
+        if showingPaste, accepts {
             SourceFieldGroup {
                 Text(
                     "Copy the whole address of the last page from your browser’s address bar, even if that page didn’t load, and paste it here."
@@ -448,6 +482,7 @@ struct SourceSignInStep: View {
                 field()
             }
         }
+        if showingPaste, flow.hasAnotherWay { anotherWay }
     }
 
     /// A sign-in whose last page only loads on the computer that collects this source: the link goes
@@ -495,8 +530,7 @@ struct SourceSignInStep: View {
 
     private func open(_ url: URL) {
         Task {
-            await flow.catchReturn(of: url)
-            guard flow.auth != nil, store.openBrowser(url) else { return }
+            guard await flow.openSignIn(at: url, in: { store.openBrowser($0) }) else { return }
             openedAt = Date()
             redirectStalled = false
         }

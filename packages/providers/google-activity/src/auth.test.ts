@@ -30,7 +30,7 @@ function scriptedSession(options: {
   accountId?: string;
   supplied?: Record<string, string>;
   canShow?: boolean;
-  signInPage?: boolean;
+  returnTo?: AuthSession["returnTo"];
   answer: Answer;
 }) {
   const asked: AskableChallenge[] = [];
@@ -39,7 +39,7 @@ function scriptedSession(options: {
     reason: options.accountId ? "reauthenticate" : "connect",
     flowId: "flow-1",
     accountId: options.accountId,
-    signInPage: options.signInPage,
+    returnTo: options.returnTo,
     supplied: options.supplied ?? {},
     host: {
       log: createLogger("test:google-activity"),
@@ -99,30 +99,33 @@ async function failureOf(run: Promise<unknown>): Promise<AuthFailure> {
   return failure as AuthFailure;
 }
 
-test.each([true, false])(
-  "a client registered with the sign-in page uses its two addresses (page: %s)",
-  async (signInPage) => {
-    const configDir = tempDir();
-    const page = "https://signin.example.com/return";
-    await writeClient(configDir, { sign_in_page: page });
-    const google = new FakeGoogle();
-    granting(google, resourceScope("search"));
-    const { session, asked } = scriptedSession({ configDir, signInPage, answer: byHand });
+const PAGE = "https://signin.example.com/return";
+const GATEWAY_RETURN = "https://gateway.example.net/oauth/callback";
 
-    await authenticateWith(session, { fetch: google.fetch });
+test.each([
+  { returnTo: { via: "page", page: PAGE } as const, address: PAGE },
+  { returnTo: { via: "gateway", redirectUri: GATEWAY_RETURN } as const, address: GATEWAY_RETURN },
+  { returnTo: { via: "loopback" } as const, address: "http://localhost:3004/oauth2callback" },
+])("ends where the host chose: $address", async ({ returnTo, address }) => {
+  const configDir = tempDir();
+  await writeClient(configDir);
+  const google = new FakeGoogle();
+  granting(google, resourceScope("search"));
+  const { session, asked } = scriptedSession({ configDir, returnTo, answer: byHand });
 
-    const redirect = asked.find((challenge) => challenge.kind === "redirect");
-    expect(redirect).toMatchObject(signInPage ? { via: "page", page } : { via: "loopback" });
-    const { searchParams } = new URL((redirect as { url: string }).url);
-    const redirectUri = signInPage ? page : "http://localhost:3004/oauth2callback";
-    expect(searchParams.get("redirect_uri")).toBe(redirectUri);
-    if (signInPage) expect(searchParams.get("state")).toBe("flow-1");
-    const exchange = google.calls.find(({ body }) => String(body).includes("authorization_code"));
-    const form = new URLSearchParams(String(exchange?.body));
-    expect(form.get("redirect_uri")).toBe(redirectUri);
-    expect(form.get("code_verifier")).toMatch(/^[\w-]{43}$/);
-  },
-);
+  await authenticateWith(session, { fetch: google.fetch });
+
+  const redirect = asked.find((challenge) => challenge.kind === "redirect");
+  expect(redirect).toMatchObject({ via: returnTo.via });
+  const { searchParams } = new URL((redirect as { url: string }).url);
+  expect(searchParams.get("redirect_uri")).toBe(address);
+  // The gateway finds the sign-in by this id.
+  if (returnTo.via !== "loopback") expect(searchParams.get("state")).toBe("flow-1");
+  const exchange = google.calls.find(({ body }) => String(body).includes("authorization_code"));
+  const form = new URLSearchParams(String(exchange?.body));
+  expect(form.get("redirect_uri")).toBe(address);
+  expect(form.get("code_verifier")).toMatch(/^[\w-]{43}$/);
+});
 
 test("connects an account with the products and end date Google granted", async () => {
   const configDir = tempDir();

@@ -728,6 +728,14 @@ extension AddSourceCopy {
         NSLocalizedString("The page was closed before the sign-in came back. You can open it again.", comment: "")
     }
 
+    static var anotherWay: String {
+        NSLocalizedString("Sign in another way", comment: "")
+    }
+
+    static var anotherWayWhen: String {
+        NSLocalizedString("If the page does not open, or the provider refuses the sign-in, try another way.", comment: "")
+    }
+
     static var openAgain: String {
         NSLocalizedString("Open again", comment: "")
     }

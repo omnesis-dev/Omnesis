@@ -28,6 +28,7 @@ import {
   DEFAULT_CONFIG_DIR,
   hasBrokerBinding,
   MissingCredentialsError,
+  returnName,
   signInEnd,
   readBrokerBinding,
   readProviderCredentials,
@@ -133,8 +134,6 @@ export interface ClientCredentials {
   client_id: string;
   client_secret: string;
   redirect_uri?: string;
-  /** The sign-in page this client lists among its redirect addresses. */
-  sign_in_page?: string;
 }
 
 /**
@@ -161,7 +160,6 @@ export async function loadClientCredentials(configDir?: string): Promise<ClientC
     client_id: fields.client_id,
     client_secret: fields.client_secret,
     redirect_uri: fields.redirect_uri,
-    sign_in_page: fields.sign_in_page,
   };
 }
 
@@ -349,11 +347,13 @@ export async function authenticateWith(
   // this flow. Thrown as the real class: the host routes it to the wizard
   // that collects a client id and secret, which no failure code can ask for.
   const creds = await loadClientCredentials(configDir);
-  const end = signInEnd({ signInPage: session.signInPage }, creds.sign_in_page);
+  // Without a list of registered addresses the client is one made for `localhost`,
+  // so the gateway's own address is not offered to it.
+  const end = signInEnd({ returnTo: session.returnTo });
   const redirectUri =
-    end.via === "page"
-      ? end.page
-      : (deps.redirectUri ?? creds.redirect_uri ?? DEFAULT_REDIRECT_URI);
+    end.via === "loopback"
+      ? (deps.redirectUri ?? creds.redirect_uri ?? DEFAULT_REDIRECT_URI)
+      : returnName(end);
   const oauth2Client = new google.auth.OAuth2(creds.client_id, creds.client_secret, redirectUri);
 
   // `session.supplied` is deliberately not read. It carries the source
@@ -362,9 +362,9 @@ export async function authenticateWith(
   // parameters, and its credentials spec is shared across accounts rather than
   // `perAccount`, so the host sends nothing. A bridge here could not fire.
   const reauthAccountId = session.accountId;
-  // The gateway finds the sign-in a page returns by its flow id.
-  const state = end.via === "page" ? session.flowId : randomUUID();
-  // The code crosses the browser, and on the page route a public page. The
+  // The gateway finds the sign-in a browser brings back by its flow id.
+  const state = end.via === "loopback" ? randomUUID() : session.flowId;
+  // The code crosses the browser, and through the sign-in page a public one. The
   // verifier never leaves this process, so the code alone is worth nothing.
   const pkce = createPkcePair();
   const authUrl = new URL(
@@ -387,8 +387,11 @@ export async function authenticateWith(
   };
 
   let code: string;
-  if (end.via === "page") {
-    const answer = await session.ask({ ...challenge, via: "page", page: end.page });
+  if (end.via !== "loopback") {
+    const answer = await session.ask({
+      ...challenge,
+      ...(end.via === "page" ? { via: end.via, page: end.page } : { via: end.via }),
+    });
     assertMatchingState(answer.state, state);
     code = answer.code;
   } else {

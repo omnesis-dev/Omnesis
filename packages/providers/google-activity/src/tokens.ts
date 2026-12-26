@@ -27,8 +27,6 @@ export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>
 export interface ClientCredentials {
   clientId: string;
   clientSecret: string;
-  /** The sign-in page this client lists among its redirect addresses. */
-  signInPage?: string;
 }
 
 /** One approval on Google's screen, and the tokens that stand for it. */
@@ -102,7 +100,6 @@ export async function loadClientCredentials(configDir: string): Promise<ClientCr
   return {
     clientId: fields.client_id,
     clientSecret: fields.client_secret,
-    ...(fields.sign_in_page ? { signInPage: fields.sign_in_page } : {}),
   };
 }
 

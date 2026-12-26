@@ -1910,6 +1910,8 @@
     <string name="add_source_more_sources">その他のソース</string>
     <string name="add_source_move_instead">別のコンピュータに移す</string>
     <string name="add_source_not_back">自動で戻りませんでしたか？</string>
+    <string name="add_source_other_way">別の方法でサインイン</string>
+    <string name="add_source_other_way_body">ページが開かない場合や、プロバイダーがサインインを拒否した場合は、別の方法をお試しください。</string>
     <string name="add_source_now_shared">別のコンピュータも%1$sを読み取れるようになりました。</string>
     <string name="source_detail_sync_now">今すぐ同期</string>
     <string name="source_detail_recent_items">最近の項目</string>

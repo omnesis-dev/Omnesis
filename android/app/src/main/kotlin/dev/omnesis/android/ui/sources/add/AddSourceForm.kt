@@ -104,7 +104,7 @@ data class AddSourceForm(
 
 /** What is wrong with the pasted credentials, by field name. */
 internal fun SourceCredentialsSpec.problems(values: Map<String, String>): Map<String, Words> = buildMap {
-    for (field in fields) {
+    for (field in shownFields) {
         val value = values[field.name].orEmpty().trim()
         if (value.isEmpty()) {
             put(field.name, words(R.string.add_source_param_required, field.label))

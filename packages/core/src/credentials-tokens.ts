@@ -97,3 +97,36 @@ export function expandSpecTokens(
     },
   };
 }
+
+/** The parts of a field and a step the two functions below read, as they arrive on the wire. */
+interface ChoiceField {
+  name: string;
+  default?: string | null;
+  options?: ReadonlyArray<{ value: string; label: string }> | null;
+}
+interface ChoiceStep {
+  body: string;
+  choose?: string | null;
+}
+
+/** The field the user settles on `step` by picking one of its options, if there is a choice. */
+export function stepChoice<F extends ChoiceField>(
+  step: ChoiceStep,
+  fields: readonly F[],
+): (F & { options: NonNullable<F["options"]> }) | undefined {
+  const field = fields.find(({ name }) => name === step.choose);
+  if (!field?.options || field.options.length < 2) return undefined;
+  return { ...field, options: field.options };
+}
+
+/** The text of `step`, with the value chosen on it in place of the suggested one. */
+export function stepBody(
+  step: ChoiceStep,
+  fields: readonly ChoiceField[],
+  values: Readonly<Record<string, string>>,
+): string {
+  const field = stepChoice(step, fields);
+  const chosen = field && values[field.name];
+  if (!chosen || !field.default) return step.body;
+  return step.body.replaceAll(`\`${field.default}\``, `\`${chosen}\``);
+}

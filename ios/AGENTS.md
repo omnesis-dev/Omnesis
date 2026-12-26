@@ -392,6 +392,9 @@ fixture's strict provider through the system's browser sheet. A provider that
 ends on `http://localhost:<port>` is caught by the app's own listener
 (`SignInCatcher`); the rules for what counts as a return (`SignInReturn`) run
 the vectors every client shares, `wire-fixtures/sign-in-return.json`.
+When that port is taken, or the person asks for another way, the app starts over
+with the challenge's `otherWay`; a sign-in that then ends on the gateway brings
+nothing back, and the record closes the sheet.
 Screenshots land in `/tmp/omnesis-snapshots/live-*.png`.
 
 ## Apple Health against the simulator's HealthKit

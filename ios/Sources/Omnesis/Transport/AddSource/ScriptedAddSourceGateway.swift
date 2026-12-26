@@ -98,7 +98,7 @@ final class ScriptedAddSourceGateway: AddSourceGateway, @unchecked Sendable {
         signInRequests.append(request)
         try call("start")
         whileStarting?()
-        return "flow-1"
+        return "flow-\(signInRequests.count)"
     }
 
     @MainActor

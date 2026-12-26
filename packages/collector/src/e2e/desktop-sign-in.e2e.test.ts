@@ -70,6 +70,8 @@ const pages = () => opened.ui.calls.filter(({ method }) => method === "openUrl")
 interface SignInPage {
   approve: string;
   decline: string;
+  /** The gateway the browser is handed on to, when the sign-in goes through the sign-in page. */
+  to: string | null;
 }
 
 /** Does `begin`, which opens the browser, and reads the page it opens. */
@@ -77,7 +79,9 @@ async function browserAfter(begin: () => Promise<void>): Promise<SignInPage> {
   const before = pages().length;
   await begin();
   await until("the browser", () => pages().length > before);
-  const url = String(pages().at(-1)!.params.url);
+  const address = String(pages().at(-1)!.params.url);
+  const carried = new URLSearchParams(new URL(address).hash.slice(1));
+  const url = carried.get("next") ?? address;
   const body = await new Promise<string>((resolve, reject) => {
     getSecure(url, { ca: authority }, (response) => {
       let text = "";
@@ -90,7 +94,7 @@ async function browserAfter(begin: () => Promise<void>): Promise<SignInPage> {
     if (!href) throw new Error(`The sign-in page has no ${id}.`);
     return href.replaceAll("&#38;", "&");
   };
-  return { approve: link("approve"), decline: link("decline") };
+  return { approve: link("approve"), decline: link("decline"), to: carried.get("to") };
 }
 
 const follow = async (address: string) => {
@@ -170,25 +174,57 @@ test("comes back by itself, after a decline and a cancelled try", async () => {
   expect(opened.ui.calls.some(({ method }) => method === "presentWindow")).toBe(true);
 }, 90_000);
 
-test("takes a pasted address when another program has the one it returns to", async () => {
+/** Runs `body` while another program has the address the sign-in returns to on this computer. */
+async function withAddressTaken(body: () => Promise<void>): Promise<void> {
   const { approve } = await browserAfter(() => press("source-setup-continue"));
   await press("source-cancel-sign-in");
   const { port, hostname } = new URL(approve);
   const other = createServer((_request, response) => response.end("another program"));
   await new Promise<void>((resolve) => other.listen(Number(port), hostname, resolve));
   try {
-    const page = await browserAfter(() => press("source-setup-continue"));
-    expect((await follow(page.approve)).body).toBe("another program");
-    await opened.ui.act("source-auth-answer", "change", approve);
-    await press("source-auth-submit");
-    await shown("source-auth-refused");
-    expect(await isAdded()).toBe(false);
-
-    await opened.ui.act("source-auth-answer", "change", page.approve);
-    await press("source-auth-submit");
-    await shown("source-setup-done");
-    expect(await isAdded()).toBe(true);
+    await body();
   } finally {
     await new Promise((resolve) => other.close(resolve));
   }
+}
+
+test(
+  "goes through the sign-in page when another program has the address",
+  () =>
+    withAddressTaken(async () => {
+      const page = await browserAfter(() => press("source-setup-continue"));
+      expect(page.approve.startsWith(computers.signInPage)).toBe(true);
+      expect(page.to).toBe(new URL(harness.gatewayUrl).origin);
+      // What the page does with the provider's answer: hand it to the gateway.
+      const landed = await follow(`${page.to}/oauth/callback${new URL(page.approve).search}`);
+      expect(landed.status).toBe(200);
+      await shown("source-setup-done");
+      expect(await isAdded()).toBe(true);
+    }),
+  90_000,
+);
+
+test("takes a pasted address for a browser that did not come back", async () => {
+  const cancelled = await browserAfter(() => press("source-setup-continue"));
+  await press("source-cancel-sign-in");
+  const page = await browserAfter(() => press("source-setup-continue"));
+  await opened.ui.act("source-auth-help", "toggle", true);
+  await opened.ui.act("source-auth-answer", "change", cancelled.approve);
+  await press("source-auth-submit");
+  await shown("source-auth-refused");
+  expect(await isAdded()).toBe(false);
+
+  await opened.ui.act("source-auth-answer", "change", page.approve);
+  await press("source-auth-submit");
+  await shown("source-setup-done");
+  expect(await isAdded()).toBe(true);
+}, 90_000);
+
+test("signs in another way when the owner asks for it", async () => {
+  await browserAfter(() => press("source-setup-continue"));
+  await opened.ui.act("source-auth-help", "toggle", true);
+  const page = await browserAfter(() => press("source-auth-other-way"));
+  expect(page.approve.startsWith(computers.signInPage)).toBe(true);
+  await follow(`${page.to}/oauth/callback${new URL(page.approve).search}`);
+  await shown("source-setup-done");
 }, 90_000);

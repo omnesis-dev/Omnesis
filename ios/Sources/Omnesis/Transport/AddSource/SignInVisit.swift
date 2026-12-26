@@ -13,7 +13,7 @@ protocol SignInBrowser: AnyObject {
     func close()
 }
 
-/// One sign-in's time in the browser: opens the page, and has what comes back
+/// One sign-in's time in the browser: opens its pages, and has what comes back
 /// before the browser closes.
 @MainActor
 @Observable
@@ -35,6 +35,10 @@ final class SignInVisit {
     @ObservationIgnored private let browser: SignInBrowser
     @ObservationIgnored private var route: SignInRoute?
     @ObservationIgnored private var catcher: SignInCatcher?
+    /// The last listener giving its address back.
+    @ObservationIgnored private var closing: Task<Void, Never>?
+    /// Counts the pages, so that nothing meant for one reaches the next.
+    @ObservationIgnored private var turn = 0
     @ObservationIgnored private var wasInBackground = false
     @ObservationIgnored private var isBusy = false
     @ObservationIgnored private var isOver = false
@@ -48,19 +52,17 @@ final class SignInVisit {
     /// when the address it returns to is taken on this phone.
     func open(_ route: SignInRoute) async -> Bool {
         guard !isBusy, !isOver, phase != .back, phase != .open else { return true }
+        let turn = turn
         isBusy = true
-        defer { isBusy = false }
+        defer { if turn == self.turn { isBusy = false } }
         self.route = route
         guard await listen() else { return false }
-        guard !isOver else { return true }
+        guard !isOver, turn == self.turn else { return true }
         phase = .open
-        let url = switch route {
-        case .caught(let url, _): url
-        case .throughPage(let start, _): start
-        }
         Task { [weak self, browser] in
-            guard let self, phase == .open, !isOver else { return }
-            let end = await browser.open(url)
+            guard let self, phase == .open, !isOver, turn == self.turn else { return }
+            let end = await browser.open(route.opening)
+            guard turn == self.turn else { return }
             if let end { receive(end, on: route) }
             if phase == .open { phase = .closed }
         }
@@ -69,21 +71,27 @@ final class SignInVisit {
 
     private func listen() async -> Bool {
         guard case .caught(_, let plan) = route else { return true }
-        await catcher?.close()
+        let turn = turn
+        let last = catcher
         catcher = nil
-        guard !isOver, phase != .back else { return true }
+        await last?.close()
+        await closing?.value
+        guard !isOver, phase != .back, turn == self.turn else { return true }
         let pages = SignInCatcher.Pages(
             done: .init(title: AddSourceCopy.pageDoneTitle, text: AddSourceCopy.pageDone),
             refused: .init(title: AddSourceCopy.pageRefusedTitle, text: AddSourceCopy.pageRefused)
         )
         let next = await SignInCatcher.listen(for: plan, pages: pages) { [weak self] back in
-            Task { @MainActor in self?.take(back) }
+            Task { @MainActor in
+                guard let self, turn == self.turn else { return }
+                self.take(back)
+            }
         }
-        if isOver {
+        guard !isOver, turn == self.turn else {
             await next?.close()
-        } else {
-            catcher = next
+            return true
         }
+        catcher = next
         return next != nil
     }
 
@@ -97,8 +105,9 @@ final class SignInVisit {
         guard wasInBackground else { return }
         wasInBackground = false
         guard catcher != nil, !isBusy else { return }
+        let turn = turn
         isBusy = true
-        defer { isBusy = false }
+        defer { if turn == self.turn { isBusy = false } }
         _ = await listen()
     }
 
@@ -115,6 +124,16 @@ final class SignInVisit {
         onReturn(back)
     }
 
+    /// Closes the page and stops waiting for it, ready for the sign-in's next one.
+    func reset() {
+        guard !isOver else { return }
+        turn += 1
+        isBusy = false
+        phase = .notOpened
+        route = nil
+        letGo()
+    }
+
     /// Closes the page and stops waiting, for good.
     func end() {
         isOver = true
@@ -126,6 +145,6 @@ final class SignInVisit {
         browser.close()
         guard let catcher else { return }
         self.catcher = nil
-        Task { await catcher.close() }
+        closing = Task { await catcher.close() }
     }
 }

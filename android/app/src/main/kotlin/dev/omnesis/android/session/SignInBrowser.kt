@@ -53,8 +53,9 @@ interface SignInVisit : AutoCloseable {
  * or in the browser itself when it has no Custom Tabs.
  *
  * The tab stands in this app's task with the app's own screen stopped behind it. Android soon
- * freezes such a process, and a frozen one cannot answer the redirect, so the browser is given
- * [SignInKeepAliveService] to stay bound to for as long as the tab is in front.
+ * freezes such a process, and a frozen one can neither answer the redirect nor hear from the gateway
+ * that the sign-in ended there, so the browser is given [SignInKeepAliveService] to stay bound to
+ * for as long as the tab is in front.
  */
 @Singleton
 class PhoneSignInBrowser @Inject constructor(@ApplicationContext private val app: Context) : SignInBrowser {

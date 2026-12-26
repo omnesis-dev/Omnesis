@@ -21,7 +21,7 @@ import { DEFAULT_CONFIG_DIR } from "./utils.js";
 import { createLogger } from "./logger.js";
 import { readSecretTextFile, writeSecretJsonFile, type SecretFileOptions } from "./secret-file.js";
 import { hasBrokerBinding } from "./credential-broker.js";
-import { DEFAULT_SIGN_IN_PAGE, SIGN_IN_PAGE_FIELD } from "./sign-in-return.js";
+import { withReturnAddresses, type ProviderReturnAddresses } from "./return-addresses.js";
 import type { AuthErrorCode } from "./auth-error-codes.js";
 
 const log = createLogger("core:credentials");
@@ -44,25 +44,11 @@ export interface ProviderCredentialsField {
   pattern?: string;
   /** Hint shown on validation failure. */
   patternHint?: string;
-  /** What to do at the provider before filling this in, in Markdown. */
-  help?: string;
+  /** Sent back with its `default` as it is, and not shown: the user has nothing to decide. */
+  hidden?: boolean;
+  /** The values to choose from. A client shows them on the step that names this field. */
+  options?: Array<{ value: string; label: string }>;
 }
-
-/**
- * The field that says a provider's OAuth client was registered with the
- * sign-in page as one of its return addresses. Emptied, sign-ins end on
- * `localhost` as they do for a client registered without it. A provider adds
- * `help` saying where its own console takes the address.
- */
-export const signInPageField: ProviderCredentialsField = {
-  name: SIGN_IN_PAGE_FIELD,
-  label: "Sign-in page",
-  placeholder: DEFAULT_SIGN_IN_PAGE,
-  default: DEFAULT_SIGN_IN_PAGE,
-  required: false,
-  pattern: "^(https://[^/?#@]+|http://(localhost|127\\.0\\.0\\.1)(:[0-9]+)?)/([^?#]*/)?return$",
-  patternHint: "Must be an https address ending in /return, or empty",
-};
 
 /** One step in the wizard sequence. Sequential — each waits for the user. */
 export interface ProviderCredentialsWizardStep {
@@ -72,6 +58,16 @@ export interface ProviderCredentialsWizardStep {
   title: string;
   /** Body — markdown, rendered as plain text in CLI. */
   body: string;
+  /**
+   * `body` before the return addresses were written into it. The gateway writes
+   * its own in and leaves this out; clients never need it.
+   */
+  template?: string;
+  /**
+   * Names the field with `options` the user settles on this step. `body` shows
+   * the field's `default` as code; a client puts the chosen value in its place.
+   */
+  choose?: string;
   /** Required when kind === "open-url". */
   url?: string;
 }
@@ -114,6 +110,12 @@ export interface ProviderCredentialsSpec {
    * offer a retry on failure.
    */
   perAccount?: boolean;
+  /**
+   * Where this provider's sign-ins may end, for a provider that has its user
+   * register return addresses. Step bodies name them with the tokens of
+   * `withReturnAddresses`, which also adds the field that saves them.
+   */
+  returnAddresses?: ProviderReturnAddresses;
   /** Pasted fields, in display order. */
   fields: ProviderCredentialsField[];
   /** Setup wizard. */
@@ -604,6 +606,8 @@ export interface SerializedProviderCredentialsSpec {
   publicClient: boolean;
   /** See `ProviderCredentialsSpec.perAccount`. */
   perAccount?: boolean;
+  /** See `ProviderCredentialsSpec.returnAddresses`. */
+  returnAddresses?: ProviderReturnAddresses;
   fields: ProviderCredentialsField[];
   wizard: ProviderCredentialsSpec["wizard"];
 }
@@ -611,14 +615,18 @@ export interface SerializedProviderCredentialsSpec {
 export function serializeCredentialsSpec(
   spec: ProviderCredentialsSpec,
 ): SerializedProviderCredentialsSpec {
-  return {
-    fileKey: spec.fileKey,
-    required: spec.required,
-    publicClient: spec.publicClient ?? false,
-    perAccount: spec.perAccount ?? false,
-    fields: spec.fields,
-    wizard: spec.wizard,
-  };
+  return withReturnAddresses(
+    {
+      fileKey: spec.fileKey,
+      required: spec.required,
+      publicClient: spec.publicClient ?? false,
+      perAccount: spec.perAccount ?? false,
+      ...(spec.returnAddresses ? { returnAddresses: spec.returnAddresses } : {}),
+      fields: spec.fields,
+      wizard: spec.wizard,
+    },
+    [],
+  );
 }
 
 /**

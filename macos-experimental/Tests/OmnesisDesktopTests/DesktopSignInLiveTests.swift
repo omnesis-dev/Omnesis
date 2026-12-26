@@ -120,24 +120,37 @@ final class DesktopSignInLiveTests: XCTestCase {
         await noteFrontmost("approved in \(browser)")
     }
 
-    /// A collector on this Mac holds the address and finishes the sign-in itself.
-    func testAnAddressACollectorHoldsIsLeftToIt() async throws {
-        browser = .chrome
+    /// Something else on this Mac holds the address, so the sign-in goes through the sign-in page, which
+    /// hands it to the library.
+    func testAnAddressInUseGoesThroughTheSignInPage() async throws {
         try await mountSignInAgain()
+        store.openURL = { [unowned self] in opened.append($0) }
         try await tap("source-setup-continue")
         try await see("source-auth-open")
         let auth = try XCTUnwrap(flow?.auth?.pendingChallenge?.challenge.url)
         let plan = try XCTUnwrap(DesktopSignInPlan(authorizationURL: auth.absoluteString))
         let held = await DesktopSignInCatcher.start(plan: plan, pages: DesktopSourceFlow.returnPages)
-        let collector = try XCTUnwrap(held)
-        defer { collector.close() }
-        let answered = Task { await collector.result() }
+        let holder = try XCTUnwrap(held)
+        defer { holder.close() }
         try await tap("source-auth-open")
-        guard case .code(let code, let scope) = await answered.value else { return XCTFail("The collector never got the code") }
-        XCTAssertEqual(flow?.signInReturned, false, "The app did not take the collector's sign-in")
-        try await store.api?.mutate(
-            "POST", "admin/auth-flows/\(XCTUnwrap(flow?.flowId))/code", body: ["code": code, "scope": scope ?? ""]
+        try await wait("the sign-in page") { !self.opened.isEmpty }
+        XCTAssertEqual(flow?.auth?.pendingChallenge?.challenge.via, "page")
+        let start = try XCTUnwrap(URLComponents(url: opened[0], resolvingAgainstBaseURL: false))
+        XCTAssertTrue(start.path.hasSuffix("/start"))
+        var carried = URLComponents()
+        carried.percentEncodedQuery = start.percentEncodedFragment
+        let library = try XCTUnwrap(carried.queryItems?.first { $0.name == "to" }?.value)
+        XCTAssertEqual(library, DesktopReturnPage.origin(config.connection.url))
+        // What the page does once the provider approved: it hands the answer to the library.
+        press = .none
+        let next = try XCTUnwrap(carried.queryItems?.first { $0.name == "next" }?.value.flatMap(URL.init(string:)))
+        let address = try await approveAddress(of: next)
+        let approved = try XCTUnwrap(URLComponents(string: address))
+        let api = try XCTUnwrap(store.api)
+        let (_, response) = try await api.session.data(
+            from: XCTUnwrap(URL(string: "\(library)/oauth/callback?\(approved.percentEncodedQuery ?? "")"))
         )
+        XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
         try await see("source-setup-added")
     }
 
@@ -149,12 +162,9 @@ final class DesktopSignInLiveTests: XCTestCase {
         try await tap("source-auth-paste-instead")
         try await see("source-auth-answer")
         press = .none
-        let (page, _) = try await URLSession.shared.data(from: pressed(XCTUnwrap(opened.last)))
-        let approve = try XCTUnwrap(String(bytes: page, encoding: .utf8)?.firstMatch(of: #/id="approve" href="([^"]+)"/#)?.1)
+        let approve = try await approveAddress(of: XCTUnwrap(opened.last))
         try capture("paste")
-        try DesktopAccessibilityDriver.type(
-            approve.replacingOccurrences(of: "&#38;", with: "&"), into: "source-auth-answer", in: hosting
-        )
+        try DesktopAccessibilityDriver.type(approve, into: "source-auth-answer", in: hosting)
         try await wait("submit") { try DesktopAccessibilityDriver.element("source-auth-submit", in: self.hosting).isAccessibilityEnabled() }
         try await tap("source-auth-submit")
         try await see("source-setup-added")
@@ -236,6 +246,13 @@ final class DesktopSignInLiveTests: XCTestCase {
         NSWorkspace.shared.open([pressed(page)], withApplicationAt: application, configuration: .init()) { _, error in
             if let error { XCTFail("The browser did not open: \(error)") }
         }
+    }
+
+    /// Where the provider sends a browser that approves on `page`.
+    private func approveAddress(of page: URL) async throws -> String {
+        let (body, _) = try await URLSession.shared.data(from: pressed(page))
+        let link = try XCTUnwrap(String(bytes: body, encoding: .utf8)?.firstMatch(of: #/id="approve" href="([^"]+)"/#)?.1)
+        return link.replacingOccurrences(of: "&#38;", with: "&")
     }
 
     /// The provider's page behind the proxy that presses `press` on it.

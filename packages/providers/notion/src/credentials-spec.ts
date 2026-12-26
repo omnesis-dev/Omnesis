@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { signInPageField, type ProviderCredentialsSpec } from "@omnesis/core";
+import type { ProviderCredentialsSpec } from "@omnesis/core";
 
 /**
  * Notion OAuth credentials spec.
@@ -23,6 +23,7 @@ import { signInPageField, type ProviderCredentialsSpec } from "@omnesis/core";
 export const notionCredentialsSpec: ProviderCredentialsSpec = {
   fileKey: "notion",
   required: true,
+  returnAddresses: { localhost: "http://localhost:3002/oauth2callback", takes: "list" },
   fields: [
     {
       name: "client_id",
@@ -34,13 +35,6 @@ export const notionCredentialsSpec: ProviderCredentialsSpec = {
       label: "OAuth client secret",
       placeholder: "secret_...",
       secret: true,
-    },
-    {
-      ...signInPageField,
-      help:
-        "On the [integrations page](https://www.notion.so/profile/integrations), open your " +
-        "integration and add `https://signin.omnesis.app/return` to its redirect URIs, next to " +
-        "`http://localhost:3002/oauth2callback`.",
     },
   ],
   wizard: {
@@ -66,14 +60,11 @@ export const notionCredentialsSpec: ProviderCredentialsSpec = {
         kind: "instruction",
         title: "Configure the integration",
         body:
-          "Add a name + workspace, then under **OAuth Domain & URIs**, add these " +
-          "two redirect URIs:\n" +
-          "  • `http://localhost:3002/oauth2callback`\n" +
-          "  • `https://signin.omnesis.app/return`\n\n" +
-          "The second is a small page that passes the sign-in back to your own Omnesis, so you " +
-          "can sign in from any browser. It never sees your pages or your client secret. To use " +
-          "your gateway's own public address instead, add `{gatewayOrigin}/oauth/callback` in " +
-          "its place and empty **Sign-in page** on the next screen.\n\n" +
+          "Add a name + workspace, then under **OAuth Domain & URIs**, add every " +
+          "redirect URI in this list:\n" +
+          "{returnAddresses}\n\n" +
+          "They are the places Notion may send you back to after you sign in. Omnesis picks the " +
+          "one that works from the browser you are using, so add them all.\n\n" +
           "Set the **Capabilities** scopes to read content, read user info " +
           "(without email is fine).",
       },

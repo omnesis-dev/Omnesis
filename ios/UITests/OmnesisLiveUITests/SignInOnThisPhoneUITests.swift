@@ -261,7 +261,10 @@ final class SignInOnThisPhoneUITests: XCTestCase {
     private func tapLink(_ name: String) {
         let link = link(name)
         tap(link, name)
-        XCTAssertTrue(link.waitForNonExistence(timeout: Self.patience), "the sheet did not close after \(name)")
+        XCTAssertTrue(
+            link.waitForNonExistence(timeout: Self.patience),
+            "the sheet did not close after \(name):\n\(app.debugDescription)"
+        )
     }
 
     private func waitForAccount() {
@@ -276,7 +279,7 @@ final class SignInOnThisPhoneUITests: XCTestCase {
     }
 
     private func tap(_ element: XCUIElement, _ what: String) {
-        XCTAssertTrue(element.waitForExistence(timeout: Self.patience), "\(what) never appeared")
+        XCTAssertTrue(element.waitForExistence(timeout: Self.patience), "\(what) never appeared:\n\(app.debugDescription)")
         element.tap()
     }
 

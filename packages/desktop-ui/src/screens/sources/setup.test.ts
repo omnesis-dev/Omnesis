@@ -716,6 +716,62 @@ describe("a source with accounts", () => {
     await flow.say({ state: "completed", resolvedAccountId: "maya@example.com" });
     expect(added()).toHaveLength(1);
   });
+
+  it("lets the owner choose the domain a provider sends the browser back to", async () => {
+    library.kinds = [
+      mail({
+        credentials: {
+          fileKey: "example",
+          required: true,
+          fields: [
+            { name: "id", label: "Client ID" },
+            {
+              name: "domain",
+              label: "Callback domain",
+              required: false,
+              hidden: true,
+              default: "omnesis.example.com",
+              options: [
+                { value: "omnesis.example.com", label: "omnesis.example.com (your gateway)" },
+                { value: "signin.example.com", label: "signin.example.com (the sign-in page)" },
+              ],
+            },
+          ],
+          wizard: {
+            intro: "Example needs a key of your own",
+            why: "It keeps your access yours.",
+            estMinutes: 3,
+            steps: [
+              {
+                kind: "text",
+                title: "Register",
+                body: "Enter `omnesis.example.com`.",
+                choose: "domain",
+              },
+            ],
+          },
+        },
+      }),
+    ];
+    library.on("GET", "/admin/credentials", {
+      items: [{ fileKey: "example", configured: false }],
+    });
+    library.on("POST", "/admin/credentials/example", {});
+    signIn(redirect());
+    await open("mail");
+    await ui.act("source-setup-continue");
+    expect(ui.get("source-credentials-domain").props.value).toBe("omnesis.example.com");
+    await ui.act("source-credentials-domain", "change", "signin.example.com");
+    expect(ui.text()).toContain('{"code":true,"text":"signin.example.com"}');
+    await ui.act("source-credentials-next");
+    expect(ui.find("source-credentials-domain")).toBeUndefined();
+    await ui.act("source-credentials-id", "change", "id-1");
+    await ui.act("source-credentials-connect");
+    expect(library.to("POST", "/admin/credentials/example")[0]!.body).toEqual({
+      deviceId: HERE,
+      fields: { id: "id-1", domain: "signin.example.com" },
+    });
+  });
 });
 
 describe("an account that is already in the library", () => {

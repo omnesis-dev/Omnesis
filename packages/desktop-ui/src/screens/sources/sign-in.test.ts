@@ -317,6 +317,71 @@ describe("a sign-in for another computer, in this computer’s browser", () => {
   });
 });
 
+describe("another way for the sign-in to come back", () => {
+  const PAGE = "https://signin.example.com/return";
+  const authorize = (redirectUri: string) =>
+    `https://provider.example.com/authorize?${new URLSearchParams({ redirect_uri: redirectUri, state: "f1" })}`;
+  const ask = (challenge: Record<string, unknown>) => ({
+    state: "awaiting-user",
+    pendingChallenge: {
+      id: `c-${String(challenge.via)}`,
+      expectsAnswer: true,
+      challenge: { kind: "redirect", title: "Sign in to Mail", ...challenge },
+    },
+  });
+  const viaGateway = (otherWay?: string[]) =>
+    ask({ via: "gateway", url: authorize("https://gw.example.com/oauth/callback"), otherWay });
+  const viaPage = ask({ via: "page", page: PAGE, url: authorize(PAGE) });
+  const begun = () =>
+    library
+      .to("POST", "/admin/auth-flows")
+      .map(({ body }) => (body as { returns: object }).returns);
+
+  it("goes on by itself when another program holds the localhost address", async () => {
+    await hold(port, "something else");
+    const first = redirect();
+    report = {
+      ...first,
+      pendingChallenge: {
+        ...first.pendingChallenge,
+        challenge: { ...first.pendingChallenge.challenge, otherWay: ["localhost"] },
+      },
+    };
+    library.on("POST", "/admin/auth-flows", ({ body }) => {
+      if ((body as { returns: { skip?: string[] } }).returns.skip) report = viaGateway();
+      return { flowId: "f1" };
+    });
+    await connect();
+    await until("the browser", () => opened().length === 1);
+    expect(opened()).toEqual([authorize("https://gw.example.com/oauth/callback")]);
+    expect(begun()).toMatchObject([{ localhost: "caught" }, { skip: ["localhost"] }]);
+    expect(library.to("POST", `${FLOW}/cancel`)).toHaveLength(1);
+    await say(finished);
+    expect(library.to("POST", "/admin/sources/add")).toHaveLength(1);
+  });
+
+  it("is one step away when the page did not open", async () => {
+    report = viaGateway(["gateway"]);
+    await connect();
+    await until("the browser", () => opened().length === 1);
+    expect(ui.find("source-auth-other-way")).toBeUndefined();
+    await ui.act("source-auth-help", "toggle", true);
+    report = viaPage;
+    await ui.act("source-auth-other-way");
+    await until("the browser again", () => opened().length === 2);
+    const start = new URL(opened()[1] as string);
+    expect(start.origin + start.pathname).toBe("https://signin.example.com/start");
+    const carried = new URLSearchParams(start.hash.slice(1));
+    expect(carried.get("next")).toBe(authorize(PAGE));
+    expect(carried.get("to")).toBe(new URL(app.library.api.webPage("/")).origin);
+    expect(begun()[1]).toMatchObject({ skip: ["gateway"] });
+    await ui.act("source-auth-help", "toggle", true);
+    expect(ui.find("source-auth-other-way")).toBeUndefined();
+    await say(finished);
+    expect(library.to("POST", "/admin/sources/add")).toHaveLength(1);
+  });
+});
+
 it("leaves the address alone when this computer collects", async () => {
   library.kinds = [{ ...library.kinds[0]!, devices: [{ id: HERE, name: "Desk" }] }];
   await connect();

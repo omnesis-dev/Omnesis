@@ -383,8 +383,9 @@
         <p>
           When you connect Google, Notion, Strava or Outlook from the app, the provider's own page
           opens in the system browser and its one-time code comes back to the app on your device,
-          which passes it to your gateway. If a sign-in was started so that it returns through
-          <code>signin.omnesis.app</code>, a page of static files served by Cloudflare, that request
+          which passes it to your gateway. If the sign-in cannot come straight back to your phone or
+          gateway, and you registered <code>signin.omnesis.app</code> with the provider, it returns
+          through that address instead: a page of static files served by Cloudflare. That request
           carries the one-time code and your IP address. The code cannot be used without the client
           secret, which stays on your own collector. We keep no record of these requests.
         </p>

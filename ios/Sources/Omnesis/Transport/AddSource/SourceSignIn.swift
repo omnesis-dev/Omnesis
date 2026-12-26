@@ -55,15 +55,17 @@ final class SourceSignIn {
     @ObservationIgnored private var pause: Task<Void, Never>?
     @ObservationIgnored private var isCancelled = false
     @ObservationIgnored private var refusal: Problem?
-    /// The way through the sign-in page is tried once: asked for, then opened.
-    @ObservationIgnored private var pageAttempt = PageAttempt.none
+    /// What this sign-in was started without, once it has started over.
+    @ObservationIgnored private var skipped: [String]?
+    /// What to start over without, from the moment another way is wanted.
+    @ObservationIgnored private var nextSkip: [String]?
+    /// The next page opens without being asked: the person already did.
+    @ObservationIgnored private var opensNextPage = false
 
     struct CaughtCode: Equatable {
         var code: String
         var scope: String?
     }
-
-    private enum PageAttempt { case none, asked, starting, done }
 
     init(
         gateway: AddSourceGateway,
@@ -109,30 +111,35 @@ final class SourceSignIn {
                 show(.starting)
                 try? await gateway.cancelSignIn(flowId: flowId, reason: nil)
                 if isCancelled { return .cancelled }
-                request.signInPage = true
-                pageAttempt = .starting
+                request.returns.skip = nextSkip
+                skipped = nextSkip
+                nextSkip = nil
+                comesBack = true
+                opensNextPage = true
             }
         } catch {
             return isCancelled ? .cancelled : .failed(Problem(message: AddSourceFailure.message(for: error)))
         }
     }
 
-    /// Reads the sign-in to its end; nil when it has to start over through the
-    /// sign-in page.
+    /// Reads the sign-in to its end; nil when it has to start over another way.
     private func follow(_ flowId: String, acceptsAuthCode: Bool) async -> Outcome? {
         var failures = 0
         while !isCancelled {
             if let refusal { return .failed(refusal) }
-            if pageAttempt == .asked { return nil }
+            if nextSkip != nil { return nil }
             do {
                 let record = try await gateway.signIn(flowId: flowId)
                 if isCancelled || refusal != nil { continue }
                 failures = 0
                 isReconnecting = false
                 if record.state == "completed" { return .finished(record) }
+                if nextSkip != nil { continue }
                 if record.state == "error" { return .failed(Problem(record)) }
                 status = record.pendingChallenge == nil ? nil : record.message
-                show(SignInStep(record, acceptsAuthCode: acceptsAuthCode))
+                show(SignInStep(record, acceptsAuthCode: acceptsAuthCode, hasStartedOver: skipped != nil))
+            } catch _ where nextSkip != nil && !isCancelled {
+                continue
             } catch GatewayClient.Error.notFound {
                 return isCancelled ? .cancelled : .failed(Problem(message: AddSourceCopy.signInExpired))
             } catch {
@@ -152,17 +159,14 @@ final class SourceSignIn {
 
     private func show(_ next: SignInStep) {
         guard next != step else { return }
+        if next.route != step.route { visit.reset() }
         step = next
         answerProblem = nil
         note = nil
         unsentCode = nil
-        guard pageAttempt == .starting, case .page(let page) = next else { return }
-        pageAttempt = .done
-        if case .throughPage = page.route {
-            Task { await openPage() }
-        } else {
-            comesBack = false
-        }
+        guard opensNextPage, case .page = next else { return }
+        opensNextPage = false
+        Task { await openPage() }
     }
 
     private func rest(_ duration: Duration) async {
@@ -200,12 +204,22 @@ final class SourceSignIn {
     func openPage() async {
         guard !isCancelled, case .page(let page) = step, let route = page.route, await !(visit.open(route)) else { return }
         // Something else on this phone uses the address the sign-in returns to.
-        if pageAttempt == .none {
-            pageAttempt = .asked
-            readNow()
+        if let otherWay = page.otherWay, otherWay != skipped {
+            startOver(without: otherWay)
         } else {
             comesBack = false
         }
+    }
+
+    /// Starts over with a sign-in that ends somewhere else, and opens its page.
+    func signInAnotherWay() {
+        guard !isCancelled, case .page(let page) = step, let otherWay = page.otherWay else { return }
+        startOver(without: otherWay)
+    }
+
+    private func startOver(without ways: [String]) {
+        nextSkip = ways
+        readNow()
     }
 
     /// Takes an address this app was opened with.
@@ -232,10 +246,12 @@ final class SourceSignIn {
     func sendCaughtCode() async {
         guard let caught = unsentCode else { return }
         for attempt in 1 ... 5 {
+            guard unsentCode == caught else { return }
             let isUnreachable = await send(settled: AddSourceCopy.codeSubmitted) { gateway, flowId in
                 try await gateway.sendSignInCode(flowId: flowId, code: caught.code, scope: caught.scope)
             }
-            guard isUnreachable, unsentCode == caught, !isCancelled else { return unsentCode = nil }
+            guard unsentCode == caught else { return }
+            guard isUnreachable, !isCancelled else { return unsentCode = nil }
             guard attempt < 5 else { return }
             try? await Task.sleep(for: interval * attempt)
         }
@@ -286,8 +302,10 @@ final class SourceSignIn {
         }
         do {
             try await request(gateway, flowId)
-            note = settled
+            if flowId == self.flowId { note = settled }
         } catch {
+            // The sign-in this answered was left for another way.
+            guard flowId == self.flowId else { return false }
             if case GatewayClient.Error.serverError(409, _) = error {
                 note = AddSourceCopy.codeAlready
             } else if !isCancelled {

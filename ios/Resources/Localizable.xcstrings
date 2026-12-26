@@ -49591,6 +49591,64 @@
         }
       }
     },
+    "If the page does not open, or the provider refuses the sign-in, try another way.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wenn sich die Seite nicht öffnet oder der Anbieter die Anmeldung ablehnt, versuchen Sie es anders."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Si la página no se abre o el proveedor rechaza el inicio de sesión, prueba de otra manera."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Si la page ne s’ouvre pas ou si le fournisseur refuse la connexion, essayez autrement."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se la pagina non si apre o il fornitore rifiuta l’accesso, prova in un altro modo."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ページが開かない場合や、プロバイダーがサインインを拒否した場合は、別の方法をお試しください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "페이지가 열리지 않거나 제공업체가 로그인을 거부하면 다른 방법을 시도하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se a página não abrir ou o provedor recusar o login, tente de outra forma."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Если страница не открывается или сервис отклоняет вход, попробуйте другой способ."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "如果页面打不开，或服务商拒绝登录，请换一种方式。"
+          }
+        }
+      }
+    },
     "If the sign-in page shows a code, enter it here": {
       "localizations": {
         "de": {
@@ -98829,6 +98887,64 @@
           "stringUnit": {
             "state": "translated",
             "value": "在 %@ 上重新登录"
+          }
+        }
+      }
+    },
+    "Sign in another way": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anders anmelden"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Iniciar sesión de otra forma"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se connecter autrement"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Accedi in un altro modo"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "別の方法でサインイン"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "다른 방법으로 로그인"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fazer login de outra forma"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Войти другим способом"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用其他方式登录"
           }
         }
       }

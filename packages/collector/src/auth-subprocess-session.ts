@@ -21,10 +21,12 @@ import {
   DEFAULT_CLIENT_RENDERS,
   parseFieldsAnswer,
   toWireChallenge,
+  type AuthChallenge,
   type AuthSession,
+  type WireChallenge,
 } from "@omnesis/source-sdk";
 import { AnswerUnavailable } from "./auth-subprocess-stdin.js";
-import type { Logger } from "@omnesis/core";
+import type { Logger, ReturnChoice } from "@omnesis/core";
 import type { StdinReceiver } from "./auth-subprocess-stdin.js";
 import type { AuthSubprocessEvent } from "./auth-subprocess-protocol.js";
 
@@ -36,8 +38,8 @@ export interface SessionInputs {
   reauthAccountId?: string;
   /** The gateway's externally reachable origin, when it has one. */
   publicBaseUrl?: string;
-  /** Whether the client can open a sign-in through a sign-in page. */
-  signInPage?: boolean;
+  /** Where this sign-in ends, when the parent chose. */
+  returnChoice?: ReturnChoice;
   /** Where this install keeps its state. */
   configDir: string;
   /** The provider's own directory name under {@link SessionInputs.configDir}. */
@@ -126,6 +128,7 @@ export function makeSession(inputs: SessionInputs): AuthSession {
     flowId,
     reauthAccountId,
     publicBaseUrl,
+    returnChoice,
     configDir,
     providerDir,
     supplied,
@@ -144,6 +147,12 @@ export function makeSession(inputs: SessionInputs): AuthSession {
   };
   let issued = 0;
   const nextId = () => `c${++issued}`;
+  /** A redirect also carries the next way to try, which only the host knows. */
+  const onWire = (challenge: AuthChallenge): WireChallenge => {
+    const wire = toWireChallenge(challenge);
+    const otherWay = returnChoice?.otherWay;
+    return wire.kind === "redirect" && otherWay ? { ...wire, otherWay } : wire;
+  };
   return {
     // A re-auth names the account it is renewing; anything else is a first
     // connection. Reconfiguration has no separate trigger yet, so it is not
@@ -158,8 +167,9 @@ export function makeSession(inputs: SessionInputs): AuthSession {
     // without one produces an authorize URL the gateway rejects after the
     // operator has already consented — the worst moment to find out.
     publicBaseUrl: flowId ? publicBaseUrl : undefined,
-    // The page ends at the same gateway route, so it needs the flow id too.
-    signInPage: flowId !== "" && inputs.signInPage === true,
+    // The gateway routes every way but `localhost` by the flow id too.
+    returnTo:
+      flowId || returnChoice?.returnTo.via === "loopback" ? returnChoice?.returnTo : undefined,
     // Whatever a client of the older shape collected up front: the credential
     // fields from its wizard, and the source parameters from its form.
     supplied,
@@ -190,7 +200,7 @@ export function makeSession(inputs: SessionInputs): AuthSession {
       emitEvent({
         type: "challenge",
         id: nextId(),
-        challenge: toWireChallenge(challenge),
+        challenge: onWire(challenge),
         expectsAnswer: false,
       });
       // Also in the older shape, for a gateway one version behind this
@@ -251,7 +261,7 @@ export function makeSession(inputs: SessionInputs): AuthSession {
           emitEvent({
             type: "challenge",
             id,
-            challenge: toWireChallenge(asked),
+            challenge: onWire(asked),
             expectsAnswer: true,
           });
           const raw = await waitFor(() => stdinReceiver.receiveAnswer(id));
@@ -269,7 +279,7 @@ export function makeSession(inputs: SessionInputs): AuthSession {
       emitEvent({
         type: "challenge",
         id,
-        challenge: toWireChallenge(challenge),
+        challenge: onWire(challenge),
         expectsAnswer: true,
       });
       // Also in the older shape, for a gateway one version behind. It has no

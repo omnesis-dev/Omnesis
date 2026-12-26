@@ -158,6 +158,17 @@ final class AddSourceWireTests: XCTestCase {
         }
     }
 
+    func testOtherWaysAreReadTolerantly() throws {
+        func otherWay(_ json: String) throws -> [String]? {
+            let text = #"{"kind":"redirect","title":"Sign in","url":"https://accounts.example.com/o","via":"new","otherWay":\#(json)}"#
+            return try JSONDecoder().decode(SignInChallenge.self, from: Data(text.utf8)).otherWay
+        }
+        XCTAssertEqual(try otherWay(#"["way-1"]"#), ["way-1"])
+        for json in ["null", "[]", "[1]", #""way-1""#, "{}"] {
+            XCTAssertNil(try otherWay(json), json)
+        }
+    }
+
     func testOffersAreReadTolerantly() async throws {
         let session = MockSession(#"""
         {"items":[
@@ -189,7 +200,7 @@ final class AddSourceWireTests: XCTestCase {
         XCTAssertEqual(session.sent()?["accountId"] as? String, "me")
         XCTAssertNil(session.sent()?["params"])
         XCTAssertEqual(session.sent()?["renders"] as? [String], ["redirect", "code", "qr", "fields", "widget", "wait"])
-        XCTAssertNil(session.sent()?["signInPage"], "an ordinary sign-in asks for nothing new")
+        XCTAssertEqual(session.sent()?["returns"] as? NSDictionary, ["localhost": "caught", "page": true])
         try await client.answerSignIn(flowId: flow, challengeId: "q", answer: ["code": "1"])
         XCTAssertEqual(session.requests[1].url?.absoluteString, "https://gateway.example.org/admin/auth-flows/f%201/answer")
         let objection = try await client.objection(toParam: "path", value: "", offerId: "a", deviceId: "d")
@@ -205,8 +216,12 @@ final class AddSourceWireTests: XCTestCase {
     func testASignInCarriesWhatCameBackAndWhyItEnded() async throws {
         let session = MockSession(#"{"flowId":"f"}"#)
         let client = client(session)
-        _ = try await client.startSignIn(SignInRequest(sourceType: "a", deviceId: "d", signInPage: true))
-        XCTAssertEqual(session.sent()?["signInPage"] as? Bool, true)
+        _ = try await client.startSignIn(SignInRequest(
+            sourceType: "a", deviceId: "d", returns: .init(skip: ["way-1", "way-2"])
+        ))
+        XCTAssertEqual(
+            session.sent()?["returns"] as? NSDictionary, ["localhost": "caught", "page": true, "skip": ["way-1", "way-2"]]
+        )
         try await client.sendSignInCode(flowId: "f", code: "example-code", scope: "read write")
         try await client.sendSignInCode(flowId: "f", code: "example-code", scope: nil)
         try await client.cancelSignIn(flowId: "f", reason: .denied)

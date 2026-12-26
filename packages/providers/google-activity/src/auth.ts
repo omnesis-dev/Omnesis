@@ -8,6 +8,7 @@ import {
   createLogger,
   createPkcePair,
   oauthCallbackHost,
+  returnName,
   signInEnd,
 } from "@omnesis/core";
 import { AuthFailure, config as configSchema } from "@omnesis/source-sdk";
@@ -38,9 +39,7 @@ const AUTHORIZE_ENDPOINT = "https://accounts.google.com/o/oauth2/v2/auth";
 
 const CALLBACK_PATH = "/oauth2callback";
 /**
- * The port the wizard registers for an OAuth client that also uses the sign-in
- * page. Google compares every address of such a client whole; a Desktop-app
- * client may return to any free port instead.
+ * The port of the `localhost` address the wizard has the user register.
  */
 const REGISTERED_PORT = 3004;
 /** How long the loopback listener waits for the browser before giving up. */
@@ -395,21 +394,23 @@ export async function authenticateWith(
     ]);
   }
 
-  const end = signInEnd({ signInPage: session.signInPage }, creds.signInPage);
-  // The gateway finds the sign-in a page returns by its flow id.
-  const state = end.via === "page" ? session.flowId : randomUUID();
+  const end = signInEnd({ returnTo: session.returnTo });
+  // Google compares a registered address whole. A client saved without a list is
+  // a Desktop app one, which may return to any free port instead.
+  const registered = session.returnTo !== undefined;
+  // The gateway finds the sign-in a browser brings back by its flow id.
+  const state = end.via === "loopback" ? randomUUID() : session.flowId;
   const listener =
-    end.via === "page"
-      ? null
-      : await bindCallbackListener(
+    end.via === "loopback"
+      ? await bindCallbackListener(
           state,
-          deps.port ?? (creds.signInPage ? REGISTERED_PORT : 0),
+          deps.port ?? (registered ? REGISTERED_PORT : 0),
           deps.timeoutMs ?? AUTH_TIMEOUT_MS,
-        );
-  const redirectUri =
-    end.via === "page"
-      ? end.page
-      : `http://${creds.signInPage ? "localhost" : "127.0.0.1"}:${listener!.port}${CALLBACK_PATH}`;
+        )
+      : null;
+  const redirectUri = listener
+    ? `http://${registered ? "localhost" : "127.0.0.1"}:${listener.port}${CALLBACK_PATH}`
+    : returnName(end);
   const pkce = createPkcePair();
   const authUrl = `${AUTHORIZE_ENDPOINT}?${new URLSearchParams({
     client_id: creds.clientId,
@@ -431,7 +432,7 @@ export async function authenticateWith(
   try {
     const delivered = session.ask({
       kind: "redirect",
-      ...(end.via === "page" ? { via: "page", page: end.page } : { via: "loopback" }),
+      ...(end.via === "page" ? { via: end.via, page: end.page } : { via: end.via }),
       title: "Authorize Omnesis in Google",
       instructions:
         `Sign in as ${accountId}. Leave ticked everything you want Omnesis to read, and ` +

@@ -16,7 +16,10 @@ import { createServer, type RequestListener, type Server } from "node:http";
 import { createServer as createSecureServer } from "node:https";
 import { networkInterfaces } from "node:os";
 import { extname } from "node:path";
+import { createLogger } from "@omnesis/core";
 import type { AddressInfo } from "node:net";
+
+const log = createLogger("collector:fake-provider");
 
 export interface FakeOAuthClient {
   id: string;
@@ -200,6 +203,7 @@ async function serve(
         },
         new Headers(req.headers as Record<string, string>),
       );
+      log.info(`${req.method} ${(req.url ?? "/").split("?")[0]} answered ${result.status}`);
       res.writeHead(result.status, result.headers);
       res.end(result.body);
     });

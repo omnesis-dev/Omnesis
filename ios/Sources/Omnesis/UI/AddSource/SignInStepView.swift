@@ -108,19 +108,36 @@ private struct SignInPageStep: View {
             }
             .buttonStyle(GroupedConfirmButtonStyle())
             AddSourceLead(text: AddSourceCopy.returnHere)
-            if page.acceptsPaste {
-                AddSourceFold(title: AddSourceCopy.notBack, isOpen: $pastes) { SignInPasteForm(signIn: signIn) }
+            if page.acceptsPaste || page.otherWay != nil {
+                AddSourceFold(title: AddSourceCopy.notBack, isOpen: $pastes) {
+                    if page.acceptsPaste { SignInPasteForm(signIn: signIn) }
+                    if page.otherWay != nil { SignInAnotherWay(signIn: signIn) }
+                }
             }
         }
     }
 }
 
+/// Leaves this page for one that ends somewhere else.
+private struct SignInAnotherWay: View {
+    let signIn: SourceSignIn
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            AddSourceLead(text: AddSourceCopy.anotherWayWhen)
+            Button(AddSourceCopy.anotherWay) { signIn.signInAnotherWay() }
+                .frame(maxWidth: .infinity, minHeight: Theme.tapTarget)
+                .tint(Theme.accent)
+        }
+    }
+}
+
 /// A sign-in that opens over the app and comes back by itself.
-private struct SignInHere: View {
+struct SignInHere: View {
     let signIn: SourceSignIn
     let page: SignInStep.Page
     let machine: String
-    @State private var isStuck = false
+    @State var isStuck = false
     @State private var goesElsewhere = false
 
     var body: some View {
@@ -142,6 +159,7 @@ private struct SignInHere: View {
         }
         AddSourceFold(title: AddSourceCopy.notBack, isOpen: $isStuck) {
             SignInByHand(signIn: signIn, page: page, machine: machine, opening: AddSourceCopy.openInBrowser)
+            if page.otherWay != nil { SignInAnotherWay(signIn: signIn) }
         }
         if page.finishesOnCollector {
             AddSourceFold(title: AddSourceCopy.signInElsewhere(machine), isOpen: $goesElsewhere) {
@@ -180,7 +198,7 @@ private struct SignInByHand: View {
     }
 
     private var address: URL? {
-        if case .throughPage(let start, _) = page.route { return start }
+        if let route = page.route { return route.opening }
         return SignInAddress.isWebPage(page.url) ? URL(string: page.url) : nil
     }
 }
@@ -233,6 +251,7 @@ private struct LoopbackHandover: View {
         AddSourceFold(title: AddSourceCopy.continueHere, isOpen: $continuesHere) {
             SignInByHand(signIn: signIn, page: page, machine: machine, opening: AddSourceCopy.openHere)
         }
+        if page.otherWay != nil { SignInAnotherWay(signIn: signIn) }
     }
 }
 

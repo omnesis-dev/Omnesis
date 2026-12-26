@@ -7,7 +7,10 @@
     "title": "Connect account",
     "url": "https://accounts.example.com/authorize?state=fixture-flow&redirect_uri=https%3A%2F%2Fsignin.example.com%2Freturn",
     "via": "page",
-    "page": "https://signin.example.com/return"
+    "page": "https://signin.example.com/return",
+    "otherWay": [
+      "page"
+    ]
   },
   "expectsAnswer": true
 }

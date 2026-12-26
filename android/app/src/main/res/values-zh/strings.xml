@@ -1910,6 +1910,8 @@
     <string name="add_source_more_sources">更多数据源</string>
     <string name="add_source_move_instead">移到另一台电脑</string>
     <string name="add_source_not_back">没有自动返回？</string>
+    <string name="add_source_other_way">用其他方式登录</string>
+    <string name="add_source_other_way_body">如果页面打不开，或服务商拒绝登录，请换一种方式。</string>
     <string name="add_source_now_shared">现在另一台电脑也可以读取 %1$s。</string>
     <string name="source_detail_sync_now">立即同步</string>
     <string name="source_detail_recent_items">最近条目</string>

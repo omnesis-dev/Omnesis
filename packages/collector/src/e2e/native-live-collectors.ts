@@ -12,16 +12,22 @@
  *    that comes back to the computer itself; the calendar asks for a code. The
  *    calendar was added before its type could be shared by several devices.
  *  - `example-files` signs in at a provider that really checks: its page has
- *    Approve and Decline, and the code it ends with is exchanged. It returns to
- *    `localhost`, or through the sign-in page for a client that can open one.
+ *    Approve and Decline, and the code it ends with is exchanged. Its saved
+ *    credentials list `localhost` and a sign-in page, and each sign-in ends on
+ *    the one a collector would choose.
  *  - `example-ledger` signs in with a hosted widget and needs credentials.
  *  - `example-folder` needs no sign-in, takes a folder of its own on each
  *    device, can be shared by both computers, and imports history.
  */
 
-import { hostname } from "node:os";
 import { GatewayWsClient } from "@omnesis/gateway-client";
-import { readPackageVersion, type DeviceCapability } from "@omnesis/core";
+import {
+  chooseReturn,
+  readPackageVersion,
+  serializeCredentialsSpec,
+  type DeviceCapability,
+  type ReturnOptions,
+} from "@omnesis/core";
 import {
   FakeOAuthProvider,
   serveProvider,
@@ -30,6 +36,8 @@ import {
 } from "./fake-oauth-provider.js";
 
 const ACCOUNT = "maya.reeves@example.com";
+/** Another computer than the one a client runs on, which the command line tells apart by name. */
+const HOSTNAME = "study.example.com";
 const HOSTABLE = [
   "example-mail",
   "example-calendar",
@@ -63,6 +71,22 @@ function descriptor(id: string, name: string, fields: Record<string, unknown>) {
   };
 }
 
+const FILES_REDIRECT = "http://localhost:3103/oauth2callback";
+const FILES_CREDENTIALS = serializeCredentialsSpec({
+  fileKey: "files",
+  required: true,
+  fields: [{ name: "clientId", label: "Client ID" }],
+  returnAddresses: { localhost: FILES_REDIRECT, takes: "list" },
+  wizard: {
+    intro: "Register an application with Files.",
+    why: "Files only answers registered applications.",
+    estMinutes: 5,
+    steps: [
+      { kind: "instruction", title: "Allow the return addresses", body: "{returnAddresses}" },
+    ],
+  },
+});
+
 const DESCRIPTORS = [
   descriptor("example-mail", "Example Mail", {
     authType: "oauth",
@@ -79,6 +103,7 @@ const DESCRIPTORS = [
     authType: "oauth",
     hasAuthFlow: true,
     acceptsAuthCode: true,
+    credentials: FILES_CREDENTIALS,
   }),
   descriptor("example-ledger", "Example Ledger", {
     provider: { id: "ledger", name: "Ledger" },
@@ -159,7 +184,6 @@ const CHALLENGES: Record<string, unknown> = {
 };
 
 const FILES_ACCOUNT = "maya.files@example.com";
-const FILES_REDIRECT = "http://localhost:3103/oauth2callback";
 
 /** The provider behind `example-files`, and where its sign-ins are waiting. */
 interface FilesSignIn {
@@ -193,8 +217,13 @@ async function startFilesSignIn(tls?: ServerTls): Promise<FilesSignIn> {
   };
 }
 
-function filesChallenge(files: FilesSignIn, flowId: string, viaPage: boolean) {
-  const redirectUri = viaPage ? files.page : FILES_REDIRECT;
+function filesChallenge(files: FilesSignIn, flowId: string, options: ReturnOptions | undefined) {
+  const { returnTo, otherWay } = chooseReturn(
+    `${FILES_REDIRECT} ${files.page}`,
+    "",
+    options ?? { localhost: "paste", page: false, gateways: [], skip: [] },
+  );
+  const redirectUri = returnTo.via === "page" ? returnTo.page : FILES_REDIRECT;
   files.redirects.set(flowId, redirectUri);
   const url = new URL("/authorize", files.providerOrigin);
   url.search = new URLSearchParams({
@@ -209,7 +238,8 @@ function filesChallenge(files: FilesSignIn, flowId: string, viaPage: boolean) {
     title: "Sign in to Example Files",
     instructions: "Approve access on the page that opens.",
     url: url.toString(),
-    ...(viaPage ? { via: "page", page: files.page } : { via: "loopback" }),
+    ...returnTo,
+    ...(otherWay ? { otherWay } : {}),
   };
 }
 
@@ -295,7 +325,7 @@ async function answer(computer: Computer, type: string, payload: Record<string, 
   const flowId = String(payload.flowId ?? "");
   switch (type) {
     case "source.descriptors":
-      return { descriptors: DESCRIPTORS, hostname: hostname() };
+      return { descriptors: DESCRIPTORS, hostname: HOSTNAME };
     case "sources.snapshot": {
       const sources = payload.sources as Array<{ id: string }>;
       computer.configured = new Set(sources.map(({ id }) => id));
@@ -358,8 +388,17 @@ async function answer(computer: Computer, type: string, payload: Record<string, 
     }
     case "credentials.status":
       return {
-        hostname: hostname(),
-        entries: [{ ...CREDENTIALS, configured: computer.credentialsSaved }],
+        hostname: HOSTNAME,
+        entries: [
+          { ...CREDENTIALS, configured: computer.credentialsSaved },
+          {
+            fileKey: "files",
+            providerType: "files",
+            providerName: "Files",
+            spec: FILES_CREDENTIALS,
+            configured: true,
+          },
+        ],
       };
     case "credentials.set":
       computer.credentialsSaved = true;
@@ -372,7 +411,7 @@ async function answer(computer: Computer, type: string, payload: Record<string, 
           id: "first",
           challenge:
             CHALLENGES[String(payload.sourceType)] ??
-            filesChallenge(computer.files, flowId, payload.signInPage === true),
+            filesChallenge(computer.files, flowId, payload.returns as ReturnOptions | undefined),
           expectsAnswer: true,
         }),
       );

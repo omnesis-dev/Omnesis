@@ -78,6 +78,22 @@ class SourceSetupWireTest {
     }
 
     @Test
+    fun `a page that ends on the gateway says so, and another way is kept as it came`() {
+        fun page(more: String) = step(
+            """{"state":"awaiting","pendingChallenge":{"id":"q","expectsAnswer":true,
+            "challenge":{"kind":"redirect","title":"Sign in","url":"https://example.com/a"$more}}}""",
+        ) as SignInStep.Page
+        val gateway = page(""","via":"gateway","otherWay":["https://g.example.org/oauth/callback","a b"]""")
+        assertTrue(gateway.finishesOnGateway)
+        assertFalse(gateway.finishesOnCollector)
+        assertEquals(listOf("https://g.example.org/oauth/callback", "a b"), gateway.otherWay)
+        for (more in listOf("", ""","via":null,"otherWay":null""", ""","via":"a-new-way","otherWay":[]""", ""","via":7,"otherWay":"localhost"""")) {
+            assertFalse(more, page(more).finishesOnGateway)
+            assertNull(more, page(more).otherWay)
+        }
+    }
+
+    @Test
     fun `an older collector's address tells where it ends`() {
         val old = step("""{"state":"awaiting","authUrl":"https://accounts.example.com/o?redirect_uri=http%3A%2F%2Flocalhost%3A3000%2Fcb&x=1"}""", true)
         assertTrue((old as SignInStep.Page).finishesOnCollector)
@@ -117,6 +133,50 @@ class SourceSetupWireTest {
         assertEquals(SignInAddress.Pasted.Problem.NO_CODE_IN_ADDRESS, SignInAddress.codeIn("https://x.example.com/cb?state=1"))
         assertEquals(SignInAddress.Pasted.Problem.NOT_A_CODE, SignInAddress.codeIn("two words"))
         assertEquals(SignInAddress.Pasted.Problem.UNDECODABLE, SignInAddress.codeIn("abc%zz"))
+    }
+
+    // The credentials a provider needs
+
+    private fun credentials(fields: String, step: String) = checkNotNull(
+        SourceCredentialsSpec.from(
+            json("""{"fileKey":"example","fields":[{"name":"clientId","label":"Client ID"},$fields],"wizard":{"steps":[$step]}}"""),
+        ),
+    )
+
+    @Test
+    fun `a hidden field goes back as it came`() {
+        val spec = credentials(
+            """{"name":"addresses","label":"Addresses","required":false,"hidden":true,"default":"http://localhost:1/cb https://g.example.org/cb "},
+            {"name":"empty","label":"Empty","hidden":true}""",
+            """{"title":"Register","body":"Add `x`"}""",
+        )
+        assertEquals(listOf("clientId"), spec.shownFields.map { it.name })
+        assertEquals(
+            mapOf("clientId" to "abc", "addresses" to "http://localhost:1/cb https://g.example.org/cb "),
+            spec.filled(mapOf("clientId" to " abc "), emptyMap()),
+        )
+        assertNull(spec.choiceOn(spec.steps.single()))
+    }
+
+    @Test
+    fun `a value chosen on a step takes the place of the default`() {
+        fun spec(options: String) = credentials(
+            """{"name":"domain","label":"Domain","hidden":true,"default":"g.example.org","options":[$options]}""",
+            """{"title":"Domain","body":"Enter `g.example.org`, not g.example.org.","choose":"domain"}""",
+        ).expanding("https://g.example.org")
+        val both = spec("""{"value":"g.example.org","label":"Your gateway"},{"value":"signin.example.com"},{"label":"no value"}""")
+        val step = both.steps.single()
+        assertEquals(
+            listOf(SourceFormField.Option("g.example.org", "Your gateway"), SourceFormField.Option("signin.example.com", "signin.example.com")),
+            both.choiceOn(step)?.options,
+        )
+        assertEquals(step.body, both.bodyOf(step, emptyMap()))
+        val chosen = mapOf("domain" to "signin.example.com")
+        assertEquals("Enter `signin.example.com`, not g.example.org.", both.bodyOf(step, chosen))
+        assertEquals("signin.example.com", both.filled(emptyMap(), chosen)["domain"])
+        assertEquals("g.example.org", both.filled(emptyMap(), emptyMap())["domain"])
+        val single = spec("""{"value":"g.example.org","label":"Your gateway"}""")
+        assertNull(single.choiceOn(single.steps.single()))
     }
 
     // The calls
@@ -175,12 +235,12 @@ class SourceSetupWireTest {
     }
 
     @Test
-    fun `what a browser brought back is passed on, and nothing an older gateway would not know`() = runBlocking {
+    fun `a sign-in says how it can come back, and passes on what a browser brought`() = runBlocking {
         val client = client("""{"flowId":"f"}""", """{"flowId":"f"}""", "{}", "{}", "{}", "{}", "{}")
         client.startSignIn(SignInRequest("example", "studio"))
-        assertFalse("signInPage" in sent().second)
-        client.startSignIn(SignInRequest("example", "studio", signInPage = true))
-        assertEquals(JsonPrimitive(true), sent().second["signInPage"])
+        assertEquals(json("""{"localhost":"caught","page":true}"""), sent().second["returns"])
+        client.startSignIn(SignInRequest("example", "studio", returns = SignInReturnOptions(skip = listOf("localhost"))))
+        assertEquals(json("""{"localhost":"caught","page":true,"skip":["localhost"]}"""), sent().second["returns"])
         client.sendSignInCode("f", "fictional")
         assertEquals(json("""{"code":"fictional"}"""), sent().second)
         client.sendSignInCode("f", "fictional", "read write")

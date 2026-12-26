@@ -5,10 +5,19 @@ import { createInterface, type Interface } from "node:readline";
 import { z } from "zod";
 import { isAuthErrorCode, type AuthErrorCode } from "@omnesis/core";
 import { catchSignIn, type SignInCatcher } from "@omnesis/core/sign-in-catcher";
-import { catchPlan } from "@omnesis/core/sign-in-return";
+import { catchPlan, DEFAULT_SIGN_IN_PAGE, signInPageStart } from "@omnesis/core/sign-in-return";
 import { CliError, EXIT_USER_ERROR } from "@omnesis/cli-shared";
 import { parseAuthCodeInput } from "./auth-code-input.js";
-import { c, gatewayFetch, gatewayJson, buildCliFx, linkify, withSpinner } from "./utils.js";
+import { fetchCredentialsStatus, isSameHostAsCollector } from "./credentials-wizard.js";
+import {
+  c,
+  gatewayFetch,
+  gatewayJson,
+  buildCliFx,
+  GATEWAY_URL,
+  linkify,
+  withSpinner,
+} from "./utils.js";
 
 /**
  * Outcome of a runAuthFlowDetailed call. On success `accountIds` lists every account
@@ -70,6 +79,25 @@ async function listenForReturn(url: string): Promise<SignInCatcher | null> {
     done: { title: "Signed in", text: "You can close this tab and go back to the terminal." },
     refused: { title: "Nothing was connected", text: "Go back to the terminal to try again." },
   });
+}
+
+/**
+ * Whether a redirect to `localhost` cannot be caught here because another
+ * program holds its address. The collector itself holds it on its own computer,
+ * and then the sign-in ends there without any help.
+ */
+async function returnIsBlocked(
+  deviceId: string,
+  challenge: Record<string, unknown>,
+  listen: (url: string) => Promise<boolean>,
+): Promise<boolean> {
+  if (challenge.kind !== "redirect" || challenge.via !== "loopback") return false;
+  if (browserIsElsewhere() || (await listen(String(challenge.url ?? "")))) return false;
+  try {
+    return !isSameHostAsCollector((await fetchCredentialsStatus(deviceId)).hostname);
+  } catch {
+    return false;
+  }
 }
 
 /** Long enough for a gateway to restart; the provider gives the code only once. */
@@ -258,9 +286,16 @@ async function renderChallenge(
 
   switch (challenge.kind) {
     case "redirect": {
-      const url = String(challenge.url ?? "");
+      let url = String(challenge.url ?? "");
       const fx = await buildCliFx();
-      if (challenge.via === "loopback" && expectsAnswer && (await listen(url))) {
+      if (challenge.via === "gateway" || challenge.via === "page") {
+        const origin = pageReturnOrigin();
+        const page = challenge.via === "page" && typeof challenge.page === "string";
+        url = (page && origin && signInPageStart(String(challenge.page), url, origin)) || url;
+        console.log(
+          `${c.dim}Open this link in any browser. The sign-in comes back by itself.${c.reset}`,
+        );
+      } else if (challenge.via === "loopback" && expectsAnswer && (await listen(url))) {
         console.log(
           `${c.dim}Open this link in a browser on this computer and the sign-in comes back here ` +
             `by itself. In a browser on another computer, paste the address you land on.${c.reset}`,
@@ -473,8 +508,27 @@ async function settleFromFlowRecord(flowId: string): Promise<
   }
 }
 
+/** Another way for the sign-in to come back was taken; `skip` names the ones left behind. */
+interface OtherWay {
+  skip: string[];
+}
+
 /**
- * Drive an auth flow via the gateway. Starts the flow, then consumes the SSE
+ * The origin the sign-in page can send this browser on to, or null when it has
+ * none. Over SSH the browser is on another computer, which a loopback gateway
+ * address does not reach.
+ */
+function pageReturnOrigin(): string | null {
+  const { origin, hostname } = new URL(GATEWAY_URL);
+  if (browserIsElsewhere() && ["localhost", "127.0.0.1", "[::1]"].includes(hostname)) return null;
+  return signInPageStart(DEFAULT_SIGN_IN_PAGE, "https://provider.example/", origin) ? origin : null;
+}
+
+const browserIsElsewhere = (): boolean => Boolean(process.env.SSH_CONNECTION);
+
+/**
+ * Drive an auth flow via the gateway, over again each time the sign-in has to
+ * come back another way than the last. Starts the flow, then consumes the SSE
  * event stream until the terminal `complete` event arrives. Renders the
  * provider's URL / QR / device-code prompts to the user as they come in.
  *
@@ -489,6 +543,21 @@ export async function runAuthFlowDetailed(
   params: Record<string, string>,
   options: AuthFlowOptions = {},
 ): Promise<AuthFlowOutcome> {
+  let skip: string[] = [];
+  while (true) {
+    const outcome = await runAuthAttempt(ctx, sourceType, params, options, skip);
+    if (!("skip" in outcome)) return outcome;
+    skip = outcome.skip;
+  }
+}
+
+async function runAuthAttempt(
+  ctx: { deviceId: string },
+  sourceType: string,
+  params: Record<string, string>,
+  options: AuthFlowOptions,
+  skip: string[],
+): Promise<AuthFlowOutcome | OtherWay> {
   let started: { flowId?: string };
   try {
     started = await withSpinner("Starting auth flow", () =>
@@ -501,6 +570,11 @@ export async function runAuthFlowDetailed(
           accountId: options.accountId,
           credentials: options.credentials,
           renders: CLI_RENDERS,
+          returns: {
+            localhost: browserIsElsewhere() ? "paste" : "caught",
+            page: pageReturnOrigin() !== null,
+            skip,
+          },
         }),
       }),
     );
@@ -556,6 +630,9 @@ export async function runAuthFlowDetailed(
   let promptGeneration = 0;
   let promptShown = false;
   let codeDelivered = false;
+  /** Where the current step's `otherWay` leads, and the one that was taken. */
+  let otherWay: string[] | undefined;
+  let taken: string[] | undefined;
 
   const closePrompt = (): void => {
     if (rl) {
@@ -568,6 +645,18 @@ export async function runAuthFlowDetailed(
   const stopListening = (): void => {
     catcher?.close();
     catcher = null;
+  };
+
+  /** Leave this attempt for the next way. The stream ends, and the caller starts over. */
+  const takeOtherWay = async (next: string[]): Promise<void> => {
+    taken = next;
+    terminalSeen = true;
+    stopListening();
+    closePrompt();
+    await gatewayFetch(`/admin/auth-flows/${encodeURIComponent(flowId)}/cancel`, {
+      method: "POST",
+    }).catch(() => {}); // the flow left behind times out on the collector
+    await reader.cancel().catch(() => {});
   };
 
   /** Listen on this computer for the sign-in at `url`; false when that is not possible. */
@@ -619,6 +708,10 @@ export async function runAuthFlowDetailed(
     if (terminalSeen || generation !== promptGeneration) return;
     if (!answer.trim()) {
       startPastePrompt(); // bare Enter — re-arm
+      return;
+    }
+    if (otherWay && answer.trim().toLowerCase() === "other") {
+      await takeOtherWay(otherWay);
       return;
     }
     let code: string;
@@ -675,7 +768,9 @@ export async function runAuthFlowDetailed(
     rl = createInterface({ input: process.stdin, output: process.stdout });
     const generation = promptGeneration;
     rl.question(
-      `${c.dim}Paste the full redirect URL or code (or finish in the browser): ${c.reset}`,
+      `${c.dim}Paste the full redirect URL or code (or finish in the browser${
+        otherWay ? ', or type "other" to sign in another way' : ""
+      }): ${c.reset}`,
       (answer) => {
         if (generation !== promptGeneration) return;
         closePrompt();
@@ -765,11 +860,21 @@ export async function runAuthFlowDetailed(
         closePrompt();
         stopListening();
         challengeWantsPastedCode = false;
+        const asked = payload.challenge as Record<string, unknown> | undefined;
+        otherWay = Array.isArray(asked?.otherWay) ? asked.otherWay.map(String) : undefined;
+        if (otherWay?.length && (await returnIsBlocked(ctx.deviceId, asked!, listen))) {
+          console.log(
+            `${c.dim}Another program on this computer uses the address this sign-in returns to. ` +
+              `Signing in another way.${c.reset}`,
+          );
+          await takeOtherWay(otherWay);
+          break;
+        }
         const { wantsPastedCode } = await renderChallenge(
           flowId,
           payload,
           options.interactive ?? Boolean(process.stdin.isTTY && process.stdout.isTTY),
-          listen,
+          (url) => (catcher ? Promise.resolve(true) : listen(url)),
         );
         if (wantsPastedCode) {
           challengeWantsPastedCode = true;
@@ -793,7 +898,7 @@ export async function runAuthFlowDetailed(
     // The flow has ended. A gateway that replayed the ending of a flow that
     // finished before this stream opened may keep the stream open, so stop
     // reading here rather than wait for it to close.
-    if (terminalEventSeen) {
+    if (terminalEventSeen || taken) {
       void reader.cancel().catch(() => {});
       break;
     }
@@ -804,6 +909,7 @@ export async function runAuthFlowDetailed(
   terminalSeen = true;
   stopListening();
   closePrompt();
+  if (taken) return { skip: taken };
 
   // The flow runs on the collector whether or not anyone is listening, so a
   // stream that broke or ended before its terminal event (a gateway stalled

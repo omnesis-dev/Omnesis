@@ -83,6 +83,15 @@ extension PreviewSnapshotTests {
         }
     }
 
+    func testChoosingAReturnAddress() {
+        snapshot(CredentialsChoicePreview(), name: "add-source-credentials-choice")
+    }
+
+    func testSigningInAnotherWay() {
+        snapshot(SignInStuckPreview(), name: "sign-in-another-way")
+        snapshot(SignInStuckPreview(phase: .open), name: "sign-in-another-way-open")
+    }
+
     func testSignInAgain() {
         snapshot(SourceAttentionPreview(), name: "sign-in-again-attention")
         snapshot(SourceAttentionPreview(isOpen: true), name: "sign-in-again-attention-open")

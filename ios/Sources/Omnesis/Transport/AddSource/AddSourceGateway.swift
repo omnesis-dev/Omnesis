@@ -17,9 +17,17 @@ struct SignInRequest: Encodable, Equatable {
     var credentials: [String: String]?
     /// The kinds of step this app draws.
     var renders = ["redirect", "code", "qr", "fields", "widget", "wait"]
-    /// Asks for a sign-in that ends on a sign-in page instead of a loopback
-    /// address. A gateway that knows no such page leaves this out of account.
-    var signInPage: Bool?
+    var returns = Returns()
+
+    /// Where a sign-in may end for this phone to notice.
+    struct Returns: Encodable, Equatable {
+        /// The app listens on the loopback address the provider sends people to.
+        var localhost = "caught"
+        /// A sign-in page can open the app.
+        var page = true
+        /// The gateway's own words for the ways to leave out, as a challenge gave them.
+        var skip: [String]?
+    }
 }
 
 /// What the provider sent the browser back with instead of a code.

@@ -41,6 +41,7 @@
  */
 
 import { object, toSourceParams, type ConfigField, type ConfigSchema } from "./config-schema.js";
+import type { SignInReturnTo } from "@omnesis/core";
 import type { ConnectionState } from "./connection-state.js";
 import type { ProviderHost } from "./source-host.js";
 
@@ -104,6 +105,11 @@ export interface RedirectChallenge extends ChallengeCommon {
   via: "loopback" | "gateway" | "page" | "elsewhere";
   /** The registered return address of the sign-in page, when `via` is `page`. */
   page?: string;
+  /**
+   * Added by the host when this sign-in could come back another way: what a
+   * client sends as `returns.skip` to start over on it.
+   */
+  otherWay?: string[];
   /** When the authorization URL stops being valid, if it does. */
   expiresAt?: string;
 }
@@ -401,10 +407,11 @@ export interface AuthSession {
    */
   readonly publicBaseUrl?: string;
   /**
-   * Whether the client driving this flow can open a sign-in through a sign-in
-   * page. A provider that has one registered offers `via: "page"` only then.
+   * Where this sign-in ends, for a provider that declares `returnAddresses` and
+   * whose user saved the ones they registered. Absent otherwise: the provider
+   * then uses its own address, as it does for credentials saved without them.
    */
-  readonly signInPage?: boolean;
+  readonly returnTo?: SignInReturnTo;
   /** Logger, clock and the account's own directory. */
   readonly host: ProviderHost;
 

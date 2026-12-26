@@ -111,6 +111,12 @@ export interface McpAddressRow {
   opening?: true;
 }
 
+/** One of the gateway's addresses away from home, and how far it reaches. */
+export interface AwayAddress {
+  origin: string;
+  reach: "public" | "private" | "unknown";
+}
+
 export type McpAddressPatch = Partial<Record<McpAddressId, McpReach>>;
 
 /** How a request reached the gateway, as far as the tailnet helper says. */
@@ -354,6 +360,40 @@ export class McpAddresses {
           return assertNever(id);
       }
     });
+  }
+
+  /**
+   * Every address away from home that serves the gateway now, whatever its MCP
+   * choice, the most widely reachable first. `public` is open to the Internet,
+   * `private` to the owner's Tailscale network only, and `unknown` reaches as
+   * far as whatever publishes it.
+   */
+  async awayFromHome(): Promise<AwayAddress[]> {
+    const { tailscale, host: hostAccess } = this.options;
+    const [host, relay] = await Promise.all([
+      hostAccess ? this.lookUpHost() : null,
+      this.relayNow(),
+    ]);
+    const domain = originOf(this.options.publicBaseUrl());
+    const tailnet = originOf(tailscale?.tailnetOrigin());
+    const found: AwayAddress[] = [];
+    if (domain && this.wayNamed(addressHostname(domain)) === null)
+      found.push({ origin: domain, reach: "unknown" });
+    if (relay.origin && relay.serving) found.push({ origin: relay.origin, reach: "unknown" });
+    const hostOrigin = host?.servesGateway ? originOf(host.url) : null;
+    if (hostOrigin) {
+      const open =
+        host!.funnel && (hostAccess!.apiAnswersInternet() || hostAccess!.mcpAnswersInternet());
+      found.push({ origin: hostOrigin, reach: open ? "public" : "private" });
+    }
+    if (tailnet) {
+      const open = tailscale!.state().public.state === "on";
+      found.push({ origin: tailnet, reach: open ? "public" : "private" });
+    }
+    return [
+      ...found.filter(({ reach }) => reach !== "private"),
+      ...found.filter(({ reach }) => reach === "private"),
+    ];
   }
 
   /**

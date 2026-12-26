@@ -10,7 +10,7 @@ import android.os.IBinder
 
 /**
  * What the browser stays bound to while a sign-in's tab is in front, so that Android keeps this
- * process running to answer the end of the sign-in (see [PhoneSignInBrowser]). It does nothing and
+ * process running to notice the end of the sign-in (see [PhoneSignInBrowser]). It does nothing and
  * offers no calls: another app that binds to it gains nothing.
  */
 class SignInKeepAliveService : Service() {

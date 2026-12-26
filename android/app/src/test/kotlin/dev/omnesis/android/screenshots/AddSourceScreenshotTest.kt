@@ -34,10 +34,13 @@ import dev.omnesis.android.ui.sources.add.AddSourceFlowContent
 import dev.omnesis.android.ui.sources.add.AddSourceFrame
 import dev.omnesis.android.ui.sources.add.AddedSources
 import dev.omnesis.android.ui.sources.add.AttentionNames
+import dev.omnesis.android.ui.sources.add.CredentialsAsk
+import dev.omnesis.android.ui.sources.add.CredentialsWizard
 import dev.omnesis.android.ui.sources.add.RemediationGroup
 import dev.omnesis.android.ui.sources.add.FakeSignInBrowser
 import dev.omnesis.android.ui.sources.add.ScriptedSetupGateway
 import dev.omnesis.android.ui.sources.add.SetupCatalogue
+import dev.omnesis.android.ui.sources.add.SetupPage
 import dev.omnesis.android.ui.sources.add.SignInAgainContent
 import dev.omnesis.android.ui.sources.add.SignInAgainFlow
 import dev.omnesis.android.ui.sources.add.SignInAgainGroup
@@ -207,6 +210,32 @@ class AddSourceScreenshotTest {
                 credentials = listOf(credentialsEntry(configured = false))
             },
         )
+    }
+
+    @Test
+    fun `the addresses a provider may send people back to`() {
+        val gateway = "https://omnesis.example.org/oauth/callback"
+        val steps = mapOf(
+            "list" to SourceCredentialsSpec.Step(
+                "Create the client",
+                "Under **Return addresses**, add every address in this list:\n  • `http://localhost:3103/callback`\n  • `$gateway`\n" +
+                    "  • `https://signin.example.com/return`\n\nOmnesis picks the one that works from the browser you are using.",
+            ),
+            "choice" to SourceCredentialsSpec.Step("Create the app", "**Callback domain**: `omnesis.example.org`, with no scheme or path.", choose = "domain"),
+        )
+        val domain = SourceCredentialsSpec.Field(
+            "domain", "Callback domain", defaultValue = "omnesis.example.org", hidden = true,
+            options = listOf(
+                SourceFormField.Option("omnesis.example.org", "omnesis.example.org (your gateway)"),
+                SourceFormField.Option("signin.example.com", "signin.example.com (the sign-in page)"),
+            ),
+        )
+        for ((name, step) in steps) {
+            val ask = CredentialsAsk(mail.name, credentials.copy(fields = credentials.fields + domain, steps = listOf(step)), studio.name)
+            capture("add_source_credentials_$name") {
+                AddSourceFrame(mail.name, {}) { SetupPage { CredentialsWizard(ask, isSaving = false, problem = null, initialPage = 0) {} } }
+            }
+        }
     }
 
     @Test

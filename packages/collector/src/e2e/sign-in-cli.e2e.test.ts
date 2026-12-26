@@ -48,13 +48,22 @@ describe("a sign-in started with the omnesis command", () => {
       ({ id }) => id,
     );
 
-  /** Starts the command and answers once it has printed where to sign in. */
-  async function start(): Promise<{
-    signIn: string;
-    output: () => string;
-    exit: Promise<number | null>;
-  }> {
-    const command = e2eTsxCommand("packages/cli/src/index.ts");
+  /** The address to sign in at, once `output` has it. */
+  async function printed(output: () => string, exit: Promise<number | null>): Promise<string> {
+    let over = false;
+    void exit.then(() => (over = true));
+    const address = () =>
+      /http:\/\/\S+\/(?:authorize\?|start#)[^\s\u0007\u001b]+/.exec(output())?.[0];
+    await waitForCondition(
+      () => Promise.resolve(address() !== undefined || over),
+      60_000,
+      "the sign-in address",
+    );
+    expect(address(), output()).toBeDefined();
+    return address()!;
+  }
+
+  function run(command: string, args: string[], stdin: "ignore" | "pipe") {
     const env: NodeJS.ProcessEnv = {
       ...process.env,
       OMNESIS_GATEWAY_URL: harness.gatewayUrl,
@@ -64,24 +73,40 @@ describe("a sign-in started with the omnesis command", () => {
       CI: "1",
     };
     delete env.NODE_TLS_REJECT_UNAUTHORIZED;
-    const child = spawn(
-      command.command,
-      [...command.args, "sources", "add", "example-files", "--device", "study computer"],
-      { cwd: REPO_ROOT, env, stdio: ["ignore", "pipe", "pipe"] },
-    );
+    // Over SSH the browser would be on another computer.
+    delete env.SSH_CONNECTION;
+    const child = spawn(command, args, { cwd: REPO_ROOT, env, stdio: [stdin, "pipe", "pipe"] });
     running.push(child);
     let text = "";
     child.stdout!.on("data", (chunk: Buffer) => (text += chunk.toString()));
     child.stderr!.on("data", (chunk: Buffer) => (text += chunk.toString()));
     const exit = new Promise<number | null>((done) => child.once("close", done));
-    const address = () => /http:\/\/\S+\/authorize\?[^\s\u0007\u001b]+/.exec(text)?.[0];
+    return { child, output: () => text, exit };
+  }
+
+  const ADD = ["sources", "add", "example-files", "--device", "study computer"];
+
+  /** Starts the command and answers once it has printed where to sign in. */
+  async function start() {
+    const omnesis = e2eTsxCommand("packages/cli/src/index.ts");
+    const { output, exit } = run(omnesis.command, [...omnesis.args, ...ADD], "ignore");
+    return { signIn: await printed(output, exit), output, exit };
+  }
+
+  /** The same at a terminal, where the command also asks for a pasted address. */
+  async function startAtTerminal() {
+    const omnesis = e2eTsxCommand("packages/cli/src/index.ts");
+    const quoted = [omnesis.command, ...omnesis.args, ...ADD]
+      .map((word) => `'${word.replaceAll("'", "'\\''")}'`)
+      .join(" ");
+    const { child, output, exit } = run("script", ["-qec", quoted, "/dev/null"], "pipe");
+    const signIn = await printed(output, exit);
     await waitForCondition(
-      () => Promise.resolve(address() !== undefined || child.exitCode !== null),
-      60_000,
-      "the sign-in address",
+      () => Promise.resolve(output().includes('type "other"')),
+      10_000,
+      "the question for a pasted address",
     );
-    expect(address(), text).toBeDefined();
-    return { signIn: address()!, output: () => text, exit };
+    return { signIn, output, exit, type: (text: string) => child.stdin!.write(text) };
   }
 
   /** Opens the provider's page and follows one of its two links. */
@@ -121,21 +146,41 @@ describe("a sign-in started with the omnesis command", () => {
     expect(await sourceIds()).not.toContain(ADDED);
   });
 
-  test("with the address taken, the sign-in can still be finished elsewhere", async () => {
+  test("with the address taken, the sign-in goes through the page by itself", async () => {
     const holder: Server = createServer((_, res) => res.end("another program"));
     // stability-ok: the registered redirect address names this port, and holding it is the case under test.
     await new Promise<void>((done) => holder.listen(3103, "127.0.0.1", done));
     try {
       const { signIn, output, exit } = await start();
-      const back = new URL(await choose(signIn, "approve"));
-      await harness.json(`/admin/auth-flows/${back.searchParams.get("state")}/code`, {
-        method: "POST",
-        body: JSON.stringify({ code: back.searchParams.get("code") }),
-      });
+      expect(output()).toContain("Signing in another way");
+      const page = new URL(signIn);
+      expect(page.origin + page.pathname).toBe(new URL("start", collectors.signInPage).toString());
+      const carried = new URLSearchParams(page.hash.slice(1));
+      expect(carried.get("to")).toBe(harness.gatewayUrl);
+      // What the page does with the provider's answer: hand it to the gateway.
+      const back = new URL(await choose(carried.get("next")!, "approve"));
+      expect(back.origin + back.pathname).toBe(collectors.signInPage);
+      const landed = await fetch(`${harness.gatewayUrl}/oauth/callback${back.search}`);
+      expect(landed.status).toBe(200);
       expect(await exit, output()).toBe(0);
       expect(await sourceIds()).toContain(ADDED);
     } finally {
       await new Promise((done) => holder.close(done));
     }
+  });
+
+  test("typed at a terminal, `other` takes the next way", async () => {
+    const { signIn, type, output, exit } = await startAtTerminal();
+    expect(signIn).toContain("localhost%3A3103");
+    const before = output().length;
+    type("other\n");
+    const page = await printed(() => output().slice(before), exit);
+    const back = new URL(
+      await choose(new URLSearchParams(new URL(page).hash.slice(1)).get("next")!, "approve"),
+    );
+    // Pasted by hand: the address the browser would have stopped on.
+    type(`${back.toString()}\n`);
+    expect(await exit, output()).toBe(0);
+    expect(await sourceIds()).toContain(ADDED);
   });
 });

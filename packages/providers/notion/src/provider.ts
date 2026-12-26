@@ -398,7 +398,7 @@ export async function authenticate(session: AuthSession): Promise<AuthResult> {
   let code: string;
   let redirectUri: string;
 
-  const end = signInEnd(session, creds.sign_in_page);
+  const end = signInEnd(session);
   if (end.via !== "loopback") {
     redirectUri = end.via === "page" ? end.page : end.redirectUri;
     const state = session.flowId;

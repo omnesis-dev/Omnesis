@@ -1927,6 +1927,8 @@
     <string name="add_source_more_sources">Autres sources</string>
     <string name="add_source_move_instead">La déplacer vers un autre ordinateur</string>
     <string name="add_source_not_back">Pas de retour automatique ?</string>
+    <string name="add_source_other_way">Se connecter autrement</string>
+    <string name="add_source_other_way_body">Si la page ne s’ouvre pas ou si le fournisseur refuse la connexion, essayez autrement.</string>
     <string name="add_source_now_shared">Un autre ordinateur peut maintenant lire %1$s.</string>
     <string name="source_detail_sync_now">Synchroniser maintenant</string>
     <string name="source_detail_recent_items">Éléments récents</string>

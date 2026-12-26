@@ -48,6 +48,10 @@ function cleanupDb(path: string) {
   }
 }
 
+/** Collectors always count as online; none has said yet what sources it offers. */
+const fakeWs = () =>
+  ({ sendCommand, isConnected: () => true, connectionEpoch: () => 0 }) as unknown as DeviceWsServer;
+
 function mintToken(scopes: readonly Scope[]): string {
   const dev = createDevice(db, { name: `test-${randomUUID()}`, kind: "cli" });
   return createToken(db, dev.id, scopes).token;
@@ -154,12 +158,10 @@ beforeEach(() => {
   ADMIN_TOKEN = mintToken([SCOPE_ADMIN, SCOPE_READ]);
   authFlows = new AuthFlowRegistry();
   sendCommand = vi.fn().mockResolvedValue({ ok: true });
-  // `isConnected` always-true so the collector-device resolver treats any
-  // collector created by a test as online.
   app = createServer(db, dbPath, {
     writeGate: directWriteGate(db),
     authFlows,
-    wsServer: { sendCommand, isConnected: () => true } as unknown as DeviceWsServer,
+    wsServer: fakeWs(),
   });
 });
 
@@ -317,7 +319,7 @@ describe("POST /admin/auth-flows", () => {
     app = createServer(db, dbPath, {
       writeGate: directWriteGate(db),
       authFlows,
-      wsServer: { sendCommand, isConnected: () => true } as unknown as DeviceWsServer,
+      wsServer: fakeWs(),
       publicAddress: fixedPublicAddress("https://gw.example.com:7600"),
     });
     createDevice(db, { name: `collector-${randomUUID()}`, kind: "collector" });
@@ -337,7 +339,7 @@ describe("POST /admin/auth-flows", () => {
     app = createServer(db, dbPath, {
       writeGate: directWriteGate(db),
       authFlows,
-      wsServer: { sendCommand, isConnected: () => true } as unknown as DeviceWsServer,
+      wsServer: fakeWs(),
       publicAddress: {
         baseUrl: () => address,
         mcpResourceUrls: () => [],
@@ -411,17 +413,6 @@ describe("a client that catches the provider's redirect itself", () => {
       { flowId: flow.id, code: "caught-code", scope: "read,profile" },
       expect.any(Number),
     );
-  });
-
-  test.each([true, undefined])("the collector learns signInPage: %s", async (signInPage) => {
-    createDevice(db, { name: `collector-${randomUUID()}`, kind: "collector" });
-    await app.request("/admin/auth-flows", {
-      method: "POST",
-      headers: { authorization: `Bearer ${ADMIN_TOKEN}`, "content-type": "application/json" },
-      body: JSON.stringify({ sourceType: "gmail", signInPage }),
-    });
-    const begin = sendCommand.mock.calls.find(([, name]) => name === "auth.begin");
-    expect(begin?.[2].signInPage).toBe(signInPage);
   });
 });
 

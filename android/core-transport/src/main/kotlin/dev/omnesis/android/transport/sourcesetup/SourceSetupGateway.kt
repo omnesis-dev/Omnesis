@@ -22,6 +22,20 @@ import okhttp3.HttpUrl
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.time.Duration
 
+/** What becomes of a sign-in in this phone's browser when the provider sends it back. */
+@OptIn(ExperimentalSerializationApi::class)
+@Serializable
+data class SignInReturnOptions(
+    /** A redirect to `localhost` is caught: the app listens on that address. */
+    @EncodeDefault
+    val localhost: String = "caught",
+    /** The app opens a sign-in through the provider's registered sign-in page. */
+    @EncodeDefault
+    val page: Boolean = true,
+    /** The ways already tried, as [SignInChallenge.otherWay] gave them. */
+    val skip: List<String>? = null,
+)
+
 /** What a request to start a sign-in carries. */
 @OptIn(ExperimentalSerializationApi::class)
 @Serializable
@@ -36,8 +50,8 @@ data class SignInRequest(
     /** The kinds of step this app draws. */
     @EncodeDefault
     val renders: List<String> = RENDERED_STEPS,
-    /** Whether the sign-in may come back through the provider's registered sign-in page. */
-    val signInPage: Boolean? = null,
+    @EncodeDefault
+    val returns: SignInReturnOptions = SignInReturnOptions(),
 ) {
     companion object {
         val RENDERED_STEPS = listOf("redirect", "code", "qr", "fields", "widget", "wait")

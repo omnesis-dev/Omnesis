@@ -29,7 +29,7 @@ struct MarkdownView: View {
     /// rather than off `bodyFont`, so a caller setting the body in a
     /// non-default face passes the face here too and the block reads as one.
     var headingDesign: Font.Design = .default
-    /// Enabled only for completed assistant answers.
+    /// Enabled only for text that is complete: finished assistant answers and setup guides.
     var copyValues: Bool = false
     /// Assistant value fences stay ordinary body text while streaming too.
     var plainValueFences: Bool = false

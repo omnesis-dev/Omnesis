@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { signInPageField, type ProviderCredentialsSpec } from "@omnesis/core";
+import { RETURN_ADDRESSES_FIELD, type ProviderCredentialsSpec } from "@omnesis/core";
 
 /**
  * Strava OAuth credentials spec.
@@ -20,6 +20,7 @@ import { signInPageField, type ProviderCredentialsSpec } from "@omnesis/core";
 export const stravaCredentialsSpec: ProviderCredentialsSpec = {
   fileKey: "strava",
   required: true,
+  returnAddresses: { localhost: "http://localhost:3003/oauth2callback", takes: "domain" },
   fields: [
     {
       name: "client_id",
@@ -37,12 +38,6 @@ export const stravaCredentialsSpec: ProviderCredentialsSpec = {
       // rather than by Strava after the whole browser round trip.
       pattern: "^[a-fA-F0-9]{40}$",
       patternHint: "Strava client secrets are 40-character hex strings",
-    },
-    {
-      ...signInPageField,
-      help:
-        "On the [API settings page](https://www.strava.com/settings/api), set **Authorization " +
-        "Callback Domain** to `signin.omnesis.app`. Strava accepts localhost whatever it says.",
     },
   ],
   wizard: {
@@ -67,18 +62,14 @@ export const stravaCredentialsSpec: ProviderCredentialsSpec = {
       {
         kind: "instruction",
         title: "Fill in the form",
+        choose: RETURN_ADDRESSES_FIELD,
         body:
           "Application Name: anything (e.g. Omnesis).\n" +
           "Category: pick anything (e.g. Other).\n" +
           "Website: any URL (e.g. `https://omnesis.dev`).\n" +
-          "**Authorization Callback Domain** — this one matters. Enter " +
-          "`signin.omnesis.app`: no scheme, no port, no path. It is a small page that passes the " +
-          "sign-in back to your own Omnesis, so you can sign in from any browser. It never sees " +
-          "your activities or your client secret.\n\n" +
-          "To do without it, empty **Sign-in page** on the next screen and enter the host name " +
-          "of your gateway's public address (gateway.publicBaseUrl) here, e.g. " +
-          "`omnesis.example.com`, or localhost if it has none. Strava always accepts localhost, " +
-          "whatever you enter.\n\n" +
+          "**Authorization Callback Domain**: `{returnDomain}`, with no scheme, port or path. " +
+          "It is where Strava may send you back to after you sign in. Strava takes only one, and " +
+          "accepts localhost besides it.\n\n" +
           "Tick the agreement and click **Create**.",
       },
       {

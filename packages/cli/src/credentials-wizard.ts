@@ -18,6 +18,8 @@ import {
   expandSpecTokens,
   publicBaseUrlFromAdminConfig,
   secretFileWritesEncrypted,
+  stepBody,
+  stepChoice,
   type SerializedProviderCredentialsSpec,
 } from "@omnesis/core";
 import { browserInvocation } from "./browser-command.js";
@@ -244,11 +246,26 @@ export async function collectCredentialFields(
   // Walk the steps sequentially. Each step waits for the user before
   // moving on so they can work through the platform's UI without losing
   // context.
+  const fields: Record<string, string> = {};
   for (let i = 0; i < spec.wizard.steps.length; i++) {
     const step = spec.wizard.steps[i];
     const stepNum = `${i + 1}/${spec.wizard.steps.length}`;
     console.log(`\n${c.bold}[${stepNum}] ${step.title}${c.reset}\n`);
-    console.log(step.body);
+    const choice = stepChoice(step, spec.fields);
+    if (choice) {
+      const chosen = await prompts.select({
+        message: choice.label,
+        initialValue: choice.default,
+        options: choice.options ?? [],
+      });
+      if (prompts.isCancel(chosen)) {
+        prompts.cancel("Cancelled — credentials not set up.");
+        return null;
+      }
+      fields[choice.name] = String(chosen);
+      console.log();
+    }
+    console.log(stepBody(step, spec.fields, fields));
 
     if (step.kind === "open-url" && step.url) {
       console.log();
@@ -289,8 +306,12 @@ export async function collectCredentialFields(
   });
   console.log(`${c.dim}${destinationLines.join("\n")}${c.reset}\n`);
 
-  const fields: Record<string, string> = {};
   for (const field of spec.fields) {
+    if (field.hidden) {
+      const value = fields[field.name] ?? field.default;
+      if (value) fields[field.name] = value;
+      continue;
+    }
     const ask = field.secret ? prompts.password : prompts.text;
     // Pre-fill a (non-secret) field that ships an expanded default — e.g. the
     // redirect URL — so the user just confirms the exact value rather than
@@ -355,20 +376,18 @@ export async function runCredentialsWizard(
 /**
  * Save a provider-wide credential on the collector — what the wizard does
  * with the fields it collected, and what `sources add --set` does with fields
- * given on the command line. `keepSaved` changes only the given fields.
- * Returns `false`, having said why, on failure.
+ * given on the command line. Returns `false`, having said why, on failure.
  */
 export async function saveProviderCredentials(
   entry: Pick<CredentialsEntry, "fileKey" | "providerName">,
   deviceId: string,
   fields: Record<string, string>,
-  options: { keepSaved?: boolean } = {},
 ): Promise<boolean> {
   try {
     await withSpinner(`Saving ${entry.providerName} credentials`, () =>
       gatewayJson(`/admin/credentials/${encodeURIComponent(entry.fileKey)}`, {
         method: "POST",
-        body: JSON.stringify({ deviceId, fields, ...options }),
+        body: JSON.stringify({ deviceId, fields }),
       }),
     );
   } catch (err) {

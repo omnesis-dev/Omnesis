@@ -58,7 +58,9 @@ struct SourceCredentialsView: View {
             .accessibilityElement(children: .combine)
             ProgressView(value: Double(index + 1), total: Double(wizard.steps.count)).accessibilityHidden(true)
             Text(step.title).font(DesktopDesignTokens.Typography.body.weight(.semibold)).accessibilityAddTraits(.isHeader)
-            Text(.init(flow.expand(step.body))).font(DesktopDesignTokens.Typography.body).textSelection(.enabled)
+            if let field = spec.choice(on: step) { choice(field) }
+            Text(.init(flow.expand(spec.text(of: step, with: flow.credentials))))
+                .font(DesktopDesignTokens.Typography.body).textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
         }.accessibilityIdentifier("source-credentials-step")
         HStack(spacing: DesktopDesignTokens.Space.medium) {
@@ -72,16 +74,28 @@ struct SourceCredentialsView: View {
                 .buttonStyle(DesktopButtonStyle(primary: waitingForPage))
                 .accessibilityIdentifier("source-credentials-open")
             }
-            Button(last ? "I have the \(Self.names(spec.fields))" : "Next") { flow.credentialsStep += 1 }
+            Button(last ? "I have the \(Self.names(spec.shownFields))" : "Next") { flow.credentialsStep += 1 }
                 .buttonStyle(DesktopButtonStyle(primary: !waitingForPage))
                 .modifier(DefaultActionWhen(active: !waitingForPage))
                 .accessibilityIdentifier("source-credentials-next")
         }
     }
 
+    private func choice(_ field: DesktopDescriptor.Credentials.Field) -> some View {
+        HStack {
+            Text(field.label).font(DesktopDesignTokens.Typography.body.weight(.medium))
+            Spacer()
+            Picker(field.label, selection: Binding(
+                get: { flow.credentials[field.name] ?? field.default ?? "" }, set: { flow.credentials[field.name] = $0 }
+            )) {
+                ForEach(field.options ?? []) { Text($0.label).tag($0.value) }
+            }.labelsHidden().fixedSize().accessibilityIdentifier("source-credentials-choice")
+        }
+    }
+
     @ViewBuilder private func fields(_ spec: DesktopDescriptor.Credentials) -> some View {
         SourceFieldGroup {
-            Text("Paste your \(Self.names(spec.fields))").font(DesktopDesignTokens.Typography.body.weight(.semibold))
+            Text("Paste your \(Self.names(spec.shownFields))").font(DesktopDesignTokens.Typography.body.weight(.semibold))
                 .accessibilityAddTraits(.isHeader)
             Text(spec.wizard == nil
                 ? "Copy them from \(provider). Omnesis keeps them on the computer that collects this source."
@@ -89,7 +103,7 @@ struct SourceCredentialsView: View {
                 "Copy them from the window \(provider) showed when you created them. Omnesis keeps them on the computer that collects this source.")
                 .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            ForEach(spec.fields) { field in
+            ForEach(spec.shownFields) { field in
                 let value = flow.credentials[field.name] ?? ""
                 let mismatch = !value.isEmpty && (try? SourceValidation.pattern(
                     value,

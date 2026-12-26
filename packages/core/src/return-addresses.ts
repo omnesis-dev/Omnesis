@@ -1,0 +1,259 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+/**
+ * The addresses a provider's sign-in may end on, and which one a sign-in uses.
+ *
+ * A provider sends the browser back only to addresses its user registered
+ * there. Setup therefore lists every address this install could use, the user
+ * registers them, and the list is saved with the credentials: a later sign-in
+ * uses nothing that is not on it. Credentials saved without a list keep the one
+ * address their provider always used.
+ *
+ * `withReturnAddresses` writes the list into the setup steps. The collector
+ * calls it without gateway addresses, and the gateway again with its own, so a
+ * client gets finished text whatever the versions of the two.
+ * `chooseReturn` picks from the saved list, on the collector.
+ */
+
+import { DEFAULT_SIGN_IN_PAGE, normalizeSignInPage } from "./sign-in-return.js";
+import type { SerializedProviderCredentialsSpec } from "./credentials.js";
+
+/** The credentials field holding the addresses the user was asked to register. */
+export const RETURN_ADDRESSES_FIELD = "return_addresses";
+/** Which of them a sign-in has already come back through. Kept beside the list. */
+export const WORKED_ADDRESSES_FIELD = "return_addresses_worked";
+/** Where the gateway takes a provider's redirect. */
+export const GATEWAY_RETURN_PATH = "/oauth/callback";
+
+export interface ProviderReturnAddresses {
+  /** The address on the collector's own computer. */
+  localhost: string;
+  /**
+   * What the provider's console takes: a list of whole addresses, or one host
+   * name that every address must be on. A provider that takes one name accepts
+   * `localhost` besides it.
+   */
+  takes: "list" | "domain";
+}
+
+const SIGN_IN_PAGE_HOST = new URL(DEFAULT_SIGN_IN_PAGE).hostname;
+const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+function parseUrl(value: string): URL | null {
+  try {
+    return new URL(value);
+  } catch {
+    return null;
+  }
+}
+
+/** The gateway's own return address on `origin`. */
+export function gatewayReturnAddress(origin: string): string {
+  return `${origin.replace(/\/+$/u, "")}${GATEWAY_RETURN_PATH}`;
+}
+
+/**
+ * Whether a provider would register an address on `origin`: https on a name
+ * from the public DNS. Providers refuse raw IP addresses and names that exist
+ * only on a home network.
+ */
+export function isRegistrableOrigin(origin: string): boolean {
+  const url = parseUrl(origin);
+  if (!url || url.protocol !== "https:" || url.origin !== origin) return false;
+  const host = url.hostname;
+  if (host.startsWith("[") || /^[\d.]+$/u.test(host) || !host.includes(".")) return false;
+  return !/\.(local|localhost|lan|home|internal|intranet|home\.arpa)$/u.test(host);
+}
+
+/**
+ * The part of a host name a consent screen lists as the app's domain: the last
+ * two labels, or three where the last two are shared by unrelated owners.
+ */
+export function registrableDomain(host: string): string {
+  const labels = host.split(".");
+  const shared =
+    host.endsWith(".ts.net") || /\.(co|com|org|net|gov|ac|edu|or|ne|go|gob)\.[a-z]{2}$/u.test(host);
+  return labels.slice(shared ? -3 : -2).join(".");
+}
+
+const code = (value: string) => `\`${value}\``;
+
+function sentenceList(values: readonly string[]): string {
+  const shown = values.map(code);
+  return shown.length < 2
+    ? (shown[0] ?? "")
+    : `${shown.slice(0, -1).join(", ")} and ${shown.at(-1)}`;
+}
+
+/**
+ * `spec` with the return addresses written into its steps, and the field that
+ * saves them. Unchanged for a provider that registers none.
+ *
+ * Tokens in a step's text: `{returnAddresses}`, one address per line;
+ * `{returnDomains}`, their domains in a sentence; `{returnDomain}`, the one
+ * host name suggested to a provider that takes one.
+ */
+export function withReturnAddresses(
+  spec: SerializedProviderCredentialsSpec,
+  gatewayOrigins: readonly string[],
+): SerializedProviderCredentialsSpec {
+  const { returnAddresses } = spec;
+  if (!returnAddresses) return spec;
+  const origins = [...new Set(gatewayOrigins)].filter(isRegistrableOrigin);
+  const addresses = [
+    returnAddresses.localhost,
+    ...origins.map(gatewayReturnAddress),
+    DEFAULT_SIGN_IN_PAGE,
+  ];
+  const hosts = [...new Set(origins.map((origin) => new URL(origin).hostname))];
+  const domain = hosts[0] ?? SIGN_IN_PAGE_HOST;
+  const domains = [...new Set([...hosts, SIGN_IN_PAGE_HOST].map(registrableDomain))];
+  const written = (text: string) =>
+    text
+      .replaceAll("{returnAddresses}", addresses.map(code).join("\n"))
+      .replaceAll("{returnDomains}", sentenceList(domains))
+      .replaceAll("{returnDomain}", domain);
+
+  const common = { name: RETURN_ADDRESSES_FIELD, required: false, hidden: true };
+  const field =
+    returnAddresses.takes === "list"
+      ? { ...common, label: "Return addresses", default: addresses.join(" ") }
+      : {
+          ...common,
+          label: "Callback domain",
+          default: domain,
+          options: [
+            ...hosts.map((host) => ({ value: host, label: `${host} (your gateway)` })),
+            { value: SIGN_IN_PAGE_HOST, label: `${SIGN_IN_PAGE_HOST} (the Omnesis sign-in page)` },
+            { value: "localhost", label: "localhost (a browser on the collector’s computer only)" },
+          ],
+        };
+  return {
+    ...spec,
+    fields: [...spec.fields.filter(({ name }) => name !== RETURN_ADDRESSES_FIELD), field],
+    wizard: {
+      ...spec.wizard,
+      steps: spec.wizard.steps.map((step) => {
+        const template = step.template ?? step.body;
+        const body = written(template);
+        return body === template ? step : { ...step, body, template };
+      }),
+    },
+  };
+}
+
+/** {@link withReturnAddresses} for a client, which has no use for the templates. */
+export function presentReturnAddresses(
+  spec: SerializedProviderCredentialsSpec,
+  gatewayOrigins: readonly string[],
+): SerializedProviderCredentialsSpec {
+  const written = withReturnAddresses(spec, gatewayOrigins);
+  if (written === spec) return spec;
+  return {
+    ...written,
+    wizard: {
+      ...written.wizard,
+      steps: written.wizard.steps.map(({ template: _template, ...step }) => step),
+    },
+  };
+}
+
+// ── Choosing one ───────────────────────────────────────────────────────
+
+/** Where one sign-in ends. */
+export type SignInReturnTo =
+  { via: "loopback" } | { via: "gateway"; redirectUri: string } | { via: "page"; page: string };
+
+/** What the gateway and the client say about the browser a sign-in happens in. */
+export interface ReturnOptions {
+  /**
+   * What becomes of a redirect to `localhost`: the browser is on the
+   * collector's computer (`here`), the client catches it (`caught`), or the
+   * user has to copy the address it stops on (`paste`).
+   */
+  localhost: "here" | "caught" | "paste";
+  /** Whether the client can open a sign-in through the sign-in page. */
+  page: boolean;
+  /** Origins of the gateway this browser is expected to reach, the best first. */
+  gateways: string[];
+  /** The ways the user has already turned down, as `otherWay` named them. */
+  skip: string[];
+}
+
+export interface ReturnChoice {
+  returnTo: SignInReturnTo;
+  /** The `skip` that leads to the next way, when there is another one to try. */
+  otherWay?: string[];
+}
+
+/** The name of a way in `skip`, and of an address in the worked list. */
+export function returnName(returnTo: SignInReturnTo): string {
+  if (returnTo.via === "gateway") return returnTo.redirectUri;
+  return returnTo.via === "page" ? returnTo.page : "localhost";
+}
+
+/**
+ * The way back for one sign-in, from the addresses the user registered.
+ *
+ * A client that catches `localhost` uses it first: nothing else has to be
+ * reachable. Otherwise the gateway's own address comes before the sign-in page,
+ * and `localhost` comes last where the user would have to paste, or before the
+ * page on the collector's own computer. Among the gateway's addresses and the
+ * page, one that already worked goes first.
+ */
+export function chooseReturn(
+  registered: string,
+  worked: string,
+  options: ReturnOptions,
+): ReturnChoice {
+  const entries = words(registered);
+  const isRegistered = (address: string) =>
+    entries.includes(address) || entries.includes(new URL(address).hostname);
+
+  const gateways = [...new Set(options.gateways.map(gatewayReturnAddress))]
+    .filter((address) => parseUrl(address) !== null && isRegistered(address))
+    .map((redirectUri): SignInReturnTo => ({ via: "gateway", redirectUri }));
+  const pages = (options.page ? [...entries, DEFAULT_SIGN_IN_PAGE] : [])
+    .map((entry) => normalizeSignInPage(entry))
+    .filter((page): page is string => page !== null && isRegistered(page))
+    .slice(0, 1)
+    .map((page): SignInReturnTo => ({ via: "page", page }));
+  // A provider that takes one host name accepts `localhost` whatever it is.
+  const takesLocalhost = entries.some((entry) => {
+    const url = entry.includes("://") ? parseUrl(entry) : null;
+    return url ? LOOPBACK.has(url.hostname) && !normalizeSignInPage(entry) : true;
+  });
+  const localhost: SignInReturnTo[] = takesLocalhost ? [{ via: "loopback" }] : [];
+
+  const proven = new Set(words(worked));
+  const provenFirst = (ways: SignInReturnTo[]) => [
+    ...ways.filter((way) => proven.has(returnName(way))),
+    ...ways.filter((way) => !proven.has(returnName(way))),
+  ];
+  const ways =
+    options.localhost === "caught"
+      ? [...localhost, ...provenFirst([...gateways, ...pages])]
+      : options.localhost === "here"
+        ? [...provenFirst(gateways), ...localhost, ...pages]
+        : [...provenFirst([...gateways, ...pages]), ...localhost];
+
+  const left = ways.filter((way) => !options.skip.includes(returnName(way)));
+  const returnTo = left[0] ?? ways.at(-1) ?? { via: "loopback" };
+  return left.length > 1
+    ? { returnTo, otherWay: [...options.skip, returnName(returnTo)] }
+    : { returnTo };
+}
+
+const words = (value: string): string[] => value.split(/[\s,]+/u).filter(Boolean);
+
+/** Where a sign-in ends: what the host chose, or the provider's only way before there was a choice. */
+export function signInEnd(session: {
+  returnTo?: SignInReturnTo;
+  publicBaseUrl?: string;
+}): SignInReturnTo {
+  if (session.returnTo) return session.returnTo;
+  return session.publicBaseUrl
+    ? { via: "gateway", redirectUri: gatewayReturnAddress(session.publicBaseUrl) }
+    : { via: "loopback" };
+}

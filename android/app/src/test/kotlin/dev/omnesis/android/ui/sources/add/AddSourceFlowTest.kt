@@ -294,7 +294,7 @@ class AddSourceFlowTest {
         val run = async { signIn.run(request, acceptsAuthCode = false) }
         runCurrent()
         assertEquals(1, gateway.calls.count { it == "read" })
-        signIn.readNow()
+        signIn.isInFront()
         runCurrent()
         assertEquals(2, gateway.calls.count { it == "read" })
         signIn.cancel()

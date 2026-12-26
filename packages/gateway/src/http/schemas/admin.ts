@@ -198,8 +198,6 @@ export type CreateTokenBody = z.infer<typeof createTokenBody>;
 export const setCredentialsBody = z.object({
   deviceId: z.string().optional(),
   fields: z.record(z.string(), z.string()),
-  // Change only the named fields and keep the rest as saved.
-  keepSaved: z.boolean().optional(),
 });
 export type SetCredentialsBody = z.infer<typeof setCredentialsBody>;
 
@@ -409,9 +407,20 @@ export const authStartBody = z.object({
   // narrower set lets a provider refuse at once rather than emitting a
   // challenge nothing renders and waiting out its timeout.
   renders: z.array(z.string().min(1).max(32)).max(16).optional(),
-  // Whether this client opens a sign-in through a provider's registered
-  // sign-in page (`via: "page"`). One that does not say so is never sent there.
-  signInPage: z.boolean().optional(),
+  // What this client can do with a sign-in that comes back, for a provider with
+  // registered return addresses. One that says nothing gets an address of the
+  // gateway, or `localhost` with the last page's address to paste.
+  returns: z
+    .object({
+      // `here`: the browser is on the collector's computer. `caught`: the client
+      // listens on its own device. `paste`: the user copies the address back.
+      localhost: z.enum(["here", "caught", "paste"]),
+      // It opens a sign-in through the sign-in page (`via: "page"`).
+      page: z.boolean(),
+      // `otherWay` of the challenge the user turned down.
+      skip: z.array(z.string().max(2048)).max(16).optional(),
+    })
+    .optional(),
 });
 export type AuthStartBody = z.infer<typeof authStartBody>;
 

@@ -23,7 +23,7 @@ public struct DesktopSignInPlan: Equatable, Sendable {
         self.state = state
     }
 
-    private static let loopback: Set<String> = ["localhost", "127.0.0.1", "[::1]"]
+    fileprivate static let loopback: Set<String> = ["localhost", "127.0.0.1", "[::1]"]
 
     /// Nil when the redirect cannot be caught on this Mac: it goes elsewhere, nothing ties it to this
     /// sign-in, or the sign-in page is itself served by the collector's own computer.
@@ -95,6 +95,36 @@ public enum DesktopSignInReturn: Equatable, Sendable {
     }
 }
 
+/// A sign-in page, which takes a provider's sign-in on to the library it was started from.
+public enum DesktopReturnPage {
+    /// The address that opens `authorizationURL` through the page whose return address is `page`, or nil
+    /// when that is no such page. `library` is the library's origin. Everything travels after `#`, which
+    /// browsers never send to a server.
+    public static func start(_ page: String, authorizationURL: String, library: String) -> String? {
+        guard let address = URLComponents(string: page.trimmingCharacters(in: .whitespacesAndNewlines)),
+              address.percentEncodedQuery == nil, address.percentEncodedFragment == nil,
+              address.user == nil, address.password == nil,
+              address.percentEncodedPath.hasSuffix("/return"), let origin = origin(address),
+              URLComponents(string: library).flatMap(origin(_:)) == library else { return nil }
+        let folder = address.percentEncodedPath.dropLast("return".count)
+        return "\(origin)\(folder)start#to=\(DesktopSignInQuery.encode(library))&next=\(DesktopSignInQuery.encode(authorizationURL))"
+    }
+
+    /// The origin of `url` as a browser writes it, or nil when a sign-in must not pass through there:
+    /// only https is safe, or http that stays on this Mac.
+    public static func origin(_ url: URL) -> String? {
+        URLComponents(url: url, resolvingAgainstBaseURL: true).flatMap(origin(_:))
+    }
+
+    private static func origin(_ url: URLComponents) -> String? {
+        guard let scheme = url.scheme?.lowercased(), let host = DesktopSignInPlan.hostname(url),
+              scheme == "https" || (scheme == "http" && DesktopSignInPlan.loopback.contains(host)) else { return nil }
+        let usual = scheme == "https" ? 443 : 80
+        let port = url.port.flatMap { $0 == usual ? nil : ":\($0)" } ?? ""
+        return "\(scheme)://\(host)\(port)"
+    }
+}
+
 /// A query read as a browser writes a form: `+` is a space.
 private struct DesktopSignInQuery {
     private var values: [String: [String]] = [:]
@@ -109,6 +139,14 @@ private struct DesktopSignInQuery {
     private static func decode(_ text: Substring) -> String {
         let spaced = text.replacingOccurrences(of: "+", with: " ")
         return spaced.removingPercentEncoding ?? spaced
+    }
+
+    private static let plain = CharacterSet(
+        charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789*-._ "
+    )
+
+    static func encode(_ text: String) -> String {
+        (text.addingPercentEncoding(withAllowedCharacters: plain) ?? "").replacingOccurrences(of: " ", with: "+")
     }
 
     /// The one value of `name`, or nil when it is absent, empty or repeated.

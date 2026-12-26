@@ -1961,6 +1961,8 @@
     <string name="add_source_more_sources">Другие источники</string>
     <string name="add_source_move_instead">Перенести на другой компьютер</string>
     <string name="add_source_not_back">Не вернулось само?</string>
+    <string name="add_source_other_way">Войти другим способом</string>
+    <string name="add_source_other_way_body">Если страница не открывается или сервис отклоняет вход, попробуйте другой способ.</string>
     <string name="add_source_now_shared">Теперь %1$s может читать и другой компьютер.</string>
     <string name="source_detail_sync_now">Синхронизировать сейчас</string>
     <string name="source_detail_recent_items">Недавние элементы</string>

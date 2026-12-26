@@ -596,6 +596,67 @@ final class DesktopSourcesPageTests: XCTestCase {
         }
     }
 
+    func testAnotherWayIsOfferedWhereTheSignInDidNotComeBack() async throws {
+        let library = try SourceRenderFixtures.library()
+        defer { library.close() }
+        let store = await store(library.api)
+        let mail = try XCTUnwrap(store.descriptors.first { $0.id == "mail" })
+        for (name, via, paste, offered) in [
+            ("waiting", "gateway", false, false), ("stuck", "gateway", true, true), ("elsewhere", "loopback", false, true),
+        ] {
+            let auth = try decode(
+                AuthSnapshot.self,
+                #"{"state":"awaiting-user","pendingChallenge":{"id":"q","expectsAnswer":true,"challenge":{"kind":"redirect","title":"Allow Omnesis to read your mail","instructions":"Sign in and approve the access Omnesis asks for.","url":"https://accounts.example.com/authorize","via":"\#(via)","otherWay":["way-1"]}}}"#
+            )
+            let flow = DesktopSourceFlow(descriptor: mail, api: library.api, hostId: "studio")
+            flow.auth = auth
+            try await DesktopSnapshotRenderer.render(
+                NavigationStack {
+                    VStack(alignment: .leading, spacing: 16) {
+                        SourceSignInStep(flow: flow, auth: auth, openedAt: Date(), showingPaste: paste)
+                    }.frame(width: 600).padding(32).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                }.environment(store),
+                name: "source-sign-in-another-way-\(name)",
+                size: CGSize(width: 700, height: 600)
+            ) { hosting in
+                let shown = try DesktopAccessibilityDriver.elements(in: hosting).compactMap { $0.accessibilityIdentifier() }
+                XCTAssertEqual(shown.contains("source-auth-another-way"), offered, name)
+                XCTAssertEqual(shown.contains("source-auth-answer"), offered, name)
+            }
+        }
+    }
+
+    func testAReturnAddressIsChosenOnItsStepAndNeverTyped() async throws {
+        let library = try SourceRenderFixtures.library()
+        defer { library.close() }
+        let store = await store(library.api)
+        let descriptor = try decode(
+            DesktopDescriptor.self,
+            #"{"id":"invented-mail","name":"Invented Mail","description":"Mail from an invented provider","hasAuthFlow":true,"hasDiscover":false,"provider":{"id":"invented","name":"Example Cloud"},"devices":[{"id":"local","name":"This Mac"}],"credentials":{"fileKey":"invented","required":true,"fields":[{"name":"client_id","label":"Client ID"},{"name":"address","label":"Return address","hidden":true,"default":"https://library.example.com/oauth/callback","options":[{"value":"https://library.example.com/oauth/callback","label":"library.example.com"},{"value":"https://signin.example.com/return","label":"signin.example.com"}]}],"wizard":{"intro":"Omnesis needs a client ID.","why":"The provider reviews apps that read mail.","estMinutes":5,"steps":[{"kind":"instruction","title":"Create a project","body":"Any name will do."},{"kind":"open-url","title":"Create the client","body":"Choose **Web app** and paste `https://library.example.com/oauth/callback` as its redirect address.","choose":"address","url":"https://console.cloud.example.com/credentials"}]}}}"#
+        )
+        let flow = DesktopSourceFlow(descriptor: descriptor, api: library.api)
+        flow.credentialsStep = 1
+        flow.credentials = ["address": "https://signin.example.com/return"]
+        try await DesktopSnapshotRenderer.render(
+            NavigationStack { SourceCredentialsView(flow: flow).padding(32).frame(width: 640) }.environment(store),
+            name: "source-credentials-choice",
+            size: CGSize(width: 700, height: 460)
+        ) { hosting in
+            XCTAssertNoThrow(try DesktopAccessibilityDriver.element("source-credentials-choice", in: hosting))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("https://signin.example.com/return", in: hosting))
+            XCTAssertFalse(try DesktopAccessibilityDriver.contains("https://library.example.com/oauth/callback", in: hosting))
+        }
+        flow.credentialsStep = 2
+        try await DesktopSnapshotRenderer.render(
+            NavigationStack { SourceCredentialsView(flow: flow).padding(32).frame(width: 640) }.environment(store),
+            name: "source-credentials-hidden",
+            size: CGSize(width: 700, height: 400)
+        ) { hosting in
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Paste your Client ID", in: hosting))
+            XCTAssertFalse(try DesktopAccessibilityDriver.contains("Return address", in: hosting))
+        }
+    }
+
     func testCredentialStepsOpenEachPageThenAskForTheNamedValues() async throws {
         let library = try SourceRenderFixtures.library()
         defer { library.close() }

@@ -116,6 +116,13 @@ final class SignInReturnTests: XCTestCase {
         XCTAssertEqual(plan, SignInCatchPlan(host: "localhost", port: 3000, path: "/cb", state: "s-1"))
         XCTAssertNil(route({ _ in }, expectsAnswer: false))
         XCTAssertNil(route { $0.via = "gateway" })
+        XCTAssertNil(route { $0.via = "a-new-way" })
+        XCTAssertEqual(
+            route({ $0.via = "gateway"
+                $0.otherWay = ["way-1"]
+            }, expectsAnswer: false)?.opening.host,
+            "accounts.example.com"
+        )
         XCTAssertNil(route { $0.via = "page" }, "a page without its address")
         guard case .throughPage(let start, "s-1") = route({
             $0.via = "page"

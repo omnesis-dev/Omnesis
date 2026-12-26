@@ -295,9 +295,16 @@ const authBeginRequest = z.object({
     .refine((r) => Object.keys(r).length <= 32, "too many credential fields")
     .optional(),
   publicBaseUrl: z.string().url().optional(),
-  // Whether the client driving this flow can open a sign-in through a sign-in
-  // page, so the provider may end it there instead of on `localhost`.
-  signInPage: z.boolean().optional(),
+  // What the browser of this sign-in can come back through, for a provider
+  // whose user registered return addresses. `chooseReturn` reads it.
+  returns: z
+    .object({
+      localhost: z.enum(["here", "caught", "paste"]).catch("paste"),
+      page: z.boolean(),
+      gateways: z.array(z.string().url().max(512)).max(16),
+      skip: z.array(z.string().max(2048)).max(16),
+    })
+    .optional(),
   // Which challenge kinds the client driving this flow can draw. Declared,
   // because this object is strict: a field the gateway sends and this schema
   // does not name is stripped here and never reaches the collector.
@@ -471,9 +478,6 @@ const credentialsStatusResponse = z.object({
 const credentialsSetRequest = z.object({
   fileKey: z.string().min(1),
   fields: z.record(z.string(), z.string()),
-  // Keep the saved value of every field not named in `fields`. A collector
-  // that predates it refuses the write for the fields that are missing.
-  keepSaved: z.boolean().optional(),
 });
 const credentialsSetResponse = z.object({
   ok: z.literal(true),

@@ -21,6 +21,8 @@ import {
 } from "../../schemas/index.js";
 import { isAwaitingCode } from "../../../auth-flows.js";
 import { log, type AdminRoutesDeps } from "./internals.js";
+import type { SerializedProviderCredentialsSpec } from "@omnesis/core";
+import type { DeviceId } from "@omnesis/types";
 import type { RouteApp } from "../types.js";
 
 /**
@@ -46,7 +48,21 @@ import type { RouteApp } from "../types.js";
  * an auth flow is not a sub-resource of any single source.
  */
 export function mountAuthRoutes(app: RouteApp, deps: AdminRoutesDeps): void {
-  const { authFlows, wsServer, resolveCollectorDeviceIdForType, publicBaseUrl } = deps;
+  const {
+    authFlows,
+    wsServer,
+    resolveCollectorDeviceIdForType,
+    publicBaseUrl,
+    signInAddresses,
+    collectorDescriptors,
+  } = deps;
+
+  /** Whether this collector's source has its user register return addresses. */
+  async function registersReturns(deviceId: string, sourceType: string): Promise<boolean> {
+    const descriptors = await collectorDescriptors?.descriptorsFor(deviceId as DeviceId);
+    const credentials = descriptors?.find(({ id }) => id === sourceType)?.credentials;
+    return !!(credentials as SerializedProviderCredentialsSpec | undefined)?.returnAddresses;
+  }
 
   app.get("/admin/auth-flows", scope.admin(), (c) => {
     const flows = authFlows?.list() ?? [];
@@ -63,6 +79,10 @@ export function mountAuthRoutes(app: RouteApp, deps: AdminRoutesDeps): void {
     if (typeof deviceId !== "string") return deviceId;
     if (!authFlows || !wsServer)
       throw new ServiceUnavailableError("auth orchestration unavailable");
+
+    const gateways = (await registersReturns(deviceId, body.sourceType))
+      ? await signInAddresses?.forClient(c.req.header("host"))
+      : undefined;
 
     const flow = authFlows.start({
       sourceType: body.sourceType as Parameters<
@@ -89,7 +109,16 @@ export function mountAuthRoutes(app: RouteApp, deps: AdminRoutesDeps): void {
           credentials: body.credentials,
           publicBaseUrl: publicBaseUrl?.(),
           renders: body.renders,
-          signInPage: body.signInPage,
+          ...(gateways
+            ? {
+                returns: {
+                  localhost: body.returns?.localhost ?? "paste",
+                  page: body.returns?.page ?? false,
+                  gateways,
+                  skip: body.returns?.skip ?? [],
+                },
+              }
+            : {}),
         },
         30_000,
       );

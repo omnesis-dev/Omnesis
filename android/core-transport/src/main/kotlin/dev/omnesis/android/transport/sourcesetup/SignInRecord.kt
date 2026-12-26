@@ -19,6 +19,8 @@ data class SignInChallenge(
      */
     val via: String? = null,
     val page: String? = null,
+    /** What to skip to be sent another way, for [SignInReturnOptions.skip]; null when there is none left. */
+    val otherWay: List<String>? = null,
     val data: String? = null,
     val pattern: String? = null,
     val patternHint: String? = null,
@@ -36,6 +38,7 @@ data class SignInChallenge(
                 url = json.text("url"),
                 via = json.text("via"),
                 page = json.text("page"),
+                otherWay = json.texts("otherWay").ifEmpty { null },
                 data = json.text("data"),
                 pattern = json.text("pattern"),
                 patternHint = json.text("patternHint"),
@@ -132,6 +135,10 @@ sealed interface SignInStep {
         val finishesOnCollector: Boolean = false,
         /** The return address of the sign-in page this one comes back through. */
         val signInPage: String? = null,
+        /** The last page is the gateway's own, which takes the sign-in without this app. */
+        val finishesOnGateway: Boolean = false,
+        /** See [SignInChallenge.otherWay]. */
+        val otherWay: List<String>? = null,
     ) : SignInStep {
         /** Where this device can catch the redirect that ends the sign-in, if it can. */
         val catchPlan: CatchPlan? = if (finishesOnCollector && acceptsPaste) SignInReturns.catchPlan(url) else null
@@ -191,6 +198,8 @@ sealed interface SignInStep {
                     acceptsPaste = pending.expectsAnswer,
                     finishesOnCollector = challenge.via == "loopback",
                     signInPage = challenge.page.takeIf { challenge.via == "page" && pending.expectsAnswer },
+                    finishesOnGateway = challenge.via == "gateway",
+                    otherWay = challenge.otherWay,
                 )
                 challenge.kind == "qr" && challenge.data != null -> Scan(challenge.data, title, challenge.instructions)
                 challenge.kind == "code" -> Code(pending.id, challenge)
