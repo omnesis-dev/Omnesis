@@ -295,6 +295,54 @@ test("a review keeps its stars and text; stars alone are still a review", async 
   ]);
 });
 
+test("a review is kept when Google no longer names the place", async () => {
+  const { records, unreadable } = await read("maps_reviews", {
+    "Maps (your places)/Reviews.json": JSON.stringify({
+      type: "FeatureCollection",
+      features: [
+        {
+          type: "Feature",
+          geometry: { type: "Point", coordinates: [0, 0] },
+          properties: {
+            date: "2025-08-12T09:00:00Z",
+            five_star_rating_published: 3,
+            review_text_published: "Friendly staff, cold soup.",
+            google_maps_url: "https://maps.google.com/?cid=9",
+          },
+        },
+        { type: "Feature", properties: { date: "2025-08-13T09:00:00Z" } },
+      ],
+    }),
+  });
+  expect(records).toMatchObject([
+    {
+      place: "a place Google no longer names",
+      rating: 3,
+      text: "Friendly staff, cold soup.",
+      url: "https://maps.google.com/?cid=9",
+      latitude: null,
+    },
+  ]);
+  // Nothing was written in the other, so there is nothing to keep.
+  expect(unreadable).toBe(1);
+});
+
+test("the index Google adds to an export is not counted as an unreadable record", async () => {
+  const index = JSON.stringify({
+    creationTime: "2026-01-01T10:00:00Z",
+    totalSize: "1 KB",
+    serviceStatus: [{ service: { name: "MY_ACTIVITY" }, extractedFile: [{ name: "a.json" }] }],
+  });
+  for (const resource of ["search", "youtube", "play", "shopping", "play_purchases"] as const) {
+    const { records, unreadable } = await read(resource, { "archive_browser.json": index });
+    expect(records).toEqual([]);
+    expect(unreadable).toBe(0);
+  }
+  // Any other shape is still reported rather than lost in silence.
+  const other = await read("search", { "New shape.json": JSON.stringify({ items: [{ a: 1 }] }) });
+  expect(other.unreadable).toBe(1);
+});
+
 test("each saved list is a file named for the list", async () => {
   const { records, unreadable } = await read("saved_collections", {
     "Saved/Want to go.csv":

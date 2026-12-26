@@ -64,6 +64,12 @@ function parse(json: string): unknown {
   }
 }
 
+/**
+ * The member that lists the services in the index Google adds to every export.
+ * The index describes the export and holds none of the owner's records.
+ */
+const EXPORT_INDEX_KEY = "serviceStatus";
+
 /** A reader of JSON records, each parsed and handed to `read`; `false` counts it unreadable. */
 function jsonRecords(
   sink: RecordSink,
@@ -75,6 +81,7 @@ function jsonRecords(
         ? {
             kind: "records",
             onRecord: (json, key) => {
+              if (key === EXPORT_INDEX_KEY) return;
               const raw = asRecord(parse(json));
               if (!raw || !read(raw, key)) sink.unreadable();
             },
@@ -189,7 +196,8 @@ function chromeBookmarksReader({ resource, account, sink }: ReaderContext): Expo
 // ── Maps ────────────────────────────────────────────────────────────────
 
 interface Place {
-  name: string;
+  /** `null` when Google gives no name, address or position, as for a place it no longer lists. */
+  name: string | null;
   address: string | null;
   url: string | null;
   latitude: number | null;
@@ -208,7 +216,7 @@ function coordinate(value: unknown): number | null {
  * spellings of the same fields over the years, so each is looked for under
  * the names it has gone by.
  */
-function readPlace(feature: Record<string, unknown>): Place | null {
+function readPlace(feature: Record<string, unknown>): Place {
   const properties = asRecord(feature.properties) ?? asRecord(feature.property) ?? {};
   const location = asRecord(properties.location) ?? asRecord(properties.Location) ?? {};
   const address = text(location.address) ?? text(location.Address) ?? text(properties.address);
@@ -237,11 +245,8 @@ function readPlace(feature: Record<string, unknown>): Place | null {
     longitude = null;
   }
 
-  const title =
-    name ?? (latitude !== null && longitude !== null ? `${latitude}, ${longitude}` : null);
-  if (!title) return null;
   return {
-    name: title,
+    name: name ?? (latitude !== null && longitude !== null ? `${latitude}, ${longitude}` : null),
     address,
     url: httpUrl(properties.google_maps_url) ?? httpUrl(properties["Google Maps URL"]),
     latitude,
@@ -258,14 +263,14 @@ function isFeatureList(key: string | null): boolean {
 /** A list of places, each known by the key it is given. */
 function placeListReader(
   { resource, account, sink }: ReaderContext,
-  keyOf: (place: Place) => string,
+  keyOf: (place: Place, name: string) => string,
 ): ExportReader {
   return jsonRecords(sink, (raw, key) => {
     if (!isFeatureList(key)) return true;
     const place = readPlace(raw);
-    if (!place) return false;
+    if (place.name === null) return false;
     const item: SavedItem = {
-      id: savedItemId(account, resource, "", keyOf(place)),
+      id: savedItemId(account, resource, "", keyOf(place, place.name)),
       kind: resource,
       collection: "",
       title: place.name,
@@ -282,7 +287,7 @@ function placeListReader(
 }
 
 function starredPlacesReader(ctx: ReaderContext): ExportReader {
-  return placeListReader(ctx, (place) => place.url ?? `${place.name}\n${place.address ?? ""}`);
+  return placeListReader(ctx, (place, name) => place.url ?? `${name}\n${place.address ?? ""}`);
 }
 
 /**
@@ -290,7 +295,7 @@ function starredPlacesReader(ctx: ReaderContext): ExportReader {
  * is known by, so one moved to a new address replaces the old address.
  */
 function labeledPlacesReader(ctx: ReaderContext): ExportReader {
-  return placeListReader(ctx, (place) => place.name);
+  return placeListReader(ctx, (_place, name) => name);
 }
 
 /** What to call a map whose file does not name it. A `doc.kml` is named by the KMZ it is in. */
@@ -358,26 +363,31 @@ function myMapsReader({ resource, account, sink }: ReaderContext): ExportReader 
   };
 }
 
+/** Stands for a reviewed place Google gives no name for; what the owner wrote is kept. */
+const UNNAMED_PLACE = "a place Google no longer names";
+
 function reviewsReader({ account, sink }: ReaderContext): ExportReader {
   return jsonRecords(sink, (raw, key) => {
     if (!isFeatureList(key)) return true;
     const place = readPlace(raw);
-    if (!place) return false;
     const { properties } = place;
     const stars = coordinate(
       properties.five_star_rating_published ?? properties["Star Rating"] ?? properties.rating,
     );
+    const written =
+      text(properties.review_text_published) ??
+      text(properties["Review Comment"]) ??
+      text(properties.review_text);
+    if (place.name === null && stars === null && written === null) return false;
+    const name = place.name ?? UNNAMED_PLACE;
     const review: PlaceReview = {
-      id: contentId(account, "maps_reviews", place.url ?? place.name, place.date),
+      id: contentId(account, "maps_reviews", place.url ?? name, place.date),
       time: place.date,
-      place: place.name,
+      place: name,
       address: place.address,
       url: place.url,
       rating: stars !== null && stars >= 1 && stars <= 5 ? Math.round(stars) : null,
-      text:
-        text(properties.review_text_published) ??
-        text(properties["Review Comment"]) ??
-        text(properties.review_text),
+      text: written,
       latitude: place.latitude,
       longitude: place.longitude,
     };
