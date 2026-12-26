@@ -269,6 +269,12 @@ describe("an empty library on a computer that only uses it", () => {
     expect(ui.find("sources-table")).toBeUndefined();
   });
 
+  it("claims no other computer for sources of which only history is left", async () => {
+    library.sources = [source("notes", { archived: true })];
+    await open(uses);
+    expect(ui.get("sources-uses-library-only").props.message).toContain("No computer collects");
+  });
+
   it("opens the newest items of a source on a page of their own", async () => {
     library.sources = [source("notes", { deviceId: THERE })];
     library.on("GET", "/documents/recent/notes:local", {

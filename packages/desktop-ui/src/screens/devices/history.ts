@@ -12,7 +12,13 @@ import type { App } from "../../app/app.js";
 const impact = z.looseObject({
   fingerprint: z.string(),
   sources: z.array(
-    z.looseObject({ id: z.string(), type: z.string(), otherDeviceCount: z.number() }),
+    z.looseObject({
+      id: z.string(),
+      type: z.string(),
+      otherDeviceCount: z.number(),
+      /** What choosing to delete would remove. An older library does not say. */
+      deleteScope: z.string().optional(),
+    }),
   ),
 });
 /** What the library loses when a device leaves it for good. */
@@ -51,6 +57,16 @@ export async function leaveLibrary(
 export const impactChanged = (error: unknown): boolean =>
   isRefusal(error, 409, "DEVICE_FORGET_IMPACT_CHANGED");
 
+type LeavingSource = LeavingImpact["sources"][number];
+
+/** Others collected it too, now or before, so the library keeps it whatever is chosen. */
+const stays = ({ deleteScope }: LeavingSource): boolean => deleteScope === "none";
+
+const note = (source: LeavingSource): string | false =>
+  source.otherDeviceCount > 0
+    ? "Your other computers keep collecting it"
+    : stays(source) && "What’s in your library stays";
+
 /** The sources a device collects, and what becomes of what it collected. */
 export function historyChoice(
   app: App,
@@ -58,7 +74,7 @@ export function historyChoice(
     readonly name: string;
     /** The device, inside a sentence. */
     readonly device: string;
-    readonly sources: LeavingImpact["sources"];
+    readonly sources: readonly LeavingSource[];
     readonly value: Keep;
     readonly disabled: boolean;
     readonly onChange: (value: Keep) => void;
@@ -69,13 +85,11 @@ export function historyChoice(
   return [
     ui.group(
       { title: `Sources ${device} collects` },
-      sources.map(({ id, otherDeviceCount }) => {
+      sources.map((source) => {
+        const { id } = source;
         const identity = sourceIdentity(app, id);
-        const row = app.library.sources?.find((source) => source.id === id);
-        const parts = [
-          row && accountLabel(app, row),
-          otherDeviceCount > 0 && "Your other computers keep collecting it",
-        ].filter(Boolean);
+        const row = app.library.sources?.find((one) => one.id === id);
+        const parts = [row && accountLabel(app, row), note(source)].filter(Boolean);
         return ui.row({
           key: id,
           title: identity.name,
@@ -84,32 +98,40 @@ export function historyChoice(
         });
       }),
     ),
-    ui.group(
-      {
-        title: question,
-        description:
-          "Your other computers keep collecting. Your original mail, messages and files are not touched.",
-      },
-      ui.radioGroup({
-        name,
-        label: question,
-        value,
-        disabled,
-        options: [
+    sources.every(stays)
+      ? ui.statusCard({
+          name: `${name}-stays`,
+          kind: "info",
+          title: "What it collected stays in your library",
+          message:
+            "Other computers collected it too, or it was kept from before. To delete it, remove the source in Sources.",
+        })
+      : ui.group(
           {
-            value: "keep",
-            title: "Keep it",
-            detail: `Keep what ${device} already collected searchable.`,
+            title: question,
+            description:
+              "Your other computers keep collecting. Your original mail, messages and files are not touched.",
           },
-          {
-            value: "delete",
-            title: "Delete it",
-            destructive: true,
-            detail: `Remove what only ${device} collected from your library.`,
-          },
-        ],
-        onChange: (chosen) => onChange(chosen === "delete" ? "delete" : "keep"),
-      }),
-    ),
+          ui.radioGroup({
+            name,
+            label: question,
+            value,
+            disabled,
+            options: [
+              {
+                value: "keep",
+                title: "Keep it",
+                detail: `Keep what ${device} already collected searchable.`,
+              },
+              {
+                value: "delete",
+                title: "Delete it",
+                destructive: true,
+                detail: `Remove what only ${device} collected from your library.`,
+              },
+            ],
+            onChange: (chosen) => onChange(chosen === "delete" ? "delete" : "keep"),
+          }),
+        ),
   ];
 }

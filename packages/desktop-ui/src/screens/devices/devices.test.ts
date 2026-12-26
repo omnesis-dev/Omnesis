@@ -475,6 +475,17 @@ describe("collecting on this computer", () => {
     expect(forgotten()).toMatchObject([{ data: "delete" }]);
   });
 
+  it("offers no deletion when the library keeps it all, and says so", async () => {
+    const kept = { id: "notes:local", type: "notes", otherDeviceCount: 0, deleteScope: "none" };
+    library.on("GET", IMPACT, { fingerprint: "v1", sources: [kept] });
+    await collecting();
+    await ui.act("collecting-stop");
+    expect(ui.find("collecting-data")).toBeUndefined();
+    expect(ui.get("collecting-data-stays").props.message).toContain("remove the source in Sources");
+    await ui.act("collecting-confirm-stop");
+    expect(forgotten()).toMatchObject([{ data: "keep" }]);
+  });
+
   it("asks again when the sources changed in the meantime", async () => {
     await collecting();
     await ui.act("collecting-stop");
