@@ -682,7 +682,6 @@ export {
   stepBody,
   stepChoice,
 } from "./credentials-tokens.js";
-export * from "./sign-in-return.js";
 export * from "./return-addresses.js";
 
 export {
