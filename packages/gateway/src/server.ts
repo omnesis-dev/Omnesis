@@ -103,6 +103,8 @@ import { WatchRoutingService } from "./dictation/watch-routing.js";
 import { mountCaptureRoutes, mountWatchCaptureRoutes } from "./http/routes/watch-capture.js";
 import { mountTranscribeRoutes } from "./http/routes/transcribe.js";
 import { mountTranscriptionVocabularyRoutes } from "./http/routes/transcription-vocabulary.js";
+import { mountShareRoutes } from "./http/routes/shares.js";
+import { ShareService } from "./shares/service.js";
 import { mountVoiceNoteRoutes } from "./http/routes/voice-notes.js";
 import { VoiceNoteService, pendingVoiceNoteIds } from "./voice-notes/index.js";
 import { mountRecordingRoutes } from "./http/routes/recordings.js";
@@ -196,7 +198,12 @@ import { mountBrowserNotesEditRoutes } from "./http/routes/browser-notes-edit.js
 import { BrowserNotesService } from "./http/services/BrowserNotesService.js";
 import { mountNotesRoutes } from "./http/routes/notes.js";
 import { NotesProvenanceService } from "./sources/omnesis-notes/provenance.js";
-import { bootOmnesisNotes, type OmnesisNotesRuntime } from "./sources/omnesis-notes/index.js";
+import {
+  bootOmnesisNotes,
+  OMNESIS_NOTES_PROVIDER_ID,
+  OMNESIS_NOTES_SOURCE_ID,
+  type OmnesisNotesRuntime,
+} from "./sources/omnesis-notes/index.js";
 import { mountAgentMessagesRoutes } from "./http/routes/agent-messages.js";
 import {
   bootAgentConversations,
@@ -582,6 +589,7 @@ export function createServer(
     /** The cascades that follow a task change (loop mirror, scheduled checks, observations). */
     taskEffects?: import("./brain/tasks/service.js").TaskEffects;
     /** Receives the voice-note queue so the composition root can stop it on shutdown. */
+    onShareService?: (service: ShareService) => void;
     onVoiceNoteService?: (service: import("./voice-notes/index.js").VoiceNoteService) => void;
     onRecordingService?: (
       service: import("./recordings/index.js").RecordingTranscriptionService,
@@ -2634,9 +2642,11 @@ export function createServer(
   // waker and wakes the indexer) — the direct WriteGate path would skip
   // both. NOT agent-gated: capture works with no chat agent configured.
   let omnesisNotesRuntime: OmnesisNotesRuntime | undefined;
+  let shares: ShareService | undefined;
   const getOmnesisNotesRuntime = (): OmnesisNotesRuntime => {
     if (omnesisNotesRuntime) return omnesisNotesRuntime;
     omnesisNotesRuntime = bootOmnesisNotes({
+      onRemove: (id) => shares?.deleted(id),
       writeGate: w,
       readDb: db,
       isTranscriptionVocabularyEnabled: () =>
@@ -2705,6 +2715,29 @@ export function createServer(
       runtime: getOmnesisNotesRuntime,
     }),
   );
+  if (opts?.configDir) {
+    shares = new ShareService({
+      db,
+      writer: w,
+      cacheDir: join(opts.configDir, "share-cache"),
+      noteAgentEnabled: opts.isNoteAgentEnabled,
+      project: (day) => getOmnesisNotesRuntime().project(day),
+      ingest: (docs) => documentService.ingest(docs),
+      remove: (ids) =>
+        documentService.deleteByIds(OMNESIS_NOTES_PROVIDER_ID, OMNESIS_NOTES_SOURCE_ID, ids),
+      ocr: opts.ocrService
+        ? (data, mime, options) => opts.ocrService!.recognize(data, mime, options)
+        : undefined,
+      transcribe: async (data, mime, signal) => {
+        if (!opts.transcribeService || !opts.getDictationStatus?.().enabled) return null;
+        await opts.transcribeService.settledReadiness();
+        signal.throwIfAborted();
+        return opts.transcribeService.transcribe(data, mime);
+      },
+    });
+    opts.onShareService?.(shares);
+    mountShareRoutes(app, shares, opts.assertStorageCanGrow);
+  }
   mountNotesRoutes(app, {
     provenance: new NotesProvenanceService(db),
     runtime: getOmnesisNotesRuntime,

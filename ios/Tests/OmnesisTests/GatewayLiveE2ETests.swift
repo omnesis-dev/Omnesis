@@ -116,6 +116,65 @@ final class GatewayLiveE2ETests: XCTestCase {
         super.tearDown()
     }
 
+    func testShareMultipartCaptureRetryReceiptAndRetrieval() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let queue = try ShareOutbox(root: root)
+        let file = root.appendingPathComponent("fixture")
+        let bytes = Data("Workshop paper size 24 by 36".utf8)
+        try bytes.write(to: file)
+        let items = [
+            SharePart(kind: .text, value: "Recommended for the summer workshop"),
+            SharePart(kind: .url, value: "https://example.org/workshop"),
+            SharePart(kind: .file, value: "Guide.txt", source: file, mimeType: "text/plain", keepOriginal: true),
+        ]
+        let capture = try ShareCapture(annotation: "Review this material", items: items)
+        let access = ShareAccess(keychain: InMemoryStore())
+        let authority = ExtensionGatewayCredential(url: baseURL, token: apiKey, deviceId: "ios-fixture", tlsMode: "system")
+        try access.publish(authority)
+        let entry = try queue.enqueue(capture, owner: XCTUnwrap(authority.shareOwner))
+        let transport = ShareTransport(access: access) { [session] request, file in
+            let http = try XCTUnwrap(session)
+            if let file { return try await http.upload(for: request, fromFile: file) }
+            return try await http.data(for: request)
+        }
+        let notes = NotesClient(baseURL: baseURL, token: apiKey, session: session)
+        do {
+            // Simulate a timeout after the server commits. Retry the exact
+            // multipart bytes, then inspect the authoritative gateway receipt.
+            let interrupted = ShareTransport(access: access) { [session] request, file in
+                let (_, response) = try await XCTUnwrap(session).upload(for: request, fromFile: XCTUnwrap(file))
+                XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 202)
+                throw URLError(.timedOut)
+            }
+            do {
+                try await interrupted.deliver(entry, in: queue)
+                XCTFail("Simulated timeout discarded custody")
+            } catch is URLError {}
+            try await transport.deliver(entry, in: queue)
+            var receipt = try await transport.receipt(entry)
+            for _ in 0 ..< 100 where receipt.status == "pending" {
+                try await Task.sleep(for: .milliseconds(200))
+                receipt = try await transport.receipt(entry)
+            }
+            XCTAssertEqual(receipt.id, capture.id)
+            XCTAssertEqual(receipt.items?.map(\.kind), ["text", "url", "file"])
+            XCTAssertEqual(receipt.items?.last?.text, "Workshop paper size 24 by 36")
+            XCTAssertEqual(receipt.items?.last?.hasOriginal, true)
+            let original = try await transport.original(entry, index: 2)
+            XCTAssertEqual(original, bytes)
+            XCTAssertFalse(FileManager.default.fileExists(atPath: queue.body(for: entry).path))
+            try await notes.deleteNote(id: capture.id)
+            do {
+                _ = try await transport.receipt(entry)
+                XCTFail("The deleted note still has a receipt")
+            } catch ShareError.rejected(404) {}
+        } catch {
+            try? await notes.deleteNote(id: capture.id)
+            throw error
+        }
+    }
+
     // MARK: - GatewayClient (lowest-level HTTP)
 
     /// `GET /health` — no auth required, simplest reachability probe.

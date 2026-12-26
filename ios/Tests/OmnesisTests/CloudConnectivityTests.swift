@@ -160,6 +160,7 @@ final class CloudConnectivityTests: XCTestCase {
             "Sources/OmnesisWidgets/Info.plist",
             "Sources/OmnesisNotificationService/Info.plist",
             "Sources/OmnesisSafariExtension/Info.plist",
+            "Sources/OmnesisShareExtension/Info.plist",
         ]
         for path in paths {
             XCTAssertNotNil(try plist(path)["NSLocalNetworkUsageDescription"], path)

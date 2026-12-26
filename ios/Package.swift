@@ -76,6 +76,8 @@ let package = Package(
                 "TaskFanControllerTests.swift",
                 // Exercises MarkdownCache and real clipboard controls through UIKit.
                 "MarkdownCacheTests.swift",
+                // Share composer and image preparation require UIKit.
+                "ShareComposerTests.swift",
                 // Exercises AppearanceStore, which is UIKit-gated in the library.
                 "AppearanceTests.swift",
                 // Exercises GatewayErrorView (a SwiftUI view), UIKit-gated.
@@ -99,6 +101,7 @@ let package = Package(
                 "GatewayLiveE2EFindingTests.swift",
                 "GatewayLiveE2EPoliciesTests.swift",
                 "GatewayLiveE2ESettingsTests.swift",
+                "GatewayLiveE2EShareTests.swift",
                 "GatewayLiveE2ESourceAdminTests.swift",
                 "GatewayLiveE2EWatchesTests.swift",
                 // Opt-in microphone capture needs a hosted iOS audio session.

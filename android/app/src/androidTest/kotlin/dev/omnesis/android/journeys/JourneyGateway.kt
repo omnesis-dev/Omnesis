@@ -77,6 +77,27 @@ class JourneyGateway private constructor(
         }
     }
 
+    fun notesWithAnnotation(text: String): List<String> =
+        request(Request.Builder().url("$url/notes/history").get()).getValue("entries").jsonArray
+            .map { it.jsonObject }.filter { it["text"]?.jsonPrimitive?.content == text }
+            .map { it.string("id") }
+
+    fun finalShareReceipt(id: String): List<JsonObject>? {
+        val receipt = request(Request.Builder().url("$url/notes/share/$id").get())
+        if (receipt.string("status") == "pending") return null
+        return receipt.getValue("items").jsonArray.map { it.jsonObject }
+    }
+
+    fun originalStatus(id: String, index: Int): Int {
+        val request = Request.Builder().url("$url/notes/share/$id/original/$index")
+            .header("Authorization", "Bearer $token").build()
+        return http.newCall(request).execute().use { it.code }
+    }
+
+    fun indexedNoteTitle(term: String): String? =
+        request(Request.Builder().url("$url/documents/search?q=$term").get()).getValue("results").jsonArray
+            .firstOrNull { it.jsonObject.string("source_id") == "omnesis-notes" }?.jsonObject?.string("title")
+
     data class Pairing(val code: String, val payload: String)
 
     private fun post(path: String, body: JsonObject): JsonObject =

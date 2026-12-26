@@ -3,6 +3,12 @@
 
 package dev.omnesis.android.transport.client
 
+import dev.omnesis.android.transport.dto.ShareItem
+import dev.omnesis.android.transport.dto.ShareNote
+import dev.omnesis.android.transport.dto.ShareReceipt
+import dev.omnesis.android.transport.dto.EnrichShare
+import dev.omnesis.android.transport.http.getBytes
+import dev.omnesis.android.transport.http.postJsonSegments
 import dev.omnesis.android.transport.dto.NotesDayDto
 import dev.omnesis.android.transport.dto.NotesHistoryDto
 import dev.omnesis.android.transport.dto.NotesProvenanceDto
@@ -66,6 +72,28 @@ class NotesClient(private val http: GatewayHttp) {
      */
     suspend fun createVoice(note: VoiceNoteBody, audio: File, audioMimeType: String): VoiceNoteAcceptedDto =
         http.postBody("notes/voice", voiceNoteBody(note, audio, audioMimeType), VOICE_UPLOAD_TIMEOUT)
+
+    /** File field numbers refer to positions in the entire manifest, including links and text. */
+    suspend fun share(note: ShareNote, files: Map<Int, File>): ShareReceipt {
+        val body = MultipartBody.Builder().setType(MultipartBody.FORM)
+            .addFormDataPart("note", OmnesisJson.encodeToString(note))
+        note.items.forEachIndexed { index, item ->
+            if (item is ShareItem.Attachment) {
+                // Provider filenames belong in JSON only, never in headers or local file paths.
+                body.addFormDataPart("item$index", "item$index", files.getValue(index).asRequestBody(item.mimeType.toMediaType()))
+            }
+        }
+        return http.postBody("notes/share", body.build(), VOICE_UPLOAD_TIMEOUT)
+    }
+
+    suspend fun shareReceipt(id: String, summary: Boolean = false): ShareReceipt =
+        http.getPrivateJson(listOf("notes", "share", id), if (summary) mapOf("summary" to "1") else emptyMap())
+
+    suspend fun enrichShare(id: String, request: EnrichShare): ShareReceipt =
+        http.postJsonSegments(listOf("notes", "share", id, "enrich"), request)
+
+    suspend fun shareOriginal(id: String, index: Int): ByteArray =
+        http.getBytes(listOf("notes", "share", id, "original", index.toString()), "*/*", noStore = true)
 
     suspend fun day(day: String): NotesDayDto = http.getPrivateJson(listOf("notes"), mapOf("day" to day))
 

@@ -23,6 +23,7 @@
  */
 
 import { createHash } from "node:crypto";
+import { createShareTables } from "../shares/storage.js";
 import {
   addRealtimeCallingLabFeature,
   addSourceFiltersLabFeature,
@@ -403,6 +404,12 @@ export const KEYED_MIGRATIONS: readonly KeyedMigration[] = [
       "store the names each record's mentions carry, for searches of the filter people picker",
     invalidatesSourceCursors: false,
     up: createDocumentFilterNamesTable,
+  },
+  {
+    key: "2026-12-24-note-shares",
+    description: "Store ordered note attachments and pending share extraction work",
+    invalidatesSourceCursors: false,
+    up: createShareTables,
   },
 ];
 

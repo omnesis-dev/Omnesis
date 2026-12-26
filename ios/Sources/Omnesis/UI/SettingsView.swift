@@ -120,8 +120,8 @@ struct SettingsView: View {
                     }
                     .groupedRows()
                 }
-
                 Section {
+                    shareSettingsLink(paired: store.pairing?.shareCredential != nil)
                     NavigationLink(value: SettingsDestination.notifications) {
                         GroupedRow(title: String(localized: "Notifications"), symbol: "bell")
                     }

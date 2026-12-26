@@ -54,6 +54,10 @@
 	<string>Omnesis connects directly to your paired gateway on your local network when available.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Omnesis Demo uses the camera only to scan the gateway pairing QR code during setup.</string>
+	<key>OmnesisShareAccessGroup</key>
+	<string>$(AppIdentifierPrefix)$(OMNESIS_BUNDLE_ID).demo.share</string>
+	<key>OmnesisShareContainer</key>
+	<string>group.$(OMNESIS_BUNDLE_ID).demo.share</string>
 	<key>NSHealthShareUsageDescription</key>
 	<string>Omnesis Demo reads the Health data categories you select and securely sends them to your paired gateway for your private search, analytics, and assistant.</string>
 	<key>NSHealthUpdateUsageDescription</key>

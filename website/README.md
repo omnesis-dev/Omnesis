@@ -146,3 +146,13 @@ and iPad clips there is no light variant and no theme swap.
 `scripts/watch-demo-preview.sh` assembles the clips into a standalone review
 page (a watch bezel, one card per clip) and serves it on the local network —
 for judging the clips before they are wired into a page.
+
+## Share to Omnesis demo
+
+The silent clip below Sources uses iPhone simulator views and a staged player,
+share menu and taps. The source is [NASA’s restored Apollo 11 moonwalk](https://www.youtube.com/watch?v=S9HdPi9Ikhk).
+The gateway retrieved English automatic captions with yt-dlp. The clip shows
+an excerpt from 02:30 to 04:30, with timestamp links shortened for readability.
+The note is fictional. The opening image is the [LRO Moon mosaic](https://science.nasa.gov/resource/moon-mosaic/)
+from NASA’s Scientific Visualization Studio. The site serves the MP4 and poster
+locally, without embedding a third-party player.

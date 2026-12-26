@@ -2777,5 +2777,10 @@
   "s3f02a52636": "<a1>逐条目</a1>显示文档需要各方都了解条目，任一方不了解时也不会出错。较旧的 collector 发送的文档不含条目，gateway 一如既往将其存储并显示为纯文本。较旧的应用显示含条目文档的文本。更新 collector 后，它此前已发送的日期在下次变化时或数据源<a2>重新同步</a2>时获得条目；更新时不改写任何内容。",
   "sbf9f89104e": "在 gateway 之前更新的 collector，会像早期 collector 那样把每个长文档只截取第一部分发给该 gateway，并记住缩短了哪些数据源。gateway 也更新后，collector 会自行原地重新读取这些数据源（不删除任何内容），使其文档完整存储。",
   "s739b338fb7": "<code1>GET /health</code1> 无需 token，返回 gateway 的版本和一个 <code2>compat</code2> 块，其中包含连接和配对协议号、数据库架构版本以及它所知的最新数据库迁移，足以让客户端判断能否与该 gateway 通信。<code3>GET /admin/compat</code3> 需管理员 token，返回完整信息：每个存储及其版本控制方式、每个协议及其接受的版本，以及每类设备支持的最旧构建。",
-  "sca4dae5b76": "检查版本和角色，然后去掉 <code1>--dry-run</code1> 重复执行。Omnesis 停止服务，在 gateway 主机上做离线备份，并更改服务运行的程序。资料库保持原位。在 macOS 上，launchd 启动替代进程时，每个服务最多等待 30 秒。通过新启动器运行 <code2>omnesis service status</code2> 和 <code3>omnesis --version</code3>。确认原 gateway 和 collector 重新连接。"
+  "sca4dae5b76": "检查版本和角色，然后去掉 <code1>--dry-run</code1> 重复执行。Omnesis 停止服务，在 gateway 主机上做离线备份，并更改服务运行的程序。资料库保持原位。在 macOS 上，launchd 启动替代进程时，每个服务最多等待 30 秒。通过新启动器运行 <code2>omnesis service status</code2> 和 <code3>omnesis --version</code3>。确认原 gateway 和 collector 重新连接。",
+  "saf7c0ae65a": "分享视频、保存笔记并打开文字稿",
+  "s2e4fb255c8": "分享到 Omnesis",
+  "s37cde48299": "分享一切值得记住的内容。",
+  "s1793b1c9cf": "将 PDF、截图或链接连同笔记一起发送给 Omnesis。网关可以抓取网页、读取 LinkedIn 和 X 上的公开帖子，还能通过 yt-dlp 为支持的链接添加 YouTube 字幕等信息。之后即可搜索这些文字。",
+  "s5499aa4044": "阿波罗 11 号 · 3 小时 02 分 · 使用自动字幕片段的模拟器演示"
 }

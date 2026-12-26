@@ -254,6 +254,8 @@ const groups: Record<
     "non_identifying_emails",
     "note_agent_meta",
     "note_entries",
+    "note_shares",
+    "note_share_removed",
     "observation_citations",
     "observation_outcomes",
     "observation_related_loops",
@@ -312,6 +314,7 @@ policies.set("cognition_engine_state", "keep-target");
 policies.set("knowledge_candidates", "pause-data");
 policies.set("note_agent_runs", "pause-data");
 policies.set("cognition_runs", "pause-data");
+policies.set("note_share_items", "pause-data");
 policies.set("voice_note_transcriptions", "pause-data");
 
 export function desktopRestoreTablePolicy(name: string): RestoreTablePolicy {

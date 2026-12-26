@@ -1094,6 +1094,9 @@ describe("seeded-state artifacts", () => {
     expect(seededStateTableSpec("privacy_policy_families", ["id", "name"])).toBe(
       "privacy_policy_families",
     );
+    for (const table of ["note_shares", "note_share_items", "note_share_removed"]) {
+      expect(seededStateTableSpec(table, ["secret", "original", "item"])).toBeNull();
+    }
     expect(seededStateTableSpec("notifications", ["id", "body"])).toBeNull();
     expect(seededStateTableSpec("reauth_reminders", ["reservation_token"])).toBeNull();
     expect(seededStateTableSpec("mobile_permission_health", ["reserved_until"])).toBeNull();

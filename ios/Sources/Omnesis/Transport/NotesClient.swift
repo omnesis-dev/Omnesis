@@ -315,6 +315,8 @@ extension NoteEntry {
         guard let surface else { return nil }
         switch surface {
         case "ios-app": return "iPhone app"
+        case "ios-share": return "iOS share sheet"
+        case "android-share": return "Android share sheet"
         case "ios-siri": return "Siri"
         case "ios-action-button": return "Action Button"
         case "ios-control": return "Control Center"

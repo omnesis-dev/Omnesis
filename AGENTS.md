@@ -39,6 +39,7 @@ The repo at a glance:
 ```
 packages/core/         shared types, branded IDs, define-source helpers, people-utils, attachments, the shared doctor health check (`@omnesis/core/doctor`)
 packages/config/       config schema (omnesisConfigSchema, zod validators, defaults)
+packages/attachments/ shared file, PDF, OCR and transcription extraction for source attachments and shared notes
 packages/gateway-client/ shared HTTP + WS GatewayClient implementation (HttpGatewayClient, GatewayWsClient) — extracted from collector
 packages/gateway/      HTTP server, SQLite store, indexer, scheduler, search, analytics-db (src/index.ts qualifies Node before configuration, src/bootstrap.ts owns early HTTPS startup, and src/runtime.ts composes services)
 packages/collector/    sync engine, source manager, auth subprocess

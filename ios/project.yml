@@ -76,6 +76,54 @@ packages:
     exactVersion: 0.29.0
 
 targetTemplates:
+  # Each share extension derives both shared groups from its own host app.
+  ShareExtension:
+    type: app-extension
+    dependencies:
+      - package: SwiftASN1
+    platform: iOS
+    sources:
+      - path: Sources/OmnesisShareExtension
+        excludes:
+          - PrivacyInfo.xcprivacy
+      - path: Sources/OmnesisShareExtension/PrivacyInfo.xcprivacy
+      - path: Resources/Localizable.xcstrings
+      - path: Sources/Omnesis/Share
+      - path: Sources/Omnesis/Intents/NotePairingOwner.swift
+      - path: Sources/Omnesis/Pairing/ExtensionGatewayCredential.swift
+      - path: Sources/Omnesis/Pairing/GatewayTrustPolicy.swift
+      - path: Sources/Omnesis/Pairing/Keychain.swift
+      - path: Sources/Omnesis/Pairing/PairingTlsMode.swift
+      - path: Sources/Omnesis/Pairing/PinnedSession.swift
+      - path: Sources/Omnesis/Transport/RouteHealingSession.swift
+      - path: Sources/Omnesis/Pairing/PinnedTrustPlatformOperations.swift
+      - path: Sources/Omnesis/Pairing/GatewayKeyFingerprint.swift
+      - path: Sources/Omnesis/Transport/GatewayDirectRoute.swift
+      - path: Sources/Omnesis/Transport/GatewayDirectProbe.swift
+      - path: Sources/Omnesis/Transport/GatewaySOCKSHandshake.swift
+      - path: Sources/Omnesis/Transport/GatewayRoutingProxy.swift
+      - path: Sources/Omnesis/Transport/GatewayNetworkTransport.swift
+      - path: Sources/Omnesis/Transport/GatewayTLSNetworkConnection.swift
+      - path: Sources/Omnesis/Transport/GatewayUnavailableProxy.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: ${companionBundleId}.share-extension
+        PRODUCT_NAME: ${target_name}
+        OMNESIS_SHARE_APP_ID: ${companionBundleId}
+        OMNESIS_SHARE_DISPLAY_NAME: ${displayName}
+        INFOPLIST_FILE: Sources/OmnesisShareExtension/Info.plist
+        # App Group for staged files and dedicated Keychain group for gateway access.
+        CODE_SIGN_ENTITLEMENTS: OmnesisShareExtension.entitlements
+        GENERATE_INFOPLIST_FILE: NO
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SKIP_INSTALL: YES
+        TARGETED_DEVICE_FAMILY: "1,2"
+      configs:
+        Release:
+          CODE_SIGN_STYLE: Manual
+          CODE_SIGN_IDENTITY: Apple Distribution
+          PROVISIONING_PROFILE_SPECIFIER: ${profile}
+
   # The watch app. Attributes: companionBundleId (the iPhone app it pairs
   # with), displayName, widgetsTarget (its complications) and profile (its
   # App Store distribution profile).
@@ -104,6 +152,7 @@ targetTemplates:
       - path: Sources/Omnesis/Intents/WatchRelayDelivery.swift
       # Gateway dictation for watch notes: the recording's metadata, its
       # format and the gate the phone publishes — shared so both ends agree.
+      - path: Sources/Omnesis/Intents/NotePairingOwner.swift
       - path: Sources/Omnesis/Intents/WatchVoice.swift
       # The complication link contract, shared with OmnesisWatchWidgets so
       # the link a complication opens is the one this app parses.
@@ -193,6 +242,8 @@ targets:
       # over the gateway's pinned connection.
       - target: OmnesisNotificationService
         embed: true
+      - target: OmnesisShareExtension
+        embed: true
       # Captures the pages read in Safari, through the paired gateway
       # connection the app provisions for it.
       - target: OmnesisSafariExtension
@@ -247,8 +298,9 @@ targets:
       - path: Resources/Localizable.xcstrings
       - path: Resources/AppPrivacy/PrivacyInfo.xcprivacy
     dependencies:
-      # Its own watch app and complications, paired with this app rather
-      # than with production Omnesis.
+      # The Share extension and watch companion use only the Demo pairing.
+      - target: OmnesisDemoShareExtension
+        embed: true
       - target: OmnesisDemoWatch
         embed: true
       - package: SwiftASN1
@@ -345,6 +397,7 @@ targets:
       - path: Sources/Omnesis/Intents/CaptureRouter.swift
       # Widget data, intents and views are shared with the app for actions
       # and simulator snapshots. Only the app owns the pairing lifecycle bridge.
+      - path: Sources/Omnesis/Pairing/ExtensionGatewayCredential.swift
       - path: Sources/Omnesis/Tasks/Widgets
         excludes:
           - TaskWidgetAppBridge.swift
@@ -433,6 +486,20 @@ targets:
           CODE_SIGN_IDENTITY: Apple Distribution
           PROVISIONING_PROFILE_SPECIFIER: Omnesis Safari Extension App Store
 
+  OmnesisShareExtension:
+    templates: [ShareExtension]
+    templateAttributes:
+      companionBundleId: $(OMNESIS_BUNDLE_ID)
+      displayName: Omnesis
+      profile: Omnesis Share Extension App Store
+
+  OmnesisDemoShareExtension:
+    templates: [ShareExtension]
+    templateAttributes:
+      companionBundleId: $(OMNESIS_BUNDLE_ID).demo
+      displayName: Omnesis Demo
+      profile: Omnesis Demo Share Extension App Store
+
   # OmnesisWatch — the Apple Watch companion app (single-target SwiftUI
   # watchOS app, WKApplication). It holds no gateway pairing: its
   # "Ask Omnesis" and "Omnesis note" App Shortcuts dictate a question or a
@@ -478,6 +545,40 @@ targets:
     templateAttributes:
       companionBundleId: $(OMNESIS_BUNDLE_ID).demo
       profile: Omnesis Demo Watch Widgets App Store
+
+  # Isolated system share sender. This app has no Omnesis data access or
+  # extension of its own and only builds in the simulator journey scheme.
+  ShareSender:
+    type: application
+    platform: iOS
+    sources:
+      - path: UITests/ShareSender
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.omnesis.fixture.sender
+        SUPPORTED_PLATFORMS: iphonesimulator
+        TARGETED_DEVICE_FAMILY: "1"
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_FILE: ""
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        CODE_SIGN_ENTITLEMENTS: ""
+
+  ShareJourneyTests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: UITests/ShareJourneyTests
+      - path: UITests/OmnesisDemoUITests/JourneyGateway.swift
+    dependencies:
+      - target: ShareSender
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.omnesis.fixture.journey
+        SUPPORTED_PLATFORMS: iphonesimulator
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_FILE: ""
+        CODE_SIGN_ENTITLEMENTS: ""
+        TEST_TARGET_NAME: ShareSender
 
   OmnesisTests:
     type: bundle.unit-test
@@ -564,6 +665,14 @@ targets:
         TEST_TARGET_NAME: Omnesis
 
 schemes:
+  ShareSender:
+    build:
+      targets:
+        ShareSender: all
+    test:
+      targets:
+        - ShareJourneyTests
+
   # The push-spike UI-test scheme references the production target, so
   # XcodeGen does not autocreate a separate production app scheme. Keep an
   # explicit shared scheme for headless CI and TestFlight archives.

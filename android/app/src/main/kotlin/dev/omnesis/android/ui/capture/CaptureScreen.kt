@@ -110,6 +110,7 @@ fun CaptureScreen(
     taskContext: TaskNoteContext? = null,
     onOpenConversation: (String) -> Unit = {},
     onAsk: (CaptureQuestion) -> Boolean = { false },
+    onOpenDocument: (String) -> Unit = {},
 ) {
     if (taskContext != null) {
         DisposableEffect(vm, taskContext) {
@@ -218,6 +219,7 @@ fun CaptureScreen(
         properties = DialogProperties(usePlatformDefaultWidth = false)) {
         NotesHistoryScreen(onBack = vm::closeHistory, onCapture = vm::closeHistory,
             captureLabel = "Back to capture",
+            onOpenDocument = { id -> vm.closeHistory(); onOpenDocument(id) },
             onOpenTask = { id -> vm.closeHistory(); onOpenTask(id) },
             onOpenConversation = { id -> vm.closeHistory(); onClose(); onOpenConversation(id) },
             onOpenSettings = onOpenSettings)

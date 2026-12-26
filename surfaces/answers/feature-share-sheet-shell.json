@@ -1,0 +1,8 @@
+{
+  "journeys": ["shell"],
+  "notNeeded": {
+    "portal": "The Android home scaffold passes its document route into note history. The portal and other clients have their own document navigation.",
+    "ios": "The Android home scaffold passes its document route into note history. The portal and other clients have their own document navigation.",
+    "desktop": "The Android home scaffold passes its document route into note history. The portal and other clients have their own document navigation."
+  }
+}

@@ -162,6 +162,7 @@ struct NotesHistoryScreen: View {
 @available(iOS 17.0, *)
 struct NoteHistoryDetail: View {
     @State var note: NoteEntry
+    @State var receipt: ShareReceipt?
     let model: NotesHistoryModel
     @Environment(\.dismiss) private var dismiss
     @State private var confirmDelete = false
@@ -176,16 +177,21 @@ struct NoteHistoryDetail: View {
                 NoteReadingHeader(note: note)
                 if editing {
                     editor
-                } else {
-                    Text(note.text)
+                } else if let annotation = note.annotation(for: receipt) {
+                    Text(verbatim: annotation)
                         .font(.body)
                         .lineSpacing(5)
                         .foregroundStyle(Theme.textPrimary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .textSelection(.enabled)
                 }
-                NoteResponseCard(note: note, undone: model.undoneSequences, busy: busy) { seq in
-                    Task { await undo(seq) }
+                if !editing, note.hasSharedItems {
+                    ShareAttachments(noteID: note.id, receipt: $receipt)
+                }
+                if !note.hasSharedItems || note.agent != nil {
+                    NoteResponseCard(note: note, undone: model.undoneSequences, busy: busy) { seq in
+                        Task { await undo(seq) }
+                    }
                 }
                 if let error {
                     let kind = GatewayErrorView.classify(error)
@@ -218,7 +224,8 @@ struct NoteHistoryDetail: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button("Edit") { draft = note.text
+                Button("Edit") { draft = note.annotation(for: receipt) ?? ""
+                    receipt = nil
                     editing = true
                 }.disabled(busy || editing)
             }
@@ -364,6 +371,12 @@ extension NoteEntry {
 
 #Preview("No notes") {
     NotesHistoryScreen(model: NotesHistoryModel(client: nil), menuOpen: .constant(false))
+}
+
+#Preview("Note with documents") {
+    NavigationStack {
+        NoteHistoryDetail(note: PreviewMocks.sharedNote, receipt: PreviewMocks.shareReceipt, model: NotesHistoryModel(client: nil))
+    }
 }
 
 #Preview("Note response") {

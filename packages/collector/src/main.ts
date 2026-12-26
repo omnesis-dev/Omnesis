@@ -51,6 +51,7 @@ import {
 } from "@omnesis/gateway-client";
 import { defaultScopesForDeviceKind } from "@omnesis/types";
 import { isTranscriptionVocabularyEnabled, type OmnesisConfig } from "@omnesis/config";
+import { createAttachmentExtractor } from "@omnesis/attachments";
 import { SyncEngine } from "./sync-engine.js";
 import {
   createConfigRefreshQueue,
@@ -59,7 +60,6 @@ import {
 } from "./gateway-config.js";
 import { SourceManager } from "./source-manager.js";
 import { buildSourceRemovedAck } from "./ws-ack-builders.js";
-import { createAttachmentExtractor } from "./attachments/index.js";
 import { createSourceWsHandlers } from "./source-ws-handlers.js";
 import { createCommandDispatch, type CommandDispatch } from "./ws-command-dispatch.js";
 import { createCliUpdater, registerSelfUpdateCommand } from "./self-update.js";

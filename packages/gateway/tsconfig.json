@@ -9,6 +9,7 @@
   "exclude": ["src/**/*.test.ts"],
   "references": [
     { "path": "../core" },
+    { "path": "../attachments" },
     { "path": "../agent" },
     { "path": "../watch" },
     { "path": "../cloud-relay" }

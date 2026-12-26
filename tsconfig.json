@@ -12,6 +12,7 @@
     { "path": "packages/source-sdk" },
     { "path": "packages/core" },
     { "path": "packages/agent" },
+    { "path": "packages/attachments" },
     { "path": "packages/gateway-client" },
     { "path": "packages/gateway" },
     { "path": "packages/collector" },

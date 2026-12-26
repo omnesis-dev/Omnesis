@@ -136,6 +136,7 @@
                 <li><a href="#one-design-two-platforms">Finding your way around</a></li>
                 <li><a href="#tasks">Tasks</a></li>
                 <li><a href="#phone-only-sources">Phone-only sources</a></li>
+                <li><a href="#share">Share to Omnesis</a></li>
                 <li><a href="#voice-and-quick-capture">Voice &amp; quick capture</a></li>
                 <li><a href="#gateway-dictation">Gateway dictation</a></li>
                 <li><a href="#privacy-controls">Privacy controls</a></li>
@@ -886,6 +887,77 @@ Expires in 599s. Scopes: admin, read, push:claim, write:apple-health, write:acti
           the source and its data. What detach, pause and remove do in each mode is described in
           <a href="sources#several-devices">Sources on several devices</a> and
           <a href="sources#managing-sources">Managing sources</a>.
+        </p>
+
+        <h2 id="share">Share to Omnesis</h2>
+        <p>
+          Pair your phone with administrator access. In another app choose <strong>Share</strong>,
+          then <strong>Omnesis</strong>. Review what the app sent, add an optional note and save.
+          Each share adds an entry to the day’s note. The phone queues the upload for its paired
+          gateway when offline. Open Omnesis to resume pending deliveries. A share accepts up to 16
+          items and 32 MiB of files in total.
+        </p>
+        <p>
+          A post or story may provide only a link. To preserve the visible words, share selected
+          text or a screenshot. Omnesis cannot see the surrounding conversation, private account or
+          playback position unless the sender includes it. Check links and screenshots for private
+          details before saving.
+        </p>
+        <p>
+          Each attachment is a searchable document. In <strong>Tell Omnesis</strong>, follow its
+          progress and open it to read the extracted text. When enabled, the note agent waits up to
+          30 minutes for processing and receives your annotation and excerpts from the attachments.
+          Without an annotation it can summarize the share but cannot use tools. Editing your
+          annotation leaves the attachments intact. Deleting the note removes its items and any
+          retained originals.
+        </p>
+        <h3>Files and images</h3>
+        <p>
+          Share a PDF, Word document, spreadsheet, slide deck, OpenDocument file, RTF, plain text,
+          CSV, Markdown, HTML, JSON, exported email (EML), calendar invitation, contact card or
+          Wallet pass. Availability depends on the sending app. Share a PDF export for unsupported
+          formats. Standard ZIP archives, camera RAW files and video files are unsupported. You can
+          share a public video link instead.
+        </p>
+        <p>
+          With OCR configured, the gateway reads screenshots, supported images and scanned PDF
+          pages. It discards standalone images after processing, even if OCR fails or finds no
+          words. The phone includes detected QR codes as text without opening their links. Keep a
+          copy elsewhere if you need the picture. A retained document such as a PDF still contains
+          its embedded images.
+        </p>
+        <p>
+          You can choose to keep an original document or audio file. Otherwise the gateway discards
+          the temporary file after processing. Audio transcription requires your permission, a
+          configured transcriber and the gateway dictation setting. Check which inference services
+          your gateway uses before sharing sensitive material.
+        </p>
+        <h3 id="link-enrichment">Link enrichment</h3>
+        <p>
+          Eligible links start with full content selected. Your phone remembers the last choice for
+          each domain. Turn enrichment off to save a link without visiting it. You can fetch content
+          later or refresh a saved link from the attachment menu. A lookup discloses the request and
+          your gateway's network address to the sites it contacts. Public previews can include a
+          title, author and description. Full text can add article content, structured details such
+          as recipe ingredients, or available video captions. Public PDFs and images up to 20 MiB
+          can also be read in full mode. The gateway can use its configured OCR service to read
+          public still images attached to supported posts.
+        </p>
+        <p>
+          The gateway accepts public HTTPS destinations for enrichment. It refuses private addresses
+          and known patterns for sensitive or action links. It does not sign in, import cookies or
+          follow links recursively. A private or expired page may yield nothing. Treat the result as
+          a snapshot from the time of the lookup, which may be later than the share. Turn enrichment
+          off for private or single-use links.
+        </p>
+        <p>
+          Full enrichment of supported media may download a verified
+          <a href="https://github.com/yt-dlp/yt-dlp">yt-dlp</a> executable from GitHub on demand. It
+          retrieves metadata and available captions without saving a video. On hosts with
+          <code>gpgv</code> the gateway can check for signed updates. Some pages need a local
+          sandboxed Chromium installation for rendering. Set <code>OMNESIS_SHARE_CHROMIUM_BIN</code>
+          to its executable if the gateway cannot find it. When rendering is unavailable, the
+          gateway can still use the static page.
         </p>
 
         <h2 id="voice-and-quick-capture">Voice and quick capture</h2>
