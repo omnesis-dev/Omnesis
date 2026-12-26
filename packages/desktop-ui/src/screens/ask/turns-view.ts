@@ -151,7 +151,7 @@ export class TurnsView {
             ui.button({
               name: `chat-citations-${key}`,
               title: turn.citations === 1 ? "1 citation" : `${turn.citations} citations`,
-              symbol: "source",
+              symbol: "quote",
               style: "pill",
               tooltip: "Show the cited documents",
               onActivate: () => this.#actions.showSources(),

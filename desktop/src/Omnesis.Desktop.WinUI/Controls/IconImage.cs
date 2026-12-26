@@ -16,6 +16,7 @@ internal sealed class IconImage
     private readonly Border frame = new() { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
     private readonly FontIcon symbol = new();
     private readonly Image image = new() { Stretch = Stretch.Uniform };
+    private readonly TextBlock monogram = new() { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Foreground = new SolidColorBrush(Microsoft.UI.Colors.White) };
     private Icon? icon;
     private int size;
     private int imageSize;
@@ -31,7 +32,7 @@ internal sealed class IconImage
         this.imageSize = imageSize;
         frame.Show(false);
         // The words beside an icon say what it means.
-        foreach (UIElement part in new UIElement[] { frame, symbol, image }) AutomationProperties.SetAccessibilityView(part, AccessibilityView.Raw);
+        foreach (UIElement part in new UIElement[] { frame, symbol, image, monogram }) AutomationProperties.SetAccessibilityView(part, AccessibilityView.Raw);
         frame.ActualThemeChanged += (_, _) => Draw();
         frame.Loaded += (_, _) =>
         {
@@ -67,15 +68,23 @@ internal sealed class IconImage
         if (icon is null) return;
         bool dark = frame.ActualTheme == ElementTheme.Dark;
         // At the size of a row's icon, a square of its own would only shrink the symbol in it.
-        bool tinted = tile && icon.Asset is null && icon.Background is null;
+        bool tinted = icon.Tint is not null || (tile && icon.Asset is null && icon.Background is null);
         bool badge = icon.Background is not null || tinted || (icon.Badge == true && imageSize >= SmallestBadge);
         frame.Width = badge || tile ? imageSize : double.NaN;
         frame.Height = badge || tile ? imageSize : double.NaN;
-        frame.CornerRadius = new CornerRadius(badge ? Math.Max(4, imageSize / 5.0) : 0);
+        frame.CornerRadius = new CornerRadius(icon.Monogram is not null ? imageSize / 2.0 : badge ? Math.Max(4, imageSize / 5.0) : 0);
         frame.ClearValue(Border.BackgroundProperty);
         if ((dark ? icon.DarkBackground ?? icon.Background : icon.Background) is { } background) frame.Background = new SolidColorBrush(Pictures.ColorFrom(background));
-        else if (badge) frame.Wear(null, ("Background", tinted ? "OmnesisTileBrush" : "SystemFillColorAttentionBackgroundBrush"));
+        else if (badge) frame.Wear(null, ("Background", tinted ? Symbols.BrushesOf(icon.Tint ?? IconTint.Accent).Tile : "SystemFillColorAttentionBackgroundBrush"));
         else frame.ClearValue(FrameworkElement.StyleProperty);
+
+        if (icon.Monogram is { } letters)
+        {
+            monogram.Text = letters;
+            monogram.FontSize = Math.Max(10, imageSize * 0.38);
+            frame.Child = monogram;
+            return;
+        }
 
         int drawn = badge ? imageSize * 5 / 8 : tile ? imageSize * 6 / 7 : imageSize;
         if (assets.Find(dark ? icon.DarkAsset ?? icon.Asset : icon.Asset) is { } asset)
@@ -94,7 +103,7 @@ internal sealed class IconImage
         string? color = icon.Color ?? (icon.Background is null ? null : InkOf(dark: false));
         symbol.ClearValue(IconElement.ForegroundProperty);
         symbol.ClearValue(FrameworkElement.StyleProperty);
-        if (tinted && color is null) symbol.Wear(null, ("Foreground", "AccentTextFillColorPrimaryBrush"));
+        if (tinted && color is null) symbol.Wear(null, ("Foreground", Symbols.BrushesOf(icon.Tint ?? IconTint.Accent).Ink));
         else if (color is not null) symbol.Foreground = new SolidColorBrush(Pictures.ColorFrom(color));
         frame.Child = symbol;
     }

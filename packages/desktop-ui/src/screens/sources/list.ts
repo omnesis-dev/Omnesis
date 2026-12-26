@@ -76,6 +76,7 @@ export class SourcesScreen extends Screen {
             name: "add-source",
             title: "Add a source",
             symbol: "add",
+            style: "suggested",
             onActivate: () => this.#add(),
           }),
       },

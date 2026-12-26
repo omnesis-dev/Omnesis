@@ -216,7 +216,9 @@
         "scripts/gallery.ts",
         "scripts/preview.ts",
         "journeys/run.ts",
-        "journeys/*.test.ts"
+        "journeys/*.test.ts",
+        "scenes/player.ts",
+        "scenes/*.test.ts"
       ]
     },
     "packages/watch": {

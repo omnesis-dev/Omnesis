@@ -161,7 +161,11 @@ async function start(state: string, kind: string): Promise<void> {
 /** The interface's process, with every folder of a new computer when the journey starts on one. */
 function runInterface(state: string, kind: string): Promise<number> {
   const env = { ...process.env };
-  const pages = { library: "scripts/preview.ts", gallery: "scripts/gallery.ts" }[kind];
+  const pages = {
+    library: "scripts/preview.ts",
+    gallery: "scripts/gallery.ts",
+    scenes: "scenes/player.ts",
+  }[kind];
   if (pages)
     return run([process.execPath, "--import", tsx, pages], {
       cwd: join(root, "packages/desktop-ui"),
@@ -208,10 +212,12 @@ async function play(output: string, chosen: string[]): Promise<number> {
         fresh: itself("start", state, "fresh"),
         gallery: itself("start", state, "gallery"),
         ...(process.env.OMNESIS_GATEWAY_URL && { library: itself("start", state, "library") }),
+        ...(process.env.OMNESIS_SCENES && { scenes: itself("start", state, "scenes") }),
       },
       stop: itself("stop", state),
     }),
   );
+  process.env.OMNESIS_SCENES_PORT ??= "17811";
   const runner = fileURLToPath(new URL("run.ts", import.meta.url));
   try {
     return await run(

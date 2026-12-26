@@ -86,6 +86,7 @@ internal static class Symbols
         SymbolName.Privacy => "\uE83D",
         SymbolName.Puzzle => "\uEA86",
         SymbolName.Qr => "\uED14",
+        SymbolName.Quote => "\uE9B2",
         SymbolName.Refresh => "\uE72C",
         SymbolName.Reset => "\uE777",
         SymbolName.Restore => "\uE81C",
@@ -114,6 +115,33 @@ internal static class Symbols
         SymbolName.Warning => "\uE7BA",
         SymbolName.Watch => "\uE7B3",
         SymbolName.Work => "\uE821",
+    };
+
+    /// <summary>The icon of a place in the navigation pane.</summary>
+    public static string PlaceGlyphOf(SymbolName symbol) => symbol switch
+    {
+        SymbolName.Ask => GlyphOf(SymbolName.Edit),
+        SymbolName.Assistants => GlyphOf(SymbolName.Link),
+        SymbolName.Audit => GlyphOf(SymbolName.Privacy),
+        _ => GlyphOf(symbol),
+    };
+
+    /// <summary>The colour of a tinted icon and of the square under it.</summary>
+    public static (string Ink, string Tile) BrushesOf(IconTint tint) => tint switch
+    {
+        IconTint.Accent => ("AccentTextFillColorPrimaryBrush", "OmnesisTileBrush"),
+        IconTint.Violet => ("OmnesisPart3Brush", "OmnesisVioletTileBrush"),
+        IconTint.Mint => ("OmnesisPart1Brush", "OmnesisMintTileBrush"),
+        IconTint.Rose => ("OmnesisPart4Brush", "OmnesisRoseTileBrush"),
+    };
+
+    /// <summary>The square under the mark of a state.</summary>
+    public static string TileOf(StatusKind kind) => kind switch
+    {
+        StatusKind.Ready => "OmnesisMintTileBrush",
+        StatusKind.Attention => "OmnesisWarningTileBrush",
+        StatusKind.Failed => "OmnesisDangerTileBrush",
+        StatusKind.Working or StatusKind.Info or StatusKind.Paused or StatusKind.Off => "OmnesisTileBrush",
     };
 
     /// <summary>The mark of a state, or null for work under way, which moves.</summary>

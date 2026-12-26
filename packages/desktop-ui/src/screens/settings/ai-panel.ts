@@ -102,7 +102,9 @@ export class AiPanel extends Panel {
       name: `model-capability-${capability.role}`,
       title: words.title,
       subtitle: follows ? USES_AGENT : words.detail,
-      icon: display?.configured ? this.#ai.icon(display.providerId) : { symbol: words.symbol },
+      icon: display?.configured
+        ? this.#ai.icon(display.providerId, words.symbol)
+        : { symbol: words.symbol },
       value:
         this.#using(display, native) ??
         (unresolved ? undefined : setup && setup.state !== "off" ? "Setting up…" : "Not set up"),

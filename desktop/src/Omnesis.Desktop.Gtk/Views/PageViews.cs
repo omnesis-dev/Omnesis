@@ -62,7 +62,9 @@ internal sealed class PageStackView : GtkView<PageStackProps>
     /// <summary>Goes from the pages on show to the wanted ones, with the animation that says what happened.</summary>
     private void Arrange()
     {
-        Adw.NavigationPage[] wanted = [.. pages.Where(page => !left.Contains(page)).Select(page => page.Page)];
+        PageView[] staying = [.. pages.Where(page => !left.Contains(page))];
+        for (int index = 0; index < staying.Length; index++) staying[index].Back = index > 0 ? () => view.Pop() : null;
+        Adw.NavigationPage[] wanted = [.. staying.Select(page => page.Page)];
         List<Adw.NavigationPage> shown = Shown();
         if (wanted.Length == 0 || wanted.SequenceEqual(shown)) return;
         arranging = true;
@@ -88,14 +90,14 @@ internal sealed class PageStackView : GtkView<PageStackProps>
 
 internal sealed class PageView : GtkView<PageProps>
 {
-    private const int ReadingWidth = 680;
-    private const int WideWidth = 1100;
+    private const int ReadingWidth = 720;
+    private const int WideWidth = 1000;
 
     // Wider than any screen. A clamp computes with multiples of its limit, so the largest integer overflows.
     private const int Unlimited = 100_000;
 
     // The style sheet leaves this much on both sides together.
-    private const int Margins = 36;
+    private const int Margins = 56;
 
     private const int ActionGap = 6;
     private readonly Kit kit;
@@ -104,7 +106,11 @@ internal sealed class PageView : GtkView<PageProps>
     private readonly Adw.HeaderBar header = Adw.HeaderBar.New();
     private readonly Adw.WindowTitle title = Adw.WindowTitle.New("", "");
     private readonly Gtk.MenuButton menu = PrimaryMenu.NewButton();
-    private readonly Gtk.Box introduction = Gtk.Box.New(Gtk.Orientation.Horizontal, 12);
+    private readonly Gtk.Button backButton = Gtk.Button.NewFromIconName("go-previous-symbolic");
+    private readonly WindowButtons startButtons;
+    private readonly WindowButtons endButtons;
+    private readonly Gtk.Box heading = Gtk.Box.New(Gtk.Orientation.Horizontal, 12);
+    private readonly Gtk.Label largeTitle = Gtk.Label.New(null);
     private readonly Gtk.Label subtitle = Gtk.Label.New(null);
     private readonly IconImage icon;
     private readonly Adw.Bin body = Adw.Bin.New();
@@ -123,9 +129,12 @@ internal sealed class PageView : GtkView<PageProps>
     // single line, however many they need at the width of the page.
     private readonly Gtk.Box stage = Gtk.Box.New(Gtk.Orientation.Vertical, 0);
     private Gtk.Box footerPlace;
+    private Action? back;
     private GtkView? landed;
     private LandingGround? ground;
     private bool? scrolls;
+    private bool titled;
+    private Gtk.Widget? actionPlace;
 
     public PageView(PageEvents events, Kit kit)
     {
@@ -134,16 +143,28 @@ internal sealed class PageView : GtkView<PageProps>
         layers.SetMeasureOverlay(view, true);
         Page = Adw.NavigationPage.New(layers, "Omnesis");
         AtEnd(() => ground?.Dispose());
-        icon = new IconImage(kit.Assets, kit.Appearance, 24, 32);
+        icon = new IconImage(kit.Assets, kit.Appearance, 28, 40);
         AtEnd(icon.Dispose);
         header.SetTitleWidget(title);
+        startButtons = new WindowButtons(kit.Window, Gtk.PackType.Start);
+        endButtons = new WindowButtons(kit.Window, Gtk.PackType.End);
+        AtEnd(startButtons.Dispose);
+        AtEnd(endButtons.Dispose);
+        backButton.SetTooltipText("Back");
+        backButton.OnClicked += (_, _) => (back ?? kit.ShowSidebar)();
+        header.SetShowStartTitleButtons(false);
+        header.SetShowEndTitleButtons(false);
+        header.SetShowBackButton(false);
+        header.PackStart(startButtons.Widget);
+        header.PackStart(backButton);
+        header.PackEnd(endButtons.Widget);
         view.AddTopBar(header);
 
         banner = new BoxSlot(Gtk.Box.New(Gtk.Orientation.Vertical, 0)) { Placing = child => (child as StatusCardView)?.BecomeStrip() };
         view.AddTopBar(banner.Box);
         actions = new BoxSlot(Gtk.Box.New(Gtk.Orientation.Horizontal, ActionGap)) { Placing = _ => kit.AfterPatch(PlaceActions) };
         header.PackEnd(menu);
-        header.PackEnd(actions.Box);
+        actions.Box.SetValign(Gtk.Align.Start);
         lowerActions.AddCssClass("toolbar");
         lowerActions.SetVisible(false);
 
@@ -163,15 +184,25 @@ internal sealed class PageView : GtkView<PageProps>
         stage.Append(footerClamp);
         stage.Append(lowerActions);
 
-        subtitle.SetWrap(true);
-        subtitle.SetWrapMode(Pango.WrapMode.WordChar);
         subtitle.AddCssClass("dim-label");
-        subtitle.SetXalign(0);
-        introduction.Append(icon.Widget);
-        introduction.Append(subtitle);
-        subtitle.SetNaturalWrapMode(Gtk.NaturalWrapMode.None);
-        subtitle.SetMaxWidthChars(72);
-        column.Append(introduction);
+        largeTitle.AddCssClass("omn-page-title");
+        Gtk.Box words = Gtk.Box.New(Gtk.Orientation.Vertical, 4);
+        words.SetHexpand(true);
+        words.SetValign(Gtk.Align.Center);
+        foreach (Gtk.Label label in new[] { largeTitle, subtitle })
+        {
+            label.SetWrap(true);
+            label.SetWrapMode(Pango.WrapMode.WordChar);
+            label.SetNaturalWrapMode(Gtk.NaturalWrapMode.None);
+            label.SetXalign(0);
+            words.Append(label);
+        }
+
+        largeTitle.AccessibleRole = Gtk.AccessibleRole.Heading;
+        icon.Widget.SetValign(Gtk.Align.Start);
+        heading.Append(icon.Widget);
+        heading.Append(words);
+        column.Append(heading);
         column.Append(children.Box);
         children.Box.SetVexpand(true);
         children.Changed += FillHeight;
@@ -181,6 +212,8 @@ internal sealed class PageView : GtkView<PageProps>
         scroller.SetPolicy(Gtk.PolicyType.Never, Gtk.PolicyType.Automatic);
         scroller.SetVexpand(true);
 
+        // The bar names the page once its title has scrolled away.
+        scroller.GetVadjustment()!.OnValueChanged += (_, _) => ShowTitle();
         kit.ShapeChanged += Follow;
         AtEnd(() => kit.ShapeChanged -= Follow);
         kit.Pages.Add(this);
@@ -207,20 +240,30 @@ internal sealed class PageView : GtkView<PageProps>
 
     public Adw.NavigationPage Page { get; }
 
+    /// <summary>Goes to the page under this one. Without one, a narrow window still has the sidebar to go to.</summary>
+    public Action? Back
+    {
+        set
+        {
+            back = value;
+            ShowCorner();
+        }
+    }
+
     public override Gtk.Widget Widget => Page;
 
     public override void Update(PageProps props, PropertyChanges changes)
     {
         Page.SetTitle(props.Title);
         title.SetTitle(props.Title);
-        header.SetShowTitle(props.HidesTitle != true);
+        titled = props.HidesTitle != true;
+        largeTitle.SetText(props.Title);
+        largeTitle.SetVisible(titled);
         bool scrolling = props.Scrolls ?? true;
         // A sentence belongs above the content; a page that scrolls itself has no room for one.
         title.SetSubtitle(scrolling ? "" : props.Subtitle ?? "");
         subtitle.SetText(props.Subtitle ?? "");
         subtitle.SetVisible(props.Subtitle is not null);
-        // The title is in the header bar, so an icon alone would stand beside nothing.
-        introduction.SetVisible(scrolling && props.Subtitle is not null);
         icon.Show(props.Icon);
         if (changes.Has(nameof(PageProps.Width)))
         {
@@ -236,6 +279,7 @@ internal sealed class PageView : GtkView<PageProps>
         }
 
         if (scrolls != scrolling) SetScrolling(scrolling);
+        ShowHeading();
     }
 
     protected override ISlot Slot(string name) => name switch
@@ -272,7 +316,16 @@ internal sealed class PageView : GtkView<PageProps>
             body.SetChild(column);
         }
 
+        PlaceActions();
         FillHeight();
+    }
+
+    private void ShowTitle() => header.SetShowTitle(titled && (scrolls == false || scroller.GetVadjustment()!.GetValue() > largeTitle.GetHeight()));
+
+    private void ShowHeading()
+    {
+        heading.SetVisible(scrolls != false && (titled || subtitle.GetVisible() || (actions.Children.Count > 0 && actions.Box.GetParent() == heading)));
+        ShowTitle();
     }
 
     private void FillHeight()
@@ -303,31 +356,45 @@ internal sealed class PageView : GtkView<PageProps>
     private void Follow()
     {
         menu.SetVisible(kit.Layout == WindowLayout.Setup);
+        ShowCorner();
         PlaceActions();
     }
 
-    /// <summary>Moves commands that would squeeze the title of a narrow window below the page.</summary>
+    /// <summary>The start of the bar is a corner of the window unless the sidebar is beside it.</summary>
+    private void ShowCorner()
+    {
+        bool alone = kit.Layout == WindowLayout.Setup || kit.Narrow;
+        startButtons.Show(alone);
+        backButton.SetVisible(back is not null || (kit.Narrow && kit.Layout == WindowLayout.Library));
+    }
+
+    /// <summary>
+    /// Puts the commands of the page beside its title: on the page, or in the bar of a page that scrolls by itself.
+    /// In a narrow window they would squeeze it, and stand below the page.
+    /// </summary>
     private void PlaceActions()
     {
         bool lower = kit.Narrow && actions.Children.Any(child => child is not ButtonView { ShowsOnlyIcon: true } and not MenuButtonView);
-        bool isLower = actions.Box.GetParent() == lowerActions;
         lowerActions.SetVisible(lower && actions.Children.Count > 0);
-        if (lower == isLower) return;
+        Gtk.Widget wanted = lower ? lowerActions : scrolls == false ? header : heading;
+        if (actionPlace == wanted) return;
+        if (actionPlace == header) header.Remove(actions.Box);
+        else (actionPlace as Gtk.Box)?.Remove(actions.Box);
+        actionPlace = wanted;
+        actions.Box.SetHexpand(lower);
         if (lower)
         {
-            header.Remove(actions.Box);
             new WrapLayout(ActionGap, ActionGap) { Justify = 0.5 }.Attach(actions.Box);
-            actions.Box.SetHexpand(true);
-            lowerActions.Append(actions.Box);
         }
         else
         {
-            lowerActions.Remove(actions.Box);
-            actions.Box.SetHexpand(false);
             Gtk.BoxLayout line = Gtk.BoxLayout.New(Gtk.Orientation.Horizontal);
             line.SetSpacing(ActionGap);
             actions.Box.SetLayoutManager(line);
-            header.PackEnd(actions.Box);
         }
+
+        if (wanted == header) header.PackEnd(actions.Box);
+        else ((Gtk.Box)wanted).Append(actions.Box);
+        ShowHeading();
     }
 }

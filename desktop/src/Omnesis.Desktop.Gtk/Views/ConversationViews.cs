@@ -376,6 +376,7 @@ internal sealed class AnswerView : GtkView<AnswerProps>
         box.Append(children.Box);
         box.Append(thinking);
         box.Append(sources.Box);
+        actions.Box.SetHalign(Gtk.Align.End);
         box.Append(actions.Box);
     }
 
@@ -548,7 +549,7 @@ internal sealed class ComposerView : GtkView<ComposerProps>
     private readonly Gtk.Button attach = Gtk.Button.NewFromIconName("mail-attachment-symbolic");
     private readonly BoxSlot options = new(Gtk.Box.New(Gtk.Orientation.Horizontal, 4));
     private readonly Gtk.Button record = Gtk.Button.NewFromIconName("audio-input-microphone-symbolic");
-    private readonly Gtk.Button send = Gtk.Button.NewFromIconName("go-up-symbolic");
+    private readonly Gtk.Button send = Gtk.Button.NewFromIconName("omnesis-send-symbolic");
     private readonly Gtk.Button stop = Gtk.Button.NewFromIconName("media-playback-stop-symbolic");
     private ComposerProps? shown;
     private bool updating;
@@ -579,7 +580,7 @@ internal sealed class ComposerView : GtkView<ComposerProps>
         Gtk.Box tools = Gtk.Box.New(Gtk.Orientation.Horizontal, 4);
         foreach (Gtk.Button button in new[] { attach, record, send, stop })
         {
-            button.AddCssClass("circular");
+            button.AddCssClass("omn-composer-button");
             button.SetValign(Gtk.Align.Center);
         }
 

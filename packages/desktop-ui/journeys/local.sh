@@ -66,6 +66,8 @@ start)
     interface="exec node --import tsx scripts/preview.ts"
   elif [[ $2 == gallery ]]; then
     interface="exec node --import tsx scripts/gallery.ts"
+  elif [[ $2 == scenes ]]; then
+    interface="exec node --import tsx scenes/player.ts"
   else
     unset OMNESIS_GATEWAY_URL OMNESIS_TOKEN
     export OMNESIS_CONFIG_DIR=$home/.config/omnesis
@@ -96,20 +98,20 @@ esac
 
 output=${1:?Name a folder for the pictures.}
 shift
-export OMNESIS_JOURNEYS_STATE
+export OMNESIS_JOURNEYS_STATE OMNESIS_SCENES_PORT=${OMNESIS_SCENES_PORT:-17811}
 OMNESIS_JOURNEYS_STATE=$(mktemp -d)
 trap 'stop_application; remove_state' EXIT
 node -e '
-  const [script, state, library] = process.argv.slice(1);
+  const [script, state, library, scenes] = process.argv.slice(1);
   const start = (kind) => [script, "start", kind];
   process.stdout.write(JSON.stringify({
     name: "this computer",
     automation: `${state}/automation.sock`,
     input: { type: "x" },
-    start: { fresh: start("fresh"), gallery: start("gallery"), ...(library && { library: start("library") }) },
+    start: { fresh: start("fresh"), gallery: start("gallery"), ...(library && { library: start("library") }), ...(scenes && { scenes: start("scenes") }) },
     stop: [script, "stop"],
   }));
-' "$journeys/local.sh" "$OMNESIS_JOURNEYS_STATE" "${OMNESIS_GATEWAY_URL:-}" \
+' "$journeys/local.sh" "$OMNESIS_JOURNEYS_STATE" "${OMNESIS_GATEWAY_URL:-}" "${OMNESIS_SCENES:-}" \
   >"$OMNESIS_JOURNEYS_STATE/target.json"
 node --import tsx "$journeys/run.ts" --target "$OMNESIS_JOURNEYS_STATE/target.json" \
   --output "$output" "$@"

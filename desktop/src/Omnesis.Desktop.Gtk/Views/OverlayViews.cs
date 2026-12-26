@@ -15,6 +15,8 @@ internal sealed class DialogView : GtkView<DialogProps>, IOverlay
     private readonly Kit kit;
     private readonly Adw.Dialog dialog = Adw.Dialog.New();
     private readonly Adw.HeaderBar header = Adw.HeaderBar.New();
+    private readonly WindowButtons startButton;
+    private readonly WindowButtons endButton;
     private readonly Gtk.Label subtitle = Gtk.Label.New(null);
     private readonly ListSlot children = new(18);
     private readonly BoxSlot actions = new(Gtk.Box.New(Gtk.Orientation.Horizontal, 6));
@@ -23,6 +25,15 @@ internal sealed class DialogView : GtkView<DialogProps>, IOverlay
     {
         this.events = events;
         this.kit = kit;
+        startButton = new WindowButtons(kit.Window, Gtk.PackType.Start, () => events.Close());
+        endButton = new WindowButtons(kit.Window, Gtk.PackType.End, () => events.Close());
+        AtEnd(startButton.Dispose);
+        AtEnd(endButton.Dispose);
+        header.SetShowStartTitleButtons(false);
+        header.SetShowEndTitleButtons(false);
+        header.SetShowBackButton(false);
+        header.PackStart(startButton.Widget);
+        header.PackEnd(endButton.Widget);
         subtitle.SetWrap(true);
         subtitle.SetXalign(0);
         subtitle.AddCssClass("dim-label");
@@ -57,7 +68,11 @@ internal sealed class DialogView : GtkView<DialogProps>, IOverlay
 
     public override Gtk.Widget Widget => dialog;
 
-    public override void EventsChanged() => header.SetShowEndTitleButtons(events.HasClose);
+    public override void EventsChanged()
+    {
+        startButton.Show(events.HasClose);
+        endButton.Show(events.HasClose);
+    }
 
     public override void Update(DialogProps props, PropertyChanges changes)
     {

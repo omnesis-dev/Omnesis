@@ -213,6 +213,7 @@ internal sealed class SidePane
 {
     private const double LeastPane = 240;
     private readonly PanePanel room = new();
+    private readonly Grid reading = new();
     private readonly Action<bool> toggled;
     private readonly TextBlock title = Look.NewText("BodyStrongTextBlockStyle", wrap: false);
     private readonly Button close = new() { Content = Symbols.NewIcon(SymbolName.Close, 12), Width = 32, Height = 32, Padding = new Thickness(0) };
@@ -247,7 +248,10 @@ internal sealed class SidePane
         Border surface = new() { Child = grid, BorderThickness = new Thickness(1, 0, 0, 0) };
         surface.Wear(null, ("BorderBrush", "DividerStrokeColorDefaultBrush"));
 
-        Element.Content = content;
+        reading.RowDefinitions.Add(new RowDefinition());
+        reading.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        reading.Children.Add(content);
+        Element.Content = reading;
         room.Children.Add(surface);
         Element.Pane = room;
         Element.PanePlacement = SplitViewPanePlacement.Right;
@@ -265,9 +269,15 @@ internal sealed class SidePane
         if (page is not null || to is null) return;
         page = to;
         to.AddButton(open);
+        // What stands below the page belongs to what is read, not to the pane beside it.
+        to.PutFooterIn(reading, row: 1);
     }
 
-    public void Leave() => page?.RemoveButton(open);
+    public void Leave()
+    {
+        page?.RemoveButton(open);
+        page?.TakeFooterFrom(reading);
+    }
 
     public void Show(SplitProps props, bool filled, bool isNarrow)
     {
