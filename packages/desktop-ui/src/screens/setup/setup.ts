@@ -166,7 +166,7 @@ class SetupScreen extends Screen {
     const state = session.state;
     switch (step) {
       case "starting":
-        return this.#starting("Opening your library…");
+        return this.#starting("Opening Omnesis…");
       case "account":
         return this.#account(session.account!);
       case "question":

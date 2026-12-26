@@ -137,9 +137,9 @@ public sealed class WindowTests
         string setup = File.ReadAllText(Path.Combine(Sources(), "packages/desktop-ui/src/screens/setup/setup.ts"));
         string[] words = [.. Words(page.Widget)];
         Assert.Contains("Omnesis is starting…", words);
-        Assert.Contains("Opening your library…", words);
+        Assert.Contains("Opening Omnesis…", words);
         Assert.Contains("title: \"Omnesis is starting…\"", setup, StringComparison.Ordinal);
-        Assert.Contains("#starting(\"Opening your library…\")", setup, StringComparison.Ordinal);
+        Assert.Contains("#starting(\"Opening Omnesis…\")", setup, StringComparison.Ordinal);
         kit.Window.Destroy();
     }
 
