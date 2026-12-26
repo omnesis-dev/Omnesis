@@ -194,6 +194,10 @@ export function createIndexDatabase(path: string, opts: OpenIndexDbOptions = {})
       UNIQUE(document_id, chunk_index)
     )
   `);
+  // 1 for a chunk that holds a picture's description rather than the document's
+  // own text. The chunk is stored without a label, which would make its words
+  // match every description; whoever shows the text adds it.
+  ensureColumn(db, "chunks", "is_caption", "is_caption INTEGER NOT NULL DEFAULT 0");
 
   db.exec("CREATE INDEX IF NOT EXISTS idx_chunks_document ON chunks(document_id)");
   db.exec("CREATE INDEX IF NOT EXISTS idx_chunks_source ON chunks(source_id)");
@@ -1651,6 +1655,8 @@ export interface ChunkUpsertInput {
   author?: string;
   tags?: string[];
   relevanceScore?: number;
+  /** See {@link Chunk.isCaption}. */
+  isCaption?: true;
 }
 
 function embeddingBlob(v: Float32Array): Buffer {
@@ -1753,8 +1759,8 @@ export function upsertChunks(
   options?: IndexWriteOptions,
 ): void {
   const upsertChunk = db.prepare(`
-    INSERT INTO chunks (id, document_id, chunk_index, content, source_id, document_type, title, source_url, source_created_at, author, tags, relevance_score, embedding)
-    VALUES ($id, $document_id, $chunk_index, $content, $source_id, $document_type, $title, $source_url, $source_created_at, $author, $tags, $relevance_score, $embedding)
+    INSERT INTO chunks (id, document_id, chunk_index, content, source_id, document_type, title, source_url, source_created_at, author, tags, relevance_score, embedding, is_caption)
+    VALUES ($id, $document_id, $chunk_index, $content, $source_id, $document_type, $title, $source_url, $source_created_at, $author, $tags, $relevance_score, $embedding, $is_caption)
     ON CONFLICT(document_id, chunk_index) DO UPDATE SET
       id = excluded.id,
       content = excluded.content,
@@ -1766,7 +1772,8 @@ export function upsertChunks(
       author = excluded.author,
       tags = excluded.tags,
       relevance_score = excluded.relevance_score,
-      embedding = excluded.embedding
+      embedding = excluded.embedding,
+      is_caption = excluded.is_caption
   `);
   const getRowId = options?.usearch
     ? db.prepare<[string, number], { rowid: number }>(
@@ -1790,6 +1797,7 @@ export function upsertChunks(
         tags: c.tags ? JSON.stringify(c.tags) : null,
         relevance_score: c.relevanceScore ?? null,
         embedding: c.embedding === null ? null : embeddingBlob(c.embedding),
+        is_caption: c.isCaption ? 1 : 0,
       });
 
       if (options?.usearch && getRowId && c.embedding) {

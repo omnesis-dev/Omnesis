@@ -179,7 +179,7 @@ import { appleRuntimes } from "./apple/native-runtimes.js";
 import { availableNativeOcr, OcrService } from "./ocr/index.js";
 import { IMAGE_CAPTIONS_SPEND_MECHANISM } from "./image-captions/prompt.js";
 import { ImageCaptionService } from "./image-captions/service.js";
-import { vetCloudCaptioner } from "./image-captions/vet-cloud.js";
+import { allowsRemoteModels, vetCloudCaptioner } from "./image-captions/vet-cloud.js";
 import { ImageSearchService } from "./image-search/service.js";
 import { createImageIndexClient } from "./image-search/image-index-client.js";
 import { ConfigBootError, ConfigStore, defaultConfigPath } from "./config-store.js";
@@ -3679,7 +3679,11 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     verifyModel: (key, model, role, vopts) =>
       inferenceRegistry.verifyModel(key, model, role, vopts),
     vetAssignment: async (role, value, body) => {
-      const verdict = await inferenceRegistry.vetAssignment(role, value);
+      const verdict = await inferenceRegistry.vetAssignment(
+        role,
+        value,
+        allowsRemoteModels(body) ? { allowRemoteInference: true } : {},
+      );
       if (verdict.ok && role === "image-captioner") {
         const signal = AbortSignal.timeout(VISION_PROBE_TIMEOUT_MS);
         return vetCloudCaptioner(inferenceRegistry.resolveValue(role, value), {

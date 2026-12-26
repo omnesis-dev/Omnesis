@@ -1106,7 +1106,8 @@ omnesis storage cancel JOB_ID --yes</pre>
           Before you assign a model, <strong>Settings → Models</strong> says how many are kept and
           lets you choose whether they are described too or only the ones that arrive from now on
           (<code>inference.imageCaptions.describeExisting</code>, on by default);
-          <code>omnesis model assign</code> says how many pictures are waiting. Once a model is
+          <code>omnesis model assign</code> says how many pictures are kept, and who receives their
+          small copies when the model runs elsewhere, before it makes the change. Once a model is
           assigned, the same page counts the pictures described, the ones the model had nothing to
           say about and the ones it could not describe.
         </p>
@@ -1118,8 +1119,9 @@ omnesis storage cancel JOB_ID --yes</pre>
         <p>
           A description is kept when you change the model, clear the assignment or delete the small
           copies. Only new pictures go to the new model, unless you choose
-          <strong>Describe all again</strong>. When a picture itself is replaced, its description is
-          hidden until the new picture has been described.
+          <strong>Describe all again</strong>; each picture then keeps its earlier description until
+          the new one is written. When a picture itself is replaced, its description is hidden until
+          the new picture has been described.
         </p>
         <h3 id="decision-model">Decision model</h3>
         <p>

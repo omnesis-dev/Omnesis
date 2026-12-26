@@ -86,11 +86,16 @@ export interface CompleteCapability {
    * (null when it reports none). Optional — HTTP-backed implementations
    * expose it for cost accounting; local GGUF providers, which have no
    * billable usage to report, omit it and callers fall back to `complete`.
+   * `truncated` is set when the model ran out of output before it was done.
    */
   completeWithUsage?(
     prompt: string,
     opts?: CompletionOptions,
-  ): Promise<{ text: string; usage: { promptTokens: number; completionTokens: number } | null }>;
+  ): Promise<{
+    text: string;
+    usage: { promptTokens: number; completionTokens: number } | null;
+    truncated?: boolean;
+  }>;
   dispose(): Promise<void>;
 }
 

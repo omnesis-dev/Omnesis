@@ -203,15 +203,21 @@ describe("ContentPassRunner", () => {
   });
 
   test("stops when its time is up and asks for another sync", async () => {
+    let now = Date.now();
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => now);
     const f = setup(
       async (cursor) => {
-        await new Promise((resolve) => setTimeout(resolve, 60));
+        now += 60;
         return threePages(cursor);
       },
       undefined,
       30,
     );
-    expect(await f.run()).toBe(true);
+    try {
+      expect(await f.run()).toBe(true);
+    } finally {
+      clock.mockRestore();
+    }
     expect(f.commits).toMatchObject([{ outcome: "running", cursor: { at: 1 } }]);
   });
 

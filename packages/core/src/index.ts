@@ -105,7 +105,7 @@ export type {
   PersonRole,
 } from "./document.js";
 
-export { KNOWN_DOCUMENT_TYPES, PERSON_ROLES } from "./document.js";
+export { CAPTION_LABEL, KNOWN_DOCUMENT_TYPES, PERSON_ROLES } from "./document.js";
 
 export type { Provider } from "./provider.js";
 

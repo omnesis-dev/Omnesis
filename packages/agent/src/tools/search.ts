@@ -14,10 +14,10 @@
  */
 
 import { z } from "zod";
+import { CAPTION_LABEL, type ToolResult } from "@omnesis/core";
 import { cappedLimit } from "./limit.js";
 
 import { UnsupportedSearchFilterError, type SearchPort } from "./types.js";
-import type { ToolResult } from "@omnesis/core";
 
 import type { ToolContext, ToolHandle } from "../backend.js";
 
@@ -25,7 +25,7 @@ import type { ToolContext, ToolHandle } from "../backend.js";
 export const IMAGE_SEARCH_HINT =
   "When the user has image search on, photos and picture attachments are also " +
   'found by what they show: to look for one, describe the scene ("red bicycle"). ' +
-  'A hit whose text opens with "Image description (written by AI):" matched a model\'s ' +
+  `A hit whose text opens with "${CAPTION_LABEL}" matched a model's ` +
   "description of the picture, which can be wrong.";
 
 /**

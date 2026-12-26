@@ -779,6 +779,8 @@ export const settings = {
   "settings.models.caption.describeExisting": "也为现有图片写描述",
   "settings.models.caption.describeExistingHint": "不勾选时，只为新图片写描述。",
   "settings.models.caption.progress": { other: "{images} 张图片中有 {described} 张已有描述" },
+  "settings.models.caption.againProgress": "正在重新描述：已完成 {done}/{images}",
+  "settings.models.caption.againKeeps": "在新描述写好之前，每张图片会保留原来的描述。",
   "settings.models.caption.ready": { other: "{images} 张图片已有描述" },
   "settings.models.caption.nothing": { other: "模型对 {images} 张图片没有可描述的内容。" },
   "settings.models.caption.failed": { other: "模型无法描述 {images} 张图片。" },

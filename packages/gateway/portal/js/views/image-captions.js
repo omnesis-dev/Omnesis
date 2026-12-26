@@ -56,6 +56,7 @@ function Status({ status, assignmentReason, busy, onRedescribe, onDescribeExisti
         : null}
     </div>
     ${status.state === "describing" ? html`<${ProgressBar} status=${status} />` : null}
+    ${status.again > 0 ? html`<p>${t("settings.models.caption.againKeeps")}</p>` : null}
     ${status.describeExisting === false
       ? html`<div class="image-search-line">
           <p>${t("settings.models.caption.newOnly")}</p>

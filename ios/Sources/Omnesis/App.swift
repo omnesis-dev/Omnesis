@@ -1937,7 +1937,7 @@ public final class AppStore {
                     spkiFingerprint: pending.spkiFingerprint,
                     directRoute: pending.directRoute
                 )
-                session = resolved === URLSession.shared ? resolved : GatewayOwnedSession(resolved)
+                session = resolved === OmnesisURLSession.systemTrust ? resolved : GatewayOwnedSession(resolved)
             }
             do {
                 try await AdminClient(

@@ -1442,6 +1442,7 @@ function buildChunkRows(
       author: deriveAuthor(doc.metadata.people),
       tags: doc.metadata.tags,
       relevanceScore: indexedRelevance(doc.metadata),
+      ...(chunks[i].isCaption ? { isCaption: true as const } : {}),
     });
   }
   return rows;

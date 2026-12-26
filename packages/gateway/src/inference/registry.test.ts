@@ -2552,6 +2552,28 @@ describe("InferenceRegistry.verifyModel", () => {
     expect(await vet("local/qwen2.5-1.5b")).toMatchObject({ ok: false });
   });
 
+  it("checks a remote picture model that is allowed by the write that assigns it", async () => {
+    const reg = makeRegistry();
+    reg.loadConfig({
+      inference: { backends: { far: { type: "http", url: "https://203.0.113.10" } } },
+    } as OmnesisConfig);
+    const asked = vi.fn(async (_url: string | URL) =>
+      jsonRes({ choices: [{ message: { content: "Blue" }, finish_reason: "stop" }] }),
+    );
+    globalThis.fetch = asked as unknown as typeof globalThis.fetch;
+    await expect(reg.vetAssignment("image-captioner", "far/chat-1")).resolves.toEqual({ ok: true });
+    expect(asked).not.toHaveBeenCalled();
+    await expect(
+      reg.vetAssignment("image-captioner", "far/chat-1", { allowRemoteInference: true }),
+    ).resolves.toMatchObject({
+      ok: false,
+      reason: expect.stringContaining("did not see the test pictures"),
+    });
+    await expect(
+      reg.vetAssignment("image-embedder", "far/chat-1", { allowRemoteInference: true }),
+    ).resolves.toMatchObject({ ok: false });
+  });
+
   it("asks again after an unanswered probe, and stops once the backend answers", async () => {
     const reg = ollamaLike(["whisper"]);
     await reg.probeBackends();
