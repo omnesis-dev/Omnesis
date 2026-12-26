@@ -1060,9 +1060,43 @@ omnesis storage cancel JOB_ID --yes</pre>
           assignment stops image search and keeps both the copies and what was already read.
         </p>
         <p>
+          Sources connected before the gateway kept small copies hold older pictures without one.
+          <strong>Older pictures</strong> on the same page lists them:
+          <strong>Include older pictures</strong> fetches the pictures of that source again and adds
+          what is missing, with its progress and a <strong>Stop</strong> button. Nothing is deleted,
+          and what can no longer be fetched keeps what Omnesis already read from it. Where a source
+          cannot fetch only its pictures, the whole source is read again, and the page says so
+          first. Phone photos catch up by themselves once
+          <a href="apps#photo-copies">Find photos by what they show</a> is on.
+        </p>
+        <p>
           <code>search.image.weight</code> sets how much picture matches count beside text matches:
           2 by default, as much as keyword and semantic matches together, 0 to leave them out of
           results.
+        </p>
+        <h3 id="image-descriptions">Image description model</h3>
+        <p>
+          The <code>image-captioner</code> role, shown as <strong>Image descriptions</strong> in
+          <strong>Settings → Models</strong>, writes a short description of each photo and picture
+          attachment, so <a href="search#image-descriptions">searching by words</a> and the
+          assistant can use what it shows. It is off until you assign a model and works with or
+          without an image search model. Web page screenshots and thumbnails of videos and PDFs are
+          not described.
+        </p>
+        <p>
+          It needs a chat model that can read pictures. The gateway checks this with a test picture
+          when you assign the model, and refuses one that cannot. The model reads the small copy the
+          gateway keeps of each picture; originals stay where they are. A model on another machine
+          receives those copies, including phone photos and pictures from messages, email and files,
+          and the portal names the recipient before you confirm.
+        </p>
+        <p>
+          Before you assign a model, the page says how many pictures are already kept and lets you
+          choose whether they are described too
+          (<code>inference.imageCaptions.describeExisting</code>, on by default) or only new ones.
+          Newest pictures are described first, in the background. Changing the model keeps the
+          descriptions already written; <strong>Describe all again</strong> replaces them. Clearing
+          the assignment, or deleting a source's small copies, keeps them as well.
         </p>
         <h3 id="decision-model">Decision model</h3>
         <p>

@@ -187,7 +187,9 @@
           makes from them. Small copies are at most 768 pixels a side and carry no location or
           camera data. When encryption at rest is enabled, this store is encrypted under its own key
           like the other databases. A thumbnail is served only while its document is readable, and
-          is deleted with it.
+          is deleted with it. A <a href="operating#image-descriptions">description</a> written from
+          a small copy is text: it is kept with the document in <code>omnesis.db</code>, follows the
+          document's own access rules, and is deleted with the document.
         </p>
 
         <p>
