@@ -231,6 +231,7 @@ function runIosJourneys(outcomes, env = {}) {
   mkdirSync(join(checkout, "ios"));
   for (const file of [
     "run-mobile-journeys.sh",
+    "picture-gateway.sh",
     "ci/xcodebuild-ui-tests.mjs",
     "ci/wait-ios-destination.mjs",
     "lib/is-entry-script.mjs",

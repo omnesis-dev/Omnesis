@@ -67,9 +67,12 @@ jobs:
         env:
           OMNESIS_CONFIG_DIR: ${{ runner.temp }}/library
         run: scripts/dev-instance.sh start
+      - name: Start another with nothing but invented pictures
+        run: scripts/picture-gateway.sh start "$RUNNER_TEMP/pictures"
       - name: Play the journeys
         env:
           OMNESIS_CONFIG_DIR: ${{ runner.temp }}/library
+          OMNESIS_PICTURES: ${{ runner.temp }}/pictures
         run: |
           eval "$(scripts/dev-instance.sh info | grep '^export')"
           scripts/desktop/linux/session.sh packages/desktop-ui/journeys/local.sh "$RUNNER_TEMP/journeys"

@@ -18,6 +18,15 @@ On a Linux computer, `local.sh` plays them with the application built from this 
     eval "$(scripts/dev-instance.sh info | grep '^export')"
     scripts/desktop/linux/session.sh packages/desktop-ui/journeys/local.sh /tmp/journeys [journey…]
 
+The `pictures` journeys need a library of their own, with invented pictures and scripted models. They
+are one journey in steps: each starts where the last one left the library, so play all of them, on a
+new library each time:
+
+    scripts/picture-gateway.sh start /tmp/pictures
+    OMNESIS_PICTURES=/tmp/pictures scripts/desktop/linux/session.sh \
+      packages/desktop-ui/journeys/local.sh /tmp/journeys $(npx tsx packages/desktop-ui/journeys/run.ts --list | awk '/\[pictures\]/ { print $1 }')
+    scripts/picture-gateway.sh stop /tmp/pictures
+
 On a Windows computer, `local-windows.ts` does the same from its signed-in desktop. Windows has no
 network for one program alone, so a journey on a new computer keeps Omnesis's own names on 127.0.0.1 in
 the hosts file until it ends. It does so only on a hosted runner, or with `OMNESIS_JOURNEYS_DISPOSABLE=1`
@@ -50,7 +59,8 @@ A target file says how to reach one application:
 - `input` is `qmp` for a QEMU virtual machine, `x` for the X display in `DISPLAY` (needs `xdotool`
   and ImageMagick), or `windows` for the Windows desktop the runner itself runs in.
 - `start` commands leave the application running and return. `fresh` is a computer that never ran
-  Omnesis; `library` has an open library with invented records; `gallery` runs
+  Omnesis; `library` has an open library with invented records; `pictures` has the open library of
+  `scripts/picture-gateway.sh`, whose folder `OMNESIS_PICTURES` also tells the runner; `gallery` runs
   `packages/desktop-ui/scripts/gallery.ts` as the interface's process. A start that is missing skips its
   journeys. Never use a library someone relies on. Journeys in which an
   assistant asks for access also reach it themselves, so the runner needs its `OMNESIS_GATEWAY_URL` and

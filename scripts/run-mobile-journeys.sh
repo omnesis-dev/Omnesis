@@ -70,6 +70,7 @@ WORK="/tmp/omnesis-mobile-journeys"
 export OMNESIS_CONFIG_DIR="${OMNESIS_CONFIG_DIR:-$WORK/gateway}"
 export OMNESIS_GATEWAY_PORT="${OMNESIS_GATEWAY_PORT:-17720}"
 ARTIFACTS="${OMNESIS_JOURNEY_ARTIFACTS:-$WORK/artifacts}"
+PICTURES="$WORK/pictures"
 RETRIES="${OMNESIS_JOURNEY_RETRIES:-1}"
 URL="https://localhost:${OMNESIS_GATEWAY_PORT}"
 
@@ -128,19 +129,13 @@ stop_recording() {
   fi
 }
 
-# The pictures and models of the picture journeys, while they run.
-STAGE_PID=""
-stop_picture_stage() {
-  [[ -n "$STAGE_PID" ]] || return 0
-  kill "$STAGE_PID" 2>/dev/null || true
-  wait "$STAGE_PID" 2>/dev/null || true
-  STAGE_PID=""
-}
-
 cleanup() {
   local status=$?
   stop_recording
-  stop_picture_stage
+  if [[ -d "$PICTURES" ]]; then
+    "$ROOT/scripts/picture-gateway.sh" stop "$PICTURES" || true
+    cp "$PICTURES/stage.log" "$ARTIFACTS/picture-stage.log" 2>/dev/null || true
+  fi
   "$ROOT/scripts/synth-gateway.sh" stop >/dev/null 2>&1 || true
   mkdir -p "$ARTIFACTS/gateway-logs"
   cp "$OMNESIS_CONFIG_DIR"/logs/*.log "$ARTIFACTS/gateway-logs/" 2>/dev/null || true
@@ -592,34 +587,33 @@ if [[ ! -f "$HOME/.config/omnesis/models/$MODEL_FILE" ]]; then
   ln -sf "$MODEL_CACHE/$MODEL_FILE" "$OMNESIS_CONFIG_DIR/models/$MODEL_FILE"
 fi
 
-# Stops the gateway and leaves a blank slate; the model link survives.
-clear_gateway() {
-  if [[ -d "$OMNESIS_CONFIG_DIR" ]]; then
-    "$ROOT/scripts/synth-gateway.sh" stop >/dev/null 2>&1 || true
-    find "$OMNESIS_CONFIG_DIR" -mindepth 1 -maxdepth 1 -not -name models -exec rm -rf {} +
-  fi
-}
-clear_gateway
+# A blank slate; the model link survives.
+if [[ -d "$OMNESIS_CONFIG_DIR" ]]; then
+  "$ROOT/scripts/synth-gateway.sh" stop >/dev/null 2>&1 || true
+  find "$OMNESIS_CONFIG_DIR" -mindepth 1 -maxdepth 1 -not -name models -exec rm -rf {} +
+fi
 
-# Boots the gateway and reads the credentials the journeys pair with. Any
-# argument goes to `synth-gateway.sh start`.
+# The credentials the journeys pair with.
 TOKEN=""
 FINGERPRINT=""
-AGENT_FIXTURE="$ROOT/evals/universes/default/agent-demos"
+read_credentials() {
+  TOKEN="$(cat "$OMNESIS_CONFIG_DIR/token")"
+  FINGERPRINT="$(openssl x509 -in "$OMNESIS_CONFIG_DIR/tls/cert.pem" -noout -fingerprint -sha256 \
+    | cut -d= -f2 | tr -d ':' | tr 'A-F' 'a-f')"
+}
+
 start_gateway() {
   local log="$ARTIFACTS/gateway-start.log"
   echo "→ Booting the synthetic gateway on $URL (replay agent)…"
   # OAuth-backed synthetic sources sync without waiting on an add-source wizard.
   OMNESIS_SYNTH_UNIVERSE=e2e-minimal \
     OMNESIS_SYNTH_PRE_DISCOVERED=1 \
-    OMNESIS_AGENT_FIXTURE="$AGENT_FIXTURE" \
-    "$ROOT/scripts/synth-gateway.sh" start ${1+"$@"} >>"$log" 2>&1 || {
+    OMNESIS_AGENT_FIXTURE="$ROOT/evals/universes/default/agent-demos" \
+    "$ROOT/scripts/synth-gateway.sh" start >"$log" 2>&1 || {
     cat "$log" >&2
     exit 1
   }
-  TOKEN="$(cat "$OMNESIS_CONFIG_DIR/token")"
-  FINGERPRINT="$(openssl x509 -in "$OMNESIS_CONFIG_DIR/tls/cert.pem" -noout -fingerprint -sha256 \
-    | cut -d= -f2 | tr -d ':' | tr 'A-F' 'a-f')"
+  read_credentials
 }
 
 # The search journeys look for this invented document; the index is ready for
@@ -661,33 +655,14 @@ stage_value() {
 
 # A new gateway that holds only what the picture journeys look at.
 start_picture_gateway() {
-  local tsx="$ROOT/node_modules/.bin/tsx"
-  local stage_script="$ROOT/packages/collector/src/e2e/picture-stage.ts"
-  local stage_file="$WORK/picture-stage.json"
-  stop_picture_stage
-  STAGE=""
-  clear_gateway
-  AGENT_FIXTURE="$WORK/picture-cassettes"
-  rm -rf "$AGENT_FIXTURE" "$stage_file"
-  mkdir -p "$AGENT_FIXTURE" "$OMNESIS_CONFIG_DIR"
-  (cd "$ROOT" && "$tsx" "$stage_script" cassette "$AGENT_FIXTURE")
-  echo '{ "inference": { "assignments": { "agent": "replay" } } }' >"$OMNESIS_CONFIG_DIR/omnesis.json"
-  start_gateway --bare
-  # `exec`, so the process this script stops is the stage and not a shell around it.
-  (cd "$ROOT" && NODE_EXTRA_CA_CERTS="$OMNESIS_CONFIG_DIR/tls/cert.pem" \
-    exec "$tsx" "$stage_script" "$URL" "$OMNESIS_CONFIG_DIR/token" "$stage_file") \
-    >>"$ARTIFACTS/picture-stage.log" 2>&1 &
-  STAGE_PID=$!
-  local deadline=$((SECONDS + 180))
-  until [[ -s "$stage_file" ]]; do
-    if ! kill -0 "$STAGE_PID" 2>/dev/null || ((SECONDS > deadline)); then
-      echo "The pictures were not put in place:" >&2
-      tail -40 "$ARTIFACTS/picture-stage.log" >&2
-      exit 1
-    fi
-    sleep 1
-  done
-  STAGE="$(cat "$stage_file")"
+  local log="$ARTIFACTS/picture-gateway-start.log"
+  echo "→ Booting the gateway of the picture journeys on $URL…"
+  "$ROOT/scripts/picture-gateway.sh" start "$PICTURES" >>"$log" 2>&1 || {
+    cat "$log" >&2
+    exit 1
+  }
+  read_credentials
+  STAGE="$(cat "$PICTURES/stage.json")"
 }
 
 # Runs the picture journeys with $1, which takes the name to keep artifacts under.

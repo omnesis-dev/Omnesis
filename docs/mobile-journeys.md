@@ -44,7 +44,8 @@ The provided-bookmark snapshot checks rendered consumption of a saved
 position. The journey checks that real touch input records and restores it.
 
 The picture journeys run last, on a gateway that holds only the invented
-pictures of `packages/collector/src/e2e/picture-stage.ts`. That program also runs
+pictures of `packages/collector/src/e2e/picture-stage.ts`
+(`scripts/picture-gateway.sh`). That program also runs
 the scripted models and collectors, and answers a control port through which a
 test holds the models part-way, so a count such as "1 of 3 pictures described"
 stays on screen until the test lets it go on. These tests are one journey in
