@@ -7,7 +7,7 @@
  * it as its interface, and the interface starts it again as its helper. All they start, the library
  * and the collector included, is the ordinary program.
  */
-import { lstat, readFile, writeFile } from "node:fs/promises";
+import { lstat, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { initializeDesktopEnvironment } from "../../packages/cli/src/desktop/environment.js";
 
@@ -58,6 +58,7 @@ async function bridge(): Promise<void> {
     await atomicWriteFile(environment, lines.join(""), { mode: 0o600 });
   };
 
+  let handedOver: string | undefined;
   const coordinator = new DesktopCoordinator(profile, {
     relayUrl: () => settings.relayUrl,
     prepareInstall: async (current, options, ...rest) => {
@@ -70,7 +71,11 @@ async function bridge(): Promise<void> {
       if (!path.startsWith("/admin/cloud-relay") || !answer || typeof answer !== "object")
         return answer;
       const { gatewayId, config } = answer as { gatewayId?: unknown; config?: object };
-      if (typeof gatewayId === "string") await writeFile(settings.gatewayIdFile, gatewayId);
+      // The certificate authority reads it at any time, and half an identity makes another name.
+      if (typeof gatewayId === "string" && gatewayId !== handedOver) {
+        await atomicWriteFile(settings.gatewayIdFile, gatewayId);
+        handedOver = gatewayId;
+      }
       // A library names terms for Let's Encrypt only, and the application waits for terms to agree to.
       return { ...answer, config: { acmeTermsUrl: `${settings.relayUrl}/terms`, ...config } };
     },
