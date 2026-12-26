@@ -792,6 +792,17 @@ export function expirePrivacyApprovals(db: PrivacyDb, now: number): number {
   })();
 }
 
+/** Close every answer still running or waiting for approval, so none can be released later. */
+export function endOpenAnswerTasks(db: PrivacyDb, now: number): void {
+  db.transaction(() => {
+    recoverInterruptedAnswerTasks(db, now);
+    db.prepare(
+      "UPDATE answer_approvals SET expires_at=min(expires_at,?) WHERE status='pending'",
+    ).run(now);
+    expirePrivacyApprovals(db, now);
+  })();
+}
+
 function appendApprovalExpirationAudit(db: PrivacyDb, task: ApprovalJoinedRow, now: number): void {
   appendApprovalResolutionAudit(db, task, "expired", now);
   appendAnswerAuditEvent(db, {

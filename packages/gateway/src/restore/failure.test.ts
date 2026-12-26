@@ -40,6 +40,13 @@ test("only exact reviewed invariant messages and SQLite codes receive recognized
       Object.assign(new Error("invented SQL"), { code: "SQLITE_NOTADB_private" }),
     ),
   ).toBe("unknown");
+  expect(
+    classifyRestoreFailure(
+      new Error("invented wrapper", {
+        cause: new Error("The restored database does not satisfy its storage constraints"),
+      }),
+    ),
+  ).toBe("storage-constraints");
   expect(classifyRestoreFailure({ message: "Encrypted database page authentication failed" })).toBe(
     "unknown",
   );
