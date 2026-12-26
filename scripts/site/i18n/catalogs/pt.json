@@ -2780,7 +2780,7 @@
   "sca4dae5b76": "Confira a versão e o papel e depois repita sem <code1>--dry-run</code1>. O Omnesis para os serviços, faz um backup offline em um host de gateway e muda qual programa os serviços executam. A biblioteca fica onde está. No macOS, aguarde até 30 segundos por serviço enquanto o launchd inicia o substituto. Execute <code2>omnesis service status</code2> e <code3>omnesis --version</code3> pelo novo inicializador. Confirme que o gateway original e os collectors se reconectam.",
   "saf7c0ae65a": "Compartilhar um vídeo, salvar uma nota e abrir a transcrição",
   "s2e4fb255c8": "Compartilhar com o Omnesis",
-  "s34f86b7dca": "Encontre a dica que você viu na semana passada.",
-  "se3b579d322": "Compartilhe um link do YouTube e adicione uma nota. Se houver legendas, o Omnesis pode salvá-las em um documento pesquisável junto com a nota.",
-  "s726f2e46a3": "Demonstração com telas do simulador de iPhone"
+  "s37cde48299": "Compartilhe tudo o que quiser lembrar.",
+  "s1793b1c9cf": "Envie ao Omnesis um PDF, uma captura de tela ou um link com uma nota. Seu gateway pode rastrear páginas da web, ler publicações públicas do LinkedIn e do X e usar o yt-dlp para enriquecer links compatíveis com dados como legendas do YouTube. Depois, pesquise no texto.",
+  "s5499aa4044": "Apollo 11 · 3 h 02 min · Demonstração no simulador com um trecho das legendas automáticas"
 }

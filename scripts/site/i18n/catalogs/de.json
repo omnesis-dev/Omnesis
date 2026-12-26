@@ -2780,7 +2780,7 @@
   "sca4dae5b76": "Prüfen Sie Version und Rolle und wiederholen Sie den Befehl dann ohne <code1>--dry-run</code1>. Omnesis stoppt die Dienste, erstellt auf einem Gateway-Host ein Offline-Backup und ändert, welches Programm die Dienste ausführen. Die Bibliothek bleibt an ihrem Platz. Planen Sie unter macOS bis zu 30 Sekunden je Dienst ein, während launchd den Ersatz startet. Führen Sie <code2>omnesis service status</code2> und <code3>omnesis --version</code3> über den neuen Launcher aus. Vergewissern Sie sich, dass das ursprüngliche Gateway und die Collector sich erneut verbinden.",
   "saf7c0ae65a": "Ein Video teilen, eine Notiz speichern und das Transkript öffnen",
   "s2e4fb255c8": "Mit Omnesis teilen",
-  "s34f86b7dca": "Finde den Tipp aus dem Video von letzter Woche.",
-  "se3b579d322": "Teile einen YouTube-Link und füge eine Notiz hinzu. Sind Untertitel verfügbar, kann Omnesis sie als durchsuchbares Dokument zusammen mit deiner Notiz speichern.",
-  "s726f2e46a3": "Beispiel mit Aufnahmen aus dem iPhone-Simulator"
+  "s37cde48299": "Teile alles, was du behalten möchtest.",
+  "s1793b1c9cf": "Sende Omnesis ein PDF, einen Screenshot oder einen Link mit einer Notiz. Dein Gateway kann Webseiten und öffentliche Beiträge auf LinkedIn und X lesen. Mit yt-dlp ergänzt es unterstützte Links etwa um YouTube-Untertitel. Den Text kannst du später durchsuchen.",
+  "s5499aa4044": "Apollo 11 · 3 Std. 02 Min. · Simulator-Demo mit einem Auszug der automatischen Untertitel"
 }

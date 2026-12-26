@@ -2780,7 +2780,7 @@
   "sca4dae5b76": "检查版本和角色，然后去掉 <code1>--dry-run</code1> 重复执行。Omnesis 停止服务，在 gateway 主机上做离线备份，并更改服务运行的程序。资料库保持原位。在 macOS 上，launchd 启动替代进程时，每个服务最多等待 30 秒。通过新启动器运行 <code2>omnesis service status</code2> 和 <code3>omnesis --version</code3>。确认原 gateway 和 collector 重新连接。",
   "saf7c0ae65a": "分享视频、保存笔记并打开文字稿",
   "s2e4fb255c8": "分享到 Omnesis",
-  "s34f86b7dca": "找回上周看过的小技巧。",
-  "se3b579d322": "分享 YouTube 链接并添加笔记。如果视频有字幕，Omnesis 可以将字幕保存为可搜索的文档，附在笔记旁。",
-  "s726f2e46a3": "使用 iPhone 模拟器画面的示例演示"
+  "s37cde48299": "分享一切值得记住的内容。",
+  "s1793b1c9cf": "将 PDF、截图或链接连同笔记一起发送给 Omnesis。网关可以抓取网页、读取 LinkedIn 和 X 上的公开帖子，还能通过 yt-dlp 为支持的链接添加 YouTube 字幕等信息。之后即可搜索这些文字。",
+  "s5499aa4044": "阿波罗 11 号 · 3 小时 02 分 · 使用自动字幕片段的模拟器演示"
 }

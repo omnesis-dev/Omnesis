@@ -2780,7 +2780,7 @@
   "sca4dae5b76": "Comprueba la versión y el rol, y repite sin <code1>--dry-run</code1>. Omnesis detiene los servicios, toma una copia sin conexión en un host de gateway y cambia qué programa ejecutan los servicios. La biblioteca se queda donde está. En macOS, deja hasta 30 segundos para cada servicio mientras launchd arranca su sustituto. Ejecuta <code2>omnesis service status</code2> y <code3>omnesis --version</code3> mediante el lanzador nuevo. Confirma que el gateway y los collectors originales se reconectan.",
   "saf7c0ae65a": "Compartir un vídeo, guardar una nota y abrir la transcripción",
   "s2e4fb255c8": "Compartir con Omnesis",
-  "s34f86b7dca": "Encuentra el truco que viste la semana pasada.",
-  "se3b579d322": "Comparte un enlace de YouTube y añade una nota. Si hay subtítulos, Omnesis puede guardarlos junto a tu nota en un documento en el que puedes buscar.",
-  "s726f2e46a3": "Demostración con pantallas del simulador de iPhone"
+  "s37cde48299": "Comparte todo lo que quieras recordar.",
+  "s1793b1c9cf": "Envía a Omnesis un PDF, una captura de pantalla o un enlace con una nota. Tu pasarela puede rastrear páginas web, leer publicaciones públicas de LinkedIn y X y usar yt-dlp para enriquecer enlaces compatibles con datos como los subtítulos de YouTube. Después puedes buscar en el texto.",
+  "s5499aa4044": "Apolo 11 · 3 h 02 min · Demostración en simulador con un fragmento de los subtítulos automáticos"
 }

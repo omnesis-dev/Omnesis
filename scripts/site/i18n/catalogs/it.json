@@ -2780,7 +2780,7 @@
   "sca4dae5b76": "Controlla la versione e il ruolo, poi ripeti senza <code1>--dry-run</code1>. Omnesis arresta i servizi, fa un backup offline su un host del gateway e cambia il programma eseguito dai servizi. La libreria resta al suo posto. Su macOS, lascia fino a 30 secondi per ciascun servizio mentre launchd avvia il sostituto. Esegui <code2>omnesis service status</code2> e <code3>omnesis --version</code3> tramite il nuovo launcher. Verifica che il gateway e i collector originali si riconnettano.",
   "saf7c0ae65a": "Condividi un video, salva una nota e apri la trascrizione",
   "s2e4fb255c8": "Condividi con Omnesis",
-  "s34f86b7dca": "Ritrova il consiglio che hai visto la settimana scorsa.",
-  "se3b579d322": "Condividi un link di YouTube e aggiungi una nota. Se sono disponibili i sottotitoli, Omnesis può salvarli in un documento ricercabile allegato alla nota.",
-  "s726f2e46a3": "Esempio con schermate del simulatore iPhone"
+  "s37cde48299": "Condividi tutto ciò che vuoi ricordare.",
+  "s1793b1c9cf": "Invia a Omnesis un PDF, uno screenshot o un link con una nota. Il gateway può esplorare pagine web, leggere post pubblici di LinkedIn e X e usare yt-dlp per arricchire i link supportati, ad esempio con i sottotitoli di YouTube. Puoi cercare il testo in seguito.",
+  "s5499aa4044": "Apollo 11 · 3 h 02 min · Demo sul simulatore con un estratto dei sottotitoli automatici"
 }

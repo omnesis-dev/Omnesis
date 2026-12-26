@@ -2780,7 +2780,7 @@
   "sca4dae5b76": "Vérifiez la version et le rôle, puis recommencez sans <code1>--dry-run</code1>. Omnesis arrête les services, fait une sauvegarde hors ligne sur un hôte gateway et change le programme que les services exécutent. La bibliothèque reste en place. Sur macOS, comptez jusqu’à 30 secondes pour chaque service pendant que launchd démarre son remplaçant. Exécutez <code2>omnesis service status</code2> et <code3>omnesis --version</code3> via le nouveau lanceur. Confirmez que le gateway d’origine et les collectors se reconnectent.",
   "saf7c0ae65a": "Partager une vidéo, enregistrer une note et ouvrir la transcription",
   "s2e4fb255c8": "Partager avec Omnesis",
-  "s34f86b7dca": "Retrouvez l’astuce vue la semaine dernière.",
-  "se3b579d322": "Partagez un lien YouTube et ajoutez une note. Si des sous-titres sont disponibles, Omnesis peut les enregistrer dans un document consultable par recherche, joint à votre note.",
-  "s726f2e46a3": "Démonstration avec des écrans du simulateur iPhone"
+  "s37cde48299": "Partagez tout ce que vous voulez retenir.",
+  "s1793b1c9cf": "Envoyez un PDF, une capture d’écran ou un lien à Omnesis avec une note. Votre passerelle peut explorer des pages web, lire les publications publiques sur LinkedIn et X et utiliser yt-dlp pour enrichir les liens compatibles, par exemple avec les sous-titres YouTube. Retrouvez ensuite le texte par recherche.",
+  "s5499aa4044": "Apollo 11 · 3 h 02 min · Démonstration sur simulateur avec un extrait des sous-titres automatiques"
 }
