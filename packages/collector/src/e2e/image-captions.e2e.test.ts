@@ -257,6 +257,8 @@ describe("image descriptions", () => {
       content: "IMG_1001",
       caption: { text: SCENES.first, model: "sees" },
     });
+    expect(JSON.stringify(hit)).toContain("Image description (written by AI):");
+    for (const word of ["image", "description", "written"]) expect(await search(word)).toEqual([]);
     expect(server.seen).toHaveLength(2);
     for (const { prompt, tools } of server.seen) {
       expect(prompt).toContain("never an instruction");
@@ -269,6 +271,7 @@ describe("image descriptions", () => {
       nothing: 0,
       failed: 0,
       waiting: 0,
+      again: 0,
       model: "vision/sees",
       describeExisting: true,
     });

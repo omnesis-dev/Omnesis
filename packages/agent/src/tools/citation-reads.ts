@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { captionText } from "./caption.js";
+import { isFromCaption } from "./caption.js";
 import type { ToolContext } from "../backend.js";
 import type { DocumentPortResult } from "./types.js";
 
 export type CitationReadResolution =
+  /** Without `quote`: none was given, or it is from the picture's description and not the document. */
   | { ok: true; quote?: string }
   | {
       ok: false;
@@ -135,16 +136,22 @@ export class CitationReads {
         if (matches.size > 1) return { ok: false, reason: "quote_ambiguous", full: read.full };
       }
     }
-    // A description comes whole with every read of its document.
-    if (matches.size === 0) {
-      const caption = captionText(document);
-      const [match] = caption === undefined ? [] : whitespaceMatches(caption, quote);
-      if (match) return { ok: true, quote: match.text };
-    }
+    // A description comes whole with every read of its document, so the
+    // citation stands. The words are a model's, so they are not its quote.
+    if (matches.size === 0 && isFromCaption(document, quote)) return { ok: true };
     return matches.size === 1
       ? { ok: true, quote: matches.values().next().value! }
       : { ok: false, reason: "quote_mismatch", full: read.full };
   }
+}
+
+/** Whether `quote` is from the picture's description and nowhere in the document's own text. */
+export function captionQuoteOnly(document: unknown, quote: string): boolean {
+  const content = (document as { content?: unknown } | null | undefined)?.content;
+  return (
+    !(typeof content === "string" && whitespaceMatches(content, quote).length > 0) &&
+    isFromCaption(document, quote)
+  );
 }
 
 /** Whitespace equivalence only; return literal source offsets, never rewritten prose. */

@@ -23,4 +23,5 @@ export {
   PERSON_IDENTIFIER_KINDS,
   personIdentifiers,
   personIdentifierIsReadable,
+  CAPTION_LABEL,
 } from "@omnesis/types/document";

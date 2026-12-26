@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { expect, it } from "vitest";
+import { CAPTION_LABEL } from "@omnesis/core";
 import { buildBuiltinTools } from "./registry.js";
 import { CitationReads } from "./citation-reads.js";
 import { createFetchManyTool } from "./fetch-many.js";
@@ -76,7 +77,7 @@ it("requires an actual explicit read, not annotate's hidden fetch or a wiki's re
     code: "citation_read_required",
   });
 });
-it("accepts a quote from the description of a picture, once its document was read", async () => {
+it("cites a picture for its description, and never as the document's own words", async () => {
   const f = fixture(512, "harbour.png", {
     text: "A red kite over a harbour.",
     model: "vision-1",
@@ -86,10 +87,50 @@ it("accepts a quote from the description of a picture, once its document was rea
     code: "citation_read_required",
   });
   await f.fetch.invoke({ documents: [{ documentId: "original" }] }, ctx);
-  expect(await cite(f, "original", "red kite  over a harbour")).toMatchObject({
-    kind: "annotate.recorded",
-  });
+  for (const quote of [
+    "red kite  over a harbour",
+    "a red kite, over a harbour",
+    `${CAPTION_LABEL} A red kite over a harbour.`,
+  ]) {
+    const result = await f.cite.invoke(
+      { annotations: [{ documentId: "original", quote, quoteAuthor: "You", note: "The kite" }] },
+      ctx,
+    );
+    if (result.kind !== "annotate.batch") throw Error("Unexpected result");
+    const [cited] = result.items;
+    expect(cited).toMatchObject({
+      kind: "annotate.recorded",
+      documentId: "original",
+      note: "The kite",
+    });
+    expect((cited as { quote?: string }).quote).toBeUndefined();
+    expect((cited as { quoteAuthor?: string }).quoteAuthor).toBeUndefined();
+    expect((cited as { quoteIsSelf?: boolean }).quoteIsSelf).toBeUndefined();
+  }
+  expect(await cite(f, "original", "harbour.png")).toMatchObject({ quote: "harbour.png" });
   expect(await cite(f, "original", "A blue kite")).toMatchObject({ kind: "error" });
+});
+it("drops a quote of the description also where no read is required first", async () => {
+  const f = fixture(512, "A harbour.", {
+    text: "A red kite over a harbour.",
+    model: "vision-1",
+    createdAt: "2026-03-05T10:00:00.000Z",
+  });
+  const tool = createAnnotateManyTool({ port: { ...f.port, requiresCitationRead: false } });
+  const result = await tool.invoke(
+    {
+      annotations: [
+        { documentId: "original", quote: "A red kite" },
+        { documentId: "original", quote: "A harbour." },
+      ],
+    },
+    ctx,
+  );
+  if (result.kind !== "annotate.batch") throw Error("Unexpected result");
+  expect(result.items.map((item) => (item as { quote?: string }).quote)).toEqual([
+    undefined,
+    "A harbour.",
+  ]);
 });
 it("rechecks revision, privacy and turn isolation before recording", async () => {
   const f = fixture();
