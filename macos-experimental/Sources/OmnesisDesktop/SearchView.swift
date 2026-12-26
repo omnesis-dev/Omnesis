@@ -368,7 +368,7 @@ struct DesktopSearchResultRow: View {
         let snippet = Self.repeatsTitle(result) ? "" : DesktopHighlight.snippet(result.chunkText, terms: terms)
         Button(action: open) {
             HStack(alignment: .top, spacing: DesktopDesignTokens.Space.medium) {
-                DesktopDocumentIcon(documentId: result.documentId, context: context, size: 28, pictureSize: 48) {
+                DesktopDocumentIcon(documentId: result.documentId, context: context, size: 40, pictureSize: 40) {
                     DesktopIdentityIcon(art: source.art, size: 28)
                 }.padding(.top, 2)
                 VStack(alignment: .leading, spacing: 4) {
