@@ -154,7 +154,10 @@ describe("previews a collector's source declares", () => {
         metadata: { extra: { parentExternalId: PARENT, mimeType: "image/heic" } },
       },
     ]);
-    expect(await harness.uploadPreview(mac, preview(CHILD))).toEqual({ outcome: "stored" });
+    expect(await harness.uploadPreview(mac, preview(CHILD))).toMatchObject({
+      outcome: "stored",
+      storedAt: expect.any(String),
+    });
 
     const childId = documentIdOf(CHILD)!;
     const parentId = documentIdOf(PARENT)!;

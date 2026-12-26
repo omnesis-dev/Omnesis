@@ -62,6 +62,7 @@ export {
   personIdentifiers,
   personIdentifierIsReadable,
   isDeviceCaptionPrefix,
+  CAPTION_LABEL,
 } from "./document.js";
 export * from "./document-items.js";
 export * from "./sync-error.js";

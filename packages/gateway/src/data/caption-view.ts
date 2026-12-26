@@ -19,9 +19,6 @@ import type { Db } from "./types.js";
 
 const log = createLogger("gateway").child("captions");
 
-/** Opens a description wherever it is read as text: whose words these are, and that they are not a fact on record. */
-export const CAPTION_LABEL = "Image description (written by AI):";
-
 interface Captionable {
   id: string;
   sourceId: string;

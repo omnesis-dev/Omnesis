@@ -5,16 +5,18 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Database from "better-sqlite3";
-import { afterEach, beforeEach, expect, test } from "vitest";
-import { CAPTION_LABEL } from "../data/caption-view.js";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { CAPTION_LABEL } from "@omnesis/types";
 import { hideReplacedCaptions, setDocumentCaption } from "../data/document-captions.js";
 import {
   prepareDocumentsForWrite,
   upsertDocuments,
 } from "../data/repositories/DocumentRepository.js";
+import { bm25Search } from "../search/bm25.js";
+import { hydrateChunkText } from "../search/hydrate-chunks.js";
 import { createFreshTestDatabase } from "../testing/fresh-database.js";
 import { DocumentChunker } from "./chunker.js";
-import { createIndexDatabase, EMBEDDING_DIM } from "./db.js";
+import { LOW_SIGNAL_RELEVANCE, createIndexDatabase, EMBEDDING_DIM } from "./db.js";
 import { DirectDocumentSource } from "./direct-document-source.js";
 import { Indexer } from "./indexer.js";
 import type { DocumentInput } from "@omnesis/types";
@@ -59,7 +61,7 @@ afterEach(() => {
   rmSync(directory, { recursive: true, force: true });
 });
 
-function put(content: string): string {
+function put(content: string, lowSignal?: true): string {
   upsertDocuments(
     writer,
     prepareDocumentsForWrite([
@@ -70,7 +72,11 @@ function put(content: string): string {
         title: "kite.png",
         content,
         contentHash: `hash:${content}`,
-        metadata: { documentType: "file", extra: { mimeType: "image/png" } },
+        metadata: {
+          documentType: "file",
+          extra: { mimeType: "image/png" },
+          ...(lowSignal ? { lowSignal } : {}),
+        },
         sourceCreatedAt: "2026-03-04T09:00:00.000Z",
         sourceUpdatedAt: "2026-03-04T09:00:00.000Z",
       },
@@ -108,10 +114,46 @@ test("a description written later becomes the last chunk without a new update ev
 
   describePicture(id, "A red kite over a beach.");
   expect((await indexer.indexUpdated()).updated).toBe(1);
-  expect(chunks()).toEqual([...body, `${CAPTION_LABEL} A red kite over a beach.`]);
+  expect(chunks()).toEqual([...body, "A red kite over a beach."]);
   expect(events()).toEqual(before);
 
   expect((await indexer.indexUpdated()).updated).toBe(0);
+});
+
+test("the label is shown with a description and never searched", async () => {
+  const id = put("kite.png");
+  const search = (query: string) =>
+    bm25Search(indexDb, query, {}, 10).candidates.map((hit) => ({
+      documentId: hit.documentId,
+      chunkRowid: hit.chunkRowid,
+      sourceId: hit.sourceId,
+      documentType: hit.documentType,
+      title: hit.title,
+      sourceCreatedAt: hit.sourceCreatedAt,
+      chunkText: "",
+      score: 1,
+    }));
+  const embedded: string[] = [];
+  const embed = embedder.embed.bind(embedder);
+  const spy = vi.spyOn(embedder, "embed").mockImplementation((texts) => {
+    embedded.push(...texts);
+    return embed(texts);
+  });
+  describePicture(id, "A red kite over a beach.");
+  await indexer.indexUpdated();
+  spy.mockRestore();
+  expect(embedded.join("\n")).toContain("A red kite over a beach.");
+  expect(embedded.join("\n")).not.toMatch(/description|written/i);
+
+  for (const word of ["image", "description", "written", "AI"]) {
+    expect(search(word), word).toEqual([]);
+  }
+  const hits = search("beach");
+  hydrateChunkText(indexDb, hits);
+  expect(hits.map((hit) => hit.chunkText)).toEqual([`${CAPTION_LABEL} A red kite over a beach.`]);
+  const [own] = search("png");
+  hydrateChunkText(indexDb, [own!]);
+  expect(own!.chunkText).not.toContain(CAPTION_LABEL);
 });
 
 test("a hidden description leaves the index, and the next one replaces it", async () => {
@@ -126,7 +168,7 @@ test("a hidden description leaves the index, and the next one replaces it", asyn
 
   describePicture(id, "A blue tent in a field.", '"b"');
   await indexer.indexUpdated();
-  expect(chunks().at(-1)).toBe(`${CAPTION_LABEL} A blue tent in a field.`);
+  expect(chunks().at(-1)).toBe("A blue tent in a field.");
 });
 
 test("indexing the document again keeps the description in", async () => {
@@ -137,4 +179,31 @@ test("indexing the document again keeps the description in", async () => {
   await indexer.indexUpdated();
   expect(chunks().join("\n")).toContain("holiday folder");
   expect(chunks().at(-1)).toContain("red kite");
+});
+
+test("a description written again replaces the one in the index", async () => {
+  const id = put("kite.png");
+  describePicture(id, "A red kite over a beach.");
+  await indexer.indexUpdated();
+  describePicture(id, "A crimson kite above sand.");
+  await indexer.indexUpdated();
+  expect(chunks().at(-1)).toBe("A crimson kite above sand.");
+  expect(chunks().join("\n")).not.toContain("red kite");
+});
+
+test("a picture its source had nothing to say about counts in full while it is described", async () => {
+  const marked = () =>
+    indexDb
+      .prepare<[], { relevance_score: number | null }>("SELECT relevance_score FROM chunks")
+      .all()
+      .every((row) => row.relevance_score === LOW_SIGNAL_RELEVANCE);
+  const id = put("kite.png", true);
+  await indexer.indexUpdated();
+  expect(marked()).toBe(true);
+  describePicture(id, "A red kite over a beach.");
+  await indexer.indexUpdated();
+  expect(marked()).toBe(false);
+  hideReplacedCaptions(writer, [{ documentId: id, etag: '"b"' }]);
+  await indexer.indexUpdated();
+  expect(marked()).toBe(true);
 });

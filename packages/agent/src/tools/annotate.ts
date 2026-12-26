@@ -18,6 +18,7 @@ import { z } from "zod";
 
 import { assertNever, isSelfQuoteAuthor, type ToolResult } from "@omnesis/core";
 
+import { captionQuoteOnly } from "./citation-reads.js";
 import type { ToolContext, ToolHandle } from "../backend.js";
 import type { CitationReadResolution, CitationReads } from "./citation-reads.js";
 import type { DocumentPort } from "./types.js";
@@ -38,7 +39,8 @@ export const annotateArgsSchema = z.object({
     .optional()
     .describe(
       "Short excerpt from the document body that supports the cited fact. " +
-        "Prefer one short sentence (≤25 words). Must exactly match the observed body; required for a partial read and limited to its returned span.",
+        "Prefer one short sentence (≤25 words). Must exactly match the observed body; required for a partial read and limited to its returned span. " +
+        "Never the image description in `caption`, which is not the document's own text: use a note.",
     ),
   quoteAuthor: z
     .string()
@@ -122,7 +124,13 @@ export function createAnnotateTool(deps: AnnotateToolDeps): ToolHandle {
               reason: "unread" as const,
               full: false,
             })
-          : { ok: true as const, quote: args.quote };
+          : {
+              ok: true as const,
+              quote:
+                args.quote && captionQuoteOnly(fetched.document, args.quote)
+                  ? undefined
+                  : args.quote,
+            };
         if (!observed.ok) {
           return {
             kind: "error",
@@ -130,7 +138,7 @@ export function createAnnotateTool(deps: AnnotateToolDeps): ToolHandle {
             message: citationRecovery(observed),
           };
         }
-        const quoteAuthor = args.quote ? args.quoteAuthor : undefined;
+        const quoteAuthor = observed.quote ? args.quoteAuthor : undefined;
         return {
           kind: "annotate.recorded",
           documentId: fetched.ref.documentId,

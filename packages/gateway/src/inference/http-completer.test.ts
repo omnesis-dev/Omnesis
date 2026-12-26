@@ -446,6 +446,18 @@ describe("HttpCompleter.complete — 400 retry", () => {
     expect(bodies[1].max_completion_tokens).toBe(2048);
   });
 
+  it.each([
+    ["chat-completions", { choices: [{ message: { content: "" }, finish_reason: "length" }] }],
+    ["responses", { status: "incomplete", output: [] }],
+  ] as const)("says when the output budget ran out over %s", async (protocol, reply) => {
+    mockFetch(() => new Response(JSON.stringify(reply), { status: 200 }));
+    const completer = new HttpCompleter({ baseUrl: FAKE_URL, model: FAKE_MODEL, protocol });
+    await expect(completer.completeWithUsage("query")).resolves.toMatchObject({
+      text: "",
+      truncated: true,
+    });
+  });
+
   it("does not re-issue on a normal empty-but-stopped response", async () => {
     let calls = 0;
     mockFetch(() => {

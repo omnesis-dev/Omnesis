@@ -1046,9 +1046,12 @@ export class InferenceRegistry {
   }
 
   /** The fetch policy for a request to a backend's OpenAI-compatible API. */
-  private backendFetchPolicy(config: ChatBackendConfig): InferenceFetchPolicy {
+  private backendFetchPolicy(
+    config: ChatBackendConfig,
+    allowRemoteInference = this.allowRemoteInference,
+  ): InferenceFetchPolicy {
     return {
-      allowRemoteInference: this.allowRemoteInference,
+      allowRemoteInference,
       ...(config.confidential ? { confidential: config.confidential } : {}),
     };
   }
@@ -1147,7 +1150,7 @@ export class InferenceRegistry {
     key: string,
     model: string,
     role: CapabilityRole,
-    opts: { force?: boolean } = {},
+    opts: { force?: boolean; allowRemoteInference?: true } = {},
   ): Promise<CapabilityVerdict> {
     const cacheKey = `${key}::${model}::${role}`;
     if (!opts.force) {
@@ -1186,12 +1189,12 @@ export class InferenceRegistry {
           body: init.body,
           signal: AbortSignal.timeout(init.timeoutMs),
         },
-        this.backendFetchPolicy(entry.config),
+        this.backendFetchPolicy(entry.config, opts.allowRemoteInference),
       );
 
     const verdict =
       role === "image-captioner"
-        ? await this.probeCaptioner(key, model)
+        ? await this.probeCaptioner(key, model, opts.allowRemoteInference)
         : await this.runCapabilityProbe(
             role,
             model,
@@ -1228,6 +1231,10 @@ export class InferenceRegistry {
   async vetAssignment(
     role: CapabilityRole,
     value: AssignmentValue,
+    opts: {
+      /** The write that assigns it is also what allows remote models. */
+      allowRemoteInference?: true;
+    } = {},
   ): Promise<{ ok: true } | { ok: false; reason: string }> {
     if (!VETTED_ROLES.has(role) || value === null) return { ok: true };
     const resolved = this.resolveValue(role, value);
@@ -1242,6 +1249,7 @@ export class InferenceRegistry {
     }
     if (resolved.kind !== "http" || !resolved.model) return { ok: true };
     const verdict = await this.verifyModel(resolved.backendKey, resolved.model, role, {
+      ...opts,
       force: true,
     });
     if (verdict.supported || verdict.inconclusive) return { ok: true };
@@ -1257,7 +1265,11 @@ export class InferenceRegistry {
   }
 
   /** Show the model two pictures, through the same client that will describe the rest. */
-  private async probeCaptioner(key: string, model: string): Promise<CapabilityVerdict> {
+  private async probeCaptioner(
+    key: string,
+    model: string,
+    allowRemoteInference?: true,
+  ): Promise<CapabilityVerdict> {
     const role = "image-captioner";
     const resolved = this.resolveValue(role, `${key}/${model}`);
     if (resolved.kind !== "http") {
@@ -1270,7 +1282,7 @@ export class InferenceRegistry {
           apiPathPrefix: resolved.apiPathPrefix,
           model,
           apiKey: this.getBackendApiKey(key),
-          allowRemoteInference: resolved.allowRemoteInference,
+          allowRemoteInference: allowRemoteInference ?? resolved.allowRemoteInference,
           confidential: resolved.confidential,
           protocol: resolved.protocol,
           modelControls: resolved.modelControls,

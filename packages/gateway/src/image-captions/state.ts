@@ -41,7 +41,10 @@ export interface CaptionCounts {
   described: number;
   nothing: number;
   failed: number;
+  /** Pictures to describe, those asked for again included. */
   waiting: number;
+  /** Pictures asked for again. A description one already has serves until the next is written. */
+  again: number;
 }
 
 /** When the role was assigned, for an owner who wants only newer pictures described. */
@@ -77,7 +80,7 @@ export function ensureCaptionStateSchema(db: Db): void {
       CREATE INDEX IF NOT EXISTS image_descriptions_queue
         ON image_descriptions (state, attempts, captured_at DESC);
       CREATE INDEX IF NOT EXISTS image_descriptions_arrival
-        ON image_descriptions (state, arrived_at);
+        ON image_descriptions (state, arrived_at, attempts, captured_at DESC, document_id);
       CREATE TRIGGER IF NOT EXISTS image_descriptions_preview_added
         AFTER INSERT ON document_previews BEGIN
           DELETE FROM image_descriptions WHERE document_id = new.document_id;
@@ -155,10 +158,12 @@ export class CaptionState {
     return this.db
       .prepare<[string, number], { documentId: string; etag: string }>(
         `SELECT d.document_id AS documentId, p.etag
-           FROM image_descriptions d INDEXED BY image_descriptions_arrival
+           FROM (SELECT document_id, attempts, captured_at
+                   FROM image_descriptions INDEXED BY image_descriptions_arrival
+                  WHERE state = 'waiting' AND arrived_at >= ?
+                  ORDER BY attempts, captured_at DESC LIMIT ?) d
            JOIN document_previews p USING (document_id)
-          WHERE d.state = 'waiting' AND d.arrived_at >= ?
-          ORDER BY d.attempts, d.captured_at DESC LIMIT ?`,
+          ORDER BY d.attempts, d.captured_at DESC`,
       )
       .all(since, limit)
       .map((row) => ({ ...row, again: false }));
@@ -199,14 +204,19 @@ export class CaptionState {
       );
   }
 
-  /** `described` pictures in id order after `afterId`, with the picture each has now. */
-  describedAfter(afterId: string, limit: number): Array<{ documentId: string; etag: string }> {
+  /**
+   * Pictures in id order after `afterId`, whatever their state: asking only
+   * for the described ones would read the whole table when there are few.
+   */
+  pictures(
+    afterId: string,
+    limit: number,
+  ): Array<{ documentId: string; etag: string; state: CaptionStateName }> {
     return this.db
-      .prepare<[string, number], { documentId: string; etag: string }>(
-        `SELECT d.document_id AS documentId, p.etag
+      .prepare<[string, number], { documentId: string; etag: string; state: CaptionStateName }>(
+        `SELECT d.document_id AS documentId, p.etag, d.state
            FROM image_descriptions d JOIN document_previews p USING (document_id)
-          WHERE d.document_id > ? AND +d.state = 'described'
-          ORDER BY d.document_id LIMIT ?`,
+          WHERE d.document_id > ? ORDER BY d.document_id LIMIT ?`,
       )
       .all(afterId, limit);
   }
@@ -236,6 +246,7 @@ export class CaptionState {
       nothing: of("nothing"),
       failed: of("failed"),
       waiting: waiting + of("again"),
+      again: of("again"),
     };
   }
 

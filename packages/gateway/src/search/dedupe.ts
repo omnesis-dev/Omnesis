@@ -26,7 +26,7 @@
  * yet is worse than letting the rare duplicate through.
  */
 
-import { CAPTION_LABEL } from "../data/caption-view.js";
+import { CAPTION_LABEL } from "@omnesis/types";
 import type Database from "better-sqlite3";
 import type { SearchResultItem } from "./types.js";
 

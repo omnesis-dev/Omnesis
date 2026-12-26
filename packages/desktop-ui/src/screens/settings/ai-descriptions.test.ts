@@ -163,6 +163,16 @@ describe("image descriptions", () => {
     expect(ui.all().find(({ kind }) => kind === "progress")?.props.value).toBe(0.9);
   });
 
+  it("say that descriptions stay while every picture is described again", async () => {
+    const { ui, page } = await open(
+      state({ state: "describing", images: 10, described: 4, waiting: 6, again: 6 }),
+    );
+    await page();
+    const { props } = ui.get("image-descriptions-state");
+    expect(props.title).toBe("Describing again: 4 of 10 done");
+    expect(props.message).toContain("Each picture keeps its earlier description");
+  });
+
   it("count only the pictures asked for while existing ones are left out", async () => {
     const { ui, page } = await open(
       state({ state: "describing", described: 2, waiting: 2, describeExisting: false }),

@@ -803,6 +803,8 @@ export const settings = {
   "settings.models.caption.describeExisting": "Описывать и уже имеющиеся изображения",
   "settings.models.caption.describeExistingHint": "Без этого описываются только новые изображения.",
   "settings.models.caption.progress": { one: "Описано: {described} из {images} изображения", few: "Описано: {described} из {images} изображений", many: "Описано: {described} из {images} изображений", other: "Описано: {described} из {images} изображений" },
+  "settings.models.caption.againProgress": "Повторное описание: готово {done} из {images}",
+  "settings.models.caption.againKeeps": "Прежнее описание каждого изображения сохраняется, пока не будет написано новое.",
   "settings.models.caption.ready": { one: "Описано: {images} изображение", few: "Описано: {images} изображения", many: "Описано: {images} изображений", other: "Описано: {images} изображения" },
   "settings.models.caption.nothing": { one: "Модели нечего было сказать о {images} изображении.", few: "Модели нечего было сказать о {images} изображениях.", many: "Модели нечего было сказать о {images} изображениях.", other: "Модели нечего было сказать о {images} изображения." },
   "settings.models.caption.failed": { one: "Модель не смогла описать {images} изображение.", few: "Модель не смогла описать {images} изображения.", many: "Модель не смогла описать {images} изображений.", other: "Модель не смогла описать {images} изображения." },

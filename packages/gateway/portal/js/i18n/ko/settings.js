@@ -779,6 +779,8 @@ export const settings = {
   "settings.models.caption.describeExisting": "기존 이미지도 설명하기",
   "settings.models.caption.describeExistingHint": "이 옵션을 끄면 새 이미지만 설명합니다.",
   "settings.models.caption.progress": { other: "이미지 {images}개 중 {described}개 설명됨" },
+  "settings.models.caption.againProgress": "다시 설명하는 중: {images}개 중 {done}개 완료",
+  "settings.models.caption.againKeeps": "새 설명이 작성될 때까지 각 이미지의 이전 설명이 그대로 유지됩니다.",
   "settings.models.caption.ready": { other: "이미지 {images}개 설명됨" },
   "settings.models.caption.nothing": { other: "이미지 {images}개에 대해서는 모델이 설명할 내용이 없었습니다." },
   "settings.models.caption.failed": { other: "모델이 이미지 {images}개를 설명하지 못했습니다." },

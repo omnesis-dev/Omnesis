@@ -46,8 +46,7 @@ import {
   type AgentTerminalFailure,
   type AgentUsage,
 } from "@omnesis/core";
-import { UnknownSpecialistError, captionText, verifyQuotes } from "@omnesis/agent";
-import { CAPTION_LABEL } from "../data/caption-view.js";
+import { UnknownSpecialistError, isFromCaption, verifyQuotes } from "@omnesis/agent";
 import { deepResearchSpendMechanism } from "./spend-recorder.js";
 import type { SubagentPort, SubagentPortResult, DocumentPort } from "@omnesis/agent";
 
@@ -434,7 +433,8 @@ export class DeepResearchService {
     const findings: VerifiedFinding[] = [];
     // Whole-run quote tally: each distinct embedded quote is "checked" once and
     // counts as "verified" if it string-matched at least one of the finding's
-    // fetched citation bodies. Drives the artifact's honest "N/N" badge.
+    // fetched citation bodies. One from the description of a picture is left
+    // out: it quotes a model, not a document. Drives the artifact's honest "N/N" badge.
     let quotesChecked = 0;
     let quotesVerified = 0;
     // Citations the document store could not hand back at all. A document that
@@ -446,6 +446,8 @@ export class DeepResearchService {
       if (!isUsableReaderFinding(r)) continue;
       const quotes = extractQuotes(r.summary);
       const quoteMatched = new Array<boolean>(quotes.length).fill(false);
+      // Words of a picture's description: neither the document's nor invented.
+      const described = new Array<boolean>(quotes.length).fill(false);
       const verifiedCitations: DocRef[] = [];
       for (const ref of r.citations) {
         const fetched = await this.host.document.fetch(ref.documentId).catch((err: unknown) => {
@@ -467,10 +469,13 @@ export class DeepResearchService {
               }
             });
           }
+          quotes.forEach((quote, i) => {
+            if (isFromCaption(fetched.document, quote)) described[i] = true;
+          });
         }
         if (signal?.aborted) break;
       }
-      quotesChecked += quotes.length;
+      quotesChecked += quotes.filter((_, i) => quoteMatched[i] || !described[i]).length;
       quotesVerified += quoteMatched.filter(Boolean).length;
       // Keep the finding when it has at least one resolving citation. Quote
       // verification drives the report's honest tally (the badge), but does NOT
@@ -695,14 +700,12 @@ export function extractQuotes(text: string): string[] {
   return quotes;
 }
 
-/** Best-effort plain text from an opaque fetched document, with its picture's description. */
+/** Best-effort plain text from an opaque fetched document. */
 function documentText(doc: unknown): string {
   if (!doc || typeof doc !== "object") return typeof doc === "string" ? doc : "";
   const d = doc as Record<string, unknown>;
   const candidate = d.content ?? d.body ?? d.text;
-  const text = typeof candidate === "string" ? candidate : "";
-  const caption = captionText(doc);
-  return caption === undefined ? text : `${text}\n\n${CAPTION_LABEL} ${caption}`;
+  return typeof candidate === "string" ? candidate : "";
 }
 
 /**
