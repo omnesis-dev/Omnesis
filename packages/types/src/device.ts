@@ -10,6 +10,7 @@
  */
 import { BrandedIdError, SourceType } from "./ids.js";
 import type { Brand } from "./brand.js";
+import type { DeviceCaptionMark } from "./document.js";
 
 // Both DeviceId and TokenId are minted via `randomUUID()` in the gateway;
 // the validator pins the v4 UUID shape so a malformed "dev_…" string from
@@ -526,6 +527,12 @@ export interface DeviceCapability {
    * round-trip.
    */
   multiDeviceModes?: Record<string, MultiDeviceMode>;
+  /**
+   * How this device marks the picture descriptions it writes itself, by source
+   * type. A phone announces it here; a collector's sources declare it on
+   * their document profile.
+   */
+  deviceCaptions?: Record<string, DeviceCaptionMark>;
   /** Shared-row version contract advertised by source descriptors. */
   replicaVersionPolicies?: Record<string, "source-updated-at">;
   /** Member-scoped parameter names understood for each hostable source type. */
