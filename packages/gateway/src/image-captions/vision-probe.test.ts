@@ -36,6 +36,17 @@ describe("probeVision", () => {
     },
   );
 
+  it("asks for the answer without thinking, which a model without a picture can do for minutes", async () => {
+    const asked: Array<boolean | undefined> = [];
+    await probeVision(
+      model((opts) => {
+        asked.push(opts?.withoutThinking);
+        return sees(opts);
+      }),
+    );
+    expect(asked).toEqual([true, true]);
+  });
+
   it("refuses a backend that rejects pictures or the key, and says which", async () => {
     expect(await probeVision(model(refuses(400)))).toMatchObject({
       sees: false,

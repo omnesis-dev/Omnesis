@@ -389,6 +389,76 @@ describe("HttpCompleter.complete — errors", () => {
   });
 });
 
+// ── Answering without thinking ───────────────────────────────────────
+
+describe("HttpCompleter.complete — withoutThinking", () => {
+  const quiet = { withoutThinking: true };
+  const answering = (status: (body: Record<string, unknown>) => number) => {
+    const bodies: Record<string, unknown>[] = [];
+    mockFetch((_url, init) => {
+      const body = JSON.parse(init.body as string) as Record<string, unknown>;
+      bodies.push(body);
+      return status(body) === 200
+        ? completionResponse("ok")
+        : new Response("no", { status: status(body) });
+    });
+    return bodies;
+  };
+
+  it("asks the server for no thinking, and only when told to", async () => {
+    const bodies = answering(() => 200);
+    const completer = new HttpCompleter({ baseUrl: FAKE_URL, model: FAKE_MODEL });
+    await completer.complete("query", quiet);
+    await completer.complete("query");
+    expect(bodies.map((body) => body.reasoning_effort)).toEqual(["none", undefined]);
+  });
+
+  it.each([400, 422])(
+    "asks again as usual when the server refuses that with %i, and remembers",
+    async (status) => {
+      const bodies = answering((body) => ("reasoning_effort" in body ? status : 200));
+      const completer = new HttpCompleter({ baseUrl: FAKE_URL, model: FAKE_MODEL });
+      expect(await completer.complete("query", quiet)).toBe("ok");
+      expect(await completer.complete("query", quiet)).toBe("ok");
+      expect(bodies.map((body) => body.reasoning_effort)).toEqual(["none", undefined, undefined]);
+      expect(bodies[1]).toMatchObject({ max_tokens: 150, temperature: 0.3 });
+    },
+  );
+
+  it("still reaches a model that takes neither that nor max_tokens", async () => {
+    const bodies = answering((body) => ("max_tokens" in body ? 400 : 200));
+    const completer = new HttpCompleter({ baseUrl: FAKE_URL, model: FAKE_MODEL });
+    expect(await completer.complete("query", quiet)).toBe("ok");
+    expect(bodies).toHaveLength(3);
+    expect(bodies[2]).not.toHaveProperty("reasoning_effort");
+  });
+
+  it("leaves a reasoning setting the owner chose as it is", async () => {
+    const bodies = answering(() => 200);
+    const completer = new HttpCompleter({
+      baseUrl: FAKE_URL,
+      model: FAKE_MODEL,
+      modelControls: {
+        providerId: "openai",
+        source: "models.dev",
+        reasoning: true,
+        controls: [
+          {
+            key: "reasoningEffort",
+            type: "enum",
+            label: "Reasoning effort",
+            values: ["low", "high"],
+          },
+        ],
+        logoUrl: "/model-logos/openai.svg",
+      },
+      modelBehavior: { reasoningEffort: "high" },
+    });
+    await completer.complete("query", quiet);
+    expect(bodies.map((body) => body.reasoning_effort)).toEqual(["high"]);
+  });
+});
+
 // ── Reasoning-model parameter retry ──────────────────────────────────
 
 describe("HttpCompleter.complete — 400 retry", () => {

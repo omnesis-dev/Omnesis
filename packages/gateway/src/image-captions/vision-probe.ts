@@ -44,6 +44,7 @@ export async function probeVision(
         images: [probeImage(rgb)],
         maxTokens: ANSWER_TOKENS,
         temperature: 0,
+        withoutThinking: true,
         signal,
       });
     } catch (error) {

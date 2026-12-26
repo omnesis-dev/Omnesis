@@ -466,6 +466,7 @@ export class ImageCaptionService {
             images: [{ bytes: kept.bytes, mimeType: kept.meta.contentType }],
             maxTokens: CAPTION_MAX_TOKENS,
             temperature: 0,
+            withoutThinking: true,
             signal,
           });
           text = readCaption(reply.text);

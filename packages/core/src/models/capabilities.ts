@@ -64,6 +64,11 @@ export interface CompletionOptions {
    * reads pictures can answer; a local GGUF provider rejects the call.
    */
   images?: readonly CompletionImage[];
+  /**
+   * Ask for the answer at once, without the model thinking first, on a server
+   * that lets a request say so. A reasoning setting the owner chose wins.
+   */
+  withoutThinking?: boolean;
   /** Stops the call, and the request behind it where the backend can. */
   signal?: AbortSignal;
 }
