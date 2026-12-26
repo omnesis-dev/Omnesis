@@ -157,6 +157,7 @@ it("keeps the link title and repeated descriptions searchable once, with the ori
     secret: null,
     hasOriginal: false,
     pending: true,
+    dirty: 0,
     revision: 0,
     result: null,
     item: { kind: "url", title: "Guide", url, enrich: "full" },

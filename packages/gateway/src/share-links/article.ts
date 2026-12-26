@@ -180,7 +180,7 @@ export function article(html: string, full: boolean, music = false, url?: URL): 
   if (
     [
       title,
-      normalize(document.title ?? ""),
+      normalize(document.querySelector("title")?.textContent ?? ""),
       normalize(document.querySelector("h1")?.textContent ?? ""),
     ].some((t) => challenge.test(t))
   )
