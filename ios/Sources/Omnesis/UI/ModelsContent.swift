@@ -128,7 +128,7 @@ struct ModelsContent: View {
     }
 
     private func title(of role: String) -> String {
-        overview.capabilities.first { $0.role == role }?.title ?? ModelManagement.roleLabel(role)
+        overview.capabilities.first { $0.role == role }?.localizedTitle ?? ModelManagement.roleLabel(role)
     }
 
     /// Keep the core pipeline first, then the roles that reason over the corpus.
@@ -233,7 +233,7 @@ private struct ModelCapabilityRow: View {
     var body: some View {
         let status = ModelManagement.capabilityStatus(cap, overview: overview)
         GroupedRow(
-            title: cap.title,
+            title: cap.localizedTitle,
             caption: status.model,
             symbol: ModelCapabilityIcon.symbol(cap.icon),
             value: status.word,

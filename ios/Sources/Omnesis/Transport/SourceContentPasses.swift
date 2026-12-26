@@ -69,6 +69,8 @@ public struct OlderPictures: Decodable, Hashable, Sendable, Identifiable {
     /// The source is paused, so a pass that is underway waits for it.
     public let paused: Bool
     public let note: ResyncContentNote?
+    /// Why a pass that failed stopped, from a gateway that says so.
+    public let reason: String?
 
     public var id: String {
         sourceId
@@ -93,7 +95,8 @@ public struct OlderPictures: Decodable, Hashable, Sendable, Identifiable {
         added: Int = 0,
         failed: Int = 0,
         paused: Bool = false,
-        note: ResyncContentNote? = nil
+        note: ResyncContentNote? = nil,
+        reason: String? = nil
     ) {
         self.sourceId = sourceId
         self.narrow = narrow
@@ -103,9 +106,10 @@ public struct OlderPictures: Decodable, Hashable, Sendable, Identifiable {
         self.failed = failed
         self.paused = paused
         self.note = note
+        self.reason = reason
     }
 
-    private enum CodingKeys: String, CodingKey { case sourceId, narrow, state, seen, added, failed, paused, note }
+    private enum CodingKeys: String, CodingKey { case sourceId, narrow, state, seen, added, failed, paused, note, reason }
 
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -117,6 +121,7 @@ public struct OlderPictures: Decodable, Hashable, Sendable, Identifiable {
         failed = values.lenient(Int.self, forKey: .failed) ?? 0
         paused = values.lenient(Bool.self, forKey: .paused) ?? false
         note = values.lenient(String.self, forKey: .note).flatMap(ResyncContentNote.init)
+        reason = values.lenient(String.self, forKey: .reason).flatMap { $0.isEmpty ? nil : $0 }
     }
 }
 

@@ -8,6 +8,7 @@ import SwiftUI
 /// it before approving.
 @available(iOS 17.0, *)
 struct WatchSamplesSection: View {
+    @Environment(AppStore.self) private var store: AppStore?
     let samples: [PrivacyWatchFiringEstimate.Sample]
 
     private var named: [PrivacyWatchFiringEstimate.Sample] {
@@ -17,14 +18,22 @@ struct WatchSamplesSection: View {
     var body: some View {
         if !named.isEmpty {
             FlatSection("Examples from replay") {
-                VStack(alignment: .leading, spacing: 0) {
+                VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
                     ForEach(Array(named.enumerated()), id: \.offset) { _, sample in
                         HStack(spacing: Theme.Spacing.sm) {
+                            if let store {
+                                DocumentIcon(
+                                    documentId: sample.docId,
+                                    sourceId: sample.sourceId ?? "",
+                                    store: store,
+                                    size: 18,
+                                    pictureSize: 24
+                                )
+                            }
                             Text(sample.title ?? "")
                                 .scaledFont(size: 14)
                                 .foregroundStyle(Theme.textPrimary)
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                            TrailingDocumentPicture(documentId: sample.docId, side: 16)
                         }
                     }
                 }

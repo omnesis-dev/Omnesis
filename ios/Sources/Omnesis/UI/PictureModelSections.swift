@@ -4,9 +4,8 @@
 #if canImport(SwiftUI) && canImport(UIKit)
 import SwiftUI
 
-/// What the model pages of image search and image descriptions add to an
-/// ordinary model page: how far the model has got, and the sources whose older
-/// pictures can be fetched, which stays in view right after a model is chosen.
+/// How far the model has got on the small copies the gateway keeps, which its
+/// page shows above the ordinary choice of a model.
 @available(iOS 17.0, *)
 struct PictureModelSections: View {
     static let describerRole = CapabilityMeta.imageDescriptionsRole
@@ -23,21 +22,38 @@ struct PictureModelSections: View {
         role == ImageSearchProgressRows.role || role == describerRole
     }
 
+    /// Whether the page of `role` offers the pictures from before copies were
+    /// kept. Nothing would describe them while no model does.
+    static func offersOlderPictures(role: String, descriptions: ImageCaptionsStatus?) -> Bool {
+        role != describerRole || descriptions?.state != .off
+    }
+
     var body: some View {
         if role == ImageSearchProgressRows.role, let imageSearch {
             Section { ImageSearchProgressRows(status: imageSearch, listsOlderPictures: work?.older != nil) }.groupedRows()
         }
         if role == Self.describerRole, let descriptions = work?.descriptions ?? descriptions {
-            Section {
-                ImageDescriptionProgressRows(status: descriptions)
-                if let work, descriptions.images > 0, descriptions.state == .ready || descriptions.state == .describing {
-                    Group {
-                        if descriptions.describeExisting == false {
-                            GroupedActionRow(title: PictureCopy.describeExisting, symbol: "photo.stack", running: false) {
-                                Task { await work.includeExisting() }
-                            }
-                            .accessibilityIdentifier("models.describeExisting")
+            describing(descriptions)
+        }
+    }
+
+    private func describing(_ status: ImageCaptionsStatus) -> some View {
+        Section {
+            ImageDescriptionProgressRows(
+                status: status,
+                retrying: work?.startingDescriptions ?? false,
+                onRetryFailed: work.map { work in { Task { await work.retryFailed() } } }
+            )
+            if let failure = work?.failure { GroupedOutcome(text: failure, failed: true) }
+            if let work {
+                Group {
+                    if status.images > 0, status.describeExisting == false, status.state == .ready || status.state == .describing {
+                        GroupedActionRow(title: PictureCopy.describeExisting, symbol: "photo.stack", running: false) {
+                            Task { await work.includeExisting() }
                         }
+                        .accessibilityIdentifier("models.describeExisting")
+                    }
+                    if status.canDescribeAgain {
                         GroupedActionRow(
                             title: PictureCopy.describeAgain, symbol: "arrow.clockwise", running: work.startingDescriptions
                         ) {
@@ -45,22 +61,18 @@ struct PictureModelSections: View {
                         }
                         .accessibilityIdentifier("models.describeAgain")
                     }
-                    .disabled(work.startingDescriptions)
                 }
-            } footer: {
-                Text(PictureCopy.writtenByAI)
+                .disabled(work.startingDescriptions)
             }
-            .groupedRows()
-            .alert(PictureCopy.describeAgainTitle, isPresented: $confirmsAgain) {
-                Button(PictureCopy.describeAgainConfirm) { Task { await work?.describeAgain() } }
-                Button(String(localized: "Cancel"), role: .cancel) {}
-            } message: {
-                Text(PictureCopy.describeAgainMessage)
-            }
+        } footer: {
+            Text(PictureCopy.writtenByAI).foregroundStyle(Theme.textSecondary)
         }
-        if let work {
-            if let failure = work.failure { Section { GroupedOutcome(text: failure, failed: true) }.groupedRows() }
-            if let older = work.older { OlderPicturesSection(older: older, work: work) }
+        .groupedRows()
+        .alert(PictureCopy.describeAgainTitle, isPresented: $confirmsAgain) {
+            Button(PictureCopy.describeAgainConfirm) { Task { await work?.describeAgain() } }
+            Button(String(localized: "Cancel"), role: .cancel) {}
+        } message: {
+            Text(PictureCopy.describeAgainMessage)
         }
     }
 }
@@ -69,6 +81,9 @@ struct PictureModelSections: View {
 @available(iOS 17.0, *)
 struct ImageDescriptionProgressRows: View {
     let status: ImageCaptionsStatus
+    var retrying = false
+    /// Try the pictures the model failed on again.
+    var onRetryFailed: (() -> Void)?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -81,18 +96,71 @@ struct ImageDescriptionProgressRows: View {
                     .accessibilityHidden(true)
             }
             VStack(alignment: .leading, spacing: 4) {
+                if status.state == .unavailable {
+                    if status.images > 0 { Text(PictureCopy.described(status.described)) }
+                    if let reason = status.reason { Text(reason) }
+                }
                 if status.again > 0 { Text(PictureCopy.againKeeps) }
                 if status.nothing > 0 { Text(PictureCopy.nothingToSay(status.nothing)) }
-                if status.failed > 0 { Text(PictureCopy.couldNotDescribe(status.failed)) }
+                if status.failed > 0 { failed }
                 if status.describeExisting == false, status.state == .describing || status.state == .ready {
                     Text(PictureCopy.newPicturesOnly)
                 }
-                if let recipient = status.recipientLine { Text(recipient) }
+                if let line = status.recipientLine { RecipientLine(line: line, addresses: [status.recipient, status.model]) }
             }
             .font(.footnote)
             .foregroundStyle(Theme.textSecondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// The button stands beside the sentence, or under it where both do not
+    /// fit on one line.
+    private var failed: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.sm) {
+                Text(PictureCopy.couldNotDescribe(status.failed)).lineLimit(1)
+                Spacer(minLength: 0)
+                retry
+            }
+            VStack(alignment: .leading, spacing: 0) {
+                Text(PictureCopy.couldNotDescribe(status.failed))
+                retry
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var retry: some View {
+        if status.canRetryFailed, let onRetryFailed {
+            Button(PictureCopy.tryTheseAgain, action: onRetryFailed)
+                .buttonStyle(.borderless)
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(Theme.accent)
+                .disabled(retrying)
+                .frame(minHeight: 32)
+                .accessibilityIdentifier("models.retryFailedDescriptions")
+        }
+    }
+}
+
+/// A sentence that names a service and a model. SwiftUI hyphenates long words
+/// in some languages, and a hyphen inside an address changes the address, so
+/// each one moves to the next line whole.
+@available(iOS 17.0, *)
+struct RecipientLine: View {
+    let line: String
+    let addresses: [String?]
+
+    var body: some View {
+        Text(verbatim: Self.unhyphenated(line, addresses: addresses)).accessibilityLabel(line)
+    }
+
+    /// `line` with a word joiner between the letters of every address in it.
+    static func unhyphenated(_ line: String, addresses: [String?]) -> String {
+        addresses.compactMap(\.self).filter { !$0.isEmpty }.reduce(line) { text, address in
+            text.replacingOccurrences(of: address, with: address.map(String.init).joined(separator: "\u{2060}"))
+        }
     }
 }
 
@@ -107,7 +175,9 @@ struct OlderPicturesSection: View {
         Section {
             if !older.isEmpty { GatewaySettingsNote(text: PictureCopy.olderIntroduction) }
             ForEach(older) { source in
-                OlderPicturesRow(source: source, asking: work.asking.contains(source.id)) {
+                OlderPicturesRow(
+                    source: source, asking: work.asking.contains(source.id), failure: work.olderFailures[source.id]
+                ) {
                     Task { await work.includeOlder(source.id) }
                 } onStop: {
                     Task { await work.stopOlder(source.id) }
@@ -116,8 +186,6 @@ struct OlderPicturesSection: View {
             GatewaySettingsNote(text: PictureCopy.phonesCatchUp, symbol: "iphone")
         } header: {
             GroupHeading(PictureCopy.olderTitle)
-        } footer: {
-            if !older.isEmpty { Text(PictureCopy.nothingDeleted) }
         }
         .groupedRows()
     }
@@ -128,8 +196,12 @@ private struct OlderPicturesRow: View {
     @Environment(AppStore.self) private var store: AppStore?
     let source: OlderPictures
     let asking: Bool
+    /// Why the last press of its button did nothing.
+    let failure: String?
     let onStart: () -> Void
     let onStop: () -> Void
+
+    @State private var confirmsReadingAll = false
 
     var body: some View {
         LeadingRow(symbolOnTop: true) {
@@ -140,12 +212,16 @@ private struct OlderPicturesRow: View {
             }
         } content: {
             VStack(alignment: .leading, spacing: 6) {
-                Text(name).foregroundStyle(Theme.textPrimary)
+                HStack(spacing: Theme.Spacing.sm) {
+                    Text(name).foregroundStyle(Theme.textPrimary).frame(maxWidth: .infinity, alignment: .leading)
+                    if asking || source.isFetching { ProgressView().controlSize(.small) }
+                }
                 VStack(alignment: .leading, spacing: 2) {
                     if let progress = source.progress {
                         Text(progress).foregroundStyle(source.state == .failed ? Theme.warning : Theme.textSecondary)
                     }
                     ForEach(source.cautions, id: \.self) { Text($0) }
+                    if let failure { Text(failure).foregroundStyle(Theme.danger) }
                 }
                 .font(.footnote)
                 .foregroundStyle(Theme.textSecondary)
@@ -157,27 +233,48 @@ private struct OlderPicturesRow: View {
         .accessibilityIdentifier("models.olderPictures.\(source.sourceId)")
     }
 
-    private var name: String {
-        store?.sourceLabel(forSourceId: source.sourceId)
-            ?? store?.sourceDisplayName(forType: sourceTypeFromId(source.sourceId))
-            ?? source.sourceId
-    }
-
     @ViewBuilder
     private var button: some View {
         if let title = source.startTitle ?? (source.canStop ? PictureCopy.stop : nil) {
-            HStack(spacing: Theme.Spacing.sm) {
-                Button(title, action: source.canStop ? onStop : onStart)
-                    .buttonStyle(.borderless)
-                    .font(.body.weight(.medium))
-                    .foregroundStyle(Theme.accent)
-                    .disabled(asking)
-                    .accessibilityLabel("\(title), \(name)")
-                if asking || (source.state == .running && !source.paused) { ProgressView().controlSize(.small) }
-            }
-            .frame(minHeight: 32)
+            Button(title, action: press)
+                .buttonStyle(.borderless)
+                .font(.body.weight(.medium))
+                .foregroundStyle(Theme.accent)
+                .disabled(asking)
+                .accessibilityLabel("\(title), \(name)")
+                .frame(minHeight: 32)
+                .alert(PictureCopy.readAllQuestion(name), isPresented: $confirmsReadingAll) {
+                    Button(PictureCopy.readAllConfirm, action: onStart)
+                    Button(String(localized: "Cancel"), role: .cancel) {}
+                } message: {
+                    Text(PictureCopy.readAllMessage)
+                }
         }
     }
+
+    private var name: String {
+        store.map { olderPicturesSourceLine(source.sourceId, store: $0) } ?? source.sourceId
+    }
+
+    private func press() {
+        if source.canStop {
+            onStop()
+        } else if source.asksBeforeStarting {
+            confirmsReadingAll = true
+        } else {
+            onStart()
+        }
+    }
+}
+
+/// "Gmail · maya.reeves@example.org": the account tells two sources of one type
+/// apart. A source that exists once has none to name.
+@available(iOS 17.0, *)
+@MainActor
+func olderPicturesSourceLine(_ sourceId: String, store: AppStore) -> String {
+    sourceAccountOf(sourceId) == "local"
+        ? store.sourceLabel(forSourceId: sourceId) ?? store.sourceDisplayName(forType: sourceTypeFromId(sourceId))
+        : documentSourceLine(sourceId, store: store)
 }
 
 /// Asked before a model is given the pictures to describe: how many there are
@@ -210,6 +307,7 @@ struct DescribePicturesSheet: View {
 
     var body: some View {
         GroupedQuestionSheet(
+            // The question names a service, which a navigation bar would cut short.
             title: PictureCopy.descriptionsTitle,
             cancelTitle: String(localized: "Cancel"),
             confirm: GroupedQuestionConfirm(
@@ -222,22 +320,37 @@ struct DescribePicturesSheet: View {
             detents: recipient == nil ? [.medium, .large] : [.large]
         ) {
             Section {
+                Text(verbatim: question)
+                    .font(.title3.weight(.semibold))
+                    .foregroundStyle(Theme.textPrimary)
+                    .accessibilityAddTraits(.isHeader)
+                    .pageHeaderRow()
+            }
+            Section {
                 VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
                     if let recipient { Text(PictureCopy.remoteDescriber(recipient)) }
                     Text(PictureCopy.whereKept + " " + PictureCopy.writtenByAI)
                 }
                 .foregroundStyle(Theme.textPrimary)
                 if existing > 0 {
-                    Text(PictureCopy.existingPictures(existing)).foregroundStyle(Theme.textPrimary)
-                    Toggle(PictureCopy.describeExisting, isOn: $describesExisting).tint(Theme.accent)
+                    Toggle(PictureCopy.describeExisting(existing), isOn: $describesExisting).tint(Theme.accent)
                 }
             } header: {
-                GroupHeading(option.label)
+                if recipient != nil { GroupHeading(option.label) }
             } footer: {
-                if existing > 0 { Text(PictureCopy.describeExistingHint) }
+                if existing > 0 { Text(existingNote).foregroundStyle(Theme.textSecondary) }
             }
             .groupedRows()
         }
+    }
+
+    private var question: String {
+        guard let recipient else { return PictureCopy.useDescriberQuestion(option.label) }
+        return RecipientLine.unhyphenated(PictureCopy.sendCopiesQuestion(recipient), addresses: [recipient])
+    }
+
+    private var existingNote: String {
+        recipient == nil ? PictureCopy.describeExistingHint : PictureCopy.describeExistingHint + "\n" + PictureCopy.paidPerPicture
     }
 }
 
@@ -255,12 +368,22 @@ enum PictureWorkPreview {
         failed: 2
     )
 
+    static let ready = ImageCaptionsStatus(
+        state: .ready,
+        described: 3391,
+        images: 3410,
+        nothing: 17,
+        model: "studio/vision-chat-2",
+        failed: 2,
+        retriesFailed: true
+    )
+
     static let descriptionStates: [ImageCaptionsStatus] = [
         ImageCaptionsStatus(state: .off, images: 0),
         ImageCaptionsStatus(state: .off, images: 3410),
         describing,
         ImageCaptionsStatus(state: .describing, described: 0, images: 3410, model: "studio/vision-chat-2", waiting: 3410, again: 3410),
-        ImageCaptionsStatus(state: .ready, described: 3391, images: 3410, nothing: 17, model: "studio/vision-chat-2", failed: 2),
+        ready,
         ImageCaptionsStatus(state: .unavailable, described: 412, images: 3410, reason: "Studio could not be reached."),
     ]
 
@@ -276,11 +399,18 @@ enum PictureWorkPreview {
         OlderPictures(sourceId: "gdrive:example", narrow: true, state: .waiting, paused: true),
         OlderPictures(sourceId: "apple-notes:local", narrow: false, state: .running, seen: 220, added: 9),
         OlderPictures(sourceId: "maildir:example", narrow: true, state: .failed, seen: 31, added: 4),
+        OlderPictures(
+            sourceId: "rss:example", narrow: true, state: .failed, seen: 12, added: 3, reason: "The server closed the connection."
+        ),
     ]
 
     @MainActor
     static func work(_ descriptions: ImageCaptionsStatus? = describing) -> PictureWork {
-        PictureWork(descriptions: descriptions, older: older)
+        PictureWork(
+            descriptions: descriptions,
+            older: older,
+            olderFailures: ["whatsapp:example": "The gateway could not be reached."]
+        )
     }
 }
 
@@ -289,7 +419,7 @@ enum PictureWorkPreview {
     Form {
         Section {
             ForEach(Array(PictureWorkPreview.descriptionStates.enumerated()), id: \.offset) { _, status in
-                ImageDescriptionProgressRows(status: status)
+                ImageDescriptionProgressRows(status: status) {}
             }
         }
         .groupedRows()

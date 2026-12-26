@@ -386,24 +386,10 @@ enum ModelManagement {
         "embedder", "agent", "privacy-reviewer", "watch-compiler", "watch-judge",
     ]
 
-    /// Human-readable display title for a capability role. Mirrors the
-    /// `title` field of `CAPABILITY_METADATA` in `@omnesis/core`. Falls back to
-    /// the raw role id for any unknown role so a new gateway role still renders.
+    /// Display title for a capability role, or the raw role id for one this
+    /// build does not know, so a new gateway role still renders.
     static func roleLabel(_ role: String) -> String {
-        switch role {
-        case "embedder": "Embedder"
-        case "image-embedder": "Image search"
-        case "image-captioner": "Image descriptions"
-        case "agent": "Agent"
-        case "privacy-reviewer": "Privacy reviewer"
-        case "background-agent": "Brain agent"
-        case "entailment-verifier": "Entailment verifier"
-        case "watch-compiler": "Watch compiler"
-        case "watch-judge": "Watch judge"
-        case "transcriber": "Transcriber"
-        case "ocr": "OCR"
-        default: role
-        }
+        CapabilityMeta.title(ofRole: role) ?? role
     }
 
     /// One (model, role) pair a backend can be asked to behaviorally verify: a

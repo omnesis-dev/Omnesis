@@ -74,6 +74,9 @@ public struct ImageCaptionsStatus: Decodable, Equatable, Sendable {
     /// before serves until its successor is there.
     public let again: Int
     public let failed: Int
+    /// Whether the gateway can retry the failed pictures alone. One that cannot
+    /// would describe every picture again.
+    public let retriesFailed: Bool
 
     public init(
         state: State,
@@ -86,7 +89,8 @@ public struct ImageCaptionsStatus: Decodable, Equatable, Sendable {
         describeExisting: Bool? = nil,
         waiting: Int = 0,
         again: Int = 0,
-        failed: Int = 0
+        failed: Int = 0,
+        retriesFailed: Bool = false
     ) {
         self.state = state
         self.described = described
@@ -99,10 +103,12 @@ public struct ImageCaptionsStatus: Decodable, Equatable, Sendable {
         self.waiting = waiting
         self.again = again
         self.failed = failed
+        self.retriesFailed = retriesFailed
     }
 
     private enum CodingKeys: String, CodingKey {
         case state, described, images, nothing, reason, model, recipient, describeExisting, waiting, again, failed
+        case retriesFailed
     }
 
     /// A state this build does not know reads as `unavailable`: the feature is
@@ -120,6 +126,18 @@ public struct ImageCaptionsStatus: Decodable, Equatable, Sendable {
         waiting = values.lenient(Int.self, forKey: .waiting) ?? 0
         again = values.lenient(Int.self, forKey: .again) ?? 0
         failed = values.lenient(Int.self, forKey: .failed) ?? 0
+        retriesFailed = values.lenient(Bool.self, forKey: .retriesFailed) ?? false
+    }
+
+    /// Whether describing every picture again can be asked for: only once the
+    /// model answered for all of them.
+    public var canDescribeAgain: Bool {
+        state == .ready && images > 0
+    }
+
+    /// Whether the pictures the model failed on can be tried again on their own.
+    public var canRetryFailed: Bool {
+        state == .ready && failed > 0 && retriesFailed
     }
 
     /// Who else receives the pictures, or nil when they stay on the gateway's
@@ -163,12 +181,14 @@ public struct ImageCaptionsStatus: Decodable, Equatable, Sendable {
         case .describing where again > 0:
             return String(localized: "Describing again: \(done.formatted()) of \(total.formatted()) done")
         case .describing:
-            return String(localized: "\(described.formatted()) of \(total.formatted()) images described")
+            return String(localized: "\(described.formatted()) of \(total.formatted()) pictures described")
         case .ready:
             guard images > 0 else { return String(localized: "No small copies yet. New pictures get one as they sync.") }
-            return String(localized: "\(described.formatted()) images described")
+            return PictureCopy.described(described)
         case .unavailable:
-            return reason ?? String(localized: "Image descriptions are not working right now.")
+            return String(localized: """
+            Pictures can't be described right now. Your gateway will try again by itself.
+            """)
         }
     }
 }

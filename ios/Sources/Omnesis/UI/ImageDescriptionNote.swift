@@ -11,21 +11,34 @@ struct ImageDescriptionNote: View {
     let caption: DocumentCaption
     var compact = false
 
+    @State private var expanded = false
+    /// Whether the text is longer than the lines a compact note shows.
+    @State private var cut = false
+
     var body: some View {
         VStack(alignment: .leading, spacing: compact ? 2 : Theme.Spacing.sm) {
             if compact {
                 Text(PictureCopy.descriptionTitle)
                     .scaledFont(size: 11, weight: .semibold)
-                    .foregroundStyle(Theme.textMuted)
+                    .foregroundStyle(Theme.textSecondary)
             }
             text
             Text(caption.attribution)
                 .scaledFont(size: compact ? 11 : 12)
-                .foregroundStyle(Theme.textMuted)
+                .foregroundStyle(Theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: compact ? .contain : .combine)
+    }
+
+    /// Takes the room of the shown lines: the whole text fits there, or it is cut.
+    private var cutCheck: some View {
+        ViewThatFits(in: .vertical) {
+            Text(verbatim: caption.text).scaledFont(size: 12).hidden().onAppear { cut = false }
+            Color.clear.onAppear { cut = true }
+        }
+        .accessibilityHidden(true)
     }
 
     @ViewBuilder
@@ -34,7 +47,16 @@ struct ImageDescriptionNote: View {
             Text(verbatim: caption.text)
                 .scaledFont(size: 12)
                 .foregroundStyle(Theme.textSecondary)
-                .lineLimit(4)
+                .lineLimit(expanded ? nil : 4)
+                .background { if !expanded { cutCheck } }
+            if cut {
+                Button(expanded ? String(localized: "Show less") : String(localized: "Show more")) { expanded.toggle() }
+                    .buttonStyle(.borderless)
+                    .scaledFont(size: 12, weight: .medium)
+                    .foregroundStyle(Theme.accent)
+                    .frame(minHeight: 28)
+                    .accessibilityIdentifier("image-description.expand")
+            }
         } else {
             Text(verbatim: caption.text)
                 .scaledFont(size: 14)

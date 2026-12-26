@@ -37,6 +37,7 @@ struct TaskDocumentsList: View {
                         .accessibilityLabel("Show \(list.hidden) more documents")
                 }
             }
+            .padding(.top, Theme.Spacing.xs)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("tasks.documents")
         }

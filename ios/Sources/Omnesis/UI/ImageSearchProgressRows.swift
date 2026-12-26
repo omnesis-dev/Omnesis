@@ -30,9 +30,9 @@ struct ImageSearchProgressRows: View {
                     Text(String(localized: "Searches still use the previous model until this finishes."))
                 }
                 if status.failed > 0 {
-                    Text(String(localized: "The model could not read \(status.failed.formatted()) images."))
+                    Text(String(localized: "The model could not read \(status.failed.formatted()) pictures."))
                 }
-                if let recipient = status.recipientLine { Text(recipient) }
+                if let line = status.recipientLine { RecipientLine(line: line, addresses: [status.recipient, status.model]) }
                 if status.bytes > 0 {
                     Text(String(localized: "Small copies use \(ModelManagement.formatBytes(Int(clamping: status.bytes))) on your gateway."))
                 }
@@ -66,7 +66,7 @@ struct RemoteImageModelConfirmation: ViewModifier {
 
     func body(content: Content) -> some View {
         content.alert(
-            "Send small copies of your images to \(option.map(recipient) ?? "")?",
+            PictureCopy.sendCopiesQuestion(option.map(recipient) ?? ""),
             isPresented: Binding(get: { option != nil }, set: { if !$0 { option = nil } }),
             presenting: option
         ) { option in
@@ -74,10 +74,10 @@ struct RemoteImageModelConfirmation: ViewModifier {
             Button("Cancel", role: .cancel) {}
         } message: { option in
             Text(String(localized: """
-            \(recipient(option)) will receive the small copy of every image Omnesis keeps, including phone photos, \
+            \(recipient(option)) will receive the small copy of every picture Omnesis keeps, including phone photos, \
             pictures from messages, email and files, and web page screenshots, and the words you search for. \
             Originals are not sent.
-            """))
+            """) + "\n\n" + PictureCopy.paidPerPicture)
         }
     }
 }

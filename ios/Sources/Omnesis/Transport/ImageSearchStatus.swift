@@ -95,9 +95,9 @@ public struct ImageSearchStatus: Decodable, Equatable, Sendable {
         case .off:
             String(localized: "Small copies are being kept. Choose an image search model in Settings, Models to search them.")
         case .indexing:
-            String(localized: "\(embedded.formatted()) of \(images.formatted()) images searchable on your gateway, from all sources")
+            String(localized: "\(embedded.formatted()) of \(images.formatted()) pictures searchable on your gateway, from all sources")
         case .ready:
-            String(localized: "\(embedded.formatted()) images searchable on your gateway, from all sources")
+            String(localized: "\(embedded.formatted()) pictures searchable on your gateway, from all sources")
         case .unavailable:
             reason ?? String(localized: "Image search is not working right now.")
         }

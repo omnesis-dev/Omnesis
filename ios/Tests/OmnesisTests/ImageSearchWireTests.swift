@@ -272,7 +272,7 @@ final class ImageSearchWireTests: XCTestCase {
         )
         XCTAssertEqual(
             PhotoCopiesStatusLines(isOn: true, imageSearch: nil).gateway,
-            "This gateway cannot search images. Update it to use the small copies."
+            "This gateway cannot search pictures. Update it to use the small copies."
         )
     }
 
