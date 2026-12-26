@@ -16,6 +16,9 @@
  * has a deadline. Decoding runs on libvips' own threads, or in a separate
  * tool, never on the event loop, and at most {@link MAX_RENDERS} at a time.
  * Pictures waiting their turn are held whole, so they are bounded by size.
+ * HEIC and AVIF hold the whole picture several times over while they decode,
+ * so those go one at a time, and the tool that reads HEIC on Linux runs under
+ * a limit on its memory and on what it may write.
  *
  * `sharp` is loaded on the first picture. Where its native library is missing
  * there are simply no copies, and the source goes on without them. It does
@@ -49,6 +52,12 @@ const MAX_INPUT_BYTES = 64 * 1024 * 1024;
  */
 const MAX_JPEG_PIXELS = 120_000_000;
 const MAX_OTHER_PIXELS = 50_000_000;
+/** An AVIF costs some 18 bytes a pixel while it decodes, in this process. */
+const MAX_AVIF_PIXELS = 25_000_000;
+/** What the tool that reads HEIC may take on Linux: a picture at the pixel limit needs under half. */
+const TOOL_MEMORY_KIB = 2 * 1024 * 1024;
+/** The same for the JPEG it writes, in the 512-byte blocks `ulimit` counts. */
+const TOOL_OUTPUT_BLOCKS = MAX_INPUT_BYTES / 512;
 const DECODE_TIMEOUT_SECONDS = 20;
 const TOOL_TIMEOUT_MS = 30_000;
 
@@ -106,16 +115,35 @@ export interface PictureRendererOptions {
 
 type PictureFormat = "jpeg" | "png" | "gif" | "webp" | "tiff" | "avif" | "heic" | "bmp";
 
-const runPictureTool: PictureToolRunner = (command, args, timeoutMs) =>
+/** What a shell exits with when the command it was given is not installed. */
+const SHELL_COMMAND_NOT_FOUND = 127;
+
+/**
+ * Off macOS the tool runs under a memory and a file-size limit: a file's
+ * header can name a small picture and hold a huge one, which only the tool
+ * finds out. The shell replaces itself with the tool, so the deadline kills
+ * the tool. One allocation arena keeps the tool's threads from reserving
+ * address space that is never used and would count against the limit.
+ */
+export const runPictureTool: PictureToolRunner = (command, args, timeoutMs) =>
   new Promise((resolve, reject) => {
+    const limited = process.platform !== "darwin";
+    const limits = `ulimit -v ${TOOL_MEMORY_KIB}; ulimit -f ${TOOL_OUTPUT_BLOCKS}; exec "$0" "$@"`;
     execFile(
-      command,
-      args,
-      { timeout: timeoutMs, killSignal: "SIGKILL", maxBuffer: 1024 * 1024 },
+      limited ? "/bin/sh" : command,
+      limited ? ["-c", limits, command, ...args] : args,
+      {
+        timeout: timeoutMs,
+        killSignal: "SIGKILL",
+        maxBuffer: 1024 * 1024,
+        env: { ...process.env, MALLOC_ARENA_MAX: "1" },
+      },
       (err) => {
         if (!err) resolve();
         else if (err.killed) reject(new PictureTimeoutError(`${command} did not finish in time`));
-        else reject(err);
+        else if (limited && err.code === SHELL_COMMAND_NOT_FOUND) {
+          reject(Object.assign(new Error(`${command} is not installed`), { code: "ENOENT" }));
+        } else reject(err);
       },
     );
   });
@@ -131,6 +159,8 @@ export class PictureRenderer {
   private active = 0;
   private waitingBytes = 0;
   private readonly waiting: (() => void)[] = [];
+  /** Settles when no HEIC or AVIF is being decoded; each waits for the one before. */
+  private heavy: Promise<unknown> = Promise.resolve();
 
   constructor(options: PictureRendererOptions = {}) {
     this.loadSharp = options.loadSharp ?? (async () => (await import("sharp")).default);
@@ -154,8 +184,9 @@ export class PictureRenderer {
     if (!sharp) return { kind: "unavailable" };
     await this.acquire(data.byteLength);
     try {
+      if (format === "avif") return await this.alone(() => this.decode(sharp, data, wanted));
       if (format !== "heic" && format !== "bmp") return await this.decode(sharp, data, wanted);
-      const converted = await this.convert(data, format);
+      const converted = await this.alone(() => this.convert(data, format));
       return converted === "unavailable"
         ? { kind: "unavailable" }
         : converted
@@ -166,6 +197,13 @@ export class PictureRenderer {
     }
   }
 
+  /** Run one decode that takes much memory once the one before it has ended. */
+  private alone<T>(decode: () => Promise<T>): Promise<T> {
+    const mine = this.heavy.then(decode);
+    this.heavy = mine.catch(() => {});
+    return mine;
+  }
+
   private async decode(
     sharp: SharpFactory,
     data: Uint8Array,
@@ -173,7 +211,9 @@ export class PictureRenderer {
     /** The pixels are upright already, whatever an orientation tag says. */
     upright = false,
   ): Promise<PictureRendering> {
-    const maxPixels = sniffPicture(data) === "jpeg" ? MAX_JPEG_PIXELS : MAX_OTHER_PIXELS;
+    const format = sniffPicture(data);
+    const maxPixels =
+      format === "jpeg" ? MAX_JPEG_PIXELS : format === "avif" ? MAX_AVIF_PIXELS : MAX_OTHER_PIXELS;
     const open = (): Sharp =>
       sharp(data, {
         limitInputPixels: maxPixels,
@@ -329,9 +369,6 @@ export function sniffPicture(bytes: Uint8Array): PictureFormat | null {
   return null;
 }
 
-/** The header bytes searched for a HEIC's declared sizes. */
-const HEIC_HEADER_BYTES = 256 * 1024;
-
 /**
  * The most pixels a HEIC or BMP says it holds, so an absurd one is refused
  * before a tool is started on it. Zero when its header names no size.
@@ -342,16 +379,30 @@ function declaredPixels(bytes: Uint8Array, format: "heic" | "bmp"): number {
     if (bytes.length < 26) return 0;
     return Math.abs(view.getInt32(18, true)) * Math.abs(view.getInt32(22, true));
   }
+  const header = metaBox(view);
   // Every image item's size is an `ispe` box: type, version and flags, width, height.
-  const header = Buffer.from(
-    bytes.buffer,
-    bytes.byteOffset,
-    Math.min(bytes.byteLength, HEIC_HEADER_BYTES),
-  );
   let most = 0;
   for (let at = header.indexOf("ispe"); at !== -1; at = header.indexOf("ispe", at + 4)) {
     if (at + 16 > header.length) break;
-    most = Math.max(most, view.getUint32(at + 8) * view.getUint32(at + 12));
+    most = Math.max(most, header.readUInt32BE(at + 8) * header.readUInt32BE(at + 12));
   }
   return most;
+}
+
+/**
+ * The box of an ISO media file that describes its images, wherever the file
+ * puts it: some writers put the pictures' own bytes first. Empty without one.
+ */
+function metaBox(view: DataView): Buffer {
+  const bytes = Buffer.from(view.buffer, view.byteOffset, view.byteLength);
+  for (let at = 0; at + 16 <= bytes.length;) {
+    const short = bytes.readUInt32BE(at);
+    // 1: the size follows as 64 bits. 0: the box runs to the end of the file.
+    const size =
+      short === 1 ? Number(bytes.readBigUInt64BE(at + 8)) : short === 0 ? bytes.length - at : short;
+    if (bytes.toString("latin1", at + 4, at + 8) === "meta") return bytes.subarray(at, at + size);
+    if (size < 8) break;
+    at += size;
+  }
+  return Buffer.alloc(0);
 }

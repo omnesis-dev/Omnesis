@@ -2,14 +2,18 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { execFileSync } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { deflateSync } from "node:zlib";
 import sharp from "sharp";
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import {
   MAX_COPY_BYTES,
   PictureBusyError,
   PictureRenderer,
   PictureTimeoutError,
+  runPictureTool,
   sniffPicture,
   type PictureRendering,
   type PictureToolRunner,
@@ -52,16 +56,66 @@ async function pixel(bytes: Uint8Array, left: number, top: number) {
 }
 
 /** An ISO media header naming one image of this size, and nothing decodable. */
-function heicHeader(width: number, height: number): Buffer {
+function heicHeader(width: number, height: number, mediaBytesFirst = 0): Buffer {
   const ftyp = Buffer.alloc(24);
   ftyp.writeUInt32BE(24, 0);
   ftyp.write("ftypheic", 4, "latin1");
-  const ispe = Buffer.alloc(20);
-  ispe.writeUInt32BE(20, 0);
-  ispe.write("ispe", 4, "latin1");
-  ispe.writeUInt32BE(width, 12);
-  ispe.writeUInt32BE(height, 16);
-  return Buffer.concat([ftyp, ispe]);
+  const meta = Buffer.alloc(32);
+  meta.writeUInt32BE(32, 0);
+  meta.write("meta", 4, "latin1");
+  meta.writeUInt32BE(20, 12);
+  meta.write("ispe", 16, "latin1");
+  meta.writeUInt32BE(width, 24);
+  meta.writeUInt32BE(height, 28);
+  return Buffer.concat([ftyp, filler(mediaBytesFirst), meta]);
+}
+
+/** A box of picture bytes, which a writer may put ahead of the header. */
+function filler(bytes: number): Buffer {
+  if (bytes === 0) return Buffer.alloc(0);
+  const box = Buffer.alloc(bytes);
+  box.writeUInt32BE(bytes, 0);
+  box.write("mdat", 4, "latin1");
+  return box;
+}
+
+/** The same numbers on every run. */
+function seededRandom(seed: number): () => number {
+  let state = seed;
+  return () => {
+    state = (Math.imul(state, 1103515245) + 12345) >>> 0;
+    return state / 2 ** 32;
+  };
+}
+
+/** A TIFF header that promises one strip of this many 8-bit layers. */
+function layeredTiff(width: number, height: number, layers: number): Buffer {
+  const strip = deflateSync(Buffer.alloc(1024 * 1024));
+  const bits = Buffer.alloc(layers * 2);
+  for (let n = 0; n < layers; n++) bits.writeUInt16LE(8, n * 2);
+  const bitsAt = 8 + strip.length;
+  const tags: [tag: number, type: number, count: number, value: number][] = [
+    [256, 4, 1, width],
+    [257, 4, 1, height],
+    [258, 3, layers, bitsAt],
+    [259, 3, 1, 8],
+    [262, 3, 1, 1],
+    [273, 4, 1, 8],
+    [277, 3, 1, layers],
+    [278, 4, 1, height],
+    [279, 4, 1, strip.length],
+  ];
+  const directory = Buffer.alloc(2 + tags.length * 12 + 4);
+  directory.writeUInt16LE(tags.length, 0);
+  tags.forEach(([tag, type, count, value], n) => {
+    directory.writeUInt16LE(tag, 2 + n * 12);
+    directory.writeUInt16LE(type, 4 + n * 12);
+    directory.writeUInt32LE(count, 6 + n * 12);
+    directory.writeUInt32LE(value, 10 + n * 12);
+  });
+  const header = Buffer.from("II*\0\0\0\0\0", "latin1");
+  header.writeUInt32LE(bitsAt + bits.length, 4);
+  return Buffer.concat([header, strip, bits, directory]);
 }
 
 describe("PictureRenderer", () => {
@@ -217,27 +271,100 @@ describe("PictureRenderer", () => {
     expect((await Promise.all([1, 2, 3, 4].map(() => made.render(png)))).length).toBe(4);
   });
 
-  test("at most two pictures are decoded at once", async () => {
+  test("an AVIF, which costs far more memory a pixel, is refused sooner", async () => {
+    const bomb = await sharp({
+      create: { width: 6000, height: 5000, channels: 3, background: RED },
+    })
+      .avif({ effort: 0 })
+      .toBuffer();
+    // A few hundred bytes that would take half a gigabyte.
+    expect(bomb.byteLength).toBeLessThan(4096);
+    expect(await renderer().render(bomb)).toEqual({ kind: "undecodable" });
+  });
+
+  test("a TIFF of many layers and a JPEG of endless scans are refused, and the next picture is read", async () => {
+    const jpeg = await halves(2000, 1500).jpeg({ progressive: true }).toBuffer();
+    const scan = jpeg.subarray(jpeg.lastIndexOf(Buffer.from([0xff, 0xda])), -2);
+    const scans = Buffer.concat([
+      jpeg.subarray(0, -2),
+      ...Array.from({ length: 2000 }, () => scan),
+      jpeg.subarray(-2),
+    ]);
+    const made = renderer();
+    expect(await made.render(scans)).toEqual({ kind: "undecodable" });
+    expect(await made.render(layeredTiff(5000, 5000, 150))).toEqual({ kind: "undecodable" });
+    expect(await made.render(await halves(300, 300).png().toBuffer())).toMatchObject({
+      kind: "decoded",
+    });
+  });
+
+  test("damaged pictures of every format settle, whatever byte is wrong", async () => {
+    const random = seededRandom(20260304);
+    const picture = () => halves(320, 240);
+    const files = [
+      await picture().jpeg().toBuffer(),
+      await picture().jpeg({ progressive: true }).toBuffer(),
+      await picture().png().toBuffer(),
+      await picture().gif().toBuffer(),
+      await picture().webp().toBuffer(),
+      await picture().webp({ lossless: true }).toBuffer(),
+      await picture().tiff({ compression: "lzw" }).toBuffer(),
+      await picture().avif({ effort: 0 }).toBuffer(),
+    ];
+    const made = renderer();
+    for (const file of files) {
+      expect((await made.render(file)).kind).toBe("decoded");
+      for (let round = 0; round < 24; round++) {
+        const damaged = Buffer.from(file);
+        const reach = round % 2 === 0 ? Math.min(300, file.length) : file.length;
+        for (let n = 0; n <= round % 6; n++) {
+          damaged[16 + Math.floor(random() * (reach - 16))] = Math.floor(random() * 256);
+        }
+        const cut = round % 4 === 3 ? Math.floor(random() * file.length) : file.length;
+        const rendering = await made.render(damaged.subarray(0, cut));
+        expect(["decoded", "undecodable"]).toContain(rendering.kind);
+      }
+    }
+  });
+
+  test("CMYK and 16-bit pictures become ordinary JPEGs", async () => {
+    const cmyk = await halves(1500, 1000).toColourspace("cmyk").jpeg().toBuffer();
+    const deep = await halves(1500, 1000).toColourspace("rgb16").png().toBuffer();
+    expect((await sharp(cmyk).metadata()).space).toBe("cmyk");
+    expect((await sharp(deep).metadata()).depth).toBe("ushort");
+    for (const file of [cmyk, deep]) {
+      const copy = copyOf(await renderer().render(file));
+      expect(await sharp(copy.bytes).metadata()).toMatchObject({
+        space: "srgb",
+        depth: "uchar",
+        channels: 3,
+      });
+      expect((await pixel(copy.bytes, 100, 200)).r).toBeGreaterThan(150);
+      expect((await pixel(copy.bytes, 700, 200)).b).toBeGreaterThan(110);
+    }
+  });
+
+  test("HEIC pictures are converted one at a time, and other pictures do not wait for them", async () => {
     let running = 0;
     let most = 0;
     const jpeg = await halves(300, 300).jpeg().toBuffer();
-    let bothRunning!: () => void;
-    const both = new Promise<void>((resolve) => (bothRunning = resolve));
+    let finish!: () => void;
+    const finished = new Promise<void>((resolve) => (finish = resolve));
     const slow: PictureToolRunner = async (_command, args) => {
-      running++;
-      most = Math.max(most, running);
-      if (running === 2) bothRunning();
-      await both;
+      most = Math.max(most, ++running);
+      await finished;
       await new Promise((resolve) => setImmediate(resolve));
       running--;
       writeFileSync(args.at(-1)!, jpeg);
     };
     const busy = renderer({ platform: "linux", runTool: slow });
-    const all = await Promise.all(
-      Array.from({ length: 6 }, () => busy.render(heicHeader(300, 300))),
-    );
+    const first = busy.render(heicHeader(300, 300));
+    expect((await busy.render(jpeg)).kind).toBe("decoded");
+    const rest = Array.from({ length: 4 }, () => busy.render(heicHeader(300, 300)));
+    finish();
+    const all = await Promise.all([first, ...rest]);
     expect(all.every((rendering) => rendering.kind === "decoded")).toBe(true);
-    expect(most).toBe(2);
+    expect(most).toBe(1);
   });
 });
 
@@ -299,6 +426,10 @@ describe("PictureRenderer — HEIC", () => {
     });
     expect(await failing.render(heicHeader(800, 600))).toEqual({ kind: "undecodable" });
     expect(await failing.render(heicHeader(40_000, 40_000))).toEqual({ kind: "undecodable" });
+    // The size is found wherever the header is, here behind a megabyte of picture.
+    expect(await failing.render(heicHeader(40_000, 40_000, 1024 * 1024))).toEqual({
+      kind: "undecodable",
+    });
     expect(runs).toBe(1);
   });
 
@@ -308,6 +439,34 @@ describe("PictureRenderer — HEIC", () => {
       runTool: () => Promise.reject(new PictureTimeoutError("too slow")),
     });
     await expect(slow.render(heicHeader(800, 600))).rejects.toThrow(PictureTimeoutError);
+  });
+
+  describe.skipIf(process.platform === "darwin")("the tool's limits", () => {
+    let dir: string;
+    beforeEach(() => (dir = mkdtempSync(join(tmpdir(), "omnesis-picture-tool-"))));
+    afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+    test("it runs with its memory bounded", async () => {
+      const bounded = 'test "$(ulimit -v)" -le 2097152';
+      await runPictureTool("/bin/sh", ["-c", bounded], 20_000);
+    });
+
+    test("one that writes without end is stopped, and an ordinary one is not", async () => {
+      const file = join(dir, "out.jpg");
+      const endless = `cat /dev/zero > "${file}"`;
+      await expect(runPictureTool("/bin/sh", ["-c", endless], 20_000)).rejects.toThrow();
+      expect(statSync(file).size).toBeLessThanOrEqual(64 * 1024 * 1024);
+      const other = join(dir, "other.jpg");
+      await runPictureTool("/bin/sh", ["-c", `echo done > "${other}"`], 20_000);
+      expect(existsSync(other)).toBe(true);
+    });
+
+    test("one that never ends is killed at the deadline, and a missing one is told apart", async () => {
+      await expect(runPictureTool("sleep", ["30"], 200)).rejects.toThrow(PictureTimeoutError);
+      await expect(runPictureTool("no-such-picture-tool", [], 5000)).rejects.toMatchObject({
+        code: "ENOENT",
+      });
+    });
   });
 
   const hasTool = (() => {
