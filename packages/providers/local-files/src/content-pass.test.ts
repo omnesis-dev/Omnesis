@@ -7,6 +7,7 @@ import {
   realpathSync,
   renameSync,
   rmSync,
+  symlinkSync,
   unlinkSync,
   utimesSync,
   writeFileSync,
@@ -26,6 +27,7 @@ describe("local-files, a resync limited to PDFs", () => {
   const options = { content: "pdfs", signal } as const;
   let tmpDir: string;
   let root: string;
+  let roots: string[];
   let clock: number;
 
   beforeEach(() => {
@@ -33,6 +35,7 @@ describe("local-files, a resync limited to PDFs", () => {
     tmpDir = realpathSync(mkdtempSync(join(base, "local-files-pass-")));
     root = join(tmpDir, "Docs");
     mkdirSync(root);
+    roots = [root];
     clock = 1_700_000_000;
   });
   afterEach(() => rmSync(tmpDir, { recursive: true, force: true }));
@@ -47,7 +50,7 @@ describe("local-files, a resync limited to PDFs", () => {
       accountId: "host",
       sourceId: SourceId("local-files:host"),
       providerId: ProviderId("local-files:host"),
-      config: { roots: [root], exclude: [] },
+      config: { roots, exclude: [] },
       host: fakeSourceHost({
         stateDir: join(tmpDir, "state"),
         ...(extractAttachment ? { extractAttachment } : {}),
@@ -115,6 +118,56 @@ describe("local-files, a resync limited to PDFs", () => {
     const away = await create(() => Promise.reject(new SyncError("transient", "restarting")));
     await expect(away.syncContent!(null, options)).rejects.toThrow("restarting");
   });
+
+  test("owes the PDFs of a folder that cannot be read until it can", async () => {
+    const drive = join(tmpDir, "Drive");
+    mkdirSync(drive);
+    roots = [root, drive];
+    write("lease.pdf", "Invented lease");
+    write("../Drive/plan.pdf", "Invented plan");
+    write("minutes.pdf", "Invented minutes");
+    const instance = await create(asText);
+    await instance.sync(null);
+    renameSync(drive, `${drive}-away`);
+
+    const first = await instance.syncContent!(null, options);
+    expect(titles(first.documents)).toEqual(["minutes.pdf", "lease.pdf"]);
+    expect(first.hasMore).toBe(true);
+    const cursor = JSON.parse(JSON.stringify(first.cursor)) as SyncCursor;
+    // The runner tries a page that throws again, and then calls the pass failed.
+    await expect(instance.syncContent!(cursor, options)).rejects.toThrow("Cannot read the PDFs");
+    await expect((await create(asText)).syncContent!(cursor, options)).rejects.toThrow(SyncError);
+
+    renameSync(`${drive}-away`, drive);
+    const last = await instance.syncContent!(cursor, options);
+    expect(titles(last.documents)).toEqual(["plan.pdf"]);
+    expect(last).toMatchObject({ hasMore: false, seen: 1 });
+  });
+
+  test.skipIf(process.platform === "win32")(
+    "owes a folder reached through a link until the link resolves again",
+    async () => {
+      const drive = join(tmpDir, "Drive");
+      const link = join(tmpDir, "Linked");
+      mkdirSync(drive);
+      symlinkSync(drive, link);
+      roots = [root, link];
+      write("../Drive/plan.pdf", "Invented plan");
+      await (await create(asText)).sync(null);
+      renameSync(drive, `${drive}-away`);
+
+      const away = await create(asText);
+      const first = await away.syncContent!(null, options);
+      expect(first).toMatchObject({ documents: [], hasMore: true });
+      const cursor = JSON.parse(JSON.stringify(first.cursor)) as SyncCursor;
+      await expect(away.syncContent!(cursor, options)).rejects.toThrow("Cannot read the PDFs");
+
+      renameSync(`${drive}-away`, drive);
+      const last = await (await create(asText)).syncContent!(cursor, options);
+      expect(titles(last.documents)).toEqual(["plan.pdf"]);
+      expect(last.hasMore).toBe(false);
+    },
+  );
 
   test("goes on from the saved position after a restart, last modified first", async () => {
     for (let i = 0; i < 13; i++) write(`plan-${i}.pdf`, `Plan ${i}`);

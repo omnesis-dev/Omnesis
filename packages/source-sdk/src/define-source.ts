@@ -454,7 +454,8 @@ export interface SourceInstance<TCursor extends SyncCursor = SyncCursor> {
    *   For `pdfs`, extract the text as an ordinary sync does.
    * - Give a document the id an ordinary sync gives it, and record a new one
    *   wherever the source keeps account of what it wrote, so its later
-   *   snapshots name it and its later deletions reach it.
+   *   snapshots name it and its later deletions reach it. That a file was read
+   *   is recorded only in the page's `committed`.
    * - A file that is gone upstream is passed over: nothing stored changes.
    * - Keep a page small enough to finish within a minute or so. The host runs
    *   pages after an ordinary sync has nothing left to read, a few at a time,
@@ -861,7 +862,8 @@ export interface SourceDefinition<
    * The contents `SourceInstance.syncContent` reads on their own, so a resync
    * can be limited to pictures or PDFs without reading the rest again. `note`
    * tells the owner what such a pass can miss: `may-miss-expired` where the
-   * service stops serving old files. For a content left out here, a source
+   * service stops serving old files, `may-miss-inline` where its listing leaves
+   * out pictures placed inside a message. For a content left out here, a source
    * that keeps small copies or reads attachments still offers the scope, and
    * re-reads whole.
    */

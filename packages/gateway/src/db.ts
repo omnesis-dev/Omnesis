@@ -149,6 +149,7 @@ export {
   offerContentPass,
   pendingContentPasses,
   requestContentPass,
+  type ContentPassCancel,
   type ContentPassCommit,
   type StoredContentPass,
 } from "./data/repositories/SourceContentPassRepository.js";

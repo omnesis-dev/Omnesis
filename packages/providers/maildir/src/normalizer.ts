@@ -485,9 +485,10 @@ export function isAttachmentOf({ info }: EmittedAttachment, content: ResyncConte
  * Read a message's pictures, or its PDFs, again and build their documents
  * alone. A picture is handed over for its small copy and its text is not read.
  *
- * `emitted` is what was last emitted for the message's attachments. The answer
- * holds it with what this read added, or nothing in its place when it added
- * nothing. An attachment read without result keeps what it had.
+ * `emitted` is what was last emitted for the message's attachments. When this
+ * read added something, the answer holds it twice: `named` is what was known
+ * before, naming the new documents too, and `attachments` is with them read.
+ * An attachment read without result keeps what it had.
  */
 export async function readAttachmentsOfContent(
   message: ParsedMessage,
@@ -495,7 +496,11 @@ export async function readAttachmentsOfContent(
   ctx: NormalizeContext,
   content: ResyncContent,
   emitted: readonly EmittedAttachment[],
-): Promise<{ documents: DocumentInput[]; attachments?: EmittedAttachment[]; failed: number }> {
+): Promise<{
+  documents: DocumentInput[];
+  recorded?: { named: EmittedAttachment[]; attachments: EmittedAttachment[] };
+  failed: number;
+}> {
   const attachments = new Map(emitted.map((a) => [a.stableId, a]));
   const extracted: ExtractedAttachment[] = [];
   const described: DescribedAttachment[] = [];
@@ -534,9 +539,10 @@ export async function readAttachmentsOfContent(
   if (extracted.length + described.length === 0) return { documents: [], failed };
   const infos = [...attachments.values()].map((a) => a.info);
   const [emailDoc] = messageDocuments(message, placement, ctx, infos);
-  return {
-    documents: childDocuments(emailDoc, extracted, described),
-    attachments: [...attachments.values()],
-    failed,
-  };
+  const documents = childDocuments(emailDoc, extracted, described);
+  const named = emitted.map((before) => {
+    const made = attachmentDocumentCount(attachments.get(before.stableId)!);
+    return made > attachmentDocumentCount(before) ? { ...before, earlierDocuments: made } : before;
+  });
+  return { documents, recorded: { named, attachments: [...attachments.values()] }, failed };
 }

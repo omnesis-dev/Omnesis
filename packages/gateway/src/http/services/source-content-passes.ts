@@ -14,12 +14,14 @@ import {
   type ResyncContentSupport,
   type SourceType,
 } from "@omnesis/types";
+import { isWholeRead } from "../../data/repositories/SourceContentPassRepository.js";
 import type { StoredContentPass } from "../../data/repositories/SourceContentPassRepository.js";
 import type { CollectorDescriptor } from "./CollectorDescriptorCache.js";
 
 /** One source whose older pictures can be read again, or are being. */
 export interface OlderPictures {
   sourceId: string;
+  /** Whether its pictures are read alone; of a pass under way, whether they are being. */
   narrow: boolean;
   state: ContentPassState;
   seen: number;
@@ -112,6 +114,7 @@ export function contentPassStatuses(
         seen: sum("seen"),
         added: sum("added"),
         failed: sum("failed"),
+        ...(streams.some(isWholeRead) ? { whole: true as const } : {}),
       },
     ];
   });

@@ -148,6 +148,14 @@ export interface ContentPassPage {
    * sync. The page's documents count, and `cursor` may stay where it was.
    */
   wait?: boolean;
+  /**
+   * Called once the gateway holds the page and the pass has moved past it. A
+   * source records here, and not before, that it has read these files: a pass
+   * stopped or cut short in between leaves them for its next read. It may
+   * record earlier which documents the page can have made, so a snapshot names
+   * them.
+   */
+  committed?: () => void;
 }
 
 /**

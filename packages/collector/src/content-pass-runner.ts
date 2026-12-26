@@ -174,6 +174,12 @@ export class ContentPassRunner {
         this.report(source, pass, total, "stopped");
         return "finished";
       }
+      try {
+        page.committed?.();
+      } catch (error) {
+        // The files stay recorded as before the pass, which reads them again at most.
+        log.warn(`${source.id}: could not record a page of the pass: ${toErrorMessage(error)}`);
+      }
       total.seen += progress.seen;
       total.added += progress.added;
       total.failed += progress.failed;

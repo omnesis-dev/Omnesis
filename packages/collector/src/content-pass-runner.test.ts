@@ -122,6 +122,40 @@ describe("ContentPassRunner", () => {
     expect(f.previews.begin).toHaveBeenCalledWith("mail-synth:inbox", { fromStart: true });
   });
 
+  test("tells the source a page is committed only once the pass has moved past it", async () => {
+    const committed: number[] = [];
+    const pages = async (cursor: SyncCursor | null): Promise<ContentPassPage> => {
+      const page = await threePages(cursor);
+      return { ...page, committed: () => void committed.push(Number(page.cursor.at)) };
+    };
+    const whole = setup(pages);
+    await whole.run();
+    expect(committed).toEqual([1, 2, 3]);
+
+    committed.length = 0;
+    const refused = setup(pages);
+    refused.refuse("content-pass");
+    await refused.run();
+    const stopped = setup(pages);
+    stopped.stop();
+    await stopped.run();
+    expect(stopped.writes).toEqual([["picture-1"]]);
+    const waiting = setup(pages, () => ({ stored: [], deferred: ["picture-1"] }));
+    await waiting.run();
+    expect(committed).toEqual([]);
+  });
+
+  test("goes on when the source cannot record a page", async () => {
+    const f = setup(async (cursor) => ({
+      ...(await threePages(cursor)),
+      committed: () => {
+        throw new Error("disk full");
+      },
+    }));
+    await f.run();
+    expect(f.commits.at(-1)!.outcome).toBe("done");
+  });
+
   test("goes on from the position it is given", async () => {
     const f = setup(threePages);
     await f.run({ ...PASS, cursor: { at: 2 } });

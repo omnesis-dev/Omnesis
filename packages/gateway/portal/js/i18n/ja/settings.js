@@ -807,6 +807,7 @@ export const settings = {
   "settings.models.older.includeAria": "{source}の以前の画像を含める",
   "settings.models.older.wholeSource": "ソース全体を読み直します。時間がかかることがあります。",
   "settings.models.older.mayMiss": "サービス側にもう残っていない画像は取得できません。",
+  "settings.models.older.mayMissInline": "メッセージの本文中に配置された画像は、取得できないことがあります。",
   "settings.models.older.waiting": "開始を待っています",
   "settings.models.older.running": { other: "{seen}枚を確認、{added}枚を追加" },
   "settings.models.older.done": { other: "完了しました。{added}枚の画像を追加しました。" },

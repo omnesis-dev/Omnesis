@@ -441,7 +441,7 @@ describe("a source its host reads by content", () => {
     const f = fixture();
     const id = f.seed(MAIL);
     requestContentPass(db, id, [f.alpha.id], "pdfs");
-    expect(cancelContentPass(db, id, "pdfs")).toBe(true);
+    expect(cancelContentPass(db, id, "pdfs")).toBe("cancelled");
     expect(listContentPasses(db, id)).toEqual([]);
   });
 
@@ -453,6 +453,30 @@ describe("a source its host reads by content", () => {
     expect((await f.admin("/admin/image-search")).body.olderPictures).toMatchObject([
       { state: "waiting", paused: true },
     ]);
+  });
+
+  test("a pass carried by a re-read of the whole source says so, and is refused a stop until it ends", async () => {
+    const f = fixture();
+    const id = f.seed(MAIL);
+    await f.sync(f.asAlpha, id);
+    const cancel = `/admin/sources/${encodeURIComponent(id)}/content-passes/pictures/cancel`;
+    const older = async () => (await f.admin("/admin/image-search")).body.olderPictures;
+    // A full resync takes over a pass its source could have made alone.
+    await f.resync(id, { mode: "in-place", content: "pictures" });
+    expect((await f.listed(id)).contentPasses).not.toMatchObject([{ whole: true }]);
+    await f.resync(id, { mode: "in-place" });
+    expect((await f.listed(id)).contentPasses).toMatchObject([{ state: "waiting", whole: true }]);
+    expect(await f.admin(cancel, {})).toMatchObject({
+      status: 409,
+      body: { code: "CONTENT_PASS_NOT_STOPPABLE" },
+    });
+    await f.sync(f.asAlpha, id, true);
+    expect(await older()).toMatchObject([{ state: "running", narrow: false }]);
+    expect((await f.admin(cancel, {})).status).toBe(409);
+    expect((await f.listed(id)).contentPasses).toMatchObject([{ state: "running", whole: true }]);
+    await f.sync(f.asAlpha, id);
+    expect(await older()).toMatchObject([{ state: "done", narrow: true }]);
+    expect((await f.admin(cancel, {})).body).toMatchObject({ cancelled: false });
   });
 
   test("a run that a newer sync replaced cannot move the pass", async () => {

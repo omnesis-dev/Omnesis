@@ -78,7 +78,8 @@ document from a pass only where nothing, or a weaker reading, is stored
 (`data/content-pass-admission.ts`), so a pass can add and never remove.
 Whether a source reads a content alone is declared by the source and announced
 by the collector; a host that cannot gets a resync in place of the whole
-source, and the pass completes with it. Do not add a second path that re-reads
+source, and the pass completes with it; that one cannot be stopped, since the
+source's own cursor was reset. Do not add a second path that re-reads
 part of a source.
 
 The same comparison protects every ordinary write: `metadata.contentState`

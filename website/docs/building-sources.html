@@ -1164,9 +1164,11 @@ const { content, items } = out.finish();</pre>
           <code>syncContent(cursor, { content, signal })</code> on its instance and declares each
           kind in <code>contentPasses</code>, such as
           <code>[{ content: "pictures" }, { content: "pdfs" }]</code>, with
-          <code>note: "may-miss-expired"</code> where the service stops serving old files. A source
-          that declares <code>documentPreviews</code> or <code>readsAttachments</code> and no pass
-          offers the same choice and is read again in full.
+          <code>note: "may-miss-expired"</code> where the service stops serving old files, or
+          <code>note: "may-miss-inline"</code> where its listing leaves out pictures placed inside a
+          message. A source that declares <code>documentPreviews</code> or
+          <code>readsAttachments</code> and no pass offers the same choice and is read again in
+          full.
         </p>
         <p>
           The host calls it once an ordinary sync has nothing left to read, one page at a time. The
@@ -1189,6 +1191,8 @@ const { content, items } = out.finish();</pre>
           <li>
             Give each document the id an ordinary sync gives it, and add it to whatever record the
             source keeps of what it wrote, so later snapshots name it and later deletions reach it.
+            Record that the file itself was read only in the page's <code>committed</code> callback,
+            which runs once the gateway holds the page.
           </li>
           <li>
             Leave the source's own cursor and change tokens alone. A file that is gone counts as
