@@ -51,6 +51,13 @@ describe("the list of sources", () => {
     library.sources = [source("vault", { accountId: "Garden-0123456789abcdef" })];
     await open();
     expect(row("vault:Garden-0123456789abcdef").cells[0]!.detail).toBe("Garden");
+    library.sources.push(source("vault", { accountId: "Garden-fedcba9876543210" }));
+    app.library.refresh();
+    await ui.settle();
+    expect(rows().map(({ cells }) => cells[0]!.detail)).toEqual([
+      "Garden-0123456789abcdef",
+      "Garden-fedcba9876543210",
+    ]);
   });
 
   it("shows every source in order with its state, its items and where it is collected", async () => {

@@ -59,7 +59,8 @@ export class GeneralPanel extends Panel {
   /** Whether the connection is likely to be the same for a while. */
   get #settled(): boolean {
     if (!keepsLibraryHere(this.#app)) return true;
-    return this.#relay !== undefined && reachFromAway(this.#app, this.#relay) === "ready";
+    if (!this.#relay || this.#unanswered) return false;
+    return reachFromAway(this.#app, this.#relay) === "ready";
   }
 
   async #loadConnection(): Promise<void> {
@@ -162,13 +163,14 @@ export class GeneralPanel extends Panel {
   }
 
   #reach(): Condition {
+    if (this.#unanswered) {
+      return {
+        status: { kind: "info", label: "Unknown" },
+        text: `Omnesis couldn’t check the connection${this.#relay ? "" : " yet"}.`,
+      };
+    }
     if (!this.#relay) {
-      return this.#unanswered
-        ? {
-            status: { kind: "info", label: "Unknown" },
-            text: "Omnesis couldn’t check the connection yet.",
-          }
-        : { status: { kind: "working", label: "Checking" }, text: "Checking the connection…" };
+      return { status: { kind: "working", label: "Checking" }, text: "Checking the connection…" };
     }
     switch (reachFromAway(this.#app, this.#relay)) {
       case "ready":

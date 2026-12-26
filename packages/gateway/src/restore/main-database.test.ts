@@ -995,6 +995,16 @@ test("a library whose assistants asked questions keeps their history and ends th
       { id: "running", status: "failed", candidate_answer: null },
     ]);
     expect(db.prepare("SELECT status FROM answer_approvals").pluck().get()).toBe("expired");
+    expect(
+      db
+        .prepare(
+          "SELECT task_id,json_extract(display_json,'$.text') text FROM answer_audit_events WHERE event_type IN ('failed','denied') ORDER BY task_id",
+        )
+        .all(),
+    ).toEqual([
+      { task_id: "held", text: "A backup was restored before the user decided." },
+      { task_id: "running", text: "A backup was restored before this answer completed." },
+    ]);
     expect(db.prepare("SELECT answer FROM answer_releases").pluck().get()).toBe("Invented answer");
     expect(
       db

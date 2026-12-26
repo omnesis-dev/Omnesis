@@ -4,6 +4,7 @@
 import { describe, expect, it } from "vitest";
 import { refusal } from "../../testing/library-stub.js";
 import { home, joined, settingsTests, useOnly } from "../../testing/settings.js";
+import { pass, stopClock } from "../../testing/timers.js";
 import { settingsScreen } from "./index.js";
 import type { LifecycleState } from "../../app/lifecycle.js";
 
@@ -125,6 +126,24 @@ describe("the general section", () => {
     await ui.settle();
     expect(label("settings-connection")).toBe("Checking");
     expect(label("settings-room")).toBe("Checking");
+  });
+
+  it("does not call the library reachable once the connection can’t be checked", async () => {
+    stopClock();
+    tests.library.on("GET", "/admin/cloud-relay", relay);
+    const { ui } = await tests.open("general", {
+      ...home,
+      remoteRoute: { state: "ready", validUntil: Date.now() + 3_600_000 },
+    });
+    expect(ui.get("settings-connection").props.status).toMatchObject({ label: "Online" });
+    tests.library.on("GET", "/admin/cloud-relay", () => {
+      throw refusal(500);
+    });
+    await pass(ui, 60_000);
+    expect(ui.get("settings-connection").props).toMatchObject({
+      status: { label: "Unknown" },
+      subtitle: "Omnesis couldn’t check the connection.",
+    });
   });
 
   it("agrees with the connection’s own page that the library is out of reach", async () => {

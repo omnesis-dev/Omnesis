@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LibraryApi, type LibraryEvent } from "../../library/api.js";
 import { StubApprovals } from "../../testing/approvals-stub.js";
 import { openTestApp, type TestApplication } from "../../testing/harness.js";
@@ -583,6 +583,24 @@ describe("a direct session", () => {
     await ui.act("direct-raw-k1");
     await ui.act("direct-raw-k1");
     expect(library.to("GET", "/admin/privacy/direct/events/k1")).toHaveLength(asked);
+  });
+
+  it("reads the records of the first calls only, until another is opened", async () => {
+    app.nav.back();
+    const read = () =>
+      library.requests.filter(({ path }) => path.startsWith("/admin/privacy/direct/events/long"));
+    const calls = Array.from({ length: 30 }, (_, at) => call(`long${at}`, at, "ok"));
+    library.on("GET", "/admin/privacy/direct/sessions/s1/events", { events: calls });
+    for (const { id } of calls) {
+      library.on("GET", `/admin/privacy/direct/events/${id}`, {
+        event: { payload: { args: { query: "ferry" } } },
+      });
+    }
+    await ui.settle();
+    await ui.act("audit-direct-s1");
+    await vi.waitFor(() => expect(read()).toHaveLength(20));
+    await ui.act("direct-raw-long25");
+    await vi.waitFor(() => expect(read()).toHaveLength(21));
   });
 
   it("says what each call looked for and found, and claims nothing for a refused one", async () => {

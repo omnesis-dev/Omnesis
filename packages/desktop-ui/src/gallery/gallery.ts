@@ -911,6 +911,7 @@ export class Gallery {
       recording: this.#value("recording", false),
       transcribing: false,
       sending: this.#value("sending", false),
+      followUps: true,
       disabled: false,
       focus: 1,
       onChange: this.#edit("composer"),

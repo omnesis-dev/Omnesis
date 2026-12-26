@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { LibraryApi, type LibraryRequest } from "../../library/api.js";
 import { refusal } from "../../testing/library-stub.js";
 import { joined, settingsTests } from "../../testing/settings.js";
+import { pass, stopClock } from "../../testing/timers.js";
 import type { IncomingMessage } from "node:http";
 
 const tests = settingsTests();
@@ -116,6 +117,20 @@ describe("the backups section", () => {
       title: "The backup didn’t start",
       message: expect.stringContaining("Your last backup is still there."),
     });
+  });
+
+  it("forgets a backup that didn’t start once a later one is there", async () => {
+    stopClock();
+    withBackups();
+    tests.library.on("POST", "/admin/backup", () => {
+      throw refusal(507);
+    });
+    const { ui } = await tests.open("backups");
+    await ui.act("backup-create");
+    expect(ui.get("backup-status").props.kind).toBe("failed");
+    withBackups([{ ...sealed, id: "later" }]);
+    await pass(ui, 60_000);
+    expect(ui.get("backup-status").props.kind).not.toBe("failed");
   });
 
   it("explains how to move a library, only where it is kept", async () => {

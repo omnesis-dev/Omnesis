@@ -130,7 +130,11 @@ export class ChecklistReadiness extends Model implements Readiness {
     const home = state.mode === "home";
     const collected = this.#collected(state);
     const found: readonly (Assurance | false)[] = [
-      ready("connection") && { id: "library", title: "Library connected and protected" },
+      ready("connection") &&
+        this.#app.library.failure === undefined && {
+          id: "library",
+          title: "Library connected and protected",
+        },
       this.opensAtLogin === true && { id: "startup", title: "Opens when you sign in" },
       home &&
         this.#computer?.sleeps === false && { id: "power", title: "Stays awake when plugged in" },

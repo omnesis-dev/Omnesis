@@ -18,6 +18,8 @@ const catalogEntry = z.looseObject({
 type CatalogEntry = z.infer<typeof catalogEntry>;
 
 const RETRY_MS = 60_000;
+/** The longest wait between two looks for a source that the registry may never describe. */
+const LONGEST_WAIT_MS = 60 * 60_000;
 
 export const sourceTypeOf = (sourceId: string): string => sourceId.split(":", 1)[0]!;
 
@@ -117,21 +119,32 @@ export class SourceCatalog extends Model {
   readonly #described = new Map<string, Described>();
   /** Whether each image has a square of its own, by its id. */
   readonly #filled = new Map<string, boolean>();
-  #loaded = false;
+  /** What the registry last said, to tell whether it says anything new. */
+  #read: string | undefined;
+  #wait = RETRY_MS;
+  #next = 0;
   /** The sources in the library, which its registry may describe only once they were first collected. */
   #held: readonly string[] = [];
 
   constructor(api: LibraryApi) {
     super();
     this.every(RETRY_MS, async () => {
-      if (this.#loaded && this.#held.every((id) => this.#entry(id))) return;
+      const complete = this.#held.every((id) => this.#entry(id));
+      if (this.#read !== undefined && (complete || Date.now() < this.#next)) return;
       try {
-        this.#entries = await api.json(
+        const entries = await api.json(
           "GET",
           "/portal/source-meta.json",
           z.record(z.string(), catalogEntry),
         );
-        this.#loaded = true;
+        const read = JSON.stringify(entries);
+        const news = read !== this.#read;
+        // The registry holds every icon, so it is not read each minute for a source it leaves out.
+        this.#wait = news ? RETRY_MS : Math.min(this.#wait * 2, LONGEST_WAIT_MS);
+        this.#next = Date.now() + this.#wait;
+        if (!news) return;
+        this.#read = read;
+        this.#entries = entries;
         this.#described.clear();
       } catch (error) {
         // Names fall back to the readable type until the next attempt.
@@ -142,6 +155,11 @@ export class SourceCatalog extends Model {
   }
 
   hold(sourceIds: readonly string[]): void {
+    // A source added since is likely to be described soon.
+    if (sourceIds.some((id) => !this.#held.includes(id))) {
+      this.#wait = RETRY_MS;
+      this.#next = 0;
+    }
     this.#held = sourceIds;
   }
 

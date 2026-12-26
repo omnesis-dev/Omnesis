@@ -433,16 +433,18 @@ internal sealed class ChipsView : GtkView<ChipsProps>
     public override void Update(ChipsProps props, PropertyChanges changes)
     {
         row.SetAccessibleLabel(props.Label);
-        foreach (ChipWidget gone in chips.Where(chip => props.Items.All(item => item.Id != chip.Id)).ToArray())
+        // The id is what a press reports, so chips of one id are one chip.
+        Chip[] items = props.Items.DistinctBy(item => item.Id).ToArray();
+        foreach (ChipWidget gone in chips.Where(chip => items.All(item => item.Id != chip.Id)).ToArray())
         {
             chips.Remove(gone);
             row.Remove(gone.Widget);
             gone.Dispose();
         }
 
-        for (int index = 0; index < props.Items.Count; index++)
+        for (int index = 0; index < items.Length; index++)
         {
-            Chip item = props.Items[index];
+            Chip item = items[index];
             int at = chips.FindIndex(chip => chip.Id == item.Id);
             ChipWidget chip = at < 0 ? new ChipWidget(item.Id, kit, events) : chips[at];
             if (at >= 0) chips.RemoveAt(at);

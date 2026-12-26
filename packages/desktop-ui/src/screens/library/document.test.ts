@@ -434,7 +434,7 @@ describe("a document", () => {
       "/documents/doc-1",
       plain({
         ingested_at: "2026-03-02T09:00:00Z",
-        metadata: metadata({ tags: ["travel", "spring"] }),
+        metadata: metadata({ tags: ["travel", "spring", "travel"] }),
       }),
     );
     const { ui } = await open();

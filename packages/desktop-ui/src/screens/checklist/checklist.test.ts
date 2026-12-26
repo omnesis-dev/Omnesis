@@ -98,6 +98,17 @@ describe("whether this computer is ready", () => {
     ]);
   });
 
+  it("does not call a library connected that stopped answering a computer that only uses it", async () => {
+    await open({ ...joinedState, collecting: false });
+    expect(ready()).toContain("Library connected and protected");
+    library.on("GET", "/admin/sources", () => {
+      throw new TypeError("fetch failed");
+    });
+    await pass(ui, 60_000);
+    expect(app.library.failure).toBeDefined();
+    expect(ready()).not.toContain("Library connected and protected");
+  });
+
   it("checks before a library is open instead of guessing", async () => {
     await open({ phase: "waiting" });
     expect(app.readiness.state).toBe("checking");

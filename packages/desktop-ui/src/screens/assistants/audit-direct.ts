@@ -20,6 +20,9 @@ import { Loaded, plural, Trouble } from "./shared.js";
 import type { App } from "../../app/app.js";
 import type { Status } from "../../protocol/shapes.js";
 
+/** So many calls say what they did before they are opened. A record can be megabytes. */
+const DESCRIBED_CALLS = 20;
+
 /** So many records that cannot be read mean that the library is out of reach. */
 const MOST_FAILURES = 3;
 
@@ -66,7 +69,7 @@ export class DirectSessionScreen extends Screen {
     await this.#calls.load();
     let failures = 0;
     // One after another, because a record holds everything that the call returned.
-    for (const { id } of this.#calls.value ?? []) {
+    for (const { id } of (this.#calls.value ?? []).slice(0, DESCRIBED_CALLS)) {
       if (this.disposed || failures === MOST_FAILURES) return;
       const record = this.#recordOf(id);
       if (!record.value && !record.busy && !(await record.load())) failures++;

@@ -428,6 +428,20 @@ describe("stopping and following up", () => {
     });
   });
 
+  it("gives back a waiting question that could not be sent, before what was typed since", async () => {
+    await begin();
+    let refuse = (_: unknown): void => undefined;
+    library.on(
+      "POST",
+      "/agent/sessions/c1/submissions",
+      () => new Promise((_, reject) => (refuse = reject)),
+    );
+    await ask("And where?");
+    await ui.act("chat-input", "change", "Who plays?");
+    refuse(refusal(500));
+    await eventually(() => expect(ui.get("chat-input").props.value).toBe("And where?\nWho plays?"));
+  });
+
   it("can end the answer to ask something else", async () => {
     await begin();
     await ui.act("chat-input", "change", "Never mind");

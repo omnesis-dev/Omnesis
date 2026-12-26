@@ -791,9 +791,9 @@ export class Chat extends Model {
       ...(research ? { deepResearch: true } : {}),
       ...(clarificationId === undefined ? {} : { clarificationId }),
     });
-    if (sent || this.#draft) return;
-    this.#research = research;
-    this.write(text);
+    if (sent) return;
+    this.#research ||= research;
+    this.#putBack(text);
   }
 
   async #control(path: string, body: object): Promise<boolean> {
