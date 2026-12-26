@@ -6,7 +6,7 @@ import { isAbort, pathPart } from "../../library/api.js";
 import { sourceIdentity } from "../../library/catalog.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import { Model } from "../../runtime/model.js";
-import { KEEPS_EVERYTHING, LONG_READ, WHOLE_SOURCE } from "../older-content.js";
+import { KEEPS_EVERYTHING, LONG_READ, MAY_MISS_INLINE, WHOLE_SOURCE } from "../older-content.js";
 import { Work } from "./shared.js";
 import type { App } from "../../app/app.js";
 
@@ -114,9 +114,7 @@ export class OlderPictures extends Model {
       startable &&
         pass.note === "may-miss-expired" &&
         "Pictures the service no longer keeps cannot be fetched.",
-      startable &&
-        pass.note === "may-miss-inline" &&
-        "Pictures placed inside the text of a message can be missed.",
+      startable && pass.note === "may-miss-inline" && MAY_MISS_INLINE,
       this.#failed.get(sourceId),
     ].filter(Boolean);
     const busy = this.#work.is(sourceId);

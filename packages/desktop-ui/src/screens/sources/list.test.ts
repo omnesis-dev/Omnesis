@@ -504,6 +504,20 @@ describe("the commands of a source", () => {
     );
   });
 
+  it("says when pictures inside a message can be missed", async () => {
+    library.sources = [
+      source("notes", {
+        resyncContents: [{ content: "pictures", narrow: true, note: "may-miss-inline" }],
+      }),
+    ];
+    await open();
+    await choose("notes:local", "read-again");
+    const options = ui.get("source-read-again-choice").props.options as { detail: string }[];
+    expect(options[1]!.detail).toMatch(
+      /Pictures placed inside the text of a message can be missed\.$/,
+    );
+  });
+
   it("reads only the pictures or PDFs again, for a source that can", async () => {
     const path = "/admin/sources/notes:local/resync";
     library.sources = [

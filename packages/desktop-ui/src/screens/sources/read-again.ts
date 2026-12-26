@@ -2,7 +2,13 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { Screen } from "../../app/navigator.js";
-import { KEEPS_EVERYTHING, LONG_READ, MAY_MISS, WHOLE_SOURCE } from "../older-content.js";
+import {
+  KEEPS_EVERYTHING,
+  LONG_READ,
+  MAY_MISS,
+  MAY_MISS_INLINE,
+  WHOLE_SOURCE,
+} from "../older-content.js";
 import { ui, type UiNode } from "../../runtime/element.js";
 import type { App } from "../../app/app.js";
 import type { SourceRow } from "../../library/library.js";
@@ -27,9 +33,14 @@ interface Offer {
   readonly content: Content;
   /** Only this content is read; otherwise the whole source is. */
   readonly narrow: boolean;
-  /** The service drops files after a while, so some may be gone. */
-  readonly mayMiss: boolean;
+  /** What such a reading can leave out, in words for the owner. */
+  readonly mayMiss?: string;
 }
+
+const missedWords: Readonly<Record<string, string>> = {
+  "may-miss-expired": MAY_MISS,
+  "may-miss-inline": MAY_MISS_INLINE,
+};
 
 /** What a source can read again on its own, as far as this version knows the words for it. */
 export const contentsOf = (source: SourceRow): Offer[] =>
@@ -39,7 +50,7 @@ export const contentsOf = (source: SourceRow): Offer[] =>
           ? {
               content: content as Content,
               narrow: narrow !== false,
-              mayMiss: note === "may-miss-expired",
+              ...(note && Object.hasOwn(missedWords, note) ? { mayMiss: missedWords[note] } : {}),
             }
           : [],
       )
@@ -119,7 +130,7 @@ class ReadAgainDialog extends Screen {
               contentWords[content].detail(name),
               KEEPS_EVERYTHING,
               ...(narrow ? [] : [WHOLE_SOURCE, LONG_READ]),
-              ...(narrow && mayMiss ? [MAY_MISS] : []),
+              ...(narrow && mayMiss ? [mayMiss] : []),
             ].join(" "),
           })),
           ...(startsOver

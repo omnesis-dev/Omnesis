@@ -25,7 +25,8 @@ import type { Db } from "./types.js";
  * handle. The parts of a split text go or stay with their first part. A part
  * completes the text its first part began when an earlier request stored that
  * one, whether the first part comes again with it or not: a text cut off
- * between two requests is finished when its page is sent again.
+ * between two requests is finished when its page is sent again, also where it
+ * takes the place of a weaker reading that had as many parts.
  */
 export function admitContentPassDocuments(
   db: Db,
@@ -70,9 +71,15 @@ function completesStoredWhole(
         WHERE source_id = ? AND stream_id = ? AND base_external_id = ? AND part = 1`,
     )
     .get(document.sourceId, streamId, whole);
+  if (stored === undefined || stored.parts !== document.continuation?.parts) return false;
+  const part = readStoredReading(db, document, document.externalId, streamId);
+  if (part === null) return true;
+  // The first part was replaced by a better reading in an earlier request, and
+  // this place still holds what the one before it said.
+  const state = incomingState(document);
+  const first = readStoredReading(db, document, whole, streamId);
   return (
-    stored?.parts === document.continuation?.parts &&
-    readStoredReading(db, document, document.externalId, streamId) === null
+    readingIsWeaker(part.state, state) && first !== null && !readingIsWeaker(first.state, state)
   );
 }
 

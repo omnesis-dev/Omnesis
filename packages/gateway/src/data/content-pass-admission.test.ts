@@ -92,3 +92,24 @@ test("a page sent again adds no part of another reading to a text stored in part
   upsertDocuments(db, parts.slice(0, 1));
   expect(admitted(other)).toEqual([]);
 });
+
+test("a full reading sent over several requests replaces every part of a partial one", () => {
+  const long = (words: string) => `A line of the plan with ${words}.\n`.repeat(40_000);
+  const partial = buildAttachmentDocuments(
+    PARENT,
+    "plan.pdf",
+    { text: long("41 words"), truncated: false, extra: { ocrIncomplete: true } },
+    FILE,
+  );
+  const full = read(long("42 words"));
+  expect(partial.length).toBe(full.length);
+  upsertDocuments(db, partial);
+  // A later part alone says nothing until the first part of its reading is stored.
+  expect(admitted(full.slice(1))).toEqual([]);
+  upsertDocuments(db, full.slice(0, 1));
+  expect(admitted(full.slice(1))).toEqual(ids(full.slice(1)));
+  expect(admitted(full)).toEqual(ids(full.slice(1)));
+  upsertDocuments(db, full.slice(1));
+  expect(admitted(full)).toEqual([]);
+  expect(admitted(partial)).toEqual([]);
+});

@@ -10,3 +10,5 @@ export const WHOLE_SOURCE = "The whole source is read again.";
 export const LONG_READ = "This can take long and cannot be stopped, only paused in Sources.";
 /** For a service that drops files after a while. */
 export const MAY_MISS = "Files the service no longer keeps cannot be fetched.";
+/** For a service whose listing leaves out pictures placed inside a message. */
+export const MAY_MISS_INLINE = "Pictures placed inside the text of a message can be missed.";
