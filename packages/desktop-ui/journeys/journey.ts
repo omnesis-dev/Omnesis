@@ -12,8 +12,9 @@ export interface Journey {
   /**
    * `fresh`: a computer that never ran Omnesis. `library`: an open library with invented records.
    * `gallery`: every control the interface has, with no library (`scripts/gallery.ts`).
+   * `scenes`: the windows the interface's tests drew, with no library (`scenes/player.ts`).
    * The runner's target says how to bring the application there.
    */
-  readonly starts: "fresh" | "library" | "gallery";
+  readonly starts: "fresh" | "library" | "gallery" | "scenes";
   readonly run: (stage: Stage) => Promise<void>;
 }

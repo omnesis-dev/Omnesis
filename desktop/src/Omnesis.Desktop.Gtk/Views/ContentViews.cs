@@ -536,10 +536,11 @@ internal sealed class EmptyView : GtkView<EmptyProps>
 
     public EmptyView()
     {
-        symbol.SetPixelSize(72);
-        symbol.AddCssClass("omn-tertiary");
+        symbol.SetPixelSize(32);
+        symbol.SetHalign(Gtk.Align.Center);
+        symbol.AddCssClass("omn-empty-symbol");
         symbol.SetAccessibleHidden();
-        title.AddCssClass("title-2");
+        title.AddCssClass("omn-empty-title");
         foreach (Gtk.Label label in new[] { title, message })
         {
             label.SetWrap(true);
@@ -596,7 +597,7 @@ internal sealed class LandingView : GtkView<LandingProps>
         Gtk.Image mark = Gtk.Image.NewFromIconName("omnesis-mark");
         mark.SetPixelSize(88);
         mark.SetMarginBottom(6);
-        title.AddCssClass("title-1");
+        title.AddCssClass("omn-page-title");
         message.AddCssClass("dim-label");
         foreach (Gtk.Label label in new[] { title, message })
         {

@@ -84,12 +84,13 @@ internal static class Symbols
         SymbolName.Privacy => "omnesis-privacy-symbolic",
         SymbolName.Puzzle => "omnesis-puzzle-symbolic",
         SymbolName.Qr => "omnesis-qr-symbolic",
+        SymbolName.Quote => "omnesis-quote-symbolic",
         SymbolName.Refresh => "view-refresh-symbolic",
         SymbolName.Reset => "view-refresh-symbolic",
         SymbolName.Restore => "document-revert-symbolic",
         SymbolName.Save => "document-save-symbolic",
         SymbolName.Search => "system-search-symbolic",
-        SymbolName.Send => "go-up-symbolic",
+        SymbolName.Send => "omnesis-send-symbolic",
         SymbolName.Server => "omnesis-server-symbolic",
         SymbolName.Settings => "emblem-system-symbolic",
         SymbolName.Shield => "omnesis-shield-symbolic",
@@ -114,13 +115,29 @@ internal static class Symbols
         SymbolName.Work => "omnesis-work-symbolic",
     };
 
+    /// <summary>The thin outline of a place in the sidebar.</summary>
+    public static string PlaceNameOf(SymbolName symbol) => symbol switch
+    {
+        SymbolName.Ask => "omnesis-place-ask-symbolic",
+        SymbolName.Search => "omnesis-place-search-symbolic",
+        SymbolName.Source => "omnesis-place-sources-symbolic",
+        SymbolName.People => "omnesis-place-people-symbolic",
+        SymbolName.Microphone => "omnesis-place-notes-symbolic",
+        SymbolName.Devices => "omnesis-place-devices-symbolic",
+        SymbolName.Assistants => "omnesis-place-assistants-symbolic",
+        SymbolName.Audit => "omnesis-place-audit-symbolic",
+        SymbolName.Checklist => "omnesis-place-setup-symbolic",
+        SymbolName.Settings => "omnesis-place-settings-symbolic",
+        _ => NameOf(symbol),
+    };
+
     /// <summary>The icon of a state. Work under way has a spinner instead.</summary>
     public static string? NameOf(StatusKind kind) => kind switch
     {
         StatusKind.Ready => "omnesis-check-circle-symbolic",
         StatusKind.Working => null,
-        StatusKind.Attention => "dialog-warning-symbolic",
-        StatusKind.Failed => "dialog-error-symbolic",
+        StatusKind.Attention => "omnesis-attention-circle-symbolic",
+        StatusKind.Failed => "omnesis-failed-circle-symbolic",
         StatusKind.Paused => "omnesis-pause-circle-symbolic",
         StatusKind.Off => "omnesis-off-symbolic",
         StatusKind.Info => "omnesis-info-circle-symbolic",
@@ -193,6 +210,11 @@ internal static class Tones
 
     public static void SetTone(this Gtk.Widget widget, TextTone? tone) =>
         widget.SetOneClass(All, tone is { } value ? ClassOf(value) : null);
+
+    private static readonly string[] Tints = ["omn-tint-accent", "omn-tint-violet", "omn-tint-mint", "omn-tint-rose"];
+
+    public static void SetTint(this Gtk.Widget widget, IconTint? tint) =>
+        widget.SetOneClass(Tints, tint is { } value ? Tints[(int)value] : null);
 
     /// <summary>Gives a widget one style class out of several that exclude each other.</summary>
     public static void SetOneClass(this Gtk.Widget widget, ReadOnlySpan<string> classes, string? chosen)

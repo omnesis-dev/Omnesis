@@ -16,7 +16,7 @@ import { Tray } from "../screens/tray.js";
 import { Unsent } from "../library/conversations.js";
 import { ApplicationClosedError, type UiRuntime } from "../runtime/runtime.js";
 import { Formats } from "./formats.js";
-import { restoreAppearance } from "./desktop-choices.js";
+import { openAtLoginByDefault, restoreAppearance } from "./desktop-choices.js";
 import { dropHandover, leaveHandover, takeHandover } from "./handover.js";
 import { Navigator, type Place, type Screen } from "./navigator.js";
 import { Session } from "./session.js";
@@ -81,8 +81,11 @@ export class App {
   #showsTray = false;
   readonly #notices: ApprovalNotices;
   readonly #handoverPath: string | undefined;
+  readonly #record: (error: unknown) => void;
   #setup: Screen | undefined;
   #library: Library | undefined;
+  /** The setup of the library that was last open. */
+  #installation: string | undefined;
   #takeover: Screen | undefined;
   #visible: boolean;
   #focused = false;
@@ -105,6 +108,7 @@ export class App {
     this.preferences = new Preferences(options.preferencesPath, options.onError);
     this.#visible = hello.hidden !== true;
     this.#handoverPath = options.handoverPath;
+    this.#record = options.onError ?? (() => {});
     this.#takeOver();
     this.updates = new Updates(this.session, this.preferences, {
       openInstaller: (path) => this.call("openInstaller", { path }),
@@ -118,6 +122,7 @@ export class App {
     this.nav.subscribe(runtime.invalidate);
     this.session.subscribe(() => {
       this.#follow();
+      this.#opensByDefault();
       runtime.invalidate();
     });
     this.#notices = new ApprovalNotices(this);
@@ -307,6 +312,14 @@ export class App {
       return;
     }
     this.#asking();
+  }
+
+  #opensByDefault(): void {
+    const installation = this.session.state?.installationId;
+    if (!this.#library || !installation || installation === this.#installation) return;
+    this.#installation = installation;
+    // Settings says whether it is on, and the next start tries again when the system refused.
+    openAtLoginByDefault(this, installation).catch(this.#record);
   }
 
   #standing({ conversations: { unsent, open } }: Library): Left {

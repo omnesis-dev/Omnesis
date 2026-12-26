@@ -364,6 +364,7 @@ internal sealed class Surface
 
     public void Activatable(bool activatable)
     {
+        Widget.SetClass("omn-choice", activatable);
         if (activatable == button is not null) return;
         if (activatable)
         {
@@ -405,7 +406,7 @@ internal sealed class TileView : GtkView<TileProps>
     public TileView(TileEvents events, Kit kit)
     {
         this.events = events;
-        icon = new IconImage(kit.Assets, kit.Appearance, 24, 40, alwaysBadge: true);
+        icon = new IconImage(kit.Assets, kit.Appearance, 24, 36, alwaysBadge: true);
         AtEnd(icon.Dispose);
         content.AddCssClass("omn-tile");
         surface = new Surface(content, events.Activate);

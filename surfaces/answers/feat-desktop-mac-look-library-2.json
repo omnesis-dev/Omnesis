@@ -1,0 +1,7 @@
+{
+  "journeys": ["library"],
+  "notNeeded": {
+    "portal": "The portal and both phones already show how the query was read, every stage and each result's scores; the Linux and Windows apps now show the same.",
+    "phones": "The portal and both phones already show how the query was read, every stage and each result's scores; the Linux and Windows apps now show the same."
+  }
+}

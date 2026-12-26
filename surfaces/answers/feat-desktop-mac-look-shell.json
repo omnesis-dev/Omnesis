@@ -1,0 +1,6 @@
+{
+  "journeys": ["shell"],
+  "notNeeded": {
+    "all": "Brings the sidebar of the Linux and Windows apps to the Mac app's: its name, the line under it, thin icons and Settings among the places. The Mac app is the model for it, and the portal and phones have their own menus."
+  }
+}

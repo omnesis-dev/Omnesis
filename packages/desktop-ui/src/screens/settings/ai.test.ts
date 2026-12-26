@@ -637,6 +637,7 @@ describe("signing in to a plan", () => {
   it("shows the code, opens the page, and chooses a model when none was", async () => {
     const now = withModels(modelsAnswer());
     let finished = false;
+    let finishing: boolean[] | undefined;
     tests.library
       .on("POST", "/admin/inference/codex/login", {
         status: "pending",
@@ -646,7 +647,10 @@ describe("signing in to a plan", () => {
       .on("GET", "/admin/inference/codex/login", () => ({
         flow: { status: finished ? "complete" : "pending" },
       }))
-      .on("POST", "/admin/inference/codex/refresh", () => {
+      .on("POST", "/admin/inference/codex/refresh", async () => {
+        await ui.settle();
+        // Nothing offers to sign in again while the library starts using the plan.
+        finishing = [ui.find("chatgpt-finishing"), ui.find("chatgpt-sign-in")].map(Boolean);
         now.models = modelsAnswer({
           codex: { loggedIn: true, models: ["chat-1"], modelRoles: { "chat-1": ["agent"] } },
         });
@@ -656,6 +660,7 @@ describe("signing in to a plan", () => {
     await ui.act("ai-provider-more");
     await ui.act("ai-provider-chatgpt");
     await ui.act("chatgpt-sign-in");
+    expect(ui.get("chatgpt-waiting").props.kind).toBe("working");
     expect(ui.get("chatgpt-code").props.text).toBe("ABCD-1234");
     expect(ui.calls).toContainEqual({
       method: "openUrl",
@@ -667,6 +672,7 @@ describe("signing in to a plan", () => {
         timeout: 10_000,
       })
       .toBe(1);
+    expect(finishing).toEqual([true, false]);
     expect(tests.library.to("POST", "/admin/inference/codex/agent")[0]!.body).toEqual({
       model: "chat-1",
     });

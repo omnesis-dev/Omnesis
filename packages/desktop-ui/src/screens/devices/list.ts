@@ -47,8 +47,8 @@ export class DevicesScreen extends DeviceScreen {
         name: "devices",
         title: "Devices",
         subtitle: "Phones and computers that use your library.",
-        width: "reading",
-        actions: listed && listed.length > 0 && this.#connect("normal"),
+        width: "wide",
+        actions: listed && listed.length > 0 && this.#connect(),
       },
       this.waiting(),
       this.#failure !== undefined &&
@@ -74,12 +74,12 @@ export class DevicesScreen extends DeviceScreen {
     );
   }
 
-  #connect(style: "normal" | "suggested"): UiNode {
+  #connect(): UiNode {
     return ui.button({
       name: "devices-connect",
       title: "Connect a device",
       symbol: "add",
-      style,
+      style: "suggested",
       onActivate: () => this.app.nav.push(new ConnectDeviceScreen(this.app)),
     });
   }
@@ -94,7 +94,7 @@ export class DevicesScreen extends DeviceScreen {
               message:
                 "Connect your phone or another computer to ask, search and add notes from there.",
             },
-            this.#connect("suggested"),
+            this.#connect(),
           )
         : ui.group(
             {},

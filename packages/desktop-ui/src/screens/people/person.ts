@@ -15,6 +15,7 @@ import { compareRoles, roleLabel, typeLabel } from "../library/document-facts.js
 import { annotationDetail } from "../library/document-inspector.js";
 import { openDocument, openPerson } from "../links.js";
 import { OwnerChooserScreen } from "../owner-question.js";
+import { avatar } from "./avatar.js";
 import { MergePicker } from "./merge-picker.js";
 import {
   personAnnotations,
@@ -247,7 +248,7 @@ export class PersonScreen extends Screen {
       {
         title: person.canonicalName || "Unnamed person",
         subtitle: this.#seen(person),
-        icon: { symbol: "person" },
+        icon: avatar(person.canonicalName || "Unnamed person"),
         width: "wide",
         onReachEnd: () => void this.#documents.more(),
         actions: this.#actions(person),
@@ -527,7 +528,7 @@ export class PersonScreen extends Screen {
             entry.appliedAt && !Number.isNaN(Date.parse(entry.appliedAt))
               ? `Merged ${formats.date(entry.appliedAt)}`
               : undefined,
-          icon: { symbol: "person" },
+          icon: avatar(entry.canonicalName || "Unnamed person"),
           trailing: sourceIcons(this.#app, entry.sourceIds),
           onActivate: () => openPerson(this.#app, entry.id),
         }),

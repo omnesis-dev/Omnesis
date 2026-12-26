@@ -679,21 +679,42 @@ class ChatGptScreen extends Screen {
           })
         : signedIn
           ? this.#signedIn()
-          : this.#flow
-            ? this.#waiting(this.#flow)
-            : ui.button({
-                name: "chatgpt-sign-in",
-                title: "Sign In",
-                style: "suggested",
-                isDefault: true,
-                busy: this.#work.is("start"),
-                onActivate: () => void this.#start(),
-              }),
+          : this.#work.is("finish")
+            ? this.#finishing()
+            : this.#flow
+              ? this.#waiting(this.#flow)
+              : ui.button({
+                  name: "chatgpt-sign-in",
+                  title: "Sign In",
+                  style: "suggested",
+                  isDefault: true,
+                  busy: this.#work.is("start"),
+                  onActivate: () => void this.#start(),
+                }),
     );
   }
 
   #waiting(flow: LoginFlow): Children {
     return [
+      ui.statusCard({
+        name: "chatgpt-waiting",
+        kind: "working",
+        title: "Waiting for you to sign in…",
+        message: "Finish in your browser. This page updates by itself.",
+        actions: [
+          ui.button({
+            name: "chatgpt-open-page",
+            title: "Open the Page Again",
+            symbol: "external",
+            onActivate: () => this.#openPage(),
+          }),
+          ui.button({
+            name: "chatgpt-cancel",
+            title: "Cancel",
+            onActivate: () => void this.#cancel(),
+          }),
+        ],
+      }),
       flow.userCode
         ? ui.code({
             name: "chatgpt-code",
@@ -704,22 +725,17 @@ class ChatGptScreen extends Screen {
               this.#app.run(this.#app.call("copyText", { text: flow.userCode!, sensitive: true })),
           })
         : undefined,
-      ui.progress({ name: "chatgpt-waiting", label: "Waiting for you to sign in…" }),
-      ui.stack(
-        { direction: "horizontal" },
-        ui.button({
-          name: "chatgpt-open-page",
-          title: "Open the Page Again",
-          symbol: "external",
-          onActivate: () => this.#openPage(),
-        }),
-        ui.button({
-          name: "chatgpt-cancel",
-          title: "Cancel",
-          onActivate: () => void this.#cancel(),
-        }),
-      ),
     ];
+  }
+
+  /** ChatGPT said yes; the library is about to start using it. */
+  #finishing(): UiNode {
+    return ui.statusCard({
+      name: "chatgpt-finishing",
+      kind: "working",
+      title: "Finishing your sign-in…",
+      message: "Omnesis is getting ChatGPT ready to answer.",
+    });
   }
 
   #signedIn(): Children {

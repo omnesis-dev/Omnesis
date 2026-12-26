@@ -1,0 +1,6 @@
+{
+  "journeys": ["notes"],
+  "notNeeded": {
+    "all": "Only the page's width and Save Note at the right of the composer, as on the Mac."
+  }
+}

@@ -322,7 +322,7 @@ internal sealed class AnswerView : WinView<AnswerProps>
             thinking.Children.Add(dot);
         }
 
-        actions.Panel.Margin = new Thickness(-8, 0, 0, 0);
+        actions.Panel.HorizontalAlignment = HorizontalAlignment.Right;
         foreach (UIElement part in new UIElement[] { activity.Panel, blocks.Element, children.Panel, thinking, sources.Panel, actions.Panel }) panel.Children.Add(part);
     }
 
@@ -459,7 +459,7 @@ internal sealed class ComposerView : WinView<ComposerProps>
     private readonly ComposerEvents events;
     private readonly Kit kit;
     private readonly ContentControl holder = Look.NewHolder();
-    private readonly Border frame = new() { CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1), Padding = new Thickness(8), AllowDrop = true };
+    private readonly Border frame = new() { CornerRadius = new CornerRadius(16), BorderThickness = new Thickness(1), Padding = new Thickness(8), AllowDrop = true };
     private readonly AttachmentStrip attachments;
     private readonly TextBox box = new() { AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MaxHeight = 220, MinHeight = 36, BorderThickness = new Thickness(0), Padding = new Thickness(8, 7, 8, 7) };
     private readonly StackingPanel recordingLine = new() { Horizontal = true, Gap = 12, MinHeight = 36, Padding = new Thickness(8, 0, 8, 0) };
