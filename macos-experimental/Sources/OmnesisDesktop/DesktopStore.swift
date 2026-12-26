@@ -949,6 +949,8 @@ final class DesktopStore {
             } else { interaction = prompt }
         }
         if let next = envelope.state ?? envelope.result {
+            // A recovered status must not leave its old error above the library.
+            if state.phase == .error, next.phase != .error, failure == state.message { failure = nil }
             state = next
             if accountProgress?.finished == true, next.phase != .accountRequired { accountProgress = nil }
             let identity = next.canOpenLibrary && next.encrypted == true ? next.installationId : nil

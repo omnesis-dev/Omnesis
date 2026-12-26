@@ -224,6 +224,7 @@ final class DesktopUpdateStepTests: XCTestCase {
             XCTAssertFalse(fixture.store.busy)
             fixture.store.command("updateApplyCurrent")
             try fixture.reply(to: await fixture.request("updateApplyCurrent"), error: "Update interrupted.")
+            try fixture.reply(to: await fixture.request("updateStatus", index: 4), result: projection)
 
             fixture.store.updateProgress = DesktopUpdateProgress(["stage": .string("prepare")])
             let waiting = fixture.heldState.filter { $0.key != "installationId" }
@@ -235,9 +236,21 @@ final class DesktopUpdateStepTests: XCTestCase {
             let replacement = fixture.heldState.merging(["installationId": "desktop-0000000000000002"]) { $1 }
             try fixture.publish(["event": "state", "state": replacement])
             XCTAssertNil(fixture.store.update, "Another installation cannot inherit the old update projection")
-            let next = try await fixture.request("updateStatus", index: 4)
+            let next = try await fixture.request("updateStatus", index: 5)
             try fixture.reply(to: next, result: projection)
             XCTAssertEqual(fixture.store.update?.phase, .applicationReplaced)
+        }
+    }
+
+    func testRecoveredStateClearsOnlyItsOwnError() async throws {
+        for other in [nil, "Another failure."] {
+            try await withRuntime { fixture in
+                try fixture.publish(["event": "state", "state": ["phase": "error", "message": "Unlock the keychain."]])
+                XCTAssertEqual(fixture.store.failure, "Unlock the keychain.")
+                if let other { fixture.store.failure = other }
+                try fixture.publish(["event": "state", "state": fixture.heldState])
+                XCTAssertEqual(fixture.store.failure, other)
+            }
         }
     }
 
