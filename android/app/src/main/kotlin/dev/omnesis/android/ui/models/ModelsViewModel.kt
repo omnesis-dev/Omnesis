@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dev.omnesis.android.session.SessionManager
 import dev.omnesis.android.transport.GatewayException
+import dev.omnesis.android.transport.client.describeImagesWith
 import dev.omnesis.android.transport.dto.BackendConfig
 import dev.omnesis.android.transport.dto.ModelsOverview
 import dev.omnesis.android.transport.dto.ModelBehaviorValues
@@ -387,8 +388,11 @@ class ModelsViewModel @Inject constructor(
         }
     }
 
-    /** Assign a model to a capability, then reload so the new state shows. */
-    fun assign(role: String, option: ModelManagement.PickerOption) {
+    /**
+     * Assign a model to a capability, then reload so the new state shows. [describeExisting] is
+     * saved with the image descriptions model, so it never starts on pictures it was to leave alone.
+     */
+    fun assign(role: String, option: ModelManagement.PickerOption, describeExisting: Boolean? = null) {
         _busy.update { true }
         _notice.update { null }
         viewModelScope.launch {
@@ -400,7 +404,8 @@ class ModelsViewModel @Inject constructor(
                         apply.catalogRole,
                         apply.capabilityRole,
                     )
-                    is ModelManagement.Apply.Assign -> admin.assignCapability(role, apply.value)
+                    is ModelManagement.Apply.Assign ->
+                        if (describeExisting == null) admin.assignCapability(role, apply.value) else admin.describeImagesWith(apply.value, describeExisting)
                 }
             }.fold(
                 onSuccess = {

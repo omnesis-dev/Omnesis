@@ -60,7 +60,9 @@ import {
   looksLikeAuthFailure,
   extractRateLimitDeferral,
 } from "./error-classifier.js";
+import { ContentPassRunner } from "./content-pass-runner.js";
 import { SourceLifecycle } from "./source-lifecycle.js";
+import { resetSourceOnce, sourcePageWritten } from "./source-reset.js";
 import { ProgressTracker } from "./progress-tracker.js";
 import { FeedProcessSupervisor } from "./feed-process-supervisor.js";
 import { runWithSyncTimeout } from "./source-sync-attempt.js";
@@ -218,6 +220,11 @@ export interface InPlaceRereads {
   settle(sourceId: string, token: number): void;
 }
 
+/** Whether one member at a time speaks for a source of this mode. */
+function needsLease(mode: string): boolean {
+  return mode === "handoff" || mode === "replicated";
+}
+
 /** Floor on the lease heartbeat, so a short lease is not renewed in a busy loop. */
 const LEASE_HEARTBEAT_MIN_MS = 5_000;
 
@@ -230,6 +237,9 @@ export class SourceSyncRunner {
   /** Publishes the lists a source produces for its filterable fields. */
   private readonly filterLists: FilterListPublisher;
   private readonly sourceContainers: SourceContainerPublisher;
+  private readonly contentPasses: ContentPassRunner;
+  /** Sources whose last run ended with more of a content pass to read. */
+  private readonly unfinishedPasses = new Set<string>();
 
   constructor(
     private readonly gateway: GatewayClient,
@@ -247,6 +257,12 @@ export class SourceSyncRunner {
   ) {
     this.filterLists = new FilterListPublisher(gateway);
     this.sourceContainers = new SourceContainerPublisher(gateway);
+    this.contentPasses = new ContentPassRunner(gateway, previews);
+  }
+
+  /** Whether the source's last run left a content pass to go on with at once. */
+  takeUnfinishedPass(sourceId: string): boolean {
+    return this.unfinishedPasses.delete(sourceId);
   }
 
   /**
@@ -666,6 +682,7 @@ export class SourceSyncRunner {
         this.activeAttempts.set(source.id, attemptToken);
         onEpochClaimed(attemptEpoch);
       }
+      this.registry.takeAskedDuringSync(source.id);
       const state = await this.gateway.getSyncState(source.id);
       if (
         signal.aborted ||
@@ -757,6 +774,9 @@ export class SourceSyncRunner {
         throw new Error(
           "Membership inventory unavailable; its durable page remains pending for retry.",
         );
+      if (cursor === null && reread === undefined && !pendingStructuredPage) {
+        resetSourceOnce(source);
+      }
       const usesDurablePages = isStructuredSource || membershipInventory !== undefined;
       const rejectChangedParameters = async (): Promise<never> => {
         if (pendingStructuredPage && !pendingStructuredPage.cursorCommitted) {
@@ -1456,11 +1476,41 @@ export class SourceSyncRunner {
             await new Promise((r) => setTimeout(r, 2000));
           }
         }
+        sourcePageWritten(source);
         // Once the first page is committed, the gateway's cursor owns the
         // rest of the re-read. Otherwise a rate limit or timeout on a later
         // page would start the same import from scratch on every retry.
         if (pageCount === 1 && rereadToken !== undefined) {
           this.rereads?.settle(source.id, rereadToken);
+        }
+      }
+
+      // Content passes come after everything new, and only where this host
+      // speaks for the source: a member without the lease keeps no copies.
+      if (
+        source.instance.syncContent &&
+        (!mode || !needsLease(mode) || this.heldLeases.has(source.id))
+      ) {
+        // The state read at the start names no passes when there was no
+        // cursor, and none asked for since.
+        const asked = this.registry.takeAskedDuringSync(source.id);
+        const current =
+          state === null || asked ? await this.gateway.getSyncState(source.id) : state;
+        const passes = this.contentPasses.runnable(source, current?.contentPasses ?? []);
+        if (passes.length > 0) {
+          const unfinished = await this.contentPasses.run({
+            source,
+            passes,
+            signal,
+            wipeEpoch,
+            deadline: runInfo.deadline,
+            prepare: (documents) => this.documentsWithIngestionContext(documents)!,
+          });
+          if (stoppedOnLostLease()) return;
+          // One asked for while these ran is read by a sync that follows at once.
+          if (unfinished || this.registry.takeAskedDuringSync(source.id)) {
+            this.unfinishedPasses.add(source.id);
+          }
         }
       }
 

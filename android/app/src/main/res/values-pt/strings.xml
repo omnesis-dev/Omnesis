@@ -431,6 +431,7 @@
     <string name="privacy_watch_task_removed">Tarefa removida. Os disparos do Watch não chegam mais a ela.</string>
     <string name="privacy_watch_task_failed">Não foi possível salvar sua decisão. Atualize e tente de novo.</string>
     <string name="privacy_watch_task_portal_only">Seu gateway só confirma esta tarefa no portal web. Abra o Watch lá para confirmar.</string>
+    <string name="privacy_watch_samples">Exemplos do que já está salvo</string>
     <string name="privacy_watch_task_open_portal">Abrir no portal</string>
     <string name="cloud_account_closed_title">Você já tem uma conta Omnesis?</string>
     <string name="cloud_account_signup_closed">As contas Omnesis estão fechadas por enquanto. Veja omnesis.dev para saber quando reabrem.</string>
@@ -1921,6 +1922,71 @@
     <string name="image_search_confirm_title">Enviar cópias pequenas das suas imagens para %1$s?</string>
     <string name="image_search_confirm_body">%1$s receberá a cópia pequena de cada imagem que o Omnesis guarda, incluindo fotos do celular, imagens de mensagens, e-mails e arquivos e capturas de páginas da web, além das palavras que você busca. Os originais não são enviados.</string>
     <string name="image_search_confirm_action">Enviar cópias e usar</string>
+    <string name="image_description_byline_unnamed">Escrita por IA. Pode estar errada.</string>
+    <string name="image_captions_unavailable">As descrições de imagens não estão funcionando no momento.</string>
+    <string name="image_captions_recipient">Seu gateway envia as cópias pequenas para %1$s, que escreve uma descrição de cada imagem.</string>
+    <string name="resync_content_whole_source_note">%1$s; a fonte inteira é lida de novo</string>
+    <string name="image_description_title">Descrição da imagem</string>
+    <string name="image_description_byline">Escrita por IA (%1$s). Pode estar errada.</string>
+    <string name="image_captions_none">Ainda não há cópias pequenas. As novas imagens recebem uma ao sincronizar.</string>
+    <string name="image_captions_new_only">Só são descritas as imagens que chegaram depois da escolha de um modelo.</string>
+    <string name="image_captions_again">Descrever todas de novo</string>
+    <string name="image_captions_again_title">Descrever todas as imagens de novo?</string>
+    <string name="image_captions_again_body">O modelo lê cada imagem guardada e escreve uma nova descrição de cada uma. Isso pode demorar, e um serviço pago cobra por imagem.</string>
+    <string name="image_captions_again_confirm">Descrever de novo</string>
+    <string name="image_captions_confirm_title">Usar %1$s para as descrições de imagens?</string>
+    <string name="image_captions_confirm_body">%1$s receberá as cópias pequenas das suas imagens, incluindo fotos do celular e imagens de mensagens, e-mails e arquivos. Os originais não são enviados.</string>
+    <string name="image_captions_written">Uma descrição de cada imagem é escrita e guardada neste gateway.</string>
+    <string name="image_captions_by_ai">As descrições são escritas por IA e podem estar erradas. Elas são sempre identificadas como tal.</string>
+    <string name="image_captions_existing_toggle">Descrever também as imagens existentes</string>
+    <string name="image_captions_existing_hint">Sem esta opção, só as novas imagens são descritas.</string>
+    <string name="image_captions_use">Usar este modelo</string>
+    <string name="older_pictures_title">Imagens mais antigas</string>
+    <string name="older_pictures_intro">As novas imagens já estão incluídas. As anteriores precisam ser buscadas de novo em cada fonte.</string>
+    <string name="older_pictures_include">Incluir imagens mais antigas</string>
+    <string name="older_pictures_whole_source">A fonte inteira é lida de novo. Isso pode demorar bastante.</string>
+    <string name="older_pictures_may_miss">As imagens que o serviço não guarda mais não podem ser buscadas.</string>
+    <string name="older_pictures_nothing_deleted">Nada é excluído. O que não puder mais ser buscado mantém o que o Omnesis já leu.</string>
+    <string name="older_pictures_phones">As fotos do celular são incluídas sozinhas quando “Encontrar fotos pelo que elas mostram” está ativado naquele celular.</string>
+    <string name="older_pictures_waiting">Aguardando para começar</string>
+    <string name="older_pictures_failed">Parou antes do fim. O que foi buscado permanece.</string>
+    <string name="older_pictures_stop">Parar</string>
+    <string name="resync_content_pictures">Somente imagens</string>
+    <string name="resync_content_pdfs">Somente PDFs</string>
+    <string name="resync_content_pictures_body">Lê de novo as imagens de %1$s e adiciona as que faltam.</string>
+    <string name="resync_content_pdfs_body">Lê de novo os PDFs de %1$s e adiciona o texto que falta.</string>
+    <plurals name="image_captions_existing">
+        <item quantity="one">Seu gateway já guarda %1$s imagem.</item>
+        <item quantity="other">Seu gateway já guarda %1$s imagens.</item>
+    </plurals>
+    <plurals name="image_captions_describing">
+        <item quantity="one">%1$s de %2$s imagem descrita</item>
+        <item quantity="other">%1$s de %2$s imagens descritas</item>
+    </plurals>
+    <plurals name="image_captions_ready">
+        <item quantity="one">%1$s imagem descrita</item>
+        <item quantity="other">%1$s imagens descritas</item>
+    </plurals>
+    <plurals name="image_captions_nothing">
+        <item quantity="one">O modelo não teve nada a dizer sobre %1$s imagem.</item>
+        <item quantity="other">O modelo não teve nada a dizer sobre %1$s imagens.</item>
+    </plurals>
+    <plurals name="image_captions_failed">
+        <item quantity="one">O modelo não conseguiu descrever %1$s imagem.</item>
+        <item quantity="other">O modelo não conseguiu descrever %1$s imagens.</item>
+    </plurals>
+    <plurals name="older_pictures_running">
+        <item quantity="one">%1$s imagem verificada, %2$s adicionadas</item>
+        <item quantity="other">%1$s imagens verificadas, %2$s adicionadas</item>
+    </plurals>
+    <plurals name="older_pictures_done">
+        <item quantity="one">Concluído. %1$s imagem adicionada.</item>
+        <item quantity="other">Concluído. %1$s imagens adicionadas.</item>
+    </plurals>
+    <plurals name="image_captions_kept">
+        <item quantity="one">%1$s imagem guardada. Escolha um modelo para descrevê-la.</item>
+        <item quantity="other">%1$s imagens guardadas. Escolha um modelo para descrevê-las.</item>
+    </plurals>
     <plurals name="image_search_indexing">
         <item quantity="one">%1$s de %2$s imagem pesquisável no seu gateway, de todas as fontes</item>
         <item quantity="other">%1$s de %2$s imagens pesquisáveis no seu gateway, de todas as fontes</item>

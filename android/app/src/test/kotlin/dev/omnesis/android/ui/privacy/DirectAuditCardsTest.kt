@@ -616,7 +616,7 @@ class DirectAuditCardsTest {
         )
         val content = directCardContent("trace_connections", record)
         assertEquals("First doc, doc_9", content.arg)
-        assertEquals(DirectArgIcon.Document("gmail"), content.argIcon)
+        assertEquals(DirectArgIcon.Document("gmail", "doc_1"), content.argIcon)
     }
 
     @Test
@@ -650,7 +650,7 @@ class DirectAuditCardsTest {
             },
             data,
         )
-        assertEquals(DirectSeedDisplay(DirectArgIcon.Document("gmail"), "First doc"), display)
+        assertEquals(DirectSeedDisplay(DirectArgIcon.Document("gmail", "doc_1"), "First doc"), display)
         val content = directCardContent(
             "entity_context",
             record(
@@ -667,7 +667,7 @@ class DirectAuditCardsTest {
                 ),
             )
         assertEquals("First doc", content.arg)
-        assertEquals(DirectArgIcon.Document("gmail"), content.argIcon)
+        assertEquals(DirectArgIcon.Document("gmail", "doc_1"), content.argIcon)
     }
 
     @Test

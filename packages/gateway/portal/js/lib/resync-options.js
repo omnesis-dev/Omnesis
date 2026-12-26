@@ -57,7 +57,7 @@ const CONTENT_COPY = {
 };
 
 /**
- * The contents a resync can be limited to, as `{ content, narrow }`. Empty for
+ * The contents a resync can be limited to, as `{ content, narrow, note }`. Empty for
  * a gateway that does not list them: it would ignore the limit.
  */
 export function offeredContents(source, device) {
@@ -108,12 +108,14 @@ export function resyncOptions({ source, label, device = null, brainNote = false 
   } else if (modes.length === 1 && modes[0].id === RESYNC_IN_PLACE && device) {
     footnote = `Nothing is deleted. To clear duplicate or stray records, resync the whole source from scratch.`;
   }
-  const contents = offeredContents(source, device).map(({ content, narrow }) => ({
+  const contents = offeredContents(source, device).map(({ content, narrow, note }) => ({
     id: content,
     content,
     title: t(CONTENT_COPY[content].title),
     body: `${t(CONTENT_COPY[content].body, { label })} ${t("settings.models.older.keeps")}`,
-    note: narrow === false ? t("settings.models.older.wholeSource") : null,
+    note: narrow === false
+      ? t("settings.models.older.wholeSource")
+      : note === "may-miss-expired" ? t("sources.resync.mayMiss") : null,
   }));
   const wipe = modes.findIndex((mode) => mode.id === RESYNC_FROM_SCRATCH);
   modes.splice(wipe === -1 ? modes.length : wipe, 0, ...contents);

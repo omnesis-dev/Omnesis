@@ -16,6 +16,9 @@ export const sources = {
   "sources.resync.picturesBody": "Заново читает изображения в источнике «{label}» и добавляет недостающие.",
   "sources.resync.pdfsTitle": "Только PDF",
   "sources.resync.pdfsBody": "Заново читает PDF в источнике «{label}» и добавляет недостающий текст.",
+  "sources.resync.mayMiss": "Файлы, которые сервис больше не хранит, получить нельзя.",
+  "sources.pass.running": "Проверено: {seen}, добавлено: {added}",
+  "sources.pass.stopAria": "Остановить «{content}» для {source}",
   "sources.notices.problem": {
     "one": "{count} проблема",
     "few": "{count} проблемы",
@@ -201,6 +204,7 @@ export const sources = {
     "many": "уже синхронизируются: {names}",
     "other": "уже синхронизируются: {names}"
   },
+  "sources.resyncNote.afterSync": "начнётся ({names}), когда завершится текущая синхронизация",
   "sources.resyncNote.paused": "источник приостановлен ({names}); синхронизация начнётся после возобновления",
   "sources.resyncNote.headStarted": "Повторная синхронизация: {verdicts}",
   "sources.resyncNote.headSkipped": "Повторная синхронизация пропущена; {verdicts}",

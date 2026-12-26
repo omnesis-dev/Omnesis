@@ -422,6 +422,7 @@
     <string name="privacy_watch_task_removed">任务已移除。Watch 的触发不再发送到它。</string>
     <string name="privacy_watch_task_failed">无法保存你的决定。请刷新后重试。</string>
     <string name="privacy_watch_task_portal_only">你的 gateway 仅在网页门户中确认此任务。请在那里打开该 Watch 进行确认。</string>
+    <string name="privacy_watch_samples">已保存内容中的示例</string>
     <string name="privacy_watch_task_open_portal">在门户中打开</string>
     <string name="cloud_account_closed_title">你已经有 Omnesis 账号了吗？</string>
     <string name="cloud_account_signup_closed">Omnesis 账号暂时停止注册。何时重新开放请关注 omnesis.dev。</string>
@@ -1904,6 +1905,63 @@
     <string name="image_search_confirm_title">要将图片的小尺寸副本发送给 %1$s 吗？</string>
     <string name="image_search_confirm_body">%1$s 将收到 Omnesis 保留的每张图片的小尺寸副本，包括手机照片，消息、邮件和文件里的图片，以及网页截图；还会收到你搜索的词语。原图不会发送。</string>
     <string name="image_search_confirm_action">发送副本并使用</string>
+    <string name="image_description_byline_unnamed">由 AI 撰写，可能有误。</string>
+    <string name="image_captions_unavailable">图片描述目前无法使用。</string>
+    <string name="image_captions_recipient">你的 gateway 会将小尺寸副本发送给 %1$s，由其为每张图片撰写描述。</string>
+    <string name="resync_content_whole_source_note">%1$s；将重新读取整个数据源</string>
+    <string name="image_description_title">图片描述</string>
+    <string name="image_description_byline">由 AI 撰写（%1$s），可能有误。</string>
+    <string name="image_captions_none">还没有小尺寸副本。新图片会在同步时生成副本。</string>
+    <string name="image_captions_new_only">只为选择模型之后收到的图片写描述。</string>
+    <string name="image_captions_again">全部重新描述</string>
+    <string name="image_captions_again_title">要为所有图片重新写描述吗？</string>
+    <string name="image_captions_again_body">模型会读取每张保留的图片，并为每张写新的描述。这可能需要一些时间，付费服务会按图片收费。</string>
+    <string name="image_captions_again_confirm">重新描述</string>
+    <string name="image_captions_confirm_title">要使用 %1$s 生成图片描述吗？</string>
+    <string name="image_captions_confirm_body">%1$s 将收到你的图片的小尺寸副本，包括手机照片以及消息、邮件和文件里的图片。原图不会发送。</string>
+    <string name="image_captions_written">系统会为每张图片写一段描述，并保存在此 gateway 上。</string>
+    <string name="image_captions_by_ai">描述由 AI 撰写，可能有误，并且始终会标明。</string>
+    <string name="image_captions_existing_toggle">也为现有图片写描述</string>
+    <string name="image_captions_existing_hint">不勾选时，只为新图片写描述。</string>
+    <string name="image_captions_use">使用此模型</string>
+    <string name="older_pictures_title">较早的图片</string>
+    <string name="older_pictures_intro">新图片已包含在内。之前的图片需要从每个数据源重新获取。</string>
+    <string name="older_pictures_include">包含较早的图片</string>
+    <string name="older_pictures_whole_source">会重新读取整个数据源，可能需要较长时间。</string>
+    <string name="older_pictures_may_miss">服务不再保留的图片无法获取。</string>
+    <string name="older_pictures_nothing_deleted">不会删除任何内容。无法再获取的内容会保留 Omnesis 已读取的部分。</string>
+    <string name="older_pictures_phones">在手机上开启“按画面内容查找照片”后，该手机的照片会自动补齐。</string>
+    <string name="older_pictures_waiting">等待开始</string>
+    <string name="older_pictures_failed">在完成前停止了。已获取的内容会保留。</string>
+    <string name="older_pictures_stop">停止</string>
+    <string name="resync_content_pictures">仅图片</string>
+    <string name="resync_content_pdfs">仅 PDF</string>
+    <string name="resync_content_pictures_body">重新读取 %1$s 中的图片，并添加缺少的图片。</string>
+    <string name="resync_content_pdfs_body">重新读取 %1$s 中的 PDF，并添加缺少的文字。</string>
+    <plurals name="image_captions_existing">
+        <item quantity="other">gateway 已保留 %1$s 张图片。</item>
+    </plurals>
+    <plurals name="image_captions_describing">
+        <item quantity="other">%2$s 张图片中有 %1$s 张已有描述</item>
+    </plurals>
+    <plurals name="image_captions_ready">
+        <item quantity="other">%1$s 张图片已有描述</item>
+    </plurals>
+    <plurals name="image_captions_nothing">
+        <item quantity="other">模型对 %1$s 张图片没有可描述的内容。</item>
+    </plurals>
+    <plurals name="image_captions_failed">
+        <item quantity="other">模型无法描述 %1$s 张图片。</item>
+    </plurals>
+    <plurals name="older_pictures_running">
+        <item quantity="other">已检查 %1$s 张图片，已添加 %2$s 张</item>
+    </plurals>
+    <plurals name="older_pictures_done">
+        <item quantity="other">已完成。已添加 %1$s 张图片。</item>
+    </plurals>
+    <plurals name="image_captions_kept">
+        <item quantity="other">已保留 %1$s 张图片。选择一个模型来描述它们。</item>
+    </plurals>
     <plurals name="image_search_indexing">
         <item quantity="other">你的 gateway 上来自所有数据源的 %1$s/%2$s 张图片可搜索</item>
     </plurals>

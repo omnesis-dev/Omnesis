@@ -220,6 +220,7 @@ describe("PUT /documents/preview", () => {
     const id = documentIdFor("https://news.example.com/story");
     expect(await stored.json()).toEqual({
       stored: true,
+      storedAt: expect.any(String),
       preview: {
         url: `/documents/${id}/preview`,
         contentType: "image/webp",
@@ -228,6 +229,11 @@ describe("PUT /documents/preview", () => {
         capturedAt: "2026-01-15T10:00:05.000Z",
       },
     });
+    const { storedAt } = store.describe(id)!;
+    await new Promise((resolve) => setTimeout(resolve, 2));
+    const again = await upload("https://news.example.com/story");
+    // The same picture sent again is kept since the first time.
+    expect(await again.json()).toMatchObject({ stored: true, storedAt });
   });
 
   test("keeps one latest preview per document", async () => {

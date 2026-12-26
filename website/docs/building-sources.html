@@ -1157,6 +1157,65 @@ const { content, items } = out.finish();</pre>
           what is searched and read while its own description exists, and restores it otherwise.
         </p>
 
+        <h3 id="content-passes">Reading one kind of file again</h3>
+        <p>
+          The owner can ask a source to read only its pictures or only its PDFs again. A source that
+          can do so without reading the rest implements
+          <code>syncContent(cursor, { content, signal })</code> on its instance and declares each
+          kind in <code>contentPasses</code>, such as
+          <code>[{ content: "pictures" }, { content: "pdfs" }]</code>, with
+          <code>note: "may-miss-expired"</code> where the service stops serving old files. A source
+          that declares <code>documentPreviews</code> or <code>readsAttachments</code> and no pass
+          offers the same choice and is read again in full.
+        </p>
+        <p>
+          The host calls it once an ordinary sync has nothing left to read, one page at a time. The
+          cursor belongs to the pass: <code>null</code> first, then whatever the page before
+          returned. A page returns its <code>documents</code>, its <code>cursor</code>,
+          <code>hasMore</code>, and how many files it looked at (<code>seen</code>) and could not
+          read (<code>failed</code>). There is no way to return a deletion or a snapshot, because a
+          pass removes nothing.
+        </p>
+        <ul>
+          <li>
+            Ask the service for the matching items only, as narrowly as it allows, and download only
+            files of the kind asked for.
+          </li>
+          <li>
+            Read a picture with <code>readAttachmentWithPicture</code> and
+            <code>copyOnly: true</code>: it gets its small copy, and no OCR or transcription runs. A
+            PDF is extracted as usual.
+          </li>
+          <li>
+            Give each document the id an ordinary sync gives it, and add it to whatever record the
+            source keeps of what it wrote, so later snapshots name it and later deletions reach it.
+          </li>
+          <li>
+            Leave the source's own cursor and change tokens alone. A file that is gone counts as
+            <code>failed</code> and changes nothing.
+          </li>
+          <li>
+            When the service asks for a pause or the connection is down, return the page with
+            <code>wait: true</code>; the pass goes on in a later sync.
+          </li>
+        </ul>
+        <p>
+          The gateway stores a document from a pass only where it holds none or one that says less,
+          and an attachment only while its item is stored and neither was deleted by the owner.
+        </p>
+
+        <h3 id="content-state">When a reading says less than the stored one</h3>
+        <p>
+          A file or a message read again can come back with less than was read before: a download
+          fails, OCR stops halfway, a body is not fetched yet. The source says so in
+          <code>metadata.contentState</code>: <code>pending</code> when the content was not fetched,
+          <code>description</code> when the text only describes the file, <code>partial</code> when
+          some of it is missing; a document that holds everything leaves it out. While the item
+          itself is unchanged, the gateway keeps the stored content when the new reading says less,
+          so a source declares the state and never has to compare. The item's title, link, folder
+          and other details still follow the latest read. The SDK's attachment helpers set it.
+        </p>
+
         <h3 id="describing-records">Describing your records</h3>
         <p>
           A source may describe its documents once, in <code>documentEventProfile</code>: the

@@ -8,9 +8,11 @@ import {
   clampLimit,
   scopeSatisfies,
   SCOPE_WRITE_ALL,
+  isResyncContent,
   sourceTypeOf,
   trySourceId,
   type DocumentInput,
+  type SourceId,
 } from "@omnesis/types";
 import { isKnowledgeDocumentReadable } from "../../brain/knowledge/retrieval-fence.js";
 import { normalizeSnapshot } from "../../absence/snapshot-claims.js";
@@ -24,6 +26,7 @@ import {
 } from "../schemas/pending-source-page.js";
 import {
   beginSyncAttemptBody,
+  commitContentPassBody,
   deleteDocumentsBody,
   documentsBulkBody,
   documentsByUrlBody,
@@ -71,7 +74,7 @@ interface RecentDocumentCursor {
   id: string;
 }
 
-function requireSourceId(value: string): string {
+function requireSourceId(value: string): SourceId {
   const sourceId = trySourceId(value);
   if (!sourceId) throw new BadRequestError("Invalid source id");
   return sourceId;
@@ -1458,6 +1461,26 @@ export function mountSyncStateRoutes(
     },
   );
 
+  app.post(
+    "/sync-state/:sourceId/content-passes/:content",
+    scope.writeAny(),
+    validateJson(commitContentPassBody),
+    async (c) => {
+      const sourceId = requireSourceId(c.req.param("sourceId"));
+      const content = c.req.param("content");
+      if (!isResyncContent(content)) throw new NotFoundError(`no content "${content}"`);
+      const auth = c.get("auth");
+      enforceWriteScopeForSource(auth.scopes, sourceId);
+      const live = await sourceService.commitContentPass(
+        sourceId,
+        content,
+        c.req.valid("json"),
+        auth,
+      );
+      return c.json({ live });
+    },
+  );
+
   app.get("/sync-state/:sourceId/container-lists", scope.writeAny(), (c) => {
     const sourceId = requireSourceId(c.req.param("sourceId"));
     enforceWriteScopeForSource(c.get("auth").scopes, sourceId);
@@ -1487,6 +1510,8 @@ export function mountSyncStateRoutes(
     const filterListDigests = sourceFilterIndexingActive(db)
       ? filterListDigestsFor(db, sourceId, sourceService.streamFor(sourceId, c.get("auth")))
       : undefined;
+    const pending = sourceService.pendingContentPasses(sourceId, c.get("auth"));
+    const contentPasses = pending.length > 0 ? { contentPasses: pending } : {};
     if (!state || state.last_synced_at === null) {
       return c.json({
         cursor: null,
@@ -1494,10 +1519,12 @@ export function mountSyncStateRoutes(
         wipeEpoch,
         initialInventory: documentService.getInitialSourceInventory(sourceId, row),
         filterListDigests,
+        ...contentPasses,
       });
     }
     return c.json({
       filterListDigests,
+      ...contentPasses,
       initialInventory: documentService.getInitialSourceInventory(sourceId, row),
       cursor: syncStateCursorCodec.parseWithFallback(state.cursor, { rowId: sourceId }),
       lastSyncedAt: state.last_synced_at,

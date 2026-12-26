@@ -33,14 +33,14 @@ internal const val IMAGE_EMBEDDER_ROLE = "image-embedder"
  * who else receives them and the room they take.
  */
 @Composable
-internal fun ImageSearchProgress(status: ImageSearchStatus, modifier: Modifier = Modifier) {
+internal fun ImageSearchProgress(status: ImageSearchStatus, offersOlder: Boolean = false, modifier: Modifier = Modifier) {
     val c = OmTheme.colors
     val number = NumberFormat.getIntegerInstance()
     val headline = when {
         status.phase == ImageSearchStatus.Phase.UNKNOWN -> return
         status.phase == ImageSearchStatus.Phase.UNAVAILABLE ->
             status.reason?.takeIf { it.isNotBlank() } ?: stringResource(R.string.image_search_unavailable)
-        status.images == 0 -> stringResource(R.string.image_search_no_copies)
+        status.images == 0 -> stringResource(if (offersOlder) R.string.image_captions_none else R.string.image_search_no_copies)
         status.phase == ImageSearchStatus.Phase.OFF ->
             pluralStringResource(R.plurals.image_search_kept, status.images, number.format(status.images))
         status.phase == ImageSearchStatus.Phase.INDEXING ->
@@ -75,16 +75,22 @@ internal fun ImageSearchProgress(status: ImageSearchStatus, modifier: Modifier =
 }
 
 @Composable
-private fun Detail(text: String) {
+internal fun Detail(text: String) {
     Text(text, style = MaterialTheme.typography.bodySmall, color = OmTheme.colors.textSecondary)
 }
 
 /**
- * The host that would receive the small copies if [option] served image search,
- * or null when it runs on the gateway's own machine.
+ * Who would receive the small copies if [option] were given them, by host or, for a
+ * provider the gateway reaches without an address of its own, by name. Null when the
+ * model runs on the gateway's own machine.
  */
 internal fun imageCopiesRecipient(option: ModelManagement.PickerOption, overview: ModelsOverview): String? {
-    if (option.providerId == "local") return null
+    when (option.providerId) {
+        "local" -> return null
+        "codex" -> return "Codex"
+        "claude-code" -> return "Claude Code"
+        "anthropic" -> return "Anthropic"
+    }
     val assigned = (option.apply as? ModelManagement.Apply.Assign)?.value ?: return null
     val backend = assigned.substringBefore('/')
     val url = overview.inference.backends[backend]?.url ?: return backend

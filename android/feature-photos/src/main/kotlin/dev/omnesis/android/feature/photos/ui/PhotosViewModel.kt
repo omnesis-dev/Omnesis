@@ -65,6 +65,8 @@ class PhotosViewModel @Inject constructor(
         val copiesEnabled: Boolean = false,
         /** The gateway's side of that; null when it takes no copies. */
         val imageSearch: ImageSearchStatus? = null,
+        /** The gateway can write descriptions of pictures, which stay when the copies are deleted. */
+        val describesImages: Boolean = false,
         /** How far this phone has got with sending them; null before the first run. */
         val copyProgress: PhotoCopyProgress? = null,
         /** The user asked for the copies to be deleted and the gateway has not confirmed it. */
@@ -101,6 +103,9 @@ class PhotosViewModel @Inject constructor(
     private fun observeImageSearch() {
         viewModelScope.launch {
             sessions.imageSearch.collect { status -> _state.update { it.copy(imageSearch = status) } }
+        }
+        viewModelScope.launch {
+            sessions.describesImages.collect { can -> _state.update { it.copy(describesImages = can) } }
         }
         viewModelScope.launch {
             settings.copyProgress.collect { progress -> _state.update { it.copy(copyProgress = progress).withCopies() } }

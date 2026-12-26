@@ -129,6 +129,7 @@ const groups: Record<
     "source_mode_transition_publications",
     "source_mode_transitions",
     "source_stream_cleanups",
+    "source_content_passes",
     "source_sync_issues",
     "storage_cleanup_jobs",
     "storage_trim_job_cascades",

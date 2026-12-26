@@ -819,6 +819,8 @@ export const settings = {
   "settings.models.older.running": { one: "{seen} image vérifiée, {added} ajoutées", other: "{seen} images vérifiées, {added} ajoutées" },
   "settings.models.older.done": { one: "Terminé. {added} image ajoutée.", other: "Terminé. {added} images ajoutées." },
   "settings.models.older.failed": "Arrêt avant la fin. Ce qui a été récupéré est conservé.",
+  "settings.models.older.unreadable": { one: "{failed} image n’a pas pu être récupérée.", other: "{failed} images n’ont pas pu être récupérées." },
+  "settings.models.older.paused": "La source est en pause. Cela continuera à la reprise.",
   "settings.models.older.again": "Réessayer",
   "settings.models.older.stop": "Arrêter",
   "settings.models.older.stopAria": "Arrêter d’inclure les images plus anciennes de {source}",

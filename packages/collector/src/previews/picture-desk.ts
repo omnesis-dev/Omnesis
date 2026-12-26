@@ -202,6 +202,21 @@ export class PictureDesk implements SourcePictures {
     this.onThisPage.clear();
   }
 
+  /** The pictures kept on the page being read. */
+  pageDocuments(): string[] {
+    return [...this.onThisPage];
+  }
+
+  /** Whether this document's copy was made on an earlier page and still waits. */
+  waitsFromEarlierPage(externalId: string): boolean {
+    return this.held.has(externalId) && !this.onThisPage.has(externalId);
+  }
+
+  /** The documents whose copy the gateway could not take, waiting for the next sync. */
+  unsent(): string[] {
+    return [...this.held.values()].filter((held) => !held.offered).map((held) => held.externalId);
+  }
+
   close(): void {
     if (this.closed) return;
     // A decode cut short by an orderly stop says nothing about the picture.

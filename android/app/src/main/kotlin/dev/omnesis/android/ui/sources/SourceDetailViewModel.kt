@@ -14,11 +14,13 @@ import dev.omnesis.android.session.SessionManager
 import dev.omnesis.android.setup.notices.toNoticeUi
 import dev.omnesis.android.sources.SourceCatalog
 import dev.omnesis.android.transport.ResyncOffer
+import dev.omnesis.android.transport.client.resyncSourceContent
 import dev.omnesis.android.transport.client.resyncSourceMember
 import dev.omnesis.android.transport.client.sourceWatermark
 import dev.omnesis.android.transport.dto.DeviceRecord
 import dev.omnesis.android.transport.dto.IndexStats
 import dev.omnesis.android.transport.dto.InternalSource
+import dev.omnesis.android.transport.dto.ResyncContent
 import dev.omnesis.android.transport.dto.ResyncMode
 import dev.omnesis.android.transport.dto.SourceActionAnswer
 import dev.omnesis.android.transport.dto.SourceRecord
@@ -89,6 +91,8 @@ data class SourceDetailUi(
     val notices: List<NoticeUi> = emptyList(),
     /** What Resync can do for this source on the paired gateway. */
     val resync: ResyncOffer = ResyncOffer.Choice(ResyncMode.entries),
+    /** The kinds of content that can be read again alone, each with whether the source can narrow to it. */
+    val resyncContents: Map<ResyncContent, Boolean> = emptyMap(),
     /** Whether a resync from scratch says what it does to what the Brain built. */
     val resyncBrainNote: Boolean = false,
     /** The gateway serves this source's settings, so the Settings action is offered. */
@@ -296,6 +300,7 @@ class SourceDetailViewModel @Inject constructor(
             isInternal = snap.isInternal,
             notices = attributed.unattributed.toNoticeUi(),
             resync = resyncOfferFor(snap),
+            resyncContents = if (snap.isInternal) emptyMap() else snap.record.contentsToResync(),
             resyncBrainNote = resyncBrainNote(session.experimentalEnabled.value, session.lab.value),
             settingsAvailable = settingsAvailable,
             admin = admin,
@@ -430,16 +435,19 @@ class SourceDetailViewModel @Inject constructor(
     }
 
     /**
-     * Resync the source in [mode], through the requests its gateway understands ([resyncSteps]),
-     * or only what [deviceId] sent.
+     * Resync the source through the requests its gateway understands ([resyncSteps]), or only
+     * what one device sent, or only one kind of content.
      */
-    fun resync(mode: ResyncMode, deviceId: String? = null) = runAction(SourceDetailAction.Resync) {
+    fun resync(request: ResyncRequest) = runAction(SourceDetailAction.Resync) {
         val admin = session.requireSession().admin
-        val answer = if (deviceId != null) {
-            SourceActionAnswer.Resync(admin.resyncSourceMember(sourceId, deviceId, mode))
-        } else {
-            val offer = snapshot?.let(::resyncOfferFor) ?: ResyncOffer.Unavailable
-            admin.runResync(sourceId, resyncSteps(offer, mode))
+        val (mode, deviceId, content) = request
+        val answer = when {
+            content != null -> SourceActionAnswer.Resync(admin.resyncSourceContent(sourceId, content, deviceId))
+            deviceId != null -> SourceActionAnswer.Resync(admin.resyncSourceMember(sourceId, deviceId, mode))
+            else -> {
+                val offer = snapshot?.let(::resyncOfferFor) ?: ResyncOffer.Unavailable
+                admin.runResync(sourceId, resyncSteps(offer, mode))
+            }
         }
         answer?.let(SourceActionNote.Kind::Answered)
     }

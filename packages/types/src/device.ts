@@ -533,6 +533,15 @@ export interface DeviceCapability {
    * their document profile.
    */
   deviceCaptions?: Record<string, DeviceCaptionMark>;
+  /**
+   * What a resync of each hostable source type can be limited to, and whether
+   * this device reads that content alone. Announced at connect so the gateway
+   * can offer the scopes of a source whose host is offline. A device that does
+   * not announce it re-reads the whole source. Entries are
+   * `ResyncContentSupport`s as the device wrote them: a newer one may name a
+   * content or a note this build does not know.
+   */
+  resyncContents?: Record<string, { content: string; narrow: boolean; note?: string }[]>;
   /** Shared-row version contract advertised by source descriptors. */
   replicaVersionPolicies?: Record<string, "source-updated-at">;
   /** Member-scoped parameter names understood for each hostable source type. */

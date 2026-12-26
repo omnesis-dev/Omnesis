@@ -36,6 +36,8 @@ data class SourceRecord(
      * resync always wipes.
      */
     val resyncModes: List<String>? = null,
+    /** The kinds of content a resync in place can be limited to. Absent on a gateway that cannot limit one. */
+    val resyncContents: List<ResyncContentOffer> = emptyList(),
     val archived: Boolean = false,
     val archivedDevices: List<ArchivedSourceDevice> = emptyList(),
     /** Whether the source has any setting its settings screen can show. Null on a gateway that predates it. */
@@ -49,6 +51,13 @@ data class SourceRecord(
 ) {
     /** Whether [deviceId] contributes to this source, on gateways with and without membership. */
     fun hosts(deviceId: String): Boolean = !archived && (deviceId == this.deviceId || deviceId in members)
+
+    /** The kinds of content that can be read again on their own, in the order shown, each with whether the source can narrow to it. */
+    fun contentsToResync(): Map<ResyncContent, Boolean> {
+        if (ResyncMode.IN_PLACE.wire !in resyncModes.orEmpty()) return emptyMap()
+        val offers = resyncContents.associate { it.content to it.narrow }
+        return ResyncContent.entries.filter { it.wire in offers }.associateWith { offers.getValue(it.wire) }
+    }
 
     /** Every host, owner first, with compatibility for gateways that omit [members]. */
     fun hostDeviceIds(): List<String> = if (archived) emptyList() else (if (members.isEmpty()) listOf(deviceId) else members).distinct().filter(String::isNotBlank)
@@ -94,13 +103,12 @@ enum class ResyncMode(val wire: String) {
     FROM_SCRATCH("from-scratch"),
 }
 
-/** Request body for `POST /admin/sources/:id/resync` — a [ResyncMode.wire] value. */
+/**
+ * Request body for `POST /admin/sources/:id/resync` — a [ResyncMode.wire] value, limited to the
+ * part one device of a shared source sends, or to one [ResyncContent.wire] kind of content.
+ */
 @Serializable
-data class SourceResyncBody(val mode: String)
-
-/** A resync of the part of a shared source one device sends. */
-@Serializable
-data class SourceMemberResyncBody(val mode: String, val deviceId: String)
+data class SourceResyncBody(val mode: String, val deviceId: String? = null, val content: String? = null)
 
 /** Request body for `POST /admin/sources/:id/members` — the device joining the source. */
 @Serializable

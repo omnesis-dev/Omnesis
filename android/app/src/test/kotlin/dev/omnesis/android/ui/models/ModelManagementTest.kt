@@ -411,6 +411,17 @@ class ModelManagementTest {
         )
     }
 
+    /** The activate route refuses the model that describes pictures, and no local model sees them. */
+    @Test
+    fun aModelThatDescribesPicturesIsOnlyEverAssigned() {
+        fun recent(provider: String, id: String) = ModelManagement.recentPickerOption(
+            "image-captioner",
+            RecentModelEntry(id, provider, provider, id, apply = RecentModelApply("activate", catalogId = id, catalogRole = "agent")),
+        )
+        assertEquals(ModelManagement.Apply.Assign("anthropic/claude-example"), recent("anthropic", "anthropic/claude-example")?.apply)
+        assertNull(recent("local", "northstar-1b"))
+    }
+
     @Test
     fun recentPickerOptionSkipsIncompleteEntries() {
         // Missing apply payload details → null so the UI skips the row.

@@ -11,7 +11,13 @@
  */
 import { isAbsolute } from "node:path";
 import { z } from "zod";
-import { DEVICE_KINDS, DOCUMENT_ITEM_FLAGS, PERSON_ROLES, RESYNC_MODES } from "@omnesis/types";
+import {
+  DEVICE_KINDS,
+  DOCUMENT_ITEM_FLAGS,
+  PERSON_ROLES,
+  RESYNC_CONTENTS,
+  RESYNC_MODES,
+} from "@omnesis/types";
 import { DOCUMENT_FIELD_SEMANTICS } from "@omnesis/source-sdk";
 import { isSafeUrlCanonicalizerPattern } from "../../known-url-pattern-safety.js";
 import { accountDescriptorSchema } from "./account-descriptor.js";
@@ -335,10 +341,19 @@ export type SourceMemberConfigBody = z.infer<typeof sourceMemberConfigBody>;
 // a device: that member alone does. `mode` says whether anything is deleted
 // first. A caller that names none gets `from-scratch`: a client that sends
 // no mode tells its user the source will be wiped, so that is what it gets.
-export const sourceResyncBody = z.object({
-  deviceId: z.string().optional(),
-  mode: z.enum(RESYNC_MODES).optional(),
-});
+//
+// `content` limits an in-place resync to one kind of file. It is refused
+// without that mode: a wipe has nothing to do with one kind of file.
+export const sourceResyncBody = z
+  .object({
+    deviceId: z.string().optional(),
+    mode: z.enum(RESYNC_MODES).optional(),
+    content: z.enum(RESYNC_CONTENTS).optional(),
+  })
+  .refine((body) => body.content === undefined || body.mode === "in-place", {
+    path: ["mode"],
+    message: 'a resync limited to one content needs mode "in-place"',
+  });
 export type SourceResyncBody = z.infer<typeof sourceResyncBody>;
 
 // POST /admin/sync-now — a targeted, bounded sync of named sources or one type.

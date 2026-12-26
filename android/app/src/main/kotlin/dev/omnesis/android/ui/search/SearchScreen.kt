@@ -92,6 +92,7 @@ import dev.omnesis.android.ui.common.PullToRefresh
 import dev.omnesis.android.ui.document.DocumentPictureThumbnail
 import dev.omnesis.android.ui.document.MatchedByImageBadge
 import dev.omnesis.android.ui.document.MatchedPictureThumbnail
+import dev.omnesis.android.ui.document.PicturesFor
 import dev.omnesis.android.ui.document.docTypeLabel
 import dev.omnesis.android.ui.document.formatTimeAgo
 import dev.omnesis.android.ui.document.isFileLike
@@ -379,35 +380,38 @@ private fun ResultsList(
 ) {
     val facets = remember(items) { searchFacets(items) }
     val visibleContext = searchGraphPanelIds(items)
-    LazyColumn(
-        Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = OmSpacing.lg, vertical = OmSpacing.sm),
-    ) {
-        if (facets.isUseful) {
-            item(key = "search-facets") { SearchFacetRows(facets, catalog, onNarrow) }
-        }
-        itemsIndexed(items, key = { _, item -> item.documentId }) { idx, item ->
-            SearchResultRow(
-                item = if (item.documentId in visibleContext) item else item.copy(provenance = null),
-                catalog = catalog,
-                onClick = { onOpenDocument(item.documentId) },
-                onOpenDocument = onOpenDocument,
-                people = people[item.documentId],
-                onOpenPerson = onOpenPerson,
-                modifier = Modifier.testTag("search.result").padding(horizontal = OmSpacing.md, vertical = 10.dp),
-            )
-            if (idx < items.lastIndex) {
-                HorizontalDivider(
-                    thickness = 1.dp,
-                    color = OmTheme.colors.borderLight,
-                    modifier = Modifier.padding(start = 44.dp, end = OmSpacing.md),
-                )
+    val related = remember(items) { items.filter { it.documentId in visibleContext }.flatMapTo(mutableSetOf(), ::searchGraphDocumentIds) }
+    PicturesFor(related) {
+        LazyColumn(
+            Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(horizontal = OmSpacing.lg, vertical = OmSpacing.sm),
+        ) {
+            if (facets.isUseful) {
+                item(key = "search-facets") { SearchFacetRows(facets, catalog, onNarrow) }
             }
-        }
-        if (response != null) {
-            item {
-                Spacer(Modifier.height(OmSpacing.md))
-                SearchPipelineFooter(response)
+            itemsIndexed(items, key = { _, item -> item.documentId }) { idx, item ->
+                SearchResultRow(
+                    item = if (item.documentId in visibleContext) item else item.copy(provenance = null),
+                    catalog = catalog,
+                    onClick = { onOpenDocument(item.documentId) },
+                    onOpenDocument = onOpenDocument,
+                    people = people[item.documentId],
+                    onOpenPerson = onOpenPerson,
+                    modifier = Modifier.testTag("search.result").padding(horizontal = OmSpacing.md, vertical = 10.dp),
+                )
+                if (idx < items.lastIndex) {
+                    HorizontalDivider(
+                        thickness = 1.dp,
+                        color = OmTheme.colors.borderLight,
+                        modifier = Modifier.padding(start = 44.dp, end = OmSpacing.md),
+                    )
+                }
+            }
+            if (response != null) {
+                item {
+                    Spacer(Modifier.height(OmSpacing.md))
+                    SearchPipelineFooter(response)
+                }
             }
         }
     }

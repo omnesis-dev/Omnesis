@@ -158,6 +158,7 @@ export default defineProvider<ImapContext>({
       unitName: "emails",
       readsAttachments: true,
       documentPreviews: true,
+      contentPasses: [{ content: "pictures" }, { content: "pdfs" }],
       icon: genericImapIcon,
       contract: {
         outputRevision: 3,
@@ -206,6 +207,7 @@ export default defineProvider<ImapContext>({
         return Promise.resolve({
           icon: imapIconForHost(ctx.credentials.host),
           sync: (cursor, opts) => source.sync(validateImapEmailCursor(cursor), opts),
+          syncContent: (cursor, options) => source.syncContent(cursor, options),
           suspend: () => source.suspend(),
           resume: () => source.resume(),
           dispose: () => source.dispose(),

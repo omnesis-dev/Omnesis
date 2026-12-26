@@ -406,6 +406,7 @@ export default defineProvider<AppleContext>({
       unitName: "messages",
       catalogRank: 20,
       readsAttachments: true,
+      contentPasses: [{ content: "pictures" }, { content: "pdfs" }],
       // Voice clips are transcribed inline into the conversation rather than
       // emitted as separate attachment child-docs. iMessage only — the other
       // Apple sources are not conversation streams.
@@ -469,6 +470,8 @@ export default defineProvider<AppleContext>({
             probeReadAccess,
             probeLocalStores,
             sync: (cursor) => withVerifiedAppleAccount(sourceId, () => source.sync(cursor)),
+            syncContent: (cursor, options) =>
+              withVerifiedAppleAccount(sourceId, () => source.syncContent(cursor, options)),
             watchPaths: source.watchPaths,
             dispose: async () => source.dispose(),
           },

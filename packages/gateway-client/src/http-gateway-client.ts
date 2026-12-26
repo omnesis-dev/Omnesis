@@ -74,6 +74,7 @@ import type {
   PendingStructuredPage,
   DocumentPreviewUpload,
   DocumentPreviewUploadResult,
+  ContentPassProgress,
 } from "@omnesis/source-sdk";
 import type {
   DocumentInput,
@@ -82,6 +83,7 @@ import type {
   SourceId,
   SourceType,
   ProviderId,
+  ResyncContent,
 } from "@omnesis/types";
 import type {
   TranscriptionResult,
@@ -807,8 +809,11 @@ export class HttpGatewayClient implements GatewayClient {
       return { outcome: "transient", reason: toErrorMessage(err) };
     }
     if (res.ok) {
-      await res.body?.cancel().catch(() => {});
-      return { outcome: "stored" };
+      const body = (await res.json().catch(() => null)) as { storedAt?: unknown } | null;
+      return {
+        outcome: "stored",
+        ...(typeof body?.storedAt === "string" ? { storedAt: body.storedAt } : {}),
+      };
     }
     const code = await res
       .json()
@@ -1057,6 +1062,7 @@ export class HttpGatewayClient implements GatewayClient {
       hasMeta: data.hasMeta,
       initialInventory: data.initialInventory,
       wipeEpoch: data.wipeEpoch,
+      contentPasses: data.contentPasses,
     };
   }
 
@@ -1483,6 +1489,41 @@ export class HttpGatewayClient implements GatewayClient {
       sent += slice.length;
     }
     return { remaining: documents.slice(sent) };
+  }
+
+  async writeContentPassDocuments(args: {
+    providerId: ProviderId;
+    sourceId: SourceId;
+    documents: DocumentInput[];
+    documentTemporalProjections?: DocumentTemporalProjectionSpec[];
+    contentPass: { content: ResyncContent; requestedAt: string };
+    wipeEpoch?: number;
+    sourceVersion?: number;
+  }): Promise<{ written: string[]; refused?: UpsertWithCursorResponse }> {
+    const { documents, ...page } = args;
+    const written: string[] = [];
+    if (documents.length === 0) return { written };
+    for (const slice of pageDocumentSlices(documents, this.pageDocumentBytes)) {
+      const response = (await this.request("/documents/with-cursor", () => ({
+        method: "POST",
+        body: JSON.stringify({ ...page, documents: this.documentsForPeer(slice), hasMore: true }),
+      }))) as UpsertWithCursorResponse;
+      if (response.rejected || response.rejectedAsRemoved) return { written, refused: response };
+      written.push(...(response.written ?? []));
+    }
+    return { written };
+  }
+
+  async commitContentPass(
+    sourceId: SourceId,
+    content: ResyncContent,
+    progress: ContentPassProgress,
+  ): Promise<boolean> {
+    const answer = await this.request(
+      `/sync-state/${encodeURIComponent(sourceId)}/content-passes/${content}`,
+      { method: "POST", body: JSON.stringify(progress) },
+    );
+    return answer.live === true;
   }
 
   async listDocuments(

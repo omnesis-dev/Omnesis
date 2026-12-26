@@ -18,12 +18,16 @@ import {
   htmlToMarkdown,
   deriveAttachmentStableId,
   isTransientSyncError,
+  isFileOfContent,
+  toErrorMessage,
 } from "@omnesis/core";
 import {
   decodeBoundedBase64,
   readAttachmentWithPicture,
   withDescribedPictures,
 } from "@omnesis/source-sdk";
+import { isAboutOneItem, type GraphClient } from "./graph-client.js";
+import { FULL_SELECT } from "./outlook-types.js";
 import type {
   AttachmentInfo,
   AttachmentExtractionConfig,
@@ -36,8 +40,9 @@ import type {
   PersonMention,
   SourceId as SourceIdType,
   ProviderId as ProviderIdType,
+  ResyncContent,
 } from "@omnesis/types";
-import type { GraphClient } from "./graph-client.js";
+
 import type {
   GraphAttachment,
   GraphAttachmentListResponse,
@@ -100,6 +105,227 @@ export function computeRelevanceScore(msg: GraphMessage): number {
   return Math.max(0, Math.min(1, score));
 }
 
+/** An attachment that became a document. */
+interface OutlookAttachmentChild {
+  filename: string;
+  mimeType: string;
+  sizeBytes: number;
+}
+
+/** What the files of a message came to. */
+interface ReadAttachments {
+  /** What the message's text says of each. */
+  infos: AttachmentInfo[];
+  read: (OutlookAttachmentChild & { extractionResult: ExtractionResult })[];
+  /** Pictures that have a document though no text was read from them. */
+  described: OutlookAttachmentChild[];
+  /** Files that could not be had or read. */
+  failed: number;
+}
+
+/**
+ * Read the files of a message. Children are named after a file's name, size
+ * and type (`deriveAttachmentStableId`), which stay the same from one sync to
+ * the next; Graph's own attachment id serves only to ask for the file. With
+ * `copyOnly`, pictures are handed over for their small copy and no text is read.
+ */
+async function readAttachments(
+  msg: GraphMessage,
+  files: readonly GraphFileAttachment[],
+  deps: NormalizerDeps & { extractAttachment: AttachmentExtractFn },
+  copyOnly: boolean,
+): Promise<ReadAttachments> {
+  const infos: AttachmentInfo[] = [];
+  const read: ReadAttachments["read"] = [];
+  const described: ReadAttachments["described"] = [];
+  let failed = 0;
+  for (const att of files) {
+    // Recover the real type when the client sent a generic Content-Type
+    // (a .pkpass mislabeled application/octet-stream is the common case).
+    const contentType = resolveEffectiveMimeType(att.name, att.contentType);
+    const check = shouldExtractAttachment(contentType, att.size, deps.attachmentConfig);
+    if (!check.extract) {
+      failed++;
+      infos.push({
+        filename: att.name,
+        mimeType: contentType,
+        size: att.size,
+        extracted: false,
+        reason: check.reason,
+      });
+      continue;
+    }
+
+    try {
+      const data = decodeBoundedBase64(att.contentBytes, deps.attachmentConfig.maxSizeBytes);
+      if (!data) {
+        failed++;
+        infos.push({
+          filename: att.name,
+          mimeType: contentType,
+          size: att.size,
+          extracted: false,
+          reason: "too-large",
+        });
+        continue;
+      }
+      // A picture's own document has the id of the first file with its
+      // name, size and type; a twin that held text takes it instead.
+      const attachmentId = deriveAttachmentStableId(att.name, att.size, contentType);
+      const { result, describe } = await readAttachmentWithPicture(
+        { extractAttachment: deps.extractAttachment, pictures: deps.pictures },
+        {
+          externalId: attachmentDocumentIds(msg.id, attachmentId)[0]!,
+          data,
+          mimeType: contentType,
+          maxTextLength: deps.attachmentConfig.maxTextLength,
+          copyOnly,
+          inline: isShownInline(
+            att.contentId ?? undefined,
+            msg.body?.contentType === "html" ? msg.body.content : undefined,
+          ),
+        },
+      );
+      if (describe) {
+        described.push({
+          filename: att.name,
+          mimeType: contentType,
+          sizeBytes: att.size,
+        });
+      }
+
+      if (result?.noText) {
+        infos.push({
+          filename: att.name,
+          mimeType: contentType,
+          size: att.size,
+          extracted: false,
+          reason: "no-text",
+          ...(describe ? { attachmentId } : {}),
+        });
+      } else if (result) {
+        infos.push({
+          filename: att.name,
+          mimeType: contentType,
+          size: att.size,
+          extracted: true,
+        });
+        read.push({
+          filename: att.name,
+          extractionResult: result,
+          mimeType: contentType,
+          sizeBytes: att.size,
+        });
+      } else {
+        if (!copyOnly) failed++;
+        infos.push({
+          filename: att.name,
+          mimeType: contentType,
+          size: att.size,
+          extracted: false,
+          reason: "extraction-failed",
+          ...(describe ? { attachmentId } : {}),
+        });
+      }
+    } catch (err) {
+      // Transient extraction-backend blip → fail the page so it retries,
+      // rather than recording a permanent extraction failure and advancing
+      // the cursor past a file that would extract cleanly later.
+      if (isTransientSyncError(err)) throw err;
+      failed++;
+      log.warn(
+        `Failed to extract attachment ${att.name} from ${msg.id}: ${err instanceof Error ? err.message : String(err)}`,
+      );
+      infos.push({
+        filename: att.name,
+        mimeType: contentType,
+        size: att.size,
+        extracted: false,
+        reason: "extraction-failed",
+      });
+    }
+  }
+  return { infos, read, described, failed };
+}
+
+/** The documents of a message's attachments, hanging under the message's own. */
+function attachmentDocuments(
+  emailDoc: DocumentInput,
+  { read, described }: Pick<ReadAttachments, "read" | "described">,
+): DocumentInput[] {
+  const documents: DocumentInput[] = [];
+  const seqByBase = new Map<string, number>();
+  for (const { filename, extractionResult, mimeType, sizeBytes } of read) {
+    const baseId = deriveAttachmentStableId(filename, sizeBytes, mimeType);
+    const seq = seqByBase.get(baseId) ?? 0;
+    seqByBase.set(baseId, seq + 1);
+    documents.push(
+      ...buildAttachmentDocuments(emailDoc, filename, extractionResult, {
+        mimeType,
+        sizeBytes,
+        seq,
+      }),
+    );
+  }
+  return withDescribedPictures(
+    documents,
+    described.map(({ filename, ...meta }) =>
+      buildMediaAttachmentDocument(emailDoc, filename, {
+        ...meta,
+        description: describeMessagePicture(emailDoc),
+      }),
+    ),
+  );
+}
+
+/** The names, types and sizes of a message's files, without their bytes. */
+const ATTACHMENT_LIST_SELECT = "id,name,contentType,size";
+
+/**
+ * The attachments of one kind that message `id` carries, as documents, with
+ * how many there were and how many could not be read. The message is read, and
+ * a file downloaded, only when the list of its files names one of that kind.
+ */
+export async function readAttachmentsOfContent(
+  id: string,
+  content: ResyncContent,
+  deps: NormalizerDeps & { extractAttachment: AttachmentExtractFn },
+): Promise<{ documents: DocumentInput[]; seen: number; failed: number }> {
+  const listed = await deps.graph.get<GraphAttachmentListResponse>(
+    `/me/messages/${id}/attachments?$select=${ATTACHMENT_LIST_SELECT}`,
+  );
+  const wanted = listed.value
+    .filter(isFileAttachment)
+    .filter((att) => isFileOfContent(resolveEffectiveMimeType(att.name, att.contentType), content));
+  if (wanted.length === 0) return { documents: [], seen: 0, failed: 0 };
+  const files: GraphFileAttachment[] = [];
+  for (const att of wanted) {
+    const mimeType = resolveEffectiveMimeType(att.name, att.contentType);
+    if (!shouldExtractAttachment(mimeType, att.size, deps.attachmentConfig).extract) continue;
+    try {
+      files.push(
+        await deps.graph.get<GraphFileAttachment>(`/me/messages/${id}/attachments/${att.id}`),
+      );
+    } catch (err) {
+      if (!isAboutOneItem(err)) throw err;
+      log.debug(`Attachment ${att.name} of ${id} cannot be had: ${toErrorMessage(err)}`);
+    }
+  }
+  const seen = wanted.length;
+  if (files.length === 0) return { documents: [], seen, failed: seen };
+  const msg = await deps.graph.get<GraphMessage>(`/me/messages/${id}?$select=${FULL_SELECT}`);
+  if (msg.isDraft || !msg.receivedDateTime) return { documents: [], seen: 0, failed: 0 };
+  const read = await readAttachments(msg, files, deps, content === "pictures");
+  return {
+    documents: attachmentDocuments(
+      emailDocument(msg, msg.receivedDateTime, read.infos, deps),
+      read,
+    ),
+    seen,
+    failed: seen - files.length + read.failed,
+  };
+}
+
 export async function normalizeMessage(
   msg: GraphMessage,
   deps: NormalizerDeps,
@@ -111,6 +337,53 @@ export async function normalizeMessage(
     return [];
   }
 
+  const attachmentInfos: AttachmentInfo[] = [];
+  let attachments: Pick<ReadAttachments, "read" | "described"> = { read: [], described: [] };
+  const { extractAttachment } = deps;
+  if (deps.attachmentConfig.enabled && extractAttachment && msg.hasAttachments) {
+    try {
+      const { files, references } = await fetchAttachments(deps.graph, msg.id);
+
+      // referenceAttachments — OneDrive / SharePoint links. No bytes to
+      // extract; surface as link metadata so the user sees them and so the
+      // link graph can resolve them once the OneDrive source ships.
+      for (const ref of references) {
+        attachmentInfos.push({
+          filename: ref.name,
+          // Reference attachments often omit contentType — fall back to a
+          // sensible placeholder so the panel still has something to render.
+          mimeType: ref.contentType ?? "application/x-onedrive-reference",
+          size: ref.size ?? null,
+          extracted: false,
+          reason: "reference-only",
+          url: ref.sourceUrl,
+        });
+      }
+
+      const read = await readAttachments(msg, files, { ...deps, extractAttachment }, false);
+      attachmentInfos.push(...read.infos);
+      attachments = read;
+    } catch (err) {
+      // Don't let this guard swallow a transient extraction blip: the page
+      // fails and retries.
+      if (isTransientSyncError(err)) throw err;
+      log.warn(
+        `Failed to fetch attachments for ${msg.id}: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+  }
+
+  const emailDoc = emailDocument(msg, msg.receivedDateTime, attachmentInfos, deps);
+  return [emailDoc, ...attachmentDocuments(emailDoc, attachments)];
+}
+
+/** A message as its own document, saying what became of its attachments. */
+function emailDocument(
+  msg: GraphMessage,
+  receivedAt: string,
+  attachmentInfos: AttachmentInfo[],
+  deps: Pick<NormalizerDeps, "providerId" | "sourceId">,
+): DocumentInput {
   const subject = msg.subject || "(no subject)";
 
   let body: string;
@@ -176,161 +449,13 @@ export async function normalizeMessage(
 
   const relevanceScore = computeRelevanceScore(msg);
 
-  const attachmentInfos: AttachmentInfo[] = [];
-  // Note: no attachmentId field — child externalId derives from
-  // (filename, size, mimeType, seq) via deriveAttachmentStableId, which is
-  // stable across re-syncs. Outlook's Graph attachment id is only
-  // used inside fetchAttachments above for the GET call.
-  const attachmentDocs: {
-    filename: string;
-    extractionResult: ExtractionResult;
-    mimeType: string;
-    sizeBytes: number;
-  }[] = [];
-  // Pictures that have a document though no text was read from them.
-  const describedPictures: Omit<(typeof attachmentDocs)[number], "extractionResult">[] = [];
-
-  if (deps.attachmentConfig.enabled && deps.extractAttachment && msg.hasAttachments) {
-    try {
-      const { files: fileAttachments, references: referenceAttachments } = await fetchAttachments(
-        deps.graph,
-        msg.id,
-      );
-
-      // referenceAttachments — OneDrive / SharePoint links. No bytes to
-      // extract; surface as link metadata so the user sees them and so the
-      // link graph can resolve them once the OneDrive source ships.
-      for (const ref of referenceAttachments) {
-        attachmentInfos.push({
-          filename: ref.name,
-          // Reference attachments often omit contentType — fall back to a
-          // sensible placeholder so the panel still has something to render.
-          mimeType: ref.contentType ?? "application/x-onedrive-reference",
-          size: ref.size ?? null,
-          extracted: false,
-          reason: "reference-only",
-          url: ref.sourceUrl,
-        });
-      }
-
-      for (const att of fileAttachments) {
-        // Recover the real type when the client sent a generic Content-Type
-        // (a .pkpass mislabeled application/octet-stream is the common case).
-        const contentType = resolveEffectiveMimeType(att.name, att.contentType);
-        const check = shouldExtractAttachment(contentType, att.size, deps.attachmentConfig);
-        if (!check.extract) {
-          attachmentInfos.push({
-            filename: att.name,
-            mimeType: contentType,
-            size: att.size,
-            extracted: false,
-            reason: check.reason,
-          });
-          continue;
-        }
-
-        try {
-          const data = decodeBoundedBase64(att.contentBytes, deps.attachmentConfig.maxSizeBytes);
-          if (!data) {
-            attachmentInfos.push({
-              filename: att.name,
-              mimeType: contentType,
-              size: att.size,
-              extracted: false,
-              reason: "too-large",
-            });
-            continue;
-          }
-          // A picture's own document has the id of the first file with its
-          // name, size and type; a twin that held text takes it instead.
-          const attachmentId = deriveAttachmentStableId(att.name, att.size, contentType);
-          const { result, describe } = await readAttachmentWithPicture(
-            { extractAttachment: deps.extractAttachment, pictures: deps.pictures },
-            {
-              externalId: attachmentDocumentIds(msg.id, attachmentId)[0]!,
-              data,
-              mimeType: contentType,
-              maxTextLength: deps.attachmentConfig.maxTextLength,
-              inline: isShownInline(
-                att.contentId ?? undefined,
-                msg.body?.contentType === "html" ? msg.body.content : undefined,
-              ),
-            },
-          );
-          if (describe) {
-            describedPictures.push({
-              filename: att.name,
-              mimeType: contentType,
-              sizeBytes: att.size,
-            });
-          }
-
-          if (result?.noText) {
-            attachmentInfos.push({
-              filename: att.name,
-              mimeType: contentType,
-              size: att.size,
-              extracted: false,
-              reason: "no-text",
-              ...(describe ? { attachmentId } : {}),
-            });
-          } else if (result) {
-            attachmentInfos.push({
-              filename: att.name,
-              mimeType: contentType,
-              size: att.size,
-              extracted: true,
-            });
-            attachmentDocs.push({
-              filename: att.name,
-              extractionResult: result,
-              mimeType: contentType,
-              sizeBytes: att.size,
-            });
-          } else {
-            attachmentInfos.push({
-              filename: att.name,
-              mimeType: contentType,
-              size: att.size,
-              extracted: false,
-              reason: "extraction-failed",
-              ...(describe ? { attachmentId } : {}),
-            });
-          }
-        } catch (err) {
-          // Transient extraction-backend blip → fail the page so it retries,
-          // rather than recording a permanent extraction failure and advancing
-          // the cursor past a file that would extract cleanly later.
-          if (isTransientSyncError(err)) throw err;
-          log.warn(
-            `Failed to extract attachment ${att.name} from ${msg.id}: ${err instanceof Error ? err.message : String(err)}`,
-          );
-          attachmentInfos.push({
-            filename: att.name,
-            mimeType: contentType,
-            size: att.size,
-            extracted: false,
-            reason: "extraction-failed",
-          });
-        }
-      }
-    } catch (err) {
-      // Don't let the outer attachment-fetch guard swallow a transient
-      // extraction blip re-thrown from the inner loop above.
-      if (isTransientSyncError(err)) throw err;
-      log.warn(
-        `Failed to fetch attachments for ${msg.id}: ${err instanceof Error ? err.message : String(err)}`,
-      );
-    }
-  }
-
   let content = [
     `# ${subject}`,
     "",
     from ? `**From:** ${from.name ? `${from.name} <${from.address}>` : from.address}` : "",
     toRecips.length ? `**To:** ${toRecips.map(formatRecipient).join(", ")}` : "",
     ccRecips.length ? `**Cc:** ${ccRecips.map(formatRecipient).join(", ")}` : "",
-    `**Date:** ${msg.receivedDateTime}`,
+    `**Date:** ${receivedAt}`,
     "",
     "---",
     "",
@@ -345,7 +470,7 @@ export async function normalizeMessage(
 
   const contentHash = computeContentHash(content);
 
-  const emailDoc: DocumentInput = {
+  return {
     providerId: deps.providerId,
     sourceId: deps.sourceId,
     externalId: msg.id,
@@ -363,6 +488,8 @@ export async function normalizeMessage(
       documentType: "email",
       relevanceScore,
       people,
+      // A listing without its body: the headers alone, until it is fetched.
+      ...(msg.body ? {} : { contentState: "pending" as const }),
       extra: {
         threadId: msg.conversationId,
         conversationId: msg.conversationId,
@@ -377,30 +504,7 @@ export async function normalizeMessage(
         ...(attachmentInfos.length > 0 ? { attachments: attachmentInfos } : {}),
       },
     },
-    sourceCreatedAt: msg.receivedDateTime,
-    sourceUpdatedAt: msg.lastModifiedDateTime ?? msg.receivedDateTime,
+    sourceCreatedAt: receivedAt,
+    sourceUpdatedAt: msg.lastModifiedDateTime ?? receivedAt,
   };
-
-  const result: DocumentInput[] = [];
-  const seqByBase = new Map<string, number>();
-  for (const pending of attachmentDocs) {
-    const baseId = deriveAttachmentStableId(pending.filename, pending.sizeBytes, pending.mimeType);
-    const seq = seqByBase.get(baseId) ?? 0;
-    seqByBase.set(baseId, seq + 1);
-    result.push(
-      ...buildAttachmentDocuments(emailDoc, pending.filename, pending.extractionResult, {
-        mimeType: pending.mimeType,
-        sizeBytes: pending.sizeBytes,
-        seq,
-      }),
-    );
-  }
-
-  const described = describedPictures.map(({ filename, ...meta }) =>
-    buildMediaAttachmentDocument(emailDoc, filename, {
-      ...meta,
-      description: describeMessagePicture(emailDoc),
-    }),
-  );
-  return [emailDoc, ...withDescribedPictures(result, described)];
 }

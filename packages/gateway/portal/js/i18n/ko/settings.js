@@ -811,6 +811,8 @@ export const settings = {
   "settings.models.older.running": { other: "이미지 {seen}개 확인, {added}개 추가" },
   "settings.models.older.done": { other: "완료했습니다. 이미지 {added}개를 추가했습니다." },
   "settings.models.older.failed": "끝나기 전에 중단되었습니다. 이미 가져온 것은 그대로 남습니다.",
+  "settings.models.older.unreadable": { other: "이미지 {failed}개를 가져오지 못했습니다." },
+  "settings.models.older.paused": "소스가 일시중지되었습니다. 재개하면 계속됩니다.",
   "settings.models.older.again": "다시 시도",
   "settings.models.older.stop": "중지",
   "settings.models.older.stopAria": "{source}의 이전 이미지 포함 중지",

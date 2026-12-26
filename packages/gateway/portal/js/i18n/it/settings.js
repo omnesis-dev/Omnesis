@@ -828,6 +828,8 @@ export const settings = {
   "settings.models.older.running": { one: "{seen} immagine controllata, {added} aggiunte", other: "{seen} immagini controllate, {added} aggiunte" },
   "settings.models.older.done": { one: "Fatto. {added} immagine aggiunta.", other: "Fatto. {added} immagini aggiunte." },
   "settings.models.older.failed": "Si è fermato prima della fine. Quanto recuperato resta.",
+  "settings.models.older.unreadable": { one: "Non è stato possibile recuperare {failed} immagine.", other: "Non è stato possibile recuperare {failed} immagini." },
+  "settings.models.older.paused": "La sorgente è in pausa. Riprende quando la riattivi.",
   "settings.models.older.again": "Riprova",
   "settings.models.older.stop": "Interrompi",
   "settings.models.older.stopAria": "Interrompi l’inclusione delle immagini precedenti di {source}",

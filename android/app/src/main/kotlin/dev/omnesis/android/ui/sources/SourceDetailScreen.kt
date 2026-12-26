@@ -173,7 +173,7 @@ fun SourceDetailContent(
     onOpenSourceSettings: () -> Unit = {},
     onSyncNow: () -> Unit = {},
     onTogglePause: () -> Unit = {},
-    onResync: (ResyncMode, deviceId: String?) -> Unit = { _, _ -> },
+    onResync: (ResyncRequest) -> Unit = {},
     onChangeHost: (HostChange, deviceId: String) -> Unit = { _, _ -> },
     onImportHistory: () -> Unit = {},
     importRunning: Boolean = false,
@@ -288,7 +288,7 @@ private fun DetailBody(
     onOpenSourceSettings: () -> Unit,
     onSyncNow: () -> Unit,
     onTogglePause: () -> Unit,
-    onResync: (ResyncMode, deviceId: String?) -> Unit,
+    onResync: (ResyncRequest) -> Unit,
     onChangeHost: (HostChange, deviceId: String) -> Unit,
     onImportHistory: () -> Unit,
     importRunning: Boolean,
@@ -411,15 +411,16 @@ private fun DetailBody(
                 sourceName = detail.label,
                 offer = offer,
                 brainNote = detail.resyncBrainNote,
-                onConfirm = { mode, deviceId -> resyncing = false; onResync(mode, deviceId) },
+                onConfirm = { resyncing = false; onResync(it) },
                 onDismiss = { resyncing = false },
                 members = ResyncMembers(detail.admin.members, detail.admin.memberModes),
+                contents = detail.resyncContents,
             )
             ResyncOffer.WipeOnly -> ConfirmDialog(
                 title = ResyncCopy.WIPE_ONLY_TITLE,
                 body = ResyncCopy.WIPE_ONLY_BODY,
                 confirmLabel = ResyncCopy.WIPE_ONLY_CONFIRM,
-                onConfirm = { resyncing = false; onResync(ResyncMode.FROM_SCRATCH, null) },
+                onConfirm = { resyncing = false; onResync(ResyncRequest(ResyncMode.FROM_SCRATCH)) },
                 onDismiss = { resyncing = false },
             )
             ResyncOffer.Unavailable -> Unit

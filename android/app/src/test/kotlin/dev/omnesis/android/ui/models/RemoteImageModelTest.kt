@@ -75,7 +75,7 @@ class RemoteImageModelTest {
     fun a_model_elsewhere_is_assigned_only_after_a_yes() {
         show("northstar")
         compose.onNodeWithTag("model-option-northstar/embed-3").performScrollTo().performClick()
-        compose.onNodeWithText("Send small copies of your images to api.northstar.example?").assertIsDisplayed()
+        compose.onNodeWithText("Send small copies of your pictures to api.northstar.example?").assertIsDisplayed()
         compose.onNodeWithText("Cancel").performClick()
         compose.waitForIdle()
         assertTrue(picked.isEmpty())

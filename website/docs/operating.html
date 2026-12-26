@@ -1063,11 +1063,12 @@ omnesis storage cancel JOB_ID --yes</pre>
           Sources connected before the gateway kept small copies hold older pictures without one.
           <strong>Older pictures</strong> on the same page lists them:
           <strong>Include older pictures</strong> fetches the pictures of that source again and adds
-          what is missing, with its progress and a <strong>Stop</strong> button. Nothing is deleted,
-          and what can no longer be fetched keeps what Omnesis already read from it. Where a source
-          cannot fetch only its pictures, the whole source is read again, and the page says so
-          first. Phone photos catch up by themselves once
-          <a href="apps#photo-copies">Find photos by what they show</a> is on.
+          what is missing, with its progress and a <strong>Stop</strong> button. A stopped source is
+          offered again, and one with pictures that could not be fetched says how many and can be
+          tried again. Nothing is deleted, and what can no longer be fetched keeps what Omnesis
+          already read from it. Where a source cannot fetch only its pictures, the whole source is
+          read again, and the page says so first; such a read cannot be stopped. Phone photos catch
+          up by themselves once <a href="apps#photo-copies">Find photos by what they show</a> is on.
         </p>
         <p>
           <code>search.image.weight</code> sets how much picture matches count beside text matches:
@@ -2215,7 +2216,9 @@ omnesis storage cancel JOB_ID --yes</pre>
           <code>omnesis sources reauth &lt;provider&gt;:&lt;account&gt;</code> signs an account in
           again, and <code>omnesis sources resync &lt;id&gt;</code> reads a source again from the
           start: in place by default, which deletes nothing, or with <code>--from-scratch</code>,
-          which deletes the source's data first.
+          which deletes the source's data first. <code>--only pictures</code> or
+          <code>--only pdfs</code>
+          <a href="sources#resync-one-kind">reads just those files again</a>.
           <code>omnesis sources legacy-rows &lt;id&gt;</code> lists, claims or drops the rows of a
           shared analytics table that no account has claimed. Pages captured by the browser
           extension cannot be resynced, because nothing holds their past copies to fetch again. See

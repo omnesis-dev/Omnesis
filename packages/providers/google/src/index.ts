@@ -173,6 +173,7 @@ export default defineProvider<GoogleContext>({
       catalogRank: 10,
       readsAttachments: true,
       documentPreviews: true,
+      contentPasses: [{ content: "pictures" }, { content: "pdfs" }],
       urlPatterns: [{ regex: "mail\\.google\\.com/mail/.*#[^/]*/([a-f0-9]+)$" }],
       // Gmail's web app — already ingested here, so the browser-capture
       // source skips it rather than double-capturing the inbox UI.
@@ -267,7 +268,11 @@ export default defineProvider<GoogleContext>({
           configDir: host?.configDir,
         });
         return withFilterLists(
-          { supportsMembershipInventory: true, sync: (cursor, opts) => source.sync(cursor, opts) },
+          {
+            supportsMembershipInventory: true,
+            sync: (cursor, opts) => source.sync(cursor, opts),
+            syncContent: (cursor, options) => source.syncContent(cursor, options),
+          },
           { [GMAIL_LABELS_FIELD]: () => source.listLabels() },
         );
       },
@@ -328,6 +333,7 @@ export default defineProvider<GoogleContext>({
       catalogRank: 70,
       readsAttachments: true,
       documentPreviews: true,
+      contentPasses: [{ content: "pictures" }, { content: "pdfs" }],
       urlPatterns: [
         { regex: "docs\\.google\\.com/(?:document|spreadsheets|presentation)/d/([^/]+)" },
         { regex: "drive\\.google\\.com/file/d/([^/]+)" },
@@ -387,7 +393,11 @@ export default defineProvider<GoogleContext>({
           now: host ? () => host.now().getTime() : undefined,
         });
         return withFilterLists(
-          { supportsMembershipInventory: true, sync: (cursor, opts) => source.sync(cursor, opts) },
+          {
+            supportsMembershipInventory: true,
+            sync: (cursor, opts) => source.sync(cursor, opts),
+            syncContent: (cursor, options) => source.syncContent(cursor, options),
+          },
           { [DRIVE_FOLDERS_FIELD]: ({ signal }) => source.listFolders(signal) },
         );
       },

@@ -16,6 +16,8 @@ import type {
   ProviderId,
   FilterListPublication,
   FilterListReceipt,
+  PendingContentPass,
+  ResyncContent,
 } from "@omnesis/types";
 import type { SourceWatermark, SyncCursor } from "./source.js";
 import type { PendingStructuredPage, PrepareStructuredPage } from "./pending-source-page.js";
@@ -227,6 +229,20 @@ export interface SyncState {
    * sync that began before a later wipe. Absent on older gateways.
    */
   wipeEpoch?: number;
+  /** The content passes this collector has to run; absent when there are none. */
+  contentPasses?: PendingContentPass[];
+}
+
+/** What a page of a content pass changed, sent once its documents and copies are stored. */
+export interface ContentPassProgress {
+  requestedAt: string;
+  wipeEpoch?: number;
+  outcome: "running" | "done" | "failed";
+  /** Where the pass is now; omitted when it did not move. */
+  cursor?: SyncCursor;
+  seen: number;
+  added: number;
+  failed: number;
 }
 
 /**
@@ -339,7 +355,9 @@ export interface UpsertWithCursorResponse {
   /** True when a newer sync attempt or wipe revoked this page's write authority. */
   rejected?: true;
   /** A lease handover, stale inventory or changed factory parameters refused the page. */
-  reason?: "lease" | "inventory" | "parameters";
+  reason?: "lease" | "inventory" | "parameters" | "content-pass";
+  /** For documents of a content pass: the ids stored. The gateway already held the others, or not their item. */
+  written?: string[];
   /** The device holding the lease when `reason` is `lease`. */
   holder?: string;
   /** True when durable source removal refused this page. */
@@ -493,7 +511,8 @@ export interface DocumentPreviewUpload {
 /**
  * How the gateway answered a preview upload.
  *
- * - `stored`: kept.
+ * - `stored`: kept. `storedAt` is since when the gateway has this very image;
+ *   an older gateway does not say.
  * - `not-found`: the gateway has no such document.
  * - `unsupported`: this gateway keeps no previews for the source — an older
  *   gateway without the route, one without its preview store, or a source
@@ -506,7 +525,7 @@ export interface DocumentPreviewUpload {
  *   `retryAfterMs` when the gateway named a wait.
  */
 export type DocumentPreviewUploadResult =
-  | { outcome: "stored" }
+  | { outcome: "stored"; storedAt?: string }
   | { outcome: "not-found" }
   | { outcome: "unsupported"; code?: string }
   | { outcome: "refused"; status: number; code?: string }
@@ -930,6 +949,29 @@ export interface GatewayClient {
     wipeEpoch?: number;
     sourceVersion?: number;
   }): Promise<{ remaining: DocumentInput[]; refused?: UpsertWithCursorResponse }>;
+
+  /**
+   * Store the documents of a content pass's page, in as many requests as they
+   * need. The gateway keeps what it holds unless a document says more, so
+   * `written` names only what the pass added. Refused, with the gateway's
+   * answer in `refused`, once the pass was stopped or a newer sync began.
+   */
+  writeContentPassDocuments?(args: {
+    providerId: ProviderId;
+    sourceId: SourceId;
+    documents: DocumentInput[];
+    documentTemporalProjections?: DocumentTemporalProjectionSpec[];
+    contentPass: { content: ResyncContent; requestedAt: string };
+    wipeEpoch?: number;
+    sourceVersion?: number;
+  }): Promise<{ written: string[]; refused?: UpsertWithCursorResponse }>;
+
+  /** Move a content pass past a page; false when it is no longer this run's to advance. */
+  commitContentPass?(
+    sourceId: SourceId,
+    content: ResyncContent,
+    progress: ContentPassProgress,
+  ): Promise<boolean>;
 
   /** List documents with filtering and pagination. The wire envelope is
    *  the canonical `Page<T>` — the implementation re-shapes

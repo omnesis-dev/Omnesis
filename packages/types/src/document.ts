@@ -377,6 +377,19 @@ export function boundedSelfAuthoredText(
 }
 
 /**
+ * What a version of a document holds when it is not its item's full content,
+ * from least to most:
+ *
+ * - `pending`: the content is still to be fetched, and only what a listing
+ *   said is here. It never replaces anything that was read.
+ * - `description`: nothing was read from the file, and the body is a line the
+ *   source wrote about it.
+ * - `partial`: some of the content could not be read this time, such as the
+ *   scanned pages of a PDF while no OCR model answers.
+ */
+export type DocumentContentState = "pending" | "description" | "partial";
+
+/**
  * Metadata attached to a document. Common fields are typed;
  * source-specific fields go in `extra`.
  */
@@ -478,6 +491,15 @@ export interface DocumentMetadata {
    * caption-less, label-less photo). Omitted (never `false`) otherwise.
    */
   lowSignal?: boolean;
+
+  /**
+   * How much of the item's content this version holds, when it is less than
+   * all of it: see {@link DocumentContentState}. Omitted for a full reading.
+   * The gateway never replaces a stored reading with a weaker one of the same
+   * version of the item, so a source sets this whenever it reads less than
+   * the item holds.
+   */
+  contentState?: DocumentContentState;
 
   /**
    * The document is content the user explicitly addressed to the assistant

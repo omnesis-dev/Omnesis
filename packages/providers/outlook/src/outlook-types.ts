@@ -179,6 +179,14 @@ export interface OutlookEmailCursor extends SyncCursor {
   pendingIncrementalFolderIds?: string[];
 }
 
+/** Where a resync limited to some content stands. */
+export interface OutlookContentCursor {
+  /** Folders still to read, the one being read first. */
+  folderIds: string[];
+  /** Graph's link to the next page of the first folder; absent at its start. */
+  pageLink?: string;
+}
+
 export interface OutlookEmailSourceOptions {
   attachmentConfig?: AttachmentExtractionConfig;
   extractAttachment?: AttachmentExtractFn;

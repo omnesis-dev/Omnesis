@@ -83,6 +83,9 @@ data class StatusSnapshot(
     /** Searching pictures by what they show. Absent on a gateway that keeps no small copies for it. */
     @Serializable(with = ImageSearchStatusSerializer::class)
     val imageSearch: ImageSearchStatus? = null,
+    /** Describing pictures in words. Absent on a gateway that cannot. */
+    @Serializable(with = ImageCaptionsStatusSerializer::class)
+    val imageCaptions: ImageCaptionsStatus? = null,
 ) {
     /** The gateway runs its own Tailscale device and admits devices through it. Absent or unreadable is false. */
     val tailscaleEmbed: Boolean

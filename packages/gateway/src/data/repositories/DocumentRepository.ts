@@ -46,6 +46,8 @@ import { sourceFilterIndexingActive } from "../../access/filter-indexing.js";
 import { reviewBrainArtifactsForDeletedDocs } from "../../brain/source-deletion-review.js";
 import { recordDocumentDeletions } from "../document-deletions.js";
 import { sourcePrefixPredicate } from "../source-addressing.js";
+import { advanceWholeContentPasses, clearContentPasses } from "./SourceContentPassRepository.js";
+import { splitByStoredParent } from "../content-pass-admission.js";
 import { getPendingSourcePage } from "./PendingSourcePageRepository.js";
 import {
   clearClaimsForExternalIds,
@@ -98,6 +100,7 @@ import {
   type ContinuationBase,
   type PreparedDocumentItems,
 } from "../document-items.js";
+import { refreshStoredReading, strongerStoredReading } from "../document-content-state.js";
 import {
   continuationDeclaresWhole,
   documentContinuationProblem,
@@ -469,6 +472,12 @@ export function upsertDocuments(
   const tombstoned = filterTombstonedDocuments(db, documents, options.streams);
   const suppressedDocuments = tombstoned.suppressed;
   documents = filterRemovedSourceDocuments(db, tombstoned.kept);
+  const ignoredReplicaDocuments: Array<{ sourceId: string; externalId: string }> = [];
+  if (options.requireStoredParents) {
+    const { kept, orphaned } = splitByStoredParent(db, documents, options.streams);
+    documents = kept;
+    ignoredReplicaDocuments.push(...orphaned, ...suppressedDocuments);
+  }
   // Resolve active deletion authority at commit time: an ingest request may
   // have passed its reader-side cutoff before the user started a trim.
   const trimCutoffs = new Map<string, string | null>();
@@ -676,7 +685,6 @@ export function upsertDocuments(
 
   let absencePlanScope = options.absencePlanScope;
   let absencePlanInvalidated = false;
-  const ignoredReplicaDocuments: Array<{ sourceId: string; externalId: string }> = [];
   let acceptedDocumentCount = 0;
   const stalePartCascades: AbsenceCascade[] = [];
   const itemDeclarationChanges: string[] = [];
@@ -736,6 +744,30 @@ export function upsertDocuments(
           Date.now(),
           sourceVersion,
         );
+      }
+      // An item whose reading is set aside is still there: it counts as read
+      // for everything below that asks what this page named.
+      const stronger = strongerStoredReading(db, doc, streamId);
+      if (stronger) {
+        const refreshed = refreshStoredReading(db, stronger, {
+          document: doc,
+          partitionKey: doc.partitionKey ?? "",
+          sourceUrl,
+          sourceVersion,
+          now,
+          updateDetails: options.replicaVersionPolicies?.[doc.sourceId] !== "source-updated-at",
+        });
+        for (const row of refreshed) {
+          if (filterIndexing) queueVersionChangeStmt.run(row.id);
+          filterRecords.push({
+            ...row,
+            providerId: doc.providerId,
+            sourceId: doc.sourceId,
+            streamId,
+          });
+        }
+        acceptedDocumentCount += 1;
+        continue;
       }
       const stored = stmt.get({
         id: insertedId,
@@ -1446,6 +1478,7 @@ export function deleteAllBySource(db: Db, sourceId: string): number {
   db.prepare("DELETE FROM document_absence_observations WHERE source_id = ?").run(sourceId);
   clearClaimsForSource(db, sourceId);
   db.prepare("DELETE FROM source_inventories WHERE source_id = ?").run(sourceId);
+  clearContentPasses(db, sourceId);
   db.prepare("DELETE FROM sync_state WHERE source_id = ?").run(sourceId);
   // Projection registration follows the source's sync state (no FK — see
   // document-storage.ts).
@@ -1549,6 +1582,7 @@ export function deleteAllByStream(
       sourceId,
       streamId,
     );
+    clearContentPasses(db, sourceId, streamId);
     bumpWipeEpoch(db, sourceId, streamId);
     recordSourceDocumentsDeleted(db, sourceId, documentIds.length);
     // The survivors decide the source's latest activity now (see deleteDocuments).
@@ -1623,6 +1657,7 @@ export function deleteAllByProvider(db: Db, providerId: string): number {
   // it to NULL since every doc for the source is gone.
   for (const row of affectedSources) {
     db.prepare("DELETE FROM source_inventories WHERE source_id = ?").run(row.source_id);
+    clearContentPasses(db, row.source_id);
     db.prepare("DELETE FROM sync_state WHERE source_id = ?").run(row.source_id);
     db.prepare("DELETE FROM document_temporal_projection_sources WHERE source_id = ?").run(
       row.source_id,
@@ -2531,6 +2566,8 @@ export interface UpsertWithCursorArgs {
   streamId?: string;
   /** Stable conflict resolution for shared rows written by replicated members. */
   replicaVersionPolicy?: "source-updated-at";
+  /** See `UpsertDocumentsOptions.requireStoredParents`. */
+  requireStoredParents?: true;
   /** Internal continuation state for rows ignored before a cooperative writer yield. */
   ignoredReplicaDocuments?: Array<{ sourceId: string; externalId: string }>;
   /** Internal continuation state for item declarations stored before a cooperative yield. */
@@ -2881,6 +2918,7 @@ export function upsertWithCursor(
                   specs: a.documentTemporalProjections,
                 },
           absencePlanScope: expectedScope,
+          requireStoredParents: a.requireStoredParents,
         },
         canonicalizers,
       );
@@ -3008,6 +3046,9 @@ export function upsertWithCursor(
         cursorRow,
       );
       setSyncStateSourceVersion(db, a.sourceId, cursorRow, a.sourceVersion ?? 0);
+      // Only the replicated member that keeps the shared copies speaks for them.
+      if (a.deletionAuthority !== false)
+        advanceWholeContentPasses(db, a.sourceId, streamId, a.hasMore);
     }
     if (a.initialInventory)
       recordSourceInventoryPage(
@@ -3248,6 +3289,7 @@ export function upsertWithCursorYieldable(
               specs: args.documentTemporalProjections,
             },
       absencePlanScope: expectedScope,
+      requireStoredParents: args.requireStoredParents,
     },
     canonicalizers,
   );

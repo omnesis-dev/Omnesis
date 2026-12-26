@@ -38,7 +38,13 @@ export const sourceRow = z.looseObject({
   resyncModes: z.array(z.string()).nullish(),
   /** What the library can read again on its own, without the rest of the source. */
   resyncContents: z
-    .array(z.looseObject({ content: z.string(), narrow: z.boolean().nullish() }))
+    .array(
+      z.looseObject({
+        content: z.string(),
+        narrow: z.boolean().nullish(),
+        note: z.string().nullish(),
+      }),
+    )
     .nullish(),
   hasSettings: z.boolean().nullish(),
   lastSyncedAt: z.string().nullish(),

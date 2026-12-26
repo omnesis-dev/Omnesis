@@ -8,6 +8,7 @@ import android.util.Log
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dev.omnesis.android.transport.DocumentPreviewCache
 import dev.omnesis.android.transport.DocumentPreviewLoader
+import dev.omnesis.android.transport.dto.ImageCaptionsStatus
 import dev.omnesis.android.transport.dto.ImageSearchStatus
 import dev.omnesis.android.widgets.TaskWidgetUpdates
 import dev.omnesis.android.BuildConfig
@@ -476,6 +477,10 @@ class SessionManager @Inject constructor(
     private val _imageSearch = MutableStateFlow<ImageSearchStatus?>(null)
     val imageSearch = _imageSearch.asStateFlow()
 
+    /** Whether, and how far, the gateway describes its pictures in words; null when it cannot. */
+    private val _imageCaptions = MutableStateFlow<ImageCaptionsStatus?>(null)
+    val imageCaptions = _imageCaptions.asStateFlow()
+
     private val pictureCache by lazy { DocumentPreviewCache(File(applicationContext.cacheDir, "document-pictures")) }
 
     /**
@@ -700,6 +705,7 @@ class SessionManager @Inject constructor(
         _watchRelayStatus.value = null
         _noteAgent.value = null
         _imageSearch.value = null
+        _imageCaptions.value = null
         statusProbed.value = false
         _relayConsentPrompt.value = null
         _pushPlan.value = PushPlanState.Checking
@@ -1112,6 +1118,7 @@ class SessionManager @Inject constructor(
             WatchRelayStatus(status.dictation, status.watchCapture ?: WatchCaptureStatusDto())
         _noteAgent.value = status.noteAgent
         _imageSearch.value = status.imageSearch
+        _imageCaptions.value = status.imageCaptions
         this.current()?.let { childScope ->
             speechVocabulary.cache.warm(status.transcriptionVocabulary, Locale.getDefault().toLanguageTag(), childScope, ownerToken = vocabularyOwner, fetch = current.vocabulary::fetch)
         }

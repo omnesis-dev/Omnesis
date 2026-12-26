@@ -68,6 +68,7 @@ export default defineSource({
   unitName: "emails",
   readsAttachments: true,
   documentPreviews: true,
+  contentPasses: [{ content: "pictures" }, { content: "pdfs" }],
   icon: maildirIcon,
   contract: {
     outputRevision: 3,
@@ -196,6 +197,7 @@ export default defineSource({
     return {
       accountDisplayName,
       sync: (cursor, opts) => source.sync(cursor, opts),
+      syncContent: (cursor, options) => source.syncContent(cursor, options),
       onResync: () => source.onResync(),
       dispose: () => source.dispose(),
       probePermissionAccess: ({ signal }) =>

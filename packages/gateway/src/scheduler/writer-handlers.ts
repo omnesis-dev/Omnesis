@@ -19,6 +19,7 @@ import {
   type NotificationDeliveryHealth,
   type SourceType,
   type MultiDeviceMode,
+  type ResyncContent,
   type SyncRemediation,
 } from "@omnesis/types";
 import { markWatchApprovalNotificationReady } from "../push/watch-approval-delivery.js";
@@ -452,6 +453,11 @@ import {
   revokeSyncAttempt,
   resetMemberCursor,
   resetSourceCursors,
+  requestContentPass,
+  offerContentPass,
+  commitContentPass,
+  cancelContentPass,
+  type ContentPassCommit,
   reserveActiveReauthReminder,
   releaseReauthReminder,
   type SourceStatsAggregation,
@@ -1047,12 +1053,33 @@ export const writerHandlers = {
     sourceId: string,
     deviceId: string,
     retainCursor = true,
+    askedContent?: ResyncContent,
   ): void => {
-    resetMemberCursor(db, sourceId, deviceId, retainCursor);
+    resetMemberCursor(db, sourceId, deviceId, retainCursor, askedContent);
   },
-  "db.resetSourceCursors": (db: Db, sourceId: string, memberRows: boolean): void => {
-    resetSourceCursors(db, sourceId, memberRows);
+  "db.resetSourceCursors": (
+    db: Db,
+    sourceId: string,
+    memberRows: boolean,
+    asked?: { content: ResyncContent; streamIds: readonly string[] },
+  ): void => {
+    resetSourceCursors(db, sourceId, memberRows, asked);
   },
+  "db.requestContentPass": (
+    db: Db,
+    sourceId: string,
+    streamIds: readonly string[],
+    content: ResyncContent,
+  ): void => requestContentPass(db, sourceId, streamIds, content),
+  "db.offerContentPass": (
+    db: Db,
+    streams: readonly { sourceId: string; streamId: string }[],
+    content: ResyncContent,
+  ): void => offerContentPass(db, streams, content),
+  "db.commitContentPass": (db: Db, commit: ContentPassCommit): boolean =>
+    commitContentPass(db, commit),
+  "db.cancelContentPass": (db: Db, sourceId: string, content: ResyncContent): boolean =>
+    cancelContentPass(db, sourceId, content),
 
   "db.setSyncState": (
     db: Db,

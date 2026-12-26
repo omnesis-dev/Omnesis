@@ -131,9 +131,9 @@ describe("SyncDispatcher.triggerSync with restart", () => {
     } as unknown as RegisteredProvider;
     const requestRestart = vi.fn();
     const registry = makeRegistry({ statuses: [status], sources: [source], provider });
-    (registry as unknown as { requestRestart: typeof requestRestart }).requestRestart =
-      requestRestart;
-    return { source, status, registry, requestRestart };
+    const noteAskedDuringSync = vi.fn();
+    Object.assign(registry, { requestRestart, noteAskedDuringSync });
+    return { source, status, registry, requestRestart, noteAskedDuringSync };
   }
 
   test("a source mid-sync is asked to restart rather than skipped", () => {
@@ -151,14 +151,15 @@ describe("SyncDispatcher.triggerSync with restart", () => {
     expect(runSync).not.toHaveBeenCalled();
   });
 
-  test("without restart a source mid-sync is still skipped", () => {
-    const { registry, requestRestart } = hostedSource("syncing");
+  test("without restart a source mid-sync is still skipped, and its run told it was asked", () => {
+    const { registry, requestRestart, noteAskedDuringSync } = hostedSource("syncing");
     const result = new SyncDispatcher(registry, async () => undefined).triggerSync(
       "chat-synth:acct",
     );
     expect(result.skipped).toEqual(["chat-synth:acct"]);
     expect(result.restarting).toEqual([]);
     expect(requestRestart).not.toHaveBeenCalled();
+    expect(noteAskedDuringSync).toHaveBeenCalledWith("chat-synth:acct");
   });
 
   test("a restart on a provider that is no longer authenticated parks the source needs-auth", async () => {

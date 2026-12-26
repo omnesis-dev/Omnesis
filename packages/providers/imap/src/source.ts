@@ -6,6 +6,7 @@ import {
   buildAttachmentDocuments,
   buildMediaAttachmentDocument,
   describeMessagePicture,
+  isFileOfContent,
   isShownInline,
   computeContentHash,
   createLogger,
@@ -25,6 +26,7 @@ import {
   makeCursorValidator,
   SnapshotEnumeration,
   readAttachmentWithPicture,
+  canReadContent,
 } from "@omnesis/source-sdk";
 import {
   SourceId,
@@ -42,6 +44,7 @@ import type {
   ExtractionResult,
 } from "@omnesis/core";
 import type {
+  ContentPassPage,
   SyncCursor,
   SyncOptions,
   SyncProgress,
@@ -51,6 +54,7 @@ import type {
 import type {
   DocumentInput,
   ProviderId as ProviderIdType,
+  ResyncContent,
   SourceId as SourceIdType,
   SyncIssue,
   TextPart,
@@ -71,6 +75,12 @@ export const MAX_BODY_CHARS = 512 * 1024;
  * or reads is never cut, and a message that does reach it is reported.
  */
 export const MAX_BODY_FETCH_BYTES = 8 * 1024 * 1024;
+/**
+ * The most of a message's text a resync limited to some content downloads. It
+ * reads the text only to tell an attached picture from one the message shows
+ * inline, and to name the people an attachment came with.
+ */
+const CONTENT_PASS_BODY_BYTES = 256 * 1024;
 const RETAINED_CLIENT_IDLE_MS = 30_000;
 const MAX_MAILBOXES = 500;
 const MAX_MAILBOX_LIST_BYTES = 8 * 1024 * 1024;
@@ -208,6 +218,26 @@ export interface ImapEmailCursor extends SyncCursor {
   };
 }
 
+/**
+ * Where a resync limited to some content stands. Mailboxes are walked by name
+ * and messages newest first, so the mailbox and the last UID read say what is
+ * left.
+ */
+interface ImapContentCursor {
+  path: string;
+  uidValidity?: string;
+  beforeUid?: number;
+}
+
+/** One attachment that became a document. */
+interface ImapAttachmentChild {
+  filename: string;
+  /** Absent for a picture that has a document though it holds no text. */
+  extractionResult?: ExtractionResult;
+  mimeType: string;
+  sizeBytes: number | null;
+}
+
 export const validateImapEmailCursor = makeCursorValidator(isImapEmailCursor);
 
 export class ImapEmailSource {
@@ -280,6 +310,109 @@ export class ImapEmailSource {
     } finally {
       this.syncInFlight = false;
     }
+  }
+
+  /**
+   * One page of a resync limited to pictures or PDFs. The server names every
+   * message's attachments without sending them, so only messages holding one
+   * asked for are fetched, and only those attachments are downloaded.
+   */
+  async syncContent(
+    cursor: SyncCursor | null,
+    { content, signal }: { content: ResyncContent; signal: AbortSignal },
+  ): Promise<ContentPassPage> {
+    const readable = canReadContent(content, {
+      attachmentConfig: this.attachmentConfig,
+      extractAttachment: this.extractAttachment,
+      pictures: this.pictures,
+    });
+    if (!readable) return { documents: [], cursor: {}, hasMore: false, seen: 0, failed: 0 };
+    signal.throwIfAborted();
+    if (this.syncInFlight) throw new Error("IMAP sync is already in progress");
+    this.syncInFlight = true;
+    const client = await this.connectedClient().catch((error: unknown) => {
+      this.syncInFlight = false;
+      throw error;
+    });
+    let keepOpen = false;
+    try {
+      const page = await this.contentPage(client, cursor, content, signal);
+      keepOpen = page.hasMore;
+      return page;
+    } finally {
+      if (keepOpen) this.armRetainedClose(client);
+      else await this.closeClient(client);
+      this.syncInFlight = false;
+    }
+  }
+
+  private async contentPage(
+    client: ImapClient,
+    cursor: SyncCursor | null,
+    content: ResyncContent,
+    signal: AbortSignal,
+  ): Promise<ContentPassPage> {
+    const page: ContentPassPage = { documents: [], cursor: {}, hasMore: false, seen: 0, failed: 0 };
+    const at = typeof cursor?.path === "string" ? (cursor as unknown as ImapContentCursor) : null;
+    const listed = (await client.list(MAX_MAILBOXES, MAX_MAILBOX_LIST_BYTES))
+      .filter(isSelectableMailbox)
+      .filter((mailbox) => at === null || mailbox.path >= at.path)
+      .sort((a, b) => (a.path < b.path ? -1 : 1));
+    const [mailbox, next] = listed;
+    if (!mailbox) return page;
+    const { path } = mailbox;
+    const goOn = (from: ImapContentCursor | undefined): ContentPassPage => ({
+      ...page,
+      hasMore: from !== undefined,
+      cursor: { ...from },
+    });
+
+    const state = await client.open(path);
+    const resumed = at?.path === path && at.uidValidity === state.uidValidity;
+    const newest = Math.min(
+      mailboxHighWaterUid(state),
+      resumed && at.beforeUid !== undefined ? at.beforeUid - 1 : Number.MAX_SAFE_INTEGER,
+    );
+    const uids =
+      newest > 0
+        ? sortedBoundedUids(
+            await client.search({
+              ...(this.cutoff ? { since: serverSearchSince(this.cutoff) } : {}),
+              uid: `1:${newest}`,
+            }),
+            0,
+            newest,
+          )
+        : [];
+    const looked = uids.slice(-METADATA_PAGE_SIZE);
+    const metadata = uniqueMetadataByUid(
+      looked.length > 0 ? await client.fetchMetadata(looked, { attachments: true }) : [],
+    );
+    const holding = looked.filter((uid) => {
+      const row = metadata.get(uid);
+      if (this.cutoff && !(row?.date && row.date.getTime() >= this.cutoff.getTime())) return false;
+      return attachmentsOf(row?.attachments, content).length > 0;
+    });
+    const wanted = holding.slice(-PAGE_SIZE);
+    const rows = wanted.length > 0 ? await client.fetch(wanted, CONTENT_PASS_BODY_BYTES) : [];
+    for (const row of rows) {
+      signal.throwIfAborted();
+      const date = messageDate(row);
+      if (!date) continue;
+      const message = { ...row, attachments: attachmentsOf(row.attachments, content) };
+      const messageId = externalId(path, state.uidValidity, row.uid);
+      const read = await this.readAttachments(client, messageId, message, content === "pictures");
+      page.seen += message.attachments.length;
+      page.failed = (page.failed ?? 0) + read.failed;
+      if (read.children.length === 0) continue;
+      const [email] = this.messageDocuments(path, state.uidValidity, message, date, false, []);
+      page.documents.push(...attachmentDocuments(email, read.children));
+    }
+
+    const beforeUid = holding.length > wanted.length ? wanted[0] : looked[0];
+    return beforeUid !== undefined && beforeUid > uids[0]!
+      ? goOn({ path, uidValidity: state.uidValidity, beforeUid })
+      : goOn(next && { path: next.path });
   }
 
   private async syncOnce(cursor: ImapEmailCursor | null): Promise<SyncResult<ImapEmailCursor>> {
@@ -726,6 +859,131 @@ export class ImapEmailSource {
     date: Date,
     sentMailbox: boolean,
   ): Promise<DocumentInput[]> {
+    const { infos, children } = await this.readAttachments(
+      client,
+      externalId(mailbox, uidValidity, message.uid),
+      message,
+    );
+    if (message.truncated) {
+      log.warn(
+        `The text of UID ${message.uid} in ${mailbox} reached the ${MAX_BODY_FETCH_BYTES}-byte download limit; what follows it is not indexed`,
+      );
+    }
+    const documents = this.messageDocuments(
+      mailbox,
+      uidValidity,
+      message,
+      date,
+      sentMailbox,
+      infos,
+    );
+    return [...documents, ...attachmentDocuments(documents[0], children)];
+  }
+
+  /**
+   * Download a message's attachments and read them: what each came to, and
+   * those that become documents. With `copyOnly`, a picture is handed over for
+   * its small copy and its text is not read.
+   */
+  private async readAttachments(
+    client: ImapClient,
+    messageId: string,
+    message: ImapMessage,
+    copyOnly = false,
+  ): Promise<{ infos: AttachmentInfo[]; children: ImapAttachmentChild[]; failed: number }> {
+    const { eligible, skipped } = this.classifyAttachments(message.attachments);
+    const infos: AttachmentInfo[] = [...skipped];
+    const children: ImapAttachmentChild[] = [];
+    let failed = skipped.length;
+    for (const { part, mimeType } of eligible) {
+      try {
+        const data = await client.fetchAttachment(
+          message.uid,
+          part.part,
+          this.attachmentConfig.maxSizeBytes,
+        );
+        const attachmentId = deriveAttachmentStableId(part.filename, part.size, mimeType);
+        const { result, describe } = await readAttachmentWithPicture(
+          { extractAttachment: this.extractAttachment!, pictures: this.pictures },
+          {
+            externalId: attachmentDocumentIds(messageId, attachmentId)[0]!,
+            data,
+            mimeType,
+            maxTextLength: this.attachmentConfig.maxTextLength,
+            inline: isShownInline(part.contentId, message.html),
+            copyOnly,
+          },
+        );
+        if (describe) {
+          children.push({ filename: part.filename, mimeType, sizeBytes: part.size });
+        }
+        if (result?.noText) {
+          // A successful extraction that found no text (a photo with nothing
+          // to OCR) — a marker, and never an empty child document: a picture
+          // worth keeping has one that says what it is.
+          infos.push({
+            filename: part.filename,
+            mimeType,
+            size: part.size,
+            extracted: false,
+            reason: "no-text",
+            ...(describe ? { attachmentId } : {}),
+          });
+        } else if (result) {
+          infos.push({
+            filename: part.filename,
+            mimeType,
+            size: part.size,
+            extracted: true,
+          });
+          children.push({
+            filename: part.filename,
+            extractionResult: result,
+            mimeType,
+            sizeBytes: part.size,
+          });
+        } else {
+          if (!copyOnly) failed++;
+          infos.push({
+            filename: part.filename,
+            mimeType,
+            size: part.size,
+            extracted: false,
+            reason: "extraction-failed",
+            ...(describe ? { attachmentId } : {}),
+          });
+        }
+      } catch (error) {
+        // A typed SyncError from the client is infrastructure — auth, network,
+        // rate limit — and must fail the page so it retries, not get recorded
+        // as a permanent per-attachment failure that advances the cursor past
+        // the message forever (the Gmail lesson).
+        if (error instanceof SyncError || isTransientSyncError(error)) throw error;
+        log.warn(
+          `Failed to extract attachment ${part.filename} from UID ${message.uid}: ${error instanceof Error ? error.message : String(error)}`,
+        );
+        failed++;
+        infos.push({
+          filename: part.filename,
+          mimeType,
+          size: part.size,
+          extracted: false,
+          reason: "download-failed",
+        });
+      }
+    }
+    return { infos, children, failed };
+  }
+
+  /** The documents of a message itself: one, or the parts of a long text. */
+  private messageDocuments(
+    mailbox: string,
+    uidValidity: string,
+    message: ImapMessage,
+    date: Date,
+    sentMailbox: boolean,
+    attachmentInfos: AttachmentInfo[],
+  ): [DocumentInput, ...DocumentInput[]] {
     const title = message.envelope.subject || "(no subject)";
     const body = message.text || (message.html ? htmlToMarkdown(message.html) : "");
     // Generic mail markers (see DocumentMetadata.bulkMail / .automatedSender):
@@ -753,97 +1011,7 @@ export class ImapEmailSource {
     const to = format(message.envelope.to);
     const cc = format(message.envelope.cc);
 
-    const { eligible, skipped } = this.classifyAttachments(message.attachments);
-    const attachmentInfos: AttachmentInfo[] = [...skipped];
-    interface PendingAttachment {
-      filename: string;
-      /** Absent for a picture that has a document though it holds no text. */
-      extractionResult?: ExtractionResult;
-      mimeType: string;
-      sizeBytes: number | null;
-    }
-    const pendingAttachments: PendingAttachment[] = [];
-    for (const { part, mimeType } of eligible) {
-      try {
-        const data = await client.fetchAttachment(
-          message.uid,
-          part.part,
-          this.attachmentConfig.maxSizeBytes,
-        );
-        const attachmentId = deriveAttachmentStableId(part.filename, part.size, mimeType);
-        const { result, describe } = await readAttachmentWithPicture(
-          { extractAttachment: this.extractAttachment!, pictures: this.pictures },
-          {
-            externalId: attachmentDocumentIds(stableId, attachmentId)[0]!,
-            data,
-            mimeType,
-            maxTextLength: this.attachmentConfig.maxTextLength,
-            inline: isShownInline(part.contentId, message.html),
-          },
-        );
-        if (describe) {
-          pendingAttachments.push({ filename: part.filename, mimeType, sizeBytes: part.size });
-        }
-        if (result?.noText) {
-          // A successful extraction that found no text (a photo with nothing
-          // to OCR) — a marker, and never an empty child document: a picture
-          // worth keeping has one that says what it is.
-          attachmentInfos.push({
-            filename: part.filename,
-            mimeType,
-            size: part.size,
-            extracted: false,
-            reason: "no-text",
-            ...(describe ? { attachmentId } : {}),
-          });
-        } else if (result) {
-          attachmentInfos.push({
-            filename: part.filename,
-            mimeType,
-            size: part.size,
-            extracted: true,
-          });
-          pendingAttachments.push({
-            filename: part.filename,
-            extractionResult: result,
-            mimeType,
-            sizeBytes: part.size,
-          });
-        } else {
-          attachmentInfos.push({
-            filename: part.filename,
-            mimeType,
-            size: part.size,
-            extracted: false,
-            reason: "extraction-failed",
-            ...(describe ? { attachmentId } : {}),
-          });
-        }
-      } catch (error) {
-        // A typed SyncError from the client is infrastructure — auth, network,
-        // rate limit — and must fail the page so it retries, not get recorded
-        // as a permanent per-attachment failure that advances the cursor past
-        // the message forever (the Gmail lesson).
-        if (error instanceof SyncError || isTransientSyncError(error)) throw error;
-        log.warn(
-          `Failed to extract attachment ${part.filename} from UID ${message.uid}: ${error instanceof Error ? error.message : String(error)}`,
-        );
-        attachmentInfos.push({
-          filename: part.filename,
-          mimeType,
-          size: part.size,
-          extracted: false,
-          reason: "download-failed",
-        });
-      }
-    }
-
     const truncated = message.truncated ?? false;
-    if (truncated) {
-      log.warn(
-        `The text of UID ${message.uid} in ${mailbox} reached the ${MAX_BODY_FETCH_BYTES}-byte download limit; what follows it is not indexed`,
-      );
-    }
     const partTitle = (part: number, parts: number): string =>
       part === 1 ? title : `${title} (part ${part} of ${parts})`;
     const rendered = renderTextParts({
@@ -912,25 +1080,38 @@ export class ImapEmailSource {
       sourceCreatedAt: createdAt,
       sourceUpdatedAt: createdAt,
     });
-    const [emailDoc, ...laterParts] = rendered.map((part): DocumentInput => partDoc(part)) as [
+    return rendered.map((part): DocumentInput => partDoc(part)) as [
       DocumentInput,
       ...DocumentInput[],
     ];
-    return [
-      emailDoc,
-      ...laterParts,
-      ...pendingAttachments.flatMap(({ filename, extractionResult, ...meta }) =>
-        extractionResult
-          ? buildAttachmentDocuments(emailDoc, filename, extractionResult, meta)
-          : [
-              buildMediaAttachmentDocument(emailDoc, filename, {
-                ...meta,
-                description: describeMessagePicture(emailDoc),
-              }),
-            ],
-      ),
-    ];
   }
+}
+
+/** The documents of a message's attachments: their text, or a picture's description. */
+function attachmentDocuments(
+  email: DocumentInput,
+  children: readonly ImapAttachmentChild[],
+): DocumentInput[] {
+  return children.flatMap(({ filename, extractionResult, ...meta }) =>
+    extractionResult
+      ? buildAttachmentDocuments(email, filename, extractionResult, meta)
+      : [
+          buildMediaAttachmentDocument(email, filename, {
+            ...meta,
+            description: describeMessagePicture(email),
+          }),
+        ],
+  );
+}
+
+/** Those of a message's attachments that are pictures, or PDFs. */
+function attachmentsOf(
+  parts: readonly ImapAttachmentPart[] | undefined,
+  content: ResyncContent,
+): ImapAttachmentPart[] {
+  return (parts ?? []).filter((part) =>
+    isFileOfContent(resolveEffectiveMimeType(part.filename, part.mimeType), content),
+  );
 }
 
 export function isImapEmailCursor(value: unknown): value is ImapEmailCursor {

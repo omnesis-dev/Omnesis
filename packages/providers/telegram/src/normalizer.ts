@@ -122,7 +122,7 @@ export function telegramItemId(chatId: number, msgId: number): string {
 }
 
 /** The UTC calendar day a unix-seconds timestamp falls on, `YYYY-MM-DD`. */
-function utcDate(ts: number): string {
+export function utcDate(ts: number): string {
   return new Date(ts * 1000).toISOString().slice(0, 10);
 }
 

@@ -571,6 +571,32 @@ includeAudioTypes })` and the injected `extractAttachment`; no bespoke
   decides that itself. A failed read never replaces stored text with that
   line. Tests use `fakePictures` and cover no text found, a failed read, a
   picture the host turns down, and a host without `host.pictures`.
+- **Content state.** A document that holds less than its item does says so in
+  `metadata.contentState`: `pending` (content not fetched), `description` (a
+  line about the file), `partial` (some text missing). The gateway then keeps
+  a fuller stored content of the unchanged item, and still takes its title,
+  link, folder and other details from the latest read. A source that emits a
+  body-less or placeholder document without it lets a resync erase text. A
+  test covers each reason a read can come back weaker.
+- **Content passes.** A source that keeps pictures or reads PDFs can be asked
+  to read only those again (`contentPasses` on the definition, `syncContent`
+  on the instance; the two are declared together, which
+  `reads-attachments-contract.test.ts` checks per package). Without them the
+  owner gets a full resync, which is acceptable for a small source only.
+  Check that `syncContent`:
+  - narrows upstream as far as the platform allows, and downloads no file of
+    another kind (a test asserts the requests);
+  - reads pictures with `copyOnly`: no OCR and no transcription;
+  - gives each document the id an ordinary sync gives it, and records a new
+    one in the source's own ledger, so a later snapshot names it and a later
+    deletion reaches it;
+  - leaves the ordinary cursor, change tokens, retry marks and inventories
+    alone, and returns no deletion;
+  - passes over a file that is gone, counted as `failed`, with its parent and
+    markers untouched; rethrows rate limits, sign-in and permission errors;
+    returns `wait` for a service that is away;
+  - resumes from its own cursor after a restart, in bounded pages;
+  - declares `may-miss-expired` where the platform stops serving old files.
 - **Analytics reads.** The `analytics.query` handle reaches only the tables
   this source declares — its own, plus any shared with a sibling of the same
   type — and only as a single SELECT. A source that reads a table it does not

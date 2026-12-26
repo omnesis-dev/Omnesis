@@ -21,6 +21,7 @@
     <string name="photos_copies_delete_now">Удалить маленькие копии</string>
     <string name="photos_copies_delete_now_title">Удалить маленькие копии?</string>
     <string name="photos_copies_delete_now_body">Фото по-прежнему можно будет найти по тексту, но не по тому, что на них изображено.</string>
+    <string name="photos_copies_descriptions_stay">Уже написанные описания изображений остаются.</string>
     <string name="photos_copies_deletion_pending">Маленькие копии будут удалены, как только ваш gateway станет доступен.</string>
     <string name="photos_copies_stop_note">Это относится и к маленьким копиям. Чтобы удалить их, сначала выключите «Находить фото по тому, что на них изображено».</string>
     <string name="photos_copies_stop_note_off">Это относится и к маленьким копиям. Чтобы удалить их, сначала нажмите «Удалить маленькие копии».</string>
