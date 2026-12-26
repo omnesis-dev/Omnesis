@@ -439,7 +439,7 @@ export class SignIn extends Model {
       ui.group(
         {
           title: "Continue here anyway",
-          description: `The last page won’t load in this computer’s browser. When you reach it, copy its address${accepts ? ", then paste it here or open it" : " and open it"} in a browser on ${computer}.`,
+          description: `The last page won’t load in ${app.words.thisComputer}’s browser. When you reach it, copy its address${accepts ? ", then paste it here or open it" : " and open it"} in a browser on ${computer}.`,
         },
         ui.button({
           name: "source-auth-open",

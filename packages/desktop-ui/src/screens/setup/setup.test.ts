@@ -500,6 +500,23 @@ describe("setup", () => {
     expect(ui.page.props.title).toBe("Looking for your library");
   });
 
+  it("says that it is connecting once the codes are confirmed", async () => {
+    const { ui, lifecycle } = await open({ phase: "welcome" });
+    await ui.act("find-library");
+    let refuse: ((error: Error) => void) | undefined;
+    lifecycle.answers.set("connect", () => new Promise((_, reject) => (refuse = reject)));
+    await ui.act("join-sign-in");
+    expect(ui.find("join-choice")).toBeDefined();
+    lifecycle.raise({ id: "q", kind: "compareCode", code: "4821" });
+    await ui.settle();
+    await ui.act("runtime-prompt-approve");
+    expect(ui.page.props.title).toBe("Connecting to your library…");
+    expect(ui.find("join-choice")).toBeUndefined();
+    refuse!(new Error("lost"));
+    await ui.settle();
+    expect(ui.find("join-choice")).toBeDefined();
+  });
+
   it("returns to the choice when the owner cancels the sign-in", async () => {
     const { ui, lifecycle } = await open({ phase: "welcome" });
     await ui.act("find-library");

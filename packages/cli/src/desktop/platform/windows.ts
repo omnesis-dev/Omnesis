@@ -34,5 +34,6 @@ export const windowsDesktop: DesktopPlatform = {
     [/\bunlock this Mac\b/gu, "sign in to Windows again"],
     [/\b(?:your|this) Mac's Keychain\b/gu, "Windows Credential Manager"],
     [/\b(?:the macOS |the login )?Keychain\b/gu, "Windows Credential Manager"],
+    [/\b(this|This|your|Your) Mac\b/gu, "$1 PC"],
   ]),
 };

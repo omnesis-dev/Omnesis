@@ -110,7 +110,7 @@ export class SourceActions extends Model {
       title: `Stop collecting ${this.#name(source)} on ${deviceInSentence(app, deviceId)}?`,
       message:
         source.multiDeviceMode === "partitioned"
-          ? "What this computer contributed is deleted. The other computers keep collecting. Your originals are not touched."
+          ? "What it contributed is deleted. The other computers keep collecting. Your originals are not touched."
           : "What it already collected stays in your library. The other computers keep collecting.",
       action: "Stop Collecting There",
       destructive: true,
