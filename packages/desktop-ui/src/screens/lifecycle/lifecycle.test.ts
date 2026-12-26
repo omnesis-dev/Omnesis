@@ -543,10 +543,14 @@ describe("recovery key", () => {
     const code = join(folder, "code.txt");
     ui.results.set("saveFile", [file]);
     await ui.act("recovery-save-file");
-    await vi.waitFor(() => expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({ version: 1 }));
+    const saved = (step: string) =>
+      vi.waitFor(() => expect(ui.get(step).props.status).toEqual({ kind: "ready" }));
+    await saved("recovery-step-file");
+    expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({ version: 1 });
     ui.results.set("saveFile", [code]);
     await ui.act("recovery-save-code");
-    await vi.waitFor(() => expect(readFileSync(code, "utf8")).toBe("MAPLE-RIVER-0042\n"));
+    await saved("recovery-step-code");
+    expect(readFileSync(code, "utf8")).toBe("MAPLE-RIVER-0042\n");
     if (process.platform !== "win32") expect(statSync(code).mode & 0o777).toBe(0o600);
     await ui.act("recovery-separate", "change", true);
     await vi.waitFor(() => expect(ui.get("recovery-confirm").props.disabled).toBeFalsy());
