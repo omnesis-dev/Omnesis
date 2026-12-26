@@ -512,6 +512,53 @@ describe("a typed answer with no terminal to type it on", () => {
     sse.close();
   });
 
+  const headless = async (challenge: Record<string, unknown>) => {
+    const sse = sseChannel();
+    utilsMocks.gatewayJson.mockResolvedValue({ flowId: "flow-headless" });
+    utilsMocks.gatewayFetch.mockImplementation((path: string) =>
+      Promise.resolve(path.endsWith("/events") ? sse.response : { ok: true }),
+    );
+    const run = runAuthFlowDetailed({ deviceId: "dev-1" }, "fixture", {}, { interactive: false });
+    sse.push("auth", { type: "challenge", id: "question-1", challenge, expectsAnswer: true });
+    sse.push("auth", { type: "complete", ok: true, accountId: "owner@example.com" });
+    sse.close();
+    return run;
+  };
+
+  const choice = {
+    name: "app",
+    label: "App",
+    type: "select",
+    options: [
+      { value: "one", label: "One" },
+      { value: "two", label: "Two" },
+    ],
+  };
+
+  test("a form that arrives filled in is answered as it stands", async () => {
+    await expect(
+      headless({ kind: "fields", title: "Which app", fields: [choice], prefill: { app: "two" } }),
+    ).resolves.toEqual({ accountIds: ["owner@example.com"] });
+    expect(utilsMocks.gatewayFetch).toHaveBeenCalledWith(
+      "/admin/auth-flows/flow-headless/answer",
+      expect.objectContaining({
+        body: JSON.stringify({ challengeId: "question-1", answer: { app: "two" } }),
+      }),
+    );
+    expect(promptMocks.select).not.toHaveBeenCalled();
+  });
+
+  test("a form with one field left to type is still refused", async () => {
+    await expect(
+      headless({
+        kind: "fields",
+        title: "Which app",
+        fields: [choice, { name: "key", label: "Key", type: "secret" }],
+        prefill: { app: "two" },
+      }),
+    ).rejects.toMatchObject({ exitCode: EXIT_USER_ERROR });
+  });
+
   test("a code only shown, not asked, still renders without a terminal", async () => {
     const sse = sseChannel();
     utilsMocks.gatewayJson.mockResolvedValue({ flowId: "flow-shown" });

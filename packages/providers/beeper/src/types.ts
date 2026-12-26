@@ -304,6 +304,10 @@ export interface BeeperTuning {
   chatsPerCall: number;
   /** Most message pages read for one chat in one cycle; older history past it is left out. */
   maxMessagePagesPerChat: number;
+  /** Longest run of empty "still loading" pages waited out for one chat's older history. */
+  maxHistoryWaits: number;
+  /** Pause before asking again for history Beeper is still loading. */
+  historyWaitMs: number;
   /** Participants asked for when a chat is read (the API allows up to 500). */
   maxParticipants: number;
   /**
@@ -322,6 +326,8 @@ export const DEFAULT_TUNING: BeeperTuning = {
   listPageSize: 50,
   chatsPerCall: 5,
   maxMessagePagesPerChat: 2_000,
+  maxHistoryWaits: 15,
+  historyWaitMs: 500,
   maxParticipants: 200,
   maxSearchPages: 50,
   maxParentsPerChat: 20,

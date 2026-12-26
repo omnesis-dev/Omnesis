@@ -43,7 +43,10 @@ describe("Beeper credentials", () => {
       label: "@nova",
     });
     expect(await grantState(ACCOUNT, dir)).toEqual({ status: "connected" });
-    expect(await new StoredTokens(ACCOUNT, dir).accessToken()).toBe("tok-a");
+    expect(await new StoredTokens(ACCOUNT, dir).credential()).toEqual({
+      token: "tok-a",
+      baseUrl: BASE_URL,
+    });
   });
 
   test("an expiry the server named is honoured without a request", async () => {
@@ -59,7 +62,7 @@ describe("Beeper credentials", () => {
       status: "expired",
       at: "2026-03-10T00:00:00.000Z",
     });
-    const err = await new StoredTokens(ACCOUNT, dir, () => expiresAt + 1).accessToken().then(
+    const err = await new StoredTokens(ACCOUNT, dir, () => expiresAt + 1).credential().then(
       () => null,
       (e: unknown) => e,
     );

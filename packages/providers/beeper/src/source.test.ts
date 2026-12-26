@@ -824,6 +824,48 @@ describe("Beeper sync: errors", () => {
     ]);
   });
 
+  describe("a chat whose older messages Beeper is still loading", () => {
+    const loadingChat = (loading: FakeBeeper["loading"]): FakeBeeper => {
+      const fake = new FakeBeeper();
+      fake.loading = loading;
+      fake.addChat({
+        id: "!li-loading:beeper.example",
+        accountID: LINKEDIN_ACCOUNT.accountID,
+        participants: [LINKEDIN_ACCOUNT.user, MAYA],
+        messages: [
+          msg(MAYA, "2026-03-05T08:00:00.000Z", "one"),
+          msg(MAYA, "2026-03-06T08:00:00.000Z", "two"),
+          msg(MAYA, "2026-03-07T08:00:00.000Z", "three"),
+        ],
+      });
+      return fake;
+    };
+    const tuning = { historyWaitMs: 0, maxHistoryWaits: 3 };
+
+    test.each([
+      ["past the newest ones", 1],
+      ["from the first page on", 0],
+    ])("is asked again until they arrive, %s", async (_where, messages) => {
+      const fake = loadingChat({ messages, emptyAnswers: 3 });
+      const result = await cycle(source(fake, { tuning }).src, null);
+      expect(ids(result.docs)).toEqual([
+        "!li-loading:beeper.example:2026-03-05",
+        "!li-loading:beeper.example:2026-03-06",
+        "!li-loading:beeper.example:2026-03-07",
+      ]);
+      expect(result.issues ?? []).toEqual([]);
+    });
+
+    test("is rendered as far as it goes, and reported, when they never arrive", async () => {
+      const fake = loadingChat({ messages: 1, emptyAnswers: Infinity });
+      const result = await cycle(source(fake, { tuning }).src, null);
+      expect(ids(result.docs)).toEqual(["!li-loading:beeper.example:2026-03-07"]);
+      expect(result.issues).toEqual([
+        expect.objectContaining({ code: "beeper-history-truncated", count: 1 }),
+      ]);
+    });
+  });
+
   test("an abort stops the cycle and is not turned into a sync error", async () => {
     const fake = populated();
     const { src } = source(fake);
