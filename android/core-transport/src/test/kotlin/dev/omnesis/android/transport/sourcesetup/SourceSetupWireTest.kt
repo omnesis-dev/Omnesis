@@ -94,6 +94,23 @@ class SourceSetupWireTest {
     }
 
     @Test
+    fun `a gateway page counts as an end of its own only among other ways`() {
+        fun page(otherWay: List<String>?, hasStartedOver: Boolean) = SignInStep.of(
+            SignInRecord(
+                "awaiting",
+                pendingChallenge = SignInRecord.Pending(
+                    "q", SignInChallenge("redirect", url = "https://example.com/a", via = "gateway", otherWay = otherWay),
+                ),
+            ),
+            acceptsAuthCode = false,
+            hasStartedOver = hasStartedOver,
+        ) as SignInStep.Page
+        assertFalse(page(null, hasStartedOver = false).finishesOnGateway)
+        assertTrue(page(null, hasStartedOver = true).finishesOnGateway)
+        assertTrue(page(listOf("localhost"), hasStartedOver = false).finishesOnGateway)
+    }
+
+    @Test
     fun `an older collector's address tells where it ends`() {
         val old = step("""{"state":"awaiting","authUrl":"https://accounts.example.com/o?redirect_uri=http%3A%2F%2Flocalhost%3A3000%2Fcb&x=1"}""", true)
         assertTrue((old as SignInStep.Page).finishesOnCollector)
@@ -175,7 +192,11 @@ class SourceSetupWireTest {
         assertEquals("Enter `signin.example.com`, not g.example.org.", both.bodyOf(step, chosen))
         assertEquals("signin.example.com", both.filled(emptyMap(), chosen)["domain"])
         assertEquals("g.example.org", both.filled(emptyMap(), emptyMap())["domain"])
+        val withdrawn = mapOf("domain" to "old.example.org")
+        assertEquals("a value no longer offered is not used", "g.example.org", both.filled(emptyMap(), withdrawn)["domain"])
+        assertEquals(step.body, both.bodyOf(step, withdrawn))
         val single = spec("""{"value":"g.example.org","label":"Your gateway"}""")
+        assertEquals("g.example.org", single.filled(emptyMap(), chosen)["domain"])
         assertNull(single.choiceOn(single.steps.single()))
     }
 

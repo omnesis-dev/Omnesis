@@ -225,17 +225,21 @@ data class SourceCredentialsSpec(
     /** The field to choose a value for on [step]; null when there is nothing to choose between. */
     fun choiceOn(step: Step): Field? = fields.firstOrNull { it.name == step.choose && it.options.size > 1 }
 
+    /** The value of [field]: the one in [choices] while the field still offers it, else its default. */
+    fun valueOf(field: Field, choices: Map<String, String>): String? =
+        choices[field.name]?.takeIf { chosen -> field.options.size > 1 && field.options.any { it.value == chosen } } ?: field.defaultValue
+
     /** The text of [step], naming the value among [choices] where it names the default. */
     fun bodyOf(step: Step, choices: Map<String, String>): String {
         val field = choiceOn(step) ?: return step.body
-        val chosen = choices[field.name] ?: return step.body
+        val chosen = valueOf(field, choices) ?: return step.body
         return if (field.defaultValue == null) step.body else step.body.replace("`${field.defaultValue}`", "`$chosen`")
     }
 
     /** The fields to send: what was [typed], and the [choices] or defaults of the hidden ones. */
     fun filled(typed: Map<String, String>, choices: Map<String, String>): Map<String, String> = buildMap {
         for (field in fields) {
-            val value = if (field.hidden) choices[field.name] ?: field.defaultValue else typed[field.name].orEmpty().trim()
+            val value = if (field.hidden) valueOf(field, choices) else typed[field.name].orEmpty().trim()
             if (value != null) put(field.name, value)
         }
     }

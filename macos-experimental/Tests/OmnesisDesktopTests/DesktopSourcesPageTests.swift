@@ -140,7 +140,12 @@ final class DesktopSourcesPageTests: XCTestCase {
 
     func testSuggestionsHideConnectedDevicesAndRetainedSources() throws {
         let descriptors = try decode([DesktopDescriptor].self, SourceRenderFixtures.descriptorsJSON())
-        func options(_ devices: String, sources: String = "[]", safari: DesktopSafariCaptureProgress = .init()) throws -> DesktopSourceSuggestions {
+        func options(
+            _ devices: String,
+            sources: String = "[]",
+            safari: DesktopSafariCaptureProgress = .init()
+        ) throws
+            -> DesktopSourceSuggestions {
             try DesktopSourceSuggestions(
                 devices: decode([DesktopDevice].self, devices), sources: decode([DesktopSource].self, sources),
                 descriptors: descriptors, capture: safari, assistant: false
@@ -220,8 +225,12 @@ final class DesktopSourcesPageTests: XCTestCase {
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { measured = $0 }
         let hosting = NSHostingView(rootView: table)
         hosting.sizingOptions = []
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 300),
-                              styleMask: [.borderless], backing: .buffered, defer: false)
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 1100, height: 300),
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
         window.contentView = hosting
         defer { window.contentView = nil }
         for width in [CGFloat(1100), 540, 960, 560] {
@@ -645,6 +654,7 @@ final class DesktopSourcesPageTests: XCTestCase {
             XCTAssertNoThrow(try DesktopAccessibilityDriver.element("source-credentials-choice", in: hosting))
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("https://signin.example.com/return", in: hosting))
             XCTAssertFalse(try DesktopAccessibilityDriver.contains("https://library.example.com/oauth/callback", in: hosting))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Copy https://signin.example.com/return", in: hosting))
         }
         flow.credentialsStep = 2
         try await DesktopSnapshotRenderer.render(
@@ -654,6 +664,28 @@ final class DesktopSourcesPageTests: XCTestCase {
         ) { hosting in
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Paste your Client ID", in: hosting))
             XCTAssertFalse(try DesktopAccessibilityDriver.contains("Return address", in: hosting))
+        }
+    }
+
+    func testEveryValueToEnterElsewhereHasACopyButton() async throws {
+        let list = "Add every **address**:\n`http://localhost:3103/callback`\n  • `https://signin.example.com/return`\n\nThen click **Create**."
+        XCTAssertEqual(SourceStepText.parts(list), [
+            .text("Add every **address**:"),
+            .line("`http://localhost:3103/callback`", value: "http://localhost:3103/callback"),
+            .line("  • `https://signin.example.com/return`", value: "https://signin.example.com/return"),
+            .text("Then click **Create**."),
+        ])
+        XCTAssertEqual(SourceStepText.parts("Enter `a.example.com`,\nthen `b.example.com`."), [
+            .text("Enter `a.example.com`,\nthen `b.example.com`."), .value("a.example.com"), .value("b.example.com"),
+        ])
+        XCTAssertEqual(SourceStepText.parts("One.\n\nTwo."), [.text("One.\n\nTwo.")])
+        try await DesktopSnapshotRenderer.render(
+            SourceStepText(text: list).padding(32).frame(width: 640),
+            name: "source-credentials-values",
+            size: CGSize(width: 700, height: 300)
+        ) { hosting in
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Copy http://localhost:3103/callback", in: hosting))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Copy https://signin.example.com/return", in: hosting))
         }
     }
 

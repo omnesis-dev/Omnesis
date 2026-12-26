@@ -92,7 +92,7 @@ private fun GuideStep(
     )
     SetupHeading(step.title)
     spec.choiceOn(step)?.let { field ->
-        val value = choices[field.name] ?: field.defaultValue
+        val value = spec.valueOf(field, choices)
         val chosen = field.options.firstOrNull { it.value == value }?.label ?: stringResource(R.string.add_source_choose_one)
         RowGroup {
             row { GroupedContent { GroupedMenu(field.label, chosen, field.options.map { it.value to it.label }) { onChoose(field.name, it) } } }

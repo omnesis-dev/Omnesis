@@ -140,7 +140,9 @@ final class DesktopSourceFlow {
         let fresh = try await api.descriptor(id: descriptor.id, deviceId: selected)
         try check(current)
         guard selected == deviceId else { throw CancellationError() }
-        let changed = descriptor != fresh || (descriptorDeviceId != nil && descriptorDeviceId != selected)
+        // Only the next setup needs the current guide; a sign-in that is under way goes on without it.
+        let same = requireUnchanged ? descriptor.withoutCredentialsGuide == fresh.withoutCredentialsGuide : descriptor == fresh
+        let changed = !same || (descriptorDeviceId != nil && descriptorDeviceId != selected)
         let wasBound = descriptorDeviceId != nil
         if changed {
             descriptor = fresh
@@ -153,6 +155,7 @@ final class DesktopSourceFlow {
         }
         descriptor = fresh
         descriptorDeviceId = selected
+        if let spec = fresh.credentials { credentials = spec.current(credentials) }
         if requireUnchanged, wasBound, changed {
             needsDescriptorReview = true
             throw DesktopAPIError
@@ -168,7 +171,9 @@ final class DesktopSourceFlow {
         let current = generation
         defer { if generation == current { busy = false } }
         do { try await bindSelectedDescriptor(current) }
-        catch is CancellationError {} catch { if current == generation { self.error = DesktopSourceText.plain(error, fallback: Self.fallback) } }
+        catch is CancellationError {} catch {
+            if current == generation { self.error = DesktopSourceText.plain(error, fallback: Self.fallback) }
+        }
     }
 
     func invalidatePresentation() {
@@ -304,8 +309,8 @@ final class DesktopSourceFlow {
                 )
                 try check(current)
                 // What was chosen is no secret, and is offered again when the credentials are reviewed.
-                let chosen = Set(spec.fields.filter { $0.hidden == true }.map(\.name))
-                credentials = credentials.filter { chosen.contains($0.key) }
+                let hidden = Set(spec.fields.filter { $0.hidden == true }.map(\.name))
+                credentials = spec.current(credentials).filter { hidden.contains($0.key) }
                 sharedCredentialsSaved = true
             }
             return false
@@ -358,7 +363,7 @@ final class DesktopSourceFlow {
                     )
             }
         }
-        for field in spec.fields where credentials[field.name] == nil {
+        for field in spec.shownFields where credentials[field.name] == nil {
             if let value = field.default { credentials[field.name] = expand(value) }
         }
         needsCredentials = true

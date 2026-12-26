@@ -40,7 +40,10 @@ final class DesktopSignInWaysTests: XCTestCase {
 
         var broughtForward = 0
         flow.bringForward = { broughtForward += 1 }
-        let nowOpen = await flow.openSignIn(at: signInURL(), in: { opened.append($0.absoluteString)
+        let returningToPage = try XCTUnwrap(URL(
+            string: "https://accounts.example.com/authorize?state=s-1&redirect_uri=https%3A%2F%2Fsignin.example.com%2Freturn"
+        ))
+        let nowOpen = await flow.openSignIn(at: returningToPage, in: { opened.append($0.absoluteString)
             return true
         })
         XCTAssertTrue(nowOpen)
@@ -93,6 +96,102 @@ final class DesktopSignInWaysTests: XCTestCase {
         await flow.cancel()
     }
 
+    func testAnotherWayLetsGoOfTheAddressAndIgnoresALateReturn() async throws {
+        for late in ["code=late", "error=access_denied"] {
+            let script = WaysScript()
+            script.challenges = [Self.challenge("loopback", otherWay: ["way-1"]), Self.challenge("page", otherWay: nil)]
+            let (flow, close) = try flow(script)
+            defer { close() }
+            var broughtForward = 0
+            flow.bringForward = { broughtForward += 1 }
+            await flow.begin()
+            try await wait { flow.auth?.pendingChallenge != nil }
+            let isOpen = await flow.openSignIn(at: signInURL(), in: { _ in true })
+            XCTAssertTrue(isOpen)
+            let taken = await hold()
+            XCTAssertNil(taken, "The app listens on the address")
+            try browseWithoutYielding(late)
+            await flow.signInAnotherWay()
+            try await wait { flow.auth?.pendingChallenge?.challenge.via == "page" }
+            let holder = await hold()
+            XCTAssertNotNil(holder, "The address is free")
+            holder?.close()
+            XCTAssertEqual(script.started.count, 2)
+            XCTAssertFalse(script.paths.contains { $0.hasSuffix("/code") })
+            XCTAssertEqual(script.paths.filter { $0.hasSuffix("/cancel") }, ["/admin/auth-flows/flow-1/cancel"])
+            XCTAssertEqual(broughtForward, 0)
+            XCTAssertFalse(flow.signInReturned)
+            XCTAssertNil(flow.refusedInBrowser)
+            await flow.cancel()
+        }
+    }
+
+    func testNewReturnAddressesDoNotInterruptASignIn() async throws {
+        let script = WaysScript()
+        script.accounts = ["fictional-account"]
+        let (flow, close) = try flow(script, credentials: credentials(addresses: Self.usual, options: [Self.usual, Self.other]))
+        defer { close() }
+        await flow.begin()
+        flow.credentials["token"] = "invented"
+        script.challenges = [Self.challenge("gateway", otherWay: nil)]
+        await flow.continueCredentials()
+        try await wait { flow.auth?.pendingChallenge != nil }
+        script.setDescriptor(credentials: credentials(addresses: "\(Self.usual) \(Self.other)", options: [Self.other, Self.usual]))
+        script.challenges = []
+        script.isCompleted = true
+        try await wait { script.paths.contains("/admin/sources") }
+        XCTAssertFalse(flow.needsDescriptorReview)
+        XCTAssertEqual(flow.descriptor.credentials?.fields.last?.default, "\(Self.usual) \(Self.other)")
+        await flow.cancel()
+    }
+
+    func testAChangedCredentialStillAsksForAReview() async throws {
+        let script = WaysScript()
+        script.accounts = ["fictional-account"]
+        let (flow, close) = try flow(script, credentials: credentials(addresses: Self.usual, options: [Self.usual, Self.other]))
+        defer { close() }
+        await flow.begin()
+        flow.credentials["token"] = "invented"
+        script.challenges = [Self.challenge("gateway", otherWay: nil)]
+        await flow.continueCredentials()
+        try await wait { flow.auth?.pendingChallenge != nil }
+        script.setDescriptor(credentials: credentials(
+            addresses: Self.usual, options: [Self.usual, Self.other], more: #"{"name":"region","label":"Region"},"#
+        ))
+        script.challenges = []
+        script.isCompleted = true
+        try await wait { flow.needsDescriptorReview }
+        XCTAssertFalse(script.paths.contains("/admin/sources/add"))
+        await flow.cancel()
+    }
+
+    func testHiddenCredentialsFollowTheListTheLibraryOffersNow() async throws {
+        let script = WaysScript()
+        let third = "https://third.example.com/return"
+        let (flow, close) = try flow(script, credentials: credentials(addresses: Self.usual, options: [Self.usual, Self.other]))
+        defer { close() }
+        script.challenges = [Self.challenge("gateway", otherWay: nil)]
+        func save(_ expected: [String: String], line: UInt = #line) async {
+            flow.credentials["token"] = "invented"
+            await flow.continueCredentials()
+            // A guide that changed since it was read is shown again before anything is saved.
+            if flow.needsCredentials { await flow.continueCredentials() }
+            XCTAssertEqual(script.saved?["fields"] as? [String: String], expected, line: line)
+            await flow.reviewCredentials()
+        }
+        await flow.begin()
+        flow.credentials["address"] = Self.other
+        await save(["token": "invented", "address": Self.other, "addresses": Self.usual])
+
+        let longer = "\(Self.usual) \(third)"
+        script.setDescriptor(credentials: credentials(addresses: longer, options: [Self.usual, Self.other, third]))
+        await save(["token": "invented", "address": Self.other, "addresses": longer])
+
+        script.setDescriptor(credentials: credentials(addresses: longer, options: [Self.usual, third]))
+        await save(["token": "invented", "address": Self.usual, "addresses": longer])
+        await flow.cancel()
+    }
+
     func testHiddenCredentialsAreSentWithTheChosenOnes() async throws {
         let script = WaysScript()
         script.challenges = [Self.challenge("gateway", otherWay: nil)]
@@ -135,6 +234,30 @@ final class DesktopSignInWaysTests: XCTestCase {
 
     // MARK: - Support
 
+    /// Setup that saves the list of `addresses` and has one of `options` picked.
+    private func credentials(addresses: String, options: [String], more: String = "") -> String {
+        let choices = options.map { #"{"value":"\#($0)","label":"\#($0)"}"# }.joined(separator: ",")
+        return """
+        "credentials":{"fileKey":"invented-key","required":true,"fields":[
+          {"name":"token","label":"Access key"},\(more)
+          {"name":"address","label":"Return address","hidden":true,"default":"\(options[0])","options":[\(choices)]},
+          {"name":"addresses","label":"Registered","hidden":true,"default":"\(addresses)"}
+        ],"wizard":{"intro":"","why":"","estMinutes":1,"steps":[
+          {"kind":"instruction","title":"Paste","body":"Paste `\(options[0])`.","choose":"address"}
+        ]}},
+        """
+    }
+
+    /// Has the browser come back without letting the app hear of it before the test goes on.
+    private func browseWithoutYielding(_ query: String) throws {
+        let url = try XCTUnwrap(URL(string: "http://localhost:\(Self.port)/cb?state=s-1&\(query)"))
+        let answered = DispatchSemaphore(value: 0)
+        let session = URLSession(configuration: .ephemeral)
+        session.dataTask(with: url) { _, _, _ in answered.signal() }.resume()
+        XCTAssertEqual(answered.wait(timeout: .now() + 10), .success)
+        session.finishTasksAndInvalidate()
+    }
+
     private static func challenge(_ via: String, otherWay: [String]?) -> [String: Any] {
         var challenge: [String: Any] = [
             "kind": "redirect", "title": "Sign in", "via": via, "url": signInURL().absoluteString,
@@ -161,11 +284,8 @@ final class DesktopSignInWaysTests: XCTestCase {
     }
 
     private func flow(_ script: WaysScript, credentials: String = "") throws -> (DesktopSourceFlow, () -> Void) {
-        let text = """
-        {"id":"invented","name":"Invented","description":"Fictional source","hasAuthFlow":true,"hasDiscover":false,\(credentials)
-         "permissionRequirements":[],"devices":[{"id":"studio","name":"Studio computer"}]}
-        """
-        script.descriptor = text
+        script.setDescriptor(credentials: credentials)
+        let text = script.descriptor
         WaysURLProtocol.script = script
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [WaysURLProtocol.self]
@@ -198,7 +318,28 @@ private final class WaysScript: @unchecked Sendable {
     private let lock = NSLock()
     private var seen: [(path: String, body: [String: Any])] = []
     private var scripted: [[String: Any]] = []
-    var descriptor = ""
+    private var described = ""
+    private var completed = false
+    /// The accounts a completed sign-in covers.
+    var accounts: [String] = []
+
+    var descriptor: String {
+        lock.withLock { described }
+    }
+
+    func setDescriptor(credentials: String) {
+        lock.withLock {
+            described = """
+            {"id":"invented","name":"Invented","description":"Fictional source","hasAuthFlow":true,"hasDiscover":false,\(credentials)
+             "permissionRequirements":[],"devices":[{"id":"studio","name":"Studio computer"}]}
+            """
+        }
+    }
+
+    var isCompleted: Bool {
+        get { lock.withLock { completed } }
+        set { lock.withLock { completed = newValue } }
+    }
 
     /// None left means that the sign-in is being completed.
     var challenges: [[String: Any]] {
@@ -233,12 +374,18 @@ private final class WaysScript: @unchecked Sendable {
             case "/admin/devices":
                 return #"{"items":[{"id":"studio","name":"Studio computer","kind":"collector","revokedAt":null}]}"#
             case "/admin/sources/descriptors":
-                return #"{"deviceId":"studio","items":[\#(descriptor)]}"#
+                return #"{"deviceId":"studio","items":[\#(described)]}"#
             case "/admin/credentials":
                 return #"{"items":[{"fileKey":"invented-key","configured":false}]}"#
+            case "/admin/sources":
+                return #"{"items":[]}"#
             case "/admin/auth-flows":
                 return #"{"flowId":"flow-\#(starts)"}"#
             case "/admin/auth-flows/flow-\(starts)":
+                if completed {
+                    let ids = accounts.map { "\"\($0)\"" }.joined(separator: ",")
+                    return #"{"state":"completed","resolvedAccountIds":[\#(ids)]}"#
+                }
                 guard !scripted.isEmpty else { return #"{"state":"completing"}"# }
                 let challenge = scripted[min(starts, scripted.count) - 1]
                 let record: [String: Any] = [

@@ -229,6 +229,8 @@ final class SourceSignIn {
     }
 
     private func take(_ back: SignInReturn) {
+        // The person is leaving this sign-in for another way.
+        guard nextSkip == nil else { return }
         switch back {
         case .ignored: break
         case .code(let code, let scope):

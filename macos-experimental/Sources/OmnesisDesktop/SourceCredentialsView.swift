@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import Omnesis
 import SwiftUI
 
 /// The provider's own access key: a short guided walk-through when the provider declares one, one
@@ -59,10 +60,8 @@ struct SourceCredentialsView: View {
             ProgressView(value: Double(index + 1), total: Double(wizard.steps.count)).accessibilityHidden(true)
             Text(step.title).font(DesktopDesignTokens.Typography.body.weight(.semibold)).accessibilityAddTraits(.isHeader)
             if let field = spec.choice(on: step) { choice(field) }
-            Text(.init(flow.expand(spec.text(of: step, with: flow.credentials))))
-                .font(DesktopDesignTokens.Typography.body).textSelection(.enabled)
-                .fixedSize(horizontal: false, vertical: true)
-        }.accessibilityIdentifier("source-credentials-step")
+            SourceStepText(text: flow.expand(spec.text(of: step, with: flow.credentials)))
+        }.accessibilityElement(children: .contain).accessibilityIdentifier("source-credentials-step")
         HStack(spacing: DesktopDesignTokens.Space.medium) {
             if index > 0 { Button("Back") { flow.credentialsStep -= 1 }.buttonStyle(DesktopButtonStyle()) }
             Spacer()
@@ -159,6 +158,72 @@ struct SourceCredentialsView: View {
             .filter { !["www", "com", "org", "net", "io", "console", "dev", "app"].contains($0) }
         guard !parts.isEmpty else { return host }
         return parts.reversed().map { $0.prefix(1).uppercased() + $0.dropFirst() }.joined(separator: " ")
+    }
+}
+
+/// A step's text. What it has the person enter elsewhere is written as code, and each such value has a
+/// button that copies it: beside a value on a line of its own, below the text of any other.
+struct SourceStepText: View {
+    enum Part: Equatable {
+        case text(String)
+        /// `line` holds nothing but `value`.
+        case line(String, value: String)
+        case value(String)
+    }
+
+    let text: String
+
+    static func parts(_ text: String) -> [Part] {
+        var parts: [Part] = []
+        var lines: [String] = []
+        func endText() {
+            let text = lines.joined(separator: "\n").trimmingCharacters(in: .newlines)
+            lines = []
+            guard !text.isEmpty else { return }
+            parts.append(.text(text))
+            parts += MarkdownCopyContent.values(in: text).map(Part.value)
+        }
+        for line in text.components(separatedBy: "\n") {
+            if let value = MarkdownCopyContent.values(in: line).first,
+               line.trimmingCharacters(in: CharacterSet(charactersIn: " •-")) == "`\(value)`" {
+                endText()
+                parts.append(.line(line, value: value))
+            } else {
+                lines.append(line)
+            }
+        }
+        endText()
+        return parts
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.small) {
+            ForEach(Array(Self.parts(text).enumerated()), id: \.offset) { _, part in
+                switch part {
+                case .text(let text): prose(text)
+                case .line(let line, let value): row(prose(line), copies: value)
+                case .value(let value):
+                    row(
+                        Text(value).font(DesktopDesignTokens.Typography.secondary.monospaced()).foregroundStyle(DesktopTheme.secondary)
+                            .lineLimit(1).truncationMode(.middle).accessibilityHidden(true),
+                        copies: value
+                    )
+                }
+            }
+        }
+    }
+
+    private func prose(_ text: String) -> some View {
+        Text(.init(text)).font(DesktopDesignTokens.Typography.body).textSelection(.enabled)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func row(_ content: some View, copies value: String) -> some View {
+        HStack(spacing: DesktopDesignTokens.Space.medium) {
+            content
+            Spacer(minLength: 0)
+            DesktopCopyButton(title: "Copy", value: value, speaksValue: true).id(value)
+        }
     }
 }
 

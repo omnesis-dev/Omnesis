@@ -28,6 +28,12 @@ class ScriptedSetupGateway(var catalogue: SetupCatalogue = SetupCatalogue()) : S
 
     /** Runs inside [startSignIn], before the flow id is handed back. */
     var whileStarting: () -> Unit = {}
+
+    /** Runs inside [signIn], while the gateway is still answering. */
+    var whileReading: () -> Unit = {}
+
+    /** Runs inside [sendSignInCode], while the code is on its way. */
+    var whileSendingCode: suspend () -> Unit = {}
     val calls = mutableListOf<String>()
     val signInRequests = mutableListOf<SignInRequest>()
     val added = mutableListOf<AddSourceRequest>()
@@ -73,12 +79,16 @@ class ScriptedSetupGateway(var catalogue: SetupCatalogue = SetupCatalogue()) : S
 
     override suspend fun signIn(flowId: String): SignInRecord {
         call("read")
+        whileReading()
         val record = records.firstOrNull() ?: return SignInRecord()
         if (records.size > 1) records = records.drop(1)
         return record.getOrThrow()
     }
 
-    override suspend fun sendSignInCode(flowId: String, code: String, scope: String?) = call("code", listOfNotNull(code, scope).joinToString(" "))
+    override suspend fun sendSignInCode(flowId: String, code: String, scope: String?) {
+        whileSendingCode()
+        call("code", listOfNotNull(code, scope).joinToString(" "))
+    }
 
     override suspend fun answerSignIn(flowId: String, challengeId: String, answer: Map<String, String>) =
         call("answer", "$challengeId ${text(answer)}")

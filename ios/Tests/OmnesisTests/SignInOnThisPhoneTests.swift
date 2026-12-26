@@ -91,6 +91,16 @@ final class SignInOnThisPhoneTests: XCTestCase {
         return (response as? HTTPURLResponse)?.statusCode
     }
 
+    /// Has the browser come back without letting the app hear of it before the test goes on.
+    private func browseWithoutYielding(_ query: String) throws {
+        let url = try XCTUnwrap(URL(string: "http://localhost:\(port)/cb?\(query)"))
+        let answered = DispatchSemaphore(value: 0)
+        let session = URLSession(configuration: .ephemeral)
+        session.dataTask(with: url) { _, _, _ in answered.signal() }.resume()
+        XCTAssertEqual(answered.wait(timeout: .now() + 10), .success)
+        session.finishTasksAndInvalidate()
+    }
+
     func testTheCodeIsPassedOnAndThePageCloses() async throws {
         let (signIn, run) = await started(record(state: "s-1"))
         await open(signIn)
@@ -217,13 +227,39 @@ final class SignInOnThisPhoneTests: XCTestCase {
         _ = await finish(run)
     }
 
-    func testASignInThatFinishedMeanwhileIsNotStartedAgain() async {
+    func testASignInThatFinishedWhileAnotherWayWasAskedForIsNotStartedAgain() async {
         let (signIn, run) = await started(record(state: "s-1", via: "gateway", otherWay: ["way-1"]))
         gateway.records = [.success(SignInRecord(state: "completed"))]
+        gateway.whileReading = { signIn.signInAnotherWay() }
         let outcome = await run.value
-        signIn.signInAnotherWay()
         XCTAssertEqual(outcome, .finished(SignInRecord(state: "completed")))
         XCTAssertEqual(gateway.signInRequests.count, 1)
+        XCTAssertFalse(gateway.calls.contains { $0.hasPrefix("cancel") })
+    }
+
+    func testAnotherWayLetsGoOfTheAddressAndIgnoresALateReturn() async throws {
+        for late in ["code=late", "error=access_denied"] {
+            gateway.whileStarting = nil
+            let earlier = gateway.signInRequests.count
+            let (signIn, run) = await started(record(state: "s-1", otherWay: ["way-1"]))
+            await open(signIn)
+            startsOver(with: record(state: "s-2", via: "page"))
+            try browseWithoutYielding("\(late)&state=s-1")
+            signIn.signInAnotherWay()
+            await wait("the sign-in page") { self.gateway.signInRequests.count == earlier + 2 && self.browser.isOpen }
+            var holder = await hold()
+            for _ in 0 ..< 100 where holder == nil {
+                try await Task.sleep(for: .milliseconds(20))
+                holder = await hold()
+            }
+            XCTAssertNotNil(holder, "the phone still listens")
+            await holder?.close()
+            XCTAssertEqual(signIn.visit.phase, .open)
+            XCTAssertNil(signIn.unsentCode)
+            XCTAssertFalse(gateway.calls.contains { $0.hasPrefix("code") })
+            let outcome = await finish(run)
+            XCTAssertEqual(outcome, .finished(SignInRecord(state: "completed")))
+        }
     }
 
     func testACodeIsKeptUntilTheGatewayHasIt() async throws {

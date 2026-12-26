@@ -133,7 +133,7 @@ class SourceSignIn(
     val otherWay: List<String>?
         get() = (step as? SignInStep.Page)?.otherWay?.takeIf { it != skipped }
 
-    private var flowId: String? = null
+    @Volatile private var flowId: String? = null
     private var isCancelled = false
     private val wake = Channel<Unit>(Channel.CONFLATED)
 
@@ -146,13 +146,17 @@ class SourceSignIn(
     private var visit: SignInVisit? = null
     private var listener: AutoCloseable? = null
     private var listenerEnd: Job? = null
-    private val returns = Channel<SignInReturn>(Channel.UNLIMITED)
+
+    /** What the browser brought back, and the sign-in it was sent there for. */
+    private class Returned(val flowId: String, val back: SignInReturn)
+
+    private val returns = Channel<Returned>(Channel.UNLIMITED)
 
     /** The ways the running sign-in was told to skip. */
     private var skipped: List<String>? = null
 
     /** The ways to skip in the sign-in that is to be started instead of the running one. */
-    private var nextSkip: List<String>? = null
+    @Volatile private var nextSkip: List<String>? = null
 
     /** The person was sent to the browser, and has not been seen here since. */
     private var isInBrowser = false
@@ -168,7 +172,7 @@ class SourceSignIn(
         val opened = browser.visit(::openedWith)
         visit = opened
         running = this
-        val returning = launch { for (back in returns) take(back) }
+        val returning = launch { for (returned in returns) take(returned.flowId, returned.back) }
         try {
             val outcome = start(request) ?: follow(request, acceptsAuthCode)
             if (outcome != Outcome.Cancelled) leaveBrowser()
@@ -206,8 +210,9 @@ class SourceSignIn(
         isAddressTaken = false
         opensNextPage = true
         // Stopped before the next one starts: both would use the same address on the computer.
-        flowId?.let { runCatching { gateway.cancelSignIn(it) } }
+        val left = flowId
         flowId = null
+        left?.let { runCatching { gateway.cancelSignIn(it) } }
         return start(request.copy(returns = request.returns.copy(skip = skip)))
     }
 
@@ -220,13 +225,14 @@ class SourceSignIn(
             try {
                 val record = gateway.signIn(flowId)
                 if (isCancelled) break
-                if (ended != null || nextSkip != null) continue
+                if (ended != null) continue
                 failures = 0
                 isReconnecting = false
                 if (record.state == "completed") return Outcome.Finished(record)
+                if (nextSkip != null) continue
                 if (record.state == "error") return Outcome.Failed(SignInProblem.of(record))
                 status = record.message.takeIf { record.pendingChallenge != null }
-                show(SignInStep.of(record, acceptsAuthCode))
+                show(SignInStep.of(record, acceptsAuthCode, hasStartedOver = skipped != null))
             } catch (error: CancellationException) {
                 throw error
             } catch (_: GatewayException.NotFound) {
@@ -272,6 +278,8 @@ class SourceSignIn(
     fun goAnotherWay() {
         nextSkip = otherWay ?: return
         stopListening()
+        hasReturned = false
+        isCodeWaiting = false
         opening = null
         step = SignInStep.Starting
         status = null
@@ -306,9 +314,10 @@ class SourceSignIn(
     private fun listen(plan: CatchPlan): Boolean {
         if (listener != null) return true
         val visit = visit ?: return false
+        val flowId = flowId ?: return false
         listener = visit.listen(plan) { back ->
-            visit.comeBack()
-            returns.trySend(back)
+            if (isCurrent(flowId)) visit.comeBack()
+            returns.trySend(Returned(flowId, back))
         } ?: return false
         listenerEnd = running?.launch {
             delay(LISTENING_MS)
@@ -326,11 +335,16 @@ class SourceSignIn(
     /** The sign-in page opened the app; other addresses than this sign-in's own are nobody's. */
     private fun openedWith(address: String) {
         val page = (step as? SignInStep.Page)?.takeIf { it.start != null } ?: return
-        SignInReturns.readAppAddress(page.url, address)?.let(returns::trySend)
+        val flowId = flowId ?: return
+        SignInReturns.readAppAddress(page.url, address)?.let { returns.trySend(Returned(flowId, it)) }
     }
 
-    /** Takes what the provider sent the browser back with. */
-    private suspend fun take(back: SignInReturn) {
+    /** Whether [flowId] is the sign-in being followed, and not one the person is leaving for another way. */
+    private fun isCurrent(flowId: String) = flowId == this.flowId && nextSkip == null
+
+    /** Takes what the provider sent the browser back with for [flowId]; nothing of a sign-in that was left. */
+    private suspend fun take(flowId: String, back: SignInReturn) {
+        if (!isCurrent(flowId)) return
         stopListening()
         isInBrowser = false
         when (back) {
@@ -338,18 +352,20 @@ class SourceSignIn(
                 hasReturned = true
                 var attempt = 0
                 // The code is good for one sign-in only, so it is not dropped over a lost connection.
-                while (send(settled = null) { gateway.sendSignInCode(it, back.code, back.scope) }) {
+                while (send(settled = null, to = flowId) { gateway.sendSignInCode(it, back.code, back.scope) }) {
                     attempt += 1
                     // It is sent again without being asked for, so there is nothing to answer for.
                     answerProblem = null
                     isCodeWaiting = true
                     delay(intervalMs * attempt.coerceAtMost(6))
+                    if (!isCurrent(flowId)) return
                 }
+                if (!isCurrent(flowId)) return
                 isCodeWaiting = false
                 if (answerProblem != null) hasReturned = false
             }
             is SignInReturn.Refused -> {
-                flowId?.let { stop(it, back) }
+                stop(flowId, back)
                 val reason = if (back.denied) R.string.add_source_declined else R.string.add_source_refused_by_provider
                 ended = Outcome.Failed(SignInProblem(words(reason)))
                 readNow()
@@ -409,19 +425,20 @@ class SourceSignIn(
         send(words(R.string.add_source_waiting)) { gateway.sendWidgetResult(it, token, metadata) }
     }
 
-    /** Sends an answer; true when it did not get there and the same one may well do so later. */
-    private suspend fun send(settled: Words?, request: suspend (String) -> Unit): Boolean {
-        val flowId = flowId ?: return false
+    /** Sends an answer to the sign-in [to]; true when it did not get there and the same one may well do so later. */
+    private suspend fun send(settled: Words?, to: String? = flowId, request: suspend (String) -> Unit): Boolean {
+        val flowId = to ?: return false
         if (isSending) return true
         isSending = true
         answerProblem = null
         try {
             request(flowId)
-            note = settled
+            if (isCurrent(flowId)) note = settled
             return false
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
+            if (!isCurrent(flowId)) return false
             if (error is GatewayException.ServerError && error.status == 409) {
                 note = words(R.string.add_source_code_already)
             } else if (!isCancelled) {

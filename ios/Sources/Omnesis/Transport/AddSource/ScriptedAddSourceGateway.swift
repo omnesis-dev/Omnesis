@@ -19,6 +19,8 @@ final class ScriptedAddSourceGateway: AddSourceGateway, @unchecked Sendable {
     var failures: [String: Error] = [:]
     /// Runs inside `startSignIn`, before the flow id is handed back.
     var whileStarting: (@MainActor () -> Void)?
+    /// Runs inside `signIn`, while the gateway is still answering.
+    var whileReading: (@MainActor () -> Void)?
     private(set) var calls: [String] = []
     private(set) var signInRequests: [SignInRequest] = []
     private(set) var added: [AddSourceRequest] = []
@@ -104,6 +106,7 @@ final class ScriptedAddSourceGateway: AddSourceGateway, @unchecked Sendable {
     @MainActor
     func signIn(flowId: String) async throws -> SignInRecord {
         try call("read")
+        whileReading?()
         let record = records.count > 1 ? records.removeFirst() : records.first
         return try record?.get() ?? SignInRecord(state: "starting")
     }

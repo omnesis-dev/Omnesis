@@ -11,6 +11,7 @@ import dev.omnesis.android.transport.sourcesetup.SignInRecord
 import dev.omnesis.android.transport.sourcesetup.SignInRequest
 import dev.omnesis.android.transport.sourcesetup.SignInReturn
 import dev.omnesis.android.transport.sourcesetup.SignInStep
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
@@ -218,7 +219,7 @@ class SignInReturnFlowTest {
         val finished = Result.success(SignInRecord("completed", accountIds = listOf("me")))
         val refused = Result.success(SignInRecord("error", errorMessage = "Declined"))
         for ((index, end) in listOf(finished, refused).withIndex()) {
-            gateway.records = listOf(page("gateway", url = gatewayUrl))
+            gateway.records = listOf(page("gateway", url = gatewayUrl, otherWay = listOf("localhost")))
             val run = started()
             assertTrue(signIn.comesBack)
             browse()
@@ -233,7 +234,7 @@ class SignInReturnFlowTest {
 
     @Test
     fun `the browser goes once, as soon as the gateway has the code`() = runTest {
-        gateway.records = listOf(page("gateway", url = gatewayUrl))
+        gateway.records = listOf(page("gateway", url = gatewayUrl, otherWay = listOf("localhost")))
         val run = started()
         browse()
         gateway.records = listOf(Result.success(SignInRecord("completing")))
@@ -246,7 +247,7 @@ class SignInReturnFlowTest {
 
     @Test
     fun `closing the browser early goes on waiting for the gateway`() = runTest {
-        gateway.records = listOf(page("gateway", url = gatewayUrl))
+        gateway.records = listOf(page("gateway", url = gatewayUrl, otherWay = listOf("localhost")))
         val run = started()
         browse()
         signIn.isInFront()
@@ -257,6 +258,99 @@ class SignInReturnFlowTest {
         gateway.records = listOf(Result.success(SignInRecord("completed", accountIds = listOf("me"))))
         assertTrue(run.await() is SourceSignIn.Outcome.Finished)
         assertEquals(0, browser.timesBack)
+    }
+
+    @Test
+    fun `a gateway page that never had another way is left to the person`() = runTest {
+        gateway.records = listOf(page("gateway", url = gatewayUrl))
+        val run = started()
+        assertFalse(signIn.comesBack)
+        browse()
+        assertEquals(gatewayUrl, (signIn.step as SignInStep.Page).url)
+        gateway.records = listOf(Result.success(SignInRecord("completed", accountIds = listOf("me"))))
+        assertTrue(run.await() is SourceSignIn.Outcome.Finished)
+    }
+
+    @Test
+    fun `what a sign-in brings back after it was left is nobody's`() = runTest {
+        val late = listOf(SignInReturn.Code("c-1", null), SignInReturn.Refused(denied = true))
+        for (back in late) {
+            gateway.calls.clear()
+            gateway.signInRequests.clear()
+            gateway.whileStarting = {}
+            gateway.records = listOf(page("loopback", otherWay = listOf("localhost")))
+            val run = started()
+            browse()
+            signIn.isInFront()
+            val comeBack = checkNotNull(browser.comeBackWith)
+            val timesBack = browser.timesBack
+            gateway.whileStarting = { gateway.records = listOf(page("gateway", url = gatewayUrl)) }
+            signIn.goAnotherWay()
+            assertNull("the address is let go of", browser.comeBackWith)
+            comeBack(back)
+            runCurrent()
+            comeBack(back)
+            runCurrent()
+            assertEquals("the browser stays on the new page", timesBack, browser.timesBack)
+            assertTrue(gateway.calls.none { it.startsWith("code") || it.startsWith("cancel flow-2") })
+            assertFalse(signIn.hasReturned)
+            assertTrue(signIn.comesBack)
+            gateway.records = listOf(Result.success(SignInRecord("completed", accountIds = listOf("me"))))
+            assertTrue(run.await() is SourceSignIn.Outcome.Finished)
+        }
+    }
+
+    @Test
+    fun `a code that is still being sent is not carried over to another way`() = runTest {
+        gateway.records = listOf(page("loopback", otherWay = listOf("localhost")))
+        started()
+        signIn.openPage()
+        gateway.failures = mapOf("code" to GatewayException.Network(IOException("gone")))
+        bring(SignInReturn.Code("c-1", null))
+        runCurrent()
+        assertTrue(signIn.isCodeWaiting)
+        gateway.whileStarting = { gateway.records = listOf(page("page", signInPage)) }
+        signIn.goAnotherWay()
+        assertFalse(signIn.hasReturned || signIn.isCodeWaiting)
+        gateway.failures = emptyMap()
+        advanceTimeBy(30_000)
+        assertEquals(1, gateway.calls.count { it == "code c-1" })
+        browser.openAppWith!!("omnesis://sign-in?code=c-2&state=s-1")
+        runCurrent()
+        assertTrue("code c-2" in gateway.calls)
+        signIn.cancel()
+    }
+
+    @Test
+    fun `a refused code of a sign-in that was left says nothing about the next one`() = runTest {
+        gateway.records = listOf(page("loopback", otherWay = listOf("localhost")))
+        started()
+        signIn.openPage()
+        val answered = CompletableDeferred<Unit>()
+        gateway.whileSendingCode = { answered.await() }
+        gateway.failures = mapOf("code" to GatewayException.ServerError(400, "{}"))
+        bring(SignInReturn.Code("c-1", null))
+        runCurrent()
+        gateway.whileStarting = { gateway.records = listOf(page("page", signInPage)) }
+        signIn.goAnotherWay()
+        runCurrent()
+        answered.complete(Unit)
+        runCurrent()
+        assertTrue("code c-1" in gateway.calls)
+        assertNull(signIn.answerProblem)
+        assertNull(signIn.note)
+        signIn.cancel()
+    }
+
+    @Test
+    fun `a sign-in that finished while another way was asked for is not started again`() = runTest {
+        gateway.records = listOf(page("gateway", url = gatewayUrl, otherWay = listOf("localhost")))
+        val run = started()
+        gateway.records = listOf(Result.success(SignInRecord("completed", accountIds = listOf("me"))))
+        gateway.whileReading = { signIn.goAnotherWay() }
+        assertTrue(run.await() is SourceSignIn.Outcome.Finished)
+        assertEquals(1, gateway.signInRequests.size)
+        assertTrue(gateway.calls.none { it.startsWith("cancel") })
     }
 
     @Test

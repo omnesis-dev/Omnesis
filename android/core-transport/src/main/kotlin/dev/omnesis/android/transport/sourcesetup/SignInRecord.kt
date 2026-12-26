@@ -135,7 +135,10 @@ sealed interface SignInStep {
         val finishesOnCollector: Boolean = false,
         /** The return address of the sign-in page this one comes back through. */
         val signInPage: String? = null,
-        /** The last page is the gateway's own, which takes the sign-in without this app. */
+        /**
+         * The last page is the gateway's own, which takes the sign-in without this app. Said only of a
+         * sign-in that had other ways to end; any other opens like a page that brings nothing back.
+         */
         val finishesOnGateway: Boolean = false,
         /** See [SignInChallenge.otherWay]. */
         val otherWay: List<String>? = null,
@@ -167,14 +170,15 @@ sealed interface SignInStep {
     companion object {
         /**
          * The step for [record]. [acceptsAuthCode] is the source's own word on pasted codes, which
-         * a page from an older collector does not carry.
+         * a page from an older collector does not carry. [hasStartedOver] tells that the sign-in
+         * already left another way to end.
          */
-        fun of(record: SignInRecord, acceptsAuthCode: Boolean): SignInStep {
+        fun of(record: SignInRecord, acceptsAuthCode: Boolean, hasStartedOver: Boolean = false): SignInStep {
             val address = record.authUrl
             val code = record.qrData
             return when {
                 record.state == "completing" -> Finishing(record.message)
-                record.pendingChallenge != null -> of(record.pendingChallenge)
+                record.pendingChallenge != null -> of(record.pendingChallenge, hasStartedOver)
                 record.widget != null -> Widget(record.widget.kind, record.widget.payload)
                 !code.isNullOrEmpty() -> Scan(code)
                 !address.isNullOrEmpty() -> Page(
@@ -187,7 +191,7 @@ sealed interface SignInStep {
             }
         }
 
-        private fun of(pending: SignInRecord.Pending): SignInStep {
+        private fun of(pending: SignInRecord.Pending, hasStartedOver: Boolean): SignInStep {
             val challenge = pending.challenge
             val title = challenge.title.ifEmpty { null }
             return when {
@@ -198,7 +202,7 @@ sealed interface SignInStep {
                     acceptsPaste = pending.expectsAnswer,
                     finishesOnCollector = challenge.via == "loopback",
                     signInPage = challenge.page.takeIf { challenge.via == "page" && pending.expectsAnswer },
-                    finishesOnGateway = challenge.via == "gateway",
+                    finishesOnGateway = challenge.via == "gateway" && (hasStartedOver || challenge.otherWay != null),
                     otherWay = challenge.otherWay,
                 )
                 challenge.kind == "qr" && challenge.data != null -> Scan(challenge.data, title, challenge.instructions)

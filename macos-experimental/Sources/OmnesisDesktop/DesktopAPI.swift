@@ -56,8 +56,12 @@ final class DesktopAPI: @unchecked Sendable {
             session = URLSession(configuration: .ephemeral)
         }
         // A joined library can reuse the same local proxy address after a switch.
-        previews = DocumentPreviewLoader(baseURL: connection.url, token: connection.token, session: session,
-                                         cache: DocumentPreviewCache(directory: nil))
+        previews = DocumentPreviewLoader(
+            baseURL: connection.url,
+            token: connection.token,
+            session: session,
+            cache: DocumentPreviewCache(directory: nil)
+        )
         agent = AgentClient(baseURL: connection.url, token: connection.token, session: session)
         admin = AdminClient(baseURL: connection.url, token: connection.token, session: session)
     }
@@ -265,7 +269,7 @@ struct DesktopDescriptor: Decodable, Equatable, Identifiable {
     }
 
     let devices: [Host]?
-    let credentials: Credentials?
+    var credentials: Credentials?
     @DeclaredSourceGuideField var setupGuide: String?
     // Raw optional JSON permits unknown/malformed future guide content without failing the descriptor list.
     @DeclaredSourceGuideField var setupGuideContent: BridgeValue?
@@ -323,6 +327,17 @@ struct DesktopDescriptor: Decodable, Equatable, Identifiable {
     var art: DesktopIdentityArt {
         DesktopIdentityArt(image: icon?.imageDataUri ?? icon?.url, color: icon?.color, background: icon?.bgColor)
     }
+
+    /// The descriptor without the guide to its credentials: the steps' text and the values that go back
+    /// unseen. They name the library's addresses, which can change while someone signs in, and say nothing
+    /// about how the source is set up.
+    var withoutCredentialsGuide: DesktopDescriptor {
+        var rest = self
+        rest.credentials?.fields.removeAll { $0.hidden == true }
+        rest.credentials?.wizard = nil
+        return rest
+    }
+
     let widgetOrigins: WidgetOrigins?
     let permissionRequirements: [DesktopPermissionRequirement]?
 
@@ -364,10 +379,10 @@ struct DesktopDescriptor: Decodable, Equatable, Identifiable {
 
     struct Credentials: Decodable, Equatable {
         let fileKey: String
-        let fields: [Field]
+        var fields: [Field]
         let required: Bool?
         let perAccount: Bool?
-        let wizard: Wizard?
+        var wizard: Wizard?
         struct Wizard: Decodable, Equatable {
             let intro: String
             let why: String
@@ -399,6 +414,21 @@ struct DesktopDescriptor: Decodable, Equatable, Identifiable {
             let options: [Param.Option]?
             var id: String {
                 name
+            }
+
+            /// Whether `value` was picked for this field among several, and can still be.
+            func offers(_ value: String) -> Bool {
+                guard let options, options.count > 1 else { return false }
+                return options.contains { $0.value == value }
+            }
+        }
+
+        /// `values` as far as they still hold: what was typed, and what was picked while it is offered.
+        /// Every other hidden value is the descriptor's to give.
+        func current(_ values: [String: String]) -> [String: String] {
+            values.filter { name, value in
+                guard let field = fields.first(where: { $0.name == name }), field.hidden == true else { return true }
+                return field.offers(value)
             }
         }
 
