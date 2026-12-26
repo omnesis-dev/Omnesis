@@ -1200,8 +1200,9 @@ const { content, items } = out.finish();</pre>
           <code>metadata.contentState</code>: <code>pending</code> when the content was not fetched,
           <code>description</code> when the text only describes the file, <code>partial</code> when
           some of it is missing; a document that holds everything leaves it out. While the item
-          itself is unchanged, the gateway keeps the stored reading when the new one says less, so a
-          source declares the state and never has to compare. The SDK's attachment helpers set it.
+          itself is unchanged, the gateway keeps the stored content when the new reading says less,
+          so a source declares the state and never has to compare. The item's title, link, folder
+          and other details still follow the latest read. The SDK's attachment helpers set it.
         </p>
 
         <h3 id="describing-records">Describing your records</h3>

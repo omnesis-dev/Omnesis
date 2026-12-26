@@ -574,7 +574,8 @@ includeAudioTypes })` and the injected `extractAttachment`; no bespoke
 - **Content state.** A document that holds less than its item does says so in
   `metadata.contentState`: `pending` (content not fetched), `description` (a
   line about the file), `partial` (some text missing). The gateway then keeps
-  a fuller stored reading of the unchanged item. A source that emits a
+  a fuller stored content of the unchanged item, and still takes its title,
+  link, folder and other details from the latest read. A source that emits a
   body-less or placeholder document without it lets a resync erase text. A
   test covers each reason a read can come back weaker.
 - **Content passes.** A source that keeps pictures or reads PDFs can be asked

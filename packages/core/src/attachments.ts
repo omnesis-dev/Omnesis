@@ -9,9 +9,7 @@ import {
 import { computeContentHash } from "./utils.js";
 import { extractEmailsAndPhonesFromText } from "./people-utils.js";
 import { personIdentifiers } from "./document.js";
-import type { ResyncContent,
-  DocumentContentState,
-  DocumentContinuation } from "@omnesis/types";
+import type { ResyncContent, DocumentContentState, DocumentContinuation } from "@omnesis/types";
 import type { DocumentInput, PersonMention } from "./document.js";
 
 /**
