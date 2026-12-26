@@ -48,12 +48,14 @@ import {
 } from "./limits.js";
 import { listTelegramChats } from "./chat-list.js";
 import { MediaPass, mediaScopeOf, newMediaBudget, spentLane, type MediaBudget } from "./media.js";
-import { dayExternalId, normalizeDayParts } from "./normalizer.js";
+import { dayExternalId, normalizeDayParts, utcDate } from "./normalizer.js";
 import { telegramStateSpec } from "./state.js";
-import type { DrainedDay, MediaScope, TelegramArchive } from "./message-store.js";
+import type { ArchivedPosition, DrainedDay, MediaScope, TelegramArchive } from "./message-store.js";
 import type {
+  ContentPassPage,
   HistoryCoverage,
   SourcePictures,
+  SyncCursor,
   SyncOptions,
   SyncResult,
   Unsubscribe,
@@ -62,11 +64,12 @@ import type {
   DocumentInput,
   FilterListItem,
   ProviderId,
+  ResyncContent,
   SourceId,
   SyncIssue,
 } from "@omnesis/types";
 import type { TelegramProvider } from "./provider.js";
-import type { StoredMessage, TelegramSyncCursor } from "./types.js";
+import type { StoredChat, StoredMessage, TelegramSyncCursor } from "./types.js";
 
 const log = createLogger("source:telegram-messages");
 
@@ -96,6 +99,29 @@ export interface TelegramMessagesSourceOptions {
    * on; tests that are not about it leave it off.
    */
   takeout?: boolean;
+}
+
+/** Archived messages one page of a resync limited to some content looks at, and files it downloads. */
+const PASS_MESSAGES_PER_PAGE = 500;
+const PASS_FILES_PER_PAGE = 10;
+
+/** A day whose attachments a resync limited to some content is reading. */
+interface PassDay {
+  chatId: number;
+  date: string;
+  chat: StoredChat;
+  users: ReturnType<TelegramArchive["getUsers"]>;
+  parent: DocumentInput;
+  /** Its pictures, or its PDFs, by message id. */
+  wanted: ReadonlyMap<number, ReturnType<MediaPass["wanted"]>[number]>;
+}
+
+/** Where a resync limited to some content goes on, as its last page left it. */
+function archivedPosition(cursor: SyncCursor | null): ArchivedPosition | undefined {
+  const { chatId, ts, msgId } = cursor ?? {};
+  return typeof chatId === "number" && typeof ts === "number" && typeof msgId === "number"
+    ? { chatId, ts, msgId }
+    : undefined;
 }
 
 /** Floor and ceiling of the media wake timer (a 32-bit `setTimeout` clamps past it). */
@@ -193,6 +219,90 @@ export class TelegramMessagesSource {
     archive.clearTakeoutDelay();
   }
 
+  /**
+   * One page of a resync limited to pictures or PDFs, chat by chat and newest
+   * first. The archive says which messages carry one, so Telegram is asked for
+   * those files alone. The days themselves are not published again.
+   */
+  async syncContent(
+    cursor: SyncCursor | null,
+    { content, signal }: { content: ResyncContent; signal: AbortSignal },
+  ): Promise<ContentPassPage> {
+    const page: ContentPassPage = { documents: [], cursor: {}, hasMore: false, seen: 0, failed: 0 };
+    if (!this.media.canRead(content)) return page;
+    await this.provider.ensureUsable(signal, true);
+    const archive = this.provider.getArchive();
+    let at = archivedPosition(cursor);
+    const goOnFrom = (wait: boolean): ContentPassPage => ({
+      ...page,
+      hasMore: true,
+      ...(wait ? { wait: true } : {}),
+      cursor: { ...at },
+    });
+    if (archive.mediaFloodUntil() !== undefined) return goOnFrom(true);
+    const messages = archive.attachmentsAfter(at, {
+      ...(this.cutoffTs !== undefined ? { minTs: this.cutoffTs } : {}),
+      limit: PASS_MESSAGES_PER_PAGE,
+    });
+    let open: PassDay | undefined;
+    for (const { chatId, ts, msgId } of messages) {
+      const date = utcDate(ts);
+      if (open?.date !== date || open.chatId !== chatId) {
+        open = this.openPassDay(chatId, date, content);
+      }
+      const attachment = open?.wanted.get(msgId);
+      if (open && attachment) {
+        if (page.seen >= PASS_FILES_PER_PAGE) return goOnFrom(false);
+        let read: DocumentInput[] | "failed";
+        try {
+          read = await this.media.readForPass(open.parent, attachment, content, {
+            ...open,
+            signal,
+          });
+        } catch (err) {
+          signal.throwIfAborted();
+          if (archive.mediaFloodUntil() !== undefined) return goOnFrom(true);
+          throw this.provider.syncErrorFrom(err);
+        }
+        page.seen++;
+        if (read === "failed") page.failed = (page.failed ?? 0) + 1;
+        else if (read.length > 0) {
+          // The day's later renders take the document for one they published.
+          archive.noteAttachments(
+            chatId,
+            date,
+            read.map((doc) => doc.externalId),
+          );
+          page.documents.push(...read);
+        }
+      }
+      at = { chatId, ts, msgId };
+    }
+    return messages.length === PASS_MESSAGES_PER_PAGE ? goOnFrom(false) : page;
+  }
+
+  /** What reading a day's attachments for a pass needs; undefined for a day that shows nothing. */
+  private openPassDay(chatId: number, date: string, content: ResyncContent): PassDay | undefined {
+    const archive = this.provider.getArchive();
+    const chat = archive.getChat(chatId);
+    if (!chat) return undefined;
+    const day = archive.readDay(chatId, date);
+    const messages = this.shownMessages(day);
+    if (messages.length === 0) return undefined;
+    const users = this.usersOf(chat, messages);
+    const [parent] = this.dayParts(chat, day, messages, users);
+    if (!parent) return undefined;
+    const wanted = this.media.wanted(parent.externalId, messages, content);
+    return {
+      chatId,
+      date,
+      chat,
+      users,
+      parent,
+      wanted: new Map(wanted.map((attachment) => [attachment[0].msgId, attachment])),
+    };
+  }
+
   /** Stop the media wake timer. */
   dispose(): void {
     this.disposed = true;
@@ -236,16 +346,7 @@ export class TelegramMessagesSource {
     signal: AbortSignal | undefined,
   ): Promise<{ documents: DocumentInput[]; retired: string[] }> {
     const archive = this.provider.getArchive();
-    const self = this.provider.selfUser();
-    const userIds = messages.flatMap((m) => (m.senderId !== undefined ? [m.senderId] : []));
-    if (chat.kind === "private") userIds.push(chat.chatId);
-    const users = archive.getUsers(userIds);
-    const inDay = new Map(messages.map((m) => [m.msgId, m]));
-    const replyIds = messages.flatMap((m) =>
-      m.replyToId !== undefined && !inDay.has(m.replyToId) ? [m.replyToId] : [],
-    );
-    const replies = new Map([...inDay, ...archive.getMessages(day.chatId, replyIds)]);
-    const topics = chat.isForum ? archive.getTopics(day.chatId) : undefined;
+    const users = this.usersOf(chat, messages);
     const context = {
       chat,
       messages,
@@ -255,7 +356,49 @@ export class TelegramMessagesSource {
       ...(signal ? { signal } : {}),
     };
     await this.media.transcribeVoiceNotes(context);
-    const parts = normalizeDayParts({
+    const parts = this.dayParts(chat, day, messages, users);
+    // The day's first document is the parent of all its attachments.
+    const attachments = await this.media.extractAttachments(parts[0]!, context);
+    // Every attachment the day still holds is in this render; the ledger
+    // retires the rest (a deleted message's file) for tombstoning.
+    const retired = archive.settleAttachments(
+      day.chatId,
+      day.date,
+      attachments.map((a) => a.externalId),
+      emitSeq,
+    );
+    retired.push(...this.settleParts(day, parts.length, emitSeq));
+    return { documents: [...parts, ...attachments], retired };
+  }
+
+  /** The day's messages the import window still admits. */
+  private shownMessages(day: DrainedDay): StoredMessage[] {
+    const cutoffTs = this.cutoffTs;
+    return cutoffTs === undefined ? day.messages : day.messages.filter((m) => m.ts >= cutoffTs);
+  }
+
+  private usersOf(chat: StoredChat, messages: readonly StoredMessage[]) {
+    const userIds = messages.flatMap((m) => (m.senderId !== undefined ? [m.senderId] : []));
+    if (chat.kind === "private") userIds.push(chat.chatId);
+    return this.provider.getArchive().getUsers(userIds);
+  }
+
+  /** The documents of a day's conversation. */
+  private dayParts(
+    chat: NonNullable<ReturnType<TelegramArchive["getChat"]>>,
+    day: DrainedDay,
+    messages: StoredMessage[],
+    users: ReturnType<TelegramArchive["getUsers"]>,
+  ): DocumentInput[] {
+    const archive = this.provider.getArchive();
+    const self = this.provider.selfUser();
+    const inDay = new Map(messages.map((m) => [m.msgId, m]));
+    const replyIds = messages.flatMap((m) =>
+      m.replyToId !== undefined && !inDay.has(m.replyToId) ? [m.replyToId] : [],
+    );
+    const replies = new Map([...inDay, ...archive.getMessages(day.chatId, replyIds)]);
+    const topics = chat.isForum ? archive.getTopics(day.chatId) : undefined;
+    return normalizeDayParts({
       chat,
       date: day.date,
       messages,
@@ -272,18 +415,6 @@ export class TelegramMessagesSource {
       ...(day.changedAt !== undefined ? { changedAt: day.changedAt } : {}),
       ...(this.cutoffTs !== undefined ? { cutoffTs: this.cutoffTs } : {}),
     });
-    // The day's first document is the parent of all its attachments.
-    const attachments = await this.media.extractAttachments(parts[0]!, context);
-    // Every attachment the day still holds is in this render; the ledger
-    // retires the rest (a deleted message's file) for tombstoning.
-    const retired = archive.settleAttachments(
-      day.chatId,
-      day.date,
-      attachments.map((a) => a.externalId),
-      emitSeq,
-    );
-    retired.push(...this.settleParts(day, parts.length, emitSeq));
-    return { documents: [...parts, ...attachments], retired };
   }
 
   /**
@@ -350,10 +481,7 @@ export class TelegramMessagesSource {
     for (const day of days) {
       const id = dayExternalId(day.chatId, day.date);
       const chat = archive.getChat(day.chatId);
-      const messages =
-        this.cutoffTs === undefined
-          ? day.messages
-          : day.messages.filter((m) => m.ts >= this.cutoffTs!);
+      const messages = this.shownMessages(day);
       // Nothing left to show: no chat, every message deleted, or (after the
       // cutoff moved later) only messages before it. Tombstoned in each case,
       // which is a no-op for a day never published.

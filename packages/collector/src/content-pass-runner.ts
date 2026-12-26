@@ -110,7 +110,7 @@ export class ContentPassRunner {
       let page;
       try {
         page = await source.instance.syncContent!(cursor, { content: pass.content, signal });
-        if (page.hasMore && JSON.stringify(page.cursor) === JSON.stringify(cursor))
+        if (page.hasMore && !page.wait && JSON.stringify(page.cursor) === JSON.stringify(cursor))
           throw new Error("the source did not move past a page of its content pass");
       } catch (error) {
         if (signal.aborted) return "superseded";
@@ -171,6 +171,10 @@ export class ContentPassRunner {
       if (!page.hasMore) {
         this.report(source, pass, total, "finished");
         return "finished";
+      }
+      if (page.wait) {
+        this.report(source, pass, total, "the service asked to wait");
+        return "later";
       }
     }
   }

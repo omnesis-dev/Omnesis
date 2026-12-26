@@ -123,11 +123,6 @@ export interface SyncProgress {
 }
 
 /**
- * Result of a sync operation.
- * Generic on cursor type for type-safe cursor handling in providers.
- * Defaults to `SyncCursor` (opaque record) for backward compatibility.
- */
-/**
  * One page of a content pass: `SourceInstance.syncContent`.
  *
  * It names no deletions, no snapshot and no cursor of the source's ordinary
@@ -141,15 +136,25 @@ export interface ContentPassPage {
    * says less, and an attachment only while its item is stored.
    */
   documents: DocumentInput[];
-  /** Where the next page starts. It must move for as long as `hasMore`. */
+  /** Where the next page starts. It must move for as long as `hasMore`, unless `wait`. */
   cursor: SyncCursor;
   hasMore: boolean;
   /** How many files of the content this page looked at. */
   seen: number;
   /** How many of them could not be read, and are not tried again by this pass. */
   failed?: number;
+  /**
+   * The service asked to wait: with `hasMore`, the rest is read in a later
+   * sync. The page's documents count, and `cursor` may stay where it was.
+   */
+  wait?: boolean;
 }
 
+/**
+ * Result of a sync operation.
+ * Generic on cursor type for type-safe cursor handling in providers.
+ * Defaults to `SyncCursor` (opaque record) for backward compatibility.
+ */
 export interface SyncResult<TCursor extends SyncCursor = SyncCursor> {
   /** Documents to upsert */
   documents: DocumentInput[];

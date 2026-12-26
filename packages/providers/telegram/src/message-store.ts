@@ -176,6 +176,13 @@ CREATE TABLE IF NOT EXISTS topics (
 );
 `;
 
+/** Where a walk over archived messages stands. */
+export interface ArchivedPosition {
+  chatId: number;
+  ts: number;
+  msgId: number;
+}
+
 /** Columns later schemas added, for an archive an earlier one created. */
 const ADDED_COLUMNS: ReadonlyArray<[table: string, column: string, decl: string]> = [
   ["chats", "last_message_ts", "INTEGER NOT NULL DEFAULT 0"],
@@ -1356,36 +1363,88 @@ export class TelegramArchive {
       const stamp = this.db.prepare(
         "UPDATE dirty_days SET emit_seq = ? WHERE chat_id = ? AND date = ?",
       );
-      const selectDay = this.db.prepare(
-        `SELECT * FROM messages WHERE chat_id = ? AND ts >= ? AND ts < ? AND deleted = 0
-         ORDER BY ts ASC, msg_id ASC`,
-      );
-      const selectChanged = this.db.prepare(
-        "SELECT MAX(changed_at) AS c FROM messages WHERE chat_id = ? AND ts >= ? AND ts < ?",
-      );
-      const selectLedger = this.db.prepare(
-        "SELECT external_id FROM emitted_attachments WHERE chat_id = ? AND date = ? ORDER BY external_id",
-      );
+      const readDay = this.dayReader();
       for (const { chat_id, date } of rows.slice(0, opts.limit)) {
         stamp.run(emitSeq, chat_id, date);
-        const start = Date.parse(`${date}T00:00:00.000Z`) / 1000;
-        const changed = (selectChanged.get(chat_id, start, start + 86_400) as { c: number | null })
-          .c;
-        days.push({
-          ...(changed !== null ? { changedAt: changed } : {}),
-          chatId: chat_id,
-          date,
-          messages: (selectDay.all(chat_id, start, start + 86_400) as MessageRow[]).map(
-            toStoredMessage,
-          ),
-          ledger: (selectLedger.all(chat_id, date) as { external_id: string }[]).map(
-            (r) => r.external_id,
-          ),
-        });
+        days.push(readDay(chat_id, date));
       }
       this.setMeta("emit_seq_counter", String(emitSeq));
     })();
     return { days, emitSeq, morePending };
+  }
+
+  private dayReader(): (chatId: number, date: string) => DrainedDay {
+    const selectDay = this.db.prepare(
+      `SELECT * FROM messages WHERE chat_id = ? AND ts >= ? AND ts < ? AND deleted = 0
+       ORDER BY ts ASC, msg_id ASC`,
+    );
+    const selectChanged = this.db.prepare(
+      "SELECT MAX(changed_at) AS c FROM messages WHERE chat_id = ? AND ts >= ? AND ts < ?",
+    );
+    const selectLedger = this.db.prepare(
+      "SELECT external_id FROM emitted_attachments WHERE chat_id = ? AND date = ? ORDER BY external_id",
+    );
+    return (chatId, date) => {
+      const start = Date.parse(`${date}T00:00:00.000Z`) / 1000;
+      const changed = (selectChanged.get(chatId, start, start + 86_400) as { c: number | null }).c;
+      return {
+        ...(changed !== null ? { changedAt: changed } : {}),
+        chatId,
+        date,
+        messages: (selectDay.all(chatId, start, start + 86_400) as MessageRow[]).map(
+          toStoredMessage,
+        ),
+        ledger: (selectLedger.all(chatId, date) as { external_id: string }[]).map(
+          (r) => r.external_id,
+        ),
+      };
+    };
+  }
+
+  /** One day as `drain` reads it, without publishing it. */
+  readDay(chatId: number, date: string): DrainedDay {
+    return this.dayReader()(chatId, date);
+  }
+
+  /**
+   * Surviving photos and documents, chat by chat and newest first, after the
+   * one at `after`.
+   */
+  attachmentsAfter(
+    after: ArchivedPosition | undefined,
+    opts: { minTs?: number; limit: number },
+  ): StoredMessage[] {
+    const rows = this.db
+      .prepare(
+        `SELECT * FROM messages
+         WHERE (chat_id, ts, msg_id) < (@chatId, @ts, @msgId) AND deleted = 0 AND ts >= @minTs
+           AND media_json IS NOT NULL
+           AND json_extract(media_json, '$.kind') IN ('photo', 'document')
+         ORDER BY chat_id DESC, ts DESC, msg_id DESC LIMIT @limit`,
+      )
+      .all({
+        ...(after ?? {
+          chatId: Number.MAX_SAFE_INTEGER,
+          ts: Number.MAX_SAFE_INTEGER,
+          msgId: Number.MAX_SAFE_INTEGER,
+        }),
+        minTs: opts.minTs ?? 0,
+        limit: opts.limit,
+      }) as MessageRow[];
+    return rows.map(toStoredMessage);
+  }
+
+  /** Note attachment documents sent outside a render, so later renders account for them. */
+  noteAttachments(chatId: number, date: string, externalIds: readonly string[]): void {
+    const insert = this.db.prepare(
+      `INSERT INTO emitted_attachments (chat_id, date, external_id, emit_seq, retired_seq)
+       VALUES (?, ?, ?, ?, NULL)
+       ON CONFLICT(chat_id, date, external_id) DO UPDATE SET retired_seq = NULL`,
+    );
+    const emitSeq = this.emitSeqCounter();
+    this.db.transaction(() => {
+      for (const id of externalIds) insert.run(chatId, date, id, emitSeq);
+    })();
   }
 
   /**

@@ -163,6 +163,21 @@ describe("ContentPassRunner", () => {
     expect(f.commits).toMatchObject([{ outcome: "running", cursor: { at: 1 } }]);
   });
 
+  test("keeps what a page brought and stops for this sync when the service asks to wait", async () => {
+    const f = setup(async (cursor) => ({
+      documents: cursor ? [] : [doc("picture-1")],
+      cursor: { at: 1 },
+      hasMore: true,
+      seen: 1,
+      wait: true,
+    }));
+    expect(await f.run()).toBe(false);
+    // Waiting again at the same place, however often, is not a failure.
+    for (let sync = 0; sync <= MAX_FAILED_RUNS; sync++) await f.run({ ...PASS, cursor: { at: 1 } });
+    expect(f.commits.every((c) => c.outcome === "running")).toBe(true);
+    expect(f.writes[0]).toEqual(["picture-1"]);
+  });
+
   test("a stopped pass ends without error, at the write or at the commit", async () => {
     const atWrite = setup(threePages);
     atWrite.refuse("content-pass");
