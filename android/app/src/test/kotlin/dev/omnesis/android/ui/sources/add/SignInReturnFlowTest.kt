@@ -37,11 +37,13 @@ class SignInReturnFlowTest {
 
     private val gatewayUrl = "https://accounts.example.com/authorize?state=s-1&redirect_uri=https%3A%2F%2Fgateway.example.org%2Foauth%2Fcallback"
 
-    private fun page(via: String, page: String? = null, url: String = this.url, otherWay: List<String>? = null) = Result.success(
+    private fun page(via: String, page: String? = null, url: String = this.url, otherWay: List<String>? = null, catchable: Boolean = true) = Result.success(
         SignInRecord(
             "awaiting",
             pendingChallenge = SignInRecord.Pending(
-                "q", SignInChallenge("redirect", "Sign in", url = url, via = via, page = page, otherWay = otherWay), expectsAnswer = true,
+                "q",
+                SignInChallenge("redirect", "Sign in", url = url, via = via, page = page, otherWay = otherWay, catchable = catchable),
+                expectsAnswer = true,
             ),
         ),
     )
@@ -83,6 +85,18 @@ class SignInReturnFlowTest {
         gateway.records = listOf(Result.success(SignInRecord("completed", accountIds = listOf("me"))))
         assertTrue(run.await() is SourceSignIn.Outcome.Finished)
         assertNull(browser.openAppWith)
+    }
+
+    @Test
+    fun `a sign-in the gateway does not let come back is left to the phone's browser`() = runTest {
+        gateway.records = listOf(page("loopback", catchable = false))
+        started()
+        assertFalse(signIn.comesBack)
+        assertNull(signIn.otherWay)
+        assertTrue((signIn.step as SignInStep.Page).finishesOnCollector)
+        assertNull(signIn.opening)
+        assertNull(browser.comeBackWith)
+        signIn.cancel()
     }
 
     @Test

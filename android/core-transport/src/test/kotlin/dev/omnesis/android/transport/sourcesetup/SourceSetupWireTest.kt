@@ -83,11 +83,11 @@ class SourceSetupWireTest {
             """{"state":"awaiting","pendingChallenge":{"id":"q","expectsAnswer":true,
             "challenge":{"kind":"redirect","title":"Sign in","url":"https://example.com/a"$more}}}""",
         ) as SignInStep.Page
-        val gateway = page(""","via":"gateway","otherWay":["https://g.example.org/oauth/callback","a b"]""")
+        val gateway = page(""","via":"gateway","catchable":true,"otherWay":["https://g.example.org/oauth/callback","a b"]""")
         assertTrue(gateway.finishesOnGateway)
         assertFalse(gateway.finishesOnCollector)
         assertEquals(listOf("https://g.example.org/oauth/callback", "a b"), gateway.otherWay)
-        for (more in listOf("", ""","via":null,"otherWay":null""", ""","via":"a-new-way","otherWay":[]""", ""","via":7,"otherWay":"localhost"""")) {
+        for (more in listOf("", ""","via":null,"otherWay":null""", ""","via":"a-new-way","otherWay":[]""", ""","via":7,"otherWay":"localhost"""", ""","via":"gateway","catchable":"yes"""")) {
             assertFalse(more, page(more).finishesOnGateway)
             assertNull(more, page(more).otherWay)
         }
@@ -95,11 +95,12 @@ class SourceSetupWireTest {
 
     @Test
     fun `a gateway page counts as an end of its own only among other ways`() {
-        fun page(otherWay: List<String>?, hasStartedOver: Boolean) = SignInStep.of(
+        fun page(otherWay: List<String>?, hasStartedOver: Boolean, catchable: Boolean = true) = SignInStep.of(
             SignInRecord(
                 "awaiting",
                 pendingChallenge = SignInRecord.Pending(
-                    "q", SignInChallenge("redirect", url = "https://example.com/a", via = "gateway", otherWay = otherWay),
+                    "q",
+                    SignInChallenge("redirect", url = "https://example.com/a", via = "gateway", otherWay = otherWay, catchable = catchable),
                 ),
             ),
             acceptsAuthCode = false,
@@ -108,6 +109,7 @@ class SourceSetupWireTest {
         assertFalse(page(null, hasStartedOver = false).finishesOnGateway)
         assertTrue(page(null, hasStartedOver = true).finishesOnGateway)
         assertTrue(page(listOf("localhost"), hasStartedOver = false).finishesOnGateway)
+        assertFalse(page(listOf("localhost"), hasStartedOver = true, catchable = false).finishesOnGateway)
     }
 
     @Test

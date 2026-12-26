@@ -21,6 +21,9 @@ struct SignInChallenge: Decodable, Equatable {
     /// What to leave out to have the sign-in end another way, when it can.
     /// Only the gateway knows what the entries mean.
     var otherWay: [String]?
+    /// The gateway lets this sign-in come back to the device that opens it.
+    /// Without it the page opens in the phone's browser and nothing listens.
+    var catchable = false
     var data: String?
     var pattern: String?
     var patternHint: String?
@@ -35,7 +38,8 @@ struct SignInChallenge: Decodable, Equatable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case kind, title, instructions, url, via, page, otherWay, data, pattern, patternHint, fields, prefill, renderer, payload
+        case kind, title, instructions, url, via, page, otherWay, catchable, data, pattern, patternHint, fields, prefill
+        case renderer, payload
     }
 
     init(from decoder: Decoder) throws {
@@ -47,6 +51,7 @@ struct SignInChallenge: Decodable, Equatable {
         via = values.readable(String.self, .via)
         page = values.readable(String.self, .page)
         otherWay = values.readable([String].self, .otherWay).flatMap { $0.isEmpty ? nil : $0 }
+        catchable = values.readable(Bool.self, .catchable) ?? false
         data = values.readable(String.self, .data)
         pattern = values.readable(String.self, .pattern)
         patternHint = values.readable(String.self, .patternHint)
@@ -216,8 +221,7 @@ enum SignInStep: Equatable {
             self = .page(Page(
                 url: url,
                 acceptsPaste: acceptsAuthCode,
-                finishesOnCollector: SignInAddress.returnsToLoopback(url),
-                route: acceptsAuthCode ? SignInRoute(authorizationUrl: url) : nil
+                finishesOnCollector: SignInAddress.returnsToLoopback(url)
             ))
         } else if record.message == nil, record.state == "starting" {
             self = .starting
@@ -273,6 +277,7 @@ extension SignInRoute {
     /// phone's browser, like any page that brings nothing back to the app.
     fileprivate init?(_ pending: SignInRecord.Pending, url: String, hasStartedOver: Bool) {
         let challenge = pending.challenge
+        guard challenge.catchable else { return nil }
         switch (challenge.via, challenge.page) {
         case ("loopback", _) where pending.expectsAnswer:
             self.init(authorizationUrl: url)

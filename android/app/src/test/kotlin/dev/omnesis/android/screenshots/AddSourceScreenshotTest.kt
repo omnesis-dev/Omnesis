@@ -158,7 +158,7 @@ class AddSourceScreenshotTest {
 
     /** A sign-in that ends on this phone. */
     private val returning = asking(
-        """{"kind":"redirect","title":"Sign in to Example Mail","instructions":"Choose the account to read, then allow access.","via":"loopback",
+        """{"kind":"redirect","title":"Sign in to Example Mail","instructions":"Choose the account to read, then allow access.","via":"loopback","catchable":true,
         "url":"https://accounts.example.com/authorize?state=example&redirect_uri=http%3A%2F%2Flocalhost%3A3103%2Fcallback"}""",
     )
 

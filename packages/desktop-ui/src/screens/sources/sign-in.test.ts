@@ -89,7 +89,13 @@ const redirect = (state?: string) => ({
   pendingChallenge: {
     id: "c1",
     expectsAnswer: true,
-    challenge: { kind: "redirect", title: "Sign in to Mail", url: page(state), via: "loopback" },
+    challenge: {
+      kind: "redirect",
+      title: "Sign in to Mail",
+      url: page(state),
+      via: "loopback",
+      catchable: true,
+    },
   },
 });
 
@@ -170,6 +176,25 @@ describe("a sign-in for another computer, in this computer’s browser", () => {
       accountIds: [ACCOUNT],
     });
   });
+
+  it.each([false, undefined])(
+    "is handed to that computer unless the library lets it come back: %s",
+    async (catchable) => {
+      const asked = redirect();
+      report = {
+        ...asked,
+        pendingChallenge: {
+          ...asked.pendingChallenge,
+          challenge: { ...asked.pendingChallenge.challenge, catchable },
+        },
+      };
+      await connect();
+      await pass(ui, 1_000);
+      expect(opened()).toEqual([]);
+      expect(ui.find("source-auth-elsewhere")).toBeDefined();
+      expect(await isFree()).toBe(true);
+    },
+  );
 
   it("listens before the browser opens", async () => {
     let answered = 0;
@@ -326,7 +351,7 @@ describe("another way for the sign-in to come back", () => {
     pendingChallenge: {
       id: `c-${String(challenge.via)}`,
       expectsAnswer: true,
-      challenge: { kind: "redirect", title: "Sign in to Mail", ...challenge },
+      challenge: { kind: "redirect", title: "Sign in to Mail", catchable: true, ...challenge },
     },
   });
   const viaGateway = (otherWay?: string[]) =>

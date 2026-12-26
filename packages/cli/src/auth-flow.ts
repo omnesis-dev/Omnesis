@@ -288,14 +288,21 @@ async function renderChallenge(
     case "redirect": {
       let url = String(challenge.url ?? "");
       const fx = await buildCliFx();
-      if (challenge.via === "gateway" || challenge.via === "page") {
+      // The gateway says so where signing in from any device is offered.
+      const catchable = challenge.catchable === true;
+      if (catchable && (challenge.via === "gateway" || challenge.via === "page")) {
         const origin = pageReturnOrigin();
         const page = challenge.via === "page" && typeof challenge.page === "string";
         url = (page && origin && signInPageStart(String(challenge.page), url, origin)) || url;
         console.log(
           `${c.dim}Open this link in any browser. The sign-in comes back by itself.${c.reset}`,
         );
-      } else if (challenge.via === "loopback" && expectsAnswer && (await listen(url))) {
+      } else if (
+        catchable &&
+        challenge.via === "loopback" &&
+        expectsAnswer &&
+        (await listen(url))
+      ) {
         console.log(
           `${c.dim}Open this link in a browser on this computer and the sign-in comes back here ` +
             `by itself. In a browser on another computer, paste the address you land on.${c.reset}`,
@@ -835,7 +842,6 @@ async function runAuthAttempt(
           // On supporting terminals the URL becomes an OSC 8 hyperlink — one
           // cmd-click opens the provider consent page without copy-paste.
           const fx = await buildCliFx();
-          if (options.acceptsAuthCode === true) await listen(url);
           console.log(
             `Open this URL in your browser:\n\n  ${c.cyan}${linkify(url, url, fx)}${c.reset}\n`,
           );

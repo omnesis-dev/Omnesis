@@ -107,6 +107,7 @@ final class SignInReturnTests: XCTestCase {
             var challenge = SignInChallenge(kind: "redirect", title: "Sign in")
             challenge.url = "https://accounts.example.com/o?redirect_uri=http%3A%2F%2Flocalhost%3A3000%2Fcb&state=s-1"
             challenge.via = "loopback"
+            challenge.catchable = true
             change(&challenge)
             record.pendingChallenge = .init(id: "q", challenge: challenge, expectsAnswer: expectsAnswer)
             guard case .page(let page) = SignInStep(record, acceptsAuthCode: false) else { return nil }
@@ -114,6 +115,7 @@ final class SignInReturnTests: XCTestCase {
         }
         guard case .caught(_, let plan) = route({ _ in }) else { return XCTFail("expected to listen") }
         XCTAssertEqual(plan, SignInCatchPlan(host: "localhost", port: 3000, path: "/cb", state: "s-1"))
+        XCTAssertNil(route { $0.catchable = false }, "the gateway did not offer it")
         XCTAssertNil(route({ _ in }, expectsAnswer: false))
         XCTAssertNil(route { $0.via = "gateway" })
         XCTAssertNil(route { $0.via = "a-new-way" })

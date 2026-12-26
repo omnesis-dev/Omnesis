@@ -78,6 +78,7 @@ final class DesktopSignInReturnTests: XCTestCase {
         } catch is URLError {}
         XCTAssertEqual(library.script.posts.map(\.path), ["/admin/auth-flows/flow-1/cancel"])
         flow.flowId = Self.state
+        flow.auth = try asking()
         await flow.catchReturn(of: url)
         let answered = try await browse("code=second")
         XCTAssertEqual(answered, 200, "The same address serves the next try")
@@ -123,6 +124,29 @@ final class DesktopSignInReturnTests: XCTestCase {
         XCTAssertFalse(try flow(library.api).catchesReturn(of: elsewhere))
     }
 
+    /// A library that does not have sign-ins come back to this Mac, or is older, says nothing about it.
+    func testASignInTheLibraryDoesNotLetComeBackIsNotListenedFor() async throws {
+        let library = try library()
+        defer { library.close() }
+        for catchable in [false, nil] {
+            let flow = try flow(library.api)
+            flow.auth = try asking(catchable: catchable)
+            let url = signInURL()
+            XCTAssertFalse(flow.catchesReturn(of: url))
+            var opened: [URL] = []
+            let isOpen = await flow.openSignIn(at: url) { opened.append($0)
+                return true
+            }
+            XCTAssertTrue(isOpen)
+            XCTAssertEqual(opened, [url])
+            do {
+                _ = try await browse("code=abc")
+                XCTFail("Nothing listens for a sign-in that ends on another computer")
+            } catch is URLError {}
+        }
+        XCTAssertTrue(library.script.posts.isEmpty)
+    }
+
     // MARK: - Support
 
     private static let port = 38517
@@ -131,6 +155,18 @@ final class DesktopSignInReturnTests: XCTestCase {
         URL(
             string: "https://accounts.example.com/authorize?state=\(Self.state)&redirect_uri=http%3A%2F%2Flocalhost%3A\(Self.port)%2Fcb"
         )!
+    }
+
+    /// The sign-in at its page, as the library reports it.
+    private func asking(catchable: Bool? = true) throws -> AuthSnapshot {
+        var challenge: [String: Any] = [
+            "kind": "redirect", "title": "Sign in", "url": signInURL().absoluteString, "via": "loopback",
+        ]
+        challenge["catchable"] = catchable
+        let auth: [String: Any] = [
+            "state": "awaiting-user", "pendingChallenge": ["id": "q", "expectsAnswer": true, "challenge": challenge],
+        ]
+        return try JSONDecoder().decode(AuthSnapshot.self, from: JSONSerialization.data(withJSONObject: auth))
     }
 
     /// The request a browser makes when the provider sends it back.
@@ -149,6 +185,7 @@ final class DesktopSignInReturnTests: XCTestCase {
         """#.utf8))
         let flow = DesktopSourceFlow(descriptor: descriptor, api: api, hostId: host)
         flow.flowId = Self.state
+        flow.auth = try asking()
         flow.bringForward = {}
         return flow
     }

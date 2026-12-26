@@ -684,9 +684,12 @@ final class DesktopSourceFlow {
     }
 
     /// Whether a sign-in opened at `url` in this Mac's browser can end here on behalf of the computer that
-    /// collects the source. This Mac's own collector listens for its sign-ins itself.
+    /// collects the source: the library allows it, and the address is one this Mac can listen on. This Mac's
+    /// own collector listens for its sign-ins itself.
     func catchesReturn(of url: URL) -> Bool {
-        deviceId != api.connection.collectorDeviceId && DesktopSignInPlan(authorizationURL: url.absoluteString) != nil
+        guard auth?.pendingChallenge?.challenge.catchable == true else { return false }
+        return deviceId != api.connection.collectorDeviceId
+            && DesktopSignInPlan(authorizationURL: url.absoluteString) != nil
     }
 
     /// Where a sign-in page sends the browser: this library, at an address the person's browser reaches.
@@ -720,7 +723,8 @@ final class DesktopSourceFlow {
            let start = DesktopReturnPage.start(page, authorizationURL: url.absoluteString, library: libraryOrigin)
            .flatMap(URL.init(string:)) { address = start }
         guard browser(address) else { return false }
-        endsAtLibrary = challenge?.via == "page" || (challenge?.via == "gateway" && (hasAnotherWay || skippedWays != nil))
+        endsAtLibrary = challenge?.catchable == true
+            && (challenge?.via == "page" || (challenge?.via == "gateway" && (hasAnotherWay || skippedWays != nil)))
         return true
     }
 

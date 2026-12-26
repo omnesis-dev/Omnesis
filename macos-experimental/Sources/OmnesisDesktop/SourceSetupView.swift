@@ -469,7 +469,7 @@ struct SourceSignInStep: View {
 
     /// The way out when this Mac waits for the browser and it does not come back, folded away until
     /// someone looks for it.
-    @ViewBuilder private func quietPaste(accepts: Bool = true, @ViewBuilder _ field: @escaping () -> some View) -> some View {
+    @ViewBuilder private func quietPaste(accepts: Bool, @ViewBuilder _ field: @escaping () -> some View) -> some View {
         Button("It didn’t come back?") { showingPaste.toggle() }.buttonStyle(.link)
             .accessibilityIdentifier("source-auth-paste-instead")
         if showingPaste, accepts {
@@ -579,53 +579,21 @@ struct SourceSignInStep: View {
         }
     }
 
-    /// A sign-in from a source that states only its address.
     @ViewBuilder private var legacy: some View {
-        if flow.descriptor.acceptsAuthCode == true, let url = auth.authUrl, flow.catchesReturn(of: url) {
-            legacyCaught(url)
-        } else {
-            legacyChallenge
-        }
-    }
-
-    @ViewBuilder private func legacyCaught(_ url: URL) -> some View {
-        if let message = auth.message {
-            Text(message).font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
-        }
-        if openedAt == nil {
-            Button("Continue in browser") { open(url) }.buttonStyle(DesktopButtonStyle(primary: true))
-                .accessibilityIdentifier("source-auth-open")
-        } else {
-            waiting("Waiting for you to finish in your browser…")
-            reopen(url)
-            quietPaste {
-                legacyAnswerField
-                legacySubmit
-            }
-        }
-    }
-
-    private var legacyAnswerField: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Link from your browser or confirmation code").font(DesktopDesignTokens.Typography.secondary.weight(.medium))
-                .accessibilityIdentifier("source-legacy-auth-answer-label")
-            SecureField("Link from your browser or confirmation code", text: binding("code"))
-                .textFieldStyle(.roundedBorder).accessibilityIdentifier("source-legacy-auth-answer")
-        }
-    }
-
-    private var legacySubmit: some View {
-        Button("Continue") { Task { await flow.submitLegacyCode() } }.buttonStyle(DesktopButtonStyle(primary: true))
-    }
-
-    @ViewBuilder private var legacyChallenge: some View {
         if auth.authUrl != nil || auth.qrData != nil || flow.descriptor.acceptsAuthCode == true {
             SourceFieldGroup {
                 if let message = auth.message {
                     Text(message).font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
                 }
                 if let data = auth.qrData { QRCodeView(payload: data) }
-                if flow.descriptor.acceptsAuthCode == true { legacyAnswerField }
+                if flow.descriptor.acceptsAuthCode == true {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Link from your browser or confirmation code").font(DesktopDesignTokens.Typography.secondary.weight(.medium))
+                            .accessibilityIdentifier("source-legacy-auth-answer-label")
+                        SecureField("Link from your browser or confirmation code", text: binding("code"))
+                            .textFieldStyle(.roundedBorder).accessibilityIdentifier("source-legacy-auth-answer")
+                    }
+                }
             }
         }
         HStack(spacing: DesktopDesignTokens.Space.medium) {
@@ -634,7 +602,7 @@ struct SourceSignInStep: View {
                     .buttonStyle(DesktopButtonStyle(primary: flow.descriptor.acceptsAuthCode != true))
             }
             if flow.descriptor.acceptsAuthCode == true {
-                legacySubmit
+                Button("Continue") { Task { await flow.submitLegacyCode() } }.buttonStyle(DesktopButtonStyle(primary: true))
             } else if flow.error == nil {
                 waiting(auth.authUrl != nil ? "Waiting for you to finish in your browser…" : "Waiting for confirmation…")
             }

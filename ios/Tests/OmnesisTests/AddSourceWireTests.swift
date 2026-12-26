@@ -120,11 +120,13 @@ final class AddSourceWireTests: XCTestCase {
         guard case .page(let page) = SignInStep(old, acceptsAuthCode: true) else { return XCTFail("expected a page") }
         XCTAssertTrue(page.finishesOnCollector)
         XCTAssertTrue(page.acceptsPaste)
+        XCTAssertNil(page.route)
         let elsewhere =
             try record(#"{"state":"awaiting","authUrl":"https://a.example.com/o?redirect_uri=https%3A%2F%2Fg.example.org%2Fcb"}"#)
         guard case .page(let page) = SignInStep(elsewhere, acceptsAuthCode: false) else { return XCTFail("expected a page") }
         XCTAssertFalse(page.finishesOnCollector)
         XCTAssertFalse(page.acceptsPaste)
+        XCTAssertNil(page.route)
     }
 
     func testARecordKeepsItsStateThroughCompletion() throws {
@@ -155,6 +157,26 @@ final class AddSourceWireTests: XCTestCase {
             XCTAssertThrowsError(try SignInAddress.code(from: text)) {
                 XCTAssertEqual($0 as? SignInAddress.PasteProblem, problem)
             }
+        }
+    }
+
+    /// A gateway that does not have sign-ins come back to this phone, or is older, says nothing about it.
+    func testOnlyACatchablePageComesBackToThisPhone() throws {
+        func page(_ more: String) throws -> SignInStep.Page? {
+            let url = "https://accounts.example.com/o?state=s&redirect_uri=http%3A%2F%2Flocalhost%3A3103%2Fcb"
+            let step = try SignInStep(record(#"""
+            {"state":"awaiting","pendingChallenge":{"id":"q","expectsAnswer":true,
+             "challenge":{"kind":"redirect","title":"Sign in","url":"\#(url)","via":"loopback"\#(more)}}}
+            """#), acceptsAuthCode: true)
+            guard case .page(let page) = step else { return nil }
+            return page
+        }
+        XCTAssertNotNil(try page(#","catchable":true"#)?.route)
+        for more in ["", #","catchable":false"#, #","catchable":null"#, #","catchable":"yes""#] {
+            let page = try XCTUnwrap(page(more), more)
+            XCTAssertNil(page.route, more)
+            XCTAssertTrue(page.finishesOnCollector, more)
+            XCTAssertTrue(page.acceptsPaste, more)
         }
     }
 

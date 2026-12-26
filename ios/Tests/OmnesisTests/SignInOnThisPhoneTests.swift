@@ -37,7 +37,7 @@ final class SignInOnThisPhoneTests: XCTestCase {
     /// Different for every test, so tests that run side by side do not meet.
     private let port = UInt16.random(in: 20000 ... 40000)
 
-    private func record(state: String, via: String = "loopback", otherWay: [String]? = nil) -> SignInRecord {
+    private func record(state: String, via: String = "loopback", otherWay: [String]? = nil, catchable: Bool = true) -> SignInRecord {
         var challenge = SignInChallenge(kind: "redirect", title: "Sign in")
         let redirect = switch via {
         case "page": "https%3A%2F%2Fsignin.example.com%2Freturn"
@@ -48,6 +48,7 @@ final class SignInOnThisPhoneTests: XCTestCase {
         challenge.via = via
         challenge.page = via == "page" ? Self.page : nil
         challenge.otherWay = otherWay
+        challenge.catchable = catchable
         var record = SignInRecord(state: "awaiting")
         record.pendingChallenge = .init(id: "q-\(state)", challenge: challenge)
         return record

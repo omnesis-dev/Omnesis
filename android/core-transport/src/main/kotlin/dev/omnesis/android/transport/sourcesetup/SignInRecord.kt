@@ -21,6 +21,11 @@ data class SignInChallenge(
     val page: String? = null,
     /** What to skip to be sent another way, for [SignInReturnOptions.skip]; null when there is none left. */
     val otherWay: List<String>? = null,
+    /**
+     * The gateway lets this sign-in come back to the device that opens it. Without it the page opens
+     * in the phone's browser and nothing listens.
+     */
+    val catchable: Boolean = false,
     val data: String? = null,
     val pattern: String? = null,
     val patternHint: String? = null,
@@ -39,6 +44,7 @@ data class SignInChallenge(
                 via = json.text("via"),
                 page = json.text("page"),
                 otherWay = json.texts("otherWay").ifEmpty { null },
+                catchable = json.flag("catchable"),
                 data = json.text("data"),
                 pattern = json.text("pattern"),
                 patternHint = json.text("patternHint"),
@@ -142,9 +148,11 @@ sealed interface SignInStep {
         val finishesOnGateway: Boolean = false,
         /** See [SignInChallenge.otherWay]. */
         val otherWay: List<String>? = null,
+        /** See [SignInChallenge.catchable]. */
+        val catchable: Boolean = false,
     ) : SignInStep {
         /** Where this device can catch the redirect that ends the sign-in, if it can. */
-        val catchPlan: CatchPlan? = if (finishesOnCollector && acceptsPaste) SignInReturns.catchPlan(url) else null
+        val catchPlan: CatchPlan? = if (catchable && finishesOnCollector && acceptsPaste) SignInReturns.catchPlan(url) else null
     }
 
     /** A code another app has to scan. */
@@ -201,9 +209,11 @@ sealed interface SignInStep {
                     instructions = challenge.instructions,
                     acceptsPaste = pending.expectsAnswer,
                     finishesOnCollector = challenge.via == "loopback",
-                    signInPage = challenge.page.takeIf { challenge.via == "page" && pending.expectsAnswer },
-                    finishesOnGateway = challenge.via == "gateway" && (hasStartedOver || challenge.otherWay != null),
+                    signInPage = challenge.page.takeIf { challenge.catchable && challenge.via == "page" && pending.expectsAnswer },
+                    finishesOnGateway = challenge.catchable && challenge.via == "gateway" &&
+                        (hasStartedOver || challenge.otherWay != null),
                     otherWay = challenge.otherWay,
+                    catchable = challenge.catchable,
                 )
                 challenge.kind == "qr" && challenge.data != null -> Scan(challenge.data, title, challenge.instructions)
                 challenge.kind == "code" -> Code(pending.id, challenge)

@@ -195,7 +195,8 @@ export function canUseSignInPage(origin) {
 
 /** The sign-in of a challenge the browser extension can bring back, or null. */
 export function extensionSignIn(challenge) {
-  if (challenge?.kind !== "redirect" || challenge.via !== "loopback") return null;
+  if (challenge?.catchable !== true) return null;
+  if (challenge.kind !== "redirect" || challenge.via !== "loopback") return null;
   if (challenge.expectsAnswer !== true) return null;
   const plan = catchPlan(challenge.url);
   return plan ? { plan, url: challenge.url } : null;
@@ -682,7 +683,7 @@ function OtherWay({ onOtherWay }) {
  * works, only the page it returns to does not load, and that page's address
  * can be opened on the machine or, when the flow takes one, pasted here.
  */
-function LoopbackSignIn({ flowId, url, machine, acceptsPaste, onOtherWay }) {
+function LoopbackSignIn({ flowId, url, machine, acceptsPaste, catchable, onOtherWay }) {
   const [copied, setCopied] = useState(false);
   const name = machine || t("access.authFlow.loopbackMachine");
   return html`
@@ -701,7 +702,7 @@ function LoopbackSignIn({ flowId, url, machine, acceptsPaste, onOtherWay }) {
     </div>
     <details class="add-source-continue-here">
       <summary>${t("access.authFlow.continueHere")}</summary>
-      ${acceptsPaste && html`<p>${t("access.authFlow.comesBackWith")}</p>`}
+      ${acceptsPaste && catchable && html`<p>${t("access.authFlow.comesBackWith")}</p>`}
       <p>
         ${acceptsPaste
           ? t("access.authFlow.continueHerePaste", { machine: name })
@@ -887,7 +888,7 @@ export function ChallengeStep({ flowId, challenge, status, watched, returned, co
   const throughPage = challenge.kind === "redirect"
     ? pageSignInUrl(challenge, window.location.origin)
     : null;
-  const comesBack = throughPage !== null || watched || challenge.via === "gateway";
+  const comesBack = throughPage !== null || watched || (challenge.via === "gateway" && challenge.catchable === true);
   const otherWay = challenge.otherWay?.length ? () => onOtherWay(challenge.otherWay) : null;
 
   async function send(answer) {
@@ -922,6 +923,7 @@ export function ChallengeStep({ flowId, challenge, status, watched, returned, co
                 url=${challenge.url}
                 machine=${collectorName}
                 acceptsPaste=${challenge.expectsAnswer === true}
+                catchable=${challenge.catchable === true}
                 onOtherWay=${otherWay}
               />`
             : html`

@@ -260,7 +260,7 @@ final class DesktopSignInWaysTests: XCTestCase {
 
     private static func challenge(_ via: String, otherWay: [String]?) -> [String: Any] {
         var challenge: [String: Any] = [
-            "kind": "redirect", "title": "Sign in", "via": via, "url": signInURL().absoluteString,
+            "kind": "redirect", "title": "Sign in", "via": via, "url": signInURL().absoluteString, "catchable": true,
         ]
         if via == "page" { challenge["page"] = other }
         challenge["otherWay"] = otherWay

@@ -96,21 +96,24 @@ class SignInReturnTest {
     }
 
     @Test
-    fun `only a question the gateway takes a code for can be caught`() {
+    fun `only a question the gateway takes a code for, and lets come back, can be caught`() {
         val url = "https://accounts.example.com/authorize?state=s-1&redirect_uri=http%3A%2F%2Flocalhost%3A3000%2Fcb"
-        fun page(via: String, expectsAnswer: Boolean = true) = SignInStep.of(
+        fun page(via: String, expectsAnswer: Boolean = true, catchable: Boolean = true) = SignInStep.of(
             SignInRecord(
                 "awaiting",
-                pendingChallenge = SignInRecord.Pending("q", SignInChallenge("redirect", url = url, via = via), expectsAnswer),
+                pendingChallenge = SignInRecord.Pending(
+                    "q", SignInChallenge("redirect", url = url, via = via, catchable = catchable), expectsAnswer,
+                ),
             ),
             acceptsAuthCode = false,
         ) as SignInStep.Page
         assertEquals(3000, page("loopback").catchPlan?.port)
         assertNull(page("loopback", expectsAnswer = false).catchPlan)
+        assertNull(page("loopback", catchable = false).catchPlan)
         assertNull(page("gateway").catchPlan)
 
-        fun announced(acceptsAuthCode: Boolean) = SignInStep.of(SignInRecord("awaiting", authUrl = url), acceptsAuthCode) as SignInStep.Page
-        assertEquals(3000, announced(acceptsAuthCode = true).catchPlan?.port)
-        assertNull(announced(acceptsAuthCode = false).catchPlan)
+        val announced = SignInStep.of(SignInRecord("awaiting", authUrl = url), acceptsAuthCode = true) as SignInStep.Page
+        assertTrue(announced.finishesOnCollector)
+        assertNull(announced.catchPlan)
     }
 }

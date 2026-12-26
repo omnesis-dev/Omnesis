@@ -542,7 +542,14 @@ describe("a sign-in that resolves several accounts", () => {
 describe("a sign-in that comes back by itself", () => {
   const url =
     "https://provider.example/authorize?state=s1&redirect_uri=http%3A%2F%2Flocalhost%3A3000%2Fcb";
-  const loopback = { id: "c1", kind: "redirect", via: "loopback", url, expectsAnswer: true };
+  const loopback = {
+    id: "c1",
+    kind: "redirect",
+    via: "loopback",
+    url,
+    expectsAnswer: true,
+    catchable: true,
+  };
 
   test("a sign-in page needs an address it can send the browser back to", () => {
     expect(canUseSignInPage("https://omnesis.example.com")).toBe(true);
@@ -566,10 +573,12 @@ describe("a sign-in that comes back by itself", () => {
     expect(pageSignInUrl(plain, "https://omnesis.example.com")).toBeNull();
   });
 
-  test("the extension is asked only about a localhost sign-in that takes a code", () => {
+  test("the extension is asked only about a localhost sign-in that takes a code and may come back", () => {
     expect(extensionSignIn(loopback)).toMatchObject({ url, plan: { port: 3000, state: "s1" } });
     expect(extensionSignIn({ ...loopback, expectsAnswer: false })).toBeNull();
     expect(extensionSignIn({ ...loopback, via: "gateway" })).toBeNull();
+    expect(extensionSignIn({ ...loopback, catchable: undefined })).toBeNull();
+    expect(extensionSignIn({ ...loopback, catchable: false })).toBeNull();
     expect(extensionSignIn({ kind: "qr", id: "c1" })).toBeNull();
     expect(extensionSignIn(undefined)).toBeNull();
   });

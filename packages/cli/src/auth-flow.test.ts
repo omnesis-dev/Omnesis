@@ -429,7 +429,10 @@ describe("a sign-in caught on this computer", () => {
   }
 
   /** Starts a flow whose redirect is on this computer, and records what reaches the gateway. */
-  async function begin(answer: (path: string) => Response) {
+  async function begin(
+    answer: (path: string) => Response,
+    more: Record<string, unknown> = { catchable: true },
+  ) {
     const port = await freePort();
     const redirect = `http://localhost:${port}/callback`;
     const url = `https://auth.example.com/consent?state=s1&redirect_uri=${encodeURIComponent(redirect)}`;
@@ -446,7 +449,7 @@ describe("a sign-in caught on this computer", () => {
       type: "challenge",
       id: "c1",
       expectsAnswer: true,
-      challenge: { kind: "redirect", via: "loopback", title: "Sign in", url },
+      challenge: { kind: "redirect", via: "loopback", title: "Sign in", url, ...more },
     });
     await waitFor(() => logSpy.mock.calls.some((call: unknown[]) => String(call[0]).includes(url)));
     return { redirect, sse, run, posts };
@@ -467,6 +470,19 @@ describe("a sign-in caught on this computer", () => {
     await expect(run).resolves.toEqual({ accountIds: ["maya@example.com"] });
     await expect(fetch(redirect)).rejects.toThrow();
   });
+
+  test.each([{}, { catchable: false }])(
+    "a gateway that does not say the sign-in may come back gets no listener: %j",
+    async (more) => {
+      const { redirect, sse, run, posts } = await begin(() => new Response("{}"), more);
+      await expect(fetch(redirect)).rejects.toThrow();
+      const printed = logSpy.mock.calls.flat().join("\n");
+      expect(printed).not.toContain("comes back");
+      sse.push("auth", { type: "complete", ok: true, accountId: "maya@example.com" });
+      await expect(run).resolves.toEqual({ accountIds: ["maya@example.com"] });
+      expect(posts).toEqual([]);
+    },
+  );
 
   test("reports a refusal at the provider as declined", async () => {
     const { redirect, sse, run, posts } = await begin(() => new Response("{}"));
@@ -502,12 +518,14 @@ describe("the ways a sign-in can come back", () => {
     kind: "redirect",
     title: "Sign in",
     via: "gateway",
+    catchable: true,
     url: consent("https://omnesis.example.com/oauth/callback"),
   };
   const viaPage = {
     kind: "redirect",
     title: "Sign in",
     via: "page",
+    catchable: true,
     page: PAGE,
     url: consent(PAGE),
   };
@@ -617,6 +635,7 @@ describe("the ways a sign-in can come back", () => {
       kind: "redirect",
       title: "Sign in",
       via: "loopback",
+      catchable: true,
       url: consent(`http://localhost:${port}/callback`),
       otherWay: ["localhost"],
     };

@@ -55,7 +55,7 @@ class SignInOtherWayScreenshotTest {
         val mail = SourceOffer("example-mail", "Example Mail", provider, hasAuthFlow = true, hosts = listOf(SourceHost("dev-studio", "Studio desktop")))
         val challenge = SignInChallenge(
             "redirect", "Sign in to Example Mail", "Choose the account to read, then allow access.",
-            url = "https://accounts.example.com/authorize?state=example", via = "gateway", otherWay = listOf("example"),
+            url = "https://accounts.example.com/authorize?state=example", via = "gateway", otherWay = listOf("example"), catchable = true,
         )
         val catalogue = SetupCatalogue(offers = listOf(mail))
         val gateway = ScriptedSetupGateway(catalogue).apply {

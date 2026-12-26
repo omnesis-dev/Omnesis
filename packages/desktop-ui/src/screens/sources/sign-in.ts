@@ -71,6 +71,8 @@ const challenge = z.looseObject({
   page: z.string().nullish(),
   /** What `returns.skip` takes to start over on the next way, when there is one. */
   otherWay: z.array(z.string()).nullish(),
+  /** This computer may take a sign-in that ends on `localhost` itself. */
+  catchable: z.boolean().nullish(),
   expiresAt: z.string().nullish(),
 });
 type Challenge = z.infer<typeof challenge>;
@@ -324,9 +326,8 @@ export class SignIn extends Model {
       this.#open(url);
       return;
     }
-    const takesCode =
-      this.#flow?.pendingChallenge?.expectsAnswer ?? this.#request.descriptor.acceptsAuthCode;
-    const plan = takesCode ? catchPlan(url) : null;
+    const pending = this.#flow?.pendingChallenge;
+    const plan = pending?.challenge.catchable && pending.expectsAnswer ? catchPlan(url) : null;
     if (!plan) return;
     this.#return = "starting";
     const catcher = await catchSignIn(plan, PAGES);
@@ -553,10 +554,9 @@ export class SignIn extends Model {
 
   /** The browser ends on the library's own address, and nothing has to listen here. */
   get #comesBackAlone(): boolean {
-    const via = this.#flow?.pendingChallenge?.challenge.via;
-    return (
-      (via === "gateway" || via === "page") && this.#flow?.pendingChallenge?.expectsAnswer === true
-    );
+    const pending = this.#flow?.pendingChallenge;
+    if (!pending?.expectsAnswer || !pending.challenge.catchable) return false;
+    return pending.challenge.via === "gateway" || pending.challenge.via === "page";
   }
 
   #redirect(title: string | undefined, instructions: string | null | undefined): Children {

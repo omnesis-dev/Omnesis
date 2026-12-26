@@ -577,7 +577,7 @@ final class DesktopSourcesPageTests: XCTestCase {
         let mail = try XCTUnwrap(store.descriptors.first { $0.id == "mail" })
         let auth = try decode(
             AuthSnapshot.self,
-            #"{"state":"awaiting-user","pendingChallenge":{"id":"q","expectsAnswer":true,"challenge":{"kind":"redirect","title":"Allow Omnesis to read your mail","instructions":"Sign in and approve the access Omnesis asks for.","url":"https://accounts.example.com/authorize?state=s&redirect_uri=http%3A%2F%2Flocalhost%3A38518%2Fcb","via":"loopback"}}}"#
+            #"{"state":"awaiting-user","pendingChallenge":{"id":"q","expectsAnswer":true,"challenge":{"kind":"redirect","title":"Allow Omnesis to read your mail","instructions":"Sign in and approve the access Omnesis asks for.","url":"https://accounts.example.com/authorize?state=s&redirect_uri=http%3A%2F%2Flocalhost%3A38518%2Fcb","via":"loopback","catchable":true}}}"#
         )
         let states: [(name: String, openedAt: Date?, paste: Bool, shown: Set<String>)] = [
             ("start", nil, false, ["source-auth-open"]),
@@ -615,7 +615,7 @@ final class DesktopSourcesPageTests: XCTestCase {
         ] {
             let auth = try decode(
                 AuthSnapshot.self,
-                #"{"state":"awaiting-user","pendingChallenge":{"id":"q","expectsAnswer":true,"challenge":{"kind":"redirect","title":"Allow Omnesis to read your mail","instructions":"Sign in and approve the access Omnesis asks for.","url":"https://accounts.example.com/authorize","via":"\#(via)","otherWay":["way-1"]}}}"#
+                #"{"state":"awaiting-user","pendingChallenge":{"id":"q","expectsAnswer":true,"challenge":{"kind":"redirect","title":"Allow Omnesis to read your mail","instructions":"Sign in and approve the access Omnesis asks for.","url":"https://accounts.example.com/authorize","via":"\#(via)","otherWay":["way-1"],"catchable":true}}}"#
             )
             let flow = DesktopSourceFlow(descriptor: mail, api: library.api, hostId: "studio")
             flow.auth = auth
