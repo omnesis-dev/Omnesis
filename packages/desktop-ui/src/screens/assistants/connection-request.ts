@@ -10,7 +10,7 @@ import { agentIcon, agentKind } from "./agents.js";
 import { ConnectionProgress } from "./connection-progress.js";
 import { levelNameProblem, levelUsage } from "./levels.js";
 import { openPolicy } from "./policy-page.js";
-import { newRule, writeNewRules, type Rules } from "./rules.js";
+import { NEEDS_ANSWER, newRule, writeNewRules, type Rules } from "./rules.js";
 import { RulesForm } from "./rules-form.js";
 import { expiry, Loaded, OwnerMessage, refusalCode, sentence } from "./shared.js";
 import { termRows } from "./terms.js";
@@ -151,13 +151,13 @@ export class ConnectionRequestScreen extends RequestScreen<"connection"> {
     if (choice.kind === "replace") {
       const chosen = this.#replaceable.find(({ id }) => id === this.#replaced);
       if (!chosen) return "Choose the connection it takes over.";
-      return this.#fits(chosen.rules) ? undefined : "This assistant needs Answer.";
+      return this.#fits(chosen.rules) ? undefined : NEEDS_ANSWER;
     }
     if (!this.#name?.trim()) return "Enter a name for this connection.";
     if (choice.kind === "level") {
       const level = this.#level;
       if (!level) return "Choose an access level.";
-      return this.#fits(level.rules) ? undefined : "This assistant needs Answer.";
+      return this.#fits(level.rules) ? undefined : NEEDS_ANSWER;
     }
     const { access } = this.#shown.value!;
     return levelNameProblem(this.#levelName ?? "", access.levels) ?? this.#form.problem;
@@ -297,7 +297,7 @@ export class ConnectionRequestScreen extends RequestScreen<"connection"> {
             name: "connection-code",
             text: request.userCode,
             label: "Comparison code",
-            copyable: false,
+            compare: true,
           }),
         ),
       this.#permissions(shown),
@@ -349,7 +349,7 @@ export class ConnectionRequestScreen extends RequestScreen<"connection"> {
               title: item.name,
               detail: this.#fits(item.rules)
                 ? `Access level · ${levelUsage(this.app, item)}`
-                : "This assistant needs Answer",
+                : NEEDS_ANSWER,
               disabled: !this.#fits(item.rules),
             })),
             {

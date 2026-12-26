@@ -112,7 +112,7 @@ export class SourceActions extends Model {
         source.multiDeviceMode === "partitioned"
           ? "What this computer contributed is deleted. The other computers keep collecting. Your originals are not touched."
           : "What it already collected stays in your library. The other computers keep collecting.",
-      action: "Stop collecting there",
+      action: "Stop Collecting There",
       destructive: true,
     });
     if (!agreed) return false;
@@ -142,12 +142,12 @@ export class SourceActions extends Model {
           ? [
               {
                 id: "from-scratch",
-                title: "Delete and start over",
+                title: "Delete and Start Over",
                 style: "destructive",
               } as const,
             ]
           : []),
-        { id: "in-place", title: "Update what’s here", style: "suggested" },
+        { id: "in-place", title: "Update What’s Here", style: "suggested" },
       ],
       "source-read-again",
     );

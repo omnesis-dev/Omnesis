@@ -57,6 +57,15 @@ function groupName(app: App, sources: readonly SourceRow[]): string {
   return names.length === 2 ? `${names[0]} and ${names[1]}` : `${names.length} sources`;
 }
 
+const LONGEST_REASON = 160;
+
+/** The reason as the card says it, unless it is a report too long to read at a glance. */
+function spokenReason({ summary }: SourceProblem): string | undefined {
+  const reason = summary.trim();
+  if (reason.length > LONGEST_REASON || reason.includes("\n")) return undefined;
+  return /[.!?…]$/.test(reason) ? reason : `${reason}.`;
+}
+
 const instructions = (app: App, { steps, program }: SourceProblem): Children => [
   steps.length > 0 &&
     ui.stack(
@@ -115,7 +124,7 @@ export function problemCard(app: App, group: ProblemGroup, options: ProblemOptio
           : `Omnesis still collects ${who}, and stops when the sign-in runs out.`,
       actions: ui.button({
         name: open ? `source-reauth-${source.id}-${deviceId}` : options.fixName,
-        title: "Sign in again",
+        title: "Sign In Again",
         style: kind === "signIn" ? "suggested" : "normal",
         onActivate: () => signInAgain(app, source, deviceId),
       }),
@@ -125,8 +134,9 @@ export function problemCard(app: App, group: ProblemGroup, options: ProblemOptio
   const device = app.library.devices?.find(({ id }) => id === deviceId);
   const tries = device?.kind === "collector";
   const guides = problem.steps.length > 0;
-  const guidance = [
-    ui.text({ text: problem.summary, selectable: true }),
+  const reason = access ? undefined : spokenReason(problem);
+  const guidance = (reason === undefined || guides) && [
+    reason === undefined && ui.text({ text: problem.summary, selectable: true }),
     instructions(app, problem),
   ];
   // On the page of the source itself a remedy shows at once, and what was reported stays behind it.
@@ -154,14 +164,12 @@ export function problemCard(app: App, group: ProblemGroup, options: ProblemOptio
           : `${name} can’t be collected on ${where}`,
       message: access
         ? `Allow it on ${where}. Collection resumes by itself.`
-        : guides
-          ? undefined
-          : "Omnesis keeps trying.",
+        : [reason, !guides && "Omnesis keeps trying."].filter(Boolean).join(" ") || undefined,
       ...(details
         ? {
             detailsTitle: technical
               ? "Technical details"
-              : access
+              : access || !guidance
                 ? "Sources"
                 : guides
                   ? "What to do"
@@ -175,7 +183,7 @@ export function problemCard(app: App, group: ProblemGroup, options: ProblemOptio
         tries &&
         ui.button({
           name: options.fixName,
-          title: "Try now",
+          title: "Try Now",
           symbol: "refresh",
           ...(access ? { style: "suggested" as const } : {}),
           busy: sources.some(({ id }) => options.actions.progress(id)?.busy),

@@ -84,6 +84,7 @@ export function cornerCard(app: App): UiNode | undefined {
     key: "update",
     name: "available-update",
     kind: "info",
+    symbol: "download",
     title: "Update available",
     message: `Omnesis ${version}`,
     onClose: () => updates.acknowledge(),

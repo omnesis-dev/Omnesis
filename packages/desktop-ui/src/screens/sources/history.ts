@@ -111,7 +111,7 @@ export class HistoryImportScreen extends Screen {
           message: this.#failure,
           actions: ui.button({
             name: "history-import-again",
-            title: "Check the details",
+            title: "Check the Details",
             style: "suggested",
             onActivate: () => this.#show("editing"),
           }),
@@ -166,7 +166,7 @@ export class HistoryImportScreen extends Screen {
         { direction: "horizontal", justify: "end" },
         ui.button({
           name: "history-import-start",
-          title: "Start import",
+          title: "Start Import",
           style: "suggested",
           busy: starting,
           disabled: starting || missing,

@@ -25,11 +25,11 @@ import type { App } from "../../app/app.js";
 import type { Access, Connection, Level, SignIn } from "./access.js";
 import type { Status } from "../../protocol/shapes.js";
 
-/** Said only when a connection is not simply working. */
-export function connectionStatus({ state }: Connection): Status | undefined {
+/** A connection that no assistant ever signed in to has no state to tell. */
+export function connectionStatus({ state, everSignedIn }: Connection): Status | undefined {
   switch (state) {
     case "active":
-      return undefined;
+      return everSignedIn ? { kind: "ready", label: "Connected" } : undefined;
     case "pending":
       return { kind: "working", label: "Finishing sign-in" };
     case "signed-out":

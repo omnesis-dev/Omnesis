@@ -87,7 +87,7 @@ export class AskScreen extends Screen {
         actions: ui.button({
           name: "chat-new",
           title: "New Conversation",
-          symbol: "edit",
+          symbol: "ask",
           style: "flat",
           iconOnly: true,
           onActivate: () => this.#app.show("ask"),
@@ -278,14 +278,20 @@ export class AskScreen extends Screen {
         actions: this.#chooseModel(),
       });
     }
-    return (
-      chat.failure !== undefined &&
-      ui.statusCard({
+    if (chat.failure === undefined) return null;
+    if (chat.canDismissFailure) {
+      return ui.statusCard({
         name: "chat-notice",
         kind: "attention",
         title: chat.failure,
-        ...(chat.canDismissFailure ? { onClose: () => chat.dismissFailure() } : {}),
-      })
+        onClose: () => chat.dismissFailure(),
+      });
+    }
+    // Omnesis is already putting this right, so it asks nothing of the owner.
+    return ui.stack(
+      { key: "notice-passing", direction: "horizontal", gap: "tight", align: "center" },
+      ui.icon({ icon: { symbol: "connection" }, size: 16 }),
+      ui.text({ name: "chat-notice", tone: "secondary", text: chat.failure }),
     );
   }
 

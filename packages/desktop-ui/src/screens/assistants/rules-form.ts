@@ -15,7 +15,9 @@ import {
   capabilityName,
   mirror,
   mirrorsAnswer,
+  NEEDS_ANSWER,
   newRule,
+  readingPurpose,
   readsEverything,
   rulesProblem,
   watchMode,
@@ -27,16 +29,13 @@ import {
   type WatchMode,
 } from "./rules.js";
 import { SourcesScreen } from "./sources-page.js";
-import { appApprovalsTerm, capabilitySymbol, reach } from "./terms.js";
+import { capabilitySymbol, reach } from "./terms.js";
 import type { App } from "../../app/app.js";
 
 const explained: { readonly [K in Capability]: string } = {
-  answer:
-    "Ask questions that Omnesis answers from the allowed sources. A privacy policy can review every answer before it is released.",
-  direct:
-    "Search and read original items from the allowed sources. Direct is not protected by a privacy policy.",
-  notes:
-    "Save notes under the assistant’s name. This does not let it read the notes you already have.",
+  answer: "Omnesis answers from your library.",
+  direct: "The assistant sees the text itself, without a privacy check.",
+  notes: "The assistant can save notes to your library, without reading anything.",
 };
 const capabilityControl: { readonly [K in Capability]: string } = {
   answer: "assistant-access-answer",
@@ -67,7 +66,6 @@ export class RulesForm extends Model {
   #ownDirect: Rule | undefined;
   /** The policy to come back to when reviewing is switched on again. */
   #policy: string | undefined;
-  #approvalsOpen = false;
   /** Known only once the library said so. */
   #answersWithoutModel = false;
 
@@ -111,7 +109,7 @@ export class RulesForm extends Model {
   }
 
   get problem(): string | undefined {
-    if (this.#requiresAnswer && !this.#rules.answer) return "This assistant needs Answer.";
+    if (this.#requiresAnswer && !this.#rules.answer) return NEEDS_ANSWER;
     return rulesProblem(this.#rules, this.sourceIds);
   }
 
@@ -172,7 +170,7 @@ export class RulesForm extends Model {
       ui.group(
         {
           name: "assistant-access-permissions",
-          title: "What should it be allowed to do?",
+          title: "What it can do",
         },
         capabilities.map((capability) =>
           ui.switchRow({
@@ -193,7 +191,7 @@ export class RulesForm extends Model {
           name: "assistant-no-model",
           kind: "attention",
           title: "Omnesis can’t answer questions until you choose an AI model",
-          message: "Until then, allow Direct so the assistant can search your library directly.",
+          message: `Until then, allow “${capabilityName.direct}” so the assistant can search your library directly.`,
           actions: ui.button({
             name: "assistant-choose-model",
             title: "Choose a Model",
@@ -207,8 +205,11 @@ export class RulesForm extends Model {
           text: "Filters are turned off in your library’s settings. The ones here stay in force as saved.",
           tone: "secondary",
         }),
-      this.#rules.answer && this.#answer(this.#rules.answer, disabled),
-      this.#rules.direct && this.#direct(this.#rules.direct, disabled),
+      this.#sources(disabled),
+      this.#rules.answer && [
+        this.#answer(this.#rules.answer, disabled),
+        this.#approvals(this.#rules.answer, disabled),
+      ],
     ];
   }
 
@@ -220,9 +221,7 @@ export class RulesForm extends Model {
     const mode = watchMode(this.#rules);
     const offersWatches = this.app.library.approvals.features.watches || mode !== "off";
     return ui.group(
-      { name: "assistant-access-answer-options", title: capabilityName.answer },
-      this.#sourcesRow("answer", rule, disabled),
-      this.#newSourcesRow("answer", rule, disabled),
+      { name: "assistant-access-answer-options", title: "Before an answer leaves" },
       ui.switchRow({
         name: "assistant-access-reviewed",
         title: "Check answers first",
@@ -266,7 +265,7 @@ export class RulesForm extends Model {
           title: "Watches",
           subtitle: everything
             ? "An assistant can ask Omnesis to tell it when something happens."
-            : "Watches need Answer for all sources, new ones too, without filters.",
+            : "Watches need all sources, new ones too, without filters.",
           icon: { symbol: "watch" },
           value: mode,
           disabled,
@@ -291,7 +290,6 @@ export class RulesForm extends Model {
             this.setRule("answer", next === "off" ? (rest as Rule) : { ...rule, watches: next });
           },
         }),
-      this.#approvals(rule, disabled),
     );
   }
 
@@ -307,17 +305,11 @@ export class RulesForm extends Model {
     const chosen = appApprovalsOf(this.#rules);
     const set = (change: Partial<AppApprovals>): void =>
       this.setRule("answer", { ...rule, agentAppApprovals: { ...chosen, ...change } });
-    return ui.expander(
+    return ui.group(
       {
         name: "assistant-access-approvals",
         title: "Approve from the assistant’s own app",
-        subtitle: appApprovalsTerm(this.#rules),
-        icon: { symbol: "check" },
-        expanded: this.#approvalsOpen,
-        onToggle: (open) => {
-          this.#approvalsOpen = open;
-          this.changed();
-        },
+        description: "You can always approve in Omnesis.",
       },
       ui.switchRow({
         name: "assistant-access-approval-cards",
@@ -351,24 +343,34 @@ export class RulesForm extends Model {
     );
   }
 
-  #direct(rule: Rule, disabled: boolean): UiNode {
+  #sources(disabled: boolean): Children {
+    const { answer, direct } = this.#rules;
+    if (!answer && !direct) return undefined;
+    const both = answer && direct;
+    const separate = both && !this.linked;
     return ui.group(
-      { name: "assistant-access-direct-options", title: capabilityName.direct },
-      this.#rules.answer &&
+      { name: "assistant-access-source-options", title: "Which sources" },
+      both &&
         ui.switchRow({
           name: "assistant-access-separate-sources",
-          title: "Choose different sources for Direct",
-          subtitle: this.linked
-            ? "Direct reads what Answer may use, with the same filters."
-            : undefined,
+          title: "Choose sources separately for asking and reading",
           value: !this.linked,
           disabled: disabled || (!this.access.filters && !this.linked && this.#hasFilters()),
-          onChange: (separate) => this.#link(!separate),
+          onChange: (on) => this.#link(!on),
         }),
-      !this.linked && [
-        this.#sourcesRow("direct", rule, disabled),
-        this.#newSourcesRow("direct", rule, disabled),
-      ],
+      (["answer", "direct"] as const).map((capability) => {
+        const rule = this.#rules[capability];
+        if (!rule || (this.linked && capability === "direct")) return undefined;
+        return [
+          this.#sourcesRow(
+            capability,
+            rule,
+            separate ? `For ${readingPurpose[capability]}` : "Sources",
+            disabled,
+          ),
+          this.#newSourcesRow(capability, rule, disabled),
+        ];
+      }),
     );
   }
 
@@ -386,10 +388,10 @@ export class RulesForm extends Model {
       : "assistant-access-direct-sources";
   }
 
-  #sourcesRow(capability: ReadingCapability, rule: Rule, disabled: boolean): UiNode {
+  #sourcesRow(capability: ReadingCapability, rule: Rule, title: string, disabled: boolean): UiNode {
     return ui.row({
       name: this.sourcesName(capability),
-      title: "Sources",
+      title,
       subtitle: reach(this.access, rule),
       icon: { symbol: "source" },
       disabled,

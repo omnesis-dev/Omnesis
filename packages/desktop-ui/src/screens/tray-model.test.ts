@@ -17,6 +17,7 @@ const model = (change: Partial<TrayFacts> = {}) =>
       unknown: false,
       synced: true,
       items: undefined,
+      sources: 2,
       enabled: 2,
       own: 2,
       collecting: true,
@@ -65,6 +66,16 @@ describe("the tray", () => {
     const loading = model({ enabled: 0, synced: false });
     expect(loading.status.label).toBe("Library ready");
     expect(item(loading, "sync")?.disabled).toBe(true);
+  });
+
+  it("counts the sources, once the library said how many there are", () => {
+    const title = (change: Partial<TrayFacts>) => item(model(change), "sources")?.title;
+    expect(title({ sources: 4, enabled: 3 })).toBe("4 sources · 3 enabled");
+    expect(title({ sources: 1, enabled: 1 })).toBe("1 source · 1 enabled");
+    expect(title({ sources: 0, enabled: 0 })).toBe("No sources added");
+    expect(title({ sources: "checking" })).toBe("Checking sources…");
+    expect(title({ sources: "failed" })).toBe("Source count unavailable");
+    expect(title({ open: false })).toBeUndefined();
   });
 
   it("names the source being collected, or counts them", () => {

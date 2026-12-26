@@ -7,6 +7,7 @@ import { Screen } from "../../app/navigator.js";
 import { plainFailure } from "../../app/plain-failure.js";
 import { isAbort, pathPart } from "../../library/api.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
+import { avatar } from "./avatar.js";
 import { technicalDetails, judgement } from "./judgement.js";
 import { PagedSearch, parameters } from "./paged-search.js";
 import { listEnd, listFailure, lower, nextOf, pageInfo, sourceIcons } from "./person-row.js";
@@ -197,7 +198,6 @@ export class MergeRules extends Screen {
     const { formats } = this.#app;
     const when = friendlyDate(formats, merged.latest);
     const expanded = this.#open.has(id);
-    const selected = this.#selected.has(id);
     return ui.expander(
       {
         name: `merge-rule-expand-${id}`,
@@ -209,34 +209,25 @@ export class MergeRules extends Screen {
         ]
           .filter(Boolean)
           .join(" · "),
-        icon: { symbol: "person" },
+        icon: avatar(name),
         expanded,
         onToggle: (open) => {
           if (open) this.#open.add(id);
           else this.#open.delete(id);
           this.changed();
         },
-        trailing: [
-          ui.button({
-            name: `merge-rule-select-${id}`,
-            title: selected ? "Selected" : "Select",
-            tooltip: "Select to undo several merges at once",
-            style: "flat",
-            selected,
-            disabled: this.#undoing,
-            onActivate: () => {
-              if (selected) this.#selected.delete(id);
-              else this.#selected.add(id);
-              this.changed();
-            },
-          }),
-          ui.button({
-            name: `merge-rule-undo-${id}`,
-            title: "Undo Merge",
-            disabled: this.#undoing,
-            onActivate: () => this.#app.run(this.#undo([merged])),
-          }),
-        ],
+        checked: this.#selected.has(id),
+        onCheck: (checked) => {
+          if (checked) this.#selected.add(id);
+          else this.#selected.delete(id);
+          this.changed();
+        },
+        trailing: ui.button({
+          name: `merge-rule-undo-${id}`,
+          title: "Undo Merge",
+          disabled: this.#undoing,
+          onActivate: () => this.#app.run(this.#undo([merged])),
+        }),
       },
       expanded &&
         sources.map((source) => {

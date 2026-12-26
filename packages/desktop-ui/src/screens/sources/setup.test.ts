@@ -136,7 +136,7 @@ describe("choosing what to add", () => {
   it("takes a kind of which only history is left for one that is not there", async () => {
     library.sources = [source("mail", { archived: true })];
     await open();
-    expect(ui.get("add-source-mail").props.detail).toBeUndefined();
+    expect(ui.get("add-source-mail").props.detail).toBe("Add");
     await ui.act("add-source-mail");
     expect(ui.page.props.title).toBe("Connect Mail");
   });
@@ -346,6 +346,41 @@ describe("a source on a computer", () => {
     expect(ui.page.props.title).toBe("Notes is connected");
   });
 
+  it("sends the owner to the other computer to give access there", async () => {
+    library.devices = [computer(HERE, "Desk"), computer(THERE, "Studio")];
+    library.kinds = [
+      kind("notes", "Notes", {
+        permissionRequirements: [{}],
+        devices: [{ id: THERE, name: "Studio" }],
+      }),
+    ];
+    library.on("POST", "/admin/sources/permissions", {
+      status: "denied",
+      requirements: [{ kind: "full-disk", summary: "Read the notes database", blocking: true }],
+    });
+    await open("notes");
+    await ui.act("source-setup-continue");
+    expect(ui.get("collection-access-remote").props).toMatchObject({
+      title: "Allow Omnesis to read Notes on Studio",
+      message: "Give access on that computer. This page moves on by itself.",
+    });
+  });
+
+  it("says when access cannot be checked in advance, and adds nothing until then", async () => {
+    library.kinds = [kind("notes", "Notes", { permissionRequirements: [{}] })];
+    library.on("POST", "/admin/sources/permissions", {
+      status: "unsupported",
+      requirements: [{ kind: "full-disk", summary: "Read the notes database", blocking: true }],
+    });
+    await open("notes");
+    await ui.act("source-setup-continue");
+    expect(ui.get("collection-access-unsupported").props.message).toBe(
+      "Update Omnesis on this computer, then try again.",
+    );
+    expect(ui.find("collection-access-try")).toBeUndefined();
+    expect(added()).toEqual([]);
+  });
+
   it("asks to wake another computer that cannot be checked", async () => {
     library.devices = [computer(HERE, "Desk"), computer(THERE, "Studio")];
     library.kinds = [
@@ -371,7 +406,7 @@ describe("a source with accounts", () => {
     library.kinds = [mail()];
     const flow = signIn(redirect());
     await open("mail");
-    expect(ui.get("source-setup-continue").props.title).toBe("Sign in with Example");
+    expect(ui.get("source-setup-continue").props.title).toBe("Sign In with Example");
     await ui.act("source-setup-continue");
     expect(opened()).toEqual([SIGN_IN]);
     expect(ui.get("source-auth-waiting").props.label).toBe("Sign in to Example");
@@ -452,8 +487,10 @@ describe("a source with accounts", () => {
     await ui.act("source-setup-continue");
     await ui.act("source-auth-answer", "change", "12");
     await ui.act("source-auth-submit");
-    expect(ui.get("source-auth-refused").props.title).toBe("Six digits.");
+    expect(ui.get("source-auth-answer").props.error).toBe("Six digits.");
+    expect(library.to("POST", `${FLOW}/answer`)).toHaveLength(0);
     await ui.act("source-auth-answer", "change", "123456");
+    expect(ui.get("source-auth-answer").props.error).toBeUndefined();
     await ui.act("source-auth-submit");
     expect(library.to("POST", `${FLOW}/answer`)[0]!.body).toEqual({
       challengeId: "c2",
@@ -640,6 +677,29 @@ describe("a source with accounts", () => {
     expect(ui.find("source-recovery-account")).toBeDefined();
   });
 
+  it("leads back to the owner’s own key when the provider refused it", async () => {
+    library.kinds = [
+      mail({
+        credentials: {
+          fileKey: "example",
+          fields: [{ name: "id", label: "Client ID" }],
+        },
+      }),
+    ];
+    library.on("GET", "/admin/credentials", {
+      items: [{ fileKey: "example", configured: true }],
+    });
+    signIn({ state: "error", errorDetail: { code: "denied", remedy: "The key was refused." } });
+    await open("mail");
+    await ui.act("source-setup-continue");
+    expect(ui.get("source-recovery-credentials").props).toMatchObject({
+      title: "Check Your Access Key",
+      style: "suggested",
+    });
+    await ui.act("source-recovery-credentials");
+    expect(ui.find("source-credentials-id")).toBeDefined();
+  });
+
   it("withdraws the sign-in when its page is left, and adds nothing", async () => {
     library.kinds = [mail()];
     const flow = signIn(redirect());
@@ -785,12 +845,27 @@ describe("an account that is already in the library", () => {
     }));
     library.on("PATCH", "/admin/sources/notes:local", {});
     await ways({});
-    expect(ui.get("source-move-title").props.text).toMatch(/^Move .+ to this computer\?$/);
+    expect(ui.page.props.title).toMatch(/^Move .+ to this computer\?$/);
     expect(library.to("PATCH", "/admin/sources/notes:local")).toEqual([]);
     await ui.act("source-move-confirm");
     expect(library.to("PATCH", "/admin/sources/notes:local")[0]!.body).toEqual({
       deviceId: HERE,
       expectedRevision: "r3",
+    });
+  });
+
+  it("keeps a paused source paused when it moves", async () => {
+    library.on("GET", "/admin/sources/notes:local", () => ({
+      source: library.sources[0],
+      revision: "r3",
+    }));
+    library.on("PATCH", "/admin/sources/notes:local", {});
+    await ways({ enabled: false });
+    expect(ui.find("source-move-paused")).toBeDefined();
+    await ui.act("source-move-confirm");
+    expect(ui.get("source-setup-added").props).toMatchObject({
+      kind: "paused",
+      title: "Still paused",
     });
   });
 
@@ -859,6 +934,16 @@ describe("signing in again", () => {
       accountId: "maya@example.com",
       sourceType: "mail",
     });
+  });
+
+  it("offers nothing that could not help once the provider refused for good", async () => {
+    signIn({ state: "error", errorDetail: { code: "denied", remedy: "Your provider said no." } });
+    await again();
+    expect(ui.get("source-auth-attention").props.message).toBe("Your provider said no.");
+    for (const way of ["sign-in", "account", "credentials", "registration"]) {
+      expect(ui.find(`source-recovery-${way}`)).toBeUndefined();
+    }
+    expect(ui.find("source-setup-form")).toBeUndefined();
   });
 
   it("refuses another account without touching the source", async () => {

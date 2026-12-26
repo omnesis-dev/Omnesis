@@ -284,11 +284,15 @@ export class AuditScreen extends Screen {
       case "answer": {
         const { value } = entry;
         const connection = connectionOf(value.externalAgent);
-        const about = [connection, value.watchFiring && "About a watch that fired"].filter(Boolean);
+        const about = [
+          entry.agent,
+          connection,
+          value.watchFiring && "About a watch that fired",
+        ].filter(Boolean);
         return row({
           name: `audit-exchange-${value.taskId}`,
-          title: `${entry.agent} asked`,
-          subtitle: [`“${value.question}”`, about.join(" · ")].filter(Boolean).join("\n"),
+          title: value.question,
+          subtitle: about.join(" · "),
           status: outcomeStatus(value.outcome),
           onActivate: () => app.nav.push(new ExchangeScreen(app, value)),
         });

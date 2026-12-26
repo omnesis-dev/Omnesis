@@ -51,6 +51,109 @@ describe("the AI section", () => {
   });
 });
 
+describe("getting answers", () => {
+  const codex = { loggedIn: false, models: [], runtime: { supported: true } };
+  const signedIn = {
+    loggedIn: true,
+    models: ["chat-1"],
+    modelRoles: { "chat-1": ["agent"] },
+    runtime: { supported: true },
+  };
+
+  it("offers ChatGPT first, and starts its sign-in at once", async () => {
+    withModels(modelsAnswer({ codex }));
+    tests.library.on("POST", "/admin/inference/codex/login", {
+      status: "pending",
+      verificationUri: "https://login.example.com/device",
+      userCode: "ABCD-1234",
+    });
+    const { ui } = await tests.open("ai");
+    expect(ui.find("ai-hero")).toBeUndefined();
+    expect(ui.find("ai-offer-chatgpt")).toBeUndefined();
+    expect(ui.get("ai-offer-claude-code").props.subtitle).toBe("Use your Claude plan");
+    await ui.act("ai-hero-sign-in");
+    expect(ui.get("chatgpt-code").props).toMatchObject({ text: "ABCD-1234", compare: true });
+  });
+
+  it("leads from the offer to every other way", async () => {
+    withModels(modelsAnswer({ codex }));
+    const { ui } = await tests.open("ai");
+    await ui.act("ai-hero-other");
+    expect(ui.page.props.title).toBe("Answers questions");
+  });
+
+  it("does not offer a sign-in that can’t work on the library’s computer", async () => {
+    withModels(modelsAnswer({ codex: { ...codex, runtime: { supported: false } } }));
+    const { ui } = await tests.open("ai");
+    expect(ui.find("chatgpt-invitation")).toBeUndefined();
+    expect(ui.get("ai-hero")).toBeDefined();
+  });
+
+  it("finishes a sign-in that never chose a model", async () => {
+    const now = withModels(modelsAnswer({ codex: signedIn }));
+    tests.library
+      .on("POST", "/admin/inference/codex/refresh", {})
+      .on("POST", "/admin/inference/codex/agent", () => {
+        now.models = modelsAnswer(
+          { codex: signedIn, assignments: { agent: { kind: "codex", model: "chat-1" } } },
+          { assignmentDisplays: { agent: display("codex", "ChatGPT", "chat-1") } },
+        );
+      });
+    const { ui } = await tests.open("ai");
+    expect(ui.get("ai-hero").props.title).toBe("Finish setting up ChatGPT");
+    await ui.act("ai-hero-use-chatgpt");
+    expect(ui.find("ai-hero")).toBeUndefined();
+    await ui.act("ai-provider-chatgpt");
+    expect(ui.get("chatgpt-connected").props).toMatchObject({
+      kind: "ready",
+      message: "Answering with chat-1.",
+    });
+  });
+
+  it("says when the plan has no model for answers", async () => {
+    withModels(modelsAnswer({ codex: { ...signedIn, models: [] } }));
+    const { ui } = await tests.open("ai");
+    await ui.act("ai-provider-chatgpt");
+    expect(ui.get("chatgpt-connected").props.message).toContain("No ChatGPT model is available");
+    expect(ui.find("chatgpt-use-for-answers")).toBeUndefined();
+  });
+
+  it("asks a restored library which of the services it kept answers", async () => {
+    withModels(modelsAnswer({ codex }));
+    const { ui, app } = await tests.open("ai");
+    app.session.noteRestored();
+    await ui.settle();
+    expect(ui.find("chatgpt-invitation")).toBeUndefined();
+    expect(ui.get("ai-hero").props.message).toContain("kept after restoring");
+  });
+
+  it("says what a connected service does, and when it stops answering", async () => {
+    const now = withModels(answeringModels());
+    const { ui, app } = await tests.open("ai");
+    expect(ui.get("ai-provider-preset-acme").props).toMatchObject({
+      subtitle: "API key",
+      status: { kind: "ready", label: "Connected" },
+    });
+    await ui.act("ai-provider-preset-acme");
+    expect(ui.get("ai-connected-acme").props).toMatchObject({
+      kind: "ready",
+      title: "Acme AI is connected",
+      message: "Answering with acme-large.",
+    });
+    const silent = answeringModels() as Record<string, any>;
+    silent.inference.backends.acme.status = "unreachable";
+    now.models = silent;
+    app.nav.back();
+    app.nav.show("settings");
+    const { ui: again } = await tests.open("ai");
+    expect(again.get("ai-provider-preset-acme").props.status).toMatchObject({
+      label: "Not responding",
+    });
+    await again.act("ai-provider-preset-acme");
+    expect(again.get("ai-connected-acme").props.kind).toBe("attention");
+  });
+});
+
 describe("choosing a model", () => {
   it("offers the service first, then only its models made for the work", async () => {
     withModels(modelsAnswer());
@@ -590,6 +693,24 @@ describe("connecting a service", () => {
     await ui.act("ai-connect-confirm", "choose", "cancel");
     expect(patches()).toEqual([]);
     expect(ui.get("model-credential-sealed-apiKey").props.value).toBe(SECRET);
+  });
+
+  it("replaces the key of a connected service, or keeps the old one", async () => {
+    withModels(answeringModels());
+    tests.library.on("POST", "/admin/inference/backends/acme/probe", { ok: true });
+    const { ui } = await tests.open("ai");
+    await ui.act("ai-provider-preset-acme");
+    await ui.act("ai-replace-key-acme");
+    await ui.act("model-credential-acme-apiKey", "change", SECRET);
+    await ui.act("model-credential-cancel-acme");
+    expect(ui.get("ai-connected-acme")).toBeDefined();
+    expect(patches()).toEqual([]);
+    await ui.act("ai-replace-key-acme");
+    expect(ui.get("model-credential-acme-apiKey").props.value).toBe("");
+    await ui.act("model-credential-acme-apiKey", "change", SECRET);
+    await ui.act("model-credential-save-acme");
+    expect(patches()).toHaveLength(1);
+    expect(ui.get("ai-connected-acme").props.title).toBe("Acme AI is connected");
   });
 
   it("removes a connected service and what used it, after asking", async () => {

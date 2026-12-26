@@ -13,7 +13,7 @@ import {
   nextSetupTitles,
   sourceChoices,
 } from "./choices.js";
-import { sourceStatus } from "./health.js";
+import { shownStatus, sourceStatus } from "./health.js";
 import { accountLabel, sourceIcon, sourceName } from "./identity.js";
 import { collectedBy } from "./problems.js";
 import { SourceSetupScreen } from "./setup.js";
@@ -25,8 +25,8 @@ import type { SourceRow } from "../../library/library.js";
 export const TILE_WIDTH = 140;
 
 /** How much of one kind there is, or nothing when there is none. */
-function addedLabel(app: App, added: readonly SourceRow[]): string | undefined {
-  if (added.length === 0) return undefined;
+function addedLabel(app: App, added: readonly SourceRow[]): string {
+  if (added.length === 0) return "Add";
   if (added.every(({ enabled }) => !enabled)) return "Paused";
   return added.length === 1 ? "Added" : `${app.formats.number(added.length)} accounts added`;
 }
@@ -104,7 +104,7 @@ class AddedSourcesScreen extends Screen {
       icon: sourceIcon(app, source),
       title: named ? name : (accountLabel(app, source) ?? name),
       subtitle: collectedBy(app, source, members),
-      status: sourceStatus(app, source, historical, app.library.health.get(source.id)),
+      status: shownStatus(sourceStatus(app, source, historical, app.library.health.get(source.id))),
       onActivate: () => app.nav.push(new SourceScreen(app, source.id)),
     });
   }

@@ -97,7 +97,7 @@ internal sealed class IconImage : IDisposable
         image.SetTint(icon.Tint);
         bool badge = icon.Tint is null && (alwaysBadge || icon.Badge == true || icon.Background is not null || (badgesSymbols && icon.Asset is null));
         frame.SetClass("omn-icon-badge", badge);
-        frame.SetClass("omn-icon-badge-large", badge && imageSize >= 40);
+        frame.SetClass("omn-icon-badge-large", badge && imageSize >= 40 && icon.Monogram is null);
         // A logo without a square takes the same room as one with, so the titles beside them line up.
         int side = badge || icon.Asset is not null ? imageSize : -1;
         frame.SetSizeRequest(side, side);
@@ -197,16 +197,31 @@ internal sealed class StatusMark
         label.SetXalign(0);
     }
 
-    public void Show(Status? status)
+    /// <summary>Shows a symbol in the accent colour in place of the sign of a state.</summary>
+    public void Show(SymbolName symbol)
+    {
+        Widget.SetVisible(true);
+        spinner.SetSpinning(false);
+        spinner.SetVisible(false);
+        label.SetVisible(false);
+        image.SetVisible(true);
+        image.SetFromIconName(Symbols.NameOf(symbol));
+        image.SetPixelSize(size);
+        image.SetOneClass(ToneClasses, "accent");
+        image.SetAccessibleHidden();
+    }
+
+    /// <param name="signed">Draws the sign of the state beside its words.</param>
+    public void Show(Status? status, bool signed = true)
     {
         Widget.SetVisible(status is not null);
         spinner.SetSpinning(status?.Kind == StatusKind.Working);
         if (status is null) return;
         string? name = Symbols.NameOf(status.Kind);
-        image.SetVisible(name is not null);
+        image.SetVisible(name is not null && signed);
         if (name is not null) image.SetFromIconName(name);
         image.SetOneClass(ToneClasses, Symbols.ToneClass(status.Kind));
-        spinner.SetVisible(name is null);
+        spinner.SetVisible(name is null && signed);
         string words = status.Label ?? Symbols.Describe(status.Kind);
         bool written = showsLabel && status.Label is not null;
         label.SetVisible(written);

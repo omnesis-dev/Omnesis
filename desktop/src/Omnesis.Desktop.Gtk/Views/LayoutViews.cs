@@ -90,7 +90,7 @@ internal sealed class StackView : GtkView<StackProps>
 {
     private readonly ListSlot children = new(0);
     private StackProps shown = new();
-    private (bool Vertical, bool Wraps, int Gap, Alignment Justify)? arranged;
+    private (bool Vertical, bool Wraps, bool Spreads, int Gap, Alignment Justify)? arranged;
 
     public StackView() => children.Changed += Arrange;
 
@@ -113,9 +113,10 @@ internal sealed class StackView : GtkView<StackProps>
         };
         bool vertical = shown.Direction != Direction.Horizontal;
         // A line of commands takes a second line rather than cutting any of their titles.
-        bool wraps = !vertical && (shown.Wrap == true || (children.Children.Any() && children.Children.All(child => child is ITitledButton)));
+        bool spreads = !vertical && shown.Justify == Alignment.Fill;
+        bool wraps = !vertical && (shown.Wrap == true || spreads || (children.Children.Any() && children.Children.All(child => child is ITitledButton)));
         Alignment justify = shown.Justify ?? (vertical ? Alignment.Start : Alignment.Fill);
-        if (arranged != (vertical, wraps, gap, justify))
+        if (arranged != (vertical, wraps, spreads, gap, justify))
         {
             // The lines place themselves in the whole width, unless the parent has placed this stack.
             if (wraps && arranged is { Vertical: false, Wraps: false } line && children.Box.GetHalign() == Place(line.Justify))
@@ -123,8 +124,8 @@ internal sealed class StackView : GtkView<StackProps>
                 children.Box.SetHalign(Gtk.Align.Fill);
             }
 
-            arranged = (vertical, wraps, gap, justify);
-            Lay(vertical, wraps, gap, justify);
+            arranged = (vertical, wraps, spreads, gap, justify);
+            Lay(vertical, wraps, spreads, gap, justify);
         }
 
         if (shown.Align is not { } across) return;
@@ -135,12 +136,13 @@ internal sealed class StackView : GtkView<StackProps>
         }
     }
 
-    private void Lay(bool vertical, bool wraps, int gap, Alignment justify)
+    private void Lay(bool vertical, bool wraps, bool spreads, int gap, Alignment justify)
     {
         if (wraps)
         {
             WrapLayout lines = new(gap, gap)
             {
+                LastAtEnd = spreads,
                 Justify = justify switch
                 {
                     Alignment.Start or Alignment.Fill => 0,
@@ -450,7 +452,8 @@ internal sealed class TileView : GtkView<TileProps>
     {
         bool centred = props.Square == true;
         Gtk.Align across = centred ? Gtk.Align.Center : Gtk.Align.Start;
-        foreach (Gtk.Widget part in new Gtk.Widget[] { icon.Widget, title, detail, marks, children.Box }) part.SetHalign(across);
+        foreach (Gtk.Widget part in new Gtk.Widget[] { icon.Widget, title, detail, marks }) part.SetHalign(across);
+        children.Box.SetHalign(centred ? Gtk.Align.Center : Gtk.Align.Fill);
         foreach (Gtk.Label label in new[] { title, detail })
         {
             label.SetJustify(centred ? Gtk.Justification.Center : Gtk.Justification.Left);

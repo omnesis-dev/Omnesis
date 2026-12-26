@@ -62,6 +62,14 @@ const BLOCKS_AT_ONCE = 250;
 
 const libraryStatus = z.looseObject({ developer: z.boolean().nullish() });
 
+/** What is known of a document before it is read. */
+export interface KnownDocument {
+  readonly title?: string | null | undefined;
+  readonly sourceId?: string | null | undefined;
+  /** The message or other item in it to start at. */
+  readonly item?: string | undefined;
+}
+
 interface Loaded {
   readonly document: LibraryDocument;
   readonly facts: DocumentFacts;
@@ -95,6 +103,7 @@ export class DocumentScreen extends Screen {
   readonly #segmentNodes = new WeakMap<Segment, UiNode>();
   #id: string;
   #itemId: string | undefined;
+  #known: KnownDocument;
   #request = new AbortController();
   #loaded: Loaded | undefined;
   #files: readonly DocumentFile[] = [];
@@ -107,18 +116,19 @@ export class DocumentScreen extends Screen {
   #from = 0;
   #count = SEGMENTS_AT_ONCE;
   #blockCount = BLOCKS_AT_ONCE;
-  #moreDetails = false;
+  #identifiersOpen = false;
   #sourcePeople = false;
   #view: "kinds" | "timeline" = "kinds";
   #trail: readonly TrailEvent[] | "failed" | undefined;
   readonly #loadingMore = new Set<PagedList>();
   readonly #failedMore = new Set<PagedList>();
 
-  constructor(app: App, id: string, itemId?: string) {
+  constructor(app: App, id: string, known: KnownDocument = {}) {
     super();
     this.#app = app;
     this.#id = id;
-    this.#itemId = itemId;
+    this.#known = known;
+    this.#itemId = known.item;
     this.#pictures = this.adopt(new Pictures(app));
     this.own(app.library.subscribe(() => this.changed()));
     this.own(() => this.#request.abort());
@@ -297,6 +307,7 @@ export class DocumentScreen extends Screen {
   /** Another part of the same document takes this page's place. */
   #openPart(id: string): void {
     this.#id = id;
+    this.#known = { sourceId: this.#loaded?.document.source_id };
     this.#itemId = undefined;
     void this.#load();
   }
@@ -306,7 +317,7 @@ export class DocumentScreen extends Screen {
     const known = this.#surroundings.outbound?.items.find(
       (each) => each.documentId && each.target === link,
     );
-    if (known?.documentId) openDocument(this.#app, known.documentId);
+    if (known?.documentId) openDocument(this.#app, known.documentId, known);
     else if (canFollow(link)) this.#app.run(openAddress(this.#app, link));
   }
 
@@ -370,13 +381,18 @@ export class DocumentScreen extends Screen {
   render(): UiNode {
     const loaded = this.#loaded;
     if (!loaded) {
+      const { title, sourceId } = this.#known;
       return ui.page(
-        { title: "Document", width: "wide" },
+        {
+          title: title || "Document",
+          icon: sourceId ? sourceIdentity(this.#app, sourceId).icon : undefined,
+          width: "wide",
+        },
         this.#failure
           ? ui.statusCard({
               key: "failure",
               name: "chat-document-error",
-              kind: "failed",
+              kind: "attention",
               title: this.#failure,
               actions: ui.button({
                 name: "document-retry",
@@ -428,13 +444,13 @@ export class DocumentScreen extends Screen {
             loading: this.#pending > 0,
             loadingMore: this.#loadingMore,
             failedMore: this.#failedMore,
-            moreDetails: this.#moreDetails,
+            identifiersOpen: this.#identifiersOpen,
             sourcePeople: this.#sourcePeople,
             view: this.#view,
             trail: this.#trail,
             loadMore: (list) => void this.#loadMore(list),
-            toggleDetails: (open) => {
-              this.#moreDetails = open;
+            toggleIdentifiers: (open) => {
+              this.#identifiersOpen = open;
               this.changed();
             },
             toggleSourcePeople: (open) => {
@@ -448,7 +464,7 @@ export class DocumentScreen extends Screen {
         ui.stack(
           { gap: "loose" },
           this.#preview(document),
-          this.#attachmentTiles(),
+          this.#attachmentTiles(loaded),
           this.#body(loaded),
         ),
       ),
@@ -525,7 +541,7 @@ export class DocumentScreen extends Screen {
   }
 
   /** The files that became documents, as pictures where there is one. */
-  #attachmentTiles(): Children {
+  #attachmentTiles(loaded: Loaded): Children {
     const files = this.#files.flatMap(({ document }) => document ?? []);
     if (files.length === 0) return null;
     const { formats } = this.#app;
@@ -545,7 +561,11 @@ export class DocumentScreen extends Screen {
             title: file.title || "Untitled attachment",
             detail: detail.filter(Boolean).join(" · "),
             icon: { symbol: fileSymbol(file.mimeType) },
-            onActivate: () => openDocument(this.#app, file.id),
+            onActivate: () =>
+              openDocument(this.#app, file.id, {
+                title: file.title,
+                sourceId: loaded.document.source_id,
+              }),
             ...(original.length > 0
               ? {
                   menu: [{ id: "original", title: "Open Original", symbol: "external" }],
@@ -685,7 +705,10 @@ export class DocumentScreen extends Screen {
           onLink: () => {
             if (reply.kind === "here") this.#showFrom(reply.item.id);
             else if (reply.kind === "elsewhere") {
-              openDocument(this.#app, reply.documentId, reply.itemId);
+              openDocument(this.#app, reply.documentId, {
+                sourceId: document.source_id,
+                item: reply.itemId,
+              });
             }
           },
         }),

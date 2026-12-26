@@ -55,6 +55,7 @@ export class Session extends Model {
   #unsent: { readonly owner: string; readonly questions: Unsent } | undefined;
   #running: string | undefined;
   #polling = false;
+  #restored = false;
 
   constructor(lifecycle: Lifecycle, host: SessionHost) {
     super();
@@ -116,6 +117,17 @@ export class Session extends Model {
 
   get setup(): SetupProgress | undefined {
     return this.#setup;
+  }
+
+  /** Whether the open library was restored from a backup since the application started. */
+  get restored(): boolean {
+    return this.#restored;
+  }
+
+  /** A restore finished and its library has been checked. */
+  noteRestored(): void {
+    this.#restored = true;
+    this.changed();
   }
 
   dismissFailure(): void {
@@ -244,13 +256,14 @@ export class Session extends Model {
     const previous = this.#state;
     this.#state = state;
     if (this.#account?.finished && state.phase !== "accountRequired") this.#account = undefined;
+    // Setup's page explains this phase from the state itself, so it is no failure to repeat.
     if (state.phase === "error" && previous?.phase !== "error" && state.message) {
       this.#host.record(state.message);
-      this.#failure = failureText(state.message);
     }
-    // A sign-in that is still to be finished keeps the reason the last attempt ended.
-    if (state.phase !== "error" && previous?.phase === "error" && !state.pendingSignIn) {
-      this.#failure = undefined;
+    if (state.phase !== "error" && previous?.phase === "error") {
+      // A sign-in that is still to be finished keeps the reason the last attempt ended.
+      if (!state.pendingSignIn) this.#failure = undefined;
+      else if (previous.message) this.#failure ??= failureText(previous.message);
     }
     if (!(polled && this.#outlasts(state))) this.#follow(state);
     this.changed();
@@ -288,6 +301,7 @@ export class Session extends Model {
     this.#library?.dispose();
     this.#library = undefined;
     if (!connection) return;
+    if (this.#owner !== owner) this.#restored = false;
     // A library that comes back after an outage still has what the owner was writing.
     this.#owner = owner;
     if (this.#unsent?.owner !== owner) this.#unsent = { owner, questions: new Unsent() };

@@ -238,6 +238,35 @@ describe("the list of sources", () => {
   });
 });
 
+describe("an empty library on a computer that only uses it", () => {
+  const uses = {
+    ...joinedState,
+    collecting: false,
+    connection: { url: "https://library.example.com", token: "test-token" },
+  };
+
+  it("says where sources are added, and offers none here", async () => {
+    library.sources = [];
+    await open(uses);
+    expect(ui.get("sources-uses-library-only").props.message).toBe(
+      "Sources are added on the computers that collect for your library.",
+    );
+    expect(ui.find("add-source-empty")).toBeUndefined();
+    expect(ui.find("sources-table")).toBeUndefined();
+  });
+
+  it("opens the newest items of a source on a page of their own", async () => {
+    library.sources = [source("notes", { deviceId: THERE })];
+    library.on("GET", "/documents/recent/notes:local", {
+      documents: [{ id: "d1", title: "Trail notes" }],
+    });
+    await open(uses);
+    await ui.act("sources-table", "activate", "notes:local");
+    expect(ui.page.name).toBe("source-recent");
+    expect(ui.get("source-recent-d1").props.title).toBe("Trail notes");
+  });
+});
+
 describe("a source that needs its owner", () => {
   it("asks once to sign in again for the sources that share a sign-in", async () => {
     library.sources = [source("mail"), source("calendar")];
@@ -332,7 +361,7 @@ describe("a source that needs its owner", () => {
     expect(library.to("POST", "/admin/sources/notes:local/sync")).toHaveLength(1);
   });
 
-  it("keeps the text of an error behind the card, in words instead of a network library’s", async () => {
+  it("says the reason on the card, in words instead of a network library’s", async () => {
     library.sources = [source("steps")];
     library.health = [
       {
@@ -345,12 +374,29 @@ describe("a source that needs its owner", () => {
     ];
     await open();
     const name = `source-problem-steps:local-${HERE}`;
-    expect(ui.get(name).props.title).toBe("Steps can’t be collected on this computer");
+    expect(ui.get(name).props).toMatchObject({
+      title: "Steps can’t be collected on this computer",
+      message:
+        "The device couldn’t complete the request. Check its connection. Omnesis keeps trying.",
+    });
     expect(ui.get(name).props.expanded).toBe(false);
     expect(ui.text()).not.toContain("NSURLErrorDomain");
     await ui.act(name, "toggle", true);
     await ui.act("source-details-steps:local");
     expect(ui.page.name).toBe("source-settings");
+  });
+
+  it("keeps a report too long to read at a glance behind the card", async () => {
+    const report = `SQLITE_CORRUPT at page 7\n${"frame ".repeat(60)}`;
+    library.sources = [source("steps")];
+    library.health = [
+      { sourceId: "steps:local", state: "error", deviceId: HERE, errorMessage: report },
+    ];
+    await open();
+    const name = `source-problem-steps:local-${HERE}`;
+    expect(ui.get(name).props.message).toBe("Omnesis keeps trying.");
+    await ui.act(name, "toggle", true);
+    expect(ui.text()).toContain("SQLITE_CORRUPT");
   });
 
   it("keeps what is wrong in its place while the source tries again", async () => {
@@ -432,7 +478,7 @@ describe("the commands of a source", () => {
     expect(menu("notes:local")).not.toContain("set-up");
     expect(menu("steps:local")).not.toContain("set-up");
     expect(row("mail:local").menu).toContainEqual(
-      expect.objectContaining({ id: "set-up", title: "Add another account" }),
+      expect.objectContaining({ id: "set-up", title: "Add Another Account" }),
     );
     await choose("mail:local", "set-up");
     expect(ui.page.props.title).toBe("Connect Mail");
@@ -469,6 +515,18 @@ describe("the commands of a source", () => {
     expect(library.to("POST", "/admin/sources/notes:local/sync")).toHaveLength(2);
     expect(ui.find("source-failure-notes:local")).toBeUndefined();
     expect(state("notes:local")).toBe("Collection started");
+  });
+
+  it("does not let a request to collect hide what is still wrong", async () => {
+    library.sources = [source("notes")];
+    library.health = [
+      { sourceId: "notes:local", state: "error", deviceId: HERE, errorMessage: "The disk is full" },
+    ];
+    library.on("POST", "/admin/sources/notes:local/sync", {});
+    await open();
+    await choose("notes:local", "sync");
+    expect(library.to("POST", "/admin/sources/notes:local/sync")).toHaveLength(1);
+    expect(state("notes:local")).toBe("Needs attention");
   });
 
   it("closes a refusal, and removes on a second try without asking twice", async () => {

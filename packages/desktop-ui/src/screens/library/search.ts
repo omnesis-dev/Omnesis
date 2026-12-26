@@ -279,9 +279,8 @@ export class SearchScreen extends Screen {
       trailing: [
         ui.button({
           name: "library-search-sources",
-          title: selected.length > 0 ? "Choose Sources" : "All Sources",
-          symbol: selected.length > 0 ? "more" : "filter",
-          iconOnly: selected.length > 0,
+          title: "Sources",
+          symbol: "filter",
           style: "pill",
           tooltip: "Choose which sources to search",
           onActivate: () =>
@@ -300,6 +299,18 @@ export class SearchScreen extends Screen {
             style: "link",
             onActivate: () => this.#clearSources(),
           }),
+        ui.button({
+          name: "library-search-diagnostics",
+          title: "Diagnostics",
+          symbol: "performance",
+          style: "pill",
+          selected: this.#diagnostics,
+          tooltip: "Show how the search was read and why each result ranks where it does",
+          onActivate: () => {
+            this.#diagnostics = !this.#diagnostics;
+            this.changed();
+          },
+        }),
       ],
     });
   }
@@ -451,11 +462,11 @@ export class SearchScreen extends Screen {
             }),
         ),
         notices.length > 0 && this.#syntax(),
-        this.#diagnosticsRow(shown),
+        this.#explained(shown),
       ];
     }
     return [
-      this.#diagnosticsRow(shown),
+      this.#explained(shown),
       ui.group(
         {
           key: "results",
@@ -497,19 +508,19 @@ export class SearchScreen extends Screen {
     const { preview } = result;
     const snippet = snippetSpans(result.chunkText ?? "", query);
     const scores = this.#diagnostics ? scoreLine(result.scoreBreakdown) : "";
+    const date = friendlyDate(this.#app.formats, result.sourceCreatedAt);
     const subtitle: Span[] = [
-      { text: [name, result.author].filter(Boolean).join(" · "), tone: "secondary" },
-      ...(snippet.length > 0 ? [{ text: "\n" }, ...snippet] : []),
+      ...(snippet.length > 0 ? [...snippet, { text: "\n" }] : []),
+      { text: [name, date, result.author].filter(Boolean).join(" · "), tone: "tertiary" },
       ...(scores ? [{ text: `\n${scores}`, tone: "tertiary" as const }] : []),
     ];
     return ui.row({
       name: `search-document-${result.documentId}`,
       title: result.title || "Untitled",
       subtitleSpans: subtitle,
-      maxLines: scores ? 5 : 3,
+      maxLines: scores ? 5 : 4,
       icon,
-      value: friendlyDate(this.#app.formats, result.sourceCreatedAt),
-      onActivate: () => openDocument(this.#app, result.documentId),
+      onActivate: () => openDocument(this.#app, result.documentId, result),
       trailing:
         preview &&
         !this.#pictures.failed(preview) &&
@@ -525,25 +536,13 @@ export class SearchScreen extends Screen {
     });
   }
 
-  #diagnosticsRow({ answer }: Shown): Children {
-    return [
-      ui.group(
-        { key: "diagnostics" },
-        ui.checkRow({
-          name: "library-search-diagnostics",
-          title: "Show search diagnostics",
-          value: this.#diagnostics,
-          onChange: (value) => {
-            this.#diagnostics = value;
-            this.changed();
-          },
-        }),
-      ),
+  #explained({ answer }: Shown): Children {
+    return (
       this.#diagnostics &&
-        searchDiagnostics(answer, answer.results.length, {
-          formats: this.#app.formats,
-          timeZone: this.#app.hello.timeZone,
-        }),
-    ];
+      searchDiagnostics(answer, answer.results.length, {
+        formats: this.#app.formats,
+        timeZone: this.#app.hello.timeZone,
+      })
+    );
   }
 }

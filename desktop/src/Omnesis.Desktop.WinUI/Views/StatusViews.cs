@@ -140,7 +140,8 @@ internal sealed class StatusCardView : WinView<StatusCardProps>
 
     public override void Update(StatusCardProps props, PropertyChanges changes)
     {
-        mark.Show(new Status { Kind = props.Kind });
+        if (props.Symbol is { } symbol) mark.Show(symbol);
+        else mark.Show(new Status { Kind = props.Kind });
         title.Text = props.Title;
         message.Show(props.Message);
         toggle.Show(props.DetailsTitle is not null);
@@ -149,7 +150,7 @@ internal sealed class StatusCardView : WinView<StatusCardProps>
         AutomationProperties.SetName(card, props.Title);
         AutomationProperties.SetLiveSetting(title, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
         kind = props.Kind;
-        tile.Wear(null, ("Background", Symbols.TileOf(kind)));
+        tile.Wear(null, ("Background", props.Symbol is null ? Symbols.TileOf(kind) : "OmnesisTileBrush"));
         Paint();
         kit.AfterPatch(PlaceActions);
         if (changes.Has(nameof(StatusCardProps.Reveal)) && props.Reveal == true) Reveal();
@@ -157,12 +158,11 @@ internal sealed class StatusCardView : WinView<StatusCardProps>
 
     private void Paint() => card.Wear(null, ("Background", kind switch
     {
-        StatusKind.Attention => "SystemFillColorCautionBackgroundBrush",
-        StatusKind.Failed => "SystemFillColorCriticalBackgroundBrush",
+        StatusKind.Attention or StatusKind.Paused => "SystemFillColorCautionBackgroundBrush",
         // What lies under a card over the page must not show through it.
-        StatusKind.Ready or StatusKind.Working or StatusKind.Info or StatusKind.Paused or StatusKind.Off =>
+        StatusKind.Ready or StatusKind.Working or StatusKind.Info or StatusKind.Failed or StatusKind.Off =>
             floats ? "SolidBackgroundFillColorQuarternaryBrush" : "CardBackgroundFillColorDefaultBrush",
-    }), ("BorderBrush", floats ? "SurfaceStrokeColorFlyoutBrush" : "CardStrokeColorDefaultBrush"));
+    }), ("BorderBrush", kind == StatusKind.Failed ? "OmnesisDangerBorderBrush" : floats ? "SurfaceStrokeColorFlyoutBrush" : "CardStrokeColorDefaultBrush"));
 
     /// <summary>Scrolls the page to the card, once it has its place on it.</summary>
     private void Reveal()
@@ -355,7 +355,8 @@ internal sealed class SkeletonView : WinView<SkeletonProps>
             SkeletonShape.Rows => Rows(count),
             SkeletonShape.Tiles => Tiles(count),
             SkeletonShape.Text => Lines(count),
-            SkeletonShape.Conversation => Conversation(count),
+            // Keeps to the column in which a conversation is read.
+            SkeletonShape.Conversation => new Border { Child = Conversation(count), MaxWidth = PageView.ReadingWidth, Padding = PageView.SideMargin },
             SkeletonShape.Chart => Chart(),
             SkeletonShape.Image => Bone(double.NaN, 180, 8),
         };
@@ -680,7 +681,7 @@ internal sealed class DiffView : WinView<DiffProps>
     public DiffView()
     {
         frame.Child = lines;
-        frame.Wear(null, ("Background", "CardBackgroundFillColorSecondaryBrush"), ("BorderBrush", "CardStrokeColorDefaultBrush"));
+        frame.Wear(null, ("Background", "CardBackgroundFillColorDefaultBrush"), ("BorderBrush", "CardStrokeColorDefaultBrush"));
     }
 
     public override FrameworkElement Element => frame;
@@ -707,8 +708,17 @@ internal sealed class DiffView : WinView<DiffProps>
             sign.FontFamily = Look.Resource<FontFamily>("OmnesisMonospace");
             sign.HorizontalAlignment = HorizontalAlignment.Center;
             if (spoken is not null) AutomationProperties.SetName(sign, spoken);
-            SpanLabel text = new(_ => { }, selectable: line.Kind != DiffKind.Gap, tone: line.Kind == DiffKind.Gap ? TextTone.Secondary : null);
-            text.Show(line.Spans);
+            SpanLabel text = new(_ => { }, selectable: line.Kind != DiffKind.Gap, tone: line.Kind == DiffKind.Gap ? TextTone.Secondary : null)
+            {
+                Monospaced = true,
+                HighlightBrush = line.Kind switch
+                {
+                    DiffKind.Added => "OmnesisAddedBrush",
+                    DiffKind.Removed => "OmnesisRemovedBrush",
+                    DiffKind.Same or DiffKind.Gap => "OmnesisHighlightBrush",
+                },
+            };
+            text.Show([.. line.Spans.Select(span => span.Highlight == true ? span with { Bold = true } : span)]);
             Grid row = new() { Padding = new Thickness(8, 3, 12, 3), ColumnSpacing = 8 };
             row.Wear(null, ("Background", background));
             if (numbered && line.Kind != DiffKind.Gap)

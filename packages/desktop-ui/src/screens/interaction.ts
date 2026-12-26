@@ -16,8 +16,12 @@ export function interactionTitle(interaction: LifecycleInteraction): string {
   }
 }
 
-/** A question from an operation under way, with its answers. */
-export function interactionContent(session: Session, interaction: LifecycleInteraction): Children {
+/** A question from an operation under way, with its answers at the side its container uses. */
+export function interactionContent(
+  session: Session,
+  interaction: LifecycleInteraction,
+  answers: "start" | "end",
+): Children {
   const choices = interaction.choices ?? [];
   const compares = interaction.kind === "compareCode";
   return ui.stack(
@@ -54,14 +58,19 @@ export function interactionContent(session: Session, interaction: LifecycleInter
       }),
     compares &&
       interaction.code !== undefined && [
-        ui.code({ name: "comparison-code", text: interaction.code, label: "Comparison code" }),
+        ui.code({
+          name: "comparison-code",
+          text: interaction.code,
+          label: "Comparison code",
+          compare: true,
+        }),
         ui.text({
           tone: "secondary",
           text: "Approve only if your other device shows the same code.",
         }),
       ],
     ui.stack(
-      { direction: "horizontal", gap: "normal", justify: "end" },
+      { direction: "horizontal", gap: "normal", justify: answers },
       ui.button({
         name: "runtime-prompt-cancel",
         title: "Cancel",

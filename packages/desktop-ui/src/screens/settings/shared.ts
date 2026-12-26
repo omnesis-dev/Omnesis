@@ -97,6 +97,11 @@ export class Work extends Model {
     this.changed();
   }
 
+  /** What the last failure means, for a page that shows it in place of `card`. */
+  get problem(): Problem | undefined {
+    return this.#problem;
+  }
+
   clear(): void {
     if (!this.#problem) return;
     this.#problem = undefined;

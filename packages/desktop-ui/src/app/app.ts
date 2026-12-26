@@ -289,7 +289,7 @@ export class App {
           size: "small",
           onClose: () => this.session.refuse(interaction),
         },
-        interactionContent(this.session, interaction),
+        interactionContent(this.session, interaction, "end"),
       )
     );
   }

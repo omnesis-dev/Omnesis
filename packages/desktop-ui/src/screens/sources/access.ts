@@ -161,7 +161,7 @@ export class AccessCheck extends Model {
               actions.chooseFolder &&
               ui.button({
                 name: "collection-access-folder",
-                title: "Choose another folder",
+                title: "Choose Another Folder",
                 style: "suggested",
                 onActivate: actions.chooseFolder,
               }),
@@ -190,9 +190,9 @@ export class AccessCheck extends Model {
             this.#local &&
               ui.button({
                 name: "collection-access-retry",
-                title: "Check again",
+                title: "Check Again",
                 style: "suggested",
-                onActivate: () => this.#check(true),
+                onActivate: () => void this.#check(true),
               }),
             this.#tryButton("normal"),
           ],
@@ -224,7 +224,7 @@ export class AccessCheck extends Model {
       this.#mayTry() &&
       ui.button({
         name: "collection-access-try",
-        title: "Continue anyway",
+        title: "Continue Anyway",
         style,
         onActivate: () => {
           this.#tried = true;

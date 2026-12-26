@@ -113,13 +113,13 @@ export class CredentialsStep extends Model {
         index > 0 &&
           ui.button({
             name: "source-credentials-back",
-            title: "Previous step",
+            title: "Previous Step",
             onActivate: () => this.#go(index - 1),
           }),
         link !== undefined &&
           ui.button({
             name: "source-credentials-open",
-            title: waits ? `Open ${new URL(link).hostname.replace(/^www\./, "")}` : "Open it again",
+            title: waits ? `Open ${new URL(link).hostname.replace(/^www\./, "")}` : "Open It Again",
             symbol: "external",
             ...(waits ? { style: "suggested" as const } : {}),
             onActivate: () => {
@@ -130,7 +130,7 @@ export class CredentialsStep extends Model {
           }),
         ui.button({
           name: "source-credentials-next",
-          title: last ? `I have the ${fieldNames(this.#spec.fields)}` : "Next",
+          title: last ? `I Have the ${fieldNames(this.#spec.fields)}` : "Next",
           ...(waits ? {} : { style: "suggested" as const, isDefault: true }),
           onActivate: () => this.#go(index + 1),
         }),
@@ -172,7 +172,7 @@ export class CredentialsStep extends Model {
         this.#steps.length > 0 &&
           ui.button({
             name: "source-credentials-steps",
-            title: "Show the steps again",
+            title: "Show the Steps Again",
             disabled: this.#sent,
             onActivate: () => this.#go(0),
           }),

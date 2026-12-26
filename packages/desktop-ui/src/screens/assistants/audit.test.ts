@@ -173,6 +173,17 @@ const activityRows = (): string[] =>
   rows().filter((name) => /^audit-(exchange|direct|review|activity)-/.test(name));
 
 describe("the list", () => {
+  it("says that nothing has left while there is no activity", async () => {
+    exchanges();
+    library.on("GET", "/admin/privacy/direct/sessions", { sessions: [] });
+    library.on("GET", "/admin/privacy/subscription-approvals", { approvals: [] });
+    library.on("GET", "/admin/watch/agents/activity", { items: [], pageInfo: {} });
+    await open();
+    expect(ui.get("audit-none").props.title).toBe("Nothing has left your library");
+    await ui.act("audit-kind", "select", "direct");
+    expect(ui.get("audit-none").props.title).toBe("No direct reads recorded");
+  });
+
   it("shows answers, direct reads and watches together, the newest first", async () => {
     await open();
     expect(activityRows()).toEqual([
@@ -182,7 +193,8 @@ describe("the list", () => {
       "audit-activity-call:9",
     ]);
     expect(ui.get("audit-exchange-t1").props).toMatchObject({
-      title: "Desk helper asked",
+      title: "When does the ferry leave?",
+      subtitle: "Desk helper",
       status: { kind: "ready", label: "Shared, details removed" },
     });
     expect(ui.get("audit-direct-s1").props.subtitle).toBe("Grouped by time · 2 calls");
@@ -205,9 +217,9 @@ describe("the list", () => {
     );
     await open();
     const subtitle = (id: string) => ui.get(`audit-exchange-${id}`).props.subtitle;
-    expect(subtitle("t1")).toBe("“When does the ferry leave?”\nLaptop");
-    expect(subtitle("t2")).toBe("“When does the ferry leave?”\nStudio · About a watch that fired");
-    expect(subtitle("t3")).toBe("“When does the ferry leave?”");
+    expect(subtitle("t1")).toBe("Desk helper · Laptop");
+    expect(subtitle("t2")).toBe("Desk helper · Studio · About a watch that fired");
+    expect(subtitle("t3")).toBe("Desk helper");
   });
 
   it("narrows by kind, outcome and assistant at once, without asking the library", async () => {
@@ -333,17 +345,83 @@ describe("the list", () => {
 });
 
 describe("one question", () => {
+  const steps = () =>
+    ui
+      .all()
+      .filter(({ kind }) => kind === "timelineItem")
+      .map(({ props }) => props);
+
+  it("shows an answer that the owner kept, with nothing beyond their own machine", async () => {
+    const kept = {
+      ...exchange,
+      outcome: "not_shared",
+      userDecision: "denied",
+      sharedAt: null,
+      sharedAnswer: null,
+      sharedCitations: [],
+      reductions: [],
+    };
+    exchanges(kept);
+    record(kept, events.slice(0, 3));
+    await open();
+    await ui.act("audit-exchange-t1");
+    expect(ui.page.props.title).toBe("Not shared");
+    expect(ui.get("audit-decision").props.text).toBe("You chose not to share. Nothing was shared.");
+    expect(steps().map(({ group }) => group)).toEqual([undefined, "Your machine", "Your machine"]);
+    expect(steps()[2]!.status).toEqual({ kind: "off", label: "Not shared" });
+    expect(ui.text()).toContain("This draft has not left your library.");
+    expect(ui.find("audit-shared-answer")).toBeUndefined();
+  });
+
+  it("does not call an answer received while it waits to be collected", async () => {
+    const ready = { ...exchange, outcome: "ready", sharedAt: null, reductions: [] };
+    exchanges(ready);
+    record(ready, events.slice(0, 4));
+    await open();
+    await ui.act("audit-exchange-t1");
+    expect(steps().at(-1)).toMatchObject({
+      title: "The answer was released",
+      group: "Released, waiting to be collected",
+    });
+  });
+
+  it("gives the privacy check no outcome when there was no answer to check", async () => {
+    const failed = {
+      ...exchange,
+      outcome: "failed",
+      failure: { stage: "answer_generation", message: "The model stopped." },
+      draftAnswer: null,
+      sharedAnswer: null,
+      sharedAt: null,
+      review: null,
+      reductions: [],
+    };
+    exchanges(failed);
+    record(failed, events.slice(0, 2));
+    await open();
+    await ui.act("audit-exchange-t1");
+    expect(steps()[1]).toMatchObject({ status: { kind: "failed" } });
+    expect(steps()[2]!.status).toBeUndefined();
+  });
+
   it("tells what stayed, what the check removed and what left", async () => {
     await open();
     await ui.act("audit-exchange-t1");
     const { page } = ui;
     expect(page.props.title).toBe("Shared with Desk helper, details removed");
     expect(ui.get("audit-question").props.text).toBe("When does the ferry leave?");
-    const groups = ui
-      .all()
-      .filter(({ kind }) => kind === "timelineItem")
-      .map(({ props }) => props.group);
-    expect([...new Set(groups)]).toEqual(["Asked", "Inside your library", "Left your library"]);
+    const items = steps();
+    expect(items.map(({ group, inside }) => [group, inside])).toEqual([
+      [undefined, undefined],
+      ["Your machine", true],
+      ["Your machine", true],
+      ["Left your machine", undefined],
+      ["Left your machine", undefined],
+    ]);
+    expect(items[2]).toMatchObject({
+      title: "Privacy check",
+      status: { kind: "ready", label: "Shared, details removed" },
+    });
     expect(ui.get("audit-comparison").props.lines).toMatchObject([
       { kind: "removed" },
       { kind: "added", spans: [{ text: "At noon" }, { text: ".", highlight: true }] },

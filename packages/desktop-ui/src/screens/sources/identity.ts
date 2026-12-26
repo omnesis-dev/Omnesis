@@ -45,6 +45,10 @@ export function deviceName(app: App, id: string, source?: SourceRow): string {
 export const deviceInSentence = (app: App, id: string): string =>
   id === thisCollector(app) ? app.words.thisComputer : deviceName(app, id);
 
+/** In a menu item or a button, whose words start with capitals. */
+export const deviceInTitle = (app: App, id: string): string =>
+  id === thisCollector(app) ? app.words.thisComputerTitle : deviceName(app, id);
+
 export const canCollect = (device: DeviceRow | undefined): boolean =>
   device !== undefined && device.revokedAt == null && device.needsPairing !== true;
 

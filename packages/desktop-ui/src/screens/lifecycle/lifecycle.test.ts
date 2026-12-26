@@ -220,10 +220,18 @@ describe("updates", () => {
       label: "Downloaded 5 MB of 20 MB",
       value: 0.25,
     });
+    expect(ui.get("update-status").props).toMatchObject({
+      kind: "working",
+      title: "Updating to Omnesis 1.3.0…",
+    });
+    expect(ui.find("update-primary")).toBeUndefined();
     expect(ui.find("update-cancel")).toBeDefined();
     report({ stage: "something new" });
     await ui.settle();
     expect(ui.get("update-progress").props.value).toBe(0.25);
+    report({ stage: "prepare" });
+    await ui.settle();
+    expect(ui.get("update-progress").props.label).toBe("Preparing the update…");
     report({ stage: "switch" });
     await ui.settle();
     expect(ui.find("update-cancel")).toBeUndefined();
@@ -247,7 +255,58 @@ describe("updates", () => {
     });
     await ui.act("pending-update");
     await ui.act("update-primary");
-    expect(ui.get("page-failure").props.title).toBe("The new version did not start.");
+    expect(ui.get("runtime-error").props.title).toBe("The new version did not start.");
+  });
+
+  it("says once that looking for updates failed, with a way to try again", async () => {
+    let refuse = true;
+    const { ui } = await open(home, updatesScreen, {
+      updateStatus: () => {
+        if (refuse) throw new LifecycleError("X", "The update service did not answer.");
+        return idle;
+      },
+    });
+    expect(ui.get("runtime-error").props.title).toBe("The update service did not answer.");
+    expect(ui.find("update-status")).toBeUndefined();
+    refuse = false;
+    await ui.act("update-retry");
+    expect(ui.get("update-status").props.title).toBe("Omnesis 1.2.0");
+    expect(ui.find("runtime-error")).toBeUndefined();
+  });
+
+  it("asks to finish an update whose files are already in place", async () => {
+    const { ui, commands } = await open(home, updatesScreen, {
+      updateStatus: () => ({ ...idle, phase: "application-replaced" }),
+    });
+    expect(ui.get("update-status").props.title).toBe("Finish updating Omnesis");
+    await ui.act("update-primary");
+    expect(commands()).toContain("updateApplyCurrent");
+  });
+
+  it("offers no step to an application older than its library", async () => {
+    const { ui } = await open(home, updatesScreen, {
+      updateStatus: () => ({ ...idle, phase: "application-older" }),
+    });
+    expect(ui.get("update-status").props).toMatchObject({
+      kind: "failed",
+      title: "This Omnesis is older than your library",
+    });
+    expect(ui.find("update-primary")).toBeUndefined();
+  });
+
+  it("offers a started version’s last step only when it can be taken", async () => {
+    const started = { ...idle, phase: "candidate-started", targetVersion: "1.3.0" };
+    const waiting: LifecycleState = { phase: "waiting", mode: "home", pending: "update" };
+    const unconfirmed = await open(waiting, updatesScreen, { updateStatus: () => started });
+    expect(unconfirmed.ui.get("update-status").props.message).toContain("You’re on 1.3.0");
+    expect(unconfirmed.ui.find("update-primary")).toBeUndefined();
+    expect(unconfirmed.ui.find("update-actions")).toBeUndefined();
+    await unconfirmed.app.close();
+    const { ui } = await open(waiting, updatesScreen, {
+      updateStatus: () => ({ ...started, confirmationId: token, recovery: "snapshot" }),
+    });
+    expect(ui.get("update-primary").props.title).toBe("Finish Update");
+    expect(ui.get("update-actions")).toBeDefined();
   });
 
   it("removes older files only after the owner agrees", async () => {
@@ -372,6 +431,47 @@ describe("removal", () => {
     expect(ui.page.props.title).toBe("Omnesis is stopped");
   });
 
+  it("changes nothing when the owner cancels", async () => {
+    const { ui, commands } = await open(home, removalScreen);
+    await ui.act("removal-cancel");
+    expect(ui.find("removal-choice")).toBeUndefined();
+    expect(commands()).not.toContain("removePreview");
+  });
+
+  it("says that the library stays when this computer only joined it", async () => {
+    const { ui } = await open({ ...home, mode: "joined", homeName: "Studio" }, removalScreen, {
+      removePreview: (params) => plan(params!.eraseData === true),
+    });
+    expect(ui.text()).toContain("Your library stays on the other computer");
+    await ui.act("removal-choice", "change", "erase");
+    await ui.act("removal-confirm");
+    expect(ui.get("removal-question").props).toMatchObject({
+      title: "Erase local Omnesis data on this computer?",
+      message: expect.stringContaining("Your library on the other computer"),
+    });
+  });
+
+  it("tries again while the saved key is not removed", async () => {
+    let keyring = "pending";
+    const { ui, lifecycle } = await open(home, removalScreen, {
+      removePreview: () => plan(true),
+      remove: () => {
+        lifecycle.state = { phase: "waiting", retired: true };
+        return { status: "retired", data: "erased", keyring };
+      },
+    });
+    await ui.act("removal-choice", "change", "erase");
+    await ui.act("removal-confirm");
+    await ui.act("removal-question", "choose", "confirm");
+    expect(ui.page.props.title).toBe("Almost done");
+    expect(ui.get("removal-outcome").props.message).toContain("encryption key is not removed yet");
+    expect(ui.find("removal-quit")).toBeUndefined();
+    keyring = "cleared";
+    await ui.act("removal-retry");
+    await ui.act("removal-question", "choose", "confirm");
+    expect(ui.get("removal-outcome").props.kind).toBe("ready");
+  });
+
   it("refuses a plan for something else", async () => {
     const { ui, commands } = await open(home, removalScreen, { removePreview: () => plan(true) });
     await ui.act("removal-confirm");
@@ -424,6 +524,32 @@ describe("recovery key", () => {
     await ui.act("recovery-confirm");
     expect(ui.find("recovery-saved")).toBeDefined();
     expect(commands()).toContain("recoveryCommit");
+  });
+
+  it("shows the code only when asked, and marks each step as it is done", async () => {
+    const { ui } = await open(home, recoveryScreen, {
+      recoveryStatus: () => none,
+      recoveryPrepare: draft,
+    });
+    await ui.act("recovery-prepare");
+    expect(ui.get("recovery-step-apart").props).toMatchObject({
+      status: { kind: "attention" },
+      statusLeads: true,
+    });
+    await ui.act("recovery-reveal");
+    expect(ui.get("recovery-code").props.text).toBe("MAPLE-RIVER-0042");
+    await ui.act("recovery-reveal");
+    expect(ui.find("recovery-code")).toBeUndefined();
+    await ui.act("recovery-separate", "change", true);
+    expect(ui.get("recovery-step-apart").props.status).toEqual({ kind: "ready" });
+  });
+
+  it("is managed on the computer that keeps the library", async () => {
+    const { ui } = await open({ ...home, mode: "joined", homeName: "Studio" }, recoveryScreen, {
+      recoveryStatus: () => ({ ...none, available: false }),
+    });
+    expect(ui.get("recovery-elsewhere").props.title).toBe("Managed on Studio");
+    expect(ui.find("recovery-prepare")).toBeUndefined();
   });
 
   it("never replaces a file that is already there", async () => {
@@ -603,6 +729,29 @@ describe("restoring a backup", () => {
     expect(ui.find("restore-finished")).toBeDefined();
   });
 
+  it("connects a restored library only to an existing account while sign-up is closed", async () => {
+    const { answers } = backup({ restoreStatus: () => status("pending", { operationId: id }) });
+    const { ui, lifecycle } = await open(
+      { phase: "waiting", mode: "home", pending: "restore" },
+      undefined,
+      {
+        ...answers,
+        connect: () =>
+          (lifecycle.state = {
+            phase: "accountRequired",
+            mode: "home",
+            encrypted: true,
+            signup: { policy: "closed", acmeTermsUrl: "https://example.com/terms" },
+          }),
+      },
+    );
+    await ui.act("pending-restore");
+    await ui.act("restore-start");
+    expect(ui.get("account-signup-closed")).toBeDefined();
+    expect(ui.get("connect-account").props.title).toBe("Connect My Account");
+    expect(ui.find("restore-finished")).toBeUndefined();
+  });
+
   it("does not call a library restored that was never checked", async () => {
     const { answers } = backup({
       restoreStatus: () => status("pending", { canRecover: true, operationId: id }),
@@ -683,6 +832,36 @@ describe("restoring a backup", () => {
       );
     },
   );
+
+  it("can be finished later, from setup", async () => {
+    let phase = "idle";
+    const { ui, lifecycle } = await replace({
+      restoreStatus: () => status(phase, phase === "idle" ? {} : { operationId: id }),
+      restoreApply: () => {
+        phase = "pending";
+        return applied;
+      },
+    });
+    expect(ui.get("restore-applied").props.kind).toBe("attention");
+    lifecycle.state = { phase: "waiting", mode: "home", pending: "restore" };
+    await ui.act("restore-later");
+    expect(ui.page.props.title).toBe("Omnesis is finishing a restore");
+    expect(lifecycle.requests.map(({ command }) => command)).not.toContain("restoreImportCancel");
+    await ui.act("pending-restore");
+    expect(ui.get("restore-interrupted")).toBeDefined();
+  });
+
+  it("restores on a computer that has no library yet", async () => {
+    const { ui, lifecycle } = await open({ phase: "welcome" }, restoreScreen, backup().answers);
+    expect(ui.get("restore-prepare").props.disabled).toBe(true);
+    await ui.act("restore-home", "change", true);
+    lifecycle.answers.set(
+      "prepare",
+      () => (lifecycle.state = { phase: "waiting", mode: "home", encrypted: true }),
+    );
+    await ui.act("restore-prepare");
+    expect(ui.get("restore-file")).toBeDefined();
+  });
 
   it("lists only the models that were chosen before the restore", async () => {
     let phase = "idle";

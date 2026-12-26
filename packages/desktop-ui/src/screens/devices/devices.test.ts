@@ -336,6 +336,9 @@ describe("connecting a phone", () => {
   it("brings a phone back as itself, not as a new one", async () => {
     library.devices.push(phone({ needsPairing: true, revokedAt: 5 }));
     await open();
+    // Bringing it back comes before connecting another one.
+    expect(ui.get(`device-reconnect-${PHONE}`).props.style).toBe("suggested");
+    expect(ui.get("devices-connect").props.style).toBe("normal");
     await ui.act(`device-reconnect-${PHONE}`);
     expect(library.to("POST", PAIR)[0]!.body).toEqual({ kind: "ios", repairDeviceId: PHONE });
     expect(ui.text()).toContain("choose Reconnect");

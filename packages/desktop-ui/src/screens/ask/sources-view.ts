@@ -73,7 +73,7 @@ export function sourcesView(app: App, evidence: readonly Evidence[]): UiNode {
             subtitle: record.title ? table : undefined,
             icon: source?.icon ?? { symbol: "database" },
             ...when,
-            ...(document ? { onActivate: () => openDocument(app, document) } : {}),
+            ...(document ? { onActivate: () => openDocument(app, document, record) } : {}),
           },
           record.keyFields?.map((field, index) =>
             ui.text({
@@ -98,7 +98,7 @@ export function sourcesView(app: App, evidence: readonly Evidence[]): UiNode {
           title: ref.title?.trim() || "Untitled",
           icon: source?.icon ?? { symbol: "document" },
           ...when,
-          onActivate: () => openDocument(app, ref.documentId),
+          onActivate: () => openDocument(app, ref.documentId, ref),
           actions:
             original !== undefined &&
             ui.button({
@@ -106,7 +106,6 @@ export function sourcesView(app: App, evidence: readonly Evidence[]): UiNode {
               title: source ? `Open in ${source.name}` : "Open the original",
               symbol: "external",
               style: "flat",
-              iconOnly: true,
               onActivate: () => app.run(app.call("openUrl", { url: original })),
             }),
         },

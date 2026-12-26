@@ -147,9 +147,9 @@ internal static class Symbols
     {
         StatusKind.Ready => "success",
         StatusKind.Working => "accent",
-        StatusKind.Attention => "warning",
+        StatusKind.Attention or StatusKind.Paused => "warning",
         StatusKind.Failed => "error",
-        StatusKind.Paused or StatusKind.Off => "dim-label",
+        StatusKind.Off => "dim-label",
         StatusKind.Info => "accent",
     };
 
@@ -202,10 +202,10 @@ internal static class Tones
     private static string GroundOf(StatusKind kind) => kind switch
     {
         StatusKind.Ready => "omn-tone-success",
-        StatusKind.Attention => "omn-tone-warning",
+        StatusKind.Attention or StatusKind.Paused => "omn-tone-warning",
         StatusKind.Failed => "omn-tone-danger",
         StatusKind.Working or StatusKind.Info => "omn-tone-accent",
-        StatusKind.Paused or StatusKind.Off => "omn-tone-secondary",
+        StatusKind.Off => "omn-tone-secondary",
     };
 
     public static void SetTone(this Gtk.Widget widget, TextTone? tone) =>

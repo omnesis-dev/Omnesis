@@ -106,6 +106,7 @@ export class CapabilityScreen extends Screen {
             subtitle: "Follows changes to the model you choose for answers.",
             icon: { symbol: "answer" },
             selected: follows,
+            ...(follows ? { trailing: inUseMark() } : {}),
             ...(follows ? {} : { onActivate: () => void this.#useAgent() }),
           })
         : ui.row({
@@ -448,6 +449,7 @@ export class CapabilityScreen extends Screen {
       ...(notes.length > 0 ? { subtitle: notes.join(" · ") } : {}),
       ...(list === "recent" ? { icon: this.#ai.icon(service.brand) } : {}),
       selected: inUse,
+      ...(inUse ? { trailing: inUseMark() } : {}),
       busy,
       disabled: choice.refused !== undefined || !service.available || (this.#work.busy && !busy),
       ...(inUse || choice.refused !== undefined
@@ -689,6 +691,8 @@ const sentence = (text: string): string => {
   const words = text.replaceAll(/[-_]/g, " ");
   return words.slice(0, 1).toUpperCase() + words.slice(1);
 };
+
+const inUseMark = (): UiNode => ui.icon({ icon: { symbol: "check" }, description: "In use" });
 
 const modelsTitle = (service: ModelService): string =>
   service.key === "local"

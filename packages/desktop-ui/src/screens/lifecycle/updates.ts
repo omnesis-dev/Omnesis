@@ -50,19 +50,22 @@ export class UpdatesScreen extends Screen {
   }
 
   #unknown(): UiNode {
-    const { updates } = this.#app;
+    const { updates, session } = this.#app;
     if (updates.running) return ui.skeleton({ shape: "rows", count: 1 });
+    const again = ui.button({
+      name: "update-retry",
+      title: "Try Again",
+      style: "suggested",
+      disabled: session.busy,
+      onActivate: () => void updates.run("updateStatus"),
+    });
+    // The failure above the page already says what went wrong.
+    if (session.failure !== undefined) return ui.stack({ direction: "horizontal" }, again);
     return ui.statusCard({
       name: "update-status",
       kind: "attention",
       title: "Omnesis couldn’t look for updates",
-      actions: ui.button({
-        name: "update-retry",
-        title: "Try Again",
-        style: "suggested",
-        disabled: this.#app.session.busy,
-        onActivate: () => void updates.run("updateStatus"),
-      }),
+      actions: again,
     });
   }
 
@@ -75,6 +78,13 @@ export class UpdatesScreen extends Screen {
         this.#app.updates.installing && this.#progress(),
         update.phase === "verified" && this.#installByHand(),
       );
+    if (this.#app.updates.installing && ["available", "verified"].includes(update.phase)) {
+      return status(
+        "working",
+        `Updating to ${update.targetVersion ? target : "the new version"}…`,
+        `You have ${update.currentVersion}. Your library stays as it is until the new version is checked.`,
+      );
+    }
     switch (update.phase) {
       case "idle":
       case "resumed":

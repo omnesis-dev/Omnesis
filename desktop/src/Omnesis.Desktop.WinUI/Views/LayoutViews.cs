@@ -481,7 +481,8 @@ internal sealed class TileView : WinView<TileProps>
     {
         bool centred = props.Square == true;
         HorizontalAlignment across = centred ? HorizontalAlignment.Center : HorizontalAlignment.Left;
-        foreach (FrameworkElement part in new FrameworkElement[] { icon.Element, title, detail, marks, children.Panel }) part.HorizontalAlignment = across;
+        foreach (FrameworkElement part in new FrameworkElement[] { icon.Element, title, detail, marks }) part.HorizontalAlignment = across;
+        children.Panel.HorizontalAlignment = centred ? HorizontalAlignment.Center : HorizontalAlignment.Stretch;
         title.TextAlignment = detail.TextAlignment = centred ? TextAlignment.Center : TextAlignment.Left;
         content.VerticalAlignment = VerticalAlignment.Top;
         content.MinHeight = centred ? 128 : 0;

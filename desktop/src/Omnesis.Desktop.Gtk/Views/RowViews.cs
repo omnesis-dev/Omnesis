@@ -66,10 +66,11 @@ internal sealed class RowSuffix
 
     public MoreButton? More { get; }
 
-    public void Show(string? badgeText, Status? state, string? valueText, bool working, string? arrowName)
+    /// <param name="signed">Draws the sign of the state beside its words, which another place may hold.</param>
+    public void Show(string? badgeText, Status? state, string? valueText, bool working, string? arrowName, bool signed = true)
     {
         badge.Show(badgeText);
-        status.Show(state);
+        status.Show(signed || state?.Label is not null ? state : null, signed);
         statusLength = state is null ? 0 : (state.Label?.Length ?? 0) + 2;
         value.SetVisible(valueText is not null);
         value.SetText(valueText ?? "");
@@ -149,6 +150,7 @@ internal sealed class RowView : GtkView<RowProps>
     private readonly Kit kit;
     private readonly Adw.ActionRow row = Adw.ActionRow.New();
     private readonly IconImage icon;
+    private readonly StatusMark sign = new(showsLabel: false, size: 18);
     private readonly RowSuffix suffix;
     private readonly ContextMenu context;
     private RowProps? shown;
@@ -168,6 +170,7 @@ internal sealed class RowView : GtkView<RowProps>
         kit.Appearance.Changed += ShowSubtitle;
         AtEnd(() => kit.Appearance.Changed -= ShowSubtitle);
         row.AddPrefix(icon.Widget);
+        row.AddPrefix(sign.Widget);
         row.AddSuffix(suffix.Widget);
     }
 
@@ -183,7 +186,10 @@ internal sealed class RowView : GtkView<RowProps>
     {
         shown = props;
         row.SetTitle(Markup.Escape(props.Title));
+        // Before the icon is drawn, which leaves no gap for a place that shows nothing.
+        sign.Show(props.StatusLeads == true ? props.Status : null);
         icon.Show(props.Icon);
+        row.SetClass("property", props.Property == true);
         row.SetSubtitleLines(props.MaxLines ?? 0);
         ShowSubtitle();
         row.SetSensitive(props.Disabled != true);
@@ -220,8 +226,9 @@ internal sealed class RowView : GtkView<RowProps>
         bool opens = events.HasActivate && shown.Disabled != true;
         row.SetActivatable(opens);
         string? arrow = !events.HasActivate || shown.Destructive == true || shown.Selected is not null ? null
-            : shown.External == true ? "omnesis-external-symbolic" : "go-next-symbolic";
-        suffix.Show(shown.Badge, shown.Status, shown.Value, shown.Busy == true, arrow);
+            : shown.External == true ? "omnesis-external-symbolic"
+            : shown.Expanded is { } open ? open ? "pan-up-symbolic" : "pan-down-symbolic" : "go-next-symbolic";
+        suffix.Show(shown.Badge, shown.Status, shown.Value, shown.Busy == true, arrow, signed: shown.StatusLeads != true);
     }
 
 #if AUTOMATION
@@ -237,6 +244,7 @@ internal sealed class ExpanderView : GtkView<ExpanderProps>
     private readonly RowSuffix suffix;
     private readonly List<(GtkView View, Gtk.Widget Row)> rows = [];
     private readonly CustomSlot children;
+    private readonly Gtk.CheckButton check = Gtk.CheckButton.New();
     private bool updating;
 
     public ExpanderView(ExpanderEvents events, Kit kit)
@@ -247,6 +255,13 @@ internal sealed class ExpanderView : GtkView<ExpanderProps>
         kit.ShapeChanged += suffix.Arrange;
         AtEnd(() => kit.ShapeChanged -= suffix.Arrange);
         row.AddPrefix(icon.Widget);
+        // The row puts each new one before the others.
+        row.AddPrefix(check);
+        check.SetValign(Gtk.Align.Center);
+        check.OnToggled += (_, _) =>
+        {
+            if (!updating) events.Check(check.GetActive());
+        };
         row.AddSuffix(suffix.Widget);
         row.OnNotify += (_, change) =>
         {
@@ -276,9 +291,12 @@ internal sealed class ExpanderView : GtkView<ExpanderProps>
     {
         row.SetTitle(Markup.Escape(props.Title));
         row.SetSubtitle(Markup.Escape(props.Subtitle ?? ""));
+        check.SetVisible(props.Checked is not null);
+        check.SetAccessibleLabel(props.Title);
         icon.Show(props.Icon);
         suffix.Show(null, props.Status, props.Value, working: false, arrowName: null);
         updating = true;
+        check.SetActive(props.Checked == true);
         if (row.GetExpanded() != props.Expanded) row.SetExpanded(props.Expanded);
         updating = false;
     }
@@ -316,7 +334,10 @@ internal sealed class ExpanderView : GtkView<ExpanderProps>
 
 #if AUTOMATION
     protected override IEnumerable<AutomationPart> Parts() =>
-        Automation.Geometry.Find(row, "header") is { } header ? Automation.Geometry.Part(header, "toggle", null, row.GetExpanded()) : [];
+    [
+        .. Automation.Geometry.Find(row, "header") is { } header ? Automation.Geometry.Part(header, "toggle", null, row.GetExpanded()) : [],
+        .. Automation.Geometry.Part(check, "check", null, check.GetActive()),
+    ];
 #endif
 }
 

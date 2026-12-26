@@ -35,7 +35,7 @@ export function pairingTrouble(app: App, pairing: DevicePairing, name: string): 
         }),
       ui.button({
         name: "phone-pairing-create",
-        title: "Try again",
+        title: "Try Again",
         ...(pairing.needsAddress && here ? {} : { style: "suggested" as const }),
         onActivate: () => pairing.start(),
       }),
@@ -44,11 +44,14 @@ export function pairingTrouble(app: App, pairing: DevicePairing, name: string): 
 }
 
 export const pairingWait = (pairing: DevicePairing): UiNode =>
-  ui.progress({
-    name: "phone-pairing-waiting",
-    label: "Preparing your code…",
-    detail: pairing.waiting,
-  });
+  ui.card(
+    { padded: true },
+    ui.progress({
+      name: "phone-pairing-waiting",
+      label: "Preparing your code…",
+      detail: pairing.waiting,
+    }),
+  );
 
 /** The code to type and the address beside it, on whichever page needs them. */
 export function codeCard(app: App, pairing: DevicePairing): Children {
@@ -56,7 +59,14 @@ export function codeCard(app: App, pairing: DevicePairing): Children {
   if (!code) return withoutCode(app, pairing);
   return ui.group(
     {},
-    copyable(app, { name: "pairing-code", label: "Code", text: code.code }),
+    ui.code({
+      name: "pairing-code",
+      label: "Code",
+      text: code.code,
+      compare: true,
+      copyable: true,
+      onCopy: () => app.run(app.call("copyText", { text: code.code })),
+    }),
     copyable(app, {
       name: "pairing-address",
       label: "Your library’s address",

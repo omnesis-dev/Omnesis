@@ -319,9 +319,8 @@ describe("a person", () => {
     const { ui } = await openMaya();
     expect(ui.page.props).toMatchObject({
       title: "Maya Reeves",
-      subtitle: "First seen May 2023 · last seen 1 Mar 2024",
+      subtitle: "First seen May 2023 · last seen 1 Mar 2024 · Found in your documents",
     });
-    expect(ui.get("person-origin").props.text).toBe("Found in your documents");
     expect(ui.get("person-aliases").props.items).toMatchObject([
       {
         id: "a2",
@@ -376,7 +375,7 @@ describe("a person", () => {
     await ui.act("person-document-filters", "select", "mail");
     expect(ui.find("person-document-d2")).toBeUndefined();
     expect(ui.text()).toContain("Documents (1 of 2)");
-    await ui.act("person-document-roles", "select", "Recipient");
+    await ui.act("person-document-filters", "select", "role:Recipient");
     expect(ui.text()).toContain("None of the documents loaded so far match.");
     await ui.act("person-document-filters", "select", "");
     expect(ui.find("person-document-d2")).toBeDefined();
@@ -760,6 +759,13 @@ describe("merge decisions", () => {
     return harness;
   }
 
+  it("waits for the merges before it says there are none", async () => {
+    library.on("GET", "/people/merge-rule-groups", () => new Promise(() => {}));
+    const { ui } = await decisions();
+    expect(ui.get("merge-cards-loading").kind).toBe("skeleton");
+    expect(ui.find("merge-rules-nothing")).toBeUndefined();
+  });
+
   it("shows each merged person and, when opened, what was merged and why", async () => {
     const { ui } = await decisions();
     expect(ui.get("merge-rule-expand-g2").props.subtitle).toBe(
@@ -794,8 +800,9 @@ describe("merge decisions", () => {
 
   it("undoes several at once, a whole merge with one request", async () => {
     const { ui } = await decisions();
-    await ui.act("merge-rule-select-g1");
-    await ui.act("merge-rule-select-g2");
+    await ui.act("merge-rule-expand-g1", "check", true);
+    expect(ui.get("merge-rule-expand-g1").props).toMatchObject({ checked: true, expanded: false });
+    await ui.act("merge-rule-expand-g2", "check", true);
     expect(ui.get("merge-rules-undo-selected").props.title).toBe("Undo 2 Selected…");
     await ui.act("merge-rules-undo-selected");
     await ui.act("merge-rules-confirm", "choose", "confirm");

@@ -93,7 +93,13 @@ describe("the backups section", () => {
     withBackups();
     const { ui } = await tests.open("backups");
     expect(ui.get("backup-status").props.kind).toBe("ready");
-    expect(ui.get("backup-status").props.message).toBeUndefined();
+    expect(ui.get("backup-status").props.message).toBe("5 kB · Encrypted");
+  });
+
+  it("gives the date of a backup from a clock that is ahead, not an age", async () => {
+    withBackups([{ ...sealed, createdAt: new Date(Date.now() + 86_400_000).toISOString() }]);
+    const { ui } = await tests.open("backups");
+    expect(ui.get("backup-status").props.title).toContain("Backup dated");
   });
 
   it("says when the backup didn’t start", async () => {
@@ -103,7 +109,12 @@ describe("the backups section", () => {
     });
     const { ui } = await tests.open("backups");
     await ui.act("backup-create");
-    expect(ui.get("settings-problem").props.title).toBe("The backup didn’t start. Try again.");
+    expect(ui.find("settings-problem")).toBeUndefined();
+    expect(ui.get("backup-status").props).toMatchObject({
+      kind: "failed",
+      title: "The backup didn’t start",
+      message: expect.stringContaining("Your last backup is still there."),
+    });
   });
 
   it("explains how to move a library, only where it is kept", async () => {
@@ -295,6 +306,14 @@ describe("recovery copies", () => {
     });
     expect(ui.get("recovery-copy-notice")).toBeDefined();
     expect(ui.find(`recovery-copy-${first}`)).toBeUndefined();
+  });
+
+  it("says that a copy is being checked", async () => {
+    const { ui, lifecycle } = await openCopies(() => list([copy(first)]));
+    lifecycle.answers.set("recoveryCopyPreview", () => new Promise(() => {}));
+    await ui.act(`review-recovery-${first}`);
+    expect(ui.get("recovery-copy-working").props.label).toBe("Checking the copy");
+    expect(ui.find("confirm-remove-recovery-copy")).toBeUndefined();
   });
 
   it("removes nothing when a different copy was checked", async () => {

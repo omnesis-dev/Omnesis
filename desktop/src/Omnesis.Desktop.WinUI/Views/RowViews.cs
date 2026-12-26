@@ -11,7 +11,7 @@ using Omnesis.Desktop.WinUI.Automation;
 
 namespace Omnesis.Desktop.WinUI.Views;
 
-/// <summary>A row of settings. Inside an expander it loses the surface of its own.</summary>
+/// <summary>A row of settings. Inside an expander or a step of a timeline it loses the surface of its own.</summary>
 internal abstract class CardRowView<TProps>(Kit kit) : WinView<TProps>
 {
     protected RowCard Card { get; } = new(kit.Assets);
@@ -22,7 +22,7 @@ internal abstract class CardRowView<TProps>(Kit kit) : WinView<TProps>
 
     public override bool Grows => true;
 
-    protected override void Placed() => Card.Stand(nested: Parent is ExpanderView);
+    protected override void Placed() => Card.Stand(nested: Parent is ExpanderView or TimelineItemView);
 }
 
 /// <summary>What stands at the end of a row: its state, its value and its commands.</summary>
@@ -53,10 +53,11 @@ internal sealed class RowEnd
 
     public bool IsEmpty => Element.Children.All(child => child.Visibility == Visibility.Collapsed);
 
-    public void Show(string? badgeText, Status? state, string? valueText, bool working)
+    /// <param name="signed">Draws the sign of the state beside its words, which another place may hold.</param>
+    public void Show(string? badgeText, Status? state, string? valueText, bool working, bool signed = true)
     {
         badge.Show(badgeText);
-        status.Show(state);
+        status.Show(signed || state?.Label is not null ? state : null, signed);
         value.Show(valueText);
         ToolTipService.SetToolTip(value, valueText is { Length: > 36 } ? valueText : null);
         busy.Show(working);
@@ -103,6 +104,8 @@ internal sealed class RowView : CardRowView<RowProps>
 
         Card.LimitLines(props.MaxLines ?? 0);
         Card.TitleTone(props.Destructive == true ? TextTone.Danger : null);
+        Card.StateFact(props.Property == true);
+        Card.ShowSign(props.StatusLeads == true ? props.Status : null);
         Card.IsEnabled = props.Disabled != true;
         ShowEnd();
         more.Describe(props.Title);
@@ -116,13 +119,15 @@ internal sealed class RowView : CardRowView<RowProps>
     private void ShowEnd()
     {
         if (shown is null) return;
-        end.Show(shown.Badge, shown.Status, shown.Value, shown.Busy == true);
+        end.Show(shown.Badge, shown.Status, shown.Value, shown.Busy == true, signed: shown.StatusLeads != true);
         check.Show(shown.Selected == true);
         AutomationProperties.SetItemStatus(Card, shown.Selected == true ? "Selected" : "");
         Card.Content = end.IsEmpty ? null : end.Element;
         Card.IsClickEnabled = events.HasActivate;
         Card.IsActionIconVisible = events.HasActivate && shown.Destructive != true && shown.Selected is null && shown.Busy != true;
-        Card.ActionIcon = Symbols.NewIcon(shown.External == true ? SymbolName.External : SymbolName.ChevronRight);
+        Card.ActionIcon = shown.Expanded == true
+            ? Symbols.NewIcon("\uE70E")
+            : Symbols.NewIcon(shown.External == true ? SymbolName.External : shown.Expanded is null ? SymbolName.ChevronRight : SymbolName.ChevronDown);
     }
 
 #if AUTOMATION
@@ -138,6 +143,7 @@ internal sealed class ExpanderView : WinView<ExpanderProps>
     private readonly RowEnd end = new();
     private readonly StackPanel rows = new();
     private readonly CustomSlot children;
+    private readonly CheckBox check = new() { MinWidth = 0, Margin = new Thickness(16, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
     private bool expanded;
 
     public ExpanderView(ExpanderEvents events, Kit kit)
@@ -152,7 +158,14 @@ internal sealed class ExpanderView : WinView<ExpanderProps>
         };
         end.Trailing.Changed += ShowEnd;
         expander.Style = Look.Named("SettingsExpanderExpanderStyle");
-        expander.Header = header;
+        check.Click += (_, _) => events.Check(check.IsChecked == true);
+        Grid line = new();
+        line.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        line.ColumnDefinitions.Add(new ColumnDefinition());
+        Grid.SetColumn(header, 1);
+        line.Children.Add(check);
+        line.Children.Add(header);
+        expander.Header = line;
         expander.Content = rows;
         expander.Expanding += (_, _) => Report(true);
         expander.Collapsed += (_, _) => Report(false);
@@ -176,6 +189,9 @@ internal sealed class ExpanderView : WinView<ExpanderProps>
     {
         header.Show(props.Title, props.Subtitle, props.Icon);
         AutomationProperties.SetName(expander, props.Title);
+        check.Show(props.Checked is not null);
+        check.IsChecked = props.Checked == true;
+        AutomationProperties.SetName(check, props.Title);
         end.Show(null, props.Status, props.Value, working: false);
         ShowEnd();
         expanded = props.Expanded;
@@ -199,7 +215,8 @@ internal sealed class ExpanderView : WinView<ExpanderProps>
     private void ShowEnd() => header.Content = end.IsEmpty ? null : end.Element;
 
 #if AUTOMATION
-    protected override IEnumerable<AutomationPart> Parts() => Stage.Part(header, "toggle", null, expanded);
+    protected override IEnumerable<AutomationPart> Parts() =>
+        [.. Stage.Part(header, "toggle", null, expanded), .. Stage.Part(check, "check", null, check.IsChecked == true)];
 #endif
 
     private static FrameworkElement AsRow(WinView child)

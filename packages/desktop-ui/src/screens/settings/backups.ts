@@ -22,6 +22,8 @@ export class BackupsPanel extends Panel {
   readonly #app: App;
   readonly #backups: Backups;
   readonly #work = this.adopt(new Work());
+  /** Starting a backup, whose failure replaces what the page says about the last one. */
+  readonly #start = this.adopt(new Work());
 
   constructor(app: App) {
     super();
@@ -59,11 +61,9 @@ export class BackupsPanel extends Panel {
           name: "backup-create",
           title: action,
           style: kind === "ready" ? "normal" : "suggested",
-          busy: this.#work.is("backup"),
+          busy: this.#start.is("backup"),
           onActivate: () =>
-            void this.#work.run("backup", "The backup didn’t start. Try again.", () =>
-              this.#backups.backUp(),
-            ),
+            void this.#start.run("backup", "The backup didn’t start", () => this.#backups.backUp()),
         }),
       });
     if (this.#backups.backingUp) {
@@ -73,6 +73,16 @@ export class BackupsPanel extends Panel {
         title: "Backing up your library…",
         message: "You can keep using Omnesis.",
       });
+    }
+    const { problem } = this.#start;
+    if (problem) {
+      const kept = latest && canSave(latest) && "Your last backup is still there.";
+      return card(
+        "failed",
+        problem.title,
+        [problem.details, kept].filter(Boolean).join(" "),
+        "Try Again",
+      );
     }
     if (this.#backups.backupFailed) {
       return card(
@@ -109,7 +119,7 @@ export class BackupsPanel extends Panel {
     return card(
       date && !readable ? "ready" : "attention",
       title,
-      readable ? `${formats.bytes(latest.bytes)} · Not fully encrypted` : undefined,
+      `${formats.bytes(latest.bytes)} · ${readable ? "Not fully encrypted" : "Encrypted"}`,
       "Back Up Now",
     );
   }

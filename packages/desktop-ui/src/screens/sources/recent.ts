@@ -71,7 +71,7 @@ export class RecentItems extends Model {
           items.length > FEW &&
           ui.button({
             name: "source-recent-more",
-            title: "Show more",
+            title: "Show More",
             style: "link",
             onActivate: () => this.showAll(),
           }),
@@ -83,7 +83,7 @@ export class RecentItems extends Model {
           value: item.sourceCreatedAt
             ? this.#app.formats.relative(item.sourceCreatedAt)
             : undefined,
-          onActivate: () => openDocument(this.#app, item.id),
+          onActivate: () => openDocument(this.#app, item.id, item),
         }),
       ),
     );

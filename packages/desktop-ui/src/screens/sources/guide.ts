@@ -24,7 +24,7 @@ export function companionGuide(
       message: "This source is connected from its own app. Your library’s page shows the steps.",
       actions: ui.button({
         name: "source-guide-portal",
-        title: "Open in browser",
+        title: "Open in Browser",
         symbol: "external",
         style: "suggested",
         onActivate: () =>
@@ -65,7 +65,7 @@ export function companionGuide(
         ? codeCard(app, pairing)
         : ui.button({
             name: "inline-pairing-create",
-            title: "Show a pairing code",
+            title: "Show a Pairing Code",
             symbol: "key",
             onActivate: () => pair(new DevicePairing(app, { kind: companion.deviceKind })),
           }),

@@ -483,7 +483,7 @@ internal sealed class TimelineView : GtkView<TimelineProps>
     public TimelineView(Kit kit)
     {
         this.kit = kit;
-        items = new BoxSlot(Gtk.Box.New(Gtk.Orientation.Vertical, 2), hideWhenEmpty: false)
+        items = new BoxSlot(Gtk.Box.New(Gtk.Orientation.Vertical, 0), hideWhenEmpty: false)
         {
             Placing = child =>
             {
@@ -506,21 +506,28 @@ internal sealed class TimelineView : GtkView<TimelineProps>
 
     private void Arrange()
     {
-        string? before = null;
+        TimelineItemView? before = null;
         foreach (TimelineItemView item in items.Children.Cast<TimelineItemView>())
         {
-            item.ShowHeading(item.Group != before);
-            before = item.Group;
+            item.Join(before);
+            before = item;
         }
+
+        before?.End();
     }
 }
 
+/// <summary>A card beside its point on the line that joins the items.</summary>
 internal sealed class TimelineItemView : GtkView<TimelineItemProps>
 {
+    private const int RailWidth = 9;
     private readonly TimelineItemEvents events;
     private readonly Kit kit;
     private readonly Gtk.Box box = Gtk.Box.New(Gtk.Orientation.Vertical, 0);
-    private readonly Gtk.Label heading = Gtk.Label.New(null);
+    private readonly Gtk.Box heading = Gtk.Box.New(Gtk.Orientation.Horizontal, 12);
+    private readonly Gtk.Label headingText = Gtk.Label.New(null);
+    private readonly Gtk.Box headingLine = Gtk.Box.New(Gtk.Orientation.Horizontal, 0);
+    private readonly Gtk.Box rail = Gtk.Box.New(Gtk.Orientation.Vertical, 0);
     private readonly Gtk.Button button = Gtk.Button.New();
     private readonly IconImage icon;
     private readonly Gtk.Label title = Gtk.Label.New(null);
@@ -539,9 +546,14 @@ internal sealed class TimelineItemView : GtkView<TimelineItemProps>
         this.kit = kit;
         icon = new IconImage(kit.Assets, kit.Appearance, 16, 20);
         AtEnd(icon.Dispose);
-        heading.SetXalign(0);
-        heading.AddCssClass("heading");
+        headingText.SetXalign(0);
+        headingText.AccessibleRole = Gtk.AccessibleRole.Heading;
+        headingLine.AddCssClass("omn-timeline-boundary");
+        headingLine.SetHexpand(true);
+        headingLine.SetValign(Gtk.Align.Center);
         heading.AddCssClass("omn-timeline-heading");
+        heading.Append(headingText);
+        heading.Append(headingLine);
         Gtk.Box words = Gtk.Box.New(Gtk.Orientation.Vertical, 1);
         words.SetHexpand(true);
         words.SetValign(Gtk.Align.Center);
@@ -553,6 +565,7 @@ internal sealed class TimelineItemView : GtkView<TimelineItemProps>
             words.Append(label);
         }
 
+        title.AddCssClass("heading");
         subtitle.AddCssClass("caption");
         subtitle.AddCssClass("dim-label");
         time.AddCssClass("caption");
@@ -588,9 +601,34 @@ internal sealed class TimelineItemView : GtkView<TimelineItemProps>
         line.Append(toggle);
         children.Box.AddCssClass("omn-timeline-children");
         revealer.SetChild(children.Box);
+        Gtk.Box card = Gtk.Box.New(Gtk.Orientation.Vertical, 0);
+        card.AddCssClass("omn-timeline-card");
+        card.SetHexpand(true);
+        card.Append(line);
+        card.Append(revealer);
+
+        // The point lies beside the first line of the card.
+        Gtk.Box above = Gtk.Box.New(Gtk.Orientation.Vertical, 0);
+        above.AddCssClass("omn-timeline-line-above");
+        above.SetHalign(Gtk.Align.Center);
+        Gtk.Box dot = Gtk.Box.New(Gtk.Orientation.Vertical, 0);
+        dot.AddCssClass("omn-timeline-dot");
+        dot.SetSizeRequest(RailWidth, RailWidth);
+        Gtk.Box below = Gtk.Box.New(Gtk.Orientation.Vertical, 0);
+        below.AddCssClass("omn-timeline-line-below");
+        below.SetHalign(Gtk.Align.Center);
+        below.SetVexpand(true);
+        rail.Append(above);
+        rail.Append(dot);
+        rail.Append(below);
+        Gtk.Box row = Gtk.Box.New(Gtk.Orientation.Horizontal, 12);
+        // The line is as tall as the card, and the card no taller than what it holds.
+        row.SetVexpand(false);
+        row.Append(rail);
+        row.Append(card);
+        box.AddCssClass("omn-timeline-step");
         box.Append(heading);
-        box.Append(line);
-        box.Append(revealer);
+        box.Append(row);
     }
 
     public override Gtk.Widget Widget => box;
@@ -599,16 +637,39 @@ internal sealed class TimelineItemView : GtkView<TimelineItemProps>
 
     public Action? GroupChanged { get; set; }
 
-    public void ShowHeading(bool first) => heading.SetVisible(first && Group is not null);
+    private bool Inside { get; set; }
+
+    /// <summary>Draws the heading, the line and the band as they follow from the item before.</summary>
+    public void Join(TimelineItemView? before)
+    {
+        bool starts = Group is not null && Group != before?.Group;
+        bool crosses = starts && Inside != (before?.Inside ?? false);
+        heading.SetVisible(starts);
+        heading.SetClass("omn-timeline-crossing", crosses);
+        headingLine.SetVisible(crosses);
+        rail.SetClass("first", before is null || starts);
+        box.SetClass("omn-timeline-inside", Inside);
+        box.SetClass("first", Inside && before?.Inside != true);
+        before?.rail.SetClass("last", starts);
+        before?.box.SetClass("last", before.Inside && !Inside);
+    }
+
+    /// <summary>Ends the line and the band at the last item.</summary>
+    public void End()
+    {
+        rail.SetClass("last", true);
+        box.SetClass("last", Inside);
+    }
 
     public override void EventsChanged() => ShowButton();
 
     public override void Update(TimelineItemProps props, PropertyChanges changes)
     {
-        if (Group != props.Group)
+        if (Group != props.Group || Inside != (props.Inside == true))
         {
             Group = props.Group;
-            heading.SetText(props.Group ?? "");
+            Inside = props.Inside == true;
+            headingText.SetText(props.Group ?? "");
             if (GroupChanged is { } changed) kit.AfterPatch(changed);
         }
 

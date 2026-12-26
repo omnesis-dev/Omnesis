@@ -13,8 +13,6 @@
     "chat-citations": "chat-citations-*",
     "ask-tool-activity": "ask-tool-activity-*",
     "settings-tab-*": "settings-tabs",
-    "ai-hero-sign-in": "ai-hero-change",
-    "ai-hero-use-chatgpt": "ai-hero-change",
     "ai-local-*": "model-choice-*",
     "ai-provider-actions-*": "ai-remove-*",
     "chatgpt-actions": "chatgpt-sign-out",

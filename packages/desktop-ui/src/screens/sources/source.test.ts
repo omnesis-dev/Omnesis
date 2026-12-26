@@ -61,6 +61,44 @@ describe("the page of a source", () => {
     expect(ui.find("source-recent-d5")).toBeDefined();
   });
 
+  it("says that it waits for news until its computer reported", async () => {
+    library.health = [];
+    await open();
+    expect(ui.get("source-settings-status").props.text).toBe("Waiting for news");
+    expect(ui.get("source-settings-unknown").props.message).toBe(
+      "Omnesis hasn’t heard from this computer yet.",
+    );
+    library.health = [{ sourceId: "notes:local", state: "synced" }];
+    await pass(ui, 30_000);
+    expect(ui.find("source-settings-unknown")).toBeUndefined();
+    expect(ui.get("source-settings-status").props.text).toBe("Up to date");
+  });
+
+  it("explains what an unreachable computer means for its source", async () => {
+    library.devices.push(computer(THERE, "Studio"));
+    library.sources = [source("notes", { deviceId: THERE })];
+    library.health = [{ sourceId: "notes:local", state: "unavailable" }];
+    await open();
+    expect(ui.get("source-settings-offline").props.message).toContain("can’t reach Studio");
+    expect(ui.find("source-settings-unknown")).toBeUndefined();
+  });
+
+  it("shows how far its collection is", async () => {
+    library.health = [
+      {
+        sourceId: "notes:local",
+        state: "syncing",
+        progress: { total: 40, processed: 10, phase: "Reading notes" },
+      },
+    ];
+    await open();
+    expect(ui.get("source-settings-progress").props).toMatchObject({
+      label: "Reading notes · 10 of 40",
+      value: 0.25,
+    });
+    expect(ui.get("source-settings-status").props.text).toBe("Collecting 25%");
+  });
+
   it("leads with Resume while it is paused", async () => {
     library.sources[0]!.enabled = false;
     library.on("PATCH", PATH, ({ body }: { body: unknown }) => {
@@ -104,7 +142,7 @@ describe("the page of a source", () => {
     library.on("PATCH", PATH, {});
     await open();
     await ui.act(`source-settings-move-${THERE}`);
-    expect(ui.page.props.title).toMatch(/^Move /);
+    expect(ui.page.props.title).toBe("Move Notes to Studio?");
     await ui.act("source-move-confirm");
     expect(library.to("PATCH", PATH)[0]!.body).toEqual({
       deviceId: THERE,
@@ -115,7 +153,7 @@ describe("the page of a source", () => {
 
   it("adds another account of its kind", async () => {
     await open();
-    expect(ui.get("source-settings-another-account").props.title).toBe("Add another account");
+    expect(ui.get("source-settings-another-account").props.title).toBe("Add Another Account");
     expect(ui.find("source-settings-another-device")).toBeUndefined();
     await ui.act("source-settings-another-account");
     expect(ui.page.props.title).toBe("Connect Notes");
@@ -144,7 +182,7 @@ describe("the page of a source", () => {
       kind("notes", "Web pages", { pushBased: true, singleInstance: true, setupGuide: "browser" }),
     ];
     await open();
-    expect(ui.get("source-settings-another-device").props.title).toBe("Set up on another device");
+    expect(ui.get("source-settings-another-device").props.title).toBe("Set Up on Another Device");
   });
 
   it("shows each computer that collects it, to read again or stop there alone", async () => {
@@ -384,6 +422,27 @@ describe("the settings of a source", () => {
     await ui.act("source-setting-reset-depth");
     await ui.act("source-settings-omnesis-save");
     expect(patches()).toEqual([{ revision: "r1", unset: ["depth"] }]);
+  });
+
+  it("says under each setting where its value comes from and when a change applies", async () => {
+    const base = settings();
+    library.on(
+      "GET",
+      SETTINGS,
+      settings({
+        fields: base.fields.map((field) =>
+          field.name === "depth" ? { ...field, change: "next-sync" } : field,
+        ),
+        shared: { ...base.shared, depth: { value: 2, origin: "default" } },
+      }),
+    );
+    await open();
+    const help = (name: string) => ui.get(`source-setting-${name}`).props.help;
+    expect(help("depth")).toBe("Default · Applies the next time Omnesis collects.");
+    expect(help("maxAge")).toBe("Inherited from all sources · Applies to new items.");
+    expect(ui.find("source-setting-reset-depth")).toBeUndefined();
+    await ui.act("source-setting-depth", "change", "5");
+    expect(help("depth")).toBe("Changed, not saved yet · Applies the next time Omnesis collects.");
   });
 
   it("does not save a value the declaration forbids", async () => {

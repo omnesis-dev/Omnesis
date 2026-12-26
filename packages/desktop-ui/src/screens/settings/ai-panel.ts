@@ -5,7 +5,9 @@ import { notResponding, plainName, providerName } from "../../library/model-name
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import {
   aiServices,
+  canOfferChatGpt,
   capabilities,
+  chatGptModels,
   followsAgent,
   setupLine,
   unresolvedReason,
@@ -13,19 +15,23 @@ import {
   wordsForRole,
 } from "./ai-choices.js";
 import { CapabilityScreen } from "./ai-capability.js";
-import { AiServicesScreen, openService } from "./ai-services.js";
+import { AiServicesScreen, chatGptInvitation, openService } from "./ai-services.js";
 import { BUILT_IN, usesBuiltIn } from "./ai-native.js";
 import { privateMark, serviceIcon } from "./ai-marks.js";
 import { InstructionsScreen } from "./instructions.js";
-import { Panel, unavailable } from "./shared.js";
+import { Panel, unavailable, Work } from "./shared.js";
 import type { App } from "../../app/app.js";
 import type { AiSettings } from "./ai-settings.js";
 import type { AssignmentDisplay, Capability, ModelsOverview } from "./ai-schema.js";
+
+/** Services listed before the owner asks for all of them. */
+const OFFERED = 3;
 
 /** What AI does in Omnesis, with which models, and the services they come from. */
 export class AiPanel extends Panel {
   readonly #app: App;
   readonly #ai: AiSettings;
+  readonly #work = this.adopt(new Work());
 
   constructor(app: App, ai: AiSettings) {
     super();
@@ -45,6 +51,7 @@ export class AiPanel extends Panel {
         : ui.skeleton({ shape: "rows", count: 6 });
     }
     return [
+      this.#work.card(),
       this.#answers(overview),
       ui.group(
         { title: "What AI does in Omnesis" },
@@ -74,21 +81,69 @@ export class AiPanel extends Panel {
       style: "suggested",
       onActivate: () => this.#open("agent"),
     });
-    return display?.configured
-      ? ui.statusCard({
-          name: "ai-hero",
-          kind: "attention",
-          title: "Omnesis can’t answer right now",
-          message: `${notResponding(display)} Choose another model or reconnect the service.`,
-          actions: choose,
-        })
-      : ui.statusCard({
-          name: "ai-hero",
-          kind: "info",
-          title: "Choose an AI model to get answers",
-          message: "Search works without one.",
-          actions: choose,
-        });
+    if (display?.configured) {
+      return ui.statusCard({
+        name: "ai-hero",
+        kind: "attention",
+        title: "Omnesis can’t answer right now",
+        message: `${notResponding(display)} Choose another model or reconnect the service.`,
+        actions: choose,
+      });
+    }
+    if (this.#invites(overview)) {
+      return chatGptInvitation(this.#app, this.#ai, () => this.#open("agent"));
+    }
+    if (this.#keptServices(overview)) {
+      return ui.statusCard({
+        name: "ai-hero",
+        kind: "attention",
+        title: "Choose an AI model to get answers",
+        message:
+          "Your services were kept after restoring. Choose which one answers your questions.",
+        actions: choose,
+      });
+    }
+    if (chatGptModels(overview).length > 0) {
+      return ui.statusCard({
+        name: "ai-hero",
+        kind: "attention",
+        title: "Finish setting up ChatGPT",
+        message: "You’re signed in. Use ChatGPT to answer your questions.",
+        actions: ui.button({
+          name: "ai-hero-use-chatgpt",
+          title: "Use ChatGPT",
+          style: "suggested",
+          busy: this.#work.is("chatgpt"),
+          onActivate: () => this.#useChatGpt(),
+        }),
+      });
+    }
+    return ui.statusCard({
+      name: "ai-hero",
+      kind: "info",
+      title: "Choose an AI model to get answers",
+      message: "Search works without one.",
+      actions: choose,
+    });
+  }
+
+  /** A restored library is asked about the services it already has instead. */
+  #invites(overview: ModelsOverview): boolean {
+    return !this.#app.session.restored && canOfferChatGpt(overview);
+  }
+
+  /** A restore keeps the services, and leaves the choice of what they may be used for. */
+  #keptServices(overview: ModelsOverview): boolean {
+    return (
+      this.#app.session.restored &&
+      aiServices(overview, this.#ai.credentials).some(({ connected }) => connected)
+    );
+  }
+
+  #useChatGpt(): void {
+    void this.#work.run("chatgpt", "Omnesis couldn’t start using ChatGPT. Try again.", () =>
+      this.#ai.finishChatGptSignIn(),
+    );
   }
 
   #capability(capability: Capability, overview: ModelsOverview): UiNode {
@@ -128,15 +183,42 @@ export class AiPanel extends Panel {
   }
 
   #services(overview: ModelsOverview): UiNode {
-    const connected = aiServices(overview, this.#ai.credentials).filter(
-      (service) => service.connected,
-    );
+    const services = aiServices(overview, this.#ai.credentials);
+    const connected = services.filter((service) => service.connected);
+    const invited = this.#invites(overview);
+    // Without answers the likeliest ways to get them are one step away.
+    const offers = overview.assignmentDisplays.agent?.configured
+      ? []
+      : services
+          .filter(({ connected, works }) => !connected && works.includes("agent"))
+          .filter(({ kind }) => !(invited && kind === "chatgpt"))
+          .slice(0, OFFERED);
     return ui.group(
-      { title: "AI services" },
+      {
+        title: invited
+          ? "Other options"
+          : connected.length === 0 && offers.length > 0
+            ? "Connect a service you already use"
+            : "AI services",
+      },
       connected.map((service) =>
         ui.row({
           name: `ai-provider-${service.id}`,
           title: service.name,
+          subtitle: service.detail,
+          icon: serviceIcon(this.#ai, service),
+          status: service.silent
+            ? { kind: "attention", label: "Not responding" }
+            : { kind: "ready", label: "Connected" },
+          trailing: service.confidential && privateMark(),
+          onActivate: () => openService(this.#app, this.#ai, service),
+        }),
+      ),
+      offers.map((service) =>
+        ui.row({
+          name: `ai-offer-${service.id}`,
+          title: service.name,
+          subtitle: service.detail,
           icon: serviceIcon(this.#ai, service),
           trailing: service.confidential && privateMark(),
           onActivate: () => openService(this.#app, this.#ai, service),

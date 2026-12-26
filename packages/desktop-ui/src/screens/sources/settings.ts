@@ -39,6 +39,7 @@ const saved = z.looseObject({
 const refusedFields = z.array(z.looseObject({ path: z.string(), message: z.string() }));
 
 const ORIGINS: Readonly<Record<string, string>> = {
+  default: "Default",
   source: "Set for this source",
   device: "Set for this computer",
   type: "Inherited from all sources of this type",
@@ -175,7 +176,7 @@ export class SettingsEditor extends Model {
         { direction: "horizontal", gap: "normal", justify: "end" },
         ui.button({
           name: "source-settings-omnesis-discard",
-          title: "Discard changes",
+          title: "Discard Changes",
           disabled: this.#saving,
           onActivate: () => {
             this.#drafts.clear();
@@ -186,7 +187,7 @@ export class SettingsEditor extends Model {
         offersReadAgain &&
           ui.button({
             name: "source-settings-omnesis-save-resync",
-            title: "Save and read again",
+            title: "Save and Read Again",
             disabled: this.#saving || invalid,
             onActivate: () => void this.#save(true),
           }),
@@ -260,13 +261,21 @@ export class SettingsEditor extends Model {
       this.#refused.get(`${group.scope} ${field.name}`) ??
       (draft?.kind === "set" ? settingProblem(field, value) : undefined);
     const bytes = this.#size(field, value);
+    const origin = draft
+      ? draft.kind === "set"
+        ? "Changed, not saved yet"
+        : "Will use the inherited value"
+      : ORIGINS[current?.origin ?? "default"];
+    const standing = [origin, effect(field)].filter(Boolean).join(" · ");
     const node = sourceField(this.#app, {
       name,
       field: {
         ...settingShape(field),
         required: field.required ? true : null,
         placeholder: placeholder(field, current),
-        help: [field.help, bytes].filter(Boolean).join(" · ") || undefined,
+        help: [[field.help, bytes].filter(Boolean).join(" · "), standing]
+          .filter(Boolean)
+          .join("\n"),
       },
       value,
       error: problem,
@@ -275,30 +284,18 @@ export class SettingsEditor extends Model {
       local: deviceId !== undefined && deviceId === thisCollector(this.#app),
       onChange: (next) => this.#edit(group.scope, field, current, next),
     });
-    const origin = draft
-      ? draft.kind === "set"
-        ? "Not saved yet"
-        : "Will use the inherited value"
-      : own
-        ? ORIGINS[current!.origin]
-        : undefined;
-    if (origin === undefined || (own && !draft && field.required)) return [node];
+    if (!draft && (!own || field.required)) return [node];
     return [
       node,
-      ui.row({
-        key: `${name}-state`,
-        title: origin,
-        subtitle: draft ? effect(field) : undefined,
-        trailing: ui.button({
-          name: draft ? `source-setting-undo-${key}` : `source-setting-reset-${key}`,
-          title: draft ? "Undo" : "Use inherited value",
-          style: "link",
-          disabled: this.#saving,
-          onActivate: () =>
-            draft
-              ? this.#draft(group.scope, field.name, undefined)
-              : this.#draft(group.scope, field.name, { kind: "inherit" }),
-        }),
+      ui.button({
+        name: draft ? `source-setting-undo-${key}` : `source-setting-reset-${key}`,
+        title: draft
+          ? `Undo Change to “${field.label}”`
+          : `Use Inherited Value for “${field.label}”`,
+        style: "link",
+        disabled: this.#saving,
+        onActivate: () =>
+          this.#draft(group.scope, field.name, draft ? undefined : { kind: "inherit" }),
       }),
     ];
   }
@@ -404,7 +401,7 @@ export class SettingsEditor extends Model {
           .json("PATCH", this.#path, saved, { body: { resync: true } })
           .catch((error: unknown) => {
             if (isAbort(error)) throw error;
-            refusal = plainFailure(error, "Choose Read everything again to try once more.");
+            refusal = plainFailure(error, "Choose Read Everything Again to try once more.");
             return undefined;
           });
         if (this.disposed) return;
@@ -435,7 +432,7 @@ export class SettingsEditor extends Model {
         title: "Saved, but the source was not read again",
         message: plainFailure(
           new LibraryRefusal(409, undefined, answer.refusal, undefined),
-          "Choose Read everything again to try once more.",
+          "Choose Read Everything Again to try once more.",
         ),
       };
     }

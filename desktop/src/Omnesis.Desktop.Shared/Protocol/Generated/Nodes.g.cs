@@ -437,7 +437,7 @@ public sealed record StackProps
     public Gap? Gap { get; init; }
     /// <summary>Placement across the stack.</summary>
     public Alignment? Align { get; init; }
-    /// <summary>Placement along the stack.</summary>
+    /// <summary>Placement along the stack. Fill, when named on a horizontal stack, puts the last child at the far end and leaves the free space before it.</summary>
     public Alignment? Justify { get; init; }
     public bool? Wrap { get; init; }
 }
@@ -531,9 +531,13 @@ public sealed record RowProps
     public string? Subtitle { get; init; }
     /// <summary>Replaces subtitle.</summary>
     public IReadOnlyList<Span>? SubtitleSpans { get; init; }
+    /// <summary>The row states a fact about something: draw the title as a small secondary label, and the subtitle under it in normal size and colour.</summary>
+    public bool? Property { get; init; }
     public Icon? Icon { get; init; }
     public string? Value { get; init; }
     public Status? Status { get; init; }
+    /// <summary>Draw the sign of the status before the title, where the icon goes, so the signs of a list stand in one column. Its label stays at the end of the row.</summary>
+    public bool? StatusLeads { get; init; }
     public string? Badge { get; init; }
     public bool? Disabled { get; init; }
     public bool? Busy { get; init; }
@@ -541,6 +545,8 @@ public sealed record RowProps
     public bool? Destructive { get; init; }
     /// <summary>Opens outside the application.</summary>
     public bool? External { get; init; }
+    /// <summary>Present when activating the row unfolds more of it in place, instead of leading elsewhere.</summary>
+    public bool? Expanded { get; init; }
     /// <summary>Limit for the subtitle.</summary>
     public int? MaxLines { get; init; }
     public IReadOnlyList<MenuItem>? Menu { get; init; }
@@ -567,6 +573,8 @@ public sealed record ExpanderProps
     public Status? Status { get; init; }
     public string? Value { get; init; }
     public required bool Expanded { get; init; }
+    /// <summary>Present when the item can be chosen together with others: a check box at the very start of the row, before the icon, that does not unfold it.</summary>
+    public bool? Checked { get; init; }
 }
 
 public sealed class ExpanderEvents(NodeEvents events)
@@ -574,6 +582,9 @@ public sealed class ExpanderEvents(NodeEvents events)
     public bool HasToggle => events.Has("toggle");
     public void Toggle(bool value) =>
         events.Raise("toggle", JsonSerializer.SerializeToNode(value, ProtocolJson.Default.Boolean));
+    public bool HasCheck => events.Has("check");
+    public void Check(bool value) =>
+        events.Raise("check", JsonSerializer.SerializeToNode(value, ProtocolJson.Default.Boolean));
 }
 
 /// <summary>A setting that is on or off.</summary>
@@ -848,6 +859,8 @@ public sealed class ChipsEvents(NodeEvents events)
 public sealed record StatusCardProps
 {
     public required StatusKind Kind { get; init; }
+    /// <summary>Drawn in the accent colour in place of the sign of the kind, for a card that offers or asks something rather than warning.</summary>
+    public SymbolName? Symbol { get; init; }
     public required string Title { get; init; }
     public string? Message { get; init; }
     public string? DetailsTitle { get; init; }
@@ -903,6 +916,8 @@ public sealed record CodeProps
     public string? Label { get; init; }
     public bool? Copyable { get; init; }
     public bool? Wrap { get; init; }
+    /// <summary>The owner reads it next to another screen: large monospaced characters with wide spacing, in the middle of the width. A copy button only when copyable is true.</summary>
+    public bool? Compare { get; init; }
 }
 
 public sealed class CodeEvents(NodeEvents events)
@@ -963,6 +978,8 @@ public sealed record TimelineItemProps
     public string? Group { get; init; }
     public Icon? Icon { get; init; }
     public Status? Status { get; init; }
+    /// <summary>It happened on the owner's own computers. Such items in a row share one shaded band, and the headings where it starts and ends are lines across the page.</summary>
+    public bool? Inside { get; init; }
     /// <summary>Present when the children can be hidden.</summary>
     public bool? Expanded { get; init; }
 }
@@ -1028,6 +1045,8 @@ public sealed record LandingProps
 {
     public required string Title { get; init; }
     public string? Message { get; init; }
+    /// <summary>Only start differs: the mark, title, message and caption then begin at the left edge of the column that holds the children, which itself stays in the middle of the page.</summary>
+    public Alignment? Align { get; init; }
 }
 
 /// <summary>A conversation that stays at its end while it grows, unless the reader scrolled away.</summary>

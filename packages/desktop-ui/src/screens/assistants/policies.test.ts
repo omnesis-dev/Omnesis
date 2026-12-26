@@ -63,6 +63,19 @@ async function open(policy?: string): Promise<void> {
 const saves = () => library.to("PATCH", `${PATH}/p2`);
 
 describe("the list of policies", () => {
+  it("waits for the list before it says there are none", async () => {
+    let answer = (_: object): void => {};
+    library.on("GET", PATH, () => new Promise((resolve) => (answer = resolve)));
+    await open();
+    expect(ui.page.name).toBe("policies");
+    expect(ui.find("policies-new")).toBeUndefined();
+    expect(ui.text()).not.toContain("No privacy policies yet");
+    answer({ policies: [] });
+    await ui.settle();
+    expect(ui.text()).toContain("No privacy policies yet");
+    expect(ui.find("policies-new")).toBeDefined();
+  });
+
   it("puts the default first and says who each one reviews", async () => {
     await open();
     const rows = ui.all().filter(({ name }) => name?.startsWith("policy-row-"));

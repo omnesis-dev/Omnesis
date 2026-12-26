@@ -130,7 +130,7 @@ internal sealed class ImageView : GtkView<ImageProps>
         button.SetAccessibleLabel(props.Description);
         picture.SetOverflow(Gtk.Overflow.Hidden);
         picture.SetClass("omn-rounded", props.Rounded == true);
-        picture.SetClass("omn-shimmer", props.Asset is null);
+        picture.SetClass("omn-shimmer", texture is null);
         layout.Ratio = props.AspectRatio ?? (texture is null ? 16.0 / 9 : (double)texture.GetWidth() / texture.GetHeight());
         layout.MaximumHeight = props.MaxHeight is { } height ? (int)height : null;
         layout.NaturalWidth = texture?.GetWidth();
@@ -545,7 +545,6 @@ internal sealed class EmptyView : GtkView<EmptyProps>
         {
             label.SetWrap(true);
             label.SetWrapMode(Pango.WrapMode.WordChar);
-            label.SetJustify(Gtk.Justification.Center);
             label.SetMaxWidthChars(52);
         }
 
@@ -582,6 +581,7 @@ internal sealed class LandingView : GtkView<LandingProps>
     private const int Width = 676;
     private readonly Gtk.ScrolledWindow scroller = Gtk.ScrolledWindow.New();
     private readonly Adw.Clamp clamp = Adw.Clamp.New();
+    private readonly Gtk.Image mark = Gtk.Image.NewFromIconName("omnesis-mark");
     private readonly Gtk.Label title = Gtk.Label.New(null);
     private readonly Gtk.Label message = Gtk.Label.New(null);
     private readonly BoxSlot children = new(Gtk.Box.New(Gtk.Orientation.Vertical, 12))
@@ -594,7 +594,6 @@ internal sealed class LandingView : GtkView<LandingProps>
 
     public LandingView()
     {
-        Gtk.Image mark = Gtk.Image.NewFromIconName("omnesis-mark");
         mark.SetPixelSize(88);
         mark.SetMarginBottom(6);
         title.AddCssClass("omn-page-title");
@@ -608,7 +607,6 @@ internal sealed class LandingView : GtkView<LandingProps>
         }
 
         children.Box.SetMarginTop(12);
-        caption.Box.SetHalign(Gtk.Align.Center);
         Gtk.Box box = Gtk.Box.New(Gtk.Orientation.Vertical, 12);
         box.AddCssClass("omn-landing");
         box.SetValign(Gtk.Align.Center);
@@ -634,6 +632,14 @@ internal sealed class LandingView : GtkView<LandingProps>
 
     public override void Update(LandingProps props, PropertyChanges changes)
     {
+        bool starts = props.Align == Alignment.Start;
+        foreach (Gtk.Widget part in new Gtk.Widget[] { mark, title, message, caption.Box }) part.SetHalign(starts ? Gtk.Align.Start : Gtk.Align.Center);
+        foreach (Gtk.Label label in new[] { title, message })
+        {
+            label.SetXalign(starts ? 0 : 0.5f);
+            label.SetJustify(starts ? Gtk.Justification.Left : Gtk.Justification.Center);
+        }
+
         title.SetText(props.Title);
         message.SetVisible(props.Message is not null);
         message.SetText(props.Message ?? "");
@@ -751,7 +757,8 @@ internal sealed class CodeView : GtkView<CodeProps>
     {
         title.SetVisible(props.Label is not null);
         title.SetText(props.Label ?? "");
-        card.Show(props.Text, language: null, props.Copyable != false, props.Wrap == true);
+        card.Show(props.Text, language: null, props.Compare == true ? props.Copyable == true : props.Copyable != false, props.Wrap == true || props.Compare == true);
+        card.Compare(props.Compare == true);
     }
 
 #if AUTOMATION
@@ -794,6 +801,14 @@ internal sealed class CodeCard
     public Gtk.Box Widget { get; } = Gtk.Box.New(Gtk.Orientation.Horizontal, 6);
 
     public CopyButton Copy { get; }
+
+    /// <summary>Draws the text large and spaced, to be read next to another screen.</summary>
+    public void Compare(bool compares)
+    {
+        label.SetClass("omn-code-compare", compares);
+        label.SetXalign(compares ? 0.5f : 0);
+        label.SetJustify(compares ? Gtk.Justification.Center : Gtk.Justification.Left);
+    }
 
     public void Show(string text, string? language, bool copyable, bool wrap)
     {

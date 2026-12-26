@@ -83,6 +83,16 @@ describe("a new conversation", () => {
     await eventually(() => expect(ui.text()).toContain("Example · example-1"));
   });
 
+  it("marks a model that reads questions only inside verified hardware", async () => {
+    library.on("GET", "/agent/model", { ...testModel, confidential: true });
+    await open();
+    await eventually(() =>
+      expect(ui.all().some(({ props }) => String(props.description).includes("encrypted"))).toBe(
+        true,
+      ),
+    );
+  });
+
   it("offers a first source when there is none", async () => {
     library.on("GET", "/admin/sources", { items: [] });
     await open();
@@ -341,6 +351,7 @@ describe("an answer being written", () => {
     expect(ui.find("chat-research")).toBeUndefined();
     expect(ui.find("chat-plan")).toBeUndefined();
     expect(ui.text()).toContain("Done · 1 document");
+    expect(ui.text()).toContain("Letter a");
   });
 
   it("keeps the card of a watch it made", async () => {
@@ -621,7 +632,7 @@ describe("a stored conversation", () => {
     await open();
     showConversation(app, "c1");
     await ui.settle();
-    expect(ui.get("chat-notice").props.title).toContain("couldn’t be opened");
+    expect(ui.get("chat-notice").props.text).toContain("couldn’t be opened");
     reachable = true;
     await until(() => expect(questions()).toEqual(["Message 0"]));
     expect(ui.find("chat-notice")).toBeUndefined();
@@ -715,7 +726,7 @@ describe("a connection that drops", () => {
     await say("In ");
     library.drop();
     await ui.settle();
-    expect(ui.get("chat-notice").props.title).toContain("Reconnecting");
+    expect(ui.get("chat-notice").props.text).toContain("Reconnecting");
     const connections = library.connections.length;
     await until(() => expect(library.connections.length).toBe(connections + 1));
     expect(Number(library.connections.at(-1)!.after)).toBeGreaterThan(0);

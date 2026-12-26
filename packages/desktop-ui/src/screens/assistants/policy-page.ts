@@ -480,6 +480,10 @@ class PolicyReviewScreen extends Screen {
         ),
       },
       this.#trouble.render(),
+      ui.text({
+        text: "Check what assistants may share in answers. Lines marked + will be added. Lines marked − will be removed.",
+        tone: "secondary",
+      }),
       credentialReview(this.#before.policy, this.#after),
       this.#comparison.render(this.#before.policy, this.#after, "Changes to the privacy policy"),
       ui.group(

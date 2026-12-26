@@ -264,6 +264,42 @@ describe("a new device", () => {
   });
 });
 
+describe("a computer that asks to collect", () => {
+  const join = {
+    id: "j1",
+    name: "Studio",
+    machine: "studio",
+    os: "linux",
+    login: "maya@example.com",
+    expiresAt: new Date(soon).toISOString(),
+  };
+  const PATH = "/admin/tailscale/join-requests";
+
+  beforeEach(async () => {
+    library.on("GET", "/status", { tailscaleEmbed: true });
+    library.on("GET", PATH, { requests: [join] });
+    library.on("POST", `${PATH}/j1/decision`, {});
+    await open();
+    await ui.act("tailscale-join-j1");
+  });
+
+  it("says which computer it is and who asks, and lets it in once approved", async () => {
+    expect(ui.page.props.title).toBe("Studio wants to collect for your library");
+    expect(ui.text()).toContain("studio (linux)");
+    expect(ui.text()).toContain("maya@example.com");
+    await ui.act("tailscale-join-approve");
+    expect(library.to("POST", `${PATH}/j1/decision`)[0]?.body).toMatchObject({ approve: true });
+    expect(ui.page.name).not.toBe("join-request");
+  });
+
+  it("approves nothing once the request is no longer there", async () => {
+    library.on("GET", PATH, { requests: [] });
+    await ui.act("tailscale-join-approve");
+    expect(library.to("POST", `${PATH}/j1/decision`)).toHaveLength(0);
+    expect(ui.find("decision-failure")).toBeDefined();
+  });
+});
+
 describe("watches", () => {
   const request = {
     id: "w1",
@@ -307,6 +343,27 @@ describe("watches", () => {
     await ui.act("watch-request-approve");
     expect(sent()[0]?.body).toEqual({ decision: "approve" });
   });
+
+  it.each([
+    ["approved", "owner", "You approved"],
+    ["denied", "owner", "You declined"],
+    ["denied", "policy", "Refused by your privacy policy"],
+    ["expired", null, "Expired without a decision"],
+  ])(
+    "says how a request that is %s by %s ended, with nothing to decide",
+    async (status, by, title) => {
+      library.on("GET", "/admin/privacy/subscription-approvals", { approvals: [request] });
+      library.on("GET", "/admin/privacy/subscription-approvals/w1", {
+        approval: { ...detail, status, resolvedBy: by, resolvedAt: Date.now() },
+      });
+      await open();
+      await ui.act("approval-watch-request-w1");
+      expect(ui.page.props.title).toBe(title);
+      expect(ui.get("watch-request-condition").props.text).toBe("The ferry company writes");
+      expect(ui.find("watch-request-approve")).toBeUndefined();
+      expect(ui.find("watch-request-deny")).toBeUndefined();
+    },
+  );
 
   it("names the change it keeps or approves, and none that replaced it", async () => {
     library.on("GET", "/admin/watch/pending-decisions", {

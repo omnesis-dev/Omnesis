@@ -49,7 +49,20 @@ internal sealed class StatusMark
 
     public Border Element { get; } = new() { HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center };
 
-    public void Show(Status? status)
+    /// <summary>Shows a symbol in the accent colour in place of the sign of a state.</summary>
+    public void Show(SymbolName symbol)
+    {
+        Element.Show(true);
+        busy.Show(false);
+        label.Show(false);
+        icon.Show(true);
+        icon.Glyph = Symbols.GlyphOf(symbol);
+        icon.Wear(null, ("Foreground", Look.ColorOf(TextTone.Accent)!));
+        AutomationProperties.SetName(icon, "");
+    }
+
+    /// <param name="signed">Draws the sign of the state beside its words.</param>
+    public void Show(Status? status, bool signed = true)
     {
         Element.Show(status is not null);
         if (status is null)
@@ -59,10 +72,10 @@ internal sealed class StatusMark
         }
 
         string? glyph = Symbols.GlyphOf(status.Kind);
-        icon.Show(glyph is not null);
+        icon.Show(glyph is not null && signed);
         if (glyph is not null) icon.Glyph = glyph;
         icon.Wear(null, ("Foreground", Look.ColorOf(Symbols.ToneOf(status.Kind))!));
-        busy.Show(glyph is null);
+        busy.Show(glyph is null && signed);
         string words = status.Label ?? Symbols.Describe(status.Kind);
         bool written = showsLabel && status.Label is not null;
         label.Show(written ? words : null);
@@ -70,7 +83,7 @@ internal sealed class StatusMark
         if (written) Element.Wear(null, ("Background", Look.SurfaceOf(Symbols.ToneOf(status.Kind))));
         else Element.ClearValue(FrameworkElement.StyleProperty);
         Element.CornerRadius = new CornerRadius(written ? 12 : 0);
-        Element.Padding = written ? new Thickness(6, 3, 10, 4) : default;
+        Element.Padding = written ? new Thickness(signed ? 6 : 10, 3, 10, 4) : default;
         ToolTipService.SetToolTip(Element, written ? null : words);
         AutomationProperties.SetName(glyph is null ? busy.Element : icon, words);
     }

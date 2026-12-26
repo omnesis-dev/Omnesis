@@ -138,11 +138,11 @@ internal sealed class ImageView : WinView<ImageProps>
         if (changes.Has(nameof(ImageProps.Asset)))
         {
             image.Source = assets.Find(props.Asset) is { } asset ? Pictures.Load(asset, LongestSide) : null;
-            if (props.Asset is null) Motion.Pulse(frame, 0.5f, TimeSpan.FromSeconds(1.6));
+            if (image.Source is null) Motion.Pulse(frame, 0.5f, TimeSpan.FromSeconds(1.6));
             else Motion.Stop(frame);
         }
 
-        frame.Wear(null, ("Background", props.Asset is null ? "OmnesisSelectedBrush" : "SubtleFillColorTransparentBrush"));
+        frame.Wear(null, ("Background", image.Source is null ? "OmnesisSelectedBrush" : "SubtleFillColorTransparentBrush"));
         frame.CornerRadius = new CornerRadius(props.Rounded == true ? 8 : 0);
         AutomationProperties.SetName(image, props.Description);
         AutomationProperties.SetName(button, props.Description);
@@ -525,7 +525,8 @@ internal sealed class EmptyView : WinView<EmptyProps>
 
     public override FrameworkElement Element => panel;
 
-    public override bool FillsPage => true;
+    /// <summary>In the middle when it is all that is there; below something else it follows that.</summary>
+    public override bool FillsPage => panel.Parent is Panel { Children.Count: 1 };
 
     public override void Update(EmptyProps props, PropertyChanges changes)
     {
@@ -558,14 +559,12 @@ internal sealed class LandingView : WinView<LandingProps>
     };
 
     private readonly PanelSlot caption = PanelSlot.Line(8);
+    private readonly Viewbox mark = Look.NewMark(72);
 
     public LandingView()
     {
-        Viewbox mark = Look.NewMark(72);
         mark.Margin = new Thickness(0, 0, 0, 12);
         AutomationProperties.SetAccessibilityView(mark, AccessibilityView.Raw);
-        title.TextAlignment = message.TextAlignment = TextAlignment.Center;
-        caption.Panel.HorizontalAlignment = HorizontalAlignment.Center;
         caption.Panel.Margin = new Thickness(0, 4, 0, 0);
         StackPanel column = new() { Spacing = 8, MaxWidth = Width, VerticalAlignment = VerticalAlignment.Center, Padding = new Thickness(0, 24, 0, 48) };
         column.Children.Add(mark);
@@ -585,6 +584,9 @@ internal sealed class LandingView : WinView<LandingProps>
 
     public override void Update(LandingProps props, PropertyChanges changes)
     {
+        bool starts = props.Align == Alignment.Start;
+        title.TextAlignment = message.TextAlignment = starts ? TextAlignment.Left : TextAlignment.Center;
+        mark.HorizontalAlignment = caption.Panel.HorizontalAlignment = starts ? HorizontalAlignment.Left : HorizontalAlignment.Center;
         title.Text = props.Title;
         message.Show(props.Message);
     }
@@ -678,7 +680,8 @@ internal sealed class CodeView : WinView<CodeProps>
     public override void Update(CodeProps props, PropertyChanges changes)
     {
         title.Show(props.Label);
-        card.Show(props.Text, name: null, props.Copyable != false, props.Wrap == true);
+        card.Show(props.Text, name: null, props.Compare == true ? props.Copyable == true : props.Copyable != false, props.Wrap == true || props.Compare == true);
+        card.Compare(props.Compare == true);
     }
 
 #if AUTOMATION

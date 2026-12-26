@@ -120,6 +120,8 @@ export class SignIn extends Model {
   #sending = false;
   #answered: string | undefined;
   #failure: string | undefined;
+  /** What is wrong with an answer, by the name of its question. */
+  readonly #wrong = new Map<string, string>();
   #reconnecting = false;
 
   constructor(app: App, request: SignInRequest) {
@@ -210,6 +212,7 @@ export class SignIn extends Model {
         }
       }
       this.#failure = undefined;
+      this.#wrong.clear();
       // The browser hands over to a question here, or the other way round.
       if (
         previous !== undefined &&
@@ -326,7 +329,7 @@ export class SignIn extends Model {
       isBrowsable(url) &&
       ui.button({
         name: "source-auth-browse",
-        title: "Open in browser",
+        title: "Open in Browser",
         symbol: "external",
         style,
         onActivate: () => this.#app.run(this.#app.call("openUrl", { url })),
@@ -346,7 +349,7 @@ export class SignIn extends Model {
         : "This provider signs you in with a window of its own. Add the source on your library’s page, and it appears here.",
       actions: ui.button({
         name: "source-auth-portal",
-        title: "Open your library’s page",
+        title: "Open Your Library’s Page",
         symbol: "external",
         style: "suggested",
         onActivate: () => {
@@ -374,17 +377,20 @@ export class SignIn extends Model {
       this.#request.descriptor.acceptsAuthCode === true;
     if (this.#endsElsewhere(url)) return this.#handOver(url, instructions, accepts);
     return [
-      ui.progress({
-        name: "source-auth-waiting",
-        label: title ?? "Finish signing in, in your browser",
-        detail: instructions ?? "Omnesis goes on by itself once you have.",
-      }),
-      ui.button({
-        name: "source-auth-reopen",
-        title: "Open the sign-in page again",
-        style: "link",
-        onActivate: () => this.#open(url),
-      }),
+      ui.card(
+        { key: "waiting", padded: true },
+        ui.progress({
+          name: "source-auth-waiting",
+          label: title ?? "Finish signing in, in your browser",
+          detail: instructions ?? "Omnesis goes on by itself once you have.",
+        }),
+        ui.button({
+          name: "source-auth-reopen",
+          title: "Open the Sign-In Page Again",
+          style: "link",
+          onActivate: () => this.#open(url),
+        }),
+      ),
       accepts &&
         Date.now() - this.#openedAt > STUCK_MS && [
           ui.group(
@@ -415,7 +421,7 @@ export class SignIn extends Model {
         message: `The last page of this sign-in only loads on ${computer}. Open this link in any browser there.`,
         actions: ui.button({
           name: "source-auth-copy-link",
-          title: "Copy link",
+          title: "Copy Link",
           style: "suggested",
           onActivate: () =>
             app.run(
@@ -432,7 +438,7 @@ export class SignIn extends Model {
         },
         ui.button({
           name: "source-auth-open",
-          title: "Open the sign-in page on this computer",
+          title: `Open the Sign-In Page on ${app.words.thisComputerTitle}`,
           style: "link",
           onActivate: () => this.#open(url),
         }),
@@ -489,6 +495,7 @@ export class SignIn extends Model {
             name: name === "code" ? "source-auth-answer" : `source-auth-answer-${name}`,
             field: shape,
             value: this.#answers.get(name) ?? "",
+            error: this.#wrong.get(name),
             disabled: this.#sending,
             local: this.#request.deviceId === thisCollector(this.#app),
             onChange: (value) => this.#answer(name, String(value)),
@@ -547,13 +554,28 @@ export class SignIn extends Model {
 
   #answer(name: string, value: string): void {
     this.#answers.set(name, value);
+    this.#wrong.delete(name);
     this.#failure = undefined;
     this.changed();
   }
 
+  /** Whether every answer looks as its question asks. One that doesn't is marked in its field. */
+  #fits(asked: Challenge): boolean {
+    this.#wrong.clear();
+    if (asked.kind === "redirect") return true;
+    for (const { name, shape, pattern, patternHint } of this.#asked(asked)) {
+      const value = (this.#answers.get(name) ?? "").trim();
+      if (value !== "" && !matches(pattern, value)) {
+        this.#wrong.set(name, patternHint ?? `Check ${shape.label.toLowerCase()}.`);
+      }
+    }
+    this.changed();
+    return this.#wrong.size === 0;
+  }
+
   async #send(): Promise<void> {
     const pending = this.#flow?.pendingChallenge;
-    if (this.#sending) return;
+    if (this.#sending || (pending && !this.#fits(pending.challenge))) return;
     this.#sending = true;
     this.#failure = undefined;
     this.#answered = pending?.id ?? "";
@@ -566,11 +588,8 @@ export class SignIn extends Model {
         });
       } else {
         const answer: Record<string, string | number | boolean> = {};
-        for (const { name, shape, pattern, patternHint } of this.#asked(pending.challenge)) {
+        for (const { name, shape } of this.#asked(pending.challenge)) {
           const value = (this.#answers.get(name) ?? "").trim();
-          if (value !== "" && !matches(pattern, value)) {
-            throw new OwnerError(patternHint ?? `Check ${shape.label.toLowerCase()}.`);
-          }
           if (value !== "" || shape.required) answer[name] = typed(shape.kind, value);
         }
         await api.send("POST", `${this.#path()}/answer`, {

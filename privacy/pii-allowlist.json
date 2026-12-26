@@ -14814,6 +14814,21 @@
         "packages/desktop-ui/src/screens/people/people.test.ts"
       ],
       "reason": "Invented example name from CLAUDE.md in a desktop interface test."
+    },
+    {
+      "value": "Separate Library",
+      "paths": ["packages/desktop-ui/src/screens/setup/setup.test.ts"],
+      "reason": "Words of a button or a page title of the desktop interface, not a person."
+    },
+    {
+      "value": "Move Notes",
+      "paths": ["packages/desktop-ui/src/screens/sources/source.test.ts"],
+      "reason": "Words of a button or a page title of the desktop interface, not a person."
+    },
+    {
+      "value": "Set Up",
+      "paths": ["packages/desktop-ui/src/screens/sources/source.test.ts"],
+      "reason": "Words of a button or a page title of the desktop interface, not a person."
     }
   ],
   "secretFixtures": [

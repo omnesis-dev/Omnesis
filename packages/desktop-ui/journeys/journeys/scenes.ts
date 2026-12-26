@@ -51,6 +51,8 @@ export const scenesJourneys: readonly Journey[] = [
           if (!answer.ok) throw new Error("The interface does not know this scene.");
           if (title !== undefined) await stage.front(title);
           await stage.still();
+          // A dialog fades in over a page that is already still.
+          if (scene.window.slots["overlays"]?.length) await delay(400);
           await stage.pictureAs(scene.id);
           await stage.clean();
         } catch (error) {

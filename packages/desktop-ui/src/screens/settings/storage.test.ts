@@ -148,7 +148,7 @@ describe("what a history rule removes", () => {
 });
 
 describe("the storage section", () => {
-  it("draws what uses space, and is silent when there is room", async () => {
+  it("draws what uses space, and says that there is room", async () => {
     withStorage();
     const { ui } = await tests.open("storage");
     const segments = ui.get("storage-picture").props.segments as { id: string; value: number }[];
@@ -156,7 +156,10 @@ describe("the storage section", () => {
       ["maildir:post", 4000],
       ["everything-else", 6000],
     ]);
-    expect(ui.find("storage-status")).toBeUndefined();
+    expect(ui.get("storage-status").props).toMatchObject({
+      kind: "ready",
+      message: "1 TB free on the disk of this computer.",
+    });
     expect(ui.get("storage-space").props.title).toBe("Space on this computer");
   });
 
@@ -169,12 +172,30 @@ describe("the storage section", () => {
   });
 
   it("says why collection is paused and what to do", async () => {
-    withStorage(answer({ pressure: { state: "blocked", reasons: ["quota"] } }));
+    withStorage(
+      answer({
+        pressure: { state: "blocked", reasons: ["quota"], usageBytes: 10_000 },
+        policy: { maxBytes: 8000 },
+      }),
+    );
     const { ui } = await tests.open("storage");
     expect(ui.get("storage-status").props).toMatchObject({
       kind: "paused",
-      message: "Search still works. Raise the size limit or remove older history below.",
+      message:
+        "Search still works. Using 10 kB of your 8 kB limit. Raise the size limit or remove older history below.",
     });
+  });
+
+  it("warns while space runs low, and claims nothing it can’t tell", async () => {
+    const now = withStorage(answer({ pressure: { state: "warning", reasons: ["quota"] } }));
+    const low = await tests.open("storage");
+    expect(low.ui.get("storage-status").props).toMatchObject({
+      kind: "attention",
+      title: "Storage is running low",
+    });
+    now.value = answer({ pressure: { state: "unknown", reasons: [] } });
+    const unknown = await tests.open("storage");
+    expect(unknown.ui.find("storage-status")).toBeUndefined();
   });
 
   it("saves a size limit, and takes it away at once", async () => {

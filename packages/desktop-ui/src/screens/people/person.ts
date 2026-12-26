@@ -34,6 +34,8 @@ import type { Annotation } from "../library/document-content.js";
 import type { PagedSearch } from "./paged-search.js";
 
 const ALIASES = 16;
+/** Begins the id of a filter chip that chooses a role rather than a source. */
+const ROLE = "role:";
 const OTHERS = 3;
 const POLL_MS = 1000;
 const MERGE_POLLS = 15;
@@ -244,14 +246,14 @@ export class PersonScreen extends Screen {
     return ui.page(
       {
         title: person.canonicalName || "Unnamed person",
-        subtitle: this.#seen(person),
+        subtitle: this.#about(person),
         icon: avatar(person.canonicalName || "Unnamed person"),
         width: "wide",
         onReachEnd: () => void this.#documents.more(),
         actions: this.#actions(person),
       },
       this.#progress(),
-      this.#standing(person),
+      person.isSelf && ui.badge({ name: "person-you", text: "You", tone: "accent" }),
       this.#mergedInto(person),
       this.#learned(person),
       this.#identities(person),
@@ -261,7 +263,7 @@ export class PersonScreen extends Screen {
     );
   }
 
-  #seen(person: PersonRecord): string | undefined {
+  #about(person: PersonRecord): string | undefined {
     const { formats } = this.#app;
     const first = Date.parse(person.firstSeen ?? "");
     const last = friendlyDate(formats, person.lastSeen);
@@ -269,6 +271,7 @@ export class PersonScreen extends Screen {
       !Number.isNaN(first) &&
         `First seen ${formats.date(new Date(first), { month: "long", year: "numeric" })}`,
       last && `last seen ${lower(last)}`,
+      origins[person.source ?? ""],
     ].filter(Boolean);
     return parts.length > 0 ? parts.join(" · ") : undefined;
   }
@@ -347,17 +350,6 @@ export class PersonScreen extends Screen {
           title: this.#failure,
         }),
     ];
-  }
-
-  #standing(person: PersonRecord): Children {
-    const origin = origins[person.source ?? ""];
-    if (!person.isSelf && !origin) return null;
-    return ui.stack(
-      { key: "standing", direction: "horizontal", gap: "tight", align: "center" },
-      person.isSelf && ui.badge({ name: "person-you", text: "You", tone: "accent" }),
-      origin &&
-        ui.text({ name: "person-origin", style: "caption", tone: "secondary", text: origin }),
-    );
   }
 
   #mergedInto(person: PersonRecord): Children {
@@ -636,40 +628,43 @@ export class PersonScreen extends Screen {
           .map(roleLabel),
       ),
     ];
-    return [
-      sources.length > 1 &&
-        ui.chips({
-          key: "sources",
-          name: "person-document-filters",
-          label: "Show documents from",
-          items: [
-            { id: "", title: "All sources", selected: !this.#source },
-            ...sources.map((id) => {
-              const { name, icon } = sourceIdentity(this.#app, id);
-              const type = sourceTypeOf(id);
-              return { id: type, title: name, icon, selected: this.#source === type };
-            }),
-          ],
-          onSelect: (type) => {
-            this.#source = type === this.#source ? undefined : type || undefined;
-            this.changed();
-          },
+    const items: Chip[] = [];
+    if (sources.length > 1) {
+      items.push(
+        { id: "", title: "All sources", selected: !this.#source },
+        ...sources.map((id) => {
+          const { name, icon } = sourceIdentity(this.#app, id);
+          const type = sourceTypeOf(id);
+          return { id: type, title: name, icon, selected: this.#source === type };
         }),
-      roles.length > 1 &&
-        ui.chips({
-          key: "roles",
-          name: "person-document-roles",
-          label: "Show documents where they were",
-          items: [
-            { id: "", title: "Any role", selected: !this.#role },
-            ...roles.map((role) => ({ id: role, title: role, selected: this.#role === role })),
-          ],
-          onSelect: (role) => {
+      );
+    }
+    if (roles.length > 1) {
+      items.push(
+        { id: ROLE, title: "Any role", selected: !this.#role },
+        ...roles.map((role) => ({
+          id: `${ROLE}${role}`,
+          title: role,
+          selected: this.#role === role,
+        })),
+      );
+    }
+    return (
+      items.length > 0 &&
+      ui.chips({
+        key: "filters",
+        name: "person-document-filters",
+        label: "Show documents by source and role",
+        items,
+        onSelect: (id) => {
+          if (id.startsWith(ROLE)) {
+            const role = id.slice(ROLE.length);
             this.#role = role === this.#role ? undefined : role || undefined;
-            this.changed();
-          },
-        }),
-    ];
+          } else this.#source = id === this.#source ? undefined : id || undefined;
+          this.changed();
+        },
+      })
+    );
   }
 
   #document(document: PersonDocument): UiNode {
@@ -696,7 +691,7 @@ export class PersonScreen extends Screen {
       maxLines: 2,
       icon: source?.icon ?? { symbol: "document" },
       value: friendlyDate(app.formats, document.createdAt),
-      onActivate: () => openDocument(app, document.id),
+      onActivate: () => openDocument(app, document.id, document),
       onLink: (id) => openPerson(app, id),
     });
   }

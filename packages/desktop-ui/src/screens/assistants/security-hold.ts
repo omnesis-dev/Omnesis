@@ -8,6 +8,7 @@ import type { App } from "../../app/app.js";
 import type { HoldWatch, SecurityHold } from "./relay.js";
 
 const TITLE = "New devices wait for your approval";
+const STEP_COLOR = "#4d78c7";
 
 const steps = ({ foreignCertificate }: SecurityHold): string[] => [
   "Devices you already use keep working. A new device joins once you approve it on the computer that keeps your library.",
@@ -29,6 +30,7 @@ export const securityHoldBanner = (app: App, watch: HoldWatch): UiNode | undefin
     name: "security-hold-banner",
     kind: "attention",
     title: TITLE,
+    message: "A new device joins once you approve it on the computer that keeps your library.",
     actions: ui.button({
       name: "security-hold-review",
       title: "Review",
@@ -99,8 +101,22 @@ class SecurityHoldScreen extends Screen {
       ui.group(
         { title: "What to do" },
         steps(hold).map((text, index) =>
-          ui.text({ key: index, text: `${app.formats.number(index + 1)}. ${text}` }),
+          ui.row({
+            key: index,
+            title: text,
+            icon: { monogram: app.formats.number(index + 1), background: STEP_COLOR },
+          }),
         ),
+      ),
+      ui.stack(
+        { direction: "horizontal", justify: "end" },
+        ui.button({
+          name: "security-hold-resume",
+          title: "Go Back to Automatic Approval…",
+          style: "suggested",
+          busy: this.#working,
+          onActivate: () => void this.#resume(),
+        }),
       ),
       ui.code({
         name: "security-hold-details",
@@ -109,15 +125,6 @@ class SecurityHoldScreen extends Screen {
         copyable: true,
         wrap: true,
       }),
-      ui.stack(
-        { direction: "horizontal", justify: "end" },
-        ui.button({
-          name: "security-hold-resume",
-          title: "Go Back to Automatic Approval…",
-          busy: this.#working,
-          onActivate: () => void this.#resume(),
-        }),
-      ),
     );
   }
 }

@@ -16,7 +16,9 @@ internal sealed partial class RowCard : SettingsCard
     private readonly IconImage icon;
     private readonly TextBlock title = new() { TextWrapping = TextWrapping.WrapWholeWords };
     private readonly TextBlock subtitle = new() { TextWrapping = TextWrapping.WrapWholeWords, TextTrimming = TextTrimming.CharacterEllipsis };
+    private readonly StatusMark sign = new(showsLabel: false);
     private bool hasIcon;
+    private bool hasSign;
     private Viewbox? holder;
 
     public RowCard(AssetStore assets)
@@ -55,7 +57,22 @@ internal sealed partial class RowCard : SettingsCard
     {
         icon.Show(picture);
         hasIcon = picture is not null;
-        holder?.Show(hasIcon);
+        holder?.Show(hasIcon || hasSign);
+    }
+
+    /// <summary>Puts the sign of a state where the icon goes, so the signs of a list stand in one column.</summary>
+    public void ShowSign(Status? status)
+    {
+        sign.Show(status);
+        hasSign = status is not null;
+        holder?.Show(hasIcon || hasSign);
+    }
+
+    /// <summary>States a fact: its name small above it.</summary>
+    public void StateFact(bool fact)
+    {
+        if (fact) title.Type("CaptionTextBlockStyle", TextTone.Secondary);
+        subtitle.Type(fact ? "BodyTextBlockStyle" : "CaptionTextBlockStyle");
     }
 
     public void LimitLines(int lines) => subtitle.MaxLines = lines;
@@ -71,7 +88,7 @@ internal sealed partial class RowCard : SettingsCard
         base.OnApplyTemplate();
         holder = GetTemplateChild("PART_HeaderIconPresenterHolder") as Viewbox;
         if (holder is null) return;
-        if (icon.Element.Parent is Grid before) before.Children.Remove(icon.Element);
+        if (icon.Element.Parent is Grid before) before.Children.Clear();
         // The states of the template colour its own presenter, so that stays beside the picture.
         UIElement presenter = holder.Child;
         holder.Child = null;
@@ -79,11 +96,12 @@ internal sealed partial class RowCard : SettingsCard
         Grid pictures = new();
         pictures.Children.Add(presenter);
         pictures.Children.Add(icon.Element);
+        pictures.Children.Add(sign.Element);
         holder.Child = pictures;
         holder.Stretch = Stretch.None;
         holder.MaxWidth = holder.MaxHeight = IconSize;
         holder.Margin = new Thickness(0, 0, 16, 0);
-        holder.Show(hasIcon);
+        holder.Show(hasIcon || hasSign);
     }
 
     protected override void OnTapped(TappedRoutedEventArgs e)

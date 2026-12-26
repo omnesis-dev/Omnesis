@@ -7,7 +7,7 @@ import { accountLabel } from "../sources/identity.js";
 import { ui, type UiNode } from "../../runtime/element.js";
 import { SourceFilterScreen } from "./filter-page.js";
 import { entriesOf, isEditable, modeOf, type ScopePolicy } from "./filter-policy.js";
-import { allow, capabilityName, filterOf, isAllowed, type ReadingCapability } from "./rules.js";
+import { allow, filterOf, isAllowed, readingPurpose, type ReadingCapability } from "./rules.js";
 import { plural } from "./shared.js";
 import type { App } from "../../app/app.js";
 import type { LevelSource } from "./access.js";
@@ -73,9 +73,9 @@ export class SourcesScreen extends Screen {
       {
         name: "level-sources",
         title:
-          capability === "answer"
-            ? "Which sources can Answer use?"
-            : "Which sources can Direct read?",
+          form.linked || !form.rules.answer || !form.rules.direct
+            ? "Which sources may it use?"
+            : `Which sources for ${readingPurpose[capability]}?`,
         width: "reading",
         actions: [
           ui.button({
@@ -134,7 +134,7 @@ export class SourcesScreen extends Screen {
             title: query ? "No accounts match" : "No sources yet",
             message: query
               ? "Try another name."
-              : `Connect a source, then choose here whether ${capabilityName[capability]} may read it.`,
+              : "Connect a source, then choose here whether an assistant may use it.",
             symbol: "source",
           }),
     );

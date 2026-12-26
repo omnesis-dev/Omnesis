@@ -139,9 +139,9 @@ internal static class Symbols
     public static string TileOf(StatusKind kind) => kind switch
     {
         StatusKind.Ready => "OmnesisMintTileBrush",
-        StatusKind.Attention => "OmnesisWarningTileBrush",
+        StatusKind.Attention or StatusKind.Paused => "OmnesisWarningTileBrush",
         StatusKind.Failed => "OmnesisDangerTileBrush",
-        StatusKind.Working or StatusKind.Info or StatusKind.Paused or StatusKind.Off => "OmnesisTileBrush",
+        StatusKind.Working or StatusKind.Info or StatusKind.Off => "OmnesisTileBrush",
     };
 
     /// <summary>The mark of a state, or null for work under way, which moves.</summary>
@@ -160,9 +160,9 @@ internal static class Symbols
     {
         StatusKind.Ready => TextTone.Success,
         StatusKind.Working or StatusKind.Info => TextTone.Accent,
-        StatusKind.Attention => TextTone.Warning,
+        StatusKind.Attention or StatusKind.Paused => TextTone.Warning,
         StatusKind.Failed => TextTone.Danger,
-        StatusKind.Paused or StatusKind.Off => TextTone.Secondary,
+        StatusKind.Off => TextTone.Secondary,
     };
 
     public static string Describe(StatusKind kind) => kind switch

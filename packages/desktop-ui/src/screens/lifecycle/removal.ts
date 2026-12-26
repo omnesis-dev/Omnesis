@@ -92,6 +92,12 @@ export class RemovalScreen extends Screen {
       ui.stack(
         { direction: "horizontal", justify: "end", gap: "normal" },
         ui.button({
+          name: "removal-cancel",
+          title: "Cancel",
+          disabled: session.busy,
+          onActivate: () => this.#app.release(this),
+        }),
+        ui.button({
           name: "removal-confirm",
           title: this.#erase ? "Erase and Remove…" : "Remove Omnesis…",
           style: "destructive",

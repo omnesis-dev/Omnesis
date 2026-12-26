@@ -64,7 +64,15 @@ export class Tray extends Model {
     };
     if (!library) {
       const none = { needsYou: [], syncing: [], unknown: false, synced: false, items: undefined };
-      return { ...facts, ...none, enabled: 0, own: 0, collecting: false, paused: false };
+      return {
+        ...facts,
+        ...none,
+        sources: "checking" as const,
+        enabled: 0,
+        own: 0,
+        collecting: false,
+        paused: false,
+      };
     }
     const sources = library.sources ?? [];
     const enabled = sources.filter((source) => source.enabled);
@@ -88,6 +96,7 @@ export class Tray extends Model {
       unknown: health.failed || library.failure !== undefined,
       synced: enabled.length > 0 && inState("synced", "completed").length === enabled.length,
       items: this.#counted?.library === library ? this.#counted.items : undefined,
+      sources: library.sources?.length ?? (library.failure === undefined ? "checking" : "failed"),
       enabled: enabled.length,
       own: ownSources(sources, collector).length,
       collecting:
@@ -106,6 +115,8 @@ export class Tray extends Model {
         const { target } = this.#model();
         return target ? app.show(target) : undefined;
       }
+      case "sources":
+        return app.show("sources");
       case "ask":
         return app.show("ask");
       case "search":
