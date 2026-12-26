@@ -81,10 +81,14 @@ describe("requests as they arrive", () => {
 
   it("closes the decision on an open page when another device answered", async () => {
     answers(answer);
+    library.pictures({ d1: {} });
     library.on("GET", "/admin/privacy/approvals/a1", answerDetail && { approval: answerDetail });
     await open();
     await ui.act("approval-answer-a1");
     expect(ui.find("held-answer-approve")).toBeDefined();
+    expect(ui.get("citation-0").props.icon).toMatchObject({
+      asset: expect.stringContaining("/documents/d1/preview"),
+    });
     answers();
     await arrive("answers");
     expect(ui.find("held-answer-approve")).toBeUndefined();
@@ -279,7 +283,7 @@ describe("watches", () => {
     status: "pending",
     workflow: { purpose: "To rebook in time" },
     reaction: { instruction: "Tell the owner" },
-    firingEstimate: { perDay: 0.4, basis: "matches", samples: [] },
+    firingEstimate: { perDay: 0.4, basis: "matches", samples: [{ docId: "d7", title: "Pier" }] },
   };
   const change = { id: "c1", instructions: "Book the next one" };
 
@@ -295,7 +299,11 @@ describe("watches", () => {
     library.on("GET", "/admin/privacy/subscription-approvals/w1", { approval: detail });
     library.on("POST", "/admin/privacy/subscription-approvals/w1/resolve", {});
     await open();
+    library.pictures({ d7: {} });
     await ui.act("approval-watch-request-w1");
+    expect(ui.get("watch-example-0").props.icon).toMatchObject({
+      asset: expect.stringContaining("/documents/d7/preview"),
+    });
     expect(ui.get("watch-request-estimate").props.text).toContain("About 0.4 matches per day");
     library.on("GET", "/admin/privacy/subscription-approvals/w1", {
       approval: { ...detail, reaction: { instruction: "Forward it" } },

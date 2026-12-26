@@ -65,6 +65,21 @@ export class StubLibrary {
     return this;
   }
 
+  /** Gives documents a small picture, and some of them a description that comes with their text. */
+  pictures(documents: Readonly<Record<string, { readonly caption?: object }>>): this {
+    for (const id of Object.keys(documents)) this.on("GET", `/documents/${id}/preview`, null);
+    return this.on("POST", "/documents/bulk", ({ body }) => {
+      const { ids, summary } = body as { ids: string[]; summary?: boolean };
+      const docs = ids.flatMap((id) => {
+        const found = documents[id];
+        if (!found) return [];
+        const preview = { url: `/documents/${id}/preview`, width: 300, height: 200 };
+        return [[id, { preview, ...(summary ? {} : found) }]];
+      });
+      return { docs: Object.fromEntries(docs) as object };
+    });
+  }
+
   /** The requests made to one path, oldest first. */
   to(method: string, path: string): StubRequest[] {
     return this.requests.filter((request) => request.method === method && request.path === path);

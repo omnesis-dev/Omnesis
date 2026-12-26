@@ -11,6 +11,8 @@ import { citationsOf } from "./history.js";
 import { toolArgument, toolCard, toolLines, toolScope } from "./tools.js";
 import { latestThought } from "./transcript.js";
 import type { App } from "../../app/app.js";
+import type { DocumentPictures } from "../../library/document-pictures.js";
+import type { Icon } from "../../protocol/shapes.js";
 import type { ActivityCard, ResearcherPart, TextPart, ToolPart, Turn } from "./history.js";
 
 const COPIED_MS = 1_500;
@@ -52,6 +54,7 @@ export class TurnsView {
   readonly #app: App;
   readonly #actions: TurnActions;
   readonly #changed: () => void;
+  readonly #pictures: DocumentPictures;
   readonly #drawn = new Map<string, Drawn>();
   /** Failures whose details show, by the turn they belong to. */
   readonly #expanded = new Set<string>();
@@ -60,8 +63,9 @@ export class TurnsView {
   #copied: string | undefined;
   #copiedTimer: NodeJS.Timeout | undefined;
 
-  constructor(app: App, actions: TurnActions, changed: () => void) {
+  constructor(app: App, pictures: DocumentPictures, actions: TurnActions, changed: () => void) {
     this.#app = app;
+    this.#pictures = pictures;
     this.#actions = actions;
     this.#changed = changed;
   }
@@ -70,7 +74,7 @@ export class TurnsView {
     clearTimeout(this.#copiedTimer);
   }
 
-  /** The names or icons of sources changed, so every turn is drawn again. */
+  /** The names or icons of sources, or the pictures of documents, changed, so every turn is drawn again. */
   reset(): void {
     this.#drawn.clear();
   }
@@ -288,6 +292,9 @@ export class TurnsView {
     const scope = toolScope(card.args);
     const failed = card.result?.kind === "error";
     const line = card.result && !failed ? toolLines(card.result)[card.line] : undefined;
+    const icon: Icon | undefined = line?.sourceId
+      ? sourceIdentity(this.#app, line.sourceId).icon
+      : line?.symbol && { symbol: line.symbol };
     return ui.toolActivity({
       name: `ask-tool-activity-${card.key}`,
       title: label,
@@ -298,10 +305,9 @@ export class TurnsView {
       fading: card.phase === "fading" || undefined,
       current: line?.text,
       currentIcon:
-        line &&
-        (line.sourceId
-          ? sourceIdentity(this.#app, line.sourceId).icon
-          : line.symbol && { symbol: line.symbol }),
+        line?.documentId === undefined
+          ? icon
+          : this.#pictures.icon(line.documentId, icon ?? { symbol: "document" }),
     });
   }
 
@@ -379,8 +385,23 @@ export class TurnsView {
   }
 }
 
+/** The documents named by the steps that pass by under the last answer. */
+export function documentsPassing(turns: readonly Turn[]): string[] {
+  return (turns.at(-1)?.parts ?? []).flatMap((part) => {
+    if (part.kind === "researcher") return part.documents.map(({ id }) => id);
+    if (part.kind !== "tool") return [];
+    return part.cards.flatMap(({ result }) =>
+      result ? toolLines(result).flatMap(({ documentId }) => documentId ?? []) : [],
+    );
+  });
+}
+
 /** The researchers of a Deep Research question while they read. */
-export const researchView = (app: App, parts: readonly ResearcherPart[]): UiNode =>
+export const researchView = (
+  app: App,
+  parts: readonly ResearcherPart[],
+  pictures: DocumentPictures,
+): UiNode =>
   ui.group(
     { name: "chat-research", title: "Researching" },
     ui.grid(
@@ -404,7 +425,10 @@ export const researchView = (app: App, parts: readonly ResearcherPart[]): UiNode
             ui.row({
               key: id,
               title,
-              icon: sourceId ? sourceIdentity(app, sourceId).icon : { symbol: "document" },
+              icon: pictures.icon(
+                id,
+                sourceId ? sourceIdentity(app, sourceId).icon : { symbol: "document" },
+              ),
               onActivate: () => openDocument(app, id),
             }),
           ),

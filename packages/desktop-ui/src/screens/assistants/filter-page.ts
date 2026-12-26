@@ -5,6 +5,7 @@ import { Screen } from "../../app/navigator.js";
 import { isAbort } from "../../library/api.js";
 import { sourceIdentity } from "../../library/catalog.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
+import { DocumentPictures } from "../../library/document-pictures.js";
 import { openDocument } from "../links.js";
 import { FilterPicker } from "./filter-picker.js";
 import {
@@ -60,6 +61,7 @@ export class SourceFilterScreen extends Screen {
   #unchecked: UncheckedPage | undefined;
   readonly #uncheckedTrouble = this.adopt(new Trouble("source-filter-inspect-failure"));
   #inspecting = false;
+  readonly #pictures: DocumentPictures;
 
   constructor(
     private readonly app: App,
@@ -68,6 +70,7 @@ export class SourceFilterScreen extends Screen {
     private readonly source: LevelSource,
   ) {
     super();
+    this.#pictures = this.adopt(new DocumentPictures(app));
     const rule = form.rules[capability];
     this.#saved = rule && filterOf(rule, source.id);
     this.#editable = form.access.filters && (!this.#saved || isEditable(this.#saved));
@@ -261,6 +264,7 @@ export class SourceFilterScreen extends Screen {
       this.#unchecked = after
         ? { ...page, items: [...this.#unchecked!.items, ...page.items] }
         : page;
+      void this.#pictures.load(page.items.map(({ id }) => id));
     } catch (error) {
       this.#uncheckedTrouble.show(error, "Hidden items could not be loaded. Try again.");
     } finally {
@@ -537,6 +541,7 @@ export class SourceFilterScreen extends Screen {
               name: `source-filter-hidden-${item.id}`,
               title: item.title || "Untitled",
               subtitle: item.reason === "older" ? "Must be read again" : "Missing details",
+              icon: this.#pictures.icon(item.id, sourceIdentity(this.app, this.source.id).icon),
               onActivate: () => openDocument(this.app, item.id),
             }),
           ),

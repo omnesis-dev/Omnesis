@@ -320,6 +320,50 @@ describe("a document", () => {
     expect(ui.find("document-more-annotations")).toBeUndefined();
   });
 
+  it("shows the pictures of the documents around it, and what a model wrote about its own", async () => {
+    const preview = (id: string) => ({ url: `/documents/${id}/preview`, width: 300, height: 200 });
+    const caption = { text: "Two people on a ridge.", model: "example-1", createdAt: "2026-03-01" };
+    library.pictures({ s1: {}, l1: {} });
+    library.on("GET", "/documents/doc-1", { ...chat, caption });
+    library.on("GET", "/documents/doc-1/refs/inbound", {
+      items: [
+        {
+          sourceDocId: "l1",
+          sourceSourceId: SOURCE,
+          linkType: "attachment",
+          preview: preview("l1"),
+        },
+        { sourceDocId: "l2", sourceSourceId: SOURCE, linkType: "attachment" },
+      ],
+    });
+    library.on("GET", "/documents/doc-1/near-dupes", {
+      edges: [{ otherDocId: "s1", otherSourceId: SOURCE, jaccard: 1, preview: preview("s1") }],
+    });
+    library.on("GET", "/documents/doc-1/trail", {
+      events: ["s1", "l2"].map((id) => ({
+        eventId: id,
+        kind: "document",
+        doc: { documentId: id, title: `Photo ${id}`, sourceId: SOURCE },
+      })),
+    });
+    const { ui } = await open();
+    expect(ui.get("picture-caption").props.title).toBe("Image description");
+    expect(ui.text()).toContain("Written by AI (example-1). It can be wrong.");
+    const rows = ui.all().filter(({ name }) => name?.startsWith("document-connection-"));
+    const pictured = rows.flatMap(({ props }) => (props.icon as { asset?: string }).asset ?? []);
+    expect(pictured).toHaveLength(2);
+    // The rows bring their pictures' addresses themselves.
+    expect(library.to("POST", "/documents/bulk")).toEqual([]);
+    await ui.act("document-connections-view", "select", "timeline");
+    expect(
+      ui
+        .all()
+        .filter(({ kind }) => kind === "image")
+        .map(({ props }) => props),
+    ).toMatchObject([{ description: "Preview of Photo s1", maxHeight: 72 }]);
+    expect(library.to("POST", "/documents/bulk")).toHaveLength(1);
+  });
+
   it("builds the timeline when it is asked for, and again after a failure", async () => {
     library.on("GET", "/documents/doc-1/near-dupes", {
       edges: [{ otherDocId: "s1", otherTitle: "Copy", otherSourceId: SOURCE, jaccard: 1 }],
